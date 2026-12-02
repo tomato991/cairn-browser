@@ -3,3 +3,5 @@ dist/
 ego-browser.js
 bin/
 .build.lock
+
+scripts/bench/artifacts/
