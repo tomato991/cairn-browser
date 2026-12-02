@@ -11,6 +11,7 @@ export type PublicApiOptionKind =
   | "networkSince"
   | "networkFilter"
   | "quota"
+  | "screenshotMarks"
   | "string"
   | "stringRecord"
   | "point";
@@ -400,7 +401,7 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
   {
     name: "Page.screenshot",
     signature:
-      "await page.screenshot({ path?, fullPage?, clip?, scale?, raw? })",
+      "await page.screenshot({ path?, fullPage?, clip?, scale?, raw?, marks? })",
     summary: "Capture this Page to a PNG file.",
     options: {
       path: option(
@@ -415,6 +416,10 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
         ["css"],
       ),
       raw: option("boolean", "Bypass device-pixel-ratio correction."),
+      marks: option(
+        "screenshotMarks",
+        "Draw @ref number labels on the image; true uses all refs, {refs} selects some.",
+      ),
     },
   },
   {
@@ -832,6 +837,19 @@ export function publicApiEntry(name: string): PublicApiEntry | undefined {
 }
 
 /** Validate an option object using the same schema shown in help and docs. */
+function isScreenshotMarks(value: unknown): boolean {
+  if (typeof value === "boolean") return true;
+  if (!isPlainObject(value)) return false;
+  if (Object.keys(value).some((key) => key !== "refs")) return false;
+  return (
+    value.refs === undefined ||
+    (Array.isArray(value.refs) &&
+      value.refs.every(
+        (item) => typeof item === "string" || Number.isInteger(item),
+      ))
+  );
+}
+
 function isQuotaOption(value: unknown): boolean {
   if (!isPlainObject(value)) return false;
   const allowed = new Set([
@@ -992,6 +1010,9 @@ function validateOptionValue(
     case "quota":
       valid = isQuotaOption(value);
       break;
+    case "screenshotMarks":
+      valid = isScreenshotMarks(value);
+      break;
     case "point":
       valid = isPoint(value);
       break;
@@ -1028,6 +1049,11 @@ function validateOptionValue(
     if (specification.kind === "networkSince") {
       throw new TypeError(
         `${apiName} ${optionName} must be "last" or a non-negative sequence number`,
+      );
+    }
+    if (specification.kind === "screenshotMarks") {
+      throw new TypeError(
+        `${apiName} ${optionName} must be true/false or {refs: string[]}`,
       );
     }
     if (specification.kind === "quota") {

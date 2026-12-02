@@ -25,6 +25,8 @@ console.log(await page.snapshot())
 EOF
 ```
 
+`page.screenshot({ marks: true })` draws `@ref` number labels (max 200) on the image and removes them before returning; `{ marks: { refs: ["@12"] } }` annotates only selected refs.
+
 ## MCP server
 
 `ego-browser mcp` serves the browser helpers over MCP stdio (newline-delimited

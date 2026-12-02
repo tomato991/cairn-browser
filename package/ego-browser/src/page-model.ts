@@ -117,7 +117,16 @@ import {
   type PageWaitForSelectorOptions,
   type PageWaitForURLOptions,
 } from "./driver/page-waits.js";
-import { ElementResolutionError } from "./element-resolver.js";
+import {
+  ElementResolutionError,
+  resolveElementCenter,
+} from "./element-resolver.js";
+import {
+  injectMarks,
+  removeMarks,
+  selectMarkRefs,
+  type MarkCenter,
+} from "./screenshot-marks.js";
 import { invokeEgo, probeAgentControl } from "./ego-errors.js";
 import {
   withPage as defaultWithPage,
@@ -376,6 +385,11 @@ type PageSnapshotOptions = Omit<SnapshotOptions, "root"> & {
 type PageScreenshotOptions = Omit<CaptureScreenshotOptions, "full"> & {
   path?: string;
   fullPage?: boolean;
+  marks?: boolean | { refs?: Array<string | number> };
+};
+export type MarkedScreenshot = {
+  path: string;
+  marks: { count: number; truncated?: boolean; note?: string };
 };
 
 type CdpOptions = {
@@ -2925,25 +2939,116 @@ class Page {
     return pageDownloadInfo();
   }
 
-  async screenshot(options: PageScreenshotOptions = {}): Promise<string> {
+  async screenshot(
+    options: PageScreenshotOptions = {},
+  ): Promise<string | MarkedScreenshot> {
     validatePublicApiOptions("Page.screenshot", options);
     return this.#readRetry(async () => {
-      const { path, fullPage, ...captureOptions } = options;
+      const { path, fullPage, marks, ...captureOptions } = options;
       if (path !== undefined) {
         assertAbsoluteFilePath(path, "page.screenshot path");
       }
       const page = await this.#resolve();
-      return this.#withPage(page, async ({ sessionId }) => {
-        await this.#activate(page.targetId);
-        return this.#services.screenshot(
-          path,
-          fullPage === undefined
-            ? captureOptions
-            : { ...captureOptions, full: fullPage },
-          sessionId,
-        );
-      });
+      let injected: Map<string, string[]> | undefined;
+      let markInfo:
+        | { count: number; truncated?: boolean; note?: string }
+        | undefined;
+      try {
+        if (marks) {
+          const prepared = await this.#withPage(page, ({ sessionId }) =>
+            this.#applyScreenshotMarks(page, sessionId, marks),
+          );
+          injected = prepared.injected;
+          markInfo = prepared.info;
+        }
+        const captured = await this.#withPage(page, async ({ sessionId }) => {
+          await this.#activate(page.targetId);
+          return this.#services.screenshot(
+            path,
+            fullPage === undefined
+              ? captureOptions
+              : { ...captureOptions, full: fullPage },
+            sessionId,
+          );
+        });
+        if (!marks) return captured;
+        return { path: captured, marks: markInfo! };
+      } finally {
+        if (injected)
+          await removeMarks(injected, (sessionId, expression) =>
+            this.#services.cdp(
+              "Runtime.evaluate",
+              { expression, returnByValue: true },
+              sessionId,
+            ),
+          );
+      }
     });
+  }
+
+  async #applyScreenshotMarks(
+    page: PageTarget,
+    sessionId: string,
+    marks: boolean | { refs?: Array<string | number> },
+  ): Promise<{
+    injected: Map<string, string[]>;
+    info: { count: number; truncated?: boolean; note?: string };
+  }> {
+    const registry = this.#services.pageRefs.forTarget(page.targetId);
+    const available = [...registry.map.keys()];
+    const requested =
+      typeof marks === "object" && marks !== null ? marks.refs : undefined;
+    const { refs, truncated } = selectMarkRefs(requested, available);
+    const frameSessions = await this.#frameSessions(page);
+    const centers: MarkCenter[] = [];
+    const sendRaw = (method: string, params?: any, session?: string) =>
+      this.#services.cdp(method, params, session);
+    for (const refId of refs) {
+      try {
+        const center = await resolveElementCenter(
+          { sendRaw },
+          sessionId,
+          registry,
+          `@${refId}`,
+          frameSessions,
+        );
+        centers.push({
+          refId,
+          x: center.x,
+          y: center.y,
+          sessionId: center.sessionId ?? sessionId,
+        });
+      } catch (error) {
+        if (refs.length === 1)
+          throw Object.assign(
+            new Error(
+              `screenshot marks unavailable: ${String((error as Error)?.message ?? error)}`,
+            ),
+            { error_code: "EGO_SCREENSHOT_MARKS_UNAVAILABLE" },
+          );
+      }
+    }
+    if (refs.length > 0 && centers.length === 0)
+      throw Object.assign(
+        new Error(
+          "screenshot marks are unavailable: DOM.getBoxModel failed for every ref",
+        ),
+        { error_code: "EGO_SCREENSHOT_MARKS_UNAVAILABLE" },
+      );
+    const injected = await injectMarks(centers, (targetSession, expression) =>
+      this.#services.cdp(
+        "Runtime.evaluate",
+        { expression, returnByValue: true },
+        targetSession,
+      ),
+    );
+    return {
+      injected,
+      info: {
+        count: centers.length,
+        ...(truncated ? { truncated: true, note: "marks truncated" } : {}),
+      },
+    };
   }
 
   async click(
