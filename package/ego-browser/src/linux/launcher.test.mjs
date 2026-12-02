@@ -27,7 +27,7 @@ test("explicit proxy switches win over proxy variables", () => {
 test("proxy variables are consulted in order and mapped to Chrome flags", () => {
   assert.deepEqual(resolveProxyArgs({ https_proxy: "http://a:1" }), [
     "--proxy-server=http://a:1",
-    "--proxy-bypass-list=localhost;127.0.0.1;::1;192.168.0.0/16;10.0.0.0/8;172.16.0.0/12;*.local;<-loopback>",
+    "--proxy-bypass-list=<-loopback>;localhost;127.0.0.1;::1;192.168.0.0/16;10.0.0.0/8;172.16.0.0/12;*.local",
   ]);
   assert.deepEqual(
     resolveProxyArgs({
@@ -68,7 +68,7 @@ test("bypass entries merge with the loopback defaults", () => {
       EGO_CHROME_PROXY: "http://127.0.0.1:7890",
       EGO_CHROME_PROXY_BYPASS: "*.example.com, 10.0.0.1,localhost",
     })[1],
-    "--proxy-bypass-list=localhost;127.0.0.1;::1;192.168.0.0/16;10.0.0.0/8;172.16.0.0/12;*.local;<-loopback>;*.example.com;10.0.0.1",
+    "--proxy-bypass-list=<-loopback>;localhost;127.0.0.1;::1;192.168.0.0/16;10.0.0.0/8;172.16.0.0/12;*.local;*.example.com;10.0.0.1",
   );
 });
 
@@ -233,7 +233,7 @@ test("detection is skipped for explicit modes and proxy variables", () => {
 
 test("a detected proxy is the last fallback before system settings", () => {
   const bypass =
-    "--proxy-bypass-list=localhost;127.0.0.1;::1;192.168.0.0/16;10.0.0.0/8;172.16.0.0/12;*.local;<-loopback>";
+    "--proxy-bypass-list=<-loopback>;localhost;127.0.0.1;::1;192.168.0.0/16;10.0.0.0/8;172.16.0.0/12;*.local";
   assert.deepEqual(resolveProxyArgs({}, "http://127.0.0.1:7890"), [
     "--proxy-server=http://127.0.0.1:7890",
     bypass,

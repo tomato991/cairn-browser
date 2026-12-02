@@ -38,7 +38,10 @@ export interface ChromeInstance {
   close(): Promise<void>;
 }
 
+// `<-loopback>` must come first: Chrome 158 drops the implicit loopback
+// bypass when it appears last, even if loopback hosts are listed explicitly.
 const defaultBypass = [
+  "<-loopback>",
   "localhost",
   "127.0.0.1",
   "::1",
@@ -46,7 +49,6 @@ const defaultBypass = [
   "10.0.0.0/8",
   "172.16.0.0/12",
   "*.local",
-  "<-loopback>",
 ];
 const defaultCandidates = [
   "127.0.0.1:7890",
