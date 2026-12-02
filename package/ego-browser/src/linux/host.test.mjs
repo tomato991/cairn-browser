@@ -436,3 +436,120 @@ test("EGO_AX_PREWARM=0 leaves page targets alone", async () => {
     else process.env.EGO_AX_PREWARM = saved;
   }
 });
+
+function withVersion(chrome, ua) {
+  const original = chrome.bridge.call;
+  chrome.bridge.call = (method, params, sessionId) =>
+    method === "Browser.getVersion"
+      ? Promise.resolve({ product: "Chrome/158.0.8127.36", userAgent: ua })
+      : original(method, params, sessionId);
+  return original;
+}
+
+async function prewarmPage(fixtureParts) {
+  const { a, call, chrome, targets } = fixtureParts;
+  const task = await call(a, "createTaskSpace", null, ["ua"]);
+  const target = targets.find(
+    (item) => item.browserContextId === task.browserContextId,
+  );
+  chrome.bridge.onEvent({
+    method: "Target.targetCreated",
+    params: { targetInfo: { ...target, type: "page" } },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  return task;
+}
+
+test("headless pages get a Chrome UA override with matching metadata", async () => {
+  const parts = fixture(true);
+  withVersion(
+    parts.chrome,
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+  );
+  await prewarmPage(parts);
+  const override = parts.calls.find(
+    (call) => call.method === "Emulation.setUserAgentOverride",
+  );
+  assert.ok(override, "expected a UA override");
+  assert.doesNotMatch(override.params.userAgent, /HeadlessChrome/);
+  assert.match(override.params.userAgent, /Chrome\/158\.0\.8127\.36/);
+  assert.equal(override.params.platform, "Linux x86_64");
+  assert.equal(override.params.acceptLanguage, "en-US");
+  const metadata = override.params.userAgentMetadata;
+  assert.equal(metadata.platform, "Linux");
+  assert.equal(metadata.architecture, "x86");
+  assert.equal(metadata.bitness, "64");
+  assert.equal(metadata.mobile, false);
+  assert.ok(!JSON.stringify(metadata).includes("Headless"));
+  assert.deepEqual(
+    metadata.brands.map((brand) => brand.version),
+    ["158", "158", "99"],
+  );
+});
+
+test("a headed page keeps its UA, and UA_OVERRIDE=0 disables the rewrite", async () => {
+  const headed = fixture(false);
+  withVersion(
+    headed.chrome,
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.8127.36 Safari/537.36",
+  );
+  await prewarmPage(headed);
+  assert.ok(
+    !headed.calls.some(
+      (call) => call.method === "Emulation.setUserAgentOverride",
+    ),
+  );
+
+  const saved = process.env.EGO_BROWSER_UA_OVERRIDE;
+  process.env.EGO_BROWSER_UA_OVERRIDE = "0";
+  try {
+    const headless = fixture(true);
+    withVersion(
+      headless.chrome,
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+    );
+    await prewarmPage(headless);
+    assert.ok(
+      !headless.calls.some(
+        (call) => call.method === "Emulation.setUserAgentOverride",
+      ),
+    );
+  } finally {
+    if (saved === undefined) delete process.env.EGO_BROWSER_UA_OVERRIDE;
+    else process.env.EGO_BROWSER_UA_OVERRIDE = saved;
+  }
+});
+
+test("timezone and locale overrides follow the environment", async () => {
+  const saved = {
+    timezone: process.env.EGO_BROWSER_TIMEZONE,
+    locale: process.env.EGO_BROWSER_LOCALE,
+  };
+  process.env.EGO_BROWSER_TIMEZONE = "America/New_York";
+  process.env.EGO_BROWSER_LOCALE = "zh-CN";
+  try {
+    const parts = fixture(true);
+    withVersion(
+      parts.chrome,
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+    );
+    await prewarmPage(parts);
+    const timezone = parts.calls.find(
+      (call) => call.method === "Emulation.setTimezoneOverride",
+    );
+    assert.deepEqual(timezone.params, { timezoneId: "America/New_York" });
+    const locale = parts.calls.find(
+      (call) => call.method === "Emulation.setLocaleOverride",
+    );
+    assert.deepEqual(locale.params, { locale: "zh-CN" });
+    const override = parts.calls.find(
+      (call) => call.method === "Emulation.setUserAgentOverride",
+    );
+    assert.equal(override.params.acceptLanguage, "zh-CN");
+  } finally {
+    if (saved.timezone === undefined) delete process.env.EGO_BROWSER_TIMEZONE;
+    else process.env.EGO_BROWSER_TIMEZONE = saved.timezone;
+    if (saved.locale === undefined) delete process.env.EGO_BROWSER_LOCALE;
+    else process.env.EGO_BROWSER_LOCALE = saved.locale;
+  }
+});

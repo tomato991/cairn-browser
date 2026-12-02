@@ -52,6 +52,8 @@ export class LinuxHost {
   private active = new Map<number, string>();
   private axSessions = new Map<string, string>();
   private axAttaching = new Map<string, Promise<string>>();
+  private overridden = new Set<string>();
+  private identity: Promise<{ ua: string; version: string } | null> | undefined;
   private prewarm = process.env.EGO_AX_PREWARM !== "0";
   private tail: Promise<unknown> = Promise.resolve();
   readonly instanceId = randomUUID();
@@ -64,6 +66,87 @@ export class LinuxHost {
    * lifetime. It is not a client session: its events are never forwarded and
    * snapshots reuse it, so the first snapshot does not pay attach costs.
    */
+  /** Browser UA and version, or null when the bridge cannot answer. */
+  private browserIdentity() {
+    return (this.identity ??= this.chrome.bridge
+      .call("Browser.getVersion")
+      .then((value: any) => {
+        const product = String(value?.product ?? "");
+        return {
+          ua: String(value?.userAgent ?? ""),
+          version: product.includes("/") ? product.split("/")[1] : "",
+        };
+      })
+      .catch(() => null));
+  }
+  /**
+   * Per-page emulation overrides: a headless UA without "HeadlessChrome",
+   * plus opt-in timezone and locale. Runs on the host's own AX session; the
+   * override belongs to the page, so client sessions inherit it.
+   */
+  private async applyOverrides(sessionId: string, targetId: string) {
+    if (this.overridden.has(targetId)) return;
+    const env = process.env;
+    const identity = await this.browserIdentity();
+    if (
+      identity?.ua.includes("HeadlessChrome/") &&
+      env.EGO_BROWSER_UA_OVERRIDE !== "0"
+    ) {
+      const version = identity.version;
+      const major = version.split(".")[0] || "0";
+      const language =
+        env.EGO_BROWSER_LANG?.trim() ||
+        env.EGO_BROWSER_LOCALE?.trim() ||
+        "en-US";
+      const brands = [
+        { brand: "Chromium", version: major },
+        { brand: "Google Chrome", version: major },
+        { brand: "Not;A=Brand", version: "99" },
+      ];
+      await this.chrome.bridge
+        .call(
+          "Emulation.setUserAgentOverride",
+          {
+            userAgent: identity.ua.replace(/HeadlessChrome\//g, "Chrome/"),
+            acceptLanguage: language,
+            platform: "Linux x86_64",
+            userAgentMetadata: {
+              brands,
+              fullVersionList: brands.map((item) =>
+                item.version === "99"
+                  ? { brand: item.brand, version: "99.0.0.0" }
+                  : { brand: item.brand, version },
+              ),
+              fullVersion: version,
+              platform: "Linux",
+              platformVersion: "",
+              architecture: "x86",
+              model: "",
+              mobile: false,
+              bitness: "64",
+              wow64: false,
+            },
+          },
+          sessionId,
+        )
+        .catch(() => {});
+    }
+    const timezone = env.EGO_BROWSER_TIMEZONE?.trim();
+    if (timezone)
+      await this.chrome.bridge
+        .call(
+          "Emulation.setTimezoneOverride",
+          { timezoneId: timezone },
+          sessionId,
+        )
+        .catch(() => {});
+    const locale = env.EGO_BROWSER_LOCALE?.trim();
+    if (locale)
+      await this.chrome.bridge
+        .call("Emulation.setLocaleOverride", { locale }, sessionId)
+        .catch(() => {});
+    this.overridden.add(targetId);
+  }
   private attachAx(targetId: string): Promise<string> {
     const known = this.axSessions.get(targetId);
     if (known) return Promise.resolve(known);
@@ -76,6 +159,7 @@ export class LinuxHost {
           { targetId, flatten: true },
         );
         this.axSessions.set(targetId, sessionId);
+        await this.applyOverrides(sessionId, targetId);
         await this.chrome.bridge
           .call("Accessibility.enable", {}, sessionId)
           .catch(() => {});
@@ -173,6 +257,7 @@ export class LinuxHost {
     if (event.method === "Target.targetDestroyed") {
       this.targets.delete(event.params.targetId);
       this.axSessions.delete(event.params.targetId);
+      this.overridden.delete(event.params.targetId);
       for (const [id, targetId] of this.active)
         if (targetId === event.params.targetId) this.active.delete(id);
       for (const client of this.clients)
