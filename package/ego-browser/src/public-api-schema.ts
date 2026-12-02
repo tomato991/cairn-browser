@@ -324,6 +324,19 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
     },
   },
   {
+    name: "Page.dialogs",
+    signature: "await page.dialogs()",
+    summary:
+      "Return the last 20 dialog decisions recorded by the security policy.",
+    options: {},
+  },
+  {
+    name: "Page.downloadInfo",
+    signature: "await page.downloadInfo()",
+    summary: "Return metadata for the latest completed download.",
+    options: {},
+  },
+  {
     name: "Page.screenshot",
     signature:
       "await page.screenshot({ path?, fullPage?, clip?, scale?, raw? })",

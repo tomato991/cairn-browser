@@ -183,6 +183,8 @@ export async function installEgoLinux(): Promise<void> {
     handOffTaskSpace: [0, 0],
     takeOverTaskSpace: [0, 0],
     snapshot: [0, 1],
+    dialogs: [0, 0],
+    downloadInfo: [0, 0],
   };
   for (const [method, [min, max]] of Object.entries(counts)) {
     ego[method] = async (...args: unknown[]) => {

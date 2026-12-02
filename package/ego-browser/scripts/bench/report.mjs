@@ -70,6 +70,7 @@ function qualityTable(report) {
     "healAmbiguous",
     "healMiss",
     "healWrongClick",
+    "policyCdpDenied",
   ];
   const entries = keys.filter((key) => quality[key] !== undefined);
   if (!entries.length) return "_No quality scenarios._";

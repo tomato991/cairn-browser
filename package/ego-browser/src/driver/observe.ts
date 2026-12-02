@@ -101,6 +101,15 @@ export async function snapshotText(options: SnapshotOptions = {}) {
   return result.content || "";
 }
 
+export async function pageDialogs() {
+  const result = await invokeEgo("dialogs", () => browserEgo().dialogs());
+  return result?.dialogs ?? [];
+}
+
+export async function pageDownloadInfo() {
+  return invokeEgo("downloadInfo", () => browserEgo().downloadInfo());
+}
+
 export async function elementCenter(selectorOrRef) {
   await ensureRefMapForRef(selectorOrRef);
   return resolveInPageFrames(selectorOrRef, (iframeSessions) =>

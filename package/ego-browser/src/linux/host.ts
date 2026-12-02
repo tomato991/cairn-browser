@@ -1,13 +1,35 @@
 import { createServer, type Socket } from "node:net";
-import { chmod, lstat, mkdir, unlink } from "node:fs/promises";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  readdir,
+  rename,
+  stat,
+  unlink,
+} from "node:fs/promises";
+import { join as joinPath } from "node:path";
 import { pathToFileURL } from "node:url";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { launchChrome, type ChromeInstance } from "./launcher.js";
 import { LinuxTaskSpaces, egoError, invalid } from "./task-spaces.js";
 import { LinuxSnapshot } from "./snapshot-ax.js";
 import { HOST_VERSION } from "./host-version.js";
 import type { DiffBaseline } from "./snapshot-diff.js";
+import {
+  PolicyError,
+  assertUploadAllowed,
+  cdpBlocked,
+  dialogDecision,
+  dialogKind,
+  downloadDecision,
+  evalDenied,
+  resolveSecurityPolicy,
+  sanitizeDownloadName,
+  type SecurityPolicy,
+} from "../security/policy.js";
+import { AuditLog, redactPath } from "../security/audit.js";
 
 type Session = {
   spaceId: number;
@@ -59,13 +81,43 @@ export class LinuxHost {
   private spaEpoch = new Map<string, number>();
   private pageEnabled = new Set<string>();
   private overridden = new Set<string>();
+  readonly policy: SecurityPolicy = resolveSecurityPolicy();
+  private audit?: AuditLog;
+  private downloadRoot = "";
+  private downloads = new Map<
+    string,
+    { spaceId: number; name: string; blocked?: string }
+  >();
+  private downloadInfo = new Map<number, any>();
+  private dialogHistory: any[] = [];
+  private dialogTimers = new Map<string, NodeJS.Timeout>();
+  private permissionsUnenforced = false;
   private identity: Promise<{ ua: string; version: string } | null> | undefined;
   private prewarm = process.env.EGO_AX_PREWARM !== "0";
   private tail: Promise<unknown> = Promise.resolve();
   readonly instanceId = randomUUID();
-  constructor(readonly chrome: ChromeInstance) {
+  constructor(
+    readonly chrome: ChromeInstance,
+    stateDir = "",
+  ) {
     this.spaces = new LinuxTaskSpaces(chrome.bridge.call);
     chrome.bridge.onEvent = (event) => this.onEvent(event);
+    if (stateDir) {
+      this.downloadRoot = joinPath(stateDir, "downloads");
+      if (this.policy.audit.enabled)
+        this.audit = new AuditLog({
+          dir: joinPath(stateDir, "audit"),
+          tier: this.policy.tier,
+          hashChain: this.policy.audit.hashChain,
+          onError: (error) =>
+            process.stderr.write(
+              `[ego-browser] audit write failed: ${error.message}\n`,
+            ),
+        });
+    }
+  }
+  private auditWrite(entry: any) {
+    return this.audit?.write(entry).catch(() => {}) ?? Promise.resolve();
   }
   /**
    * Attach the host's own AX session to a page and keep it for the page's
@@ -199,6 +251,7 @@ export class LinuxHost {
       client.socket.write(JSON.stringify(message) + "\n");
   }
   private onEvent(event: any) {
+    void this.handleBrowserEvents(event);
     const info = event.params?.targetInfo;
     if (info?.targetId) this.targets.set(info.targetId, info);
     for (const client of this.clients) {
@@ -285,6 +338,189 @@ export class LinuxHost {
             this.forgetSession(client, id);
     }
   }
+  private async handleBrowserEvents(event: any) {
+    if (event.method === "Browser.downloadWillBegin") {
+      const params = event.params ?? {};
+      const decision = downloadDecision(this.policy, {
+        name: params.suggestedFilename ?? "download",
+        totalBytes: 0,
+      });
+      this.downloads.set(params.guid, {
+        spaceId: 0,
+        name: sanitizeDownloadName(params.suggestedFilename),
+        ...(decision.blocked ? { blocked: decision.blocked } : {}),
+      });
+      if (decision.blocked) {
+        await this.chrome.bridge
+          .call("Browser.cancelDownload", { guid: params.guid })
+          .catch(() => {});
+        await this.auditWrite({
+          action: "download",
+          decision: "deny",
+          reason: decision.blocked,
+          result: { ok: false },
+        });
+      }
+      return;
+    }
+    if (event.method === "Browser.downloadProgress") {
+      const params = event.params ?? {};
+      if (params.state === "inProgress") {
+        const total = Number(params.totalBytes ?? 0);
+        const received = Number(params.receivedBytes ?? 0);
+        if (
+          Math.max(total, received) > this.policy.download.maxBytes &&
+          !this.downloads.get(params.guid)?.blocked
+        ) {
+          this.downloads.set(params.guid, {
+            spaceId: 0,
+            name: "download",
+            blocked: "download_too_large",
+          });
+          await this.chrome.bridge
+            .call("Browser.cancelDownload", { guid: params.guid })
+            .catch(() => {});
+          await this.auditWrite({
+            action: "download",
+            decision: "deny",
+            reason: "download_too_large",
+            result: { ok: false, bytes: received },
+          });
+        }
+        return;
+      }
+      if (params.state !== "completed" || !this.downloadRoot) return;
+      let spaceDir: string | undefined;
+      let source: string | undefined;
+      for (const entry of await readdir(this.downloadRoot).catch(() => [])) {
+        if (entry === "tasks") continue;
+        const candidate = joinPath(this.downloadRoot, entry, params.guid);
+        if (
+          await stat(candidate)
+            .then((s) => s.isFile())
+            .catch(() => false)
+        ) {
+          spaceDir = entry;
+          source = candidate;
+          break;
+        }
+      }
+      if (!source || !spaceDir) return;
+      const known = this.downloads.get(params.guid);
+      if (known?.blocked) {
+        await unlink(source).catch(() => {});
+        await this.auditWrite({
+          taskSpace: Number(spaceDir),
+          action: "download",
+          decision: "deny",
+          reason: known.blocked,
+        });
+        return;
+      }
+      const name = sanitizeDownloadName(known?.name ?? "download");
+      const decision = downloadDecision(this.policy, { name });
+      const tasks = joinPath(this.downloadRoot, "tasks", spaceDir);
+      await mkdir(tasks, { recursive: true, mode: 0o700 }).catch(() => {});
+      const target = joinPath(
+        tasks,
+        `${Date.now()}-${params.guid.slice(0, 8)}-${name}`,
+      );
+      if (decision.blocked) {
+        await unlink(source).catch(() => {});
+        await this.auditWrite({
+          taskSpace: Number(spaceDir),
+          action: "download",
+          decision: "deny",
+          reason: decision.blocked,
+        });
+        return;
+      }
+      await rename(source, target).catch(() => {});
+      await chmod(target, 0o600).catch(() => {});
+      const info = await stat(target).catch(() => undefined);
+      this.downloadInfo.set(Number(spaceDir), {
+        path: redactPath(target),
+        rawPath: target,
+        size: info?.size ?? 0,
+        suggestedFilename: name,
+        blocked: false,
+      });
+      await this.auditWrite({
+        taskSpace: Number(spaceDir),
+        action: "download",
+        decision: "allow",
+        result: { ok: true, bytes: info?.size ?? 0 },
+      });
+      return;
+    }
+    if (
+      event.method === "Page.javascriptDialogOpening" ||
+      event.method === "Page.javascriptDialogClosed"
+    ) {
+      await this.handleDialogEvent(event);
+    }
+  }
+
+  private async handleDialogEvent(event: any) {
+    const sessionId = event.sessionId;
+    if (!sessionId) return;
+    if (event.method === "Page.javascriptDialogClosed") {
+      const timer = this.dialogTimers.get(sessionId);
+      if (timer) clearTimeout(timer);
+      this.dialogTimers.delete(sessionId);
+      return;
+    }
+    const params = event.params ?? {};
+    const kind = dialogKind(params.type);
+    let spaceId = 0;
+    for (const client of this.clients)
+      for (const [id, session] of client.sessions)
+        if (id === sessionId) spaceId = session.spaceId;
+    const messageHash = createHash("sha256")
+      .update(String(params.message ?? ""))
+      .digest("hex");
+    const decision = dialogDecision(this.policy, kind);
+    this.dialogHistory.push({
+      kind,
+      messageHash,
+      decision: decision.hold ? "hold" : "auto",
+      by: decision.hold ? "policy-hold" : "policy",
+    });
+    if (this.dialogHistory.length > 40) this.dialogHistory.shift();
+    await this.auditWrite({
+      taskSpace: spaceId || undefined,
+      action: `dialog.${kind}`,
+      decision: decision.hold ? "hold" : "allow",
+      result: { ok: true },
+    });
+    const handle = () =>
+      this.chrome.bridge
+        .call(
+          "Page.handleJavaScriptDialog",
+          { accept: decision.accept, promptText: decision.promptText },
+          sessionId,
+        )
+        .catch(() => {});
+    if (!decision.hold) {
+      await handle();
+      return;
+    }
+    if (this.policy.dialog.ttlMs > 0) {
+      const timer = setTimeout(() => {
+        this.dialogTimers.delete(sessionId);
+        void handle();
+        void this.auditWrite({
+          taskSpace: spaceId || undefined,
+          action: `dialog.${kind}`,
+          decision: "deny",
+          reason: "dialog_ttl",
+        });
+      }, this.policy.dialog.ttlMs);
+      timer.unref?.();
+      this.dialogTimers.set(sessionId, timer);
+    }
+  }
+
   private forgetSession(client: Client, id: string) {
     for (const [child, value] of client.sessions)
       if (value.parent === id) this.forgetSession(client, child);
@@ -370,6 +606,146 @@ export class LinuxHost {
       client.discovery.delete(spaceId);
     }
   }
+  private async applySpacePolicy(space: any) {
+    const policy = this.policy;
+    if (policy.permissions.enforce) {
+      let unenforced = false;
+      for (const name of policy.permissions.denied) {
+        try {
+          await this.chrome.bridge.call("Browser.setPermission", {
+            permission: { name },
+            setting: "denied",
+            browserContextId: space.browserContextId,
+          });
+        } catch (error: any) {
+          if (error?.code === -32601) unenforced = true;
+        }
+      }
+      this.permissionsUnenforced = unenforced;
+    }
+    if (this.downloadRoot && policy.tier !== "open") {
+      const downloadPath = joinPath(this.downloadRoot, String(space.id));
+      await mkdir(downloadPath, { recursive: true, mode: 0o700 }).catch(
+        () => {},
+      );
+      try {
+        await this.chrome.bridge.call("Browser.setDownloadBehavior", {
+          behavior: "allowAndName",
+          browserContextId: space.browserContextId,
+          downloadPath,
+          eventsEnabled: true,
+        });
+      } catch (error) {
+        await this.auditWrite({
+          taskSpace: space.id,
+          action: "download.behavior",
+          decision: "deny",
+          reason: "download_behavior_unavailable",
+          result: { ok: false },
+        });
+      }
+    }
+  }
+
+  private permissionOrigins = new Set<string>();
+
+  private async applyPermissionsForOrigin(spaceId: number, url: unknown) {
+    if (!this.policy.permissions.enforce || typeof url !== "string") return;
+    let origin: string;
+    try {
+      origin = new URL(url).origin;
+    } catch {
+      return;
+    }
+    if (!origin || origin === "null") return;
+    const key = `${spaceId}|${origin}`;
+    if (this.permissionOrigins.has(key)) return;
+    const space = this.spaces.require(spaceId, false);
+    let unenforced = false;
+    for (const name of this.policy.permissions.denied) {
+      try {
+        await this.chrome.bridge.call("Browser.setPermission", {
+          permission: { name },
+          setting: "denied",
+          origin,
+          browserContextId: space.browserContextId,
+        });
+      } catch (error: any) {
+        if (error?.code === -32601) unenforced = true;
+      }
+    }
+    this.permissionsUnenforced = unenforced;
+    if (!unenforced) this.permissionOrigins.add(key);
+    await this.auditWrite({
+      taskSpace: spaceId,
+      action: "permissions",
+      origin,
+      decision: unenforced ? "hold" : "allow",
+      ...(unenforced ? { reason: "permissions_unenforced" } : {}),
+    });
+  }
+
+  private async enforceCdpPolicy(spaceId: number, method: string, params: any) {
+    const policy = this.policy;
+    if (policy.tier === "open") return;
+    if (method === "Page.navigate")
+      await this.applyPermissionsForOrigin(spaceId, params?.url);
+    if (method === "Runtime.evaluate") {
+      const verdict = evalDenied(policy, params?.expression);
+      await this.auditWrite({
+        taskSpace: spaceId,
+        action: "eval",
+        decision: verdict.denied ? "deny" : "allow",
+        reason: verdict.denied ? "eval_requires_opt_in" : undefined,
+        sha256: verdict.sha256,
+        result: { ok: !verdict.denied, bytes: verdict.length },
+      });
+      if (verdict.denied) throw new PolicyError("eval_requires_opt_in");
+      return;
+    }
+    if (method === "DOM.setFileInputFiles") {
+      const result = await assertUploadAllowed({
+        files: params?.files ?? [],
+        stateDir: this.downloadRoot
+          ? joinPath(this.downloadRoot, "..")
+          : undefined,
+        agentWorkspace: process.env.EGO_BROWSER_AGENT_WORKSPACE,
+      }).catch(async (error) => {
+        await this.auditWrite({
+          taskSpace: spaceId,
+          action: "upload",
+          decision: "deny",
+          reason: error?.reason ?? "upload_denied",
+        });
+        throw error;
+      });
+      await this.auditWrite({
+        taskSpace: spaceId,
+        action: "upload",
+        decision: "allow",
+        result: { ok: true, bytes: result.totalBytes },
+        sha256: result.files
+          .map((file: any) => file.sha256)
+          .filter(Boolean)
+          .join(","),
+      });
+      return;
+    }
+    // Methods the task-scoped bridge already rejects keep their existing
+    // EGO_CDP_SEND_FAILED; the policy only tightens methods it would allow.
+    const policyApplies =
+      method.startsWith("Network.") || method === "Page.setBypassCSP";
+    if (policyApplies && cdpBlocked(policy, method)) {
+      await this.auditWrite({
+        taskSpace: spaceId,
+        action: `cdp.${method}`,
+        decision: "deny",
+        reason: "cdp_blocked",
+      });
+      throw new PolicyError("cdp_blocked");
+    }
+  }
+
   async cdp(client: Client, spaceId: number, message: any) {
     const space = this.spaces.require(spaceId);
     const epoch = this.epochs.get(spaceId) ?? 0;
@@ -386,6 +762,7 @@ export class LinuxHost {
     const { method, sessionId } = message;
     const params = { ...(message.params ?? {}) };
     if (typeof method !== "string") invalid("CDP method required");
+    await this.enforceCdpPolicy(spaceId, method, params);
     let session: Session | undefined;
     if (sessionId) {
       session = client.sessions.get(sessionId);
@@ -501,6 +878,10 @@ export class LinuxHost {
           hostVersion: HOST_VERSION,
           headless: this.chrome.headless,
         };
+      case "dialogs":
+        return { dialogs: this.dialogHistory.slice(-20) };
+      case "downloadInfo":
+        return this.downloadInfo.get(spaceId) ?? null;
       case "listProfiles":
         return this.spaces.listProfiles();
       case "listTaskSpaces":
@@ -508,6 +889,7 @@ export class LinuxHost {
       case "createTaskSpace": {
         const space = await this.spaces.createTaskSpace(args[0], args[1]);
         try {
+          await this.applySpacePolicy(space);
           await this.chrome.bridge.call("Target.createTarget", {
             url: "about:blank",
             browserContextId: space.browserContextId,
@@ -790,6 +1172,9 @@ export async function runLinuxHost(directory: string) {
       }
     });
   });
+  // Remove the chmod window: owner rwx, no group/other. (0o177 would strip
+  // owner execute from directories Chrome creates under its profile.)
+  process.umask(0o077);
   // Binding is the startup lock. A competing host exits before spawning Chrome.
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -818,7 +1203,7 @@ export async function runLinuxHost(directory: string) {
       await chrome.close();
       throw new Error("Linux host stopped during startup");
     }
-    host = new LinuxHost(chrome);
+    host = new LinuxHost(chrome, directory);
     chrome.process.once("exit", () => {
       if (!stopping) void close();
     });

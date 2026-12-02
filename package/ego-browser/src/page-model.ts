@@ -38,6 +38,8 @@ import {
 } from "./driver/settle.js";
 import {
   captureScreenshotForSession,
+  pageDialogs,
+  pageDownloadInfo,
   snapshotRaw,
   type CaptureScreenshotOptions,
   type SnapshotOptions,
@@ -2654,6 +2656,18 @@ class Page {
     return this.#services.gate.withPage(page, ({ sessionId }) =>
       this.#services.drainEvents(sessionId),
     );
+  }
+
+  /** Last 20 dialog decisions recorded by the Linux host. */
+  async dialogs(): Promise<any[]> {
+    validatePublicApiOptions("Page.dialogs", {});
+    return pageDialogs();
+  }
+
+  /** Metadata for the latest completed download in this task space. */
+  async downloadInfo(): Promise<any> {
+    validatePublicApiOptions("Page.downloadInfo", {});
+    return pageDownloadInfo();
   }
 
   async screenshot(options: PageScreenshotOptions = {}): Promise<string> {

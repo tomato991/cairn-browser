@@ -455,6 +455,9 @@ async function main() {
         metrics["heal.ambiguous"] = quality.healAmbiguous ?? 0;
         metrics["heal.miss"] = quality.healMiss ?? 0;
         metrics["heal.wrongClick"] = quality.healWrongClick ?? 0;
+        metrics["policy.blockedCdp"] = quality.policyCdpDenied ?? 0;
+        if (Array.isArray(quality.policyEvalMs) && quality.policyEvalMs.length)
+          metrics["policy.evalMs"] = summarize(quality.policyEvalMs);
       }
     }
 

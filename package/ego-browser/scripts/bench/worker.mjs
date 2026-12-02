@@ -179,8 +179,18 @@ async function runQuality() {
     healMiss: 0,
     healWrongClick: 0,
     retryCount: 0,
+    policyCdpDenied: 0,
+    policyEvalMs: [],
   };
   for (let round = 0; round < rounds; round++) {
+    const evalStarted = performance.now();
+    await page.evaluate("1");
+    counters.policyEvalMs.push(performance.now() - evalStarted);
+    try {
+      await page.cdp("Network.getCookies", {});
+    } catch {
+      counters.policyCdpDenied += 1;
+    }
     if (fixture["spa-items"]) {
       await page.goto(fixture["spa-items"].url);
       await settle(page, fixture["spa-items"]);
