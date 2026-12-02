@@ -2,6 +2,11 @@ import type { CdpCall } from "./bridge.js";
 import { egoError, invalid } from "./task-spaces.js";
 import { estimateTokens, truncateSnapshotName } from "../snapshot-tokens.js";
 import {
+  buildFingerprints,
+  type RefFingerprint,
+  type SnapshotNode,
+} from "./ref-fingerprint.js";
+import {
   axNodeFields,
   computeSnapshotDiff,
   fallbackDiff,
@@ -133,6 +138,7 @@ const headingRoles = new Set([
 const probeFunction =
   "function () { const e = this.nodeType === 1 ? this : this.parentElement; if (!e) return { visible: false }; const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return { visible: r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth && s.visibility !== 'hidden' && s.display !== 'none', above: r.bottom <= 0, below: r.top >= innerHeight, loc: this.id && document.querySelectorAll('#' + CSS.escape(this.id)).length === 1 ? 'css:#' + CSS.escape(this.id) : undefined }; }";
 const probeConcurrency = 16;
+const fingerprintConcurrency = 16;
 const defaultNameLimit = 200;
 const textNameLimit = 400;
 const budgetNameLimit = 80;
@@ -181,6 +187,110 @@ type PNode = {
   loc?: string;
   fields?: Record<string, string | number | boolean | null>;
 };
+
+type SnapshotRefEntry = {
+  backendNodeId?: number;
+  fingerprint?: RefFingerprint;
+  [key: string]: unknown;
+};
+
+function readFingerprintAttrs(
+  attributes: unknown,
+): SnapshotNode["attrs"] | undefined {
+  if (!Array.isArray(attributes)) return undefined;
+  const pairs = new Map<string, string>();
+  for (let index = 0; index + 1 < attributes.length; index += 2)
+    pairs.set(String(attributes[index]), String(attributes[index + 1]));
+  const attrs: NonNullable<SnapshotNode["attrs"]> = {};
+  const id = pairs.get("id");
+  if (id !== undefined) attrs.id = id;
+  const testid = pairs.get("data-testid") ?? pairs.get("data-test");
+  if (testid !== undefined) attrs.testid = testid;
+  const name = pairs.get("name");
+  if (name !== undefined) attrs.name = name;
+  const type = pairs.get("type");
+  if (type !== undefined) attrs.type = type;
+  const href = pairs.get("href");
+  if (href !== undefined) attrs.href = href;
+  return Object.keys(attrs).length ? attrs : undefined;
+}
+
+/**
+ * Collect structured fingerprints for the rendered nodes and attach them to
+ * the matching refs. Attributes are read only for interactive refs, in
+ * bounded parallel batches; a failed read leaves that node without attrs.
+ */
+async function attachFingerprints(
+  nodes: SnapshotNode[],
+  refs: SnapshotRefEntry[],
+  cdp: CdpCall,
+): Promise<void> {
+  if (!nodes.length || !refs.length) return;
+  const refIds = new Set(
+    refs
+      .map((ref) => ref.backendNodeId)
+      .filter((id): id is number => Number.isSafeInteger(id)),
+  );
+  const targets = nodes.filter(
+    (node) =>
+      node.backendNodeId !== undefined &&
+      refIds.has(node.backendNodeId) &&
+      interactiveRoles.has(node.role),
+  );
+  if (targets.length) {
+    let nodeIds: number[] = [];
+    try {
+      // The frontend node ids used by getAttributes need a requested document.
+      await cdp("DOM.getDocument", { depth: 0 });
+      const pushed = await cdp("DOM.pushNodesByBackendIdsToFrontend", {
+        backendNodeIds: targets.map((node) => node.backendNodeId),
+      });
+      if (
+        Array.isArray(pushed?.nodeIds) &&
+        pushed.nodeIds.length === targets.length
+      )
+        nodeIds = pushed.nodeIds;
+    } catch {
+      // Attribute capture is best effort; the name-based fingerprint stands.
+    }
+    await mapLimit(
+      targets.flatMap((node, index) =>
+        nodeIds[index] === undefined ? [] : [{ node, nodeId: nodeIds[index] }],
+      ),
+      fingerprintConcurrency,
+      async ({ node, nodeId }) => {
+        try {
+          const response = await cdp("DOM.getAttributes", { nodeId });
+          const attrs = readFingerprintAttrs(response?.attributes);
+          if (attrs) node.attrs = attrs;
+        } catch {
+          // An element that detached mid-snapshot still gets a fingerprint.
+        }
+      },
+    );
+  }
+  const fingerprints = buildFingerprints(nodes);
+  for (const ref of refs) {
+    if (ref.backendNodeId === undefined) continue;
+    const fingerprint = fingerprints.get(ref.backendNodeId);
+    if (fingerprint) ref.fingerprint = fingerprint;
+  }
+}
+
+function collectSnapshotNodes(roots: PNode[]): SnapshotNode[] {
+  const out: SnapshotNode[] = [];
+  const visit = (node: PNode, depth: number) => {
+    out.push({
+      ...(node.id === undefined ? {} : { backendNodeId: node.id }),
+      role: node.role,
+      name: node.name,
+      depth,
+    });
+    for (const child of node.children) visit(child, depth + 1);
+  };
+  for (const root of roots) visit(root, 0);
+  return out;
+}
 
 type ProbeState = {
   visible: boolean;
@@ -925,6 +1035,7 @@ export class LinuxSnapshot {
         estTokens = rendered.estTokens;
         records = (rendered as { nodes?: DiffNode[] }).nodes;
       }
+      await attachFingerprints(collectSnapshotNodes(treeNodes), refs, this.cdp);
       const truncated = Boolean(
         droppedByTier &&
         Object.values(droppedByTier).some((count) => count > 0),
@@ -993,19 +1104,21 @@ export class LinuxSnapshot {
       const probe =
         scope === "only_within_viewport" || opts.includeStableLocator === true;
       const decisions = new Map<string, Decision>();
+      const depths = new Map<string, number>();
       // Decide visibility level by level so a node's geometry probe is batched
       // with its siblings. Children still inherit the final parent visibility,
       // exactly as the per-node depth-first walk did.
-      let level: Array<{ node: any; parentVisible: boolean }> = [
-        { node: root, parentVisible: true },
+      let level: Array<{ node: any; parentVisible: boolean; depth: number }> = [
+        { node: root, parentVisible: true, depth: 0 },
       ];
       while (level.length) {
         const current = level;
         level = [];
         const processed: Array<{ node: any; decision: Decision }> = [];
         const pending: Decision[] = [];
-        for (const { node, parentVisible } of current) {
+        for (const { node, parentVisible, depth } of current) {
           if (!node || decisions.has(node.nodeId)) continue;
+          depths.set(node.nodeId, depth);
           const role = node.role?.value ?? "generic";
           const name = node.name?.value ?? "";
           const id = node.backendDOMNodeId;
@@ -1052,9 +1165,11 @@ export class LinuxSnapshot {
             level.push({
               node: tree.get(child),
               parentVisible: decision.visible,
+              depth: (depths.get(node.nodeId) ?? 0) + 1,
             });
       }
       const refs: Array<any> = [];
+      const snapshotNodes: SnapshotNode[] = [];
       const lines: string[] = [];
       const records: DiffNode[] = [];
       const emitted = new Set<string>();
@@ -1071,6 +1186,12 @@ export class LinuxSnapshot {
         const decision = decisions.get(node.nodeId);
         if (!decision) return;
         emitted.add(node.nodeId);
+        snapshotNodes.push({
+          ...(decision.id === undefined ? {} : { backendNodeId: decision.id }),
+          role: decision.role,
+          name: decision.name,
+          depth: depths.get(node.nodeId) ?? 0,
+        });
         const key =
           decision.id !== undefined
             ? nodeKey(diffContext?.documentKey, decision.id, "")
@@ -1137,6 +1258,7 @@ export class LinuxSnapshot {
       const rootRole = root.role?.value ?? "generic";
       indices.set(rootRole, 1);
       visit(root, 0, undefined, 0, []);
+      await attachFingerprints(snapshotNodes, refs, this.cdp);
       const content = lines.join("\n");
       return withDiff(
         { content, refs },

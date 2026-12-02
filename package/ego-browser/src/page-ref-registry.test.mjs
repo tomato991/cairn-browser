@@ -199,3 +199,76 @@ test("invalidateBackends marks only the removed backend nodes stale", () => {
   assert.equal(registry.isInvalidated("page", "12"), true);
   assert.equal(registry.forTarget("page").get("12"), undefined);
 });
+
+test("fingerprints survive registration, export and restore", () => {
+  const fingerprint = {
+    role: "button",
+    normalizedName: "save",
+    landmarkPath: ["main"],
+    id: "save",
+    index: 0,
+    uniqueAtCapture: true,
+    frameId: "frame-1",
+    name: "Save",
+  };
+  const registry = new PageRefRegistry();
+  registry.replace("page", [
+    {
+      refId: 1,
+      backendNodeId: 42,
+      frameId: "frame-1",
+      frameProvenance: "frame",
+      documentId: "doc-1",
+      role: "button",
+      name: "Save",
+      fingerprint,
+    },
+  ]);
+  assert.deepEqual(registry.getRef("page", "1").fingerprint, fingerprint);
+
+  const restored = new PageRefRegistry();
+  restored.restore("page", registry.exportState("page"));
+  assert.deepEqual(restored.getRef("page", "1").fingerprint, fingerprint);
+
+  // A merge without a fingerprint keeps the stored one for the same document.
+  restored.merge("page", [
+    {
+      refId: 1,
+      backendNodeId: 42,
+      frameId: "frame-1",
+      frameProvenance: "frame",
+      documentId: "doc-1",
+      role: "button",
+      name: "Save",
+    },
+  ]);
+  assert.deepEqual(restored.getRef("page", "1").fingerprint, fingerprint);
+});
+
+test("persisted refs reject malformed fingerprints", () => {
+  const base = {
+    refId: "1",
+    backendNodeId: 42,
+    active: true,
+  };
+  for (const fingerprint of [
+    null,
+    "fingerprint",
+    { role: "button", normalizedName: "x" },
+    {
+      role: "button",
+      normalizedName: "x",
+      landmarkPath: "main",
+      index: 0,
+      uniqueAtCapture: true,
+    },
+  ])
+    assert.throws(
+      () =>
+        validatePageRefState({
+          nextRef: 2,
+          refs: [{ ...base, fingerprint }],
+        }),
+      /Invalid persisted Page refs/,
+    );
+});

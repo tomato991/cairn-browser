@@ -41,7 +41,7 @@ import {
   redactCredentialRefs,
 } from "./security/action-policy.js";
 import { resolveCredential } from "./security/credential-store.js";
-import { healVerdict, matchStaleCandidates } from "./linux/stale-heal.js";
+import { matchHealCandidates } from "./linux/stale-heal.js";
 import {
   bodyMimeAllowed,
   redactJsonTokens,
@@ -4246,9 +4246,7 @@ class Page {
       includeStableLocator: false,
     });
     await this.#registerSnapshotRefs(page, result, false);
-    const verdict = healVerdict(
-      matchStaleCandidates(entry, result?.refs || []),
-    );
+    const verdict = matchHealCandidates(entry, result?.refs || []);
     if (verdict.kind === "none")
       throw new ElementResolutionError(
         `Stale ref: @${refId}; take a new snapshot`,

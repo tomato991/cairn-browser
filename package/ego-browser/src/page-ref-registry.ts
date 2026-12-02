@@ -1,4 +1,5 @@
 import { RefMap } from "./ref-map.js";
+import type { RefFingerprint } from "./linux/ref-fingerprint.js";
 
 const MAX_INVALIDATED_REFS_PER_TARGET = 10_000;
 
@@ -10,6 +11,7 @@ type SnapshotRef = {
   role?: string;
   name?: string;
   documentId?: string;
+  fingerprint?: RefFingerprint;
 };
 
 type StoredRef = SnapshotRef & {
@@ -111,6 +113,11 @@ export class PageRefRegistry {
           throw new Error("Page ref ids exhausted");
       }
       ref.refId = Number(refId);
+      const fingerprint =
+        ref.fingerprint ??
+        (previous?.documentId === ref.documentId
+          ? previous?.fingerprint
+          : undefined);
       const stored: StoredRef = {
         refId,
         backendNodeId: ref.backendNodeId,
@@ -120,6 +127,7 @@ export class PageRefRegistry {
         frameProvenance: ref.frameProvenance,
         documentId: ref.documentId,
         active: true,
+        ...(fingerprint ? { fingerprint } : {}),
       };
       byId.set(refId, stored);
       byIdentity.set(nodeIdentity(stored), stored);
@@ -222,7 +230,8 @@ export function validatePageRefState(value: unknown): PageRefState {
         ) ||
         [ref.frameId, ref.documentId, ref.role, ref.name].some(
           (value) => value !== undefined && typeof value !== "string",
-        )
+        ) ||
+        !isValidFingerprint(ref.fingerprint)
       )
         return true;
       ids.add(ref.refId);
@@ -239,6 +248,27 @@ function nodeIdentity(ref: SnapshotRef): string {
     ref.backendNodeId,
     ref.documentId ?? null,
   ]);
+}
+
+function isValidFingerprint(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const fingerprint = value as RefFingerprint;
+  return (
+    typeof fingerprint.role === "string" &&
+    typeof fingerprint.normalizedName === "string" &&
+    Array.isArray(fingerprint.landmarkPath) &&
+    fingerprint.landmarkPath.every((entry) => typeof entry === "string") &&
+    Number.isSafeInteger(fingerprint.index) &&
+    typeof fingerprint.uniqueAtCapture === "boolean" &&
+    [
+      fingerprint.id,
+      fingerprint.testid,
+      fingerprint.attrName,
+      fingerprint.frameId,
+      fingerprint.name,
+    ].every((field) => field === undefined || typeof field === "string")
+  );
 }
 
 export function pageRefDocumentId(

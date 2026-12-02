@@ -76,6 +76,95 @@ test("snapshot failures reject with a stable code", async () => {
   );
 });
 
+test("refs carry structured fingerprints with interactive attributes only", async () => {
+  const tree = [
+    {
+      nodeId: "root",
+      backendDOMNodeId: 1,
+      role: { value: "RootWebArea" },
+      name: { value: "Demo" },
+      childIds: ["save", "email", "text"],
+    },
+    {
+      nodeId: "save",
+      backendDOMNodeId: 2,
+      role: { value: "button" },
+      name: { value: "Save" },
+    },
+    {
+      nodeId: "email",
+      backendDOMNodeId: 3,
+      role: { value: "textbox" },
+      name: { value: "Email" },
+    },
+    {
+      nodeId: "text",
+      backendDOMNodeId: 4,
+      role: { value: "StaticText" },
+      name: { value: "Label" },
+    },
+  ];
+  const attrCalls = [];
+  const make = () =>
+    new LinuxSnapshot(async (method, params) => {
+      if (method === "Accessibility.getFullAXTree") return { nodes: tree };
+      if (method === "DOM.pushNodesByBackendIdsToFrontend")
+        return { nodeIds: params.backendNodeIds };
+      if (method === "DOM.getAttributes") {
+        attrCalls.push(params.nodeId);
+        if (params.nodeId === 3) throw new Error("detached");
+        return {
+          attributes: [
+            "id",
+            "save",
+            "data-testid",
+            "t-save",
+            "name",
+            "save",
+            "class",
+            "primary",
+          ],
+        };
+      }
+      return {};
+    });
+
+  const pruned = await make().snapshot({ mode: "interactive" });
+  const byId = new Map(pruned.refs.map((ref) => [ref.backendNodeId, ref]));
+  assert.deepEqual(
+    { ...byId.get(2).fingerprint, landmarkPath: undefined },
+    {
+      role: "button",
+      normalizedName: "save",
+      landmarkPath: undefined,
+      id: "save",
+      testid: "t-save",
+      attrName: "save",
+      index: 0,
+      uniqueAtCapture: true,
+      name: "Save",
+    },
+  );
+  // A failed attribute read leaves the fingerprint in place without attrs.
+  assert.equal(byId.get(3).fingerprint.id, undefined);
+  assert.equal(byId.get(1).fingerprint.role, "RootWebArea");
+  // Attributes are read only for interactive refs.
+  assert.deepEqual(new Set(attrCalls), new Set([2, 3]));
+  assert.doesNotMatch(pruned.content, /fingerprint/);
+
+  attrCalls.length = 0;
+  const legacy = await make().snapshot({});
+  assert.equal(
+    legacy.refs.find((ref) => ref.backendNodeId === 2).fingerprint.id,
+    "save",
+  );
+  assert.equal(
+    legacy.refs.find((ref) => ref.backendNodeId === 4).fingerprint.role,
+    "StaticText",
+  );
+  assert.deepEqual(new Set(attrCalls), new Set([2, 3]));
+});
+
 test("nodes without a backend id inherit an invisible ancestor", async () => {
   const tree = [
     {
