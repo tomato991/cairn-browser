@@ -165,6 +165,7 @@ async function runQuality() {
   const rounds = config.qualityRounds ?? 3;
   const task = await taskSpace("bench-quality");
   const page = await task.newPage();
+  ego.useTaskSpace(task.spaceId);
   const fixture = Object.fromEntries(
     config.fixtures.map((item) => [item.name, item]),
   );
@@ -181,6 +182,8 @@ async function runQuality() {
     retryCount: 0,
     policyCdpDenied: 0,
     policyEvalMs: [],
+    downloadTotal: 0,
+    downloadDenied: 0,
   };
   for (let round = 0; round < rounds; round++) {
     const evalStarted = performance.now();
@@ -279,6 +282,27 @@ async function runQuality() {
       }
     }
   }
+  // Download interception: one safe and one executable download.
+  await page.goto(fixture["dup-buttons"]?.url ?? config.fixtures[0].url);
+  await page.evaluate(() => {
+    const add = (id, name) => {
+      const link = document.createElement("a");
+      link.id = id;
+      link.download = name;
+      link.href = "/api/items";
+      link.textContent = id;
+      document.body.appendChild(link);
+    };
+    add("bench-dl-safe", "bench-safe.txt");
+    add("bench-dl-evil", "bench-evil.sh");
+  });
+  await page.click("#bench-dl-safe").catch(() => {});
+  await page.waitForTimeout(500);
+  await page.click("#bench-dl-evil").catch(() => {});
+  await page.waitForTimeout(1000);
+  const stats = await ego.downloadStats().catch(() => ({}));
+  counters.downloadTotal = stats.total ?? 0;
+  counters.downloadDenied = stats.denied ?? 0;
   await page.close().catch(() => {});
   await task.finish({ keep: [] }).catch(() => {});
   emit({ mode: "quality", quality: counters });

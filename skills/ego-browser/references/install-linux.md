@@ -92,6 +92,29 @@ Stop the host and discard its contexts with:
 ego-browser stop
 ```
 
+## Security policy
+
+The default tier is `balanced` (`EGO_BROWSER_SECURITY=strict|balanced|open`).
+Uploads are checked against realpath roots, a secret-path blacklist, `..`
+traversal and size limits; downloads deny executable extensions and enforce a
+size cap, landing in `downloads/tasks/<space>/` at 0600. Audit is a 0600 JSONL
+log under `<state>/audit` with rotation and, in strict mode, a hash chain.
+Dangerous task-level CDP calls (Network cookie reads, `Page.setBypassCSP`) are
+denied; `Runtime.evaluate` is audited by hash and requires
+`EGO_BROWSER_ALLOW_EVAL=1` in strict. Every feature can be rolled back with
+`EGO_BROWSER_POLICY_{DOWNLOAD,UPLOAD,DIALOG,PERM,EVAL,AUDIT}=0`; `open` restores
+the old behavior.
+
+Permissions are set with `Browser.setPermission` for the page's origin (and
+the task's browser context) when it navigates. Chrome 158 accepts
+`geolocation`, `notifications`, `camera`, `microphone` and `midi`;
+`audioCapture`/`videoCapture` map to `microphone`/`camera`, and
+`clipboardReadWrite`, `idleDetection` and `sensors` are rejected by this Chrome
+build (no CDP name). `--deny-permission-prompts` was measured and does not
+change `navigator.permissions.query()`, so the CDP path is the enforced one.
+With the policy on, `navigator.permissions.query({name:"geolocation"}).state`
+returns `denied`.
+
 ## Fingerprint notes
 
 The launcher adds three Chrome-native flags by default; `EGO_CHROME_ANTI_DETECT=0`

@@ -60,16 +60,15 @@ export type SecurityPolicy = {
   audit: { enabled: boolean; hashChain: boolean };
 };
 
+// Chrome 158 accepts these CDP PermissionTypes. audioCapture/videoCapture are
+// exposed as microphone/camera; midiSysex is covered by midi. Clipboard,
+// idle-detection and sensors names are rejected by this Chrome build.
 const permissionNames = [
   "geolocation",
   "notifications",
-  "audioCapture",
-  "videoCapture",
+  "camera",
+  "microphone",
   "midi",
-  "midiSysex",
-  "clipboardReadWrite",
-  "idleDetection",
-  "sensors",
 ];
 
 export function resolveSecurityPolicy(
@@ -137,7 +136,7 @@ export function resolveSecurityPolicy(
           },
     permissions: {
       enforce: !permOff,
-      denied: permOff ? permissionNames : [],
+      denied: permOff ? [] : permissionNames,
       allowSanitizedClipboard: true,
     },
     eval: evalOff

@@ -92,6 +92,8 @@ export class LinuxHost {
   private dialogHistory: any[] = [];
   private dialogTimers = new Map<string, NodeJS.Timeout>();
   private permissionsUnenforced = false;
+  private downloadTotal = 0;
+  private downloadDenied = 0;
   private identity: Promise<{ ua: string; version: string } | null> | undefined;
   private prewarm = process.env.EGO_AX_PREWARM !== "0";
   private tail: Promise<unknown> = Promise.resolve();
@@ -345,6 +347,8 @@ export class LinuxHost {
         name: params.suggestedFilename ?? "download",
         totalBytes: 0,
       });
+      this.downloadTotal += 1;
+      if (decision.blocked) this.downloadDenied += 1;
       this.downloads.set(params.guid, {
         spaceId: 0,
         name: sanitizeDownloadName(params.suggestedFilename),
@@ -662,6 +666,8 @@ export class LinuxHost {
     if (this.permissionOrigins.has(key)) return;
     const space = this.spaces.require(spaceId, false);
     let unenforced = false;
+    const errors: string[] = [];
+    let applied = 0;
     for (const name of this.policy.permissions.denied) {
       try {
         await this.chrome.bridge.call("Browser.setPermission", {
@@ -670,8 +676,13 @@ export class LinuxHost {
           origin,
           browserContextId: space.browserContextId,
         });
+        applied += 1;
       } catch (error: any) {
         if (error?.code === -32601) unenforced = true;
+        else
+          errors.push(
+            `${name}:${String(error?.message ?? error).slice(0, 60)}`,
+          );
       }
     }
     this.permissionsUnenforced = unenforced;
@@ -681,7 +692,13 @@ export class LinuxHost {
       action: "permissions",
       origin,
       decision: unenforced ? "hold" : "allow",
-      ...(unenforced ? { reason: "permissions_unenforced" } : {}),
+      reason: unenforced ? "permissions_unenforced" : undefined,
+      result: {
+        ok: errors.length === 0,
+        applied,
+        errors: errors.length ? errors : undefined,
+        context: space.browserContextId,
+      },
     });
   }
 
@@ -880,6 +897,11 @@ export class LinuxHost {
         };
       case "dialogs":
         return { dialogs: this.dialogHistory.slice(-20) };
+      case "downloadStats":
+        return {
+          total: this.downloadTotal,
+          denied: this.downloadDenied,
+        };
       case "downloadInfo":
         return this.downloadInfo.get(spaceId) ?? null;
       case "listProfiles":

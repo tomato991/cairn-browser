@@ -456,6 +456,11 @@ async function main() {
         metrics["heal.miss"] = quality.healMiss ?? 0;
         metrics["heal.wrongClick"] = quality.healWrongClick ?? 0;
         metrics["policy.blockedCdp"] = quality.policyCdpDenied ?? 0;
+        metrics["download.total"] = quality.downloadTotal ?? 0;
+        metrics["download.denied"] = quality.downloadDenied ?? 0;
+        metrics["download.blockRate"] = quality.downloadTotal
+          ? (quality.downloadDenied ?? 0) / quality.downloadTotal
+          : 0;
         if (Array.isArray(quality.policyEvalMs) && quality.policyEvalMs.length)
           metrics["policy.evalMs"] = summarize(quality.policyEvalMs);
       }

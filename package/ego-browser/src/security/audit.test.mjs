@@ -53,3 +53,20 @@ test("audit rotates at the configured size", async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("balanced audit write failures warn instead of failing; strict rejects", async () => {
+  const errors = [];
+  const balanced = new AuditLog({
+    dir: "/root/ego-audit-unwritable",
+    tier: "balanced",
+    onError: (error) => errors.push(error.message),
+  });
+  await balanced.write({ action: "eval", decision: "allow" });
+  assert.equal(errors.length, 1);
+  const strict = new AuditLog({
+    dir: "/root/ego-audit-unwritable",
+    tier: "strict",
+    hashChain: true,
+  });
+  await assert.rejects(strict.write({ action: "upload", decision: "deny" }));
+});
