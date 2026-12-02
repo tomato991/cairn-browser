@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  armSettle,
   decideSettle,
   resolveSettleSettings,
+  settlePage,
   settleRelevantRequest,
 } from "../../dist/src/driver/settle.js";
 
@@ -40,49 +42,67 @@ test("settle settings are off by default and clamp the quiet window", () => {
   );
 });
 
-test("network filtering excludes long polls, sockets, media, analytics and data URLs", () => {
+test("network filtering uses host denylists and only backgrounds pre-settle long polls", () => {
   const now = 10_000;
+  const started = 9_000;
+  const relevant = (request) => settleRelevantRequest(request, now, started);
   assert.equal(
-    settleRelevantRequest(
-      { requestId: "1", url: "https://a/x", type: "XHR", startedAt: now - 100 },
-      now,
-    ),
+    relevant({
+      requestId: "1",
+      url: "https://a/x",
+      type: "XHR",
+      startedAt: now - 100,
+    }),
     true,
   );
   assert.equal(
-    settleRelevantRequest(
-      { requestId: "2", url: "https://a/collect", startedAt: now - 100 },
-      now,
-    ),
+    relevant({
+      requestId: "2",
+      url: "https://www.google-analytics.com/collect",
+      startedAt: now,
+    }),
     false,
   );
   assert.equal(
-    settleRelevantRequest(
-      { requestId: "3", url: "https://a/x", type: "WebSocket", startedAt: now },
-      now,
-    ),
+    relevant({
+      requestId: "3",
+      url: "https://a/x",
+      type: "WebSocket",
+      startedAt: now,
+    }),
     false,
   );
   assert.equal(
-    settleRelevantRequest(
-      { requestId: "4", url: "data:text/plain,x", startedAt: now },
-      now,
-    ),
+    relevant({ requestId: "4", url: "data:text/plain,x", startedAt: now }),
     false,
   );
   assert.equal(
-    settleRelevantRequest(
-      { requestId: "5", url: "https://a/x", startedAt: now - 2000 },
-      now,
-    ),
+    relevant({ requestId: "5", url: "https://a/x", startedAt: started - 2000 }),
     false,
   );
   assert.equal(
-    settleRelevantRequest(
-      { requestId: "6", url: "https://a/sentry/ingest", startedAt: now },
-      now,
-    ),
+    relevant({
+      requestId: "6",
+      url: "https://api.example.com/track/123",
+      startedAt: now,
+    }),
+    true,
+  );
+  assert.equal(
+    relevant({
+      requestId: "7",
+      url: "https://cdn.segment.io/v1/p",
+      startedAt: now,
+    }),
     false,
+  );
+  assert.equal(
+    relevant({
+      requestId: "8",
+      url: "https://a/slow",
+      startedAt: started + 10,
+    }),
+    true,
   );
 });
 
@@ -143,4 +163,244 @@ test("settled results always have no relevant inflight requests and terminate", 
     assert.ok(timeout);
     if (inflight > 0) assert.equal(timeout.settled, false);
   }
+});
+
+function fakeSettleServices(options = {}) {
+  const calls = [];
+  return {
+    calls,
+    pendingDialog: () => options.pending === true,
+    pageNetworkSessions: async () => (options.tracking === false ? [] : ["s"]),
+    cdp: async (method, params) => {
+      calls.push({ method, params });
+      if (options.hanging) return new Promise(() => {});
+      return options.evaluate ? options.evaluate(params) : {};
+    },
+  };
+}
+
+test("a pending dialog returns before any CDP call", async () => {
+  const services = fakeSettleServices({ pending: true, hanging: true });
+  const started = Date.now();
+  const result = await settlePage(
+    services,
+    "s",
+    { quietMs: 200, maxMs: 5000 },
+    () => ({
+      tracking: true,
+      inflight: [],
+      lastActivityAt: 0,
+      navigationEpoch: 0,
+      pendingDialog: true,
+    }),
+  );
+  assert.equal(result.reason, "dialog");
+  assert.equal(result.settled, true);
+  assert.equal(services.calls.length, 0);
+  assert.ok(Date.now() - started < 300);
+});
+
+test("a hanging evaluate cannot stall settle past the cap", async () => {
+  const services = fakeSettleServices({ hanging: true });
+  const started = Date.now();
+  const result = await settlePage(
+    services,
+    "s",
+    { quietMs: 200, maxMs: 450 },
+    () => ({
+      tracking: true,
+      inflight: [],
+      lastActivityAt: 0,
+      navigationEpoch: 0,
+      pendingDialog: false,
+    }),
+  );
+  assert.equal(result.settled, false);
+  assert.ok(Date.now() - started < 2000);
+});
+
+test("untracked network is reported as unavailable", async () => {
+  const services = fakeSettleServices({
+    tracking: false,
+    evaluate: () => ({
+      result: {
+        value: {
+          mutations: 0,
+          batches: 0,
+          last: 0,
+          now: 0,
+          unavailable: false,
+        },
+      },
+    }),
+  });
+  const result = await settlePage(
+    services,
+    "s",
+    { quietMs: 150, maxMs: 300 },
+    () => ({
+      tracking: false,
+      inflight: [],
+      lastActivityAt: 0,
+      navigationEpoch: 0,
+      pendingDialog: false,
+    }),
+  );
+  assert.equal(result.networkUnavailable, true);
+});
+
+test("maxMs rejects NaN and clamps to the action budget", () => {
+  assert.deepEqual(resolveSettleSettings({ maxMs: Number.NaN }, {}), {
+    quietMs: 200,
+    maxMs: 5000,
+  });
+  assert.deepEqual(resolveSettleSettings({ quietMs: Number.NaN }, {}), {
+    quietMs: 200,
+    maxMs: 5000,
+  });
+  assert.equal(resolveSettleSettings(true, {}, 1200).maxMs, 1200);
+});
+
+test("a pre-armed observer keeps action mutations in the sample", async () => {
+  let pageMutations = 10;
+  const services = fakeSettleServices({
+    evaluate: () => ({
+      result: {
+        value: {
+          mutations: pageMutations,
+          batches: 1,
+          last: 0,
+          now: 0,
+          unavailable: false,
+        },
+      },
+    }),
+  });
+  await armSettle(services, "s");
+  pageMutations = 15;
+  const result = await settlePage(
+    services,
+    "s",
+    { quietMs: 150, maxMs: 400 },
+    () => ({
+      tracking: true,
+      inflight: [],
+      lastActivityAt: 0,
+      navigationEpoch: 0,
+      pendingDialog: false,
+    }),
+  );
+  assert.equal(result.mutations, 5);
+});
+
+test("navigation re-arms and reports navigation instead of stale mutations", async () => {
+  let clock = 0;
+  const services = fakeSettleServices({
+    evaluate: () => ({
+      result: {
+        value: {
+          mutations: clock >= 100 ? 0 : 5,
+          batches: clock >= 100 ? 0 : 1,
+          last: clock >= 100 ? 100 : 0,
+          now: clock,
+          unavailable: false,
+        },
+      },
+    }),
+  });
+  const result = await settlePage(
+    services,
+    "s",
+    { quietMs: 150, maxMs: 1000 },
+    () => ({
+      tracking: true,
+      inflight: [],
+      lastActivityAt: 0,
+      navigationEpoch: clock >= 100 ? 1 : 0,
+      pendingDialog: false,
+    }),
+    {
+      now: () => clock,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+    },
+  );
+  assert.equal(result.reason, "navigation");
+  assert.equal(result.mutations, 0);
+});
+
+test("activity timestamps use the runtime clock, not performance.now()", async () => {
+  const services = fakeSettleServices({
+    evaluate: () => ({
+      result: {
+        value: {
+          mutations: 0,
+          batches: 0,
+          last: 0,
+          now: 1_000_000,
+          unavailable: false,
+        },
+      },
+    }),
+  });
+  const result = await settlePage(
+    services,
+    "s",
+    { quietMs: 150, maxMs: 800 },
+    () => ({
+      tracking: true,
+      inflight: [
+        {
+          requestId: "poll",
+          url: "http://127.0.0.1/api/short-poll",
+          type: "Fetch",
+          startedAt: Date.now() - 5000,
+        },
+      ],
+      lastActivityAt: Date.now(),
+      navigationEpoch: 0,
+      pendingDialog: false,
+    }),
+  );
+  assert.equal(result.settled, true);
+  assert.notEqual(result.reason, "timeout-network");
+  assert.deepEqual(result.inflight, []);
+});
+
+test("one React-style batch burst is not treated as DOM noise", async () => {
+  let clock = 0;
+  const services = fakeSettleServices({
+    evaluate: () => ({
+      result: {
+        value: {
+          mutations: clock >= 1100 ? 10 : 0,
+          batches: clock >= 1100 ? 10 : 0,
+          last: clock >= 1100 ? 1100 : 0,
+          now: clock,
+          unavailable: false,
+        },
+      },
+    }),
+  });
+  const result = await settlePage(
+    services,
+    "s",
+    { quietMs: 200, maxMs: 3000 },
+    () => ({
+      tracking: true,
+      inflight: [],
+      lastActivityAt: 0,
+      navigationEpoch: 0,
+      pendingDialog: false,
+    }),
+    {
+      now: () => clock,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+    },
+  );
+  assert.notEqual(result.domNoise, true);
+  assert.ok(clock < 3000);
 });

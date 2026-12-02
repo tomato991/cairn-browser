@@ -31,10 +31,12 @@ import { assertNoSessionIdInParams, runtimeValue } from "./cdp-eval.js";
 import { withTemporaryClipboardText } from "./clipboard.js";
 import { healVerdict, matchStaleCandidates } from "./linux/stale-heal.js";
 import {
+  armSettle,
   resolveSettleSettings,
   settlePage,
   type SettleOption,
   type SettleResult,
+  type SettleSettings,
 } from "./driver/settle.js";
 import {
   captureScreenshotForSession,
@@ -1965,14 +1967,17 @@ class Page {
       quietMs: 200,
       maxMs: 5000,
     };
+    return this.#settleWith(page, settings);
+  }
+
+  async #settleWith(
+    page: PageTarget,
+    settings: SettleSettings,
+  ): Promise<SettleResult> {
     return this.#withPage(page, ({ sessionId }) =>
-      settlePage(
-        this.#services,
-        sessionId,
-        settings,
-        settleActivity,
-        this.#services.now,
-      ),
+      settlePage(this.#services, sessionId, settings, settleActivity, {
+        now: () => this.#services.now(),
+      }),
     );
   }
 
@@ -1986,9 +1991,16 @@ class Page {
     const waitUntil = options.waitUntil ?? "load";
     const page = await this.#resolve();
     const deadline = this.#services.now() + timeoutMs;
+    const settleSettings = resolveSettleSettings(
+      options.settle,
+      process.env,
+      timeoutMs,
+    );
     const { receipt } = await this.#runActionBoundary(
       page,
       async (sessionId) => {
+        if (settleSettings)
+          await armSettle(this.#services, sessionId).catch(() => {});
         await navigateInPage(this.#services, sessionId, url, {
           referer: options.referer,
           timeoutMs,
@@ -1998,9 +2010,8 @@ class Page {
       },
       { inputAction: false, sessionTimeoutMs: timeoutMs },
     );
-    if (resolveSettleSettings(options.settle)) {
-      receipt.settle = await this.settle(options.settle);
-    }
+    if (settleSettings)
+      receipt.settle = await this.#settleWith(page, settleSettings);
     return receipt;
   }
 
@@ -2010,9 +2021,16 @@ class Page {
     const waitUntil = options.waitUntil ?? "load";
     const page = await this.#resolve();
     const deadline = this.#services.now() + timeoutMs;
+    const settleSettings = resolveSettleSettings(
+      options.settle,
+      process.env,
+      timeoutMs,
+    );
     const { receipt } = await this.#runActionBoundary(
       page,
       async (sessionId) => {
+        if (settleSettings)
+          await armSettle(this.#services, sessionId).catch(() => {});
         await reloadInPage(this.#services, sessionId, {
           timeoutMs,
           waitUntil,
@@ -2021,9 +2039,8 @@ class Page {
       },
       { inputAction: false, sessionTimeoutMs: timeoutMs },
     );
-    if (resolveSettleSettings(options.settle)) {
-      receipt.settle = await this.settle(options.settle);
-    }
+    if (settleSettings)
+      receipt.settle = await this.#settleWith(page, settleSettings);
     return receipt;
   }
 
@@ -2067,7 +2084,8 @@ class Page {
     }
     const settleOption = options.settle;
     const page = await this.#resolve();
-    if (resolveSettleSettings(settleOption)) await this.settle(settleOption);
+    const snapshotSettle = resolveSettleSettings(settleOption);
+    if (snapshotSettle) await this.#settleWith(page, snapshotSettle);
     return this.#withPage(page, async ({ sessionId }) => {
       await this.#activate(page.targetId);
       let root: number | undefined;
@@ -3087,6 +3105,11 @@ class Page {
     } = {},
   ): Promise<PageActionReceipt> {
     const page = await this.#resolve();
+    const settleSettings = resolveSettleSettings(
+      options.settle,
+      process.env,
+      options.timeout,
+    );
     this.#healForAction =
       options.heal === true || process.env.EGO_BROWSER_HEAL === "1";
     this.#healUsedForAction = false;
@@ -3108,8 +3131,11 @@ class Page {
               remainingMs,
               ...selectors,
             ),
-          ({ refMap, iframeSessions }, services) =>
-            operation(sessionId, refMap, iframeSessions, services),
+          async ({ refMap, iframeSessions }, services) => {
+            if (settleSettings)
+              await armSettle(services, sessionId).catch(() => {});
+            return operation(sessionId, refMap, iframeSessions, services);
+          },
         ),
       { guardFileChooser: options.guardFileChooser },
     );
@@ -3118,9 +3144,8 @@ class Page {
       this.#lastHeal = undefined;
     }
     this.#healForAction = false;
-    if (resolveSettleSettings(options.settle)) {
-      receipt.settle = await this.settle(options.settle);
-    }
+    if (settleSettings)
+      receipt.settle = await this.#settleWith(page, settleSettings);
     return receipt;
   }
 

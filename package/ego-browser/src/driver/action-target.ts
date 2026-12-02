@@ -395,6 +395,10 @@ export const HIT_TARGET_HELPERS = `
   function isInteractiveElement(element) {
     return isExplicitInteractiveElement(element) || Boolean(element?.isContentEditable);
   }
+  // Frames: actionPointForElement and this hit test both run in the target
+  // element's own document, so the point is in that frame's viewport space.
+  // Page-model resolves the frame session before dispatching; no cross-frame
+  // coordinate conversion is needed here.
   function hitElementAtPoint(target, point) {
     const roots = [];
     let parent = target;
@@ -426,11 +430,11 @@ export const HIT_TARGET_HELPERS = `
     while (current && current !== hitElement) current = composedParent(current);
     if (current === hitElement && isInteractiveElement(hitElement)) return null;
 
-    return hitElement || document.documentElement;
+    return hitElement || { offscreen: true };
   }
   function accessibleName(element) {
     const labelledBy = String(element?.getAttribute?.("aria-labelledby") || "")
-      .split(/\s+/)
+      .split(/\\s+/)
       .filter(Boolean)
       .map((id) => element.ownerDocument?.getElementById(id)?.textContent || "")
       .join(" ");
@@ -441,17 +445,20 @@ export const HIT_TARGET_HELPERS = `
       heading ||
       element?.getAttribute?.("title") ||
       ""
-    ).replace(/\s+/g, " ").trim().slice(0, 120);
+    ).replace(/\\s+/g, " ").trim().slice(0, 120);
   }
   function describeHitTarget(element) {
     let modal = element;
     while (modal) {
       if (
         modal.getAttribute?.("role") === "dialog" ||
-        modal.getAttribute?.("aria-modal") === "true"
+        modal.getAttribute?.("role") === "alertdialog" ||
+        modal.getAttribute?.("aria-modal") === "true" ||
+        (String(modal.tagName || "").toUpperCase() === "DIALOG" &&
+          modal.open !== false)
       ) {
         const name = accessibleName(modal);
-        return name ? 'dialog "' + name.replaceAll('"', '\\"') + '"' : "dialog";
+        return name ? 'dialog "' + name.replaceAll('"', '\\\\"') + '"' : "dialog";
       }
       modal = composedParent(modal);
     }
@@ -472,13 +479,17 @@ export const HIT_TARGET_HELPERS = `
     while (modal) {
       if (
         modal.getAttribute?.("role") === "dialog" ||
-        modal.getAttribute?.("aria-modal") === "true"
+        modal.getAttribute?.("role") === "alertdialog" ||
+        modal.getAttribute?.("aria-modal") === "true" ||
+        (String(modal.tagName || "").toUpperCase() === "DIALOG" &&
+          modal.open !== false)
       ) {
         return {
           kind: "dialog",
-          role: "dialog",
+          role: modal.getAttribute?.("role") || "dialog",
           name: accessibleName(modal),
           tag: String(modal.tagName || "dialog").toLowerCase(),
+          ...(modal.id ? { id: String(modal.id).slice(0, 80) } : {}),
         };
       }
       modal = composedParent(modal);

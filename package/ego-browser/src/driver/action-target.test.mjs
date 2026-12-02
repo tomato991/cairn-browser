@@ -206,3 +206,18 @@ test("action targeting chooses a real inline fragment instead of the bounding-bo
 
   assert.deepEqual(actionPointForElement(target), { x: 740, y: 110 });
 });
+
+test("expanded page source keeps whitespace escaping and the offscreen sentinel", () => {
+  const source = HIT_TARGET_HELPERS;
+  assert.ok(!source.includes("/s+/"), "unexpanded whitespace regex leaked");
+  assert.ok(
+    source.includes("/\\s+/"),
+    "whitespace regex must survive expansion",
+  );
+  assert.ok(
+    source.includes("replaceAll('\"', '\\\\\"')"),
+    "quote escaping must survive expansion",
+  );
+  assert.ok(source.includes("offscreen: true"));
+  assert.ok(!source.includes("hitElement || document.documentElement"));
+});

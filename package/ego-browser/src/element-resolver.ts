@@ -1444,6 +1444,12 @@ async function roleMatchActionability(
             if (!scrollRequestForPoint(this, point)) {
               const interceptor = interceptingElementAtPoint(this, point);
               if (interceptor) {
+                if (interceptor.offscreen)
+                  return {
+                    actionable: false,
+                    blocker: "element is outside the viewport",
+                    offscreen: true
+                  };
                 return {
                   actionable: false,
                   blocker: describeHitTarget(interceptor) + " intercepts pointer events",
@@ -1849,6 +1855,11 @@ async function firstActionabilityBlocker(
             if (scrollRequestForPoint(element, point)) continue;
             const interceptor = interceptingElementAtPoint(element, point);
             if (interceptor) {
+              if (interceptor.offscreen)
+                return {
+                  blocker: "element is outside the viewport",
+                  offscreen: true
+                };
               return {
                 blocker: describeHitTarget(interceptor) + " intercepts pointer events",
                 blockedBy: hitTargetInfo(interceptor)
