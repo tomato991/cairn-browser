@@ -99,9 +99,12 @@ Uploads are checked against realpath roots, a secret-path blacklist, `..`
 traversal and size limits; downloads deny executable extensions and enforce a
 size cap, landing in `downloads/tasks/<space>/` at 0600. Audit is a 0600 JSONL
 log under `<state>/audit` with rotation and, in strict mode, a hash chain.
-Dangerous task-level CDP calls (Network cookie reads, `Page.setBypassCSP`) are
-denied; `Runtime.evaluate` is audited by hash and requires
-`EGO_BROWSER_ALLOW_EVAL=1` in strict. Every feature can be rolled back with
+Task-level CDP calls for cookies, `Fetch.*`, certificate overrides, download
+behavior and file-chooser interception are denied; `Runtime.evaluate` and
+`Runtime.callFunctionOn` are audited by hash. `strict` uses an allowlist and
+ignores every `EGO_BROWSER_POLICY_*` / `EGO_BROWSER_ALLOW_*` flag (so eval can
+not be opted in through the environment), while unknown tier values fail closed
+to `strict`. In `balanced`, a feature can be rolled back with
 `EGO_BROWSER_POLICY_{DOWNLOAD,UPLOAD,DIALOG,PERM,EVAL,AUDIT}=0`; `open` restores
 the old behavior.
 

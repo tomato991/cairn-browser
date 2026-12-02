@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EventEmitter } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { LinuxHost } from "../../dist/src/linux/host.js";
-function fixture(headless = false) {
+function fixture(headless = false, stateDir = "") {
   const calls = [];
   const targets = [];
   let sequence = 0;
@@ -29,7 +32,7 @@ function fixture(headless = false) {
       },
     },
   };
-  const host = new LinuxHost(chrome);
+  const host = new LinuxHost(chrome, stateDir);
   function client() {
     const socket = new EventEmitter();
     socket.write = () => {};
@@ -66,14 +69,16 @@ test("target inventories and sessions cannot cross task or client boundaries", a
       { error_code: "EGO_CDP_SEND_FAILED" },
     );
   for (const method of [
-    "Target.exposeDevToolsProtocol",
     "Target.attachToBrowserTarget",
     "Target.sendMessageToTarget",
     "Browser.close",
-    "Storage.getCookies",
   ])
     await assert.rejects(call(a, "cdp", x.id, [{ method, sessionId }]), {
       error_code: "EGO_CDP_SEND_FAILED",
+    });
+  for (const method of ["Storage.getCookies", "Target.exposeDevToolsProtocol"])
+    await assert.rejects(call(a, "cdp", x.id, [{ method, sessionId }]), {
+      error_code: "EGO_POLICY_DENIED",
     });
 });
 test("handoff blocks APIs and existing CDP sessions across clients until takeover", async () => {
@@ -551,5 +556,137 @@ test("timezone and locale overrides follow the environment", async () => {
     else process.env.EGO_BROWSER_TIMEZONE = saved.timezone;
     if (saved.locale === undefined) delete process.env.EGO_BROWSER_LOCALE;
     else process.env.EGO_BROWSER_LOCALE = saved.locale;
+  }
+});
+
+test("balanced cdp policy rejects cookie, download, fetch and unsafe uploads", async () => {
+  const saved = process.env.EGO_BROWSER_SECURITY;
+  process.env.EGO_BROWSER_SECURITY = "balanced";
+  try {
+    const { a, call } = fixture();
+    const task = await call(a, "createTaskSpace", null, ["policy"]);
+    const targetId = (await call(a, "listTabs", task.id)).tabs[0].targetId;
+    const { sessionId } = await call(a, "cdp", task.id, [
+      { method: "Target.attachToTarget", params: { targetId } },
+    ]);
+    for (const method of [
+      "Page.setDownloadBehavior",
+      "Page.setInterceptFileChooserDialog",
+      "Network.setCookie",
+      "Network.setCookies",
+      "Network.deleteCookies",
+      "Fetch.enable",
+      "Security.setIgnoreCertificateErrors",
+    ])
+      await assert.rejects(
+        call(a, "cdp", task.id, [{ method, sessionId, params: {} }]),
+        { error_code: "EGO_POLICY_DENIED" },
+        method,
+      );
+    await assert.rejects(
+      call(a, "cdp", task.id, [
+        {
+          method: "DOM.setFileInputFiles",
+          sessionId,
+          params: { files: ["/etc/shadow"] },
+        },
+      ]),
+      { error_code: "EGO_POLICY_DENIED" },
+    );
+  } finally {
+    if (saved === undefined) delete process.env.EGO_BROWSER_SECURITY;
+    else process.env.EGO_BROWSER_SECURITY = saved;
+  }
+});
+
+test("strict cdp policy ignores eval opt-in and blocks network domains", async () => {
+  const saved = process.env.EGO_BROWSER_SECURITY;
+  const savedEval = process.env.EGO_BROWSER_ALLOW_EVAL;
+  process.env.EGO_BROWSER_SECURITY = "strict";
+  process.env.EGO_BROWSER_ALLOW_EVAL = "1";
+  try {
+    const { a, call } = fixture();
+    const task = await call(a, "createTaskSpace", null, ["strict"]);
+    const targetId = (await call(a, "listTabs", task.id)).tabs[0].targetId;
+    const { sessionId } = await call(a, "cdp", task.id, [
+      { method: "Target.attachToTarget", params: { targetId } },
+    ]);
+    for (const method of [
+      "Runtime.evaluate",
+      "Runtime.callFunctionOn",
+      "Network.enable",
+      "Fetch.enable",
+      "Page.setDownloadBehavior",
+      "Page.setBypassCSP",
+    ])
+      await assert.rejects(
+        call(a, "cdp", task.id, [
+          {
+            method,
+            sessionId,
+            params:
+              method === "Runtime.callFunctionOn"
+                ? { functionDeclaration: "function(){return 1}" }
+                : { expression: "1" },
+          },
+        ]),
+        { error_code: "EGO_POLICY_DENIED" },
+        method,
+      );
+  } finally {
+    if (saved === undefined) delete process.env.EGO_BROWSER_SECURITY;
+    else process.env.EGO_BROWSER_SECURITY = saved;
+    if (savedEval === undefined) delete process.env.EGO_BROWSER_ALLOW_EVAL;
+    else process.env.EGO_BROWSER_ALLOW_EVAL = savedEval;
+  }
+});
+
+test("download behavior is allowed only inside the host download root", async () => {
+  const saved = process.env.EGO_BROWSER_SECURITY;
+  process.env.EGO_BROWSER_SECURITY = "balanced";
+  const stateDir = await mkdtemp(join(tmpdir(), "host-policy-"));
+  try {
+    const { a, call } = fixture(false, stateDir);
+    const task = await call(a, "createTaskSpace", null, ["downloads"]);
+    const targetId = (await call(a, "listTabs", task.id)).tabs[0].targetId;
+    const { sessionId } = await call(a, "cdp", task.id, [
+      { method: "Target.attachToTarget", params: { targetId } },
+    ]);
+    const root = join(stateDir, "downloads");
+    await call(a, "cdp", task.id, [
+      {
+        method: "Page.setDownloadBehavior",
+        sessionId,
+        params: { behavior: "allowAndName", downloadPath: root },
+      },
+    ]);
+    await call(a, "cdp", task.id, [
+      {
+        method: "Page.setDownloadBehavior",
+        sessionId,
+        params: { behavior: "default" },
+      },
+    ]);
+    await assert.rejects(
+      call(a, "cdp", task.id, [
+        {
+          method: "Page.setDownloadBehavior",
+          sessionId,
+          params: { behavior: "allow", downloadPath: "/tmp" },
+        },
+      ]),
+      { error_code: "EGO_POLICY_DENIED" },
+    );
+    await call(a, "cdp", task.id, [
+      {
+        method: "Page.setInterceptFileChooserDialog",
+        sessionId,
+        params: { enabled: true },
+      },
+    ]);
+  } finally {
+    if (saved === undefined) delete process.env.EGO_BROWSER_SECURITY;
+    else process.env.EGO_BROWSER_SECURITY = saved;
+    await rm(stateDir, { recursive: true, force: true });
   }
 });

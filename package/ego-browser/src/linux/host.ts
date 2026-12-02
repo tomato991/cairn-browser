@@ -8,7 +8,13 @@ import {
   stat,
   unlink,
 } from "node:fs/promises";
-import { join as joinPath } from "node:path";
+import {
+  isAbsolute,
+  join as joinPath,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 import { pathToFileURL } from "node:url";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -21,6 +27,7 @@ import {
   PolicyError,
   assertUploadAllowed,
   cdpBlocked,
+  createUploadContext,
   dialogDecision,
   dialogKind,
   downloadDecision,
@@ -28,8 +35,10 @@ import {
   resolveSecurityPolicy,
   sanitizeDownloadName,
   type SecurityPolicy,
+  type UploadContext,
 } from "../security/policy.js";
 import { AuditLog, redactPath } from "../security/audit.js";
+import { runtimeStateDir } from "../env.js";
 
 type Session = {
   spaceId: number;
@@ -67,6 +76,29 @@ const sessionDomains = new Set([
   "WebAuthn",
 ]);
 
+const policyControlFlags = [
+  "DOWNLOAD",
+  "UPLOAD",
+  "DIALOG",
+  "PERM",
+  "EVAL",
+  "AUDIT",
+];
+function policyControls(env: NodeJS.ProcessEnv): Array<[string, boolean]> {
+  return policyControlFlags.map((name) => [
+    name,
+    env[`EGO_BROWSER_POLICY_${name}`] === "0",
+  ]);
+}
+
+function pathUnder(parent: string, child: string): boolean {
+  const rel = relative(parent, child);
+  return (
+    rel === "" ||
+    (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`))
+  );
+}
+
 export class LinuxHost {
   readonly spaces: LinuxTaskSpaces;
   private clients = new Set<Client>();
@@ -82,11 +114,12 @@ export class LinuxHost {
   private pageEnabled = new Set<string>();
   private overridden = new Set<string>();
   readonly policy: SecurityPolicy = resolveSecurityPolicy();
+  private readonly upload: UploadContext;
   private audit?: AuditLog;
   private downloadRoot = "";
   private downloads = new Map<
     string,
-    { spaceId: number; name: string; blocked?: string }
+    { spaceId: number; name: string; rawName?: string; blocked?: string }
   >();
   private downloadInfo = new Map<number, any>();
   private dialogHistory: any[] = [];
@@ -104,6 +137,11 @@ export class LinuxHost {
   ) {
     this.spaces = new LinuxTaskSpaces(chrome.bridge.call);
     chrome.bridge.onEvent = (event) => this.onEvent(event);
+    this.upload = createUploadContext({
+      env: process.env,
+      stateDir: stateDir || undefined,
+      agentWorkspace: process.env.EGO_BROWSER_AGENT_WORKSPACE,
+    });
     if (stateDir) {
       this.downloadRoot = joinPath(stateDir, "downloads");
       if (this.policy.audit.enabled)
@@ -116,6 +154,28 @@ export class LinuxHost {
               `[ego-browser] audit write failed: ${error.message}\n`,
             ),
         });
+      void this.audit
+        ?.write({
+          action: "policy.init",
+          decision: "allow",
+          result: {
+            ok: true,
+            mode: this.policy.tier,
+            disabled:
+              this.policy.tier === "strict"
+                ? []
+                : policyControls(process.env)
+                    .filter(([, disabled]) => disabled)
+                    .map(([name]) => name),
+            ignored:
+              this.policy.tier === "strict"
+                ? policyControls(process.env)
+                    .filter(([, disabled]) => disabled)
+                    .map(([name]) => name)
+                : [],
+          },
+        })
+        .catch(() => {});
     }
   }
   private auditWrite(entry: any) {
@@ -352,6 +412,7 @@ export class LinuxHost {
       this.downloads.set(params.guid, {
         spaceId: 0,
         name: sanitizeDownloadName(params.suggestedFilename),
+        rawName: String(params.suggestedFilename ?? "download"),
         ...(decision.blocked ? { blocked: decision.blocked } : {}),
       });
       if (decision.blocked) {
@@ -421,8 +482,9 @@ export class LinuxHost {
         });
         return;
       }
-      const name = sanitizeDownloadName(known?.name ?? "download");
-      const decision = downloadDecision(this.policy, { name });
+      const rawName = known?.rawName ?? known?.name ?? "download";
+      const decision = downloadDecision(this.policy, { name: rawName });
+      const name = sanitizeDownloadName(rawName);
       const tasks = joinPath(this.downloadRoot, "tasks", spaceDir);
       await mkdir(tasks, { recursive: true, mode: 0o700 }).catch(() => {});
       const target = joinPath(
@@ -707,8 +769,12 @@ export class LinuxHost {
     if (policy.tier === "open") return;
     if (method === "Page.navigate")
       await this.applyPermissionsForOrigin(spaceId, params?.url);
-    if (method === "Runtime.evaluate") {
-      const verdict = evalDenied(policy, params?.expression);
+    if (method === "Runtime.evaluate" || method === "Runtime.callFunctionOn") {
+      const source =
+        method === "Runtime.evaluate"
+          ? params?.expression
+          : (params?.functionDeclaration ?? params?.expression);
+      const verdict = evalDenied(policy, source);
       await this.auditWrite({
         taskSpace: spaceId,
         action: "eval",
@@ -721,13 +787,10 @@ export class LinuxHost {
       return;
     }
     if (method === "DOM.setFileInputFiles") {
-      const result = await assertUploadAllowed({
-        files: params?.files ?? [],
-        stateDir: this.downloadRoot
-          ? joinPath(this.downloadRoot, "..")
-          : undefined,
-        agentWorkspace: process.env.EGO_BROWSER_AGENT_WORKSPACE,
-      }).catch(async (error) => {
+      const result = await assertUploadAllowed(
+        Array.isArray(params?.files) ? params.files : [],
+        this.upload,
+      ).catch(async (error) => {
         await this.auditWrite({
           taskSpace: spaceId,
           action: "upload",
@@ -748,11 +811,42 @@ export class LinuxHost {
       });
       return;
     }
-    // Methods the task-scoped bridge already rejects keep their existing
-    // EGO_CDP_SEND_FAILED; the policy only tightens methods it would allow.
-    const policyApplies =
-      method.startsWith("Network.") || method === "Page.setBypassCSP";
-    if (policyApplies && cdpBlocked(policy, method)) {
+    // The harness itself arms downloads and file-chooser interception through
+    // these two methods. Allow only the shapes it uses: a download directory
+    // rooted at the host's own download root, and boolean chooser toggles.
+    // Uploads still pass through DOM.setFileInputFiles above.
+    if (method === "Page.setDownloadBehavior") {
+      const behavior = params?.behavior;
+      const downloadRoots = [
+        this.downloadRoot,
+        joinPath(runtimeStateDir(), "downloads"),
+      ].filter(Boolean);
+      const safe =
+        behavior === "default" ||
+        (behavior === "allowAndName" &&
+          typeof params?.downloadPath === "string" &&
+          downloadRoots.some((root) =>
+            pathUnder(resolve(root), resolve(params.downloadPath)),
+          ));
+      if (safe) return;
+    }
+    if (
+      method === "Page.setInterceptFileChooserDialog" &&
+      typeof params?.enabled === "boolean"
+    )
+      return;
+    // Target./Browser.* are routed by the host itself, but explicit policy
+    // denials still apply before that routing.
+    const hosted =
+      method.startsWith("Target.") || method.startsWith("Browser.");
+    const blocked = hosted
+      ? policy.cdp.blacklist.some(
+          (entry) =>
+            entry === method ||
+            (entry.endsWith(".*") && method.startsWith(entry.slice(0, -1))),
+        )
+      : cdpBlocked(policy, method);
+    if (blocked) {
       await this.auditWrite({
         taskSpace: spaceId,
         action: `cdp.${method}`,

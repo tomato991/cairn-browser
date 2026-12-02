@@ -1,7 +1,9 @@
 // Append-only JSONL audit log with redaction, rotation and an optional hash
-// chain. The host is the single writer.
+// chain. Writes are serialized with a lock file so multiple host processes can
+// share one directory without breaking the chain.
 
 import { createHash } from "node:crypto";
+import { constants } from "node:fs";
 import { chmod, mkdir, open, rename, stat, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -21,11 +23,109 @@ export type AuditEntry = {
   prev?: string;
 };
 
+const SENSITIVE_KEY =
+  /pass|token|cookie|secret|auth|source|expression|content|prompt/i;
+const RESULT_KEYS = new Set([
+  "ok",
+  "bytes",
+  "applied",
+  "errors",
+  "context",
+  "count",
+  "totalBytes",
+  "files",
+  "name",
+  "size",
+  "sha256",
+  "accepted",
+  "blocked",
+  "mode",
+  "disabled",
+  "ignored",
+]);
+const MAX_FIELD_CHARS = 256;
+const MAX_ARRAY_ITEMS = 20;
+const GENESIS_HASH = createHash("sha256")
+  .update("ego-browser-audit-genesis")
+  .digest("hex");
+const LOCK_NAME = ".audit.lock";
+const LOCK_STALE_MS = 30_000;
+const LOCK_WAIT_MS = 2_000;
+
 export function redactPath(value: string, home = homedir()): string {
-  if (!home) return value;
-  return value === home || value.startsWith(`${home}/`)
-    ? `~${value.slice(home.length)}`
-    : value;
+  if (!home) return String(value);
+  const root = home.endsWith("/") ? home.slice(0, -1) : home;
+  const escaped = root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Match the home prefix at any position, but never inside a longer name
+  // such as /home/user2.
+  return String(value).replace(new RegExp(`${escaped}(?![\\w.-])`, "g"), "~");
+}
+
+function redactString(value: string, home: string): string {
+  let text = String(value);
+  if (/^https?:\/\//i.test(text)) {
+    try {
+      const url = new URL(text);
+      url.username = "";
+      url.password = "";
+      url.search = "";
+      url.hash = "";
+      text = url.toString();
+    } catch {
+      // Keep the raw value; the generic path/truncation rules still apply.
+    }
+  }
+  text = redactPath(text, home);
+  const chars = [...text];
+  return chars.length > MAX_FIELD_CHARS
+    ? chars.slice(0, MAX_FIELD_CHARS).join("")
+    : text;
+}
+
+function redactValue(value: unknown, key: string, home: string, depth = 0) {
+  if (SENSITIVE_KEY.test(key)) return "[redacted]";
+  if (typeof value === "string") return redactString(value, home);
+  if (Array.isArray(value))
+    return value
+      .slice(0, MAX_ARRAY_ITEMS)
+      .map((item) => redactValue(item, key, home, depth + 1));
+  if (value && typeof value === "object" && depth < 4) {
+    const output: Record<string, unknown> = {};
+    for (const [childKey, child] of Object.entries(value)) {
+      if (child === undefined) continue;
+      output[childKey] = redactValue(child, childKey, home, depth + 1);
+    }
+    return output;
+  }
+  return value;
+}
+
+function redactResult(value: unknown, home: string) {
+  if (typeof value === "string") return redactString(value, home);
+  if (!value || typeof value !== "object") return value;
+  const output: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value)) {
+    if (child === undefined) continue;
+    if (!RESULT_KEYS.has(key)) continue;
+    output[key] = redactValue(child, key, home);
+  }
+  return output;
+}
+
+export function redactEntry(
+  entry: Record<string, unknown>,
+  home = homedir(),
+): Record<string, unknown> {
+  const output: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(entry)) {
+    if (value === undefined) continue;
+    if (key === "result") {
+      output.result = redactResult(value, home);
+      continue;
+    }
+    output[key] = redactValue(value, key, home);
+  }
+  return output;
 }
 
 export class AuditLog {
@@ -36,6 +136,10 @@ export class AuditLog {
   readonly maxBytes: number;
   private seq = 0;
   private prev = "";
+  private genesis = true;
+  private rotated = false;
+  private lastSize = 0;
+  private ready = false;
   private queue: Promise<void> = Promise.resolve();
   private disabled = false;
 
@@ -51,10 +155,15 @@ export class AuditLog {
     this.tier = options.tier;
     this.hashChain = options.hashChain === true;
     this.maxBytes = options.maxBytes ?? 10 * 1024 * 1024;
-    this.onError = options.onError;
+    this.onError =
+      options.onError ??
+      ((error) =>
+        process.stderr.write(
+          `[ego-browser] audit write failed: ${error.message}\n`,
+        ));
   }
 
-  private onError?: (error: Error) => void;
+  private onError: (error: Error) => void;
 
   async write(
     entry: Omit<AuditEntry, "ts" | "seq" | "tier" | "prev"> &
@@ -65,24 +174,51 @@ export class AuditLog {
       try {
         await mkdir(this.dir, { recursive: true, mode: 0o700 });
         await chmod(this.dir, 0o700).catch(() => {});
-        await this.rotate();
-        const record: AuditEntry = {
-          ts: new Date().toISOString(),
-          seq: ++this.seq,
-          tier: this.tier,
-          ...entry,
-          ...(this.hashChain ? { prev: this.prev } : {}),
-        };
-        const line = JSON.stringify(record) + "\n";
-        const handle = await open(this.file, "a", 0o600);
+        const release = await this.acquireLock();
         try {
-          await handle.write(line);
+          await this.rotate();
+          await this.refreshState();
+          const home = homedir();
+          const payload = redactEntry(entry as Record<string, unknown>, home);
+          const seq = this.seq + 1;
+          const record: Record<string, unknown> = {
+            ...payload,
+            ts: new Date().toISOString(),
+            seq,
+            tier: this.tier,
+            ...(this.hashChain
+              ? { prev: this.genesis ? GENESIS_HASH : this.prev }
+              : {}),
+            ...(this.genesis ? { genesis: true } : {}),
+            ...(this.rotated ? { rotated: true } : {}),
+          };
+          const line =
+            JSON.stringify(record)
+              .replace(/\u2028/g, "\\u2028")
+              .replace(/\u2029/g, "\\u2029") + "\n";
+          const handle = await open(
+            this.file,
+            constants.O_WRONLY |
+              constants.O_CREAT |
+              constants.O_APPEND |
+              constants.O_NOFOLLOW,
+            0o600,
+          );
+          try {
+            await handle.write(line);
+          } finally {
+            await handle.close();
+          }
+          await chmod(this.file, 0o600).catch(() => {});
+          this.seq = seq;
+          if (this.hashChain)
+            this.prev = createHash("sha256").update(line).digest("hex");
+          this.genesis = false;
+          this.rotated = false;
+          this.lastSize += Buffer.byteLength(line, "utf8");
         } finally {
-          await handle.close();
+          await release();
         }
-        await chmod(this.file, 0o600).catch(() => {});
-        if (this.hashChain)
-          this.prev = createHash("sha256").update(line).digest("hex");
       } catch (error) {
         if (this.hashChain) throw error;
         this.onError?.(error as Error);
@@ -93,23 +229,124 @@ export class AuditLog {
     return job;
   }
 
-  private async rotate() {
-    try {
-      const info = await stat(this.file);
-      if (info.size < this.maxBytes) return;
-    } catch {
+  private async acquireLock(): Promise<() => Promise<void>> {
+    const lock = join(this.dir, LOCK_NAME);
+    const deadline = Date.now() + LOCK_WAIT_MS;
+    for (;;) {
+      try {
+        const handle = await open(lock, "wx", 0o600);
+        await handle.write(String(process.pid)).catch(() => {});
+        await handle.close();
+        return async () => {
+          await unlink(lock).catch(() => {});
+        };
+      } catch (error: any) {
+        if (error?.code !== "EEXIST") throw error;
+        const info = await stat(lock).catch(() => undefined);
+        if (info && Date.now() - info.mtimeMs > LOCK_STALE_MS) {
+          await unlink(lock).catch(() => {});
+          continue;
+        }
+        if (Date.now() >= deadline) throw new Error("audit lock timeout");
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+    }
+  }
+
+  private async refreshState() {
+    const size = await stat(this.file)
+      .then((info) => info.size)
+      .catch(() => -1);
+    if (this.ready && size === this.lastSize) return;
+    if (size > 0) {
+      const tail = await this.readTail(this.file);
+      if (tail) {
+        this.seq = tail.seq;
+        this.prev = tail.hash;
+        this.genesis = false;
+      } else {
+        this.seq = 0;
+        this.prev = "";
+        this.genesis = true;
+      }
+      this.lastSize = size;
+      this.ready = true;
       return;
     }
+    // The active file is missing (fresh start or a rotation completed by
+    // another process); recover the chain from the newest rotated file.
+    for (let index = 1; index <= 5; index++) {
+      const tail = await this.readTail(`${this.file}.${index}`);
+      if (tail) {
+        this.seq = tail.seq;
+        this.prev = tail.hash;
+        this.genesis = false;
+        this.lastSize = 0;
+        this.ready = true;
+        return;
+      }
+    }
+    this.seq = 0;
+    this.prev = "";
+    this.genesis = true;
+    this.lastSize = 0;
+    this.ready = true;
+  }
+
+  private async readTail(
+    path: string,
+  ): Promise<{ seq: number; hash: string } | null> {
+    let handle;
+    try {
+      handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    } catch {
+      return null;
+    }
+    try {
+      const info = await handle.stat();
+      if (!info.isFile() || info.size === 0) return null;
+      const length = Math.min(info.size, 64 * 1024);
+      const buffer = Buffer.alloc(length);
+      await handle.read(buffer, 0, length, info.size - length);
+      const text = buffer.toString("utf8");
+      const endsWithNewline = text.endsWith("\n");
+      const lines = text.split("\n");
+      if (endsWithNewline) lines.pop();
+      const last = lines.pop();
+      if (!last) return null;
+      let record;
+      try {
+        record = JSON.parse(last);
+      } catch {
+        throw new Error(`audit log tail is not valid JSON: ${path}`);
+      }
+      if (!Number.isInteger(record?.seq) || record.seq < 0) return null;
+      const hash = createHash("sha256")
+        .update(endsWithNewline ? `${last}\n` : last)
+        .digest("hex");
+      return { seq: record.seq, hash };
+    } finally {
+      await handle.close();
+    }
+  }
+
+  private async rotate() {
+    const info = await stat(this.file).catch(() => undefined);
+    if (!info || info.size < this.maxBytes) return;
     for (let index = 5; index >= 1; index--) {
       const source = index === 1 ? this.file : `${this.file}.${index - 1}`;
       const target = `${this.file}.${index}`;
-      try {
-        await stat(source);
-      } catch {
-        continue;
-      }
       if (index === 5) await unlink(target).catch(() => {});
-      await rename(source, target).catch(() => {});
+      const exists = await stat(source)
+        .then(() => true)
+        .catch(() => false);
+      if (!exists) continue;
+      // Rotation failures must reach the caller: a silent failure would leave
+      // the active file unbounded.
+      await rename(source, target);
     }
+    this.rotated = true;
+    this.lastSize = 0;
+    this.ready = false;
   }
 }
