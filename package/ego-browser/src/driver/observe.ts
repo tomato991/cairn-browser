@@ -30,6 +30,7 @@ export type SnapshotOptions = {
   mode?: "full" | "interactive" | "text" | "legacy";
   maxTokens?: number;
   diff?: boolean;
+  settle?: boolean | { quietMs?: number; maxMs?: number };
 };
 
 /** Pruning options are a Linux-host extension; native ego drops them. */

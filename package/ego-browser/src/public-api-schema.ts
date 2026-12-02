@@ -6,6 +6,7 @@ export type PublicApiOptionKind =
   | "nonEmptyString"
   | "pageRetention"
   | "positiveInteger"
+  | "settle"
   | "positiveMilliseconds"
   | "string"
   | "stringRecord"
@@ -40,6 +41,14 @@ const actionTimeout = option(
 );
 const delay = option("nonNegativeNumber", "Input delay in milliseconds.");
 const button = option("string", "Mouse button.", ["left", "middle", "right"]);
+const heal = option(
+  "boolean",
+  "Heal one stale ref before failing by taking an interactive snapshot and matching role, name and landmark context; off by default.",
+);
+const settle = option(
+  "settle",
+  "Wait for the page to settle after the action. true uses the defaults; {quietMs,maxMs} overrides them. EGO_BROWSER_SETTLE=1 enables it globally.",
+);
 const position = option(
   "point",
   "CSS-pixel offset from the element's top-left corner.",
@@ -202,7 +211,8 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
   },
   {
     name: "Page.goto",
-    signature: "await page.goto(url, { referer?, timeout?, waitUntil? })",
+    signature:
+      "await page.goto(url, { referer?, timeout?, waitUntil?, settle? })",
     summary:
       "Navigate this Page in place. Timeout errors report whether the new document committed, plus its URL and readyState when available. A navigation that has not committed by the timeout is stopped so the Page stays usable on its previous document.",
     options: {
@@ -216,11 +226,12 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
         "Completion state; defaults to load. networkidle requires 500ms without network activity.",
         ["commit", "domcontentloaded", "load", "networkidle"],
       ),
+      settle,
     },
   },
   {
     name: "Page.reload",
-    signature: "await page.reload({ timeout?, waitUntil? })",
+    signature: "await page.reload({ timeout?, waitUntil?, settle? })",
     summary:
       "Reload this Page and wait for the selected navigation state. A reload that has not committed by the timeout is stopped so the Page stays usable on its previous document.",
     options: {
@@ -229,6 +240,23 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
         "string",
         "Completion state; defaults to load. networkidle requires 500ms without network activity.",
         ["commit", "domcontentloaded", "load", "networkidle"],
+      ),
+      settle,
+    },
+  },
+  {
+    name: "Page.settle",
+    signature: "await page.settle({ quietMs?, maxMs? })",
+    summary:
+      "Wait until network activity, navigation and DOM mutations are quiet; returns {settled, reason, waitedMs, inflight, mutations}.",
+    options: {
+      quietMs: option(
+        "positiveInteger",
+        "DOM quiet window in milliseconds; clamped to 150-300, default 200.",
+      ),
+      maxMs: option(
+        "positiveInteger",
+        "Hard cap in milliseconds; default 5000.",
       ),
     },
   },
@@ -263,6 +291,7 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
         "boolean",
         "Include a diff against the previous successful diff snapshot of the same target, options and document.",
       ),
+      settle,
     },
   },
   {
@@ -507,7 +536,7 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
   {
     name: "Page.click",
     signature:
-      "await page.click(selector, { button?, clickCount?, delay?, position?, force?, timeout?, label? })",
+      "await page.click(selector, { button?, clickCount?, delay?, position?, force?, timeout?, label?, settle?, heal? })",
     summary: "Click an element with native CDP input.",
     options: {
       button,
@@ -517,6 +546,8 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
       force,
       timeout: actionTimeout,
       label,
+      settle,
+      heal,
     },
   },
   {
@@ -524,7 +555,16 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
     signature:
       "await page.dblclick(selector, { button?, delay?, position?, force?, timeout?, label? })",
     summary: "Double-click an element with native CDP input.",
-    options: { button, delay, position, force, timeout: actionTimeout, label },
+    options: {
+      button,
+      delay,
+      position,
+      force,
+      timeout: actionTimeout,
+      label,
+      settle,
+      heal,
+    },
   },
   {
     name: "Page.hover",
@@ -549,20 +589,24 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
   },
   {
     name: "Page.fill",
-    signature: "await page.fill(selector, value, { clearFirst?, timeout? })",
+    signature:
+      "await page.fill(selector, value, { clearFirst?, timeout?, settle?, heal? })",
     summary:
       "Fill the selected field, its editing host, or its unique fillable descendant, then confirm editing took effect.",
     options: {
       clearFirst: option("boolean", "Clear the current value before filling."),
       timeout: actionTimeout,
+      settle,
+      heal,
     },
   },
   {
     name: "Page.selectOption",
-    signature: "await page.selectOption(selector, valueOrValues, { timeout? })",
+    signature:
+      "await page.selectOption(selector, valueOrValues, { timeout?, settle?, heal? })",
     summary:
       "Select by a value-or-label string or { value?, label?, index? }; arrays select multiple options, while null or [] clears the selection. The select must be enabled, but disabled options remain programmatically selectable.",
-    options: { timeout: actionTimeout },
+    options: { timeout: actionTimeout, settle, heal },
   },
   {
     name: "Page.focus",
@@ -573,10 +617,11 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
   },
   {
     name: "Page.press",
-    signature: "await page.press(selector, chord, { delay?, timeout? })",
+    signature:
+      "await page.press(selector, chord, { delay?, timeout?, settle?, heal? })",
     summary:
       "Focus one element and press a key or shortcut chord. Named keys are case-insensitive; single-character keys preserve case.",
-    options: { delay, timeout: actionTimeout },
+    options: { delay, timeout: actionTimeout, settle, heal },
   },
   {
     name: "Page.setInputFiles",
@@ -781,6 +826,17 @@ function validateOptionValue(
           value.every((item) => typeof item === "string" && item.length > 0) &&
           new Set(value).size === value.length);
       break;
+    case "settle":
+      valid =
+        value === true ||
+        (isPlainObject(value) &&
+          Object.keys(value).every(
+            (key) => key === "quietMs" || key === "maxMs",
+          ) &&
+          Object.values(value).every(
+            (item) => Number.isFinite(item) && (item as number) > 0,
+          ));
+      break;
     case "positiveInteger":
       valid = Number.isInteger(value) && (value as number) > 0;
       break;
@@ -811,6 +867,11 @@ function validateOptionValue(
     if (specification.kind === "nonEmptyString") {
       throw new TypeError(
         `${apiName} ${optionName} must be a non-empty string`,
+      );
+    }
+    if (specification.kind === "settle") {
+      throw new TypeError(
+        `${apiName} ${optionName} must be true or {quietMs,maxMs}`,
       );
     }
     if (specification.kind === "positiveInteger") {

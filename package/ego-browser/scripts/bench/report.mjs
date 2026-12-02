@@ -59,6 +59,27 @@ function diffTable(report) {
   return lines.join("\n");
 }
 
+function qualityTable(report) {
+  const quality = report.quality ?? {};
+  const keys = [
+    "settleCount",
+    "settleTimeout",
+    "blocked",
+    "healAttempt",
+    "healSuccess",
+    "healAmbiguous",
+    "healMiss",
+    "healWrongClick",
+  ];
+  const entries = keys.filter((key) => quality[key] !== undefined);
+  if (!entries.length) return "_No quality scenarios._";
+  return [
+    "| Counter | Value |",
+    "| --- | ---: |",
+    ...entries.map((key) => `| ${key} | ${quality[key]} |`),
+  ].join("\n");
+}
+
 function workflowTable(report) {
   const entries = Object.values(report.workflows ?? {});
   if (!entries.length) return "_No workflows._";
@@ -100,6 +121,10 @@ export function renderMarkdown(report) {
     "## Diffs",
     "",
     diffTable(report),
+    "",
+    "## Quality",
+    "",
+    qualityTable(report),
     "",
     `## Errors (${report.errors?.length ?? 0})`,
     "",

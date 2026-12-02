@@ -17,6 +17,7 @@ import {
   isPageDialogOpenedError,
   isSessionLostError,
   networkActivity,
+  settleActivity,
   pageNetworkSessions,
   pendingDialog,
   prepareFileChooser,
@@ -28,6 +29,13 @@ import {
 } from "./browser-runtime.js";
 import { assertNoSessionIdInParams, runtimeValue } from "./cdp-eval.js";
 import { withTemporaryClipboardText } from "./clipboard.js";
+import { healVerdict, matchStaleCandidates } from "./linux/stale-heal.js";
+import {
+  resolveSettleSettings,
+  settlePage,
+  type SettleOption,
+  type SettleResult,
+} from "./driver/settle.js";
 import {
   captureScreenshotForSession,
   snapshotRaw,
@@ -330,9 +338,13 @@ type PageGotoOptions = {
   referer?: string;
   timeout?: number;
   waitUntil?: PageGotoWaitUntil;
+  settle?: SettleOption;
 };
 
-type PageReloadOptions = Pick<PageGotoOptions, "timeout" | "waitUntil">;
+type PageReloadOptions = Pick<
+  PageGotoOptions,
+  "timeout" | "waitUntil" | "settle"
+>;
 
 type PageSnapshotOptions = Omit<SnapshotOptions, "root"> & {
   root?: string;
@@ -349,6 +361,8 @@ type CdpOptions = {
 
 type PagePressOptions = PageKeyboardPressOptions & {
   timeout?: number;
+  settle?: SettleOption;
+  heal?: boolean;
 };
 
 type WaitForControlOptions = {
@@ -578,6 +592,8 @@ export type TabInventoryItem = {
 export type PageActionReceipt = {
   popups?: Array<{ label: string; targetId: string }>;
   dialog?: Record<string, unknown>;
+  settle?: SettleResult;
+  healed?: { from: string; to: string; via: string };
 };
 
 export class PageEvaluationTimeoutError extends Error {
@@ -1922,12 +1938,40 @@ class Page {
     );
   }
 
+  #healForAction = false;
+  #healUsedForAction = false;
+  #lastHeal?: { from: string; to: string; via: string };
+  #healAliases = new Map<
+    string,
+    { backendNodeId: number; role: string; name: string; frameId?: string }
+  >();
+
   get targetId(): string | undefined {
     return this.#targetId;
   }
 
   get openedBy(): PageOrigin | undefined {
     return this.#openedBy;
+  }
+
+  /** Wait for network, navigation and DOM activity to go quiet. */
+  async settle(options: SettleOption = {}): Promise<SettleResult> {
+    if (typeof options === "object" && options !== null)
+      validatePublicApiOptions("Page.settle", options);
+    const page = await this.#resolve();
+    const settings = resolveSettleSettings(options) ?? {
+      quietMs: 200,
+      maxMs: 5000,
+    };
+    return this.#withPage(page, ({ sessionId }) =>
+      settlePage(
+        this.#services,
+        sessionId,
+        settings,
+        settleActivity,
+        this.#services.now,
+      ),
+    );
   }
 
   async goto(
@@ -1952,6 +1996,9 @@ class Page {
       },
       { inputAction: false, sessionTimeoutMs: timeoutMs },
     );
+    if (resolveSettleSettings(options.settle)) {
+      receipt.settle = await this.settle(options.settle);
+    }
     return receipt;
   }
 
@@ -1972,6 +2019,9 @@ class Page {
       },
       { inputAction: false, sessionTimeoutMs: timeoutMs },
     );
+    if (resolveSettleSettings(options.settle)) {
+      receipt.settle = await this.settle(options.settle);
+    }
     return receipt;
   }
 
@@ -2013,7 +2063,9 @@ class Page {
         "page.snapshot root must be a snapshot ref such as @21",
       );
     }
+    const settleOption = options.settle;
     const page = await this.#resolve();
+    if (resolveSettleSettings(settleOption)) await this.settle(settleOption);
     return this.#withPage(page, async ({ sessionId }) => {
       await this.#activate(page.targetId);
       let root: number | undefined;
@@ -2044,7 +2096,7 @@ class Page {
             : {}),
         };
       }
-      const { root: _root, ...snapshotOptions } = options;
+      const { root: _root, settle: _settle, ...snapshotOptions } = options;
       const snapshotScope = options.scope ?? "only_within_viewport";
       const pruningMode =
         typeof (globalThis as { ego?: { linuxInstanceId?: unknown } }).ego
@@ -2644,6 +2696,8 @@ class Page {
         actionName: "page.click",
         guardFileChooser: true,
         timeout: options.timeout,
+        settle: options.settle,
+        heal: options.heal,
       },
     );
   }
@@ -2669,6 +2723,8 @@ class Page {
         actionName: "page.dblclick",
         guardFileChooser: true,
         timeout: options.timeout,
+        settle: options.settle,
+        heal: options.heal,
       },
     );
   }
@@ -2735,14 +2791,19 @@ class Page {
           options,
           iframeSessions,
         ),
-      { actionName: "page.fill", timeout: options.timeout },
+      {
+        actionName: "page.fill",
+        timeout: options.timeout,
+        settle: options.settle,
+        heal: options.heal,
+      },
     );
   }
 
   async selectOption(
     selector: string,
     valueOrValues: PageSelectOption | PageSelectOption[] | null,
-    options: { timeout?: number } = {},
+    options: { timeout?: number; settle?: SettleOption; heal?: boolean } = {},
   ): Promise<string[]> {
     validatePublicApiOptions("Page.selectOption", options);
     const choices =
@@ -2754,7 +2815,7 @@ class Page {
     choices.forEach(validateSelectOptionChoice);
     const timeoutMs = options.timeout ?? DEFAULT_PAGE_ACTION_TIMEOUT_MS;
     const page = await this.#resolve();
-    return this.#runInputBoundary(page, (sessionId) =>
+    const selected = await this.#runInputBoundary(page, (sessionId) =>
       this.#retryElementAction(
         "page.selectOption",
         timeoutMs,
@@ -2772,6 +2833,9 @@ class Page {
           ),
       ),
     );
+    if (resolveSettleSettings(options.settle))
+      await this.settle(options.settle);
+    return selected;
   }
 
   async focus(
@@ -2810,6 +2874,8 @@ class Page {
         actionName: "page.press",
         guardFileChooser: true,
         timeout,
+        settle: options.settle,
+        heal: options.heal,
       },
     );
   }
@@ -3002,9 +3068,15 @@ class Page {
       actionName?: string;
       guardFileChooser?: boolean;
       timeout?: number;
+      settle?: SettleOption;
+      heal?: boolean;
     } = {},
   ): Promise<PageActionReceipt> {
     const page = await this.#resolve();
+    this.#healForAction =
+      options.heal === true || process.env.EGO_BROWSER_HEAL === "1";
+    this.#healUsedForAction = false;
+    this.#lastHeal = undefined;
     const selectors = Array.isArray(selector) ? selector : [selector];
     const timeoutMs = options.timeout ?? DEFAULT_PAGE_ACTION_TIMEOUT_MS;
     const actionName = options.actionName ?? "page action";
@@ -3027,6 +3099,14 @@ class Page {
         ),
       { guardFileChooser: options.guardFileChooser },
     );
+    if (this.#lastHeal) {
+      receipt.healed = this.#lastHeal;
+      this.#lastHeal = undefined;
+    }
+    this.#healForAction = false;
+    if (resolveSettleSettings(options.settle)) {
+      receipt.settle = await this.settle(options.settle);
+    }
     return receipt;
   }
 
@@ -3135,6 +3215,9 @@ class Page {
     const startedAt = this.#services.now();
     const deadline = startedAt + timeoutMs;
     let lastBlocker: Error | undefined;
+    let blockerSignature = "";
+    let blockerCount = 0;
+    let blockerFirstAt = 0;
     while (true) {
       let inputDispatched = false;
       const services = this.#inputTrackingServices(deadline, () => {
@@ -3144,6 +3227,26 @@ class Page {
         const prepared = await prepare(deadline - this.#services.now());
         return await perform(prepared, services);
       } catch (error) {
+        const blockedBy = (error as { details?: { blockedBy?: unknown } })
+          .details?.blockedBy;
+        if (blockedBy) {
+          const signature = JSON.stringify(blockedBy);
+          if (signature === blockerSignature) blockerCount += 1;
+          else {
+            blockerSignature = signature;
+            blockerCount = 1;
+            blockerFirstAt = this.#services.now();
+          }
+          if (
+            blockerCount >= 3 &&
+            this.#services.now() - blockerFirstAt >= 1000
+          )
+            throw new ElementResolutionError(
+              error.message,
+              "permanent",
+              (error as { details?: Record<string, unknown> }).details,
+            );
+        }
         const remainingMs = deadline - this.#services.now();
         // Frame discovery runs on the remaining budget; a transport timeout at
         // the deadline is this action's timeout, reported with the last real
@@ -3645,14 +3748,26 @@ class Page {
     );
     await this.#saveRefs(page);
     const refs = registry.forTarget(page.targetId);
+    for (const [key, alias] of this.#healAliases) {
+      const [targetId, refId] = key.split("\u0000");
+      if (targetId !== page.targetId) continue;
+      refs.addWithFrame(
+        refId,
+        alias.backendNodeId,
+        alias.role,
+        alias.name,
+        undefined,
+        alias.frameId,
+        "page",
+      );
+    }
+    const stale: string[] = [];
     for (const selector of selectors) {
       const refId = parseRef(selector);
       if (!refId) continue;
       if (registry.isInvalidated(page.targetId, refId)) {
-        throw new ElementResolutionError(
-          `Stale ref: @${refId}; take a new snapshot`,
-          "permanent",
-        );
+        stale.push(refId);
+        continue;
       }
       if (!refs.get(refId)) {
         throw new ElementResolutionError(
@@ -3661,7 +3776,114 @@ class Page {
         );
       }
     }
+    for (const refId of stale) {
+      if (this.#healForAction && !this.#healUsedForAction && isLinuxHost()) {
+        this.#healUsedForAction = true;
+        await this.#healStaleRef(page, sessionId, refId, refs);
+        continue;
+      }
+      const entry = registry.getRef(page.targetId, refId);
+      const documents = await this.#pageDocuments(page, sessionId).catch(
+        () => new Map<string, string>(),
+      );
+      const currentDocument = entry
+        ? pageRefDocumentId(entry, documents)
+        : undefined;
+      const reason =
+        entry?.documentId && entry.documentId !== currentDocument
+          ? "navigated"
+          : "removed";
+      throw new ElementResolutionError(
+        `Stale ref: @${refId}; take a new snapshot`,
+        "permanent",
+        { code: "stale_ref", reason, refId, hint: "take a new snapshot" },
+      );
+    }
     return refs;
+  }
+
+  async #healStaleRef(
+    page: PageTarget,
+    sessionId: string,
+    refId: string,
+    refs: RefMap,
+  ): Promise<void> {
+    const registry = this.#services.pageRefs;
+    const entry = registry.getRef(page.targetId, refId);
+    const documents = await this.#pageDocuments(page, sessionId);
+    const currentDocument = entry
+      ? pageRefDocumentId(entry, documents)
+      : undefined;
+    if (entry?.documentId && entry.documentId !== currentDocument)
+      throw new ElementResolutionError(
+        `Stale ref: @${refId}; take a new snapshot`,
+        "permanent",
+        {
+          code: "stale_ref",
+          reason: "navigated",
+          refId,
+          hint: "take a new snapshot",
+        },
+      );
+    if (!entry)
+      throw new ElementResolutionError(
+        `Stale ref: @${refId}; take a new snapshot`,
+        "permanent",
+        { code: "stale_ref", reason: "removed", refId },
+      );
+    const result = await this.#services.snapshot({
+      scope: "full_page",
+      mode: "interactive",
+      includeActionMarks: false,
+      includeStableLocator: false,
+    });
+    await this.#registerSnapshotRefs(page, result, false);
+    const verdict = healVerdict(
+      matchStaleCandidates(entry, result?.refs || []),
+    );
+    if (verdict.kind === "none")
+      throw new ElementResolutionError(
+        `Stale ref: @${refId}; take a new snapshot`,
+        "permanent",
+        { code: "stale_ref", reason: "removed", refId },
+      );
+    if (verdict.kind === "ambiguous")
+      throw new ElementResolutionError(
+        `Stale ref: @${refId}; take a new snapshot`,
+        "permanent",
+        {
+          code: "stale_ref",
+          reason: "replaced",
+          refId,
+          hint: "ambiguous match; take a new snapshot",
+          candidates: verdict.candidates.map((match) => ({
+            ref: `@${match.refId}`,
+            role: match.role,
+            name: match.name,
+          })),
+        },
+      );
+    const candidate = verdict.match;
+    refs.addWithFrame(
+      refId,
+      candidate.backendNodeId,
+      candidate.role,
+      candidate.name,
+      undefined,
+      candidate.frameId,
+      "page",
+    );
+    this.#healAliases.set(`${page.targetId}\u0000${refId}`, {
+      backendNodeId: candidate.backendNodeId,
+      role: candidate.role,
+      name: candidate.name,
+      ...(candidate.frameId ? { frameId: candidate.frameId } : {}),
+    });
+    this.#lastHeal = {
+      from: `@${refId}`,
+      to: `@${candidate.refId ?? candidate.backendNodeId}`,
+      via: "interactive-snapshot",
+    };
   }
 
   async #pageDocuments(
@@ -3890,6 +4112,13 @@ function rewriteDiffRefs(diff: any, refs: Array<any>, diffText: string) {
       changed: (diff?.changed ?? []).map(rewriteEntry),
     },
   };
+}
+
+function isLinuxHost() {
+  return (
+    typeof (globalThis as { ego?: { linuxInstanceId?: unknown } }).ego
+      ?.linuxInstanceId === "string"
+  );
 }
 
 function pageSnapshotOptionsError(message: string): TypeError {

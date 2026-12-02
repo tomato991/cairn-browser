@@ -49,7 +49,9 @@ workspace directories, and stops the host and the fixture servers on exit
   is configured; different tokenizers are never compared with each other.
   Ops also record `snapshot.mode.<mode>.<fixture>` first-snapshot timings and
   `snapshot.diff.<fixture>` for the form/SPA/table change scenarios; the report
-  carries the resulting full/diff token counts and savings.
+  carries the resulting full/diff token counts and savings. A quality phase
+  records settle waits/timeouts, blocked clicks, and heal attempt/success/
+  ambiguous/miss/wrongClick on the new settle, actionability and stale fixtures.
 - Workflows: form fill, SPA route changes, and a table row action. `naive_total`
   is the sum of a full snapshot after every action; `ideal_total` is the first
   snapshot plus the token count of lines that are new in later snapshots;
@@ -74,8 +76,12 @@ below 10.
 `list` (200 links plus repeated nav/aside/footer), `form` (12 fields),
 `table` (100×6 with row buttons), `spa` (pushState routes from `/api/items`,
 fixed 50 ms render), `iframe` (same-origin plus a cross-site `localhost` frame
-through a redirect), `long` (3000 paragraphs, 300 controls) and `noise` (deep
-nesting, cookie banner, hidden text, ad placeholders). Content is generated
+through a redirect), `long` (3000 paragraphs, 300 controls), `noise` (deep
+nesting, cookie banner, hidden text, ad placeholders), plus the Phase 1.4
+fixtures: `spa-items` (delayed DOM append), `longpoll` (back-to-back short
+polls), `cookie-banner` (fixed dialog over a button), `sticky-header` (fixed
+header over a button), `stale-removed` (removable/restorable button) and
+`dup-buttons` (three equal-name buttons). Content is generated
 with mulberry32 from a fixed seed; no `Math.random`, no current time, no
 external assets. Every response is `Cache-Control: no-store`, favicon is 204,
 and each page hash is recorded in the report.

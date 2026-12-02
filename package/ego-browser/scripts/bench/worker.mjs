@@ -52,10 +52,12 @@ async function runOps() {
       await time(`snapshot.next.${fixture.name}`, () =>
         page.snapshot({ scope: "full_page" }),
       );
-      await time(`click.${fixture.name}`, () => page.click("#bench-action"));
-      await time(`snapshot.after_action.${fixture.name}`, () =>
-        page.snapshot({ scope: "full_page" }),
-      );
+      if (!["cookie-banner", "sticky-header"].includes(fixture.name)) {
+        await time(`click.${fixture.name}`, () => page.click("#bench-action"));
+        await time(`snapshot.after_action.${fixture.name}`, () =>
+          page.snapshot({ scope: "full_page" }),
+        );
+      }
       await time(`screenshot.${fixture.name}`, () =>
         page.screenshot({ path: shotPath(fixture.name) }),
       );
@@ -159,6 +161,119 @@ async function runTokens() {
   emit({ mode: "tokens", results, errors });
 }
 
+async function runQuality() {
+  const rounds = config.qualityRounds ?? 3;
+  const task = await taskSpace("bench-quality");
+  const page = await task.newPage();
+  const fixture = Object.fromEntries(
+    config.fixtures.map((item) => [item.name, item]),
+  );
+  const counters = {
+    settleCount: 0,
+    settleTimeout: 0,
+    settleWaits: [],
+    blocked: 0,
+    healAttempt: 0,
+    healSuccess: 0,
+    healAmbiguous: 0,
+    healMiss: 0,
+    healWrongClick: 0,
+    retryCount: 0,
+  };
+  for (let round = 0; round < rounds; round++) {
+    if (fixture["spa-items"]) {
+      await page.goto(fixture["spa-items"].url);
+      await settle(page, fixture["spa-items"]);
+      const receipt = await page.click("#add-item", { settle: true });
+      counters.settleCount += 1;
+      if (receipt.settle) {
+        counters.settleWaits.push(receipt.settle.waitedMs);
+        if (!receipt.settle.settled) counters.settleTimeout += 1;
+      }
+    }
+    if (fixture.longpoll) {
+      await page.goto(fixture.longpoll.url);
+      await settle(page, fixture.longpoll);
+      const receipt = await page.click("#bench-action", {
+        settle: { maxMs: 2000 },
+      });
+      counters.settleCount += 1;
+      if (receipt.settle) {
+        counters.settleWaits.push(receipt.settle.waitedMs);
+        if (!receipt.settle.settled) counters.settleTimeout += 1;
+      }
+    }
+    if (fixture["cookie-banner"]) {
+      await page.goto(fixture["cookie-banner"].url);
+      await settle(page, fixture["cookie-banner"]);
+      const layout = await page.evaluate(() => {
+        const b = document
+          .getElementById("covered-button")
+          .getBoundingClientRect();
+        return { top: b.top, vh: innerHeight };
+      });
+      await page.evaluate(
+        (delta) => window.scrollBy(0, delta),
+        layout.top - (layout.vh - 100),
+      );
+      try {
+        await page.click("#covered-button");
+      } catch (error) {
+        if (error?.details?.blockedBy) counters.blocked += 1;
+      }
+      await page.evaluate(() => window.scrollBy(0, 250));
+      await page.click("#covered-button").catch(() => {});
+    }
+    if (fixture["stale-removed"]) {
+      await page.goto(fixture["stale-removed"].url);
+      await settle(page, fixture["stale-removed"]);
+      await page.snapshot({ scope: "full_page", diff: true });
+      const before = await page.snapshot({ scope: "full_page" });
+      const ref = (before.match(/button "Recover action" \[ref=(\d+)\]/) ||
+        [])[1];
+      await page.evaluate(() => {
+        const slot = document.getElementById("slot");
+        slot.innerHTML = "";
+        const button = document.createElement("button");
+        button.id = "recover-2";
+        button.textContent = "Recover action";
+        slot.appendChild(button);
+      });
+      await page.snapshot({ scope: "full_page", diff: true });
+      counters.healAttempt += 1;
+      try {
+        const receipt = await page.click("@" + ref, { heal: true });
+        if (receipt.healed) counters.healSuccess += 1;
+      } catch {
+        counters.healMiss += 1;
+      }
+    }
+    if (fixture["dup-buttons"]) {
+      await page.goto(fixture["dup-buttons"].url);
+      await settle(page, fixture["dup-buttons"]);
+      await page.snapshot({ scope: "full_page", diff: true });
+      const before = await page.snapshot({ scope: "full_page" });
+      const ref = (before.match(/button "Duplicate action" \[ref=(\d+)\]/) ||
+        [])[1];
+      await page.evaluate(() => document.getElementById("dup-1")?.remove());
+      await page.snapshot({ scope: "full_page", diff: true });
+      counters.healAttempt += 1;
+      try {
+        await page.click("@" + ref, { heal: true });
+        counters.healWrongClick += 1;
+      } catch (error) {
+        const details = error?.details;
+        if (details?.code === "stale_ref" && details.candidates?.length)
+          counters.healAmbiguous += 1;
+        else counters.healMiss += 1;
+      }
+    }
+  }
+  await page.close().catch(() => {});
+  await task.finish({ keep: [] }).catch(() => {});
+  emit({ mode: "quality", quality: counters });
+}
+
 async function runWorkflows() {
   const task = await taskSpace("bench-workflows");
   const fixtures = Object.fromEntries(
@@ -246,6 +361,7 @@ try {
   if (mode === "ops") await runOps();
   else if (mode === "tokens") await runTokens();
   else if (mode === "workflows") await runWorkflows();
+  else if (mode === "quality") await runQuality();
   else throw new Error(`unknown worker mode: ${mode}`);
 } catch (error) {
   emit({ mode, error: String(error?.stack ?? error) });

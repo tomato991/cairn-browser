@@ -27,10 +27,16 @@ let snapshotLocatorBatchSequence = 0;
 
 export class ElementResolutionError extends Error {
   kind: "transient" | "permanent";
-  constructor(message: string, kind: "transient" | "permanent") {
+  details?: Record<string, unknown>;
+  constructor(
+    message: string,
+    kind: "transient" | "permanent",
+    details?: Record<string, unknown>,
+  ) {
     super(message);
     this.name = "ElementResolutionError";
     this.kind = kind;
+    if (details) this.details = details;
   }
 }
 
@@ -791,8 +797,9 @@ async function findUniqueRawSelectorContext(
         actionability,
       );
       throw new ElementResolutionError(
-        `Selector ${selector.raw} matched ${totalCount} elements, but none can receive input${blocker ? `; ${blocker}` : ""}`,
+        `Selector ${selector.raw} matched ${totalCount} elements, but none can receive input${blocker?.blocker ? `; ${blocker.blocker}` : ""}${blockedBySuffix(blocker?.blockedBy)}`,
         "transient",
+        blocker?.blockedBy ? { blockedBy: blocker.blockedBy } : undefined,
       );
     }
     throw await rawSelectorCountError(cdp, matches, selector, totalCount);
@@ -1209,8 +1216,9 @@ async function findUniqueLocatorContext(
         actionability,
       );
       throw new ElementResolutionError(
-        `Locator ${locator.raw} matched ${totalCount} elements, but none can receive input${blocker ? `; ${blocker}` : ""}`,
+        `Locator ${locator.raw} matched ${totalCount} elements, but none can receive input${blocker?.blocker ? `; ${blocker.blocker}` : ""}${blockedBySuffix(blocker?.blockedBy)}`,
         "transient",
+        blocker?.blockedBy ? { blockedBy: blocker.blockedBy } : undefined,
       );
     }
     throw await locatorCountError(cdp, matches, locator, totalCount);
@@ -1438,7 +1446,8 @@ async function roleMatchActionability(
               if (interceptor) {
                 return {
                   actionable: false,
-                  blocker: describeHitTarget(interceptor) + " intercepts pointer events"
+                  blocker: describeHitTarget(interceptor) + " intercepts pointer events",
+                  blockedBy: hitTargetInfo(interceptor)
                 };
               }
             }
@@ -1789,12 +1798,28 @@ function buildActionableElementsJs(
           })()`;
 }
 
+function blockedBySuffix(blockedBy: unknown): string {
+  if (
+    process.env.EGO_BROWSER_ERROR_DETAILS !== "1" ||
+    !blockedBy ||
+    typeof blockedBy !== "object"
+  )
+    return "";
+  const value = blockedBy as Record<string, unknown>;
+  const role = typeof value.role === "string" ? value.role : undefined;
+  const name = typeof value.name === "string" ? value.name : undefined;
+  if (!role) return "";
+  return ` [blockedBy role=${role}${name ? ` name=${JSON.stringify(name)}` : ""}]`;
+}
+
 async function firstActionabilityBlocker(
   cdp,
   contexts,
   elementsExpression,
   actionability: ElementActionability,
-): Promise<string | undefined> {
+): Promise<
+  { blocker?: string; blockedBy?: Record<string, unknown> } | undefined
+> {
   for (const context of contexts) {
     try {
       const result = await evaluateInContext(
@@ -1803,35 +1828,49 @@ async function firstActionabilityBlocker(
         `(() => {
           ${actionabilityRequiresPointer(actionability) ? HIT_TARGET_HELPERS : ACTION_TARGET_STATE_HELPERS}
           for (const element of Array.from(${elementsExpression} || [])) {
-            if (!element?.isConnected) return "element is detached from the DOM";
-            if (element.closest?.("[hidden], [inert]")) return "element is hidden or inert";
+            if (!element?.isConnected) return { blocker: "element is detached from the DOM" };
+            if (element.closest?.("[hidden], [inert]")) return { blocker: "element is hidden or inert" };
             const view = element.ownerDocument?.defaultView;
-            if (!view) return "element has no browsing context";
+            if (!view) return { blocker: "element has no browsing context" };
             const rect = element.getBoundingClientRect();
             if (rect.width <= 0 || rect.height <= 0) {
-              return "element has a zero-sized bounding box";
+              return { blocker: "element has a zero-sized bounding box" };
             }
             const style = view.getComputedStyle(element);
-            if (style.display === "none") return "element has display: none";
-            if (style.visibility === "hidden") return "element has visibility: hidden";
+            if (style.display === "none") return { blocker: "element has display: none" };
+            if (style.visibility === "hidden") return { blocker: "element has visibility: hidden" };
             if (
               ${JSON.stringify(actionabilityRequiresEnabled(actionability))} &&
               isActionTargetDisabled(element)
-            ) return "element is disabled";
+            ) return { blocker: "element is disabled" };
             if (!${JSON.stringify(actionabilityRequiresPointer(actionability))}) continue;
             const point = actionPointForElement(element);
-            if (!point) return "element has no actionable point";
+            if (!point) return { blocker: "element has no actionable point" };
             if (scrollRequestForPoint(element, point)) continue;
             const interceptor = interceptingElementAtPoint(element, point);
             if (interceptor) {
-              return describeHitTarget(interceptor) + " intercepts pointer events";
+              return {
+                blocker: describeHitTarget(interceptor) + " intercepts pointer events",
+                blockedBy: hitTargetInfo(interceptor)
+              };
             }
           }
           return null;
         })()`,
         true,
       );
-      if (typeof result.result?.value === "string") return result.result.value;
+      const value = result.result?.value;
+      if (typeof value === "string") return { blocker: value };
+      if (value && typeof value === "object") {
+        return {
+          ...(typeof value.blocker === "string"
+            ? { blocker: value.blocker }
+            : {}),
+          ...(value.blockedBy && typeof value.blockedBy === "object"
+            ? { blockedBy: value.blockedBy }
+            : {}),
+        };
+      }
     } catch {
       // Keep the original actionability error when diagnostics fail.
     }

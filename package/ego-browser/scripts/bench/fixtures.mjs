@@ -242,6 +242,94 @@ ${actionBlock()}</main>`,
   );
 }
 
+function spaItemsPage() {
+  const script = `<script>
+let count = 0;
+document.getElementById("add-item").addEventListener("click", () => {
+  setTimeout(() => {
+    count += 1;
+    const item = document.createElement("li");
+    item.className = "new-item";
+    item.textContent = "New item " + count;
+    document.getElementById("items").appendChild(item);
+  }, 50);
+});
+fetch("/api/items").then((response) => response.json()).then((data) => {
+  window.__benchItems = data.items.length;
+});
+</script>`;
+  return page(
+    "Fixture spa items",
+    `<main><h1>SPA items</h1><ul id="items"><li>Item 1</li><li>Item 2</li></ul>
+<button id="add-item" type="button">Add item</button>
+${actionBlock()}</main>
+${script}`,
+  );
+}
+
+function longpollPage() {
+  const script = `<script>
+function poll() {
+  fetch("/api/short-poll?ts=" + Date.now()).catch(() => {}).finally(() => setTimeout(poll, 50));
+}
+poll();
+</script>`;
+  return page(
+    "Fixture long poll",
+    `<main><h1>Long poll</h1><p>Background polling keeps the page busy.</p>${actionBlock()}</main>`,
+    script,
+  );
+}
+
+function cookieBannerPage() {
+  const banner = `<div id="cookie-banner" role="dialog" aria-modal="true" aria-label="Cookies"
+  style="position:fixed;bottom:0;left:0;right:0;height:200px;background:#eee;z-index:10">
+  <p>We use cookies.</p><button id="cookie-accept" type="button">Accept</button></div>`;
+  return page(
+    "Fixture cookie banner",
+    `${banner}<main><h1>Cookie banner</h1><div style="height:900px"></div>
+<button id="covered-button" type="button">Covered action</button>
+<div style="height:900px"></div>
+${actionBlock()}</main>`,
+  );
+}
+
+function stickyHeaderPage() {
+  const header = `<header style="position:fixed;top:0;left:0;right:0;height:140px;background:#ddd;z-index:10">
+  <nav><a href="#x">Sticky</a></nav></header>`;
+  const script = `<script>
+window.addEventListener("load", () => window.scrollTo(0, 260));
+</script>`;
+  return page(
+    "Fixture sticky header",
+    `${header}<main style="padding-top:0"><div style="height:380px"></div>
+<button id="sticky-target" type="button">Sticky action</button>
+${actionBlock()}</main>`,
+    script,
+  );
+}
+
+function staleRemovedPage() {
+  return page(
+    "Fixture stale removed",
+    `<main><h1>Stale removed</h1><div id="slot"><button id="recover" type="button">Recover action</button></div>
+${actionBlock()}</main>`,
+    actionScript,
+  );
+}
+
+function dupButtonsPage() {
+  return page(
+    "Fixture duplicate buttons",
+    `<main><h1>Duplicate buttons</h1>
+<button id="dup-1" type="button">Duplicate action</button>
+<button id="dup-2" type="button">Duplicate action</button>
+<button id="dup-3" type="button">Duplicate action</button>
+${actionBlock()}</main>`,
+    actionScript,
+  );
+}
+
 export function buildFixtures(seed = SEED) {
   const random = mulberry32(seed);
   const pages = {
@@ -252,6 +340,12 @@ export function buildFixtures(seed = SEED) {
     iframe: iframePage(),
     long: longPage(random),
     noise: noisePage(random),
+    "spa-items": spaItemsPage(),
+    longpoll: longpollPage(),
+    "cookie-banner": cookieBannerPage(),
+    "sticky-header": stickyHeaderPage(),
+    "stale-removed": staleRemovedPage(),
+    "dup-buttons": dupButtonsPage(),
   };
   const fixtures = {};
   for (const [name, html] of Object.entries(pages)) {
@@ -317,6 +411,13 @@ export async function startFixtures({ seed = SEED } = {}) {
       const body = JSON.stringify(apiItems);
       response.writeHead(200, headers("application/json"));
       response.end(body);
+      return;
+    }
+    if (url.startsWith("/api/short-poll")) {
+      setTimeout(() => {
+        response.writeHead(200, headers("application/json"));
+        response.end(JSON.stringify({ ok: true }));
+      }, 1400);
       return;
     }
     if (url === "/cross-origin-frame") {

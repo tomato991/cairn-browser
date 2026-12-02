@@ -32,6 +32,8 @@ type PageActionServices = {
 export type MouseButton = "left" | "middle" | "right";
 
 export type PageClickOptions = {
+  settle?: boolean | { quietMs?: number; maxMs?: number };
+  heal?: boolean;
   button?: MouseButton;
   clickCount?: number;
   delay?: number;
@@ -44,6 +46,8 @@ export type PageClickOptions = {
 export type PageFillOptions = {
   clearFirst?: boolean;
   timeout?: number;
+  settle?: boolean | { quietMs?: number; maxMs?: number };
+  heal?: boolean;
 };
 
 export type PageSelectOption =

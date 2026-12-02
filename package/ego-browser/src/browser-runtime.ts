@@ -254,6 +254,7 @@ function targetState(targetId) {
       >(),
       ignoredFaviconRequestIds: new Set<string>(),
       lastNetworkActivityAt: state.now(),
+      navigationEpoch: 0,
       pendingDialog: null,
       fileChooserInterception: null,
     };
@@ -1050,6 +1051,70 @@ export function networkActivity(sessionIds: string[]): {
   return { tracking, inflight, lastActivityAt, pendingRequests };
 }
 
+/** In-flight requests and navigation activity for settle detection. */
+export function settleActivity(sessionIds: string[]): {
+  tracking: boolean;
+  inflight: Array<{
+    requestId: string;
+    url?: string;
+    type?: string;
+    startedAt: number;
+  }>;
+  lastActivityAt: number;
+  navigationEpoch: number;
+  pendingDialog: boolean;
+} {
+  let tracking = sessionIds.length > 0;
+  const inflight: Array<{
+    requestId: string;
+    url?: string;
+    type?: string;
+    startedAt: number;
+  }> = [];
+  let lastActivityAt = 0;
+  let navigationEpoch = 0;
+  let pendingDialog = false;
+  const counted = new Set<string>();
+  for (const sessionId of new Set(sessionIds)) {
+    const targetId = sessionTargets.get(sessionId);
+    const target = targetId ? targetStates.get(targetId) : undefined;
+    if (
+      !target ||
+      target.sessionId !== sessionId ||
+      !target.networkDomainEnabled
+    ) {
+      tracking = false;
+      continue;
+    }
+    for (const treeTargetId of pageTreeTargetIds(targetId)) {
+      if (counted.has(treeTargetId)) continue;
+      counted.add(treeTargetId);
+      const member = targetStates.get(treeTargetId);
+      if (!member) continue;
+      for (const request of member.inflightNetworkRequests.values()) {
+        inflight.push({
+          requestId: request.requestId,
+          ...(request.url ? { url: request.url } : {}),
+          ...(request.type ? { type: request.type } : {}),
+          startedAt: (request as { startedAt?: number }).startedAt ?? 0,
+        });
+      }
+      lastActivityAt = Math.max(lastActivityAt, member.lastNetworkActivityAt);
+      navigationEpoch +=
+        (member as { navigationEpoch?: number }).navigationEpoch ?? 0;
+      const root = targetStates.get(pageRootTargetId(treeTargetId));
+      if (root?.pendingDialog) pendingDialog = true;
+    }
+  }
+  return {
+    tracking,
+    inflight,
+    lastActivityAt,
+    navigationEpoch,
+    pendingDialog,
+  };
+}
+
 /** Refresh and return the main and known OOPIF sessions for one Page. */
 export async function pageNetworkSessions(
   sessionId: string,
@@ -1478,6 +1543,7 @@ function recordNetworkEvent(targetId: string, target, data): void {
         ? { type: data.params.type }
         : {}),
       ...(typeof url === "string" ? { url } : {}),
+      startedAt: state.now(),
     });
     target.lastNetworkActivityAt = state.now();
     return;
@@ -1672,6 +1738,13 @@ function handleMessage(message) {
   const target = targetId ? targetStates.get(targetId) : undefined;
   if (target && typeof data.method === "string") {
     recordNetworkEvent(targetId, target, data);
+  }
+  if (
+    target &&
+    (data.method === "Page.frameNavigated" ||
+      data.method === "Page.navigatedWithinDocument")
+  ) {
+    target.navigationEpoch += 1;
   }
   if (data.method === "Page.javascriptDialogOpening") {
     if (target) {

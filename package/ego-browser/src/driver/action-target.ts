@@ -467,4 +467,28 @@ export const HIT_TARGET_HELPERS = `
       : "";
     return "<" + tag + id + role + href + ">";
   }
+  function hitTargetInfo(element) {
+    let modal = element;
+    while (modal) {
+      if (
+        modal.getAttribute?.("role") === "dialog" ||
+        modal.getAttribute?.("aria-modal") === "true"
+      ) {
+        return {
+          kind: "dialog",
+          role: "dialog",
+          name: accessibleName(modal),
+          tag: String(modal.tagName || "dialog").toLowerCase(),
+        };
+      }
+      modal = composedParent(modal);
+    }
+    const tag = String(element.tagName || "unknown").toLowerCase();
+    return {
+      kind: isInteractiveElement(element) ? "element" : "overlay",
+      role: element.getAttribute?.("role") || tag,
+      name: accessibleName(element),
+      tag,
+    };
+  }
 `;

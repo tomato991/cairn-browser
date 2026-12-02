@@ -285,6 +285,7 @@ async function main() {
     const tokens = {};
     const workflows = {};
     let reportDiffs = {};
+    let reportQuality = {};
     let hostStarted = false;
     const ensureHost = async () => {
       if (hostStarted) return;
@@ -424,6 +425,39 @@ async function main() {
       }
     }
 
+    if (options.only.includes("ops") && options.only.length === 4) {
+      log("quality scenarios ...");
+      const round = await runCli(readFileSync(workerPath, "utf8"), {
+        env: {
+          ...baseEnv,
+          EGO_BENCH_CONFIG: JSON.stringify(
+            workerConfig("quality", { qualityRounds: 3 }),
+          ),
+        },
+      });
+      if (!round.ok) {
+        errors.push({ stage: "quality", message: round.stderr.slice(-800) });
+      } else {
+        const payload = workerPayload(round.stdout);
+        if (payload.error)
+          errors.push({ stage: "quality", message: payload.error });
+        const quality = payload.quality ?? {};
+        reportQuality = { ...quality, settleWaits: undefined };
+        if (Array.isArray(quality.settleWaits) && quality.settleWaits.length)
+          metrics["settle.waitedMs"] = summarize(quality.settleWaits);
+        metrics["settle.count"] = quality.settleCount ?? 0;
+        metrics["settle.timeoutRate"] = quality.settleCount
+          ? quality.settleTimeout / quality.settleCount
+          : 0;
+        metrics["action.blocked"] = quality.blocked ?? 0;
+        metrics["heal.attempt"] = quality.healAttempt ?? 0;
+        metrics["heal.success"] = quality.healSuccess ?? 0;
+        metrics["heal.ambiguous"] = quality.healAmbiguous ?? 0;
+        metrics["heal.miss"] = quality.healMiss ?? 0;
+        metrics["heal.wrongClick"] = quality.healWrongClick ?? 0;
+      }
+    }
+
     if (options.only.includes("workflows")) {
       log("workflow measurement ...");
       await ensureHost();
@@ -486,6 +520,7 @@ async function main() {
       tokens,
       workflows,
       diffs: reportDiffs,
+      quality: reportQuality,
       errors,
     };
 

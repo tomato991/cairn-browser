@@ -144,6 +144,12 @@ export class PageRefRegistry {
     this.#rebuild(targetId);
   }
 
+  /** Stored ref entry even when it is inactive (for stale diagnostics/healing). */
+  getRef(targetId: string, refId: string): StoredRef | undefined {
+    assertTargetId(targetId);
+    return this.#states.get(targetId)?.refs.find((ref) => ref.refId === refId);
+  }
+
   isInvalidated(targetId: string, refId: string): boolean {
     assertTargetId(targetId);
     return (

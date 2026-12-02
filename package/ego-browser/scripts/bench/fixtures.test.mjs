@@ -13,6 +13,12 @@ test("fixture pages are deterministic across builds", () => {
     "iframe",
     "long",
     "noise",
+    "spa-items",
+    "longpoll",
+    "cookie-banner",
+    "sticky-header",
+    "stale-removed",
+    "dup-buttons",
   ]);
   for (const name of Object.keys(first))
     assert.equal(first[name].sha256, second[name].sha256);
@@ -23,7 +29,7 @@ test("fixture servers serve every page without caching", async () => {
   const second = await startFixtures();
   try {
     assert.deepEqual(first.fixtures, second.fixtures);
-    assert.equal(Object.keys(first.urls).length, 7);
+    assert.equal(Object.keys(first.urls).length, 13);
     for (const url of Object.values(first.urls)) {
       const response = await fetch(url);
       assert.equal(response.status, 200);
