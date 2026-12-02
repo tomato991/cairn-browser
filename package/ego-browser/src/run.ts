@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { linuxHostStatus, stopLinuxHost } from "./linux/index.js";
 import {
   stdin as processStdin,
   stdout as processStdout,
@@ -47,6 +49,11 @@ Typical usage:
   JS
 
 Helpers are pre-imported and the browser connection is prepared automatically.
+
+Commands:
+  ego-browser skill      print the usage guide
+  ego-browser status     report whether the shared Linux host is running
+  ego-browser stop       stop the shared Linux host
 `;
 
 export const USAGE = `Usage:
@@ -67,7 +74,32 @@ export async function runMain(options: RunMainOptions = {}) {
     write(stdout, HELP);
     return 0;
   }
-  if (argv.length > 0) {
+  if (argv.length === 1 && argv[0] === "skill") {
+    write(
+      stdout,
+      await readFile(
+        new URL("./ego-browser/SKILL.md", import.meta.url),
+        "utf8",
+      ),
+    );
+    return 0;
+  }
+  if (argv.length === 1 && argv[0] === "stop") {
+    await stopLinuxHost();
+    write(stdout, "Linux host stopped.\n");
+    return 0;
+  }
+  if (argv.length === 1 && argv[0] === "status") {
+    const status = await linuxHostStatus();
+    write(
+      stdout,
+      status.running
+        ? `Linux host running (${status.instanceId}).\n`
+        : "Linux host not running.\n",
+    );
+    return 0;
+  }
+  if (argv.length > 0 && !(argv.length === 1 && argv[0] === "nodejs")) {
     write(stderr, USAGE);
     return 2;
   }
