@@ -17,6 +17,7 @@ import {
 } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createHash, randomUUID } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import {
@@ -25,9 +26,23 @@ import {
   type PolicyRule,
 } from "../security/action-policy.js";
 import { join } from "node:path";
-import { launchChrome, type ChromeInstance } from "./launcher.js";
+import {
+  clearStaleSingleton,
+  launchChrome,
+  type ChromeInstance,
+} from "./launcher.js";
 import { BrowserWatchdog, RestartPolicy, SupervisorLog } from "./supervisor.js";
 import { AccountLocks, accountKey } from "./locks.js";
+import {
+  DEFAULT_PROFILE,
+  createProfile,
+  listProfileDirs,
+  markProfileDeleting,
+  profileDir,
+  profileExists,
+  removeProfileDir,
+  sweepDeletingProfiles,
+} from "./profiles.js";
 import { CookieBundleStore, normalizeCookieBundle } from "./cookies.js";
 import {
   SpaceStore,
@@ -59,6 +74,7 @@ import { runtimeStateDir } from "../env.js";
 type Session = {
   spaceId: number;
   targetId: string;
+  chromeId?: string;
   parent?: string;
   internal?: boolean;
 };
@@ -196,16 +212,55 @@ export class LinuxHost {
   private quotaWarned = new Set<string>();
   private quotaState = new Map<number, string>();
   readonly instanceId = randomUUID();
-  constructor(
-    public chrome: ChromeInstance,
-    stateDir = "",
-  ) {
+  private defaultChrome: ChromeInstance;
+  private readonly chromeContext = new AsyncLocalStorage<{
+    chrome: ChromeInstance;
+    chromeId: string;
+  }>();
+  private chromes = new Map<
+    string,
+    {
+      chrome: ChromeInstance;
+      profileId: string;
+      profileName: string;
+      state: "up" | "down";
+      lastUsed: number;
+      policy: RestartPolicy;
+      watchdog?: BrowserWatchdog;
+    }
+  >();
+  private targetChrome = new Map<string, string>();
+  private instanceStarting = new Map<string, Promise<any>>();
+  private instanceRestarting = new Map<string, Promise<void>>();
+  private readonly profileIsolation = process.env.EGO_PROFILE_ISOLATION === "1";
+
+  get chrome(): ChromeInstance {
+    return this.chromeContext.getStore()?.chrome ?? this.defaultChrome;
+  }
+  set chrome(next: ChromeInstance) {
+    this.defaultChrome = next;
+  }
+  get currentChromeId(): string {
+    return this.chromeContext.getStore()?.chromeId ?? DEFAULT_PROFILE;
+  }
+
+  constructor(initialChrome: ChromeInstance, stateDir = "") {
+    this.defaultChrome = initialChrome;
+    const chrome = initialChrome;
     this.directory = stateDir;
     this.recoveryKey = createHash("sha256")
       .update(stateDir || "no-directory")
       .digest("hex")
       .slice(0, 16);
     this.spaces = new LinuxTaskSpaces(chrome.bridge.call);
+    this.chromes.set(DEFAULT_PROFILE, {
+      chrome,
+      profileId: DEFAULT_PROFILE,
+      profileName: "Default",
+      state: "up",
+      lastUsed: Date.now(),
+      policy: new RestartPolicy(),
+    });
     chrome.bridge.onEvent = (event) => this.onEvent(event);
     this.upload = createUploadContext({
       env: process.env,
@@ -319,6 +374,7 @@ export class LinuxHost {
         isolation: space.isolation,
         instanceId: space.instanceId,
         ...(space.bundleId ? { bundleId: space.bundleId } : {}),
+        ...(space.chromeId ? { chromeId: space.chromeId } : {}),
         quota: space.quota,
         lockIds: [...space.lockIds],
         epoch: this.epochs.get(space.id) ?? 0,
@@ -357,6 +413,14 @@ export class LinuxHost {
       const owner = this.tabOwner.get(info.openerId);
       if (owner !== undefined) space = this.spaces.require(owner, false);
     }
+    if (!space && this.currentChromeId !== DEFAULT_PROFILE)
+      space = this.spaces
+        .snapshot()
+        .find(
+          (item) =>
+            item.isolation === "profile" &&
+            item.chromeId === this.currentChromeId,
+        );
     if (!space) return;
     if (space.isolation === "shared" && !this.tabOwner.has(info.targetId))
       this.tabOwner.set(info.targetId, space.id);
@@ -454,8 +518,18 @@ export class LinuxHost {
         const saved = queue.shift();
         if (!saved) return;
         try {
+          const profileInstance =
+            saved.isolation === "profile" &&
+            this.profileIsolation &&
+            saved.profileId &&
+            saved.profileId !== "Default"
+              ? await this.ensureProfileInstance(
+                  saved.profileId,
+                  saved.profileName || saved.profileId,
+                )
+              : undefined;
           const browserContextId =
-            saved.isolation === "shared"
+            saved.isolation === "shared" || saved.isolation === "profile"
               ? ""
               : (
                   await this.chrome.bridge.call("Target.createBrowserContext", {
@@ -477,6 +551,7 @@ export class LinuxHost {
             isolation: saved.isolation ?? "ephemeral",
             instanceId: saved.instanceId || randomUUID(),
             ...(saved.bundleId ? { bundleId: saved.bundleId } : {}),
+            ...(saved.chromeId ? { chromeId: saved.chromeId } : {}),
             quota: saved.quota ?? {
               tabs: 8,
               memoryBytes: 1024 * 1024 * 1024,
@@ -486,7 +561,12 @@ export class LinuxHost {
             },
             lockIds: [...(saved.lockIds ?? [])],
           };
-          await this.applySpacePolicy(space).catch(() => {});
+          if (profileInstance)
+            await this.chromeContext.run(
+              { chrome: profileInstance.chrome, chromeId: saved.profileId! },
+              () => this.applySpacePolicy(space).catch(() => {}),
+            );
+          else await this.applySpacePolicy(space).catch(() => {});
           const tabs = new Map<
             string,
             { ordinal: number; url: string; title: string }
@@ -497,17 +577,29 @@ export class LinuxHost {
             .sort((a, b) => a.ordinal - b.ordinal)
             .slice(0, 20)) {
             try {
-              const created = await this.chrome.bridge.call(
-                "Target.createTarget",
-                {
-                  url: tab.url || "about:blank",
-                  ...(browserContextId ? { browserContextId } : {}),
-                },
-                undefined,
-                10_000,
-              );
+              const createTarget = () =>
+                this.chrome.bridge.call(
+                  "Target.createTarget",
+                  {
+                    url: tab.url || "about:blank",
+                    ...(browserContextId ? { browserContextId } : {}),
+                  },
+                  undefined,
+                  10_000,
+                );
+              const created = profileInstance
+                ? await this.chromeContext.run(
+                    {
+                      chrome: profileInstance.chrome,
+                      chromeId: saved.profileId!,
+                    },
+                    createTarget,
+                  )
+                : await createTarget();
               if (created?.targetId) {
                 mapping[tab.targetId] = created.targetId;
+                if (profileInstance)
+                  this.targetChrome.set(created.targetId, saved.profileId!);
                 if (saved.isolation === "shared")
                   this.tabOwner.set(created.targetId, saved.id);
                 tabs.set(created.targetId, {
@@ -524,12 +616,25 @@ export class LinuxHost {
           }
           if (!tabs.size) {
             try {
-              const created = await this.chrome.bridge.call(
-                "Target.createTarget",
-                { url: "about:blank", browserContextId },
-                undefined,
-                10_000,
-              );
+              const createTarget = () =>
+                this.chrome.bridge.call(
+                  "Target.createTarget",
+                  {
+                    url: "about:blank",
+                    ...(browserContextId ? { browserContextId } : {}),
+                  },
+                  undefined,
+                  10_000,
+                );
+              const created = profileInstance
+                ? await this.chromeContext.run(
+                    {
+                      chrome: profileInstance.chrome,
+                      chromeId: saved.profileId!,
+                    },
+                    createTarget,
+                  )
+                : await createTarget();
               if (created?.targetId) {
                 tabs.set(created.targetId, {
                   ordinal: 1,
@@ -546,9 +651,16 @@ export class LinuxHost {
             activeTarget = tabs.keys().next().value as string;
           if (activeTarget) {
             this.active.set(saved.id, activeTarget);
-            await this.chrome.bridge
-              .call("Target.activateTarget", { targetId: activeTarget })
-              .catch(() => {});
+            const activate = () =>
+              this.chrome.bridge
+                .call("Target.activateTarget", { targetId: activeTarget })
+                .catch(() => {});
+            if (profileInstance)
+              await this.chromeContext.run(
+                { chrome: profileInstance.chrome, chromeId: saved.profileId! },
+                activate,
+              );
+            else await activate();
           }
           this.spaceTabs.set(saved.id, tabs);
           if (failedOrdinals.length)
@@ -603,9 +715,10 @@ export class LinuxHost {
   /** Close one task space without touching other spaces sharing the context. */
   private async closeSpace(spaceId: number): Promise<string> {
     const space = this.spaces.require(spaceId, false);
-    if (space?.isolation === "shared") {
+    if (space?.isolation === "shared" || space?.isolation === "profile") {
       for (const target of await this.targetsFor(spaceId).catch(() => [])) {
         this.tabOwner.delete(target.targetId);
+        this.targetChrome.delete(target.targetId);
         await this.chrome.bridge
           .call("Target.closeTarget", { targetId: target.targetId })
           .catch(() => {});
@@ -683,7 +796,13 @@ export class LinuxHost {
       const event = {
         method: "Ego.hostRestarted",
         params: {
-          features: ["isolation", "quota", "locks"],
+          features: [
+            "isolation",
+            "quota",
+            "locks",
+            ...(this.profileIsolation ? ["profiles"] : []),
+          ],
+          profileInstances: this.instanceList(),
           generation: this.generation,
           hostInstanceId: this.instanceId,
           recoveredFrom: this.recoveredFrom,
@@ -865,6 +984,7 @@ export class LinuxHost {
     const info = event.params?.targetInfo;
     if (info?.targetId) {
       this.targets.set(info.targetId, info);
+      this.targetChrome.set(info.targetId, this.currentChromeId);
       if (
         event.method === "Target.targetCreated" ||
         event.method === "Target.targetInfoChanged"
@@ -892,6 +1012,7 @@ export class LinuxHost {
           client.sessions.set(event.params.sessionId, {
             spaceId: session.spaceId,
             targetId: info.targetId,
+            chromeId: this.currentChromeId,
             parent: event.sessionId,
           });
         }
@@ -1246,6 +1367,12 @@ export class LinuxHost {
     const space = this.spaces.require(spaceId);
     const { targetInfos } = await this.chrome.bridge.call("Target.getTargets");
     for (const target of targetInfos) this.targets.set(target.targetId, target);
+    if (space.isolation === "profile")
+      return targetInfos.filter(
+        (target: any) =>
+          this.targetChrome.get(target.targetId) === space.chromeId &&
+          target.type === "page",
+      );
     if (space.isolation === "shared")
       return targetInfos.filter(
         (target: any) => this.tabOwner.get(target.targetId) === space.id,
@@ -1549,6 +1676,11 @@ export class LinuxHost {
           "EGO_CDP_SEND_FAILED",
           "Session does not belong to the selected task space",
         );
+      if ((session.chromeId ?? DEFAULT_PROFILE) !== this.currentChromeId)
+        throw egoError(
+          "EGO_TAB_OWNED_BY_OTHER",
+          "Session belongs to another Chrome instance",
+        );
     }
     if (method.startsWith("Target.") || method.startsWith("Browser.")) {
       if (method === "Browser.getVersion")
@@ -1632,7 +1764,11 @@ export class LinuxHost {
               .catch(() => {});
             throw error;
           }
-          client.sessions.set(result.sessionId, { spaceId, targetId });
+          client.sessions.set(result.sessionId, {
+            spaceId,
+            targetId,
+            chromeId: this.currentChromeId,
+          });
         }
         if (method === "Target.activateTarget")
           this.active.set(spaceId, targetId);
@@ -2013,6 +2149,289 @@ export class LinuxHost {
     await this.confirmDecision({ spaceId, action, origin: toOrigin, reason });
   }
 
+  private instanceLimit(): number {
+    const configured = Number(process.env.EGO_MAX_PROFILE_INSTANCES);
+    return Number.isInteger(configured) && configured > 0
+      ? Math.min(configured, 8)
+      : 3;
+  }
+
+  async closeProfileInstances(): Promise<void> {
+    for (const [id, instance] of [...this.chromes]) {
+      if (id === DEFAULT_PROFILE) continue;
+      instance.watchdog?.stop();
+      await instance.chrome.close().catch(() => {});
+      this.chromes.delete(id);
+    }
+  }
+
+  private instanceList() {
+    return [...this.chromes.entries()]
+      .filter(([id]) => id !== DEFAULT_PROFILE)
+      .map(([id, instance]) => ({
+        id,
+        profileId: instance.profileId,
+        state: instance.state,
+        lastUsed: instance.lastUsed,
+      }));
+  }
+
+  private watchProfileInstance(id: string, instance: any): void {
+    const crash = () => {
+      if (instance.closing) return;
+      void this.restartProfileInstance(id).catch(() => {});
+    };
+    instance.chrome.bridge.onClose = crash;
+    instance.chrome.process.once("exit", crash);
+    instance.watchdog = new BrowserWatchdog(
+      () =>
+        instance.chrome.bridge
+          .call("Browser.getVersion", {}, undefined, 5_000)
+          .catch((error: any) => {
+            throw error;
+          }),
+      () => {
+        try {
+          instance.chrome.process.kill("SIGKILL");
+        } catch {}
+      },
+      { intervalMs: 10_000, timeoutMs: 5_000, failures: 3 },
+    );
+    instance.watchdog.start();
+  }
+
+  private async launchProfileInstance(
+    id: string,
+    profileName: string,
+  ): Promise<any> {
+    const dir = profileDir(id);
+    const chrome = await launchChrome(this.directory, process.env, {
+      id,
+      profileDir: joinPath(dir, "data"),
+    });
+    chrome.bridge.onEvent = (event) =>
+      this.chromeContext.run({ chrome, chromeId: id }, () =>
+        this.onEvent(event),
+      );
+    await chrome.bridge.call("Target.setDiscoverTargets", { discover: true });
+    const configuredMax = Number(process.env.EGO_SUPERVISOR_MAX_RESTARTS);
+    const instance = {
+      chrome,
+      profileId: id,
+      profileName,
+      state: "up" as const,
+      lastUsed: Date.now(),
+      policy: new RestartPolicy({
+        ...(Number.isInteger(configuredMax) && configuredMax > 0
+          ? { maxRestarts: configuredMax }
+          : {}),
+      }),
+      watchdog: undefined as BrowserWatchdog | undefined,
+    };
+    this.chromes.set(id, instance);
+    this.watchProfileInstance(id, instance);
+    return instance;
+  }
+
+  async ensureProfileInstance(id: string, profileName = id): Promise<any> {
+    if (!this.profileIsolation)
+      throw egoError("EGO_POLICY_DENIED", "profile isolation is disabled");
+    const existing = this.chromes.get(id);
+    if (existing?.state === "up") return existing;
+    const starting = this.instanceStarting.get(id);
+    if (starting) return starting;
+    const promise = (async () => {
+      if (!(await listProfileDirs()).some((profile) => profile.id === id))
+        throw egoError("EGO_PROFILE_NOT_FOUND", `profile not found: ${id}`);
+      if (existing?.state === "down")
+        throw egoError("EGO_INSTANCE_DOWN", `profile instance is down: ${id}`);
+      if (this.instanceList().length >= this.instanceLimit())
+        throw egoError(
+          "EGO_QUOTA_EXCEEDED",
+          `profile instance limit reached (${this.instanceLimit()})`,
+        );
+      const instance = await this.launchProfileInstance(id, profileName);
+      await this.supervisorAudit("restart", `profile:${id}`);
+      return instance;
+    })();
+    this.instanceStarting.set(id, promise);
+    try {
+      return await promise;
+    } finally {
+      this.instanceStarting.delete(id);
+    }
+  }
+
+  private async restartProfileInstance(id: string): Promise<void> {
+    const active = this.instanceRestarting.get(id);
+    if (active) return active;
+    const instance = this.chromes.get(id);
+    if (!instance || instance.state === "down") return;
+    const job = this.restartProfileInstanceOnce(id, instance);
+    this.instanceRestarting.set(id, job);
+    try {
+      await job;
+    } finally {
+      this.instanceRestarting.delete(id);
+    }
+  }
+
+  private async restartProfileInstanceOnce(
+    id: string,
+    instance: any,
+  ): Promise<void> {
+    const decision = instance.policy.noteRestart();
+    await new SupervisorLog(this.directory).append({
+      event: "crash",
+      reason: "profile_instance",
+      chromeId: id,
+      attempt: decision.attempt,
+    });
+    if ("reason" in decision) {
+      instance.state = "down";
+      instance.watchdog?.stop();
+      for (const space of this.spaces.snapshot())
+        if (space.chromeId === id)
+          this.degradedSpaces.set(space.id, {
+            reason: "instance_down",
+            failedOrdinals: [],
+          });
+      this.persistSoon();
+      await this.supervisorAudit("crash", `profile:${id}`);
+      return;
+    }
+    try {
+      if (decision.delayMs)
+        await new Promise((resolve) => setTimeout(resolve, decision.delayMs));
+      const previousTabs = new Map<
+        number,
+        Map<string, { ordinal: number; url: string; title: string }>
+      >();
+      for (const space of this.spaces.snapshot()) {
+        if (space.chromeId !== id) continue;
+        previousTabs.set(space.id, new Map(this.spaceTabs.get(space.id) ?? []));
+        this.spaceTabs.delete(space.id);
+      }
+      for (const [targetId, chromeId] of [...this.targetChrome])
+        if (chromeId === id) this.targetChrome.delete(targetId);
+      instance.closing = true;
+      await instance.chrome.bridge
+        .call("Browser.close", {}, undefined, 1_000)
+        .catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await instance.chrome.close().catch(() => {});
+      instance.watchdog?.stop();
+      const next = await this.launchProfileInstance(id, instance.profileName);
+      next.closing = false;
+      next.policy = instance.policy;
+      const recoveredFrom: Record<string, string> = {};
+      // Recreate this instance's spaces from their known tabs.
+      for (const [targetId, chromeId] of [...this.targetChrome])
+        if (chromeId === id) this.targetChrome.delete(targetId);
+      for (const space of this.spaces.snapshot()) {
+        if (space.chromeId !== id) continue;
+        this.spaceTabs.delete(space.id);
+        const oldTabs = previousTabs.get(space.id) ?? new Map();
+        const newTabs = new Map<
+          string,
+          { ordinal: number; url: string; title: string }
+        >();
+        let active: string | undefined;
+        for (const [oldTarget, tab] of oldTabs) {
+          this.targetChrome.delete(oldTarget);
+          try {
+            const created = await next.chrome.bridge.call(
+              "Target.createTarget",
+              { url: tab.url || "about:blank" },
+              undefined,
+              10_000,
+            );
+            if (created?.targetId) {
+              this.targetChrome.set(created.targetId, id);
+              recoveredFrom[oldTarget] = created.targetId;
+              newTabs.set(created.targetId, tab);
+              if (this.active.get(space.id) === oldTarget)
+                active = created.targetId;
+            }
+          } catch {}
+        }
+        if (newTabs.size) this.spaceTabs.set(space.id, newTabs);
+        for (const spaceItem of this.spaces.snapshot()) {
+          if (spaceItem.chromeId !== id) continue;
+          const event = {
+            method: "Ego.hostRestarted",
+            params: {
+              generation: this.generation,
+              hostInstanceId: this.instanceId,
+              recoveredFrom,
+              chromeId: id,
+              spaceId: spaceItem.id,
+            },
+          };
+          for (const client of this.clients)
+            this.send(client, { event, spaceId: spaceItem.id });
+        }
+        if (active) {
+          this.active.set(space.id, active);
+          await next.chrome.bridge
+            .call("Target.activateTarget", { targetId: active })
+            .catch(() => {});
+        }
+        this.epochs.set(space.id, (this.epochs.get(space.id) ?? 0) + 1);
+      }
+      await this.supervisorAudit("restart", `profile:${id}`);
+      this.persistSoon();
+    } catch (error) {
+      instance.state = "down";
+      await new SupervisorLog(this.directory).append({
+        event: "giveup",
+        reason: "profile_restart_failed",
+        chromeId: id,
+        error: String((error as Error)?.message ?? error).slice(0, 300),
+      });
+      this.persistSoon();
+    }
+  }
+
+  private async profileCreate(name: string) {
+    if (!this.profileIsolation)
+      throw egoError("EGO_POLICY_DENIED", "profile isolation is disabled");
+    return createProfile(name);
+  }
+
+  private async profileDelete(id: string) {
+    if (!this.profileIsolation)
+      throw egoError("EGO_POLICY_DENIED", "profile isolation is disabled");
+    if (id === DEFAULT_PROFILE || id === "Default")
+      throw egoError("EGO_POLICY_DENIED", "default profile cannot be deleted");
+    const instance = this.chromes.get(id);
+    for (const space of this.spaces.snapshot()) {
+      if (space.profileId !== id) continue;
+      await this.locks?.releaseSpace(space.id);
+      if (instance)
+        await this.chromeContext.run(
+          { chrome: instance.chrome, chromeId: id },
+          () => this.closeSpace(space.id),
+        );
+      else await this.closeSpace(space.id);
+    }
+    if (instance) {
+      instance.watchdog?.stop();
+      await instance.chrome.close().catch(() => {});
+      this.chromes.delete(id);
+      await clearStaleSingleton(joinPath(profileDir(id), "data")).catch(
+        () => false,
+      );
+    }
+    const moved = await markProfileDeleting(id);
+    await clearStaleSingleton(joinPath(moved.movedTo, "data")).catch(
+      () => false,
+    );
+    await removeProfileDir(moved.movedTo);
+    this.persistSoon();
+    return { deleted: id };
+  }
+
   quotaReport(spaceId: number) {
     const space = this.spaces.require(spaceId, false);
     return {
@@ -2175,6 +2594,27 @@ export class LinuxHost {
     this.heavyWaiters.shift()?.();
   }
   private async dispatch(client: Client, request: any): Promise<any> {
+    const space =
+      typeof request.spaceId === "number"
+        ? this.spaces.require(request.spaceId, false)
+        : undefined;
+    if (space?.isolation === "profile") {
+      const instance = this.chromes.get(space.chromeId ?? "");
+      if (!instance || instance.state !== "up")
+        throw egoError(
+          "EGO_INSTANCE_DOWN",
+          `Chrome profile instance is unavailable: ${space.chromeId ?? "unknown"}`,
+        );
+      instance.lastUsed = Date.now();
+      return this.chromeContext.run(
+        { chrome: instance.chrome, chromeId: space.chromeId! },
+        () => this.dispatchInner(client, request),
+      );
+    }
+    return this.dispatchInner(client, request);
+  }
+
+  private async dispatchInner(client: Client, request: any): Promise<any> {
     if (
       this.recovering &&
       !["hello", "stop"].includes(request.method) &&
@@ -2255,11 +2695,9 @@ export class LinuxHost {
         return { ok: true };
       }
       case "profileCreate":
+        return this.profileCreate(String(args[0] ?? ""));
       case "profileDelete":
-        throw egoError(
-          "EGO_OPERATION_FAILED",
-          "profile isolation is planned for 2.4b",
-        );
+        return this.profileDelete(String(args[0] ?? ""));
       case "cookieBundleImport": {
         if (process.env.EGO_COOKIE_BUNDLE === "0")
           throw egoError("EGO_POLICY_DENIED", "cookie bundles are disabled");
@@ -2395,8 +2833,37 @@ export class LinuxHost {
       }
       case "downloadInfo":
         return this.downloadInfo.get(spaceId) ?? null;
-      case "listProfiles":
-        return this.spaces.listProfiles();
+      case "listProfiles": {
+        const profiles = [
+          {
+            id: "Default",
+            name: "Isolated Linux sessions",
+            isDefault: true,
+            kind: "default",
+            inUse: true,
+            running: true,
+          },
+        ];
+        if (this.profileIsolation) {
+          const used = new Set(
+            this.spaces
+              .snapshot()
+              .filter((space) => space.isolation === "profile")
+              .map((space) => space.profileId),
+          );
+          for (const profile of await listProfileDirs()) {
+            profiles.push({
+              id: profile.id,
+              name: profile.name,
+              isDefault: false,
+              kind: "profile",
+              inUse: used.has(profile.id),
+              running: this.chromes.get(profile.id)?.state === "up",
+            } as any);
+          }
+        }
+        return { profiles };
+      }
       case "listTaskSpaces": {
         const result = await this.spaces.listTaskSpaces();
         return {
@@ -2421,7 +2888,7 @@ export class LinuxHost {
           options = profileId;
           profileId = undefined;
         }
-        const isolation = options?.isolation ?? "ephemeral";
+        let isolation = options?.isolation ?? "ephemeral";
         let autoLock;
         if (
           options?.cookieBundleId &&
@@ -2459,11 +2926,76 @@ export class LinuxHost {
             "shared/profile isolation is not available in strict mode",
           );
         }
-        if (isolation === "profile")
-          throw egoError(
-            "EGO_OPERATION_FAILED",
-            "profile isolation is planned for 2.4b",
+        const profileRequested = isolation === "profile";
+        if (profileRequested && !this.profileIsolation) isolation = "shared";
+        if (profileRequested && this.profileIsolation) {
+          const targetProfile = String(
+            options?.profileId ||
+              (typeof profileId === "string" ? profileId : ""),
           );
+          if (!targetProfile || targetProfile === "Default")
+            invalid("profile isolation requires a profileId");
+          if (
+            this.spaces
+              .snapshot()
+              .some(
+                (space) =>
+                  space.isolation === "profile" &&
+                  space.profileId === targetProfile,
+              )
+          )
+            throw egoError(
+              "EGO_PROFILE_IN_USE",
+              `profile is already used by another task space: ${targetProfile}`,
+            );
+          const instance = await this.ensureProfileInstance(
+            targetProfile,
+            targetProfile,
+          );
+          const space = await this.spaces.createTaskSpace(
+            args[0],
+            targetProfile,
+            {
+              ...options,
+              isolation: "profile",
+              chromeId: targetProfile,
+              profileId: targetProfile,
+              profileName: targetProfile,
+            },
+          );
+          try {
+            await this.chromeContext.run(
+              { chrome: instance.chrome, chromeId: targetProfile },
+              async () => {
+                await this.applySpacePolicy(space).catch(() => {});
+                const created = await this.chrome.bridge.call(
+                  "Target.createTarget",
+                  { url: "about:blank" },
+                );
+                if (created?.targetId)
+                  this.targetChrome.set(created.targetId, targetProfile);
+                if (options?.cookieBundleId)
+                  await this.injectCookieBundle(
+                    space,
+                    String(options.cookieBundleId),
+                  );
+              },
+            );
+          } catch (error) {
+            await this.spaces.closeTaskSpace(space.id).catch(() => {});
+            if (
+              !this.spaces
+                .snapshot()
+                .some((item) => item.chromeId === targetProfile)
+            ) {
+              instance.watchdog?.stop();
+              await instance.chrome.close().catch(() => {});
+              this.chromes.delete(targetProfile);
+            }
+            throw error;
+          }
+          return space;
+        }
         if (
           isolation === "shared" &&
           (process.env.EGO_ISOLATION_SHARED === "0" ||
@@ -2731,6 +3263,7 @@ export async function runLinuxHost(directory: string) {
       "Linux host directory must be owned by this user with mode 0700",
     );
   const socketPath = join(directory, "host.sock");
+  await sweepDeletingProfiles().catch(() => {});
   const store = new SpaceStore(directory);
   const supervisorLog = new SupervisorLog(directory);
   const configuredMax = Number(process.env.EGO_SUPERVISOR_MAX_RESTARTS);
@@ -2853,6 +3386,7 @@ export async function runLinuxHost(directory: string) {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       if (deleteState) await store.delete().catch(() => {});
       await store.flush().catch(() => {});
+      await host?.closeProfileInstances().catch(() => {});
       await chrome?.close().catch(() => {});
       await unlink(socketPath).catch(() => {});
     })());

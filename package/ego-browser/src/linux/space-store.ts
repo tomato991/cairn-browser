@@ -39,6 +39,7 @@ export type PersistedSpace = {
   isolation?: "ephemeral" | "shared" | "profile";
   instanceId?: string;
   bundleId?: string;
+  chromeId?: string;
   quota?: {
     tabs: number;
     memoryBytes: number;

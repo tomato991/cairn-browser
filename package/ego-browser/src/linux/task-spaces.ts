@@ -25,6 +25,7 @@ export type TaskSpace = {
   isolation: "ephemeral" | "shared" | "profile";
   instanceId: string;
   bundleId?: string;
+  chromeId?: string;
   quota: {
     tabs: number;
     memoryBytes: number;
@@ -100,7 +101,11 @@ export class LinuxTaskSpaces {
       (profileId !== undefined && typeof profileId !== "string")
     )
       invalid("Expected a non-empty name and optional profile id");
-    if (profileId && !["default", "Default"].includes(profileId))
+    if (
+      profileId &&
+      !["default", "Default"].includes(profileId) &&
+      options?.isolation !== "profile"
+    )
       throw egoError(
         "EGO_PROFILE_NOT_FOUND",
         `Profile not found: ${profileId}`,
@@ -129,12 +134,13 @@ export class LinuxTaskSpaces {
       ownership: "agent",
       createdBy: "agent",
       browserContextId,
-      profileId: "Default",
-      profileName: "Isolated Linux sessions",
+      profileId: String(options?.profileId || "Default"),
+      profileName: String(options?.profileName || "Isolated Linux sessions"),
       createdAt: Date.now(),
       isolation,
       instanceId: randomUUID(),
       ...(options?.bundleId ? { bundleId: String(options.bundleId) } : {}),
+      ...(options?.chromeId ? { chromeId: String(options.chromeId) } : {}),
       quota,
       lockIds: [],
     };

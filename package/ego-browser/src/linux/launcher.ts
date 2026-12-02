@@ -262,6 +262,7 @@ export async function clearStaleSingleton(profile: string): Promise<boolean> {
 export async function launchChrome(
   directory: string,
   env = process.env,
+  options: { id?: string; profileDir?: string } = {},
 ): Promise<ChromeInstance> {
   const executable = findChrome(env);
   if (!executable)
@@ -272,9 +273,13 @@ export async function launchChrome(
   const detected = needsProxyDetection(env)
     ? await detectLocalProxy(env)
     : undefined;
-  const ephemeral = env.EGO_CHROME_EPHEMERAL === "1";
+  const ephemeral = !options.profileDir && env.EGO_CHROME_EPHEMERAL === "1";
   let profile: string;
-  if (ephemeral) {
+  if (options.profileDir) {
+    profile = options.profileDir;
+    await mkdir(profile, { recursive: true, mode: 0o700 });
+    await clearStaleSingleton(profile);
+  } else if (ephemeral) {
     profile = await mkdtemp(join(directory, "profile-"));
   } else {
     profile = join(directory, headless ? "profile-headless" : "profile-headed");
