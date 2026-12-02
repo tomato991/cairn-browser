@@ -35,6 +35,33 @@ JS
 
 Use `-h` or `--help` to print the local CLI usage.
 
+## Linux host (experimental)
+
+On Linux the package can run without the ego lite app. `src/linux/` launches a
+private Chrome/Chromium over `--remote-debugging-pipe` (no TCP debugging port)
+and installs a compatible `globalThis.ego`. Build and install with:
+
+```bash
+sh ../../skills/ego-browser/scripts/install-linux.sh
+ego-browser status
+```
+
+The installer requires Node.js 22+ and a Chrome/Chromium binary (or
+`EGO_CHROME_BIN`), writes `~/.local/bin/ego-browser`, and supports
+`ego-browser -e CODE`, `ego-browser nodejs <<'EOF' ... EOF`, `skill`, `status`,
+and `stop`. See `../../skills/ego-browser/references/install-linux.md` for
+configuration and behavior.
+
+Known limitations of the Linux host:
+
+- Snapshots cover the main document accessibility tree; iframe contents are not
+  yet equivalent to native ego lite.
+- There is no native Spaces UI or permission-prompt integration. Handoff and
+  finish that retain tabs require a headed host.
+- Each task space uses an isolated off-the-record BrowserContext; personal
+  Chrome profiles and their logins are not imported.
+- Clipboard paste needs `wl-clipboard` (Wayland) or `xclip` (X11).
+
 ## Skill workspace
 
 The usage guide lives in `skill-body/SKILL.md`; the build renders it to `dist/out/ego-browser/SKILL.md`, where `ego-browser skill` prints it. Site learnings live in the entry Skill at `../../skills/ego-browser/learnings/`; the build copies the entry Skill to `dist/out/agent-skills/ego-browser`. By default the runtime loads agent helpers and site learnings from that bundled entry Skill:
