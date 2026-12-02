@@ -204,7 +204,10 @@ export function chromeArguments(
     ...(headless
       ? [
           "--headless=new",
-          ...(env.EGO_CHROME_DISABLE_GPU === "1" ? ["--disable-gpu"] : []),
+          ...(env.EGO_CHROME_DISABLE_GPU === "1"
+            ? ["--disable-gpu"]
+            : ["--enable-gpu"]),
+          ...(antiDetect ? ["--ozone-override-screen-size=1920,1080"] : []),
         ]
       : ["--ozone-platform-hint=auto"]),
     ...(antiDetect

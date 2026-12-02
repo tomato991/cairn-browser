@@ -91,16 +91,14 @@ removes all three:
 - `--window-size=1920,1080` gives the headless window a desktop size instead of
   the 800x600 default.
 
-Headless mode no longer passes `--disable-gpu`; set `EGO_CHROME_DISABLE_GPU=1`
-to restore it. On Chrome 158 the headless renderer still reports SwiftShader
-because the browser appends `--use-angle=swiftshader-webgl`; headed mode uses
-the real GPU. Adding `--enable-gpu` restores hardware WebGL in headless, but it
-is not enabled by default.
+Headless mode adds `--ozone-override-screen-size=1920,1080` (inside the same
+anti-detection switch) so `screen` matches the 1920x1080 window, and
+`--enable-gpu` so WebGL uses the host GPU instead of SwiftShader. Set
+`EGO_CHROME_DISABLE_GPU=1` to opt out; Chrome then runs with `--disable-gpu`
+and falls back to SwiftShader. Both are native Chrome flags, not faked values.
 
-Known gaps: the headless user agent still contains `HeadlessChrome/...`, and
-headless `screen.width/height` remains 800x600 unless
-`--ozone-override-screen-size=1920,1080` is added. Prefer a headed host for
-sites that check either value; the supported long-term fix is
+Known gaps: the headless user agent still contains `HeadlessChrome/...`. Prefer
+a headed host for sites that check it; the supported long-term fix is
 `Emulation.setUserAgentOverride` with matching Client Hints. Do not inject
 JavaScript to rewrite `navigator`, WebGL or screen properties: inconsistent
 getters and prototype traces are easier to detect than the original values.

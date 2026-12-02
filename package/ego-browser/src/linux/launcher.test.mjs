@@ -91,6 +91,7 @@ test("chrome arguments include stability flags and a final about:blank", () => {
   assert.ok(headless.includes("--disable-component-update"));
   assert.ok(headless.includes("--disable-domain-reliability"));
   assert.ok(!headless.includes("--disable-gpu"));
+  assert.ok(headless.includes("--enable-gpu"));
   assert.equal(headless.at(-1), "about:blank");
   const headed = chromeArguments("/tmp/p", false, { DISPLAY: ":1" });
   assert.ok(!headed.includes("--disable-gpu"));
@@ -111,12 +112,19 @@ test("anti-detection flags are on by default and opt out together", () => {
       headless ? { EGO_LINUX_HEADLESS: "1" } : { DISPLAY: ":1" },
     );
     for (const flag of flags) assert.ok(args.includes(flag), flag);
+    assert.equal(
+      args.includes("--ozone-override-screen-size=1920,1080"),
+      headless,
+    );
   }
   const off = chromeArguments("/tmp/p", true, {
     EGO_LINUX_HEADLESS: "1",
     EGO_CHROME_ANTI_DETECT: "0",
   });
   for (const flag of flags) assert.ok(!off.includes(flag), flag);
+  assert.ok(!off.includes("--ozone-override-screen-size=1920,1080"));
+  // GPU capability is controlled separately from fingerprint flags.
+  assert.ok(off.includes("--enable-gpu"));
 });
 
 test("GPU can be disabled explicitly in headless mode", () => {
@@ -125,6 +133,7 @@ test("GPU can be disabled explicitly in headless mode", () => {
     EGO_CHROME_DISABLE_GPU: "1",
   });
   assert.ok(forced.includes("--disable-gpu"));
+  assert.ok(!forced.includes("--enable-gpu"));
   const headed = chromeArguments("/tmp/p", false, {
     DISPLAY: ":1",
     EGO_CHROME_DISABLE_GPU: "1",
