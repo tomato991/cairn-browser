@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LinuxSnapshot } from "../../dist/src/linux/snapshot-ax.js";
+import { estimateTokens } from "../../dist/src/snapshot-tokens.js";
 const nodes = [
   {
     nodeId: "root",
@@ -726,4 +727,328 @@ test("diff falls back on ref churn and on a too-large diff", async () => {
   );
   assert.equal(tooLarge.diff.fullFallback, true);
   assert.equal(tooLarge.diff.reason, "too-large");
+});
+
+// --- semantic compression -------------------------------------------------
+
+function tableTree({ rows = 2, buttonRow = -1, cells = 3, cellText } = {}) {
+  const label = cellText ?? ((row, cell) => `r${row}c${cell}`);
+  const tree = [
+    {
+      nodeId: "root",
+      backendDOMNodeId: 1,
+      role: { value: "RootWebArea" },
+      name: { value: "Demo" },
+      childIds: ["table"],
+    },
+    {
+      nodeId: "table",
+      backendDOMNodeId: 2,
+      role: { value: "table" },
+      name: { value: "Users" },
+      childIds: [],
+    },
+  ];
+  let backend = 100;
+  for (let row = 0; row < rows; row++) {
+    const rowId = `r${row}`;
+    tree[1].childIds.push(rowId);
+    const rowNode = {
+      nodeId: rowId,
+      backendDOMNodeId: 10 + row,
+      role: { value: "row" },
+      childIds: [],
+    };
+    tree.push(rowNode);
+    for (let cell = 0; cell < cells; cell++) {
+      const cellId = `${rowId}c${cell}`;
+      rowNode.childIds.push(cellId);
+      tree.push({
+        nodeId: cellId,
+        backendDOMNodeId: backend++,
+        role: { value: "cell" },
+        childIds: [`${cellId}t`],
+      });
+      tree.push({
+        nodeId: `${cellId}t`,
+        backendDOMNodeId: backend++,
+        role: { value: "StaticText" },
+        name: { value: label(row, cell) },
+      });
+    }
+    if (row === buttonRow) {
+      const buttonId = `${rowId}b`;
+      rowNode.childIds.push(buttonId);
+      tree.push({
+        nodeId: buttonId,
+        backendDOMNodeId: backend++,
+        role: { value: "button" },
+        name: { value: `Edit ${row}` },
+      });
+    }
+  }
+  return tree;
+}
+
+function tableFixture(tree) {
+  return new LinuxSnapshot(async (method) => {
+    if (method === "Accessibility.getFullAXTree") return { nodes: tree };
+    return {};
+  });
+}
+
+async function withSemanticEnv(value, run) {
+  const saved = process.env.EGO_SNAPSHOT_SEMANTIC;
+  if (value === undefined) delete process.env.EGO_SNAPSHOT_SEMANTIC;
+  else process.env.EGO_SNAPSHOT_SEMANTIC = value;
+  try {
+    return await run();
+  } finally {
+    if (saved === undefined) delete process.env.EGO_SNAPSHOT_SEMANTIC;
+    else process.env.EGO_SNAPSHOT_SEMANTIC = saved;
+  }
+}
+
+test("semantic compression folds a 100-row text table in full mode", async () => {
+  const tree = tableTree({ rows: 100 });
+  const before = await withSemanticEnv("0", () =>
+    tableFixture(tree).snapshot({ mode: "full", scope: "full_page" }),
+  );
+  const after = await tableFixture(tree).snapshot({
+    mode: "full",
+    scope: "full_page",
+  });
+  const beforeTokens = estimateTokens(before.content);
+  const afterTokens = estimateTokens(after.content);
+  assert.ok(
+    afterTokens <= beforeTokens * 0.4,
+    `tokens ${afterTokens} vs ${beforeTokens}`,
+  );
+  assert.equal((after.content.match(/^ {4}row /gm) ?? []).length, 100);
+  assert.match(after.content, /row "r0c0 \| r0c1 \| r0c2"/);
+  assert.ok(after.refs.some((ref) => ref.backendNodeId === 2));
+  assert.ok(!after.refs.some((ref) => ref.backendNodeId === 100));
+  for (const ref of after.refs)
+    assert.match(after.content, new RegExp(`\\[ref=${ref.backendNodeId}\\]`));
+});
+
+test("a row with a button keeps its structure and the button ref", async () => {
+  const tree = tableTree({ rows: 2, buttonRow: 0 });
+  const after = await tableFixture(tree).snapshot({
+    mode: "full",
+    scope: "full_page",
+  });
+  const button = after.refs.find((ref) => ref.role === "button");
+  assert.ok(button);
+  assert.match(after.content, /button "Edit 0" \[ref=\d+\]/);
+  assert.match(after.content, /row "r0c0 \| r0c1 \| r0c2"/);
+  assert.match(after.content, /row "r1c0 \| r1c1 \| r1c2"/);
+  // The button row keeps cell lines; the text-only row is one line.
+  assert.equal((after.content.match(/^ {6}cell/gm) ?? []).length, 3);
+});
+
+test("legacy snapshots stay byte-for-byte unchanged", async () => {
+  const tree = tableTree({ rows: 1, buttonRow: 0 });
+  const legacy = await tableFixture(tree).snapshot({});
+  const explicit = await tableFixture(tree).snapshot({ mode: "legacy" });
+  const disabled = await withSemanticEnv("0", () =>
+    tableFixture(tree).snapshot({}),
+  );
+  const expected = [
+    'RootWebArea "Demo" [ref=1]',
+    '  table "Users" [ref=2]',
+    "    row [ref=10]",
+    "      cell [ref=100]",
+    '        StaticText "r0c0" [ref=101]',
+    "      cell [ref=102]",
+    '        StaticText "r0c1" [ref=103]',
+    "      cell [ref=104]",
+    '        StaticText "r0c2" [ref=105]',
+    '      button "Edit 0" [ref=106]',
+  ].join("\n");
+  assert.equal(legacy.content, expected);
+  assert.equal(explicit.content, expected);
+  assert.equal(disabled.content, expected);
+});
+
+test("nested tables compress inner rows and keep the outer row", async () => {
+  const tree = [
+    {
+      nodeId: "root",
+      backendDOMNodeId: 1,
+      role: { value: "RootWebArea" },
+      name: { value: "Demo" },
+      childIds: ["outer"],
+    },
+    {
+      nodeId: "outer",
+      backendDOMNodeId: 2,
+      role: { value: "table" },
+      name: { value: "Outer" },
+      childIds: ["orow"],
+    },
+    {
+      nodeId: "orow",
+      backendDOMNodeId: 10,
+      role: { value: "row" },
+      childIds: ["ocell", "icell"],
+    },
+    {
+      nodeId: "ocell",
+      backendDOMNodeId: 11,
+      role: { value: "cell" },
+      childIds: ["otext"],
+    },
+    {
+      nodeId: "otext",
+      backendDOMNodeId: 12,
+      role: { value: "StaticText" },
+      name: { value: "label" },
+    },
+    {
+      nodeId: "icell",
+      backendDOMNodeId: 13,
+      role: { value: "cell" },
+      childIds: ["inner"],
+    },
+    {
+      nodeId: "inner",
+      backendDOMNodeId: 3,
+      role: { value: "table" },
+      name: { value: "Inner" },
+      childIds: ["irow"],
+    },
+    {
+      nodeId: "irow",
+      backendDOMNodeId: 20,
+      role: { value: "row" },
+      childIds: ["a", "b"],
+    },
+    {
+      nodeId: "a",
+      backendDOMNodeId: 21,
+      role: { value: "cell" },
+      childIds: ["at"],
+    },
+    {
+      nodeId: "at",
+      backendDOMNodeId: 22,
+      role: { value: "StaticText" },
+      name: { value: "a" },
+    },
+    {
+      nodeId: "b",
+      backendDOMNodeId: 23,
+      role: { value: "cell" },
+      childIds: ["bt"],
+    },
+    {
+      nodeId: "bt",
+      backendDOMNodeId: 24,
+      role: { value: "StaticText" },
+      name: { value: "b" },
+    },
+  ];
+  const after = await tableFixture(tree).snapshot({
+    mode: "full",
+    scope: "full_page",
+  });
+  assert.match(after.content, /row "a \| b"/);
+  assert.match(after.content, /row "label"/);
+  assert.match(after.content, /table "Inner"/);
+  assert.ok(after.refs.some((ref) => ref.backendNodeId === 2));
+  assert.ok(after.refs.some((ref) => ref.backendNodeId === 3));
+  assert.ok(!after.refs.some((ref) => ref.backendNodeId === 20));
+});
+
+test("maxCells appends an overflow marker", async () => {
+  const tree = tableTree({ rows: 1, cells: 55, cellText: (r, c) => `c${c}` });
+  const after = await tableFixture(tree).snapshot({
+    mode: "full",
+    scope: "full_page",
+  });
+  // The row name may be truncated further by the snapshot name limit; either
+  // way the overflow marker must survive.
+  assert.match(after.content, /…\(\+\d+\)/);
+});
+
+test("EGO_SNAPSHOT_SEMANTIC=0 disables folding", async () => {
+  const tree = tableTree({ rows: 2 });
+  const disabled = await withSemanticEnv("0", () =>
+    tableFixture(tree).snapshot({ mode: "full", scope: "full_page" }),
+  );
+  assert.match(disabled.content, /cell \[ref=100\]/);
+  assert.ok(disabled.refs.some((ref) => ref.backendNodeId === 100));
+  const enabled = await tableFixture(tree).snapshot({
+    mode: "full",
+    scope: "full_page",
+  });
+  assert.notEqual(enabled.content, disabled.content);
+});
+
+test("interactive and text modes stay stable on table pages", async () => {
+  const tree = tableTree({ rows: 20, buttonRow: 19 });
+  for (const mode of ["interactive", "text"]) {
+    const before = await withSemanticEnv("0", () =>
+      tableFixture(tree).snapshot({ mode, scope: "full_page" }),
+    );
+    const after = await tableFixture(tree).snapshot({
+      mode,
+      scope: "full_page",
+    });
+    assert.equal(after.content, before.content);
+    assert.match(after.content, /button "Edit 19"/);
+  }
+});
+
+function listTree(items = 100) {
+  const tree = [
+    {
+      nodeId: "root",
+      backendDOMNodeId: 1,
+      role: { value: "RootWebArea" },
+      name: { value: "Demo" },
+      childIds: ["list"],
+    },
+    {
+      nodeId: "list",
+      backendDOMNodeId: 2,
+      role: { value: "list" },
+      name: { value: "Links" },
+      childIds: [],
+    },
+  ];
+  let backend = 100;
+  for (let item = 0; item < items; item++) {
+    const itemId = `li${item}`;
+    tree[1].childIds.push(itemId);
+    tree.push({
+      nodeId: itemId,
+      backendDOMNodeId: 10 + item,
+      role: { value: "listitem" },
+      childIds: [`${itemId}t`],
+    });
+    tree.push({
+      nodeId: `${itemId}t`,
+      backendDOMNodeId: backend++,
+      role: { value: "StaticText" },
+      name: { value: `item ${item}` },
+    });
+  }
+  return tree;
+}
+
+test("text-only list items fold into one line each", async () => {
+  const tree = listTree(100);
+  const before = await withSemanticEnv("0", () =>
+    tableFixture(tree).snapshot({ mode: "full", scope: "full_page" }),
+  );
+  const after = await tableFixture(tree).snapshot({
+    mode: "full",
+    scope: "full_page",
+  });
+  assert.ok(after.content.includes('listitem "item 0"'));
+  assert.equal((after.content.match(/listitem /g) ?? []).length, 100);
+  assert.ok(estimateTokens(after.content) < estimateTokens(before.content));
+  assert.ok(after.refs.some((ref) => ref.backendNodeId === 2));
 });

@@ -72,6 +72,10 @@ control. The Linux host has no native Ego Lite Spaces UI or permission-prompt
 integration. Its snapshot currently covers the main document AX tree; snapshots
 of iframe contents are not yet equivalent to native Ego Lite. Browser-wide CDP
 capabilities are deliberately restricted to protect other task contexts.
+In the non-legacy snapshot modes (`full`, `interactive`, `text`), text-only
+table rows, list items and definition lists are compressed into one semantic
+line each; rows that contain actionable refs keep their structure. Set
+`EGO_SNAPSHOT_SEMANTIC=0` to disable the compression.
 
 Open a URL in a Chrome window that outlives the CLI round (this is also what the
 `Ego Browser` desktop entry runs):

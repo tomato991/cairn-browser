@@ -6,6 +6,7 @@ import {
   type RefFingerprint,
   type SnapshotNode,
 } from "./ref-fingerprint.js";
+import { compressNodes } from "./snapshot-semantic.js";
 import {
   axNodeFields,
   computeSnapshotDiff,
@@ -193,6 +194,39 @@ type SnapshotRefEntry = {
   fingerprint?: RefFingerprint;
   [key: string]: unknown;
 };
+
+// Structural roles compressed by snapshot-semantic. Their text-only children
+// are folded into a single row/item line; refs on those containers are dropped
+// with the folded children, so only actionable refs keep a subtree intact.
+const semanticStructureRoles = new Set([
+  "table",
+  "grid",
+  "treegrid",
+  "list",
+  "listbox",
+  "menu",
+  "definitionlist",
+  "descriptionlist",
+]);
+
+/**
+ * Keep backend ids only for actionable nodes inside table/list structures;
+ * text cells and structural rows must stay ref-free for semantic compression
+ * to fold them. Everything outside those structures keeps its refs.
+ */
+function semanticInputNodes(nodes: PNode[], insideStructure = false): PNode[] {
+  return nodes.map((node) => {
+    const structure = semanticStructureRoles.has(node.role.toLowerCase());
+    const inside = insideStructure || structure;
+    const keepRef =
+      !inside || structure || interactiveRoles.has(node.role) || node.focusable;
+    return {
+      ...node,
+      ...(keepRef ? {} : { id: undefined }),
+      children: semanticInputNodes(node.children, inside),
+    };
+  });
+}
 
 function readFingerprintAttrs(
   attributes: unknown,
@@ -1002,6 +1036,8 @@ export class LinuxSnapshot {
         treeNodes = filtered.tree;
         offscreen = filtered.offscreen;
       }
+      if (treeNodes.length && process.env.EGO_SNAPSHOT_SEMANTIC !== "0")
+        treeNodes = compressNodes(semanticInputNodes(treeNodes));
       for (const node of treeNodes) assignTiers(node);
       const maxName = mode === "text" ? textNameLimit : defaultNameLimit;
       let content: string;
