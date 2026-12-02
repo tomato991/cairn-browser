@@ -461,6 +461,12 @@ async function main() {
         metrics["download.blockRate"] = quality.downloadTotal
           ? (quality.downloadDenied ?? 0) / quality.downloadTotal
           : 0;
+        metrics["network.entries"] = quality.networkEntries ?? 0;
+        metrics["network.listTokens"] = quality.networkListTokens ?? 0;
+        metrics["network.bodyMs"] = quality.networkBodyMs ?? 0;
+        metrics["network.bodyBytes"] = quality.networkBodyBytes ?? 0;
+        metrics["network.bodyJson"] = quality.networkBodyJson ?? 0;
+        if (quality.networkError) metrics["network.error"] = 1;
         if (Array.isArray(quality.policyEvalMs) && quality.policyEvalMs.length)
           metrics["policy.evalMs"] = summarize(quality.policyEvalMs);
       }

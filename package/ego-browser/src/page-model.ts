@@ -1,4 +1,5 @@
 import { mkdir, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { dirname, isAbsolute } from "node:path";
 
 import {
@@ -24,12 +25,23 @@ import {
   setPreferredTarget,
   subscribeBrowserEvents,
   subscribePageEvents,
+  auditNetworkBody as auditObservedNetworkBody,
+  networkEntry as observedNetworkEntry,
+  networkQuery as queryObservedNetwork,
+  networkResponseBody as readObservedResponseBody,
   type FileChooserInterception,
   type FileChooserOpenedEvent,
 } from "./browser-runtime.js";
 import { assertNoSessionIdInParams, runtimeValue } from "./cdp-eval.js";
 import { withTemporaryClipboardText } from "./clipboard.js";
 import { healVerdict, matchStaleCandidates } from "./linux/stale-heal.js";
+import {
+  bodyMimeAllowed,
+  redactJsonTokens,
+  UNTRUSTED_BODY_PREFIX,
+  type NetworkQueryOptions,
+  type NetworkQueryResult,
+} from "./network-log.js";
 import {
   armSettle,
   resolveSettleSettings,
@@ -545,6 +557,21 @@ type PageModelServices = {
     sessionIds: string[],
     timeoutMs?: number,
   ): Promise<void>;
+  networkQuery(
+    targetId: string,
+    options: NetworkQueryOptions,
+  ): NetworkQueryResult;
+  networkEntry(targetId: string, id: string): any;
+  networkResponseBody(
+    targetId: string,
+    id: string,
+  ): Promise<{ entry: any; result: any }>;
+  auditNetworkBody?(entry: {
+    requestId: string;
+    origin?: string;
+    size: number;
+    sha256: string;
+  }): Promise<void>;
   pageNetworkSessions(sessionId: string, timeoutMs?: number): Promise<string[]>;
   networkActivity(sessionIds: string[]): {
     tracking: boolean;
@@ -599,6 +626,41 @@ export type PageActionReceipt = {
   settle?: SettleResult;
   healed?: { from: string; to: string; via: string };
 };
+
+export type PageNetworkOptions = NetworkQueryOptions;
+export type PageNetworkResult = NetworkQueryResult;
+export type PageResponseBodyResult = {
+  id: string;
+  mime: string;
+  bytes: number;
+  truncated: boolean;
+  text: string;
+  json?: unknown;
+};
+
+function networkClientError(code: string, message: string) {
+  const error: any = new Error(message);
+  error.code = code;
+  error.error_code = code;
+  return error;
+}
+
+/** Response bodies follow the tier: strict and BODY=0 deny, others allow. */
+function responseBodyAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.EGO_BROWSER_NETWORK_BODY === "0") return false;
+  const tier = String(env.EGO_BROWSER_SECURITY ?? "balanced")
+    .trim()
+    .toLowerCase();
+  return tier === "balanced" || tier === "open";
+}
+
+function jsonMime(mime: string): boolean {
+  const type = String(mime ?? "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  return type === "application/json" || type.endsWith("+json");
+}
 
 export class PageEvaluationTimeoutError extends Error {
   readonly code = "EGO_PAGE_EVALUATION_TIMED_OUT";
@@ -994,6 +1056,18 @@ const baseDefaultServices: Omit<PageModelServices, "ledger" | "pageBudget"> = {
   prepareFileChooser,
   drainEvents: drainPageEvents,
   ensureNetworkTracking,
+  networkQuery(targetId, options) {
+    return queryObservedNetwork(targetId, options);
+  },
+  networkEntry(targetId, id) {
+    return observedNetworkEntry(targetId, id);
+  },
+  networkResponseBody(targetId, id) {
+    return readObservedResponseBody(targetId, id);
+  },
+  auditNetworkBody(entry) {
+    return auditObservedNetworkBody(entry);
+  },
   pageNetworkSessions,
   networkActivity,
   ensureSession,
@@ -2058,6 +2132,115 @@ class Page {
       diff?: boolean;
     };
     return this.#snapshotPage({ ...rest, diff: true });
+  }
+
+  /**
+   * List observed XHR/fetch requests for this Page tree. Metadata only: no
+   * headers, cookies, auth or post data are stored.
+   */
+  async network(options: PageNetworkOptions = {}): Promise<PageNetworkResult> {
+    validatePublicApiOptions("Page.network", options);
+    const page = await this.#resolve();
+    if (
+      String(process.env.EGO_BROWSER_SECURITY ?? "").toLowerCase() === "strict"
+    )
+      throw networkClientError(
+        "EGO_NETWORK_POLICY_DENIED",
+        "network observation is denied by the security policy",
+      );
+    return this.#withPage(page, async ({ sessionId }) => {
+      let note: string | undefined;
+      try {
+        await this.#services.ensureNetworkTracking([sessionId], 2000);
+      } catch (error: any) {
+        const code = error?.error_code ?? error?.code;
+        if (
+          code === "EGO_POLICY_DENIED" ||
+          /policy denied|cdp_blocked/i.test(String(error?.message ?? ""))
+        )
+          throw networkClientError(
+            "EGO_NETWORK_POLICY_DENIED",
+            "network observation is denied by the security policy",
+          );
+        note = "network unavailable";
+      }
+      const result = this.#services.networkQuery(page.targetId, options);
+      if (note && !result.note) result.note = note;
+      return result;
+    });
+  }
+
+  /**
+   * Read a finished response body by network-list id. Text only; binary MIME
+   * types are refused and the body is annotated as untrusted.
+   */
+  async responseBody(
+    id: string,
+    options: { maxBytes?: number } = {},
+  ): Promise<PageResponseBodyResult> {
+    validatePublicApiOptions("Page.responseBody", options);
+    if (typeof id !== "string" || id.length === 0)
+      throw new TypeError("page.responseBody id must be a non-empty string");
+    if (!responseBodyAllowed())
+      throw networkClientError(
+        "EGO_NETWORK_POLICY_DENIED",
+        "response bodies are disabled by the security policy",
+      );
+    const maxBytes = Math.min(
+      1024 * 1024,
+      Math.max(1, options.maxBytes ?? 262144),
+    );
+    const page = await this.#resolve();
+    return this.#withPage(page, async () => {
+      const entry = this.#services.networkEntry(page.targetId, id);
+      if (!bodyMimeAllowed(entry.mime))
+        throw networkClientError(
+          "EGO_NETWORK_BINARY_REFUSED",
+          `response body is not text: ${entry.mime || "unknown MIME"}`,
+        );
+      const { result } = await this.#services.networkResponseBody(
+        page.targetId,
+        id,
+      );
+      const raw =
+        result?.base64Encoded === false
+          ? Buffer.from(String(result?.body ?? ""), "utf8")
+          : Buffer.from(String(result?.body ?? ""), "base64");
+      if (raw.length > 1024 * 1024)
+        throw networkClientError(
+          "EGO_NETWORK_BODY_TOO_LARGE",
+          `response body exceeds the 1MB hard limit: ${raw.length} bytes`,
+        );
+      const truncated = raw.length > maxBytes;
+      const slice = raw.subarray(0, maxBytes);
+      let text = new TextDecoder("utf-8", { fatal: false }).decode(slice);
+      let json: unknown;
+      if (jsonMime(entry.mime)) {
+        try {
+          const parsed = JSON.parse(raw.toString("utf8"));
+          json = redactJsonTokens(parsed);
+          if (JSON.stringify(json) !== JSON.stringify(parsed))
+            text = JSON.stringify(json, null, 2);
+        } catch {
+          // A truncated or invalid JSON body still returns its text.
+        }
+      }
+      const sha256 = createHash("sha256").update(raw).digest("hex");
+      await this.#services.auditNetworkBody?.({
+        requestId: entry.requestId,
+        ...(entry.url?.origin ? { origin: entry.url.origin } : {}),
+        size: raw.length,
+        sha256,
+      });
+      return {
+        id: entry.id,
+        mime: entry.mime,
+        bytes: raw.length,
+        truncated,
+        text: `${UNTRUSTED_BODY_PREFIX}${text}`,
+        ...(json !== undefined ? { json } : {}),
+      };
+    });
   }
 
   async #snapshotPage(

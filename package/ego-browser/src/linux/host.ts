@@ -996,6 +996,30 @@ export class LinuxHost {
           total: this.downloadTotal,
           denied: this.downloadDenied,
         };
+      case "networkBodyAudit": {
+        const payload = args[0] ?? {};
+        const requestId = String(payload.requestId ?? "");
+        if (!requestId || requestId.length > 200)
+          invalid("networkBodyAudit requires a requestId");
+        const size = Number(payload.size);
+        const sha256 = String(payload.sha256 ?? "");
+        if (!Number.isFinite(size) || size < 0 || size > 1024 * 1024)
+          invalid("networkBodyAudit size is invalid");
+        if (!/^[0-9a-f]{64}$/.test(sha256))
+          invalid("networkBodyAudit sha256 is invalid");
+        await this.auditWrite({
+          taskSpace: spaceId,
+          action: "network.body",
+          op: "network.body",
+          ...(typeof payload.origin === "string"
+            ? { origin: payload.origin }
+            : {}),
+          sha256,
+          decision: "allow",
+          result: { ok: true, size, requestId },
+        });
+        return { ok: true };
+      }
       case "downloadInfo":
         return this.downloadInfo.get(spaceId) ?? null;
       case "listProfiles":

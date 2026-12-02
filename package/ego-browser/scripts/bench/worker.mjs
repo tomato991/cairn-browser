@@ -184,6 +184,11 @@ async function runQuality() {
     policyEvalMs: [],
     downloadTotal: 0,
     downloadDenied: 0,
+    networkEntries: 0,
+    networkListTokens: 0,
+    networkBodyMs: 0,
+    networkBodyBytes: 0,
+    networkBodyJson: 0,
   };
   for (let round = 0; round < rounds; round++) {
     const evalStarted = performance.now();
@@ -202,6 +207,27 @@ async function runQuality() {
       if (receipt.settle) {
         counters.settleWaits.push(receipt.settle.waitedMs);
         if (!receipt.settle.settled) counters.settleTimeout += 1;
+      }
+      try {
+        const observed = await page.network({
+          filter: { urlIncludes: "/api/items", currentDocument: true },
+        });
+        counters.networkEntries = observed.entries.length;
+        counters.networkListTokens = tokens.estimateTokens(
+          JSON.stringify(observed.entries),
+        );
+        const target = [...observed.entries]
+          .reverse()
+          .find((entry) => entry.status === 200);
+        if (target) {
+          const bodyStarted = performance.now();
+          const body = await page.responseBody(target.id);
+          counters.networkBodyMs = performance.now() - bodyStarted;
+          counters.networkBodyBytes = body.bytes;
+          counters.networkBodyJson = body.json ? 1 : 0;
+        }
+      } catch (error) {
+        counters.networkError = String(error?.message ?? error).slice(0, 160);
       }
     }
     if (fixture.longpoll) {

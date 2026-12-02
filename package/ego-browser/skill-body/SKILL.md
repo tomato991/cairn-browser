@@ -180,7 +180,8 @@ as user-owned when deciding whether a Page may be closed.
 Page API:
 
 - State and observation: `label`, `spaceId`, `openedBy`, `targetId`, `url()`,
-  `title()`, `info()`, `snapshot()`, `screenshot()`
+  `title()`, `info()`, `snapshot()`, `screenshot()`, `network()`,
+  `responseBody()`
 - Navigation and waits: `goto()`, `reload()`, `waitForURL()`,
   `waitForEvent()`, `waitForSelector()`, `waitForLoadState()`,
   `waitForFunction()`, `waitForTimeout()`

@@ -73,6 +73,12 @@ function qualityTable(report) {
     "policyCdpDenied",
     "downloadTotal",
     "downloadDenied",
+    "networkEntries",
+    "networkListTokens",
+    "networkBodyMs",
+    "networkBodyBytes",
+    "networkBodyJson",
+    "networkError",
   ];
   const entries = keys.filter((key) => quality[key] !== undefined);
   if (!entries.length) return "_No quality scenarios._";

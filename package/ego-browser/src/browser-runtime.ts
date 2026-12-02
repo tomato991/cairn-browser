@@ -4,6 +4,12 @@ import {
   invokeEgo,
   isEgoUserControlError,
 } from "./ego-errors.js";
+import {
+  NetworkLog,
+  queryNetworkLog,
+  type NetworkQueryOptions,
+  type NetworkQueryResult,
+} from "./network-log.js";
 
 const DEFAULT_RESPONSE_TIMEOUT_MS = 15000;
 
@@ -27,6 +33,32 @@ const SESSION_TTL_MS = 2000;
 // Upper bound for buffered CDP events. The runtime can be long-lived (installEgoSdk
 // inside the browser); without a cap, undrained events grow without bound.
 const MAX_BUFFERED_EVENTS = 10000;
+const NETWORK_BUFFER_DEFAULT = 500;
+const NETWORK_BUFFER_MAX_TOTAL = 20 * 1024 * 1024;
+const NETWORK_BUFFER_MAX_RESOURCE = 1024 * 1024;
+
+/** Network observation is on unless the rollback flag disables it. */
+function observeNetwork(): boolean {
+  return process.env.EGO_BROWSER_NETWORK_OBSERVE !== "0";
+}
+
+function networkBufferSize(): number {
+  const configured = Number(process.env.EGO_BROWSER_NETWORK_BUFFER);
+  return Number.isInteger(configured) && configured > 0
+    ? configured
+    : NETWORK_BUFFER_DEFAULT;
+}
+
+const networkLogs = new Map<string, NetworkLog>();
+
+function networkLog(rootTargetId: string): NetworkLog {
+  let log = networkLogs.get(rootTargetId);
+  if (!log) {
+    log = new NetworkLog(networkBufferSize());
+    networkLogs.set(rootTargetId, log);
+  }
+  return log;
+}
 const SESSION_LOST =
   /Session (?:with given id )?not found|Target closed|No session/i;
 const FRAME_LIFECYCLE_LOST =
@@ -240,6 +272,7 @@ function targetState(targetId) {
       pageEnableInflight: null,
       networkDomainEnabled: false,
       networkEnableInflight: null,
+      networkEnableError: null,
       autoAttachEnabled: false,
       autoAttachInflight: null,
       inflightNetworkRequests: new Map<
@@ -280,6 +313,7 @@ function registerSession(targetId, sessionId) {
   target.pageEnableInflight = null;
   target.networkDomainEnabled = false;
   target.networkEnableInflight = null;
+  target.networkEnableError = null;
   target.autoAttachEnabled = false;
   target.autoAttachInflight = null;
   target.inflightNetworkRequests.clear();
@@ -374,6 +408,7 @@ function clearTargetSession(targetId, { remove = false } = {}) {
   }
   if (remove) {
     targetStates.delete(targetId);
+    networkLogs.delete(targetId);
     if (defaultTargetId === targetId) defaultTargetId = null;
     return;
   }
@@ -386,6 +421,7 @@ function clearTargetSession(targetId, { remove = false } = {}) {
   target.pageEnableInflight = null;
   target.networkDomainEnabled = false;
   target.networkEnableInflight = null;
+  target.networkEnableError = null;
   target.autoAttachEnabled = false;
   target.autoAttachInflight = null;
   target.inflightNetworkRequests.clear();
@@ -644,6 +680,7 @@ function recordCommandState(method, params, sessionId, response) {
     target.inflightNetworkRequests.clear();
     target.ignoredFaviconRequestIds.clear();
     target.lastNetworkActivityAt = state.now();
+    networkLogs.get(pageRootTargetId(targetId))?.clear();
   }
   if (method === "Target.setAutoAttach") {
     target.autoAttachEnabled = params?.autoAttach === true;
@@ -1303,13 +1340,19 @@ async function enableNetworkTrackingForSession(
     return;
   }
   if (target.networkDomainEnabled) return;
+  if (!required && !observeNetwork()) return;
 
   try {
     await sharedSetupCommand(
       target,
       "networkEnableInflight",
       "Network.enable",
-      {},
+      observeNetwork()
+        ? {
+            maxTotalBufferSize: NETWORK_BUFFER_MAX_TOTAL,
+            maxResourceBufferSize: NETWORK_BUFFER_MAX_RESOURCE,
+          }
+        : {},
       sessionId,
       timeoutMs,
       () => {
@@ -1321,9 +1364,11 @@ async function enableNetworkTrackingForSession(
           target.lastNetworkActivityAt = state.now();
           target.networkDomainEnabled = true;
         }
+        target.networkEnableError = null;
       },
     );
   } catch (error) {
+    target.networkEnableError = error;
     if (required) throw error;
   }
   if (required && !target.networkDomainEnabled) {
@@ -1514,6 +1559,13 @@ function recordNetworkEvent(targetId: string, target, data): void {
   if (!target.networkDomainEnabled && !target.networkEnableInflight) return;
   const requestId = data?.params?.requestId;
   if (typeof requestId !== "string" || requestId.length === 0) return;
+  const rootTargetId = pageRootTargetId(targetId);
+  const rootTarget = targetStates.get(rootTargetId) ?? target;
+  networkLog(rootTargetId).record(data, {
+    targetId,
+    navEpoch: rootTarget.navigationEpoch,
+    now: state.now(),
+  });
 
   if (data.method === "Network.requestWillBeSent") {
     const url = data.params?.request?.url;
@@ -1745,6 +1797,9 @@ function handleMessage(message) {
       data.method === "Page.navigatedWithinDocument")
   ) {
     target.navigationEpoch += 1;
+    const rootTargetId = pageRootTargetId(targetId);
+    if (rootTargetId === targetId)
+      networkLog(rootTargetId).navEpoch = target.navigationEpoch;
   }
   if (data.method === "Page.javascriptDialogOpening") {
     if (target) {
@@ -1830,5 +1885,108 @@ export function browserSnapshotRefsToRefMap(refMap, refs = []) {
       undefined,
       ref.frameId,
     );
+  }
+}
+
+function networkError(code: string, message: string) {
+  const error: any = new Error(message);
+  error.code = code;
+  error.error_code = code;
+  return error;
+}
+
+function policyDenied(error: any): boolean {
+  const code = error?.error_code ?? error?.code;
+  return (
+    code === "EGO_POLICY_DENIED" ||
+    /policy denied|cdp_blocked/i.test(String(error?.message ?? ""))
+  );
+}
+
+/** Read the observed XHR/fetch list for one Page tree. */
+export function networkQuery(
+  targetId: string,
+  options: NetworkQueryOptions = {},
+): NetworkQueryResult {
+  const rootTargetId = pageRootTargetId(targetId);
+  const target = targetStates.get(rootTargetId);
+  if (target?.networkEnableError && policyDenied(target.networkEnableError))
+    throw networkError(
+      "EGO_NETWORK_POLICY_DENIED",
+      "network observation is denied by the security policy",
+    );
+  const log = networkLogs.get(rootTargetId);
+  if (!log)
+    return {
+      entries: [],
+      nextSince: typeof options.since === "number" ? options.since : 0,
+      dropped: 0,
+      note: "network unavailable",
+    };
+  return queryNetworkLog(log, options);
+}
+
+/** Look up a finished entry without fetching its body. */
+export function networkEntry(targetId: string, id: string): any {
+  const rootTargetId = pageRootTargetId(targetId);
+  const log = networkLogs.get(rootTargetId);
+  const entry = log?.find(id);
+  if (!entry)
+    throw networkError(
+      "EGO_NETWORK_NOT_FOUND",
+      `network request not found: ${id}`,
+    );
+  if (!entry.finished)
+    throw networkError(
+      "EGO_NETWORK_PENDING",
+      `response body is not ready until the request finishes: ${id}`,
+    );
+  return entry;
+}
+
+/** Fetch a finished response body from the session that observed it. */
+export async function networkResponseBody(
+  targetId: string,
+  id: string,
+): Promise<{ entry: any; result: any }> {
+  const rootTargetId = pageRootTargetId(targetId);
+  const entry = networkEntry(targetId, id);
+  const sessionId =
+    targetStates.get(entry.ownerTargetId)?.sessionId ??
+    targetStates.get(rootTargetId)?.sessionId ??
+    (await ensureSession(rootTargetId));
+  try {
+    const response = await browserCdp(
+      "Network.getResponseBody",
+      { requestId: entry.requestId },
+      sessionId,
+    );
+    // The Linux transport returns the CDP message envelope; native ego
+    // returns the command result directly.
+    return { entry, result: response?.result ?? response ?? {} };
+  } catch (error) {
+    if (policyDenied(error))
+      throw networkError(
+        "EGO_NETWORK_POLICY_DENIED",
+        "response bodies are denied by the security policy",
+      );
+    throw error;
+  }
+}
+
+/** Best-effort host audit for a response-body read; never blocks the caller. */
+export async function auditNetworkBody(entry: {
+  requestId: string;
+  origin?: string;
+  size: number;
+  sha256: string;
+}): Promise<void> {
+  try {
+    if (!isBrowserRuntime()) return;
+    const ego: any = browserEgo();
+    if (typeof ego?.networkBodyAudit !== "function") return;
+    await ego.networkBodyAudit(entry);
+  } catch {
+    // Auditing must not turn a successful body read into a failure.
   }
 }

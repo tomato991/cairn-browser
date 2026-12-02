@@ -21,6 +21,8 @@ test("the public API schema contains the v2 entry points and object methods", ()
     "TaskSpace.newPage",
     "TaskSpace.finish",
     "Page.snapshot",
+    "Page.network",
+    "Page.responseBody",
     "Page.reload",
     "Page.targetId",
     "Page.waitForEvent",
@@ -81,6 +83,15 @@ test("schema-driven option validation rejects unknown and invalid fields", () =>
     scope: "subtree",
     root: "@21",
   });
+  validatePublicApiOptions("Page.network", {
+    since: "last",
+    filter: { urlIncludes: "/api", status: "ok", currentDocument: true },
+    maxEntries: 20,
+    maxTokens: 800,
+    includeQuery: false,
+    detail: true,
+  });
+  validatePublicApiOptions("Page.responseBody", { maxBytes: 1024 });
   validatePublicApiOptions("TaskSpace.finish", { keep: [] });
   validatePublicApiOptions("TaskSpace.finish", { keep: ["p2"] });
   validatePublicApiOptions("TaskSpace.finish", { keep: "all" });

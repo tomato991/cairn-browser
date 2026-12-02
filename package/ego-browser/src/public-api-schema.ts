@@ -8,6 +8,8 @@ export type PublicApiOptionKind =
   | "positiveInteger"
   | "settle"
   | "positiveMilliseconds"
+  | "networkSince"
+  | "networkFilter"
   | "string"
   | "stringRecord"
   | "point";
@@ -257,6 +259,51 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
       maxMs: option(
         "positiveInteger",
         "Hard cap in milliseconds; default 5000.",
+      ),
+    },
+  },
+  {
+    name: "Page.network",
+    signature:
+      "await page.network({ since?, filter?, maxEntries?, maxTokens?, includeQuery?, detail? })",
+    summary:
+      "List observed XHR/fetch requests with method, status, MIME and size. Headers, cookies, auth and post data are never stored; query values are redacted by default.",
+    options: {
+      since: option(
+        "networkSince",
+        'Return entries after this sequence number; "last" returns only entries observed since the previous call.',
+      ),
+      filter: option(
+        "networkFilter",
+        "Filter by urlIncludes, method, type, status (ok|error|number), mime, id, includeNoise or currentDocument.",
+      ),
+      maxEntries: option(
+        "positiveInteger",
+        "Maximum entries to return; defaults to 50.",
+      ),
+      maxTokens: option(
+        "positiveInteger",
+        "Token budget for the compact list; oldest entries are dropped first.",
+      ),
+      includeQuery: option(
+        "boolean",
+        "Keep sanitized query and fragment values instead of hiding them behind ?….",
+      ),
+      detail: option(
+        "boolean",
+        "Add type, durationMs, startedAt, failed, fromCache, frameId and seq.",
+      ),
+    },
+  },
+  {
+    name: "Page.responseBody",
+    signature: "await page.responseBody(id, { maxBytes? })",
+    summary:
+      "Read a finished text response body by network-list id. JSON is parsed and token-key redacted; binary MIME types are refused.",
+    options: {
+      maxBytes: option(
+        "positiveInteger",
+        "Truncate the body to this many bytes; defaults to 262144 and is capped at 1MB.",
       ),
     },
   },
@@ -761,6 +808,34 @@ export function publicApiEntry(name: string): PublicApiEntry | undefined {
 }
 
 /** Validate an option object using the same schema shown in help and docs. */
+function isNetworkFilter(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  const allowed = new Set([
+    "urlIncludes",
+    "method",
+    "type",
+    "status",
+    "mime",
+    "id",
+    "includeNoise",
+    "currentDocument",
+  ]);
+  for (const [key, item] of Object.entries(value)) {
+    if (!allowed.has(key)) return false;
+    if (key === "includeNoise" || key === "currentDocument") {
+      if (typeof item !== "boolean") return false;
+    } else if (key === "status") {
+      if (
+        item !== "ok" &&
+        item !== "error" &&
+        !(typeof item === "number" && Number.isFinite(item))
+      )
+        return false;
+    } else if (typeof item !== "string") return false;
+  }
+  return true;
+}
+
 export function validatePublicApiOptions(name: string, value: unknown): void {
   const entry = publicApiEntry(name);
   if (!entry?.options) {
@@ -864,6 +939,14 @@ function validateOptionValue(
         isPlainObject(value) &&
         Object.values(value).every((item) => typeof item === "string");
       break;
+    case "networkSince":
+      valid =
+        value === "last" ||
+        (typeof value === "number" && Number.isFinite(value) && value >= 0);
+      break;
+    case "networkFilter":
+      valid = isNetworkFilter(value);
+      break;
     case "point":
       valid = isPoint(value);
       break;
@@ -895,6 +978,16 @@ function validateOptionValue(
     if (specification.kind === "pageRetention") {
       throw new TypeError(
         `${apiName} ${optionName} must be "all" or an array of unique non-empty Page labels`,
+      );
+    }
+    if (specification.kind === "networkSince") {
+      throw new TypeError(
+        `${apiName} ${optionName} must be "last" or a non-negative sequence number`,
+      );
+    }
+    if (specification.kind === "networkFilter") {
+      throw new TypeError(
+        `${apiName} ${optionName} must be an object with urlIncludes, method, type, status, mime, id, includeNoise or currentDocument`,
       );
     }
     if (specification.kind === "stringRecord") {

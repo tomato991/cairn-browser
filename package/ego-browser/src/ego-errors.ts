@@ -24,6 +24,11 @@ export const EGO_ERROR_CODES = [
   "EGO_CDP_SEND_FAILED",
   "EGO_INVALID_ARGUMENT",
   "EGO_INVALID_RESULT_PAYLOAD",
+  "EGO_NETWORK_BINARY_REFUSED",
+  "EGO_NETWORK_BODY_TOO_LARGE",
+  "EGO_NETWORK_NOT_FOUND",
+  "EGO_NETWORK_PENDING",
+  "EGO_NETWORK_POLICY_DENIED",
   "EGO_OPERATION_FAILED",
   "EGO_RESULT_CONVERSION_FAILED",
   "EGO_SNAPSHOT_FAILED",
@@ -47,6 +52,16 @@ export type EgoErrorCode = (typeof EGO_ERROR_CODES)[number];
  * specific than any static line.
  */
 const EGO_ERROR_MESSAGES: Partial<Record<EgoErrorCode, string>> = {
+  EGO_NETWORK_BINARY_REFUSED:
+    "The response body is not text (binary or image MIME); use the download flow instead.",
+  EGO_NETWORK_BODY_TOO_LARGE:
+    "The response body exceeds the 1MB hard limit; fetch the URL directly instead.",
+  EGO_NETWORK_NOT_FOUND:
+    "No observed request matches that network-list id; list page.network() again.",
+  EGO_NETWORK_PENDING:
+    "The response body is not ready until the request finishes loading.",
+  EGO_NETWORK_POLICY_DENIED:
+    "Network observation or response bodies are denied by the security policy; strict mode does not allow Network.* CDP.",
   // The native code does not say who ended the task or moved control: the
   // agent's own task.finish() / task.handOff() produce the same codes as user
   // actions in the browser. Keep this wording neutral about the cause.
