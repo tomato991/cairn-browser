@@ -20,6 +20,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { launchChrome, type ChromeInstance } from "./launcher.js";
 import { BrowserWatchdog, RestartPolicy, SupervisorLog } from "./supervisor.js";
+import { AccountLocks, accountKey } from "./locks.js";
+import { CookieBundleStore, normalizeCookieBundle } from "./cookies.js";
 import {
   SpaceStore,
   type PersistedSpace,
@@ -111,6 +113,8 @@ export class LinuxHost {
   readonly directory: string;
   readonly recoveryKey: string;
   private store?: SpaceStore;
+  private cookieStore?: CookieBundleStore;
+  private locks?: AccountLocks;
   private generation = 0;
   private recovering?: Promise<void>;
   private recoveryDone?: () => void;
@@ -131,6 +135,7 @@ export class LinuxHost {
   >();
   private clients = new Set<Client>();
   private targets = new Map<string, any>();
+  private tabOwner = new Map<string, number>();
   private epochs = new Map<number, number>();
   private active = new Map<number, string>();
   private axSessions = new Map<string, string>();
@@ -157,7 +162,29 @@ export class LinuxHost {
   private downloadDenied = 0;
   private identity: Promise<{ ua: string; version: string } | null> | undefined;
   private prewarm = process.env.EGO_AX_PREWARM !== "0";
-  private tail: Promise<unknown> = Promise.resolve();
+  private lanes = new Map<string, Promise<unknown>>();
+  private controlTail: Promise<unknown> = Promise.resolve();
+  private inflight = new Map<
+    Client,
+    Map<
+      number,
+      {
+        cancelled: boolean;
+        started: boolean;
+        abort?: () => void;
+        reject?: (error: any) => void;
+        method: string;
+        spaceId: number | null;
+      }
+    >
+  >();
+  private heavyActive = 0;
+  private heavyWaiters: Array<() => void> = [];
+  private memoryBytes = new Map<number, number>();
+  private memorySampledAt = new Map<number, number>();
+  private downloadBytes = new Map<number, number>();
+  private quotaWarned = new Set<string>();
+  private quotaState = new Map<number, string>();
   readonly instanceId = randomUUID();
   constructor(
     public chrome: ChromeInstance,
@@ -177,6 +204,8 @@ export class LinuxHost {
     });
     if (stateDir) {
       this.store = new SpaceStore(stateDir);
+      this.cookieStore = new CookieBundleStore(stateDir);
+      this.locks = new AccountLocks(stateDir);
       this.downloadRoot = joinPath(stateDir, "downloads");
       if (this.policy.audit.enabled)
         this.audit = new AuditLog({
@@ -276,6 +305,11 @@ export class LinuxHost {
         profileId: space.profileId,
         profileName: space.profileName,
         createdAt: space.createdAt,
+        isolation: space.isolation,
+        instanceId: space.instanceId,
+        ...(space.bundleId ? { bundleId: space.bundleId } : {}),
+        quota: space.quota,
+        lockIds: [...space.lockIds],
         epoch: this.epochs.get(space.id) ?? 0,
         activeOrdinal: tabs.find(
           (tab) => tab.targetId === this.active.get(space.id),
@@ -305,10 +339,16 @@ export class LinuxHost {
   /** Capture a tab as soon as Chrome reports it. */
   private noteTarget(info: any): void {
     if (!info?.targetId || info.type !== "page") return;
-    const space = info.browserContextId
+    let space = info.browserContextId
       ? this.spaces.findByContext(info.browserContextId)
       : undefined;
+    if (!space && info.openerId) {
+      const owner = this.tabOwner.get(info.openerId);
+      if (owner !== undefined) space = this.spaces.require(owner, false);
+    }
     if (!space) return;
+    if (space.isolation === "shared" && !this.tabOwner.has(info.targetId))
+      this.tabOwner.set(info.targetId, space.id);
     let tabs = this.spaceTabs.get(space.id);
     if (!tabs) {
       tabs = new Map();
@@ -403,10 +443,14 @@ export class LinuxHost {
         const saved = queue.shift();
         if (!saved) return;
         try {
-          const { browserContextId } = await this.chrome.bridge.call(
-            "Target.createBrowserContext",
-            { disposeOnDetach: false },
-          );
+          const browserContextId =
+            saved.isolation === "shared"
+              ? ""
+              : (
+                  await this.chrome.bridge.call("Target.createBrowserContext", {
+                    disposeOnDetach: false,
+                  })
+                ).browserContextId;
           const space = {
             id: saved.id,
             taskId: saved.name,
@@ -419,6 +463,17 @@ export class LinuxHost {
             createdAt: Number.isFinite(saved.createdAt)
               ? saved.createdAt
               : Date.now(),
+            isolation: saved.isolation ?? "ephemeral",
+            instanceId: saved.instanceId || randomUUID(),
+            ...(saved.bundleId ? { bundleId: saved.bundleId } : {}),
+            quota: saved.quota ?? {
+              tabs: 8,
+              memoryBytes: 1024 * 1024 * 1024,
+              downloadBytes: 500 * 1024 * 1024,
+              taskMs: 30 * 60_000,
+              idleMs: 10 * 60_000,
+            },
+            lockIds: [...(saved.lockIds ?? [])],
           };
           await this.applySpacePolicy(space).catch(() => {});
           const tabs = new Map<
@@ -433,12 +488,17 @@ export class LinuxHost {
             try {
               const created = await this.chrome.bridge.call(
                 "Target.createTarget",
-                { url: tab.url || "about:blank", browserContextId },
+                {
+                  url: tab.url || "about:blank",
+                  ...(browserContextId ? { browserContextId } : {}),
+                },
                 undefined,
                 10_000,
               );
               if (created?.targetId) {
                 mapping[tab.targetId] = created.targetId;
+                if (saved.isolation === "shared")
+                  this.tabOwner.set(created.targetId, saved.id);
                 tabs.set(created.targetId, {
                   ordinal: tab.ordinal,
                   url: tab.url || "about:blank",
@@ -486,6 +546,13 @@ export class LinuxHost {
               failedOrdinals,
             });
           this.epochs.set(saved.id, (saved.epoch || 0) + 1);
+          if (saved.bundleId) {
+            try {
+              await this.injectCookieBundle(space, saved.bundleId);
+            } catch {
+              failedOrdinals.push(0);
+            }
+          }
           restored.push({
             ...space,
             degraded:
@@ -520,6 +587,23 @@ export class LinuxHost {
       this.spaces.currentNextId(),
     );
     return { mapping };
+  }
+
+  /** Close one task space without touching other spaces sharing the context. */
+  private async closeSpace(spaceId: number): Promise<string> {
+    const space = this.spaces.require(spaceId, false);
+    if (space?.isolation === "shared") {
+      for (const target of await this.targetsFor(spaceId).catch(() => [])) {
+        this.tabOwner.delete(target.targetId);
+        await this.chrome.bridge
+          .call("Target.closeTarget", { targetId: target.targetId })
+          .catch(() => {});
+      }
+      this.spaceTabs.delete(spaceId);
+      this.active.delete(spaceId);
+      this.epochs.delete(spaceId);
+    }
+    return this.spaces.closeTaskSpace(spaceId);
   }
 
   /** Restart Chrome in place and recreate every space without dropping clients. */
@@ -588,6 +672,7 @@ export class LinuxHost {
       const event = {
         method: "Ego.hostRestarted",
         params: {
+          features: ["isolation", "quota", "locks"],
           generation: this.generation,
           hostInstanceId: this.instanceId,
           recoveredFrom: this.recoveredFrom,
@@ -876,8 +961,11 @@ export class LinuxHost {
       });
       this.downloadTotal += 1;
       if (decision.blocked) this.downloadDenied += 1;
+      const downloadSpace = params.browserContextId
+        ? this.spaces.findByContext(params.browserContextId)
+        : undefined;
       this.downloads.set(params.guid, {
-        spaceId: 0,
+        spaceId: downloadSpace?.id ?? 0,
         name: sanitizeDownloadName(params.suggestedFilename),
         rawName: String(params.suggestedFilename ?? "download"),
         ...(decision.blocked ? { blocked: decision.blocked } : {}),
@@ -900,6 +988,34 @@ export class LinuxHost {
       if (params.state === "inProgress") {
         const total = Number(params.totalBytes ?? 0);
         const received = Number(params.receivedBytes ?? 0);
+        const known = this.downloads.get(params.guid);
+        if (known?.spaceId) {
+          const space = this.spaces.require(known.spaceId, false);
+          const used =
+            (this.downloadBytes.get(known.spaceId) ?? 0) +
+            Math.max(total, received);
+          if (space && used > space.quota.downloadBytes) {
+            this.quotaState.set(known.spaceId, "exceeded");
+            await this.chrome.bridge
+              .call("Browser.cancelDownload", { guid: params.guid })
+              .catch(() => {});
+            this.downloadDenied += 1;
+            await this.auditWrite({
+              taskSpace: known.spaceId,
+              action: "download",
+              decision: "deny",
+              reason: "quota_download",
+              result: {
+                ok: false,
+                bytes: received,
+                quotaKind: "download",
+                limit: space.quota.downloadBytes,
+                used,
+              },
+            });
+            return;
+          }
+        }
         if (
           Math.max(total, received) > this.policy.download.maxBytes &&
           !this.downloads.get(params.guid)?.blocked
@@ -938,6 +1054,38 @@ export class LinuxHost {
         }
       }
       if (!source || !spaceDir) return;
+      const quotaSpaceId = Number(spaceDir);
+      const sourceInfo = await stat(source).catch(() => undefined);
+      const quotaSpace = this.spaces.require(quotaSpaceId, false);
+      if (
+        quotaSpace &&
+        (this.downloadBytes.get(quotaSpaceId) ?? 0) + (sourceInfo?.size ?? 0) >
+          quotaSpace.quota.downloadBytes
+      ) {
+        await unlink(source).catch(() => {});
+        this.quotaState.set(quotaSpaceId, "exceeded");
+        this.downloadBytes.set(
+          quotaSpaceId,
+          (this.downloadBytes.get(quotaSpaceId) ?? 0) + (sourceInfo?.size ?? 0),
+        );
+        this.downloadDenied += 1;
+        await this.auditWrite({
+          taskSpace: quotaSpaceId,
+          action: "download",
+          decision: "deny",
+          reason: "quota_download",
+          result: {
+            ok: false,
+            bytes: sourceInfo?.size ?? 0,
+            quotaKind: "download",
+            limit: quotaSpace.quota.downloadBytes,
+            used:
+              (this.downloadBytes.get(quotaSpaceId) ?? 0) +
+              (sourceInfo?.size ?? 0),
+          },
+        });
+        return;
+      }
       const known = this.downloads.get(params.guid);
       if (known?.blocked) {
         await unlink(source).catch(() => {});
@@ -971,6 +1119,10 @@ export class LinuxHost {
       await rename(source, target).catch(() => {});
       await chmod(target, 0o600).catch(() => {});
       const info = await stat(target).catch(() => undefined);
+      this.downloadBytes.set(
+        Number(spaceDir),
+        (this.downloadBytes.get(Number(spaceDir)) ?? 0) + (info?.size ?? 0),
+      );
       this.downloadInfo.set(Number(spaceDir), {
         path: redactPath(target),
         rawPath: target,
@@ -1063,6 +1215,10 @@ export class LinuxHost {
     const space = this.spaces.require(spaceId);
     const { targetInfos } = await this.chrome.bridge.call("Target.getTargets");
     for (const target of targetInfos) this.targets.set(target.targetId, target);
+    if (space.isolation === "shared")
+      return targetInfos.filter(
+        (target: any) => this.tabOwner.get(target.targetId) === space.id,
+      );
     return targetInfos.filter(
       (target: any) => target.browserContextId === space.browserContextId,
     );
@@ -1072,6 +1228,12 @@ export class LinuxHost {
       (target: any) => target.targetId === targetId,
     );
     if (!target) {
+      const owner = this.tabOwner.get(targetId);
+      if (owner !== undefined && owner !== spaceId)
+        throw egoError(
+          "EGO_TAB_OWNED_BY_OTHER",
+          "This tab belongs to another task space",
+        );
       if (this.degradedSpaces.has(spaceId))
         throw egoError(
           "EGO_SPACE_DEGRADED",
@@ -1393,12 +1555,18 @@ export class LinuxHost {
           browserContextId: space.browserContextId,
         });
       if (method === "Target.createTarget") {
+        await this.enforceQuota(spaceId, "tabs");
         const result = await this.chrome.bridge.call(method, {
           url: params.url ?? "about:blank",
-          browserContextId: space.browserContextId,
+          ...(space.isolation === "shared"
+            ? {}
+            : { browserContextId: space.browserContextId }),
         });
+        if (space.isolation === "shared")
+          this.tabOwner.set(result.targetId, spaceId);
         check();
         this.active.set(spaceId, result.targetId);
+        this.persistSoon();
         return result;
       }
       if (
@@ -1417,6 +1585,13 @@ export class LinuxHost {
           ...(method === "Target.attachToTarget" ? { flatten: true } : {}),
         });
         if (method === "Target.attachToTarget") {
+          await this.chrome.bridge
+            .call(
+              "Emulation.setFocusEmulationEnabled",
+              { enabled: true },
+              result.sessionId,
+            )
+            .catch(() => {});
           try {
             check();
           } catch (error) {
@@ -1443,17 +1618,332 @@ export class LinuxHost {
       );
     return this.chrome.bridge.call(method, params, sessionId);
   }
-  enqueue(client: Client, request: any) {
-    const job = this.tail.then(() => this.dispatch(client, request));
-    void job.then(
-      () => this.persistSoon(),
-      () => this.persistSoon(),
+  private quotaStateFor(space: any) {
+    const tabs = this.spaceTabs.get(space.id)?.size ?? 0;
+    const memory = this.memoryBytes.get(space.id) ?? 0;
+    const download = this.downloadBytes.get(space.id) ?? 0;
+    const limits = space.quota;
+    const ratios = [
+      tabs / limits.tabs,
+      memory / limits.memoryBytes,
+      download / limits.downloadBytes,
+    ];
+    const used = Math.max(...ratios);
+    return {
+      used,
+      state: used >= 1 ? "exceeded" : used >= 0.8 ? "warning" : "ok",
+      kind: used >= 1 ? "mixed" : used >= 0.8 ? "mixed" : "ok",
+    };
+  }
+
+  private quotaError(kind: string, limit: number, used: number) {
+    return Object.assign(
+      new Error(`quota exceeded: ${kind} (${used}/${limit})`),
+      {
+        error_code: "EGO_QUOTA_EXCEEDED",
+        details: { kind, limit, used },
+      },
     );
-    // CDP responses may depend on a second command (dialogs, Fetch pauses).
-    // Keep state transitions ordered, but never hold their queue for a response.
-    if (!["cdp", "snapshot"].includes(request.method))
-      this.tail = job.catch(() => {});
+  }
+
+  private async sampleMemory(space: any): Promise<number> {
+    let heap = 0;
+    try {
+      const metrics = await this.chrome.bridge.call("Performance.getMetrics");
+      const rows = Array.isArray(metrics?.metrics) ? metrics.metrics : [];
+      heap = Number(
+        rows.find((row: any) => row.name === "JSHeapUsedSize")?.value ?? 0,
+      );
+    } catch {}
+    let counters: any = {};
+    try {
+      counters = await this.chrome.bridge.call("Memory.getDOMCounters");
+    } catch {}
+    const estimated =
+      heap +
+        Number(counters?.nodes ?? 0) * 1024 +
+        Number(counters?.jsEventListeners ?? 0) * 256 ||
+      ((this.spaceTabs.get(space.id)?.size ?? 1) + 1) * 1024 * 1024;
+    this.memoryBytes.set(space.id, estimated);
+    this.memorySampledAt.set(space.id, Date.now());
+    this.maybeWarnQuota(space);
+    return estimated;
+  }
+
+  private maybeWarnQuota(space: any) {
+    const state = this.quotaStateFor(space);
+    const previous = this.quotaState.get(space.id) ?? "ok";
+    this.quotaState.set(space.id, state.state);
+    if (state.state === "ok" || previous === state.state) return;
+    const key = `${space.id}:${state.state}`;
+    if (this.quotaWarned.has(key)) return;
+    this.quotaWarned.add(key);
+    for (const client of this.clients)
+      this.send(client, {
+        event: {
+          method: "Ego.quotaWarning",
+          params: {
+            spaceId: space.id,
+            kind: state.kind,
+            used: state.used,
+            quota: space.quota,
+          },
+        },
+        spaceId: space.id,
+      });
+  }
+
+  private async enforceQuota(
+    spaceId: number,
+    kind: "tabs" | "memory" | "download" | "heavy",
+  ): Promise<void> {
+    if (process.env.EGO_QUOTA === "off") return;
+    if (process.env.EGO_QUOTA === "warn") {
+      const space = this.spaces.require(spaceId, false);
+      if (
+        space &&
+        Date.now() - (this.memorySampledAt.get(spaceId) ?? 0) > 10_000
+      )
+        await this.sampleMemory(space);
+      return;
+    }
+    const space = this.spaces.require(spaceId, false);
+    const limits = space.quota;
+    if (kind === "tabs") {
+      const tabs = (await this.targetsFor(space.id).catch(() => [])).filter(
+        (target: any) => target.type === "page",
+      ).length;
+      if (tabs + 1 > limits.tabs)
+        throw this.quotaError("tabs", limits.tabs, tabs + 1);
+    }
+    const last = this.memorySampledAt.get(space.id) ?? 0;
+    if (kind === "heavy" || Date.now() - last > 10_000) {
+      const memory = await this.sampleMemory(space);
+      if (memory > limits.memoryBytes)
+        throw this.quotaError("memory", limits.memoryBytes, memory);
+    }
+    const download = this.downloadBytes.get(space.id) ?? 0;
+    if (download > limits.downloadBytes)
+      throw this.quotaError("download", limits.downloadBytes, download);
+    this.maybeWarnQuota(space);
+  }
+
+  async loadLocks(): Promise<void> {
+    await this.locks?.load();
+  }
+
+  private async cookieMetadata(bundleId: string) {
+    if (!this.cookieStore)
+      throw egoError(
+        "EGO_COOKIE_INJECT_FAILED",
+        "cookie bundles are unavailable",
+      );
+    return this.cookieStore.load(bundleId);
+  }
+
+  private async injectCookieBundle(space: any, bundleId: string) {
+    if (process.env.EGO_COOKIE_BUNDLE === "0") return;
+    const bundle = await this.cookieMetadata(bundleId);
+    const { cookies, dropped } = normalizeCookieBundle(
+      bundle.cookies,
+      bundle.domains,
+    );
+    try {
+      await this.chrome.bridge.call("Storage.setCookies", {
+        cookies,
+        ...(space.isolation === "ephemeral"
+          ? { browserContextId: space.browserContextId }
+          : {}),
+      });
+      await this.auditWrite({
+        taskSpace: space.id,
+        action: "cookie.inject",
+        decision: "allow",
+        result: {
+          ok: true,
+          bundleId,
+          cookieCount: cookies.length,
+          dropped,
+        },
+      });
+    } catch (error: any) {
+      await this.auditWrite({
+        taskSpace: space.id,
+        action: "cookie.inject",
+        decision: "deny",
+        reason: String(error?.message ?? error),
+        result: { ok: false, bundleId, cookieCount: cookies.length, dropped },
+      });
+      throw Object.assign(
+        new Error(`cookie injection failed: ${error?.message ?? error}`),
+        {
+          error_code: "EGO_COOKIE_INJECT_FAILED",
+          details: { dropped, reason: String(error?.message ?? error) },
+        },
+      );
+    }
+  }
+
+  quotaReport(spaceId: number) {
+    const space = this.spaces.require(spaceId, false);
+    return {
+      tabs: this.spaceTabs.get(spaceId)?.size ?? 0,
+      memoryBytes: this.memoryBytes.get(spaceId) ?? 0,
+      downloadBytes: this.downloadBytes.get(spaceId) ?? 0,
+      limits: space.quota,
+      state: this.quotaStateFor(space),
+    };
+  }
+
+  enqueue(client: Client, request: any) {
+    if (request.method === "cancel") return this.cancelRequest(client, request);
+    const spaceId =
+      typeof request.spaceId === "number" ? request.spaceId : null;
+    const control =
+      process.env.EGO_QUEUE_MODE === "global" ||
+      spaceId === null ||
+      ["hello", "stop", "listTaskSpaces", "createTaskSpace"].includes(
+        request.method,
+      );
+    const laneKey = control ? "control" : `space:${spaceId}`;
+    const tail = control
+      ? this.controlTail
+      : (this.lanes.get(laneKey) ?? Promise.resolve());
+    const record = this.trackRequest(client, request, spaceId);
+    const queuedAt = Date.now();
+    const progress = setInterval(() => {
+      if (record.started || record.cancelled) return;
+      this.send(client, {
+        progress: request.id,
+        spaceId,
+        waitMs: Date.now() - queuedAt,
+      });
+    }, 5_000);
+    progress.unref?.();
+    let cancelReject: ((error: any) => void) | undefined;
+    const cancelled = new Promise((_, reject) => {
+      cancelReject = reject;
+    });
+    record.reject = (error) => cancelReject?.(error);
+    cancelled.catch(() => {});
+    const job = tail
+      .catch(() => {})
+      .then(async () => {
+        clearInterval(progress);
+        if (record.cancelled)
+          throw Object.assign(new Error("request cancelled while queued"), {
+            error_code: "EGO_CANCELLED",
+          });
+        record.started = true;
+        const timeoutMs = this.requestTimeout(request);
+        let timer: NodeJS.Timeout | undefined;
+        const timeout = new Promise((_, reject) => {
+          timer = setTimeout(() => {
+            record.abort?.();
+            reject(
+              Object.assign(
+                new Error(`request timed out after ${timeoutMs}ms`),
+                { error_code: "EGO_OPERATION_FAILED" },
+              ),
+            );
+          }, timeoutMs);
+        });
+        try {
+          return await Promise.race([
+            this.dispatch(client, request),
+            cancelled,
+            timeout,
+          ]);
+        } finally {
+          if (timer) clearTimeout(timer);
+          this.untrackRequest(client, request.id);
+        }
+      })
+      .finally(() => {
+        clearInterval(progress);
+        this.persistSoon();
+      });
+    if (!["cdp", "snapshot"].includes(request.method)) {
+      const settled = job.catch(() => {});
+      if (control) this.controlTail = settled;
+      else this.lanes.set(laneKey, settled);
+    }
     return job;
+  }
+
+  private requestTimeout(request: any): number {
+    const params = request.args?.[0];
+    if (
+      request.method === "cdp" &&
+      ["Page.captureScreenshot", "Page.printToPDF"].includes(params?.method)
+    )
+      return 60_000;
+    return 29_000;
+  }
+
+  private trackRequest(client: Client, request: any, spaceId: number | null) {
+    let map = this.inflight.get(client);
+    if (!map) {
+      map = new Map();
+      this.inflight.set(client, map);
+    }
+    const record: {
+      cancelled: boolean;
+      started: boolean;
+      abort?: () => void;
+      reject?: (error: any) => void;
+      method: string;
+      spaceId: number | null;
+    } = {
+      cancelled: false,
+      started: false,
+      method: request.method,
+      spaceId,
+    };
+    map.set(request.id, record);
+    if (
+      request.method === "cdp" &&
+      request.args?.[0]?.method === "Page.navigate"
+    ) {
+      const params = request.args[0];
+      record.abort = () => {
+        if (params.sessionId)
+          void this.chrome.bridge
+            .call("Page.stopLoading", {}, params.sessionId)
+            .catch(() => {});
+      };
+    }
+    return record;
+  }
+  private untrackRequest(client: Client, id: number) {
+    this.inflight.get(client)?.delete(id);
+  }
+  private cancelRequest(client: Client, request: any) {
+    const id = Number(request.args?.[0]);
+    const record = this.inflight.get(client)?.get(id);
+    if (!record) return { cancelled: false };
+    record.cancelled = true;
+    record.abort?.();
+    if (record.started)
+      record.reject?.(
+        Object.assign(new Error("request cancelled"), {
+          error_code: "EGO_CANCELLED",
+        }),
+      );
+    return { cancelled: true };
+  }
+  private async acquireHeavy(): Promise<() => void> {
+    if (this.heavyActive < 2) {
+      this.heavyActive += 1;
+      return () => this.releaseHeavy();
+    }
+    await new Promise<void>((resolve) => this.heavyWaiters.push(resolve));
+    this.heavyActive += 1;
+    return () => this.releaseHeavy();
+  }
+  private releaseHeavy() {
+    this.heavyActive = Math.max(0, this.heavyActive - 1);
+    this.heavyWaiters.shift()?.();
   }
   private async dispatch(client: Client, request: any): Promise<any> {
     if (
@@ -1462,6 +1952,21 @@ export class LinuxHost {
       !(request.method === "listTaskSpaces")
     )
       await this.waitForRecovery();
+    if (
+      typeof request.spaceId === "number" &&
+      this.locks &&
+      this.spaces.require(request.spaceId, false)?.bundleId &&
+      process.env.EGO_ACCOUNT_LOCK !== "off" &&
+      !["releaseAccountLock", "closeTaskSpace", "completeTaskSpace"].includes(
+        request.method,
+      )
+    ) {
+      await this.locks.verify(
+        request.spaceId,
+        this.spaces.require(request.spaceId, false)?.lockIds ?? [],
+      );
+      await this.locks.touchSpace(request.spaceId);
+    }
     if (client.socket.destroyed)
       throw egoError("EGO_TASK_HOST_DISCONNECTED", "Client disconnected");
     const { method, spaceId, args = [] } = request;
@@ -1520,6 +2025,108 @@ export class LinuxHost {
         });
         return { ok: true };
       }
+      case "profileCreate":
+      case "profileDelete":
+        throw egoError(
+          "EGO_OPERATION_FAILED",
+          "profile isolation is planned for 2.4b",
+        );
+      case "cookieBundleImport": {
+        if (process.env.EGO_COOKIE_BUNDLE === "0")
+          throw egoError("EGO_POLICY_DENIED", "cookie bundles are disabled");
+        if (!this.cookieStore)
+          throw egoError(
+            "EGO_COOKIE_INJECT_FAILED",
+            "cookie bundles are unavailable",
+          );
+        const payload = args[0] ?? {};
+        const bundleId =
+          typeof payload.bundleId === "string" && payload.bundleId
+            ? payload.bundleId
+            : randomUUID();
+        const domains = Array.isArray(payload.domains)
+          ? payload.domains.map(String)
+          : [];
+        const normalized = normalizeCookieBundle(payload.cookies, domains);
+        await this.cookieStore.save(bundleId, normalized.cookies, {
+          domains,
+          ...(payload.account ? { account: String(payload.account) } : {}),
+          ...(payload.origin ? { origin: String(payload.origin) } : {}),
+        });
+        return {
+          bundleId,
+          count: normalized.cookies.length,
+          dropped: normalized.dropped,
+          ...(payload.account
+            ? { accountHash: accountKey(payload.origin ?? "", payload.account) }
+            : {}),
+        };
+      }
+      case "cookieBundleExport": {
+        if (!this.cookieStore)
+          throw egoError(
+            "EGO_COOKIE_INJECT_FAILED",
+            "cookie bundles are unavailable",
+          );
+        const payload = args[0] ?? {};
+        const space = this.spaces.require(payload.spaceId ?? spaceId, false);
+        const result = await this.chrome.bridge.call("Storage.getCookies", {
+          ...(space.isolation === "ephemeral"
+            ? { browserContextId: space.browserContextId }
+            : {}),
+        });
+        const bundleId =
+          typeof payload.bundleId === "string" && payload.bundleId
+            ? payload.bundleId
+            : randomUUID();
+        const normalized = normalizeCookieBundle(result.cookies ?? []);
+        await this.cookieStore.save(bundleId, normalized.cookies, {
+          domains: payload.domains ?? [],
+        });
+        return {
+          bundleId,
+          count: normalized.cookies.length,
+          dropped: normalized.dropped,
+        };
+      }
+      case "cookieBundleDelete":
+        await this.cookieStore?.delete(String(args[0] ?? ""));
+        return { deleted: true };
+      case "acquireAccountLock": {
+        if (!this.locks)
+          throw egoError("EGO_OPERATION_FAILED", "locks unavailable");
+        const payload = args[0] ?? {};
+        const lock = await this.locks.acquire(
+          String(payload.origin ?? ""),
+          String(payload.account ?? ""),
+          {
+            ...(typeof payload.spaceId === "number"
+              ? { spaceId: payload.spaceId }
+              : {}),
+            ...(payload.ttlMs ? { ttlMs: Number(payload.ttlMs) } : {}),
+            ...(payload.waitMs ? { waitMs: Number(payload.waitMs) } : {}),
+          },
+        );
+        return {
+          ...lock,
+          accountHash: accountKey(payload.origin ?? "", payload.account ?? ""),
+        };
+      }
+      case "renewAccountLock":
+        if (!this.locks)
+          throw egoError("EGO_OPERATION_FAILED", "locks unavailable");
+        return this.locks.renew(String(args[0] ?? ""));
+      case "releaseAccountLock":
+        return (
+          this.locks?.release(String(args[0] ?? "")) ?? { released: false }
+        );
+      case "quota": {
+        const id = typeof args[0] === "number" ? args[0] : spaceId;
+        if (typeof id !== "number") invalid("quota requires a space id");
+        return this.quotaReport(id);
+      }
+      case "cancel":
+        return this.cancelRequest(client, request);
       case "networkBodyAudit": {
         const payload = args[0] ?? {};
         const requestId = String(payload.requestId ?? "");
@@ -1552,6 +2159,12 @@ export class LinuxHost {
         const result = await this.spaces.listTaskSpaces();
         return {
           ...result,
+          quotas: Object.fromEntries(
+            result.taskSpaces.map((space: any) => [
+              space.id,
+              this.quotaReport(space.id),
+            ]),
+          ),
           generation: this.generation,
           recoveryKey: this.recoveryKey,
           recoveredFrom: this.recoveredFrom,
@@ -1560,21 +2173,96 @@ export class LinuxHost {
         };
       }
       case "createTaskSpace": {
-        const space = await this.spaces.createTaskSpace(args[0], args[1]);
+        let profileId = args[1];
+        let options = args[2] ?? {};
+        if (profileId && typeof profileId === "object") {
+          options = profileId;
+          profileId = undefined;
+        }
+        const isolation = options?.isolation ?? "ephemeral";
+        let autoLock;
+        if (
+          options?.cookieBundleId &&
+          this.cookieStore &&
+          this.locks &&
+          process.env.EGO_ACCOUNT_LOCK !== "off" &&
+          process.env.EGO_COOKIE_BUNDLE !== "0"
+        ) {
+          const meta = await this.cookieStore.load(
+            String(options.cookieBundleId),
+          );
+          if (meta.account) {
+            autoLock = await this.locks.acquire(
+              meta.origin ?? "",
+              meta.account,
+              { ttlMs: 120_000 },
+            );
+          }
+        }
+        if (
+          isolation !== "ephemeral" &&
+          isolation !== "shared" &&
+          isolation !== "profile"
+        )
+          invalid("isolation must be ephemeral, shared or profile");
+        if (isolation !== "ephemeral" && this.policy.tier === "strict") {
+          await this.auditWrite({
+            action: "isolation",
+            decision: "deny",
+            reason: "strict_tier",
+            result: { ok: false, isolation: String(isolation) },
+          });
+          throw egoError(
+            "EGO_POLICY_DENIED",
+            "shared/profile isolation is not available in strict mode",
+          );
+        }
+        if (isolation === "profile")
+          throw egoError(
+            "EGO_OPERATION_FAILED",
+            "profile isolation is planned for 2.4b",
+          );
+        if (
+          isolation === "shared" &&
+          (process.env.EGO_ISOLATION_SHARED === "0" ||
+            this.policy.tier === "strict")
+        )
+          throw egoError("EGO_POLICY_DENIED", "shared isolation is disabled");
+        const space = await this.spaces.createTaskSpace(
+          args[0],
+          typeof profileId === "string" ? profileId : undefined,
+          { ...options, isolation },
+        );
+        if (autoLock) {
+          this.locks?.bind(autoLock.lockId, space.id);
+          space.lockIds.push(autoLock.lockId);
+        }
         try {
           await this.applySpacePolicy(space);
-          await this.chrome.bridge.call("Target.createTarget", {
+          const created = await this.chrome.bridge.call("Target.createTarget", {
             url: "about:blank",
-            browserContextId: space.browserContextId,
+            ...(space.isolation === "shared"
+              ? {}
+              : { browserContextId: space.browserContextId }),
           });
+          if (space.isolation === "shared" && created?.targetId)
+            this.tabOwner.set(created.targetId, space.id);
+          if (options?.cookieBundleId)
+            await this.injectCookieBundle(
+              space,
+              String(options.cookieBundleId),
+            );
         } catch (error) {
-          await this.spaces.closeTaskSpace(space.id);
+          if (autoLock)
+            await this.locks?.release(autoLock.lockId).catch(() => {});
+          await this.spaces.closeTaskSpace(space.id).catch(() => {});
           throw error;
         }
         return space;
       }
       case "claimTaskSpace": {
         await this.captureFocusedTarget(args[0]);
+        await this.locks?.setSpaceTtl(args[0], 120_000);
         return this.spaces.claimTaskSpace(args[0], args[1]);
       }
       case "takeOverTaskSpace": {
@@ -1606,16 +2294,35 @@ export class LinuxHost {
       case "createTab": {
         const space = this.spaces.require(spaceId);
         if (typeof args[0] !== "string") invalid("Tab URL must be a string");
+        await this.enforceQuota(spaceId, "tabs");
         const result = await this.chrome.bridge.call("Target.createTarget", {
           url: args[0],
-          browserContextId: space.browserContextId,
+          ...(space.isolation === "shared"
+            ? {}
+            : { browserContextId: space.browserContextId }),
         });
+        if (space.isolation === "shared")
+          this.tabOwner.set(result.targetId, spaceId);
         this.active.set(spaceId, result.targetId);
+        this.persistSoon();
         return result;
       }
       case "cdp": {
         const epoch = this.epochs.get(spaceId) ?? 0;
-        const result = await this.cdp(client, spaceId, args[0]);
+        const heavy = ["Page.captureScreenshot", "Page.printToPDF"].includes(
+          args[0]?.method,
+        );
+        let release: (() => void) | undefined;
+        if (heavy) {
+          await this.enforceQuota(spaceId, "heavy");
+          release = await this.acquireHeavy();
+        }
+        let result;
+        try {
+          result = await this.cdp(client, spaceId, args[0]);
+        } finally {
+          release?.();
+        }
         this.spaces.require(spaceId);
         if ((this.epochs.get(spaceId) ?? 0) !== epoch)
           throw egoError(
@@ -1625,6 +2332,7 @@ export class LinuxHost {
         return result;
       }
       case "snapshot": {
+        await this.enforceQuota(spaceId, "heavy");
         const epoch = this.epochs.get(spaceId) ?? 0;
         const check = () => {
           this.spaces.require(spaceId);
@@ -1738,6 +2446,8 @@ export class LinuxHost {
           tabs.find((t: any) => t.type === "page")?.targetId;
         if (targetId)
           await this.chrome.bridge.call("Target.activateTarget", { targetId });
+        if (method === "handOffTaskSpace")
+          await this.locks?.setSpaceTtl(spaceId, 15 * 60_000);
         await this.revoke(spaceId);
         return method === "handOffTaskSpace"
           ? this.spaces.handOffTaskSpace(spaceId)
@@ -1745,8 +2455,9 @@ export class LinuxHost {
       }
       case "closeTaskSpace": {
         this.spaces.require(spaceId);
+        await this.locks?.releaseSpace(spaceId);
         await this.revoke(spaceId);
-        return this.spaces.closeTaskSpace(spaceId);
+        return this.closeSpace(spaceId);
       }
       default:
         invalid(`Unsupported Linux host operation: ${method}`);
@@ -1977,6 +2688,7 @@ export async function runLinuxHost(directory: string) {
       chrome = await launchChrome(directory);
       watchChrome(chrome);
       host = new LinuxHost(chrome, directory);
+      await host.loadLocks();
       if (saved) policy.restore(saved.restartTimestamps ?? []);
       await chrome.bridge.call("Target.setDiscoverTargets", { discover: true });
       await host.bootstrap(saved);

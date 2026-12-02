@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { CdpCall } from "./bridge.js";
 
 export function egoError(
@@ -21,6 +22,17 @@ export type TaskSpace = {
   profileId: string;
   profileName: string;
   createdAt: number;
+  isolation: "ephemeral" | "shared" | "profile";
+  instanceId: string;
+  bundleId?: string;
+  quota: {
+    tabs: number;
+    memoryBytes: number;
+    downloadBytes: number;
+    taskMs: number;
+    idleMs: number;
+  };
+  lockIds: string[];
 };
 
 /** Owned by the host process, so CLI rounds share both contexts and ownership. */
@@ -81,7 +93,7 @@ export class LinuxTaskSpaces {
       throw egoError("EGO_TASK_SPACE_USER_IN_CONTROL", "manual_takeover");
     return space;
   }
-  async createTaskSpace(name: string, profileId?: string) {
+  async createTaskSpace(name: string, profileId?: string, options: any = {}) {
     if (
       typeof name !== "string" ||
       !name.trim() ||
@@ -93,14 +105,23 @@ export class LinuxTaskSpaces {
         "EGO_PROFILE_NOT_FOUND",
         `Profile not found: ${profileId}`,
       );
-    const { browserContextId } = await this.cdp("Target.createBrowserContext", {
-      disposeOnDetach: false,
-    });
-    if (!browserContextId)
-      throw egoError(
-        "EGO_BROWSER_UNAVAILABLE",
-        "Browser did not create an isolated context",
-      );
+    const isolation =
+      options?.isolation === "shared" || options?.isolation === "profile"
+        ? options.isolation
+        : "ephemeral";
+    let browserContextId = "";
+    if (isolation === "ephemeral") {
+      const created = await this.cdp("Target.createBrowserContext", {
+        disposeOnDetach: false,
+      });
+      browserContextId = created.browserContextId;
+      if (!browserContextId)
+        throw egoError(
+          "EGO_BROWSER_UNAVAILABLE",
+          "Browser did not create an isolated context",
+        );
+    }
+    const quota = normalizeQuota(options?.quota);
     const space: TaskSpace = {
       id: ++this.nextId,
       taskId: name,
@@ -111,15 +132,21 @@ export class LinuxTaskSpaces {
       profileId: "Default",
       profileName: "Isolated Linux sessions",
       createdAt: Date.now(),
+      isolation,
+      instanceId: randomUUID(),
+      ...(options?.bundleId ? { bundleId: String(options.bundleId) } : {}),
+      quota,
+      lockIds: [],
     };
     this.spaces.set(space.id, space);
     return { ...space };
   }
   async closeTaskSpace(id: number) {
     const space = this.require(id);
-    await this.cdp("Target.disposeBrowserContext", {
-      browserContextId: space.browserContextId,
-    });
+    if (space.isolation === "ephemeral")
+      await this.cdp("Target.disposeBrowserContext", {
+        browserContextId: space.browserContextId,
+      });
     this.spaces.delete(id);
     return `${id} task space closed.`;
   }
@@ -152,4 +179,31 @@ export class LinuxTaskSpaces {
     space.ownership = "agent";
     return `${id} taken over by agent.`;
   }
+}
+
+function positiveNumber(value: unknown): number | undefined {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : undefined;
+}
+
+/** Host caps are authoritative; callers may only lower them. */
+export function normalizeQuota(input: any = {}) {
+  const caps = {
+    tabs: 8,
+    memoryBytes: 1024 * 1024 * 1024,
+    downloadBytes: 500 * 1024 * 1024,
+    taskMs: 30 * 60_000,
+    idleMs: 10 * 60_000,
+  };
+  const pick = (key: keyof typeof caps) => {
+    const value = positiveNumber(input?.[key]);
+    return value === undefined ? caps[key] : Math.min(value, caps[key]);
+  };
+  return {
+    tabs: Math.max(1, Math.floor(pick("tabs"))),
+    memoryBytes: pick("memoryBytes"),
+    downloadBytes: pick("downloadBytes"),
+    taskMs: pick("taskMs"),
+    idleMs: pick("idleMs"),
+  };
 }

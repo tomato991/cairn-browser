@@ -36,6 +36,17 @@ export type PersistedSpace = {
   profileId: string;
   profileName: string;
   createdAt: number;
+  isolation?: "ephemeral" | "shared" | "profile";
+  instanceId?: string;
+  bundleId?: string;
+  quota?: {
+    tabs: number;
+    memoryBytes: number;
+    downloadBytes: number;
+    taskMs: number;
+    idleMs: number;
+  };
+  lockIds?: string[];
   epoch: number;
   activeOrdinal?: number;
   tabs: PersistedTab[];

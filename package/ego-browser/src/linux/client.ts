@@ -87,6 +87,7 @@ export class LinuxClient {
       resolve: (value: any) => void;
       reject: (error: Error) => void;
       timer: NodeJS.Timeout;
+      restart: () => void;
     }
   >();
   private buffer = "";
@@ -116,19 +117,25 @@ export class LinuxClient {
           this.onEvent(message.event, message.spaceId);
           continue;
         }
+        if (message.progress !== undefined) {
+          const request = this.pending.get(message.progress);
+          request?.restart();
+          continue;
+        }
         const request = this.pending.get(message.id);
         if (!request) continue;
         clearTimeout(request.timer);
         this.pending.delete(message.id);
-        if (message.error)
-          request.reject(
-            message.error.error_code
-              ? egoError(message.error.error_code, message.error.message)
-              : Object.assign(new Error(message.error.message), {
-                  code: message.error.code,
-                }),
-          );
-        else request.resolve(message.result);
+        if (message.error) {
+          const error: any = message.error.error_code
+            ? egoError(message.error.error_code, message.error.message)
+            : Object.assign(new Error(message.error.message), {
+                code: message.error.code,
+              });
+          if (message.error.data !== undefined)
+            error.details = message.error.data;
+          request.reject(error);
+        } else request.resolve(message.result);
         if (!this.pending.size) socket.unref();
       }
     });
@@ -159,14 +166,20 @@ export class LinuxClient {
     this.socket.ref();
     return new Promise((resolve, reject) => {
       const id = ++this.nextId;
-      const timer = setTimeout(() => {
+      let timer: NodeJS.Timeout;
+      const fail = () => {
         this.pending.delete(id);
         if (!this.pending.size) this.socket.unref();
         reject(
           egoError("EGO_OPERATION_FAILED", `Linux host ${method} timed out`),
         );
-      }, 30_000);
-      this.pending.set(id, { resolve, reject, timer });
+      };
+      timer = setTimeout(fail, 30_000);
+      const restart = () => {
+        clearTimeout(timer);
+        timer = setTimeout(fail, 30_000);
+      };
+      this.pending.set(id, { resolve, reject, timer, restart });
       this.socket.write(JSON.stringify({ id, method, spaceId, args }) + "\n");
     });
   }

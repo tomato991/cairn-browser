@@ -202,6 +202,9 @@ export function chromeArguments(
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-background-networking",
+    "--disable-background-timer-throttling",
+    "--disable-renderer-backgrounding",
+    "--disable-backgrounding-occluded-windows",
     "--disable-component-update",
     "--disable-domain-reliability",
     ...(headless

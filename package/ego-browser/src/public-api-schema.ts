@@ -10,6 +10,7 @@ export type PublicApiOptionKind =
   | "positiveMilliseconds"
   | "networkSince"
   | "networkFilter"
+  | "quota"
   | "string"
   | "stringRecord"
   | "point";
@@ -87,6 +88,19 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
       profileId: option(
         "nonEmptyString",
         "Browser profile id returned by profiles(); new spaces only.",
+      ),
+      isolation: option(
+        "string",
+        "Tab isolation for a new space; defaults to ephemeral.",
+        ["ephemeral", "shared", "profile"],
+      ),
+      cookieBundleId: option(
+        "nonEmptyString",
+        "Encrypted cookie bundle id to inject into a new ephemeral space.",
+      ),
+      quota: option(
+        "quota",
+        "Lower per-space limits: tabs, memoryBytes, downloadBytes, taskMs, idleMs.",
       ),
     },
   },
@@ -808,6 +822,24 @@ export function publicApiEntry(name: string): PublicApiEntry | undefined {
 }
 
 /** Validate an option object using the same schema shown in help and docs. */
+function isQuotaOption(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  const allowed = new Set([
+    "tabs",
+    "memoryBytes",
+    "downloadBytes",
+    "taskMs",
+    "idleMs",
+  ]);
+  return Object.entries(value).every(
+    ([key, item]) =>
+      allowed.has(key) &&
+      typeof item === "number" &&
+      Number.isFinite(item) &&
+      item > 0,
+  );
+}
+
 function isNetworkFilter(value: unknown): boolean {
   if (!isPlainObject(value)) return false;
   const allowed = new Set([
@@ -947,6 +979,9 @@ function validateOptionValue(
     case "networkFilter":
       valid = isNetworkFilter(value);
       break;
+    case "quota":
+      valid = isQuotaOption(value);
+      break;
     case "point":
       valid = isPoint(value);
       break;
@@ -983,6 +1018,11 @@ function validateOptionValue(
     if (specification.kind === "networkSince") {
       throw new TypeError(
         `${apiName} ${optionName} must be "last" or a non-negative sequence number`,
+      );
+    }
+    if (specification.kind === "quota") {
+      throw new TypeError(
+        `${apiName} ${optionName} must be an object of positive limits`,
       );
     }
     if (specification.kind === "networkFilter") {

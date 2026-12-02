@@ -1,0 +1,240 @@
+// Encrypted cookie bundles. The agent only ever sees an opaque bundle id;
+// plaintext cookies stay inside the host and are injected with Storage.setCookies.
+
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import {
+  chmod,
+  mkdir,
+  open,
+  readFile,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
+import { join } from "node:path";
+
+export type CookieRecord = {
+  name: string;
+  value: string;
+  domain: string;
+  path: string;
+  expires?: number;
+  secure?: boolean;
+  httpOnly?: boolean;
+  sameSite?: string;
+  partitionKey?: unknown;
+};
+
+const MAX_BUNDLE_BYTES = 2 * 1024 * 1024;
+const BUNDLE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+function domainAllowed(domain: string, whitelist: string[]): boolean {
+  if (!whitelist.length) return true;
+  const host = domain.replace(/^\./, "").toLowerCase();
+  return whitelist.some((allowed) => {
+    const item = allowed.replace(/^\./, "").toLowerCase();
+    return host === item || host.endsWith(`.${item}`);
+  });
+}
+
+/** Apply browser cookie-prefix rules and drop unusable/expired cookies. */
+export function normalizeCookieBundle(
+  input: unknown,
+  domains: string[] = [],
+  nowSeconds = Math.floor(Date.now() / 1000),
+): { cookies: CookieRecord[]; dropped: number } {
+  const list = Array.isArray(input) ? input : [];
+  const cookies: CookieRecord[] = [];
+  let dropped = 0;
+  for (const raw of list) {
+    const cookie = raw as Partial<CookieRecord>;
+    if (
+      !cookie ||
+      typeof cookie.name !== "string" ||
+      !cookie.name ||
+      typeof cookie.value !== "string"
+    ) {
+      dropped += 1;
+      continue;
+    }
+    const name = cookie.name;
+    let domain = String(cookie.domain ?? "");
+    let path = String(cookie.path ?? "/");
+    let secure = cookie.secure === true;
+    const expires = Number(cookie.expires);
+    if (Number.isFinite(expires) && expires > 0 && expires < nowSeconds) {
+      dropped += 1;
+      continue;
+    }
+    if (
+      cookie.sameSite &&
+      String(cookie.sameSite).toLowerCase() === "none" &&
+      !secure
+    ) {
+      dropped += 1;
+      continue;
+    }
+    if (name.startsWith("__Host-")) {
+      secure = true;
+      path = "/";
+      domain = "";
+    } else if (name.startsWith("__Secure-")) {
+      secure = true;
+    }
+    if (domain && !domainAllowed(domain, domains)) {
+      dropped += 1;
+      continue;
+    }
+    cookies.push({
+      name,
+      value: cookie.value,
+      domain,
+      path,
+      ...(Number.isFinite(expires) && expires > 0 ? { expires } : {}),
+      ...(secure ? { secure: true } : {}),
+      ...(cookie.httpOnly === true ? { httpOnly: true } : {}),
+      ...(cookie.sameSite ? { sameSite: String(cookie.sameSite) } : {}),
+      ...(cookie.partitionKey !== undefined
+        ? { partitionKey: cookie.partitionKey }
+        : {}),
+    });
+  }
+  return { cookies, dropped };
+}
+
+type Envelope = {
+  v: 1;
+  iv: string;
+  tag: string;
+  data: string;
+  domains: string[];
+  account?: string;
+  origin?: string;
+  savedAt: number;
+};
+
+export class CookieBundleStore {
+  readonly directory: string;
+  readonly keyFile: string;
+  private key?: Buffer;
+
+  constructor(stateDir: string) {
+    this.directory = join(stateDir, "cookies");
+    this.keyFile = join(stateDir, ".key");
+  }
+
+  private async loadKey(): Promise<Buffer> {
+    if (this.key) return this.key;
+    const configured = process.env.EGO_COOKIE_KEY;
+    if (configured) {
+      const raw = Buffer.from(configured, "base64");
+      if (raw.length === 32) return (this.key = raw);
+      const hex = Buffer.from(configured, "hex");
+      if (hex.length === 32) return (this.key = hex);
+    }
+    try {
+      const raw = await readFile(this.keyFile);
+      if (raw.length === 32) return (this.key = raw);
+    } catch {}
+    await mkdir(this.directory, { recursive: true, mode: 0o700 });
+    const raw = randomBytes(32);
+    await writeFile(this.keyFile, raw, { mode: 0o600, flag: "wx" }).catch(
+      async (error: any) => {
+        if (error?.code !== "EEXIST") throw error;
+      },
+    );
+    const stored = await readFile(this.keyFile);
+    if (stored.length !== 32) throw new Error("cookie key is invalid");
+    return (this.key = stored);
+  }
+
+  file(bundleId: string): string {
+    if (!BUNDLE_ID.test(bundleId))
+      throw Object.assign(new Error("invalid bundle id"), {
+        error_code: "EGO_INVALID_ARGUMENT",
+      });
+    return join(this.directory, `${bundleId}.bin`);
+  }
+
+  async save(
+    bundleId: string,
+    cookies: CookieRecord[],
+    meta: { domains?: string[]; account?: string; origin?: string } = {},
+  ): Promise<void> {
+    const key = await this.loadKey();
+    const domains = (meta.domains ?? []).map((item) => String(item));
+    const envelope: Envelope = {
+      v: 1,
+      iv: "",
+      tag: "",
+      data: "",
+      domains,
+      ...(meta.account ? { account: String(meta.account) } : {}),
+      ...(meta.origin ? { origin: String(meta.origin) } : {}),
+      savedAt: Date.now(),
+    };
+    const payload = JSON.stringify({
+      cookies,
+      account: meta.account,
+      origin: meta.origin,
+    });
+    const aad = Buffer.from(
+      `${bundleId}|${domains.join(",")}|${meta.account ?? ""}|${meta.origin ?? ""}`,
+    );
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", key, iv);
+    cipher.setAAD(aad);
+    const data = Buffer.concat([
+      cipher.update(payload, "utf8"),
+      cipher.final(),
+    ]);
+    envelope.iv = iv.toString("base64");
+    envelope.tag = cipher.getAuthTag().toString("base64");
+    envelope.data = data.toString("base64");
+    await mkdir(this.directory, { recursive: true, mode: 0o700 });
+    const path = this.file(bundleId);
+    await writeFile(path, JSON.stringify(envelope), { mode: 0o600 });
+    await chmod(path, 0o600).catch(() => {});
+  }
+
+  async load(bundleId: string): Promise<{
+    cookies: CookieRecord[];
+    domains: string[];
+    account?: string;
+    origin?: string;
+  }> {
+    const path = this.file(bundleId);
+    const raw = await readFile(path);
+    if (raw.length > MAX_BUNDLE_BYTES)
+      throw new Error("cookie bundle is too large");
+    const envelope = JSON.parse(raw.toString("utf8")) as Envelope;
+    if (envelope.v !== 1 || !envelope.iv || !envelope.tag || !envelope.data)
+      throw new Error("cookie bundle is invalid");
+    const key = await this.loadKey();
+    const aad = Buffer.from(
+      `${bundleId}|${(envelope.domains ?? []).join(",")}|${envelope.account ?? ""}|${envelope.origin ?? ""}`,
+    );
+    const decipher = createDecipheriv(
+      "aes-256-gcm",
+      key,
+      Buffer.from(envelope.iv, "base64"),
+    );
+    decipher.setAAD(aad);
+    decipher.setAuthTag(Buffer.from(envelope.tag, "base64"));
+    const payload = JSON.parse(
+      Buffer.concat([
+        decipher.update(Buffer.from(envelope.data, "base64")),
+        decipher.final(),
+      ]).toString("utf8"),
+    );
+    return {
+      cookies: Array.isArray(payload.cookies) ? payload.cookies : [],
+      domains: envelope.domains ?? [],
+      ...(payload.account ? { account: payload.account } : {}),
+      ...(payload.origin ? { origin: payload.origin } : {}),
+    };
+  }
+
+  async delete(bundleId: string): Promise<void> {
+    await unlink(this.file(bundleId)).catch(() => {});
+  }
+}

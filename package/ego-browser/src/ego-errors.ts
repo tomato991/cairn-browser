@@ -19,19 +19,25 @@ import { markHardStop } from "./output-sink.js";
 
 /** Stable error codes emitted by the native ego bindings. */
 export const EGO_ERROR_CODES = [
+  "EGO_ACCOUNT_LOCKED",
   "EGO_BROWSER_RECOVERING",
   "EGO_BROWSER_RESTARTED",
   "EGO_BROWSER_UNAVAILABLE",
   "EGO_CDP_CHANNEL_UNAVAILABLE",
   "EGO_CDP_SEND_FAILED",
+  "EGO_CANCELLED",
+  "EGO_COOKIE_INJECT_FAILED",
   "EGO_INVALID_ARGUMENT",
   "EGO_INVALID_RESULT_PAYLOAD",
+  "EGO_LOCK_LOST",
+  "EGO_QUOTA_EXCEEDED",
   "EGO_NETWORK_BINARY_REFUSED",
   "EGO_NETWORK_BODY_TOO_LARGE",
   "EGO_NETWORK_NOT_FOUND",
   "EGO_NETWORK_PENDING",
   "EGO_NETWORK_POLICY_DENIED",
   "EGO_SPACE_DEGRADED",
+  "EGO_TAB_OWNED_BY_OTHER",
   "EGO_SUPERVISOR_GIVEUP",
   "EGO_TARGET_CRASHED",
   "EGO_OPERATION_FAILED",
@@ -57,6 +63,17 @@ export type EgoErrorCode = (typeof EGO_ERROR_CODES)[number];
  * specific than any static line.
  */
 const EGO_ERROR_MESSAGES: Partial<Record<EgoErrorCode, string>> = {
+  EGO_ACCOUNT_LOCKED:
+    "Another agent holds the account lock for this cookie bundle; wait for the lock to expire or be released.",
+  EGO_CANCELLED: "The request was cancelled before or during execution.",
+  EGO_COOKIE_INJECT_FAILED:
+    "The cookie bundle could not be injected; the space was not created.",
+  EGO_LOCK_LOST:
+    "The account lock expired or was taken by another holder; stop acting for this account.",
+  EGO_QUOTA_EXCEEDED:
+    "A per-space quota was exceeded; close tabs/downloads or lower memory use before retrying.",
+  EGO_TAB_OWNED_BY_OTHER:
+    "That tab belongs to another task space; use a tab created by this space.",
   EGO_BROWSER_RECOVERING:
     "Chrome is still recovering. Retry after a short delay; this call did not run.",
   EGO_BROWSER_RESTARTED:

@@ -13,6 +13,7 @@
     "e2e": "node scripts/run-real-browser-e2e.mjs",
     "mcp:e2e": "node scripts/mcp-e2e.mjs",
     "recovery:e2e": "node scripts/recovery-e2e.mjs",
+    "phase24a:e2e": "node scripts/phase24a-e2e.mjs",
     "prepare": "if [ \"$CI\" = \"true\" ]; then exit 0; fi; cd ../.. && lefthook install",
     "style:check": "prettier --check \"src/**/*.{ts,mjs,js}\" \"scripts/**/*.{ts,mjs,js}\" package.json README.md",
     "typecheck": "tsc --noEmit",

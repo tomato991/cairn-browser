@@ -185,6 +185,7 @@ async function createTaskSpaceResolution(
   name,
   profileId?: string,
   options: { select?: boolean } = {},
+  extra: Record<string, unknown> = {},
 ) {
   const ego = globalThis.ego;
   if (!ego || typeof ego.createTaskSpace !== "function") {
@@ -194,9 +195,11 @@ async function createTaskSpaceResolution(
   // arguments, while newer builds accept profileId as the second argument.
   const created = normalizeTaskSpace(
     await invokeEgo("newTaskSpace", () =>
-      profileId === undefined
-        ? ego.createTaskSpace(name)
-        : ego.createTaskSpace(name, profileId),
+      Object.keys(extra).length
+        ? ego.createTaskSpace(name, profileId, extra)
+        : profileId === undefined
+          ? ego.createTaskSpace(name)
+          : ego.createTaskSpace(name, profileId),
     ),
   );
   if (!created) {
@@ -307,19 +310,31 @@ async function resolveTaskSpace(
  */
 export async function taskSpace(
   nameOrId,
-  options: { profileId?: string } = {},
+  options: {
+    profileId?: string;
+    isolation?: string;
+    cookieBundleId?: string;
+    quota?: Record<string, number>;
+  } = {},
 ) {
   assertTaskSpaceLocator("taskSpace", nameOrId);
   validatePublicApiOptions("taskSpace", options);
-  const { profileId } = options;
-  if (profileId === undefined) {
+  const { profileId, isolation, cookieBundleId, quota } = options;
+  const extra: Record<string, unknown> = {
+    ...(isolation ? { isolation } : {}),
+    ...(cookieBundleId ? { cookieBundleId } : {}),
+    ...(quota ? { quota } : {}),
+  };
+  if (profileId === undefined && !Object.keys(extra).length) {
     return initializeResolvedTaskSpace(
       await resolveTaskSpace(nameOrId, { select: false, op: "taskSpace" }),
     );
   }
   if (typeof nameOrId !== "string") {
     throw new TypeError(
-      "taskSpace profileId can only be used with a new task-space name",
+      profileId !== undefined
+        ? "taskSpace profileId can only be used with a new task-space name"
+        : "taskSpace creation options only apply to a new task-space name",
     );
   }
   const existing = findMatchingTaskSpace(await listTaskSpaces(), nameOrId);
@@ -329,7 +344,12 @@ export async function taskSpace(
     );
   }
   return initializeResolvedTaskSpace(
-    await createTaskSpaceResolution(nameOrId, profileId, { select: false }),
+    await createTaskSpaceResolution(
+      nameOrId,
+      profileId,
+      { select: false },
+      extra,
+    ),
   );
 }
 

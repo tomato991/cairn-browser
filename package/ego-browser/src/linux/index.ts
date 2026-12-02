@@ -185,7 +185,7 @@ export async function installEgoLinux(): Promise<void> {
   const counts = {
     listProfiles: [0, 0],
     listTaskSpaces: [0, 0],
-    createTaskSpace: [1, 2],
+    createTaskSpace: [1, 3],
     claimTaskSpace: [1, 2],
     createTab: [1, 1],
     listTabs: [0, 0],
@@ -200,6 +200,16 @@ export async function installEgoLinux(): Promise<void> {
     downloadStats: [0, 0],
     networkBodyAudit: [1, 1],
     mcpAudit: [1, 1],
+    cookieBundleImport: [0, 1],
+    cookieBundleExport: [0, 1],
+    cookieBundleDelete: [0, 1],
+    quota: [1, 1],
+    acquireAccountLock: [0, 1],
+    renewAccountLock: [0, 1],
+    releaseAccountLock: [0, 1],
+    cancel: [1, 1],
+    profileCreate: [0, 2],
+    profileDelete: [0, 1],
   };
   for (const [method, [min, max]] of Object.entries(counts)) {
     ego[method] = async (...args: unknown[]) => {
