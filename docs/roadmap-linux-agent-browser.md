@@ -1,0 +1,294 @@
+# Linux Agent Browser Roadmap
+
+**Status:** DRAFT / 2026-12-02
+**Scope:** Our Linux port (`feat/linux-host`), not upstream ego-lite.
+**Related:** [`skills/ego-browser/references/install-linux.md`](../skills/ego-browser/references/install-linux.md)
+
+## 1. Positioning
+
+This browser exists for AI agents, not for people browsing day to day. A human
+opens tabs, reads pages, and manages profiles; an agent executes a task and pays
+for every observation and every round trip. The Linux port is therefore
+optimized for four things, in this order of internal design weight:
+
+- **Token efficiency** — the snapshot and the conversation history are the
+  dominant cost of a run.
+- **Determinism** — the same page and the same script should produce the same
+  observation and the same action target, run after run.
+- **Speed** — wall-clock latency per step, not just tokens per step.
+- **Safety** — unattended agents read attacker-controlled content and touch real
+  credentials, downloads, and uploads.
+
+Feature parity with a consumer browser is not a goal. A capability earns its
+place only when it improves one of these four without making another worse.
+
+## 2. Guiding principle
+
+Model the cost of an agent step honestly:
+
+```text
+agent cost = tokens resent each step
+           + extra round trips caused by waiting and ref invalidation
+           + risk carried by untrusted page content
+```
+
+The first term is the snapshot plus the accumulated history. The second term is
+the retry loop: a premature click, a dead ref, a page that never settles. The
+third term is prompt injection, hidden text, credential misuse, and uncontrolled
+file I/O.
+
+Two consequences follow:
+
+- **Anti-detection is past its diminishing-returns point.** Launch-flag-level
+  consistency (the current baseline below) is enough. JavaScript-level spoofing
+  of `navigator`, WebGL, or screen properties is easier to detect than the
+  values it hides, and it is a compliance liability. We stop there.
+- **A feature that reduces tokens but adds nondeterminism is not a win.** Diff
+  snapshots, pruning, and settle heuristics all trade a little complexity for a
+  large reduction in resent tokens; each one must report its failure mode in a
+  machine-readable field rather than silently degrading.
+
+## 3. Priority order
+
+1. **Token efficiency** — snapshot size, diffing, pruning, budgets.
+2. **Determinism** — stable refs, settle predicates, stale-ref recovery.
+3. **Security** — untrusted content, permissions, credentials, file I/O.
+4. **Concurrency** — multiple agents and task spaces on one host.
+5. **Capability surface** — the methods an agent can call.
+6. **Packaging and distribution** — installers, version pinning, doctor.
+7. **Productization** — human-facing UI, onboarding, telemetry.
+
+Token efficiency and determinism compound: every avoided round trip saves both
+tokens and time. Security is a gate before unattended use, not a later feature.
+Concurrency matters as soon as more than one agent shares a host. The capability
+surface is already broad, so new methods are justified only by a measured gap.
+Packaging decides whether anyone can run the port, but it does not change agent
+outcomes. Productization comes last because the agent does not need a human
+onboarding flow.
+
+**MCP is a deliberate exception to the ordering.** An MCP server over the
+existing core API is low-cost and high-leverage: it exposes every capability to
+any MCP host without new semantics. It ships early (Phase 2) rather than at the
+end.
+
+## 4. Current baseline
+
+The following is already implemented on `feat/linux-host`. It is listed so the
+roadmap does not re-plan it.
+
+- **Real Chrome 158 over CDP** through `--remote-debugging-pipe`; no port 9222
+  probing and no attaching to an external browser.
+- **Persistent host + task spaces**, with 16 native methods. Task ids, tabs,
+  ownership, page labels, and refs survive CLI exit while the host is alive.
+- **AX-tree snapshot** in the form `role "name" [ref=N]`, with refs bound to
+  `backendNodeId`. There is no stable `loc=` yet.
+- **Persistent profile**, proxy auto-detection, AX session prewarm, and
+  first-snapshot optimization.
+- **Headless fingerprint baseline**: UA/Client Hints rewrite, timezone and
+  locale override, WebRTC leak policy, `AutomationControlled` off, screen/GPU
+  alignment, and opt-in human mouse.
+- **Desktop integration**: desktop entry plus `ego-browser open`.
+- **Simplified iframe/OOPIF coverage**: snapshot text includes frames, but
+  actionable frame nodes are not yet equivalent to native Ego Lite.
+
+## 5. Opportunities
+
+Effort is S (days), M (weeks), or L (a month or more). Risk describes the cost
+of getting the mechanism wrong, not the cost of building it.
+
+| Area | Action | Why (agent view) | Effort | Risk |
+| --- | --- | --- | --- | --- |
+| **a. Diff snapshot + stable refs** | Allocate refs from `backendNodeId` (frame-scoped) and keep them stable across snapshots. Actions return `+new`, `-removed`, and `~changed`; navigation falls back to a full snapshot. | Removes re-sending the whole tree on every step. Target: 60–90% fewer snapshot tokens on repeated observation, and fewer retries caused by ref churn. | M | Medium — a wrong diff silently drops content; stable allocation and invalidation must be exact. |
+| **b. Snapshot pruning + budget** | Drop ignored and unnamed generic nodes; collapse single-child chains; merge `StaticText` into the parent's name; print `href` as a path only. Add `mode=interactive`, `mode=full`, and `mode=text`; capture viewport-first; enforce `max_tokens` with an explicit truncation notice. | The snapshot dominates token cost and most of the tree is not actionable. A budget makes per-call cost predictable. | S–M | Low–Medium — pruning can hide text the model needs; deterministic rules plus explicit modes contain it. |
+| **c. Settle detection + actionability** | No default `networkidle`. Wait for in-flight requests excluding WebSocket, SSE, and analytics, plus DOM quiet for 150–300 ms, with a 5 s hard cap. Check visible, enabled, stable box, and hit-test; report the obstructing element; run `scrollIntoViewIfNeeded` before input. | Most round trips are premature actions and their retries. A correct settle predicate deletes them. | M | Medium — heuristics need real-site tuning; slow pages and long-polling are the failure cases. |
+| **d. Stale-ref recovery** | Return a structured `stale_ref{reason: navigated\|removed\|replaced}`. Fingerprint role + name + landmark path + `id`/`data-testid` + index; re-resolve only when the fingerprint is unique, otherwise return candidates. | Refs die on every DOM change. Recovery turns a failed round into one action instead of a fresh observation. | M | Medium — a wrong re-resolution clicks the wrong node; the uniqueness gate and candidate return are mandatory. |
+| **e. Security + permissions** | Wrap page content in `<untrusted_page_content>`; filter hidden text; enforce host-side policy by origin and action class (read, interact, submit, download, upload, payment). Use credential refs `{{cred:...}}` and never expose plaintext. Private download directories; `Browser.setDownloadBehavior`; upload whitelist with `realpath`; default-deny permissions; JSONL audit log; Unix socket at `0600` plus token. | Page content is attacker-controlled, so policy cannot depend on the model following instructions. | L | High — a bypass means credential or file exfiltration; must be host-enforced and adversarially tested. |
+| **f. Network observation** | Expose a compact XHR/fetch list derived from `Network` events, with response-body access. | Structured data is often cheaper and more reliable than parsing a DOM snapshot. | S–M | Low — bodies can be huge or sensitive; cap size and apply the same policy. |
+| **g. Isolation modes** | Support a shared default profile, an ephemeral `BrowserContext` with cookie injection, and a separate Chrome process per profile. Add a command queue per space, quotas, and account locks with TTL. | Parallel agents must not corrupt each other's state or race on one account. | M–L | Medium — process-per-profile costs memory and startup; lock semantics need care. |
+| **h. MCP server + core API** | Unix-socket JSON-RPC core API; MCP server with at most 12 tools and merged verbs (for example `act{kind}`); thin adapter only. | Any MCP host gets the browser without reimplementing the harness. Merged verbs keep the tool list small. | S–M | Low — adapter drift; keep it a translation layer over the 16 methods. |
+| **i. Engineering baseline** | Pin a Chrome for Testing version with checksum; maintain a benchmark fixture set that measures cold start, navigation, snapshot, and action P50/P95 **and token counts**; ship `doctor`; build `.deb` and tar.gz; document the AppArmor requirement for Ubuntu 24.04+. | Reproducible performance and installs are prerequisites for every other claim. | M | Low — mostly mechanical; pinning can lag security updates. |
+
+## 6. Three-phase roadmap
+
+Each phase is capped at five items. Acceptance criteria are written as
+observable checks, and every item names the metric it moves.
+
+### Phase 1 — 0–1 month
+
+1. **Benchmark and token metrics.**
+   Commit the fixture set and a benchmark harness that records cold start,
+   navigation, snapshot, and action P50/P95 plus token counts as JSON.
+   *Acceptance:* one command produces a machine-readable baseline for every
+   fixture; a second run on the same build is within 10%; the baseline is
+   referenced by every later phase item.
+
+2. **Snapshot pruning, modes, viewport-first, and `max_tokens`.**
+   *Acceptance:* `interactive` mode reduces snapshot tokens by at least 40% on
+   the fixture set with no loss of actionable nodes; `full` and `text` remain
+   available; truncation emits a notice instead of failing silently.
+
+3. **Stable refs and diff snapshots.**
+   *Acceptance:* two snapshots of an unchanged page produce an empty diff; an
+   action reports `+new`, `-removed`, and `~changed`; navigation falls back to a
+   full snapshot; repeated observation uses at least 60% fewer tokens.
+
+4. **Settle detection, actionability, and `stale_ref`.**
+   *Acceptance:* no action runs before visible/enabled/hit-test passes; a dead
+   ref returns a structured reason; a unique fingerprint recovers in one call; a
+   hanging page respects the 5 s cap; failed actions per task drop measurably.
+
+5. **Default-deny file and dialog handling.**
+   Download, upload, and dialog access are denied unless policy allows them.
+   Files land only in private directories; every decision appends to a JSONL
+   audit log; the control socket is `0600` and token-authenticated.
+   *Acceptance:* an unpolicied download, upload, or dialog is refused with a
+   reason; the audit record contains origin, action, and decision.
+
+### Phase 2 — 1–3 months
+
+1. **Crash supervisor and task-space state recovery.**
+   *Acceptance:* killing Chrome mid-task is detected, the host restarts, and
+   task spaces recover to a defined state with an explicit `recovered` flag;
+   refs from before the crash are reported stale, not silently reused.
+
+2. **Host-side policy engine.**
+   *Acceptance:* origin and action-class rules are evaluated in the host, not in
+   the prompt; a policy change takes effect without restarting the browser; a
+   denied action is audited and explained.
+
+3. **Three isolation modes with queues, quotas, and account locks.**
+   *Acceptance:* shared, ephemeral-context, and process-per-profile modes are
+   selectable per task; a per-space queue serializes conflicting actions; quota
+   exhaustion fails cleanly; an account lock expires by TTL.
+
+4. **Network observation, PDF, marked screenshot, and `fill_form`.**
+   *Acceptance:* XHR/fetch calls are listed with status and size; response
+   bodies are capped; PDF and annotated screenshots are produced in the private
+   directory; `fill_form` fills multiple fields in one action and reports
+   per-field results.
+
+5. **MCP server and JSON-RPC core.**
+   *Acceptance:* an unmodified MCP client can drive a task through at most 12
+   tools; the JSON-RPC core is reachable over the Unix socket; the MCP layer
+   contains no browser logic of its own.
+
+### Phase 3 — 3–6 months
+
+1. **Locator robustness: fingerprint locator, self-healing, full OOPIF and
+   shadow DOM.**
+   *Acceptance:* a locator survives a re-render when its fingerprint is unique;
+   ambiguous fingerprints return candidates instead of guessing; actionable
+   nodes inside OOPIFs and shadow roots are addressable; recovery rate is
+   reported.
+
+2. **Semantic table, list, and form output.**
+   *Acceptance:* a table snapshot exposes rows and columns as structured data
+   under a token budget; a form exposes labels, types, and current values;
+   output is deterministic across runs.
+
+3. **Chrome version management, packaging, `doctor`, and distro matrix.**
+   *Acceptance:* the Chrome for Testing version and checksum are pinned; `doctor`
+   diagnoses Node, Chrome, sandbox, display, proxy, and socket state; `.deb` and
+   tar.gz install and run on the documented distributions, including the Ubuntu
+   24.04+ AppArmor note.
+
+4. **Auth state import/export and encrypted cookie store.**
+   *Acceptance:* cookies and storage state can be exported and re-imported into
+   an ephemeral context; the store is encrypted at rest; plaintext credentials
+   never appear in logs or snapshots.
+
+5. **Minimal agent overlay: highlight and confirm dialog.**
+   *Acceptance:* the agent can highlight the element it is about to act on and
+   request a confirmation dialog without taking over the human's window; the
+   overlay is off by default and never blocks headless runs.
+
+## 7. Explicit non-goals
+
+1. **More stealth and anti-detection arms race.**
+   Returns are diminishing and the compliance risk is real. Launch-flag
+   consistency is the stopping point; JavaScript spoofing and per-site patching
+   are not pursued.
+
+2. **Replicating native Spaces UI, the extension manager, auto-update, or
+   Flatpak packaging.**
+   These are human-facing surfaces with little agent value. The Linux port is a
+   host, not a desktop product; packaging stops at `.deb` and tar.gz.
+
+3. **A full Playwright-style API, a custom selector engine, or Firefox/WebKit
+   support.**
+   That is head-on competition with mature projects and multiplies maintenance.
+   We also do not chase byte-level `loc=` compatibility with native Ego Lite;
+   refs are the contract, and locators are best-effort conveniences.
+
+## 8. Compatibility boundary
+
+- Keep the **16 method signatures** and the **`role "name" [ref=N]`** snapshot
+  format. Scripts written against the current port must keep working.
+- New capabilities use **new method names or optional arguments**. Existing
+  calls do not change meaning.
+- Snapshot format extensions must be **ignorable**: an unknown field after the
+  ref is dropped by old parsers without breaking the line.
+- Diff output is **additive**. A full snapshot remains the fallback whenever a
+  diff cannot be trusted.
+- There is **no byte-level `loc=` compatibility** requirement. A stable locator
+  is emitted only when it resolves uniquely to the same node; otherwise it is
+  omitted.
+
+## 9. Dependencies and risks
+
+- **Diff snapshot depends on stable refs.** Stable ref allocation ships first;
+  diffing is unsafe before it.
+- **Security policy must be host-side.** A policy expressed only in prompts is a
+  suggestion to an attacker-controlled page. Origin and action-class checks
+  belong in the host, next to the browser.
+- **Every heuristic needs a configurable threshold and an observable reason
+  field.** Settle timeouts, DOM quiet windows, token budgets, and fingerprint
+  matching all fail differently across sites; the failure must be visible.
+- **Settle heuristics need real-site tuning.** Long-polling, streaming, and
+  analytics traffic are common false negatives. The fixture set must include
+  them.
+- **Chrome pinning trades reproducibility for update latency.** Security
+  updates are a scheduled, tested bump, not an automatic one.
+- **MCP adapter drift.** Keep the adapter thin and generate its tool list from
+  the core API so it cannot diverge silently.
+- **Concurrency costs memory.** Process-per-profile is the most isolated and the
+  most expensive; quotas must make that trade-off explicit.
+
+## 10. How we measure
+
+All measurements run against a fixed Chrome for Testing build on the committed
+fixture set. Token counts come from the same tokenizer used by the target agent
+host; wall-clock numbers are reported as P50 and P95 over at least 20 runs.
+Historical numbers are never reused.
+
+Fixture set:
+
+- static article and documentation pages;
+- a client-rendered SPA with delayed data;
+- infinite scroll and a virtualized list;
+- same-origin iframe and cross-origin OOPIF;
+- open shadow DOM and closed shadow DOM;
+- an authenticated form with hidden fields;
+- download, upload, and JavaScript dialog pages;
+- a long-polling page and an analytics-heavy page;
+- an anti-bot challenge page used only to confirm the fingerprint baseline.
+
+Metric map:
+
+| Roadmap area | Primary metric | Target |
+| --- | --- | --- |
+| Diff snapshot + stable refs | Snapshot tokens per repeated step | −60% to −90% |
+| Snapshot pruning + budget | Snapshot tokens in `interactive` mode | −40% or better |
+| Settle + actionability | Failed actions per task | Materially lower than baseline |
+| Stale-ref recovery | Recovered refs per stale event | Unique fingerprints recover in one call |
+| Security + permissions | Denied actions audited | 100% of decisions |
+| Network observation | Tokens per data extraction task | Lower than DOM parsing |
+| Isolation modes | Memory and startup per space | Within the documented quota |
+| MCP + core API | Tools exposed | At most 12 |
+| Engineering baseline | Cold start, navigation, snapshot, action P50/P95 | Published and regression-checked |
+
+An item without a stated measurement is not scheduled. Every phase item above
+names the metric it moves; a phase is complete only when its acceptance criteria
+are reproduced on the fixture set.
+
+> 中文说明：本文档描述本仓库 Linux 移植版的 agent 专用浏览器路线图，范围仅限 `feat/linux-host`，不包含上游 ego-lite。

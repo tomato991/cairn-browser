@@ -140,3 +140,5 @@ session, or `--real-session` to preserve the current desktop's display environme
 without starting Xvfb. For a Wayland-only check, run
 `env -u DISPLAY node scripts/linux-smoke.mjs --real-session` from a Wayland session.
 All modes use temporary profiles and local fixture pages.
+
+Roadmap: [Linux Agent Browser Roadmap](../../../../../docs/roadmap-linux-agent-browser.md).
