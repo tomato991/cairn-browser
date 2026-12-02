@@ -1,6 +1,7 @@
 # Linux Agent Browser Roadmap
 
 **Status:** DRAFT / 2026-12-02
+**Phase 1:** complete; next: Phase 2 (reliability, policy engine, isolation, network observation, MCP).
 **Scope:** Our Linux port (`feat/linux-host`), not upstream ego-lite.
 **Related:** [`skills/ego-browser/references/install-linux.md`](../skills/ego-browser/references/install-linux.md)
 
@@ -22,7 +23,34 @@ optimized for four things, in this order of internal design weight:
 Feature parity with a consumer browser is not a goal. A capability earns its
 place only when it improves one of these four without making another worse.
 
-## 2. Guiding principle
+## 2. Status (Phase 1)
+
+Phase 1 is complete on `feat/linux-host`. Each row records the commit that
+closed the item and the evidence the fixture set reported.
+
+| Phase 1 item | Status | Commit | Key evidence |
+| --- | --- | --- | --- |
+| **Benchmark and token metrics** | Done | `020f64e` | 13 deterministic fixtures; P50/P95 and token baseline; regression gate. |
+| **Snapshot pruning** | Done | `440122b` | `mode=full/interactive/text` plus `maxTokens`; default output byte-identical; full: list -43%, table -60%, long -43%; interactive: long -98%, noise -97%. |
+| **Stable refs and diff snapshot** | Done | `3cafb10` | Diff savings form 92.5%, spa 90.6%, table 99.6%; `diffText` 14.1% of full; 7 fallback reasons. |
+| **Settle, actionability, stale-ref healing** | Done | `b42b2f2` | 6 new fixtures; settle quiet 259 ms, long-poll timeout ~2 s; structured `blockedBy`; healing unique-only, wrong clicks 0. |
+| **Security defaults (balanced)** | Done (partial) | `7cba510`, `e04cdb1` | Private download directories plus executable deny; upload `realpath` whitelist; dialog hold plus TTL; geolocation and peers denied; JSONL audit. |
+
+### Known gaps from Phase 1
+
+- `Browser.setPermission` accepts only geolocation, notifications, camera,
+  microphone, and midi on Chrome 158; `clipboardReadWrite`, `idleDetection`, and
+  sensors have no valid CDP name and are documented as unenforced.
+- Stale-ref healing matches by role plus name uniqueness; the `landmarkPath`/`id`
+  fingerprint and a LRU-2000 cache are simplified or not implemented.
+- Download-to-task routing uses per-context directories rather than
+  frameId → target → space; cross-task isolation is by context directory.
+- The sticky-header scroll assertion and the `action.retryCount` metric are not
+  yet covered.
+- The diff baseline is in memory per host; a host restart falls back to a full
+  snapshot.
+
+## 3. Guiding principle
 
 Model the cost of an agent step honestly:
 
@@ -48,7 +76,7 @@ Two consequences follow:
   large reduction in resent tokens; each one must report its failure mode in a
   machine-readable field rather than silently degrading.
 
-## 3. Priority order
+## 4. Priority order
 
 1. **Token efficiency** — snapshot size, diffing, pruning, budgets.
 2. **Determinism** — stable refs, settle predicates, stale-ref recovery.
@@ -71,7 +99,7 @@ existing core API is low-cost and high-leverage: it exposes every capability to
 any MCP host without new semantics. It ships early (Phase 2) rather than at the
 end.
 
-## 4. Current baseline
+## 5. Current baseline
 
 The following is already implemented on `feat/linux-host`. It is listed so the
 roadmap does not re-plan it.
@@ -91,7 +119,7 @@ roadmap does not re-plan it.
 - **Simplified iframe/OOPIF coverage**: snapshot text includes frames, but
   actionable frame nodes are not yet equivalent to native Ego Lite.
 
-## 5. Opportunities
+## 6. Opportunities
 
 Effort is S (days), M (weeks), or L (a month or more). Risk describes the cost
 of getting the mechanism wrong, not the cost of building it.
@@ -108,7 +136,7 @@ of getting the mechanism wrong, not the cost of building it.
 | **h. MCP server + core API** | Unix-socket JSON-RPC core API; MCP server with at most 12 tools and merged verbs (for example `act{kind}`); thin adapter only. | Any MCP host gets the browser without reimplementing the harness. Merged verbs keep the tool list small. | S–M | Low — adapter drift; keep it a translation layer over the 16 methods. |
 | **i. Engineering baseline** | Pin a Chrome for Testing version with checksum; maintain a benchmark fixture set that measures cold start, navigation, snapshot, and action P50/P95 **and token counts**; ship `doctor`; build `.deb` and tar.gz; document the AppArmor requirement for Ubuntu 24.04+. | Reproducible performance and installs are prerequisites for every other claim. | M | Low — mostly mechanical; pinning can lag security updates. |
 
-## 6. Three-phase roadmap
+## 7. Three-phase roadmap
 
 Each phase is capped at five items. Acceptance criteria are written as
 observable checks, and every item names the metric it moves.
@@ -202,7 +230,7 @@ observable checks, and every item names the metric it moves.
    request a confirmation dialog without taking over the human's window; the
    overlay is off by default and never blocks headless runs.
 
-## 7. Explicit non-goals
+## 8. Explicit non-goals
 
 1. **More stealth and anti-detection arms race.**
    Returns are diminishing and the compliance risk is real. Launch-flag
@@ -220,7 +248,7 @@ observable checks, and every item names the metric it moves.
    We also do not chase byte-level `loc=` compatibility with native Ego Lite;
    refs are the contract, and locators are best-effort conveniences.
 
-## 8. Compatibility boundary
+## 9. Compatibility boundary
 
 - Keep the **16 method signatures** and the **`role "name" [ref=N]`** snapshot
   format. Scripts written against the current port must keep working.
@@ -234,7 +262,7 @@ observable checks, and every item names the metric it moves.
   is emitted only when it resolves uniquely to the same node; otherwise it is
   omitted.
 
-## 9. Dependencies and risks
+## 10. Dependencies and risks
 
 - **Diff snapshot depends on stable refs.** Stable ref allocation ships first;
   diffing is unsafe before it.
@@ -254,7 +282,7 @@ observable checks, and every item names the metric it moves.
 - **Concurrency costs memory.** Process-per-profile is the most isolated and the
   most expensive; quotas must make that trade-off explicit.
 
-## 10. How we measure
+## 11. How we measure
 
 All measurements run against a fixed Chrome for Testing build on the committed
 fixture set. Token counts come from the same tokenizer used by the target agent
@@ -292,3 +320,5 @@ names the metric it moves; a phase is complete only when its acceptance criteria
 are reproduced on the fixture set.
 
 > 中文说明：本文档描述本仓库 Linux 移植版的 agent 专用浏览器路线图，范围仅限 `feat/linux-host`，不包含上游 ego-lite。
+
+*Last updated: 2026-12-02.*
