@@ -196,6 +196,7 @@ export function chromeArguments(
   return [
     "--remote-debugging-pipe",
     `--user-data-dir=${profile}`,
+    "--class=EgoBrowser",
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-background-networking",
@@ -209,7 +210,10 @@ export function chromeArguments(
             : ["--enable-gpu"]),
           ...(antiDetect ? ["--ozone-override-screen-size=1920,1080"] : []),
         ]
-      : ["--ozone-platform-hint=auto"]),
+      : ["--ozone-platform-hint=auto", "--no-startup-window"]),
+    ...(env.EGO_BROWSER_LOCALE?.trim()
+      ? [`--lang=${env.EGO_BROWSER_LOCALE.trim()}`]
+      : []),
     ...(antiDetect
       ? [
           "--disable-blink-features=AutomationControlled",

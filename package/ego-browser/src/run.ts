@@ -1,5 +1,9 @@
 import { readFile } from "node:fs/promises";
-import { linuxHostStatus, stopLinuxHost } from "./linux/index.js";
+import {
+  linuxHostStatus,
+  openLinuxWindow,
+  stopLinuxHost,
+} from "./linux/index.js";
 import {
   stdin as processStdin,
   stdout as processStdout,
@@ -54,6 +58,7 @@ Commands:
   ego-browser skill      print the usage guide
   ego-browser status     report whether the shared Linux host is running
   ego-browser stop       stop the shared Linux host
+  ego-browser open [URL] open URL (default about:blank) in a Chrome window
 `;
 
 export const USAGE = `Usage:
@@ -63,6 +68,8 @@ export const USAGE = `Usage:
   await page.goto('https://example.com')
   console.log(await page.snapshot())
   JS
+
+  ego-browser open [URL]
 `;
 
 export async function runMain(options: RunMainOptions = {}) {
@@ -87,6 +94,20 @@ export async function runMain(options: RunMainOptions = {}) {
   if (argv.length === 1 && argv[0] === "stop") {
     await stopLinuxHost();
     write(stdout, "Linux host stopped.\n");
+    return 0;
+  }
+  if (argv[0] === "open") {
+    if (argv.length > 2) {
+      write(stderr, USAGE);
+      return 2;
+    }
+    const opened = await openLinuxWindow(argv[1]);
+    write(stdout, `Opened ${opened.url}\n`);
+    if (opened.headless)
+      write(
+        stderr,
+        "ego-browser: the host is headless, so the window is not visible; set EGO_LINUX_HEADLESS=0 in a desktop session to see it.\n",
+      );
     return 0;
   }
   if (argv.length === 1 && argv[0] === "status") {

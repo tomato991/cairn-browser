@@ -49,8 +49,10 @@ ego-browser status
 The installer requires Node.js 22+ and a Chrome/Chromium binary (or
 `EGO_CHROME_BIN`), writes `~/.local/bin/ego-browser`, and supports
 `ego-browser -e CODE`, `ego-browser nodejs <<'EOF' ... EOF`, `skill`, `status`,
-and `stop`. See `../../skills/ego-browser/references/install-linux.md` for
-configuration and behavior.
+`stop`, and `open [URL]` (open a URL in a Chrome window and leave it running).
+The installer also adds an `Ego Browser` desktop entry. See
+`../../skills/ego-browser/references/install-linux.md` for configuration and
+behavior.
 
 Known limitations of the Linux host:
 

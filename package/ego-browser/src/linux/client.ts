@@ -92,6 +92,7 @@ export class LinuxClient {
   onEvent: (event: any, spaceId: number) => void = () => {};
   instanceId = "";
   hostVersion = "";
+  headless = false;
   constructor(private socket: Socket) {
     socket.setEncoding("utf8");
     socket.on("data", (chunk) => {
@@ -177,6 +178,7 @@ async function handshake(path: string): Promise<LinuxClient> {
     const hello = await client.call("hello");
     client.instanceId = hello?.instanceId ?? "";
     client.hostVersion = hello?.hostVersion ?? "";
+    client.headless = hello?.headless === true;
   } catch (error) {
     client.close();
     throw error;

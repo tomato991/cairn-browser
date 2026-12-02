@@ -72,6 +72,19 @@ test("bypass entries merge with the loopback defaults", () => {
   );
 });
 
+test("a configured locale also sets the browser lang", () => {
+  const args = chromeArguments("/tmp/p", true, {
+    EGO_LINUX_HEADLESS: "1",
+    EGO_BROWSER_LOCALE: "zh-CN",
+  });
+  assert.ok(args.includes("--lang=zh-CN"));
+  assert.ok(
+    !chromeArguments("/tmp/p", true, { EGO_LINUX_HEADLESS: "1" }).includes(
+      "--lang=zh-CN",
+    ),
+  );
+});
+
 test("headless detection follows the override and the display", () => {
   assert.equal(resolveHeadless({ DISPLAY: ":1" }), false);
   assert.equal(resolveHeadless({ WAYLAND_DISPLAY: "wayland-0" }), false);
@@ -88,6 +101,7 @@ test("headless detection follows the override and the display", () => {
 
 test("chrome arguments include stability flags and a final about:blank", () => {
   const headless = chromeArguments("/tmp/p", true, { EGO_LINUX_HEADLESS: "1" });
+  assert.ok(headless.includes("--class=EgoBrowser"));
   assert.ok(headless.includes("--disable-component-update"));
   assert.ok(headless.includes("--disable-domain-reliability"));
   assert.ok(!headless.includes("--disable-gpu"));
@@ -96,6 +110,7 @@ test("chrome arguments include stability flags and a final about:blank", () => {
   const headed = chromeArguments("/tmp/p", false, { DISPLAY: ":1" });
   assert.ok(!headed.includes("--disable-gpu"));
   assert.ok(!headed.includes("--headless=new"));
+  assert.ok(headed.includes("--no-startup-window"));
   assert.equal(headed.at(-1), "about:blank");
 });
 

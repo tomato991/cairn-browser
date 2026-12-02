@@ -32,6 +32,55 @@ function readChromeVersion(): Promise<string> {
   })());
 }
 
+/** Normalize a menu/CLI URL; bare hosts get an https scheme. */
+export function openTargetUrl(url?: string): string {
+  const value = url?.trim() || "about:blank";
+  if (/^[a-z][a-z0-9+.-]*:/i.test(value) || value.startsWith("/")) return value;
+  return `https://${value}`;
+}
+
+/**
+ * Open a URL in a Chrome window that outlives this CLI round. The task space is
+ * reused by name so repeated menu clicks share one browser context.
+ */
+export async function openLinuxWindow(
+  url?: string,
+  connect: () => Promise<LinuxClient> = connectHost,
+): Promise<{ url: string; headless: boolean }> {
+  const target = openTargetUrl(url);
+  const client = await connect();
+  try {
+    const { taskSpaces = [] } = await client.call("listTaskSpaces");
+    let space = taskSpaces.find(
+      (item: any) => item.name === "Ego Browser" && item.ownership === "agent",
+    );
+    const created = !space;
+    if (!space)
+      space = await client.call("createTaskSpace", null, ["Ego Browser"]);
+    const tab = await client.call("createTab", space.id, [target]);
+    if (created) {
+      // A fresh space comes with a placeholder tab; close it so the menu opens
+      // one window instead of a blank one next to the requested page.
+      const { tabs = [] } = await client
+        .call("listTabs", space.id)
+        .catch(() => ({}));
+      for (const item of tabs)
+        if (item.targetId !== tab?.targetId && item.url === "about:blank")
+          await client
+            .call("cdp", space.id, [
+              {
+                method: "Target.closeTarget",
+                params: { targetId: item.targetId },
+              },
+            ])
+            .catch(() => {});
+    }
+    return { url: target, headless: client.headless };
+  } finally {
+    client.close();
+  }
+}
+
 export async function installEgoLinux(): Promise<void> {
   if (
     globalThis.ego ||
