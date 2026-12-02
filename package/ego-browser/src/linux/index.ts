@@ -212,6 +212,7 @@ export async function installEgoLinux(): Promise<void> {
     markTaint: [0, 1],
     profileCreate: [0, 2],
     profileDelete: [0, 1],
+    profileRestart: [0, 1],
   };
   for (const [method, [min, max]] of Object.entries(counts)) {
     ego[method] = async (...args: unknown[]) => {

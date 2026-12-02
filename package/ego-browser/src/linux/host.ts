@@ -33,6 +33,7 @@ import {
 } from "./launcher.js";
 import { BrowserWatchdog, RestartPolicy, SupervisorLog } from "./supervisor.js";
 import { AccountLocks, accountKey } from "./locks.js";
+import { InstanceSupervisor } from "./instance-supervisor.js";
 import {
   DEFAULT_PROFILE,
   createProfile,
@@ -224,12 +225,14 @@ export class LinuxHost {
       profileId: string;
       profileName: string;
       state: "up" | "down";
+      closing?: boolean;
       lastUsed: number;
       policy: RestartPolicy;
       watchdog?: BrowserWatchdog;
     }
   >();
   private targetChrome = new Map<string, string>();
+  private profileChrome = new Map<string, string>();
   private instanceStarting = new Map<string, Promise<any>>();
   private instanceRestarting = new Map<string, Promise<void>>();
   private readonly profileIsolation = process.env.EGO_PROFILE_ISOLATION === "1";
@@ -2157,23 +2160,76 @@ export class LinuxHost {
   }
 
   async closeProfileInstances(): Promise<void> {
-    for (const [id, instance] of [...this.chromes]) {
-      if (id === DEFAULT_PROFILE) continue;
-      instance.watchdog?.stop();
-      await instance.chrome.close().catch(() => {});
-      this.chromes.delete(id);
+    for (const id of [...this.profileChrome.keys()])
+      await this.stopProfileInstance(id).catch(() => {});
+  }
+
+  private instanceFor(id: string): any {
+    const chromeId = this.profileChrome.get(id) ?? id;
+    return this.chromes.get(chromeId);
+  }
+
+  private async stopProfileInstance(id: string): Promise<void> {
+    const chromeId = this.profileChrome.get(id) ?? id;
+    const instance = this.chromes.get(chromeId);
+    if (!instance) {
+      this.profileChrome.delete(id);
+      return;
     }
+    instance.closing = true;
+    instance.watchdog?.stop();
+    await instance.chrome.bridge
+      .call("Browser.close", {}, undefined, 2_000)
+      .catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const exited = await new Promise<boolean>((resolve) => {
+      if (
+        !instance.chrome.process.pid ||
+        instance.chrome.process.exitCode !== null ||
+        instance.chrome.process.signalCode !== null
+      )
+        return resolve(true);
+      const timer = setTimeout(() => resolve(false), 3_000);
+      instance.chrome.process.once("exit", () => {
+        clearTimeout(timer);
+        resolve(true);
+      });
+    });
+    if (!exited) {
+      try {
+        instance.chrome.process.kill("SIGKILL");
+      } catch {}
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    await instance.chrome.close().catch(() => {});
+    this.chromes.delete(chromeId);
+    this.profileChrome.delete(id);
+    for (const [targetId, owner] of [...this.targetChrome])
+      if (owner === chromeId) this.targetChrome.delete(targetId);
   }
 
   private instanceList() {
     return [...this.chromes.entries()]
       .filter(([id]) => id !== DEFAULT_PROFILE)
-      .map(([id, instance]) => ({
-        id,
-        profileId: instance.profileId,
-        state: instance.state,
-        lastUsed: instance.lastUsed,
-      }));
+      .map(([id, instance]) => {
+        this.checkInstanceLiveness(id, instance);
+        return {
+          id,
+          profileId: instance.profileId,
+          state: instance.state,
+          lastUsed: instance.lastUsed,
+        };
+      });
+  }
+
+  private checkInstanceLiveness(id: string, instance: any): void {
+    if (
+      instance.state === "up" &&
+      !instance.closing &&
+      (instance.chrome.process.exitCode !== null ||
+        instance.chrome.process.signalCode !== null)
+    )
+      void this.restartProfileInstance(id).catch(() => {});
   }
 
   private watchProfileInstance(id: string, instance: any): void {
@@ -2221,6 +2277,11 @@ export class LinuxHost {
       profileName,
       state: "up" as const,
       lastUsed: Date.now(),
+      supervisor: new InstanceSupervisor({
+        ...(Number.isInteger(configuredMax) && configuredMax > 0
+          ? { maxRestarts: configuredMax }
+          : {}),
+      }),
       policy: new RestartPolicy({
         ...(Number.isInteger(configuredMax) && configuredMax > 0
           ? { maxRestarts: configuredMax }
@@ -2229,6 +2290,7 @@ export class LinuxHost {
       watchdog: undefined as BrowserWatchdog | undefined,
     };
     this.chromes.set(id, instance);
+    this.profileChrome.set(id, id);
     this.watchProfileInstance(id, instance);
     return instance;
   }
@@ -2280,7 +2342,7 @@ export class LinuxHost {
     id: string,
     instance: any,
   ): Promise<void> {
-    const decision = instance.policy.noteRestart();
+    const decision = instance.supervisor.noteCrash();
     await new SupervisorLog(this.directory).append({
       event: "crash",
       reason: "profile_instance",
@@ -2289,6 +2351,7 @@ export class LinuxHost {
     });
     if ("reason" in decision) {
       instance.state = "down";
+      instance.supervisor.markDown();
       instance.watchdog?.stop();
       for (const space of this.spaces.snapshot())
         if (space.chromeId === id)
@@ -2324,6 +2387,8 @@ export class LinuxHost {
       const next = await this.launchProfileInstance(id, instance.profileName);
       next.closing = false;
       next.policy = instance.policy;
+      next.supervisor = instance.supervisor;
+      next.supervisor.markUp();
       const recoveredFrom: Record<string, string> = {};
       // Recreate this instance's spaces from their known tabs.
       for (const [targetId, chromeId] of [...this.targetChrome])
@@ -2404,24 +2469,30 @@ export class LinuxHost {
       throw egoError("EGO_POLICY_DENIED", "profile isolation is disabled");
     if (id === DEFAULT_PROFILE || id === "Default")
       throw egoError("EGO_POLICY_DENIED", "default profile cannot be deleted");
-    const instance = this.chromes.get(id);
+    const chromeId = this.profileChrome.get(id) ?? id;
+    const instance = this.chromes.get(chromeId) ?? this.instanceFor(id);
     for (const space of this.spaces.snapshot()) {
       if (space.profileId !== id) continue;
       await this.locks?.releaseSpace(space.id);
       if (instance)
         await this.chromeContext.run(
-          { chrome: instance.chrome, chromeId: id },
+          { chrome: instance.chrome, chromeId },
           () => this.closeSpace(space.id),
         );
       else await this.closeSpace(space.id);
     }
-    if (instance) {
-      instance.watchdog?.stop();
-      await instance.chrome.close().catch(() => {});
-      this.chromes.delete(id);
-      await clearStaleSingleton(joinPath(profileDir(id), "data")).catch(
-        () => false,
+    await this.stopProfileInstance(id);
+    const dataDir = joinPath(profileDir(id), "data");
+    const lockCleared = await clearStaleSingleton(dataDir).catch(() => false);
+    if (!lockCleared) {
+      const lock = await lstat(joinPath(dataDir, "SingletonLock")).catch(
+        () => undefined,
       );
+      if (lock)
+        throw egoError(
+          "EGO_PROFILE_IN_USE",
+          `profile ${id} is still locked by a live Chrome process`,
+        );
     }
     const moved = await markProfileDeleting(id);
     await clearStaleSingleton(joinPath(moved.movedTo, "data")).catch(
@@ -2430,6 +2501,13 @@ export class LinuxHost {
     await removeProfileDir(moved.movedTo);
     this.persistSoon();
     return { deleted: id };
+  }
+
+  async profileRestart(id: string): Promise<{ restarted: boolean }> {
+    if (!this.profileIsolation)
+      throw egoError("EGO_POLICY_DENIED", "profile isolation is disabled");
+    await this.restartProfileInstance(id);
+    return { restarted: this.chromes.get(id)?.state === "up" };
   }
 
   quotaReport(spaceId: number) {
@@ -2600,11 +2678,22 @@ export class LinuxHost {
         : undefined;
     if (space?.isolation === "profile") {
       const instance = this.chromes.get(space.chromeId ?? "");
+      this.checkInstanceLiveness(space.chromeId ?? "", instance);
       if (!instance || instance.state !== "up")
         throw egoError(
           "EGO_INSTANCE_DOWN",
           `Chrome profile instance is unavailable: ${space.chromeId ?? "unknown"}`,
         );
+      if (
+        instance.chrome.process.exitCode !== null ||
+        instance.chrome.process.signalCode !== null
+      ) {
+        void this.restartProfileInstance(space.chromeId!).catch(() => {});
+        throw egoError(
+          "EGO_INSTANCE_DOWN",
+          `Chrome profile instance is restarting: ${space.chromeId}`,
+        );
+      }
       instance.lastUsed = Date.now();
       return this.chromeContext.run(
         { chrome: instance.chrome, chromeId: space.chromeId! },
@@ -2698,6 +2787,8 @@ export class LinuxHost {
         return this.profileCreate(String(args[0] ?? ""));
       case "profileDelete":
         return this.profileDelete(String(args[0] ?? ""));
+      case "profileRestart":
+        return this.profileRestart(String(args[0] ?? ""));
       case "cookieBundleImport": {
         if (process.env.EGO_COOKIE_BUNDLE === "0")
           throw egoError("EGO_POLICY_DENIED", "cookie bundles are disabled");
