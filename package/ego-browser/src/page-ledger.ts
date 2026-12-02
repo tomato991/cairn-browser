@@ -28,6 +28,8 @@ export type ManagedPage = PageLedgerEntry & {
 
 export type PageLedger = {
   browserInstanceId?: string;
+  hostInstanceId?: string;
+  generation?: number;
   spaceId: number;
   nextLabel: number;
   usedLabels: string[];
@@ -89,7 +91,13 @@ type LedgerFile = { seq: number; path: string };
 
 /** Stable across Agent rounds and Node-service restarts in one Ego Lite run. */
 export function runtimeInstanceId(parentPid = process.ppid): string {
-  const linuxId = (globalThis.ego as Record<string, unknown>)?.linuxInstanceId;
+  const ego = globalThis.ego as Record<string, unknown> | undefined;
+  const recoveryKey = ego?.linuxRecoveryKey;
+  // Chrome/host restarts keep the same host directory, so labels must survive
+  // them; the recovery key is stable while linuxInstanceId is not.
+  if (typeof recoveryKey === "string" && recoveryKey)
+    return `linux-recovery:${recoveryKey}`;
+  const linuxId = ego?.linuxInstanceId;
   return typeof linuxId === "string"
     ? `linux-host:${linuxId}`
     : `browser-host:${parentPid}`;
@@ -104,6 +112,69 @@ type ReconcileOptions = {
   autoAdoptNew?: boolean;
   afterUserControl?: boolean;
 };
+
+const recoveryMapping = new Map<string, string>();
+let recoveryIdentity: { hostInstanceId?: string; generation?: number } = {};
+
+/** Adopt a host recovery map; old target ids are rebound on the next read. */
+export function setRecoveryMapping(
+  mapping: Record<string, string> | undefined,
+  identity: { hostInstanceId?: string; generation?: number } = {},
+): void {
+  if (mapping)
+    for (const [from, to] of Object.entries(mapping)) {
+      if (typeof from === "string" && typeof to === "string" && from && to)
+        recoveryMapping.set(from, to);
+    }
+  if (identity.hostInstanceId || identity.generation !== undefined)
+    recoveryIdentity = { ...recoveryIdentity, ...identity };
+}
+
+export function clearRecoveryMapping(): void {
+  recoveryMapping.clear();
+  recoveryIdentity = {};
+}
+
+function applyRecoveryLedger(ledger: PageLedger): boolean {
+  let changed = false;
+  if (recoveryIdentity.hostInstanceId) {
+    if (ledger.hostInstanceId !== recoveryIdentity.hostInstanceId)
+      changed = true;
+    ledger.hostInstanceId = recoveryIdentity.hostInstanceId;
+  }
+  if (recoveryIdentity.generation !== undefined) {
+    if (ledger.generation !== recoveryIdentity.generation) changed = true;
+    ledger.generation = recoveryIdentity.generation;
+  }
+  if (!recoveryMapping.size) return changed;
+  const rebind = (targetId: string): string =>
+    recoveryMapping.get(targetId) ?? targetId;
+  for (const entry of Object.values(ledger.pages)) {
+    const mapped = rebind(entry.targetId);
+    if (mapped !== entry.targetId) {
+      changed = true;
+      entry.targetId = mapped;
+      if (entry.refs)
+        for (const ref of entry.refs.refs) {
+          ref.active = false;
+          ref.staleReason = "restarted";
+        }
+    }
+  }
+  for (const targetId of Object.keys(ledger.unmanagedTargets)) {
+    const mapped = rebind(targetId);
+    if (mapped !== targetId) {
+      changed = true;
+      ledger.unmanagedTargets[mapped] = ledger.unmanagedTargets[targetId];
+      delete ledger.unmanagedTargets[targetId];
+    }
+  }
+  const retained = ledger.retainedTargets.map(rebind);
+  if (retained.some((id, index) => id !== ledger.retainedTargets[index]))
+    changed = true;
+  ledger.retainedTargets = retained;
+  return changed;
+}
 
 /**
  * Stores durable page labels in one JSON document per task space and browser
@@ -489,11 +560,13 @@ export class PageLedgerStore {
     for (const file of files) {
       const stored = await this.#readLedgerJson(file.path);
       if (stored === undefined) continue;
+      const ledger =
+        ownedLedger(stored, spaceId, file.path, browserInstanceId) ||
+        emptyLedger(spaceId, browserInstanceId);
+      const changed = applyRecoveryLedger(ledger);
       return {
-        ledger:
-          ownedLedger(stored, spaceId, file.path, browserInstanceId) ||
-          emptyLedger(spaceId, browserInstanceId),
-        files,
+        ledger,
+        files: changed ? await this.#writeLatest(spaceId, ledger) : files,
       };
     }
     if (browserInstanceId === undefined || files.length > 0) {
@@ -513,6 +586,7 @@ export class PageLedgerStore {
       return { ledger: emptyLedger(spaceId, browserInstanceId), files };
     }
     ledger.browserInstanceId = browserInstanceId;
+    applyRecoveryLedger(ledger);
     const written = await this.#writeLatest(spaceId, ledger);
     await this.#remove(legacyPath).catch(() => {});
     return { ledger, files: written };
@@ -788,6 +862,11 @@ function validateLedger(
     (stored.browserInstanceId !== undefined &&
       (typeof stored.browserInstanceId !== "string" ||
         stored.browserInstanceId.length === 0)) ||
+    (stored.hostInstanceId !== undefined &&
+      (typeof stored.hostInstanceId !== "string" ||
+        stored.hostInstanceId.length === 0)) ||
+    (stored.generation !== undefined &&
+      (!Number.isInteger(stored.generation) || stored.generation < 0)) ||
     stored.spaceId !== expectedSpaceId ||
     !Number.isInteger(stored.nextLabel) ||
     stored.nextLabel < 1 ||
@@ -858,6 +937,10 @@ function validateLedger(
   return {
     ...(stored.browserInstanceId
       ? { browserInstanceId: stored.browserInstanceId }
+      : {}),
+    ...(stored.hostInstanceId ? { hostInstanceId: stored.hostInstanceId } : {}),
+    ...(stored.generation !== undefined
+      ? { generation: stored.generation }
       : {}),
     spaceId: stored.spaceId,
     nextLabel: stored.nextLabel,

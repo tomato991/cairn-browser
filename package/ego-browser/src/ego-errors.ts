@@ -19,6 +19,8 @@ import { markHardStop } from "./output-sink.js";
 
 /** Stable error codes emitted by the native ego bindings. */
 export const EGO_ERROR_CODES = [
+  "EGO_BROWSER_RECOVERING",
+  "EGO_BROWSER_RESTARTED",
   "EGO_BROWSER_UNAVAILABLE",
   "EGO_CDP_CHANNEL_UNAVAILABLE",
   "EGO_CDP_SEND_FAILED",
@@ -29,6 +31,9 @@ export const EGO_ERROR_CODES = [
   "EGO_NETWORK_NOT_FOUND",
   "EGO_NETWORK_PENDING",
   "EGO_NETWORK_POLICY_DENIED",
+  "EGO_SPACE_DEGRADED",
+  "EGO_SUPERVISOR_GIVEUP",
+  "EGO_TARGET_CRASHED",
   "EGO_OPERATION_FAILED",
   "EGO_RESULT_CONVERSION_FAILED",
   "EGO_SNAPSHOT_FAILED",
@@ -52,6 +57,16 @@ export type EgoErrorCode = (typeof EGO_ERROR_CODES)[number];
  * specific than any static line.
  */
 const EGO_ERROR_MESSAGES: Partial<Record<EgoErrorCode, string>> = {
+  EGO_BROWSER_RECOVERING:
+    "Chrome is still recovering. Retry after a short delay; this call did not run.",
+  EGO_BROWSER_RESTARTED:
+    "Chrome restarted while this call was in flight. It was not retried; take a new snapshot before acting.",
+  EGO_SPACE_DEGRADED:
+    "This task space lost tabs during crash recovery; open a new tab and take a fresh snapshot.",
+  EGO_SUPERVISOR_GIVEUP:
+    "Crash recovery was abandoned after repeated restarts. Restart ego-browser; tab state must be recreated.",
+  EGO_TARGET_CRASHED:
+    "The page renderer crashed and was reloaded once; take a new snapshot before acting.",
   EGO_NETWORK_BINARY_REFUSED:
     "The response body is not text (binary or image MIME); use the download flow instead.",
   EGO_NETWORK_BODY_TOO_LARGE:

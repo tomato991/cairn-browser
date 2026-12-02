@@ -21,6 +21,7 @@ export class LinuxBridge {
   private buffer = "";
   private closed = false;
   onEvent: (event: any) => void = () => {};
+  onClose?: (error?: Error) => void;
 
   constructor(
     private input: Writable,
@@ -95,9 +96,15 @@ export class LinuxBridge {
   close(error = new Error("Chrome pipe closed")) {
     if (this.closed) return;
     this.closed = true;
+    try {
+      this.onClose?.(error);
+    } catch {}
     for (const request of this.pending.values()) {
       clearTimeout(request.timer);
-      request.reject(error);
+      const failure: any = error;
+      if (failure && !failure.error_code)
+        failure.error_code = "EGO_BROWSER_RESTARTED";
+      request.reject(failure);
     }
     this.pending.clear();
     this.input.destroy();

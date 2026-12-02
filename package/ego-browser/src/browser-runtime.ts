@@ -4,6 +4,7 @@ import {
   invokeEgo,
   isEgoUserControlError,
 } from "./ego-errors.js";
+import { setRecoveryMapping } from "./page-ledger.js";
 import {
   NetworkLog,
   queryNetworkLog,
@@ -1702,6 +1703,35 @@ function resetUserControlProbe(): void {
   userControlStopError = null;
 }
 
+export function resetBrowserRuntimeAfterRestart(): void {
+  applyHostRestart({});
+}
+
+function applyHostRestart(params: any): void {
+  setRecoveryMapping(params.recoveredFrom, {
+    ...(typeof params.hostInstanceId === "string"
+      ? { hostInstanceId: params.hostInstanceId }
+      : {}),
+    ...(Number.isFinite(params.generation)
+      ? { generation: Number(params.generation) }
+      : {}),
+  });
+  for (const target of targetStates.values()) {
+    if (target.fileChooserInterception)
+      rejectFileChooserInterception(
+        target,
+        new Error("Chrome restarted; take a new snapshot"),
+      );
+    if (target.pendingDialog) target.pendingDialog = null;
+  }
+  targetStates.clear();
+  sessionTargets.clear();
+  childTargets.clear();
+  parentTargets.clear();
+  defaultTargetId = null;
+  state.preferredTargetId = undefined;
+}
+
 function handleMessage(message) {
   let data;
   try {
@@ -1730,6 +1760,9 @@ function handleMessage(message) {
     }
     entry.resolve(data);
     return;
+  }
+  if (data.method === "Ego.hostRestarted") {
+    applyHostRestart(data.params ?? {});
   }
   if (
     data.method === "Target.detachedFromTarget" ||

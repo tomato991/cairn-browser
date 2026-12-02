@@ -12,7 +12,11 @@ type SnapshotRef = {
   documentId?: string;
 };
 
-type StoredRef = SnapshotRef & { refId: string; active: boolean };
+type StoredRef = SnapshotRef & {
+  refId: string;
+  active: boolean;
+  staleReason?: "restarted";
+};
 export type PageRefState = { nextRef: number; refs: StoredRef[] };
 
 /** Public Page refs retain node identity even when native snapshot ids restart. */
@@ -212,6 +216,7 @@ export function validatePageRefState(value: unknown): PageRefState {
         !Number.isSafeInteger(ref.backendNodeId) ||
         ref.backendNodeId! <= 0 ||
         typeof ref.active !== "boolean" ||
+        ![undefined, "restarted"].includes(ref.staleReason) ||
         ![undefined, "page", "frame", "unknown"].includes(
           ref.frameProvenance,
         ) ||

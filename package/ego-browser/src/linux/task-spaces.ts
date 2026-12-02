@@ -20,6 +20,7 @@ export type TaskSpace = {
   browserContextId: string;
   profileId: string;
   profileName: string;
+  createdAt: number;
 };
 
 /** Owned by the host process, so CLI rounds share both contexts and ownership. */
@@ -27,6 +28,9 @@ export class LinuxTaskSpaces {
   private nextId = Date.now() * 1000;
   private spaces = new Map<number, TaskSpace>();
   constructor(private cdp: CdpCall) {}
+  setCdp(cdp: CdpCall): void {
+    this.cdp = cdp;
+  }
 
   listProfiles() {
     return {
@@ -36,7 +40,31 @@ export class LinuxTaskSpaces {
     };
   }
   async listTaskSpaces() {
-    return { taskSpaces: [...this.spaces.values()].map((s) => ({ ...s })) };
+    return { taskSpaces: this.snapshot() };
+  }
+  snapshot(): TaskSpace[] {
+    return [...this.spaces.values()].map((s) => ({ ...s }));
+  }
+  restore(spaces: TaskSpace[], nextId: number): void {
+    this.spaces.clear();
+    for (const space of spaces) this.spaces.set(space.id, { ...space });
+    this.nextId = Math.max(
+      Number.isFinite(nextId) ? nextId : 0,
+      Date.now() * 1000,
+    );
+  }
+  setNextId(nextId: number): void {
+    this.nextId = Math.max(
+      Number.isFinite(nextId) ? nextId : 0,
+      Date.now() * 1000,
+    );
+  }
+  setContext(id: number, browserContextId: string): void {
+    const space = this.require(id, false);
+    space.browserContextId = browserContextId;
+  }
+  currentNextId(): number {
+    return this.nextId;
   }
   findByContext(browserContextId: string): TaskSpace | undefined {
     for (const space of this.spaces.values())
@@ -82,6 +110,7 @@ export class LinuxTaskSpaces {
       browserContextId,
       profileId: "Default",
       profileName: "Isolated Linux sessions",
+      createdAt: Date.now(),
     };
     this.spaces.set(space.id, space);
     return { ...space };

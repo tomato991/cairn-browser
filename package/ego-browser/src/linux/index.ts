@@ -161,8 +161,20 @@ export async function installEgoLinux(): Promise<void> {
     (connection ??= connectHost()
       .then((client) => {
         ego.linuxInstanceId = client.instanceId;
+        ego.linuxGeneration = client.generation;
+        ego.linuxRecoveryKey = client.recoveryKey;
+        ego.linuxHostInstanceId = client.instanceId;
+        ego.linuxRecoveredFrom = client.recoveredFrom;
         client.onEvent = (event, spaceId) => {
-          if (spaceId === selected) ego.onCDPMessage?.(JSON.stringify(event));
+          if (event?.method === "Ego.hostRestarted") {
+            ego.linuxGeneration = event.params?.generation;
+            ego.linuxRecoveredFrom = event.params?.recoveredFrom;
+            ego.linuxHostInstanceId = event.params?.hostInstanceId;
+            ego.onCDPMessage?.(JSON.stringify(event));
+            return;
+          }
+          if (spaceId !== selected) return;
+          ego.onCDPMessage?.(JSON.stringify(event));
         };
         return client;
       })
@@ -216,6 +228,11 @@ export async function installEgoLinux(): Promise<void> {
 export function isLinuxEgoInstalled() {
   return installed;
 }
+export async function reconnectLinuxHost(): Promise<void> {
+  await closeLinuxClient();
+  await connectHost(true);
+}
+
 export async function closeLinuxClient() {
   (await connection?.catch(() => undefined))?.close();
   connection = undefined;

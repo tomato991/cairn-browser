@@ -21,6 +21,7 @@ This repo contains the open-source harness and the agent skill package — **not
 - `src/page-ref-registry.ts` + `src/page-ledger.ts`: v2 Page refs (`@21`, not `@e21`) are SDK-assigned ids bound to one frame/document/backend node. Their mappings and invalidation persist across rounds; partial snapshots merge by node identity and full snapshots replace the active set. Missing refs require a fresh snapshot. `src/ref-map.ts` + `src/ref-state.ts` retain the v1 native-ref refresh behavior.
 - `src/driver/` — `nav` (tabs, navigation), `pointer` (click/scroll/drag), `keyboard`, `observe` (snapshot/screenshot), `waits`, `files` (upload), `element-ops` (objectId handles), `load`.
 - `src/learning/` — discovery, validation, and execution of site skills from `skills/ego-browser/learnings/<site>/manifest.json` (`runSiteTool`, `runSiteBrowserTool`, `learnContext`).
+- `src/linux/space-store.ts` / `supervisor.ts` — crash-recovery state (`spaces.json`, atomic + TTL/quarantine) and bounded Chrome restart policy/watchdog/log.
 - `src/mcp/` — dependency-free MCP stdio server (`ego-browser mcp`): JSON-RPC framing/lifecycle, 11 browser tools, per-space serialization, timeouts and host audit.
 - `src/network-log.ts` — per-page ring buffer of observed XHR/fetch metadata, URL redaction, compact list formatting and response-body MIME/JSON helpers. The runtime records events in `browser-runtime.ts`; `Page.network()` and `Page.responseBody()` expose them.
 - `src/state.ts` is the shared mutable runtime state singleton; `src/env.ts` resolves the agent workspace (`EGO_BROWSER_AGENT_WORKSPACE`, falling back to the entry Skill bundled next to the build output, then the repo's `skills/ego-browser`).
@@ -53,6 +54,7 @@ Task spaces are isolated browsing contexts with an ownership model (`agent` / `u
 Run from `package/ego-browser/`:
 
 - `npm test` — build, typecheck, then `node --test` over `src/**/*.test.mjs`.
+- `npm run recovery:e2e` — kill Chrome and the host, then assert space/tab recovery and stale refs.
 - `npm run mcp:e2e` — spawn `ego-browser mcp` over pipes and exercise snapshot, act, network list/body, screenshot and PDF.
 - `npm run e2e` — self-contained real-browser E2E suite using the current
   checkout through `--sdk-path`.

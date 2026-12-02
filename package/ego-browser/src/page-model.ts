@@ -29,11 +29,13 @@ import {
   networkEntry as observedNetworkEntry,
   networkQuery as queryObservedNetwork,
   networkResponseBody as readObservedResponseBody,
+  resetBrowserRuntimeAfterRestart,
   type FileChooserInterception,
   type FileChooserOpenedEvent,
 } from "./browser-runtime.js";
 import { assertNoSessionIdInParams, runtimeValue } from "./cdp-eval.js";
 import { withTemporaryClipboardText } from "./clipboard.js";
+import { reconnectLinuxHost } from "./linux/index.js";
 import { healVerdict, matchStaleCandidates } from "./linux/stale-heal.js";
 import {
   bodyMimeAllowed,
@@ -2120,7 +2122,9 @@ class Page {
 
   async snapshot(options: PageSnapshotOptions = {}): Promise<string> {
     validatePublicApiOptions("Page.snapshot", options);
-    return (await this.#snapshotPage(options)).text;
+    return this.#readRetry(
+      async () => (await this.#snapshotPage(options)).text,
+    );
   }
 
   /** Snapshot plus a structured diff against the previous diff snapshot. */
@@ -2148,26 +2152,28 @@ class Page {
         "EGO_NETWORK_POLICY_DENIED",
         "network observation is denied by the security policy",
       );
-    return this.#withPage(page, async ({ sessionId }) => {
-      let note: string | undefined;
-      try {
-        await this.#services.ensureNetworkTracking([sessionId], 2000);
-      } catch (error: any) {
-        const code = error?.error_code ?? error?.code;
-        if (
-          code === "EGO_POLICY_DENIED" ||
-          /policy denied|cdp_blocked/i.test(String(error?.message ?? ""))
-        )
-          throw networkClientError(
-            "EGO_NETWORK_POLICY_DENIED",
-            "network observation is denied by the security policy",
-          );
-        note = "network unavailable";
-      }
-      const result = this.#services.networkQuery(page.targetId, options);
-      if (note && !result.note) result.note = note;
-      return result;
-    });
+    return this.#readRetry(() =>
+      this.#withPage(page, async ({ sessionId }) => {
+        let note: string | undefined;
+        try {
+          await this.#services.ensureNetworkTracking([sessionId], 2000);
+        } catch (error: any) {
+          const code = error?.error_code ?? error?.code;
+          if (
+            code === "EGO_POLICY_DENIED" ||
+            /policy denied|cdp_blocked/i.test(String(error?.message ?? ""))
+          )
+            throw networkClientError(
+              "EGO_NETWORK_POLICY_DENIED",
+              "network observation is denied by the security policy",
+            );
+          note = "network unavailable";
+        }
+        const result = this.#services.networkQuery(page.targetId, options);
+        if (note && !result.note) result.note = note;
+        return result;
+      }),
+    );
   }
 
   /**
@@ -2191,56 +2197,58 @@ class Page {
       Math.max(1, options.maxBytes ?? 262144),
     );
     const page = await this.#resolve();
-    return this.#withPage(page, async () => {
-      const entry = this.#services.networkEntry(page.targetId, id);
-      if (!bodyMimeAllowed(entry.mime))
-        throw networkClientError(
-          "EGO_NETWORK_BINARY_REFUSED",
-          `response body is not text: ${entry.mime || "unknown MIME"}`,
+    return this.#readRetry(() =>
+      this.#withPage(page, async () => {
+        const entry = this.#services.networkEntry(page.targetId, id);
+        if (!bodyMimeAllowed(entry.mime))
+          throw networkClientError(
+            "EGO_NETWORK_BINARY_REFUSED",
+            `response body is not text: ${entry.mime || "unknown MIME"}`,
+          );
+        const { result } = await this.#services.networkResponseBody(
+          page.targetId,
+          id,
         );
-      const { result } = await this.#services.networkResponseBody(
-        page.targetId,
-        id,
-      );
-      const raw =
-        result?.base64Encoded === false
-          ? Buffer.from(String(result?.body ?? ""), "utf8")
-          : Buffer.from(String(result?.body ?? ""), "base64");
-      if (raw.length > 1024 * 1024)
-        throw networkClientError(
-          "EGO_NETWORK_BODY_TOO_LARGE",
-          `response body exceeds the 1MB hard limit: ${raw.length} bytes`,
-        );
-      const truncated = raw.length > maxBytes;
-      const slice = raw.subarray(0, maxBytes);
-      let text = new TextDecoder("utf-8", { fatal: false }).decode(slice);
-      let json: unknown;
-      if (jsonMime(entry.mime)) {
-        try {
-          const parsed = JSON.parse(raw.toString("utf8"));
-          json = redactJsonTokens(parsed);
-          if (JSON.stringify(json) !== JSON.stringify(parsed))
-            text = JSON.stringify(json, null, 2);
-        } catch {
-          // A truncated or invalid JSON body still returns its text.
+        const raw =
+          result?.base64Encoded === false
+            ? Buffer.from(String(result?.body ?? ""), "utf8")
+            : Buffer.from(String(result?.body ?? ""), "base64");
+        if (raw.length > 1024 * 1024)
+          throw networkClientError(
+            "EGO_NETWORK_BODY_TOO_LARGE",
+            `response body exceeds the 1MB hard limit: ${raw.length} bytes`,
+          );
+        const truncated = raw.length > maxBytes;
+        const slice = raw.subarray(0, maxBytes);
+        let text = new TextDecoder("utf-8", { fatal: false }).decode(slice);
+        let json: unknown;
+        if (jsonMime(entry.mime)) {
+          try {
+            const parsed = JSON.parse(raw.toString("utf8"));
+            json = redactJsonTokens(parsed);
+            if (JSON.stringify(json) !== JSON.stringify(parsed))
+              text = JSON.stringify(json, null, 2);
+          } catch {
+            // A truncated or invalid JSON body still returns its text.
+          }
         }
-      }
-      const sha256 = createHash("sha256").update(raw).digest("hex");
-      await this.#services.auditNetworkBody?.({
-        requestId: entry.requestId,
-        ...(entry.url?.origin ? { origin: entry.url.origin } : {}),
-        size: raw.length,
-        sha256,
-      });
-      return {
-        id: entry.id,
-        mime: entry.mime,
-        bytes: raw.length,
-        truncated,
-        text: `${UNTRUSTED_BODY_PREFIX}${text}`,
-        ...(json !== undefined ? { json } : {}),
-      };
-    });
+        const sha256 = createHash("sha256").update(raw).digest("hex");
+        await this.#services.auditNetworkBody?.({
+          requestId: entry.requestId,
+          ...(entry.url?.origin ? { origin: entry.url.origin } : {}),
+          size: raw.length,
+          sha256,
+        });
+        return {
+          id: entry.id,
+          mime: entry.mime,
+          bytes: raw.length,
+          truncated,
+          text: `${UNTRUSTED_BODY_PREFIX}${text}`,
+          ...(json !== undefined ? { json } : {}),
+        };
+      }),
+    );
   }
 
   async #snapshotPage(
@@ -2452,7 +2460,7 @@ class Page {
   }
 
   async url(): Promise<string> {
-    return this.#evaluate("location.href", false);
+    return this.#readRetry(() => this.#evaluate("location.href", false));
   }
 
   async waitForURL(
@@ -2591,20 +2599,22 @@ class Page {
   }
 
   async title(): Promise<string> {
-    return this.#evaluate("document.title", false);
+    return this.#readRetry(() => this.#evaluate("document.title", false));
   }
 
   async info(): Promise<Record<string, unknown>> {
-    const page = await this.#resolve();
-    return this.#withPage(page, async ({ sessionId }) => {
-      const dialog = this.#services.pendingDialog(sessionId);
-      if (dialog) return { dialog };
-      return evaluateInSession(
-        this.#services,
-        sessionId,
-        "({url:location.href,title:document.title,w:innerWidth,h:innerHeight,sx:scrollX,sy:scrollY,pw:document.documentElement.scrollWidth,ph:document.documentElement.scrollHeight})",
-        false,
-      );
+    return this.#readRetry(async () => {
+      const page = await this.#resolve();
+      return this.#withPage(page, async ({ sessionId }) => {
+        const dialog = this.#services.pendingDialog(sessionId);
+        if (dialog) return { dialog };
+        return evaluateInSession(
+          this.#services,
+          sessionId,
+          "({url:location.href,title:document.title,w:innerWidth,h:innerHeight,sx:scrollX,sy:scrollY,pw:document.documentElement.scrollWidth,ph:document.documentElement.scrollHeight})",
+          false,
+        );
+      });
     });
   }
 
@@ -2873,20 +2883,22 @@ class Page {
 
   async screenshot(options: PageScreenshotOptions = {}): Promise<string> {
     validatePublicApiOptions("Page.screenshot", options);
-    const { path, fullPage, ...captureOptions } = options;
-    if (path !== undefined) {
-      assertAbsoluteFilePath(path, "page.screenshot path");
-    }
-    const page = await this.#resolve();
-    return this.#withPage(page, async ({ sessionId }) => {
-      await this.#activate(page.targetId);
-      return this.#services.screenshot(
-        path,
-        fullPage === undefined
-          ? captureOptions
-          : { ...captureOptions, full: fullPage },
-        sessionId,
-      );
+    return this.#readRetry(async () => {
+      const { path, fullPage, ...captureOptions } = options;
+      if (path !== undefined) {
+        assertAbsoluteFilePath(path, "page.screenshot path");
+      }
+      const page = await this.#resolve();
+      return this.#withPage(page, async ({ sessionId }) => {
+        await this.#activate(page.targetId);
+        return this.#services.screenshot(
+          path,
+          fullPage === undefined
+            ? captureOptions
+            : { ...captureOptions, full: fullPage },
+          sessionId,
+        );
+      });
     });
   }
 
@@ -3208,6 +3220,18 @@ class Page {
       this.#services.pageRefs.clear(page.targetId);
       await this.#services.ledger.closePage(this.spaceId, this.label);
     });
+  }
+
+  async #readRetry<T>(action: () => Promise<T>): Promise<T> {
+    try {
+      return await action();
+    } catch (error: any) {
+      if ((error?.error_code ?? error?.code) !== "EGO_TASK_HOST_DISCONNECTED")
+        throw error;
+      await reconnectLinuxHost();
+      resetBrowserRuntimeAfterRestart();
+      return action();
+    }
   }
 
   async #resolve(): Promise<PageTarget> {
@@ -3999,6 +4023,13 @@ class Page {
       }
     }
     for (const refId of stale) {
+      const stored = registry.getRef(page.targetId, refId);
+      if (stored?.staleReason === "restarted")
+        throw new ElementResolutionError(
+          `ref @${refId} is stale (restarted): Chrome restarted; take a new snapshot`,
+          "permanent",
+          { code: "stale_ref", reason: "restarted", refId },
+        );
       if (this.#healForAction && !this.#healUsedForAction && isLinuxHost()) {
         this.#healUsedForAction = true;
         await this.#healStaleRef(page, sessionId, refId, refs);

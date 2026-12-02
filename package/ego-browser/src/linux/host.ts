@@ -19,6 +19,13 @@ import { pathToFileURL } from "node:url";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { launchChrome, type ChromeInstance } from "./launcher.js";
+import { BrowserWatchdog, RestartPolicy, SupervisorLog } from "./supervisor.js";
+import {
+  SpaceStore,
+  type PersistedSpace,
+  type PersistedState,
+  type PersistedTab,
+} from "./space-store.js";
 import { LinuxTaskSpaces, egoError, invalid } from "./task-spaces.js";
 import { LinuxSnapshot } from "./snapshot-ax.js";
 import { HOST_VERSION } from "./host-version.js";
@@ -101,6 +108,27 @@ function pathUnder(parent: string, child: string): boolean {
 
 export class LinuxHost {
   readonly spaces: LinuxTaskSpaces;
+  readonly directory: string;
+  readonly recoveryKey: string;
+  private store?: SpaceStore;
+  private generation = 0;
+  private recovering?: Promise<void>;
+  private recoveryDone?: () => void;
+  private lastRestartAt = 0;
+  private restartTimestamps: number[] = [];
+  private recoveredFrom: Record<string, string> = {};
+  private crashedTargets = new Set<string>();
+  private degradedSpaces = new Map<
+    number,
+    { reason: string; failedOrdinals: number[] }
+  >();
+  private spaceTabs = new Map<
+    number,
+    Map<
+      string,
+      { ordinal: number; url: string; title: string; openerOrdinal?: number }
+    >
+  >();
   private clients = new Set<Client>();
   private targets = new Map<string, any>();
   private epochs = new Map<number, number>();
@@ -132,9 +160,14 @@ export class LinuxHost {
   private tail: Promise<unknown> = Promise.resolve();
   readonly instanceId = randomUUID();
   constructor(
-    readonly chrome: ChromeInstance,
+    public chrome: ChromeInstance,
     stateDir = "",
   ) {
+    this.directory = stateDir;
+    this.recoveryKey = createHash("sha256")
+      .update(stateDir || "no-directory")
+      .digest("hex")
+      .slice(0, 16);
     this.spaces = new LinuxTaskSpaces(chrome.bridge.call);
     chrome.bridge.onEvent = (event) => this.onEvent(event);
     this.upload = createUploadContext({
@@ -143,6 +176,7 @@ export class LinuxHost {
       agentWorkspace: process.env.EGO_BROWSER_AGENT_WORKSPACE,
     });
     if (stateDir) {
+      this.store = new SpaceStore(stateDir);
       this.downloadRoot = joinPath(stateDir, "downloads");
       if (this.policy.audit.enabled)
         this.audit = new AuditLog({
@@ -180,6 +214,424 @@ export class LinuxHost {
   }
   private auditWrite(entry: any) {
     return this.audit?.write(entry).catch(() => {}) ?? Promise.resolve();
+  }
+
+  async supervisorAudit(action: string, origin?: string) {
+    await this.auditWrite({
+      action: `supervisor.${action}`,
+      ...(origin ? { origin } : {}),
+      decision: "allow",
+      result: { ok: true, generation: this.generation },
+    });
+  }
+
+  get hostGeneration(): number {
+    return this.generation;
+  }
+  get recoveredTargets(): Record<string, string> {
+    return { ...this.recoveredFrom };
+  }
+  get isRecovering(): boolean {
+    return Boolean(this.recovering);
+  }
+  beginRecovery(): void {
+    if (this.recovering) return;
+    this.recovering = new Promise<void>((resolve) => {
+      this.recoveryDone = resolve;
+    });
+  }
+  endRecovery(): void {
+    this.recoveryDone?.();
+    this.recoveryDone = undefined;
+    this.recovering = undefined;
+  }
+  get restartHistory(): number[] {
+    return [...this.restartTimestamps];
+  }
+  set restartHistory(values: number[]) {
+    this.restartTimestamps = values.filter((value) => Number.isFinite(value));
+  }
+  noteRestartTimestamp(at: number): void {
+    this.restartTimestamps = [...this.restartTimestamps, at].slice(-20);
+  }
+
+  private persistSoon(): void {
+    if (!this.store) return;
+    try {
+      this.store.schedule(this.stateSnapshot());
+    } catch {}
+  }
+
+  private stateSnapshot(): PersistedState {
+    const spaces = this.spaces.snapshot().map((space) => {
+      const tabs = [...(this.spaceTabs.get(space.id)?.entries() ?? [])]
+        .map(([targetId, tab]) => ({ targetId, ...tab }))
+        .sort((a, b) => a.ordinal - b.ordinal)
+        .slice(0, 20);
+      return {
+        id: space.id,
+        name: space.name,
+        ownership: space.ownership,
+        createdBy: space.createdBy,
+        profileId: space.profileId,
+        profileName: space.profileName,
+        createdAt: space.createdAt,
+        epoch: this.epochs.get(space.id) ?? 0,
+        activeOrdinal: tabs.find(
+          (tab) => tab.targetId === this.active.get(space.id),
+        )?.ordinal,
+        tabs,
+        ...(this.degradedSpaces.has(space.id)
+          ? { degraded: this.degradedSpaces.get(space.id) }
+          : {}),
+      };
+    });
+    return {
+      version: 1,
+      hostInstanceId: this.instanceId,
+      generation: this.generation,
+      tier: this.policy.tier,
+      nextId: this.spaces.currentNextId(),
+      savedAt: Date.now(),
+      counters: {
+        downloadTotal: this.downloadTotal,
+        downloadDenied: this.downloadDenied,
+      },
+      restartTimestamps: [...this.restartTimestamps],
+      spaces,
+    };
+  }
+
+  /** Capture a tab as soon as Chrome reports it. */
+  private noteTarget(info: any): void {
+    if (!info?.targetId || info.type !== "page") return;
+    const space = info.browserContextId
+      ? this.spaces.findByContext(info.browserContextId)
+      : undefined;
+    if (!space) return;
+    let tabs = this.spaceTabs.get(space.id);
+    if (!tabs) {
+      tabs = new Map();
+      this.spaceTabs.set(space.id, tabs);
+    }
+    const known = tabs.get(info.targetId);
+    const ordinal =
+      known?.ordinal ??
+      Math.max(0, ...[...tabs.values()].map((tab) => tab.ordinal)) + 1;
+    tabs.set(info.targetId, {
+      ordinal: Math.min(ordinal, 20),
+      url: String(info.url ?? "about:blank"),
+      title: String(info.title ?? ""),
+      ...(known?.openerOrdinal ? { openerOrdinal: known.openerOrdinal } : {}),
+    });
+    this.persistSoon();
+  }
+
+  private forgetTarget(targetId: unknown): void {
+    if (typeof targetId !== "string") return;
+    for (const [spaceId, tabs] of this.spaceTabs) {
+      if (!tabs.delete(targetId)) continue;
+      if (this.active.get(spaceId) === targetId) this.active.delete(spaceId);
+      this.persistSoon();
+    }
+  }
+
+  /** Reload one crashed renderer once; other tabs and spaces are untouched. */
+  private async reloadCrashedTarget(targetId: string): Promise<void> {
+    if (this.crashedTargets.has(targetId)) return;
+    this.crashedTargets.add(targetId);
+    const info = this.targets.get(targetId);
+    const space = info?.browserContextId
+      ? this.spaces.findByContext(info.browserContextId)
+      : undefined;
+    try {
+      const { sessionId } = await this.chrome.bridge.call(
+        "Target.attachToTarget",
+        { targetId, flatten: true },
+      );
+      await this.chrome.bridge.call(
+        "Page.reload",
+        { ignoreCache: true },
+        sessionId,
+        10_000,
+      );
+      await this.supervisorAudit("crash", info?.url);
+    } catch {
+      if (space)
+        this.degradedSpaces.set(space.id, {
+          reason: "renderer_crashed",
+          failedOrdinals: [],
+        });
+      this.persistSoon();
+    }
+  }
+
+  /** Load persisted spaces and recreate contexts/targets after a host restart. */
+  async bootstrap(state?: PersistedState): Promise<void> {
+    this.spaces.setNextId(state?.nextId ?? 0);
+    if (!state) {
+      this.persistSoon();
+      return;
+    }
+    this.generation = state.generation;
+    if (process.env.EGO_RECOVERY === "0") {
+      await this.supervisorAudit("recover");
+      this.persistSoon();
+      return;
+    }
+    if (this.policy.tier === "open") {
+      await this.supervisorAudit("recover");
+      this.generation = state.generation + 1;
+      this.persistSoon();
+      return;
+    }
+    const result = await this.recreateSpaces(state.spaces);
+    this.recoveredFrom = result.mapping;
+    this.generation = state.generation + 1;
+    await this.supervisorAudit("recover");
+    this.persistSoon();
+  }
+
+  private async recreateSpaces(spaces: PersistedSpace[]): Promise<{
+    mapping: Record<string, string>;
+  }> {
+    const mapping: Record<string, string> = {};
+    const restored: any[] = [];
+    const queue = spaces.slice(0, 8);
+    const worker = async () => {
+      for (;;) {
+        const saved = queue.shift();
+        if (!saved) return;
+        try {
+          const { browserContextId } = await this.chrome.bridge.call(
+            "Target.createBrowserContext",
+            { disposeOnDetach: false },
+          );
+          const space = {
+            id: saved.id,
+            taskId: saved.name,
+            name: saved.name,
+            ownership: saved.ownership,
+            createdBy: saved.createdBy,
+            browserContextId,
+            profileId: saved.profileId || "Default",
+            profileName: saved.profileName || "Isolated Linux sessions",
+            createdAt: Number.isFinite(saved.createdAt)
+              ? saved.createdAt
+              : Date.now(),
+          };
+          await this.applySpacePolicy(space).catch(() => {});
+          const tabs = new Map<
+            string,
+            { ordinal: number; url: string; title: string }
+          >();
+          const failedOrdinals: number[] = [];
+          let activeTarget: string | undefined;
+          for (const tab of [...saved.tabs]
+            .sort((a, b) => a.ordinal - b.ordinal)
+            .slice(0, 20)) {
+            try {
+              const created = await this.chrome.bridge.call(
+                "Target.createTarget",
+                { url: tab.url || "about:blank", browserContextId },
+                undefined,
+                10_000,
+              );
+              if (created?.targetId) {
+                mapping[tab.targetId] = created.targetId;
+                tabs.set(created.targetId, {
+                  ordinal: tab.ordinal,
+                  url: tab.url || "about:blank",
+                  title: tab.title || "",
+                });
+                if (tab.ordinal === saved.activeOrdinal)
+                  activeTarget = created.targetId;
+              }
+            } catch {
+              failedOrdinals.push(tab.ordinal);
+            }
+          }
+          if (!tabs.size) {
+            try {
+              const created = await this.chrome.bridge.call(
+                "Target.createTarget",
+                { url: "about:blank", browserContextId },
+                undefined,
+                10_000,
+              );
+              if (created?.targetId) {
+                tabs.set(created.targetId, {
+                  ordinal: 1,
+                  url: "about:blank",
+                  title: "",
+                });
+                activeTarget = created.targetId;
+              }
+            } catch {
+              failedOrdinals.push(1);
+            }
+          }
+          if (!activeTarget && tabs.size)
+            activeTarget = tabs.keys().next().value as string;
+          if (activeTarget) {
+            this.active.set(saved.id, activeTarget);
+            await this.chrome.bridge
+              .call("Target.activateTarget", { targetId: activeTarget })
+              .catch(() => {});
+          }
+          this.spaceTabs.set(saved.id, tabs);
+          if (failedOrdinals.length)
+            this.degradedSpaces.set(saved.id, {
+              reason: tabs.size ? "tabs_failed" : "space_failed",
+              failedOrdinals,
+            });
+          this.epochs.set(saved.id, (saved.epoch || 0) + 1);
+          restored.push({
+            ...space,
+            degraded:
+              failedOrdinals.length && tabs.size
+                ? {
+                    reason: "tabs_failed",
+                    failedOrdinals,
+                  }
+                : failedOrdinals.length
+                  ? { reason: "space_failed", failedOrdinals }
+                  : undefined,
+          });
+        } catch {
+          restored.push({
+            id: saved.id,
+            taskId: saved.name,
+            name: saved.name,
+            ownership: saved.ownership,
+            createdBy: saved.createdBy,
+            browserContextId: "",
+            profileId: saved.profileId || "Default",
+            profileName: saved.profileName || "Isolated Linux sessions",
+            createdAt: saved.createdAt || Date.now(),
+            degraded: { reason: "context_failed", failedOrdinals: [] },
+          });
+        }
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    this.spaces.restore(
+      restored.map(({ degraded: _degraded, ...space }) => space),
+      this.spaces.currentNextId(),
+    );
+    return { mapping };
+  }
+
+  /** Restart Chrome in place and recreate every space without dropping clients. */
+  async restartChrome(next: ChromeInstance, reason: string): Promise<void> {
+    const saved = this.stateSnapshot();
+    this.lastRestartAt = Date.now();
+    await this.performRestart(next, saved, reason);
+  }
+
+  private clearCrashState(): void {
+    this.targets.clear();
+    this.active.clear();
+    this.axSessions.clear();
+    this.axAttaching.clear();
+    this.axTargets.clear();
+    this.diffBaselines.clear();
+    this.diffSeq.clear();
+    this.spaEpoch.clear();
+    this.pageEnabled.clear();
+    this.overridden.clear();
+    this.downloads.clear();
+    this.downloadInfo.clear();
+    this.permissionOrigins.clear();
+    this.permissionsUnenforced = false;
+    this.identity = undefined;
+    for (const timer of this.dialogTimers.values()) clearTimeout(timer);
+    this.dialogTimers.clear();
+    this.spaceTabs.clear();
+    this.degradedSpaces.clear();
+    this.crashedTargets.clear();
+    for (const space of this.spaces.snapshot())
+      this.epochs.set(space.id, (this.epochs.get(space.id) ?? 0) + 1);
+    for (const client of this.clients) {
+      client.sessions.clear();
+      client.discovery.clear();
+    }
+  }
+
+  private async performRestart(
+    next: ChromeInstance,
+    saved: PersistedState,
+    reason: string,
+  ): Promise<void> {
+    const previous = this.chrome;
+    this.clearCrashState();
+    await previous.close().catch(() => {});
+    this.chrome = next;
+    this.spaces.setCdp(next.bridge.call);
+    this.chrome.bridge.onEvent = (event) => this.onEvent(event);
+    this.identity = undefined;
+    await this.chrome.bridge.call("Target.setDiscoverTargets", {
+      discover: true,
+    });
+    const result = await this.recreateSpaces(saved.spaces);
+    this.recoveredFrom = result.mapping;
+    this.generation = saved.generation + 1;
+    await this.supervisorAudit("restart");
+    this.notifyHostRestarted();
+    this.persistSoon();
+    void this.store?.flush().catch(() => {});
+    void reason;
+  }
+
+  private notifyHostRestarted(): void {
+    for (const space of this.spaces.snapshot()) {
+      const event = {
+        method: "Ego.hostRestarted",
+        params: {
+          generation: this.generation,
+          hostInstanceId: this.instanceId,
+          recoveredFrom: this.recoveredFrom,
+          spaceId: space.id,
+        },
+      };
+      for (const client of this.clients)
+        this.send(client, { event, spaceId: space.id });
+    }
+  }
+
+  recoveryErrorCode(error: any): string | undefined {
+    if (!this.lastRestartAt) return undefined;
+    if (Date.now() - this.lastRestartAt > 60_000) return undefined;
+    const message = String(error?.message ?? "");
+    if (
+      /Chrome exited|pipe|closed|Invalid CDP|disconnected|Session with given id not found/i.test(
+        message,
+      )
+    )
+      return "EGO_BROWSER_RESTARTED";
+    return undefined;
+  }
+
+  private async waitForRecovery(timeoutMs = 20_000): Promise<void> {
+    if (!this.recovering) return;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        this.recovering,
+        new Promise<void>((_, reject) => {
+          timer = setTimeout(() => {
+            const error: any = new Error(
+              "Chrome is still recovering; retry shortly",
+            );
+            error.error_code = "EGO_BROWSER_RECOVERING";
+            error.retryAfterMs = 1000;
+            reject(error);
+          }, timeoutMs);
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
   /**
    * Attach the host's own AX session to a page and keep it for the page's
@@ -315,7 +767,22 @@ export class LinuxHost {
   private onEvent(event: any) {
     void this.handleBrowserEvents(event);
     const info = event.params?.targetInfo;
-    if (info?.targetId) this.targets.set(info.targetId, info);
+    if (info?.targetId) {
+      this.targets.set(info.targetId, info);
+      if (
+        event.method === "Target.targetCreated" ||
+        event.method === "Target.targetInfoChanged"
+      )
+        this.noteTarget(info);
+    }
+    if (event.method === "Target.targetDestroyed")
+      this.forgetTarget(event.params?.targetId);
+    if (
+      (event.method === "Target.targetCrashed" ||
+        event.method === "Inspector.targetCrashed") &&
+      typeof event.params?.targetId === "string"
+    )
+      void this.reloadCrashedTarget(event.params.targetId);
     for (const client of this.clients) {
       if (event.sessionId) {
         const session = client.sessions.get(event.sessionId);
@@ -604,11 +1071,17 @@ export class LinuxHost {
     const target = (await this.targetsFor(spaceId)).find(
       (target: any) => target.targetId === targetId,
     );
-    if (!target)
+    if (!target) {
+      if (this.degradedSpaces.has(spaceId))
+        throw egoError(
+          "EGO_SPACE_DEGRADED",
+          "This task space lost tabs during recovery; open a new tab",
+        );
       throw egoError(
         "EGO_WEB_CONTENTS_UNAVAILABLE",
         "Target does not belong to the selected task space",
       );
+    }
     return target;
   }
   private async captureFocusedTarget(spaceId: number) {
@@ -972,6 +1445,10 @@ export class LinuxHost {
   }
   enqueue(client: Client, request: any) {
     const job = this.tail.then(() => this.dispatch(client, request));
+    void job.then(
+      () => this.persistSoon(),
+      () => this.persistSoon(),
+    );
     // CDP responses may depend on a second command (dialogs, Fetch pauses).
     // Keep state transitions ordered, but never hold their queue for a response.
     if (!["cdp", "snapshot"].includes(request.method))
@@ -979,6 +1456,12 @@ export class LinuxHost {
     return job;
   }
   private async dispatch(client: Client, request: any): Promise<any> {
+    if (
+      this.recovering &&
+      !["hello", "stop"].includes(request.method) &&
+      !(request.method === "listTaskSpaces")
+    )
+      await this.waitForRecovery();
     if (client.socket.destroyed)
       throw egoError("EGO_TASK_HOST_DISCONNECTED", "Client disconnected");
     const { method, spaceId, args = [] } = request;
@@ -988,6 +1471,10 @@ export class LinuxHost {
           instanceId: this.instanceId,
           hostVersion: HOST_VERSION,
           headless: this.chrome.headless,
+          generation: this.generation,
+          recovering: Boolean(this.recovering),
+          recoveryKey: this.recoveryKey,
+          recoveredFrom: this.recoveredFrom,
         };
       case "dialogs":
         return { dialogs: this.dialogHistory.slice(-20) };
@@ -1061,8 +1548,17 @@ export class LinuxHost {
         return this.downloadInfo.get(spaceId) ?? null;
       case "listProfiles":
         return this.spaces.listProfiles();
-      case "listTaskSpaces":
-        return this.spaces.listTaskSpaces();
+      case "listTaskSpaces": {
+        const result = await this.spaces.listTaskSpaces();
+        return {
+          ...result,
+          generation: this.generation,
+          recoveryKey: this.recoveryKey,
+          recoveredFrom: this.recoveredFrom,
+          recovering: Boolean(this.recovering),
+          degraded: Object.fromEntries(this.degradedSpaces),
+        };
+      }
       case "createTaskSpace": {
         const space = await this.spaces.createTaskSpace(args[0], args[1]);
         try {
@@ -1277,10 +1773,27 @@ export async function runLinuxHost(directory: string) {
       "Linux host directory must be owned by this user with mode 0700",
     );
   const socketPath = join(directory, "host.sock");
+  const store = new SpaceStore(directory);
+  const supervisorLog = new SupervisorLog(directory);
+  const configuredMax = Number(process.env.EGO_SUPERVISOR_MAX_RESTARTS);
+  const policy = new RestartPolicy({
+    ...(Number.isInteger(configuredMax) && configuredMax > 0
+      ? { maxRestarts: configuredMax }
+      : {}),
+  });
+  const ttlMs =
+    Number(process.env.EGO_RECOVERY_TTL_MS) > 0
+      ? Number(process.env.EGO_RECOVERY_TTL_MS)
+      : undefined;
+  const saved = await store.load({ ...(ttlMs ? { ttlMs } : {}) });
+  if (saved?.restartTimestamps?.length) policy.restore(saved.restartTimestamps);
   let chrome: ChromeInstance | undefined;
   let host: LinuxHost;
   let lastActivity = Date.now();
   let stopping = false;
+  let recovering = false;
+  let crashTimer: NodeJS.Timeout | undefined;
+  let watchdog: BrowserWatchdog | undefined;
   let resolveReady: () => void;
   let rejectReady: (error: Error) => void;
   const ready = new Promise<void>((resolve, reject) => {
@@ -1288,6 +1801,8 @@ export async function runLinuxHost(directory: string) {
     rejectReady = reject;
   });
   const sockets = new Set<Socket>();
+  const sleep = (ms: number) =>
+    new Promise<void>((resolve) => setTimeout(resolve, ms));
   const server = createServer((socket) => {
     sockets.add(socket);
     socket.on("error", () => {});
@@ -1318,7 +1833,8 @@ export async function runLinuxHost(directory: string) {
           .then(async () => {
             if (request.method === "stop") {
               stopping = true;
-              await chrome.close();
+              await store.delete().catch(() => {});
+              await chrome?.close().catch(() => {});
               socket.end(
                 JSON.stringify({ id: request.id, result: {} }) + "\n",
                 () => void close(),
@@ -1330,7 +1846,9 @@ export async function runLinuxHost(directory: string) {
               socket.write(JSON.stringify({ id: request.id, result }) + "\n");
           })
           .catch((error) => {
-            if (!socket.destroyed)
+            if (!socket.destroyed) {
+              const mapped = host?.recoveryErrorCode(error);
+              if (mapped) error.error_code = mapped;
               socket.write(
                 JSON.stringify({
                   id: request.id,
@@ -1342,30 +1860,35 @@ export async function runLinuxHost(directory: string) {
                       (request.method === "cdp"
                         ? undefined
                         : "EGO_OPERATION_FAILED"),
+                    ...(error.retryAfterMs
+                      ? { data: { retryAfterMs: error.retryAfterMs } }
+                      : {}),
                   },
                 }) + "\n",
               );
+            }
           });
       }
     });
   });
-  // Remove the chmod window: owner rwx, no group/other. (0o177 would strip
-  // owner execute from directories Chrome creates under its profile.)
   process.umask(0o077);
-  // Binding is the startup lock. A competing host exits before spawning Chrome.
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(socketPath, resolve);
   });
   await chmod(socketPath, 0o600);
   let closing: Promise<void> | undefined;
-  const close = () =>
+  const close = (deleteState = true) =>
     (closing ??= (async () => {
       stopping = true;
+      watchdog?.stop();
+      if (crashTimer) clearTimeout(crashTimer);
       clearInterval(idle);
       for (const socket of sockets) socket.destroy();
       await new Promise<void>((resolve) => server.close(() => resolve()));
-      await chrome?.close();
+      if (deleteState) await store.delete().catch(() => {});
+      await store.flush().catch(() => {});
+      await chrome?.close().catch(() => {});
       await unlink(socketPath).catch(() => {});
     })());
   const idle = setInterval(() => {
@@ -1374,24 +1897,112 @@ export async function runLinuxHost(directory: string) {
   const signal = () => void close();
   process.once("SIGTERM", signal);
   process.once("SIGINT", signal);
-  void (async () => {
-    chrome = await launchChrome(directory);
-    if (stopping) {
-      await chrome.close();
-      throw new Error("Linux host stopped during startup");
-    }
-    host = new LinuxHost(chrome, directory);
-    chrome.process.once("exit", () => {
-      if (!stopping) void close();
+
+  const watchChrome = (instance: ChromeInstance) => {
+    instance.bridge.onClose = (error) =>
+      onCrash(
+        /Invalid CDP/i.test(String(error?.message ?? "")) ? "corrupt" : "pipe",
+        error ?? new Error("Chrome pipe closed"),
+      );
+    instance.process.once("exit", () =>
+      onCrash("exit", new Error("Chrome exited")),
+    );
+  };
+  const onCrash = (reason: string, error?: Error) => {
+    if (stopping || recovering || crashTimer) return;
+    host?.beginRecovery();
+    crashTimer = setTimeout(() => {
+      crashTimer = undefined;
+      void recoverChrome(reason, error);
+    }, 500);
+  };
+  const recoverChrome = async (reason: string, error?: Error) => {
+    if (stopping || recovering) return;
+    const decision = policy.noteRestart();
+    host?.noteRestartTimestamp(Date.now());
+    await supervisorLog.append({
+      event: "crash",
+      reason,
+      error: String(error?.message ?? "").slice(0, 300),
+      attempt: decision.attempt,
     });
-    await chrome.bridge.call("Target.setDiscoverTargets", { discover: true });
-  })().then(resolveReady, rejectReady);
+    await host?.supervisorAudit?.("crash").catch(() => {});
+    if ("reason" in decision) {
+      if (decision.reason === "circuit")
+        await store.quarantine(new Error("restart circuit breaker"));
+      await supervisorLog.append({ event: "giveup", reason: decision.reason });
+      await store.flush().catch(() => {});
+      process.exitCode = 1;
+      setTimeout(() => process.exit(1), 10).unref?.();
+      return;
+    }
+    recovering = true;
+    host?.beginRecovery();
+    try {
+      if (decision.delayMs) await sleep(decision.delayMs);
+      const next = await launchChrome(directory);
+      watchChrome(next);
+      const previousChrome = chrome;
+      chrome = next;
+      if (!host) {
+        host = new LinuxHost(next, directory);
+        await next.bridge.call("Target.setDiscoverTargets", { discover: true });
+        await host.bootstrap(undefined);
+      } else {
+        void previousChrome;
+        await host.restartChrome(next, reason);
+      }
+      await supervisorLog.append({
+        event: "restart",
+        generation: host.hostGeneration,
+        reason,
+      });
+    } catch (restartError: any) {
+      await supervisorLog.append({
+        event: "giveup",
+        reason: "restart_failed",
+        error: String(restartError?.message ?? restartError).slice(0, 400),
+      });
+      await store.flush().catch(() => {});
+      process.exitCode = 1;
+      setTimeout(() => process.exit(1), 10).unref?.();
+    } finally {
+      recovering = false;
+      host?.endRecovery();
+    }
+  };
+
+  void (async () => {
+    try {
+      chrome = await launchChrome(directory);
+      watchChrome(chrome);
+      host = new LinuxHost(chrome, directory);
+      if (saved) policy.restore(saved.restartTimestamps ?? []);
+      await chrome.bridge.call("Target.setDiscoverTargets", { discover: true });
+      await host.bootstrap(saved);
+      watchdog = new BrowserWatchdog(
+        () => chrome!.bridge.call("Browser.getVersion", {}, undefined, 5_000),
+        (afterFails) => {
+          void supervisorLog.append({ event: "hung", afterFails });
+          try {
+            chrome!.process.kill("SIGKILL");
+          } catch {}
+        },
+        { intervalMs: 10_000, timeoutMs: 5_000, failures: 3 },
+      );
+      watchdog.start();
+      resolveReady();
+    } catch (startupError) {
+      rejectReady(startupError as Error);
+    }
+  })();
   try {
     await ready;
   } catch (error) {
-    await close();
+    await close(false);
     throw error;
   }
+  void store.flush().catch(() => {});
 }
 
 if (

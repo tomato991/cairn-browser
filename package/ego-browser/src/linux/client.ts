@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { egoError } from "./task-spaces.js";
 import { resolveHeadless } from "./launcher.js";
 import { HOST_VERSION } from "./host-version.js";
+import { setRecoveryMapping } from "../page-ledger.js";
 
 export { HOST_VERSION };
 
@@ -93,6 +94,9 @@ export class LinuxClient {
   instanceId = "";
   hostVersion = "";
   headless = false;
+  generation = 0;
+  recoveryKey = "";
+  recoveredFrom: Record<string, string> = {};
   constructor(private socket: Socket) {
     socket.setEncoding("utf8");
     socket.on("data", (chunk) => {
@@ -179,6 +183,16 @@ async function handshake(path: string): Promise<LinuxClient> {
     client.instanceId = hello?.instanceId ?? "";
     client.hostVersion = hello?.hostVersion ?? "";
     client.headless = hello?.headless === true;
+    client.generation = Number(hello?.generation) || 0;
+    client.recoveryKey = String(hello?.recoveryKey ?? "");
+    client.recoveredFrom =
+      hello?.recoveredFrom && typeof hello.recoveredFrom === "object"
+        ? (hello.recoveredFrom as Record<string, string>)
+        : {};
+    setRecoveryMapping(client.recoveredFrom, {
+      hostInstanceId: client.instanceId,
+      generation: client.generation,
+    });
   } catch (error) {
     client.close();
     throw error;
