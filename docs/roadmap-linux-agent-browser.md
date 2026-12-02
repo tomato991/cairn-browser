@@ -1,8 +1,9 @@
 # Linux Agent Browser Roadmap
 
-**Status:** DRAFT / 2026-12-02
+**Status:** DRAFT / 2026-12-03
 **Phase 1:** complete.
-**Phase 2:** 2.1-2.4a complete; next: 2.4b profile isolation, 2.5 policy engine, marked screenshot.
+**Phase 2:** complete.
+**Next:** Phase 3 (locator self-healing, full OOPIF/shadow DOM, semantic output, Chrome version management, auth state import/export, minimal agent overlay).
 **Scope:** Our Linux port (`feat/linux-host`), not upstream ego-lite.
 **Related:** [`skills/ego-browser/references/install-linux.md`](../skills/ego-browser/references/install-linux.md)
 
@@ -53,9 +54,9 @@ closed the item and the evidence the fixture set reported.
 
 ## 3. Status (Phase 2)
 
-Phase 2 is in progress on `feat/linux-host`. Items 2.1 through 2.4a are
-complete; each row records the commit that closed the item and the evidence the
-fixture set reported.
+Phase 2 is complete on `feat/linux-host`. Items 2.1 through 2.5 are complete;
+each row records the commit that closed the item and the evidence the fixture
+set reported.
 
 | Phase 2 item | Status | Commit | Key evidence |
 | --- | --- | --- | --- |
@@ -63,18 +64,21 @@ fixture set reported.
 | **MCP server** | Done | `1785f3d` | 11 stdio JSON-RPC tools; initialize/tools/list/tools/call; snapshot + click + network e2e; 16 MCP unit tests. |
 | **Crash supervisor + recovery** | Done | `18cded6` | `kill -9` Chrome recovers in 611 ms; `kill -9` host in 780 ms; tabs/active restored; old refs stale(`restarted`); generation++. |
 | **Isolation modes + queues + quotas + locks** | Done (2.4a) | `96bb49a` | shared/ephemeral; per-space lanes; tab/memory/download quotas; AES-GCM cookie bundles; account locks with fence. |
-| **Profile isolation (separate Chrome instances)** | Pending (2.4b) | — | `profileCreate`/`profileDelete` currently return not supported. |
-| **Host-side policy engine** | Pending (2.5) | — | origin/action classes, credential refs, confirm flow, taint tracking. |
-| **Marked screenshot (SoM)** | Pending | — | text snapshot + refs are primary; visual marks not yet. |
+| **Profile isolation (separate Chrome instances)** | Done | `43fe576` | Per-profile `user-data-dir`; A/B/C e2e pass: cookie isolation, killing one instance leaves the others serving, delete cleans up. |
+| **Host-side policy engine** | Done | `dd0a1b5` | Origin/action classes; confirm flow (`EGO_CONFIRM_ALLOW`/`EGO_CONFIRM_CMD`); credential refs; taint tracking. |
+| **Marked screenshot (SoM)** | Done | `5f6853a` | `screenshot({marks:true})`; at most 200 marks; overlay node removed in `finally`. |
 
 ### Known gaps from Phase 2
 
-- Queue priority (interactive/normal/bulk) and RR aging are not implemented; the
+- Queue priority (interactive/normal/bulk) and RR aging are still pending; the
   semaphore is FIFO.
-- Automatic background-tab reclaim at 60 s / 120% quota is not implemented.
+- Automatic background-tab quota reclaim (60 s / 120%) is still pending.
+- Profile template copy and PSS-based memory quotas are deferred; quotas count
+  tabs and declared budgets only.
 - MCP tools do not yet expose the `isolation`, `cookieBundle`, and `quota`
   options.
-- Profile isolation (2.4b) and the host-side policy engine (2.5) remain.
+- Marked-screenshot mark offsets across frames/OOPIFs and `fullPage`
+  positioning are approximate.
 - PDF and `fill_form` exist in MCP but not as full `Page` APIs.
 
 ## 4. Guiding principle
@@ -348,4 +352,4 @@ are reproduced on the fixture set.
 
 > 中文说明：本文档描述本仓库 Linux 移植版的 agent 专用浏览器路线图，范围仅限 `feat/linux-host`，不包含上游 ego-lite。
 
-*Last updated: 2026-12-02.*
+*Last updated: 2026-12-03.*
