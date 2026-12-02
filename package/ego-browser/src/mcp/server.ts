@@ -90,6 +90,10 @@ export function formatToolError(tool: string, error: unknown): string {
     .replace(/\s+/g, " ")
     .slice(0, 600);
   const hints: Record<string, string> = {
+    EGO_CONFIRM_REQUIRED:
+      "Ask the user to approve this action; do not approve or retry it automatically.",
+    EGO_CREDENTIAL_NOT_FOUND:
+      "The credential reference is not configured. Do not fall back to a literal value.",
     EGO_TASK_SPACE_USER_IN_CONTROL:
       "The user controls this space. Wait, then call task_space wait_control or takeover; do not retry blindly.",
     EGO_TASK_SPACE_INACTIVE:
@@ -112,11 +116,13 @@ export function formatToolError(tool: string, error: unknown): string {
       "The call was cancelled. Side effects may already have happened; take a fresh snapshot.",
   };
   const hint = raw?.hint ?? hints[code];
+  const needsConfirm =
+    code === "EGO_CONFIRM_REQUIRED"
+      ? `needs_confirm: ${raw?.details?.action ?? "action"} @ ${raw?.details?.origin ?? "unknown origin"}`
+      : raw?.needsConfirm;
   const prefix = code.startsWith("EGO_") ? code : "EGO_MCP_FAILED";
-  const needsConfirm = raw?.needsConfirm
-    ? `needs_confirm: ${raw.needsConfirm}\n`
-    : "";
-  return `[${prefix}] ${message}\n${needsConfirm}${
+  const prefixLine = needsConfirm ? `${needsConfirm}\n` : "";
+  return `[${prefix}] ${message}\n${prefixLine}${
     hint
       ? `hint: ${hint}`
       : `hint: inspect the error on tool ${tool} and retry only if it is transient.`

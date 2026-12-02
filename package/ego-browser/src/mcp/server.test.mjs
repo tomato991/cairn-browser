@@ -199,6 +199,27 @@ test("tool failures return isError with code and hint", async () => {
   assert.match(result.content[0].text, /Do not retry/);
 });
 
+test("confirmation requirements map to needs_confirm text", async () => {
+  const { frames, send, initialize } = harness({
+    call: async () => {
+      throw Object.assign(new Error("confirmation required"), {
+        error_code: "EGO_CONFIRM_REQUIRED",
+        details: { action: "submit", origin: "https://example.test" },
+      });
+    },
+  });
+  await initialize();
+  await send({
+    jsonrpc: "2.0",
+    id: 90,
+    method: "tools/call",
+    params: { name: "act", arguments: { kind: "click", target: "#go" } },
+  });
+  const text = frames.find((frame) => frame.id === 90).result.content[0].text;
+  assert.match(text, /needs_confirm: submit @ https:\/\/example\.test/);
+  assert.match(text, /Ask the user to approve/);
+});
+
 test("tool calls time out with an actionable error", async () => {
   const { frames, send, initialize } = harness({
     call: () => new Promise(() => {}),

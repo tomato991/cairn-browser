@@ -26,6 +26,8 @@ export const EGO_ERROR_CODES = [
   "EGO_CDP_CHANNEL_UNAVAILABLE",
   "EGO_CDP_SEND_FAILED",
   "EGO_CANCELLED",
+  "EGO_CONFIRM_REQUIRED",
+  "EGO_CREDENTIAL_NOT_FOUND",
   "EGO_COOKIE_INJECT_FAILED",
   "EGO_INVALID_ARGUMENT",
   "EGO_INVALID_RESULT_PAYLOAD",
@@ -66,6 +68,10 @@ const EGO_ERROR_MESSAGES: Partial<Record<EgoErrorCode, string>> = {
   EGO_ACCOUNT_LOCKED:
     "Another agent holds the account lock for this cookie bundle; wait for the lock to expire or be released.",
   EGO_CANCELLED: "The request was cancelled before or during execution.",
+  EGO_CONFIRM_REQUIRED:
+    "This action needs explicit user approval before it can run; ask the user and retry with confirmation enabled.",
+  EGO_CREDENTIAL_NOT_FOUND:
+    "The credential reference is not configured; no literal value was filled.",
   EGO_COOKIE_INJECT_FAILED:
     "The cookie bundle could not be injected; the space was not created.",
   EGO_LOCK_LOST:

@@ -166,6 +166,11 @@ export const TOOLS: McpTool[] = [
         },
         key: { type: "string", description: "Key chord for press." },
         button: { type: "string", enum: ["left", "middle", "right"] },
+        action: {
+          type: "string",
+          enum: ["submit"],
+          description: "Mark a click as a submit action.",
+        },
         heal: { type: "boolean", description: "Heal one stale ref." },
         settle: { type: "boolean" },
         page: locator.page,

@@ -15,6 +15,7 @@ Object.assign(process.env, {
   EGO_BROWSER_AGENT_WORKSPACE: join(root, "workspace"),
   EGO_CHROME_PROXY: "http://127.0.0.1:9",
   EGO_CHROME_PROXY_BYPASS: "127.0.0.1,localhost",
+  EGO_CONFIRM_ALLOW: "1",
 });
 const { connectHost, stopAllHosts } =
   await import("../dist/src/linux/client.js");

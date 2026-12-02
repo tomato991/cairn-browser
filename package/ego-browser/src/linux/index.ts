@@ -208,6 +208,8 @@ export async function installEgoLinux(): Promise<void> {
     renewAccountLock: [0, 1],
     releaseAccountLock: [0, 1],
     cancel: [1, 1],
+    actionGate: [1, 2],
+    markTaint: [0, 1],
     profileCreate: [0, 2],
     profileDelete: [0, 1],
   };
@@ -227,6 +229,7 @@ export async function installEgoLinux(): Promise<void> {
         return {
           error: error.message,
           error_code: error.error_code ?? "EGO_OPERATION_FAILED",
+          ...(error.details ? { details: error.details } : {}),
         };
       }
     };

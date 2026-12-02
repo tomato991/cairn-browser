@@ -215,6 +215,7 @@ async function main() {
     EGO_LINUX_STATE_DIR: stateDir,
     EGO_BROWSER_STATE_DIR: ledgerDir,
     EGO_BROWSER_AGENT_WORKSPACE: workspaceDir,
+    EGO_CONFIRM_ALLOW: "1",
   };
   delete baseEnv.EGO_LINUX_PORT;
 

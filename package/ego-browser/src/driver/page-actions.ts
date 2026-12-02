@@ -41,6 +41,7 @@ export type PageClickOptions = {
   force?: boolean;
   timeout?: number;
   label?: string;
+  action?: "submit";
 };
 
 export type PageFillOptions = {

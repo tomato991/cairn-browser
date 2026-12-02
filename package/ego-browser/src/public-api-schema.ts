@@ -610,9 +610,14 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
   {
     name: "Page.click",
     signature:
-      "await page.click(selector, { button?, clickCount?, delay?, position?, force?, timeout?, label?, settle?, heal? })",
+      "await page.click(selector, { action?, button?, clickCount?, delay?, position?, force?, timeout?, label?, settle?, heal? })",
     summary: "Click an element with native CDP input.",
     options: {
+      action: option(
+        "string",
+        "Mark the click as a submit; balanced tiers ask for confirmation.",
+        ["submit"],
+      ),
       button,
       clickCount: option("positiveInteger", "Number of clicks."),
       delay,
@@ -731,6 +736,11 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
       "await page.mouse.click(x, y, { button?, clickCount?, delay?, label? })",
     summary: "Click CSS-pixel coordinates with native CDP input.",
     options: {
+      action: option(
+        "string",
+        "Mark the click as a submit; balanced tiers ask for confirmation.",
+        ["submit"],
+      ),
       button,
       clickCount: option("positiveInteger", "Number of clicks."),
       delay,

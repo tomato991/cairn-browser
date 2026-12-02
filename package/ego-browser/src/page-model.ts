@@ -36,6 +36,11 @@ import {
 import { assertNoSessionIdInParams, runtimeValue } from "./cdp-eval.js";
 import { withTemporaryClipboardText } from "./clipboard.js";
 import { reconnectLinuxHost } from "./linux/index.js";
+import {
+  parseCredentialRef,
+  redactCredentialRefs,
+} from "./security/action-policy.js";
+import { resolveCredential } from "./security/credential-store.js";
 import { healVerdict, matchStaleCandidates } from "./linux/stale-heal.js";
 import {
   bodyMimeAllowed,
@@ -574,6 +579,8 @@ type PageModelServices = {
     size: number;
     sha256: string;
   }): Promise<void>;
+  actionGate?(action: string, origin?: string): Promise<void>;
+  markTaint?(origin?: string): Promise<void>;
   pageNetworkSessions(sessionId: string, timeoutMs?: number): Promise<string[]>;
   networkActivity(sessionIds: string[]): {
     tracking: boolean;
@@ -654,6 +661,24 @@ function responseBodyAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
     .trim()
     .toLowerCase();
   return tier === "balanced" || tier === "open";
+}
+
+async function resolveCredentialInput(value: string): Promise<string> {
+  if (process.env.EGO_CREDENTIAL_REFS === "0") return value;
+  const ref = parseCredentialRef(value);
+  if (!ref) return value;
+  const resolved = await resolveCredential(ref.service, ref.field, {
+    env: process.env,
+  });
+  if (resolved === null)
+    throw Object.assign(
+      new Error(`credential not found: ${redactCredentialRefs(value)}`),
+      {
+        error_code: "EGO_CREDENTIAL_NOT_FOUND",
+        details: { service: ref.service, field: ref.field },
+      },
+    );
+  return resolved;
 }
 
 function jsonMime(mime: string): boolean {
@@ -797,8 +822,9 @@ class PageMouse {
     options: PageMouseClickOptions = {},
   ): Promise<PageActionReceipt> {
     validatePublicApiOptions("Page.mouse.click", options);
-    const receipt = await this.#runObserved((services, sessionId) =>
-      clickPointInPage(
+    const receipt = await this.#runObserved(async (services, sessionId) => {
+      await services.actionGate?.("interact");
+      return clickPointInPage(
         services,
         sessionId,
         x,
@@ -806,8 +832,8 @@ class PageMouse {
         options,
         this.#modifierMask(),
         this.#buttons,
-      ),
-    );
+      );
+    });
     this.#x = x;
     this.#y = y;
     this.#lastButton = "none";
@@ -952,6 +978,7 @@ class PageKeyboard {
     options: PageKeyboardTypeOptions = {},
   ): Promise<void> {
     validatePublicApiOptions("Page.keyboard.type", options);
+    text = await resolveCredentialInput(text);
     await this.#controller.type(text, options);
   }
 }
@@ -1038,6 +1065,22 @@ const baseDefaultServices: Omit<PageModelServices, "ledger" | "pageBudget"> = {
   async cdp(method, params = {}, sessionId, timeoutMs) {
     const response = await browserCdp(method, params, sessionId, timeoutMs);
     return response?.result || {};
+  },
+  async actionGate(action, origin) {
+    const ego: any = (globalThis as any).ego;
+    if (typeof ego?.actionGate !== "function") return;
+    const result = await ego.actionGate(action, origin);
+    if (result && typeof result === "object" && result.error) {
+      throw Object.assign(new Error(String(result.error)), {
+        error_code: result.error_code,
+        ...(result.details ? { details: result.details } : {}),
+      });
+    }
+  },
+  async markTaint() {
+    const ego: any = (globalThis as any).ego;
+    if (typeof ego?.markTaint === "function")
+      await ego.markTaint().catch(() => {});
   },
   async showAgentMousePosition(x, y) {
     const ego = browserEgo();
@@ -2232,6 +2275,7 @@ class Page {
             // A truncated or invalid JSON body still returns its text.
           }
         }
+        await this.#services.markTaint?.();
         const sha256 = createHash("sha256").update(raw).digest("hex");
         await this.#services.auditNetworkBody?.({
           requestId: entry.requestId,
@@ -2925,6 +2969,9 @@ class Page {
         timeout: options.timeout,
         settle: options.settle,
         heal: options.heal,
+        ...(options.action === "submit"
+          ? { actionClass: "submit" as const }
+          : {}),
       },
     );
   }
@@ -3006,6 +3053,7 @@ class Page {
     options: PageFillOptions = {},
   ): Promise<PageActionReceipt> {
     validatePublicApiOptions("Page.fill", options);
+    value = await resolveCredentialInput(value);
     return this.#runAction(
       selector,
       (sessionId, refMap, iframeSessions, services) =>
@@ -3309,8 +3357,10 @@ class Page {
       timeout?: number;
       settle?: SettleOption;
       heal?: boolean;
+      actionClass?: "interact" | "submit";
     } = {},
   ): Promise<PageActionReceipt> {
+    await this.#services.actionGate?.(options.actionClass ?? "interact");
     const page = await this.#resolve();
     const settleSettings = resolveSettleSettings(
       options.settle,

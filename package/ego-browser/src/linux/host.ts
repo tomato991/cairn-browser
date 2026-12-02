@@ -17,6 +17,13 @@ import {
 } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createHash, randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+import { readFileSync } from "node:fs";
+import {
+  decideAction,
+  parsePolicyFile,
+  type PolicyRule,
+} from "../security/action-policy.js";
 import { join } from "node:path";
 import { launchChrome, type ChromeInstance } from "./launcher.js";
 import { BrowserWatchdog, RestartPolicy, SupervisorLog } from "./supervisor.js";
@@ -180,6 +187,9 @@ export class LinuxHost {
   >();
   private heavyActive = 0;
   private heavyWaiters: Array<() => void> = [];
+  private actionRules: PolicyRule[] = [];
+  private actionRuleErrors: string[] = [];
+  private taintedOrigins = new Map<number, Set<string>>();
   private memoryBytes = new Map<number, number>();
   private memorySampledAt = new Map<number, number>();
   private downloadBytes = new Map<number, number>();
@@ -217,6 +227,7 @@ export class LinuxHost {
               `[ego-browser] audit write failed: ${error.message}\n`,
             ),
         });
+      this.loadActionRules();
       void this.audit
         ?.write({
           action: "policy.init",
@@ -964,6 +975,26 @@ export class LinuxHost {
       const downloadSpace = params.browserContextId
         ? this.spaces.findByContext(params.browserContextId)
         : undefined;
+      if (downloadSpace) {
+        try {
+          await this.requireAction(
+            downloadSpace.id,
+            "download",
+            typeof params.url === "string" ? params.url : undefined,
+          );
+        } catch (error: any) {
+          this.downloadDenied += 1;
+          this.downloads.set(params.guid, {
+            spaceId: downloadSpace.id,
+            name: sanitizeDownloadName(params.suggestedFilename),
+            blocked: error?.error_code ?? "download_denied",
+          });
+          await this.chrome.bridge
+            .call("Browser.cancelDownload", { guid: params.guid })
+            .catch(() => {});
+          return;
+        }
+      }
       this.downloads.set(params.guid, {
         spaceId: downloadSpace?.id ?? 0,
         name: sanitizeDownloadName(params.suggestedFilename),
@@ -1434,6 +1465,7 @@ export class LinuxHost {
         });
         throw error;
       });
+      await this.requireAction(spaceId, "upload");
       await this.auditWrite({
         taskSpace: spaceId,
         action: "upload",
@@ -1784,6 +1816,203 @@ export class LinuxHost {
     }
   }
 
+  private loadActionRules(): void {
+    const configured = process.env.EGO_BROWSER_POLICY_FILE;
+    const path = configured
+      ? configured
+      : this.directory
+        ? joinPath(this.directory, "policy.json")
+        : "";
+    if (!path) return;
+    try {
+      const raw = readFileSync(path, "utf8");
+      const parsed = parsePolicyFile(raw);
+      this.actionRuleErrors = parsed.errors;
+      this.actionRules = parsed.rules.filter((rule) => {
+        if (this.policy.tier === "open") return true;
+        if (rule.decision === "allow") return false;
+        if (
+          rule.decision === "confirm" &&
+          (rule.action === "payment" || rule.action === "credential")
+        )
+          return false;
+        return true;
+      });
+    } catch (error: any) {
+      if (error?.code !== "ENOENT")
+        this.actionRuleErrors = [`read failed: ${error?.message ?? error}`];
+    }
+    if (this.actionRuleErrors.length)
+      void this.auditWrite({
+        action: "policy.rules",
+        decision: "hold",
+        result: { ok: false, errors: this.actionRuleErrors.slice(0, 20) },
+      });
+  }
+
+  private markTaint(spaceId: number): void {
+    if (process.env.EGO_TAINT_TRACKING === "0") return;
+    const origin = this.spaceOrigin(spaceId);
+    if (!origin) return;
+    let set = this.taintedOrigins.get(spaceId);
+    if (!set) {
+      set = new Set();
+      this.taintedOrigins.set(spaceId, set);
+    }
+    set.add(origin);
+  }
+
+  private spaceOrigin(spaceId: number): string {
+    const targetId = this.active.get(spaceId);
+    const info = targetId ? this.targets.get(targetId) : undefined;
+    const raw = String(info?.url ?? "");
+    try {
+      return new URL(raw).origin;
+    } catch {
+      return "";
+    }
+  }
+
+  private taintedFrom(spaceId: number, toOrigin: string): string[] {
+    if (process.env.EGO_TAINT_TRACKING === "0") return [];
+    const set = this.taintedOrigins.get(spaceId);
+    if (!set?.size) return [];
+    return [...set].filter((origin) => origin !== toOrigin);
+  }
+
+  private async confirmDecision(input: {
+    spaceId: number;
+    action: string;
+    origin: string;
+    reason: string;
+  }): Promise<void> {
+    const by = async (decision: string, how: string) => {
+      await this.auditWrite({
+        taskSpace: input.spaceId,
+        action: "policy.action",
+        ...(input.origin ? { origin: input.origin } : {}),
+        decision,
+        reason: input.reason,
+        result: { ok: decision === "allow", action: input.action, by: how },
+      });
+    };
+    if (process.env.EGO_CONFIRM_ALLOW === "1") {
+      await by("allow", "env-allow");
+      return;
+    }
+    const command = process.env.EGO_CONFIRM_CMD;
+    if (command) {
+      const approved = await new Promise<boolean>((resolve) => {
+        const child = execFile(
+          "/bin/sh",
+          ["-c", command],
+          {
+            timeout: 120_000,
+            killSignal: "SIGKILL",
+            maxBuffer: 64 * 1024,
+          },
+          (error) => resolve(!error),
+        );
+        child.stdin?.end(
+          JSON.stringify({
+            action: input.action,
+            origin: input.origin,
+            reason: input.reason,
+          }),
+        );
+      });
+      if (approved) {
+        await by("allow", "confirm-cmd");
+        return;
+      }
+      await by("deny", "confirm-cmd");
+      throw Object.assign(new Error("user declined the action"), {
+        error_code: "EGO_POLICY_DENIED",
+        details: { reason: "user_declined", action: input.action },
+      });
+    }
+    await by("hold", "confirm-required");
+    throw Object.assign(
+      new Error(
+        `confirmation required for ${input.action} at ${input.origin || "unknown origin"}`,
+      ),
+      {
+        error_code: "EGO_CONFIRM_REQUIRED",
+        details: {
+          action: input.action,
+          origin: input.origin,
+          reason: input.reason,
+        },
+      },
+    );
+  }
+
+  private async requireAction(
+    spaceId: number,
+    action: any,
+    toOriginInput?: string,
+  ): Promise<void> {
+    if (process.env.EGO_ACTION_POLICY === "0") return;
+    const space = this.spaces.require(spaceId, false);
+    if (!space) return;
+    let toOrigin = this.spaceOrigin(spaceId);
+    if (toOriginInput) {
+      try {
+        toOrigin = new URL(toOriginInput).origin;
+      } catch {}
+    }
+    const decision = decideAction({
+      origin: toOrigin,
+      action,
+      tier: this.policy.tier as any,
+      rules: this.actionRules,
+    });
+    const cross = this.taintedFrom(spaceId, toOrigin);
+    if (
+      decision.decision === "allow" &&
+      cross.length &&
+      ["navigate", "submit", "upload"].includes(action)
+    ) {
+      await this.confirmDecision({
+        spaceId,
+        action,
+        origin: toOrigin,
+        reason: `tainted ${cross[0]} -> ${toOrigin}`,
+      });
+      return;
+    }
+    if (decision.decision === "allow") {
+      await this.auditWrite({
+        taskSpace: spaceId,
+        action: "policy.action",
+        ...(toOrigin ? { origin: toOrigin } : {}),
+        decision: "allow",
+        reason: decision.reason,
+        result: { ok: true, action, by: "default" },
+      });
+      return;
+    }
+    if (decision.decision === "deny") {
+      await this.auditWrite({
+        taskSpace: spaceId,
+        action: "policy.action",
+        ...(toOrigin ? { origin: toOrigin } : {}),
+        decision: "deny",
+        reason: decision.reason,
+        result: { ok: false, action, by: "default" },
+      });
+      throw Object.assign(new Error(`action denied: ${decision.reason}`), {
+        error_code: "EGO_POLICY_DENIED",
+        details: { reason: "policy", action },
+      });
+    }
+    const crossOrigin = cross;
+    const reason = crossOrigin.length
+      ? `${decision.reason}; tainted ${crossOrigin[0]} -> ${toOrigin}`
+      : decision.reason;
+    await this.confirmDecision({ spaceId, action, origin: toOrigin, reason });
+  }
+
   quotaReport(spaceId: number) {
     const space = this.spaces.require(spaceId, false);
     return {
@@ -2120,6 +2349,19 @@ export class LinuxHost {
         return (
           this.locks?.release(String(args[0] ?? "")) ?? { released: false }
         );
+      case "actionGate": {
+        const action = String(args[0] ?? "");
+        await this.requireAction(
+          spaceId,
+          action,
+          typeof args[1] === "string" ? args[1] : undefined,
+        );
+        return { decision: "allow", action };
+      }
+      case "markTaint": {
+        this.markTaint(spaceId);
+        return { tainted: true };
+      }
       case "quota": {
         const id = typeof args[0] === "number" ? args[0] : spaceId;
         if (typeof id !== "number") invalid("quota requires a space id");
@@ -2309,6 +2551,8 @@ export class LinuxHost {
       }
       case "cdp": {
         const epoch = this.epochs.get(spaceId) ?? 0;
+        if (args[0]?.method === "Page.navigate")
+          await this.requireAction(spaceId, "navigate", args[0]?.params?.url);
         const heavy = ["Page.captureScreenshot", "Page.printToPDF"].includes(
           args[0]?.method,
         );
@@ -2320,6 +2564,8 @@ export class LinuxHost {
         let result;
         try {
           result = await this.cdp(client, spaceId, args[0]);
+          if (args[0]?.method === "Network.getResponseBody")
+            this.markTaint(spaceId);
         } finally {
           release?.();
         }
@@ -2333,6 +2579,7 @@ export class LinuxHost {
       }
       case "snapshot": {
         await this.enforceQuota(spaceId, "heavy");
+        this.markTaint(spaceId);
         const epoch = this.epochs.get(spaceId) ?? 0;
         const check = () => {
           this.spaces.require(spaceId);
@@ -2571,8 +2818,15 @@ export async function runLinuxHost(directory: string) {
                       (request.method === "cdp"
                         ? undefined
                         : "EGO_OPERATION_FAILED"),
-                    ...(error.retryAfterMs
-                      ? { data: { retryAfterMs: error.retryAfterMs } }
+                    ...(error.details || error.retryAfterMs
+                      ? {
+                          data: {
+                            ...(error.details ?? {}),
+                            ...(error.retryAfterMs
+                              ? { retryAfterMs: error.retryAfterMs }
+                              : {}),
+                          },
+                        }
                       : {}),
                   },
                 }) + "\n",

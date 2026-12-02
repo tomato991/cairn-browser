@@ -452,6 +452,7 @@ export class McpRuntime {
     const value = args.value;
     const common: any = {
       ...(args.button ? { button: args.button } : {}),
+      ...(args.action === "submit" ? { action: "submit" } : {}),
       ...(args.heal !== undefined ? { heal: args.heal } : {}),
       ...(args.settle !== undefined ? { settle: args.settle } : {}),
     };
