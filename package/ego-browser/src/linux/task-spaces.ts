@@ -38,6 +38,11 @@ export class LinuxTaskSpaces {
   async listTaskSpaces() {
     return { taskSpaces: [...this.spaces.values()].map((s) => ({ ...s })) };
   }
+  findByContext(browserContextId: string): TaskSpace | undefined {
+    for (const space of this.spaces.values())
+      if (space.browserContextId === browserContextId) return space;
+    return undefined;
+  }
   require(id: number | null, agent = true): TaskSpace {
     if (id == null)
       throw egoError("EGO_TASK_SPACE_NOT_SELECTED", "Task space not selected");

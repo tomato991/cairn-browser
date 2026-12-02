@@ -9,8 +9,8 @@ function fixture(headless = false) {
   const chrome = {
     headless,
     bridge: {
-      async call(method, params) {
-        calls.push({ method, params });
+      async call(method, params, sessionId) {
+        calls.push({ method, params, ...(sessionId ? { sessionId } : {}) });
         if (method === "Target.createBrowserContext")
           return { browserContextId: `ctx-${++sequence}` };
         if (method === "Target.createTarget") {
@@ -279,4 +279,160 @@ test("disconnected clients cannot execute queued work", async () => {
     error_code: "EGO_TASK_HOST_DISCONNECTED",
   });
   assert.equal(calls.length, 0);
+});
+
+const axTree = () => ({
+  nodes: [
+    {
+      nodeId: "1",
+      role: { value: "rootWebArea" },
+      name: { value: "" },
+      backendDOMNodeId: 10,
+      childIds: ["2"],
+    },
+    {
+      nodeId: "2",
+      role: { value: "button" },
+      name: { value: "Save" },
+      backendDOMNodeId: 11,
+      childIds: [],
+    },
+  ],
+});
+
+function withAxTree(chrome) {
+  const original = chrome.bridge.call;
+  chrome.bridge.call = (method, params, sessionId) =>
+    method === "Accessibility.getFullAXTree"
+      ? Promise.resolve(axTree())
+      : original(method, params, sessionId);
+  return original;
+}
+
+test("page targets are prewarmed once and snapshots reuse that session", async () => {
+  const { a, call, calls, chrome, targets } = fixture();
+  const task = await call(a, "createTaskSpace", null, ["ax"]);
+  const target = targets.find(
+    (t) => t.browserContextId === task.browserContextId,
+  );
+  chrome.bridge.onEvent({
+    method: "Target.targetCreated",
+    params: { targetInfo: target },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const attaches = calls.filter((c) => c.method === "Target.attachToTarget");
+  assert.equal(attaches.length, 1);
+  assert.deepEqual(attaches[0].params, {
+    targetId: target.targetId,
+    flatten: true,
+  });
+  const enable = calls.find((c) => c.method === "Accessibility.enable");
+  assert.ok(enable.sessionId);
+  withAxTree(chrome);
+  const snapshot = await call(a, "snapshot", task.id, []);
+  assert.match(snapshot.content, /button "Save" \[ref=11\]/);
+  assert.equal(
+    calls.filter((c) => c.method === "Target.attachToTarget").length,
+    1,
+  );
+});
+
+test("a lost AX session is recreated once and the snapshot is retried", async () => {
+  const { a, call, calls, chrome, targets } = fixture();
+  const task = await call(a, "createTaskSpace", null, ["ax-retry"]);
+  const target = targets.find(
+    (t) => t.browserContextId === task.browserContextId,
+  );
+  chrome.bridge.onEvent({
+    method: "Target.targetCreated",
+    params: { targetInfo: target },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  withAxTree(chrome);
+  const original = chrome.bridge.call;
+  let failed = false;
+  chrome.bridge.call = (method, params, sessionId) => {
+    if (method === "Accessibility.getFullAXTree" && !failed) {
+      failed = true;
+      return Promise.reject(new Error("Session with given id not found."));
+    }
+    return original(method, params, sessionId);
+  };
+  const snapshot = await call(a, "snapshot", task.id, []);
+  assert.match(snapshot.content, /button "Save"/);
+  assert.equal(
+    calls.filter((c) => c.method === "Target.attachToTarget").length,
+    2,
+  );
+});
+
+test("destroying a prewarmed target clears its session", async () => {
+  const { a, call, calls, chrome, targets } = fixture();
+  const task = await call(a, "createTaskSpace", null, ["ax-destroy"]);
+  const target = targets.find(
+    (t) => t.browserContextId === task.browserContextId,
+  );
+  chrome.bridge.onEvent({
+    method: "Target.targetCreated",
+    params: { targetInfo: target },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  chrome.bridge.onEvent({
+    method: "Target.targetDestroyed",
+    params: { targetId: target.targetId },
+  });
+  withAxTree(chrome);
+  await call(a, "snapshot", task.id, []);
+  assert.equal(
+    calls.filter((c) => c.method === "Target.attachToTarget").length,
+    2,
+  );
+});
+
+test("handing a space back derives the prewarmed session", async () => {
+  const { a, call, calls, chrome, targets } = fixture();
+  const task = await call(a, "createTaskSpace", null, ["ax-handoff"]);
+  const target = targets.find(
+    (t) => t.browserContextId === task.browserContextId,
+  );
+  chrome.bridge.onEvent({
+    method: "Target.targetCreated",
+    params: { targetInfo: { ...target, type: "page" } },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const session = calls.find(
+    (c) => c.method === "Accessibility.enable",
+  ).sessionId;
+  await call(a, "handOffTaskSpace", task.id);
+  assert.ok(
+    calls.some(
+      (c) =>
+        c.method === "Target.detachFromTarget" &&
+        c.params.sessionId === session,
+    ),
+  );
+});
+
+test("EGO_AX_PREWARM=0 leaves page targets alone", async () => {
+  const saved = process.env.EGO_AX_PREWARM;
+  process.env.EGO_AX_PREWARM = "0";
+  try {
+    const { a, call, calls, chrome, targets } = fixture();
+    const task = await call(a, "createTaskSpace", null, ["ax-off"]);
+    const target = targets.find(
+      (t) => t.browserContextId === task.browserContextId,
+    );
+    chrome.bridge.onEvent({
+      method: "Target.targetCreated",
+      params: { targetInfo: target },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(
+      calls.filter((c) => c.method === "Target.attachToTarget").length,
+      0,
+    );
+  } finally {
+    if (saved === undefined) delete process.env.EGO_AX_PREWARM;
+    else process.env.EGO_AX_PREWARM = saved;
+  }
 });

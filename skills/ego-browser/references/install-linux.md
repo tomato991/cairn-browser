@@ -31,14 +31,23 @@ silently disable the sandbox.
 
 Configuration (process environment or the agent workspace's `.env`):
 
-| Variable                | Meaning                                                                                                                              |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `EGO_CHROME_BIN`        | Executable path or command on PATH; otherwise Chrome/Chromium is discovered.                                                         |
-| `EGO_LINUX_HEADLESS`    | `1` forces headless; `0` requires `DISPLAY` or `WAYLAND_DISPLAY`. Otherwise a display selects headed mode.                           |
-| `EGO_LINUX_STATE_DIR`   | Private host directory; default is `$XDG_CACHE_HOME/ego-lite/linux` or `~/.cache/ego-lite/linux`. Use a short path for Unix sockets. |
-| `EGO_BROWSER_STATE_DIR` | Optional page-label/ref ledger location; defaults to the Linux host's private directory.                                             |
+| Variable                  | Meaning                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EGO_CHROME_BIN`          | Executable path or command on PATH; otherwise Chrome/Chromium is discovered.                                                                                                                                                                                                                                                                                                           |
+| `EGO_LINUX_HEADLESS`      | `1` forces headless; `0` requires `DISPLAY` or `WAYLAND_DISPLAY`. Otherwise a display selects headed mode.                                                                                                                                                                                                                                                                             |
+| `EGO_LINUX_STATE_DIR`     | Private host directory; default is `$XDG_CACHE_HOME/ego-lite/linux` or `~/.cache/ego-lite/linux`. Use a short path for Unix sockets.                                                                                                                                                                                                                                                   |
+| `EGO_BROWSER_STATE_DIR`   | Optional page-label/ref ledger location; defaults to the Linux host's private directory.                                                                                                                                                                                                                                                                                               |
+| `EGO_CHROME_PROXY`        | `off` sends `--no-proxy-server`; `system` passes no proxy flags and keeps the platform settings; `pac+URL` uses `--proxy-pac-url=URL`; any other value is used as `--proxy-server`. Unset falls back to `https_proxy`/`HTTPS_PROXY`, then `http_proxy`/`HTTP_PROXY`, then `all_proxy`/`ALL_PROXY`. `socks5h://` is rewritten to `socks5://` because Chrome does not accept the former. |
+| `EGO_CHROME_PROXY_BYPASS` | Extra comma-separated proxy bypass entries, appended to the loopback defaults (`localhost;127.0.0.1;::1;<-loopback>`).                                                                                                                                                                                                                                                                 |
+| `EGO_CHROME_EPHEMERAL`    | `1` gives each host a temporary profile that is deleted on stop; the default keeps `<state dir>/profile-headed` or `profile-headless`.                                                                                                                                                                                                                                                 |
+| `EGO_AX_PREWARM`          | `0` disables the host's background accessibility session for new pages; prewarming is on by default and reused by snapshots.                                                                                                                                                                                                                                                           |
 
-A host is shared by CLI rounds using the same build and configuration. Task
+A host is shared by CLI rounds using the same Chrome binary, headed/headless
+mode and explicit `EGO_CHROME_PROXY` value; the resolved display is not part of
+that identity, so headed and headless hosts live in separate directories and
+`ego-browser stop` stops both. Profiles persist across host restarts unless
+`EGO_CHROME_EPHEMERAL=1`; a `SingletonLock` left by a dead Chrome is cleared
+before launch. Task
 spaces use separate off-the-record BrowserContexts, including separate cookies
 and local storage. Only the synthetic `Default` profile is offered; personal
 Chrome profiles and their logins are not imported. Unknown profile ids fail.

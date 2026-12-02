@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { launchChrome, type ChromeInstance } from "./launcher.js";
 import { LinuxTaskSpaces, egoError, invalid } from "./task-spaces.js";
 import { LinuxSnapshot } from "./snapshot-ax.js";
+import { HOST_VERSION } from "./host-version.js";
 
 type Session = {
   spaceId: number;
@@ -49,11 +50,42 @@ export class LinuxHost {
   private targets = new Map<string, any>();
   private epochs = new Map<number, number>();
   private active = new Map<number, string>();
+  private axSessions = new Map<string, string>();
+  private axAttaching = new Map<string, Promise<string>>();
+  private prewarm = process.env.EGO_AX_PREWARM !== "0";
   private tail: Promise<unknown> = Promise.resolve();
   readonly instanceId = randomUUID();
   constructor(readonly chrome: ChromeInstance) {
     this.spaces = new LinuxTaskSpaces(chrome.bridge.call);
     chrome.bridge.onEvent = (event) => this.onEvent(event);
+  }
+  /**
+   * Attach the host's own AX session to a page and keep it for the page's
+   * lifetime. It is not a client session: its events are never forwarded and
+   * snapshots reuse it, so the first snapshot does not pay attach costs.
+   */
+  private attachAx(targetId: string): Promise<string> {
+    const known = this.axSessions.get(targetId);
+    if (known) return Promise.resolve(known);
+    let pending = this.axAttaching.get(targetId);
+    if (pending) return pending;
+    pending = (async () => {
+      try {
+        const { sessionId } = await this.chrome.bridge.call(
+          "Target.attachToTarget",
+          { targetId, flatten: true },
+        );
+        this.axSessions.set(targetId, sessionId);
+        await this.chrome.bridge
+          .call("Accessibility.enable", {}, sessionId)
+          .catch(() => {});
+        return sessionId;
+      } finally {
+        this.axAttaching.delete(targetId);
+      }
+    })();
+    this.axAttaching.set(targetId, pending);
+    return pending;
   }
   add(socket: Socket): Client {
     const client: Client = {
@@ -126,8 +158,21 @@ export class LinuxHost {
         }
       }
     }
+    if (event.method === "Target.targetCreated") {
+      if (
+        info?.type === "page" &&
+        this.spaces.findByContext(info.browserContextId) &&
+        this.prewarm
+      )
+        void this.attachAx(info.targetId).catch(() => {});
+    } else if (event.method === "Target.detachedFromTarget") {
+      for (const [targetId, sessionId] of this.axSessions)
+        if (sessionId === event.params.sessionId)
+          this.axSessions.delete(targetId);
+    }
     if (event.method === "Target.targetDestroyed") {
       this.targets.delete(event.params.targetId);
+      this.axSessions.delete(event.params.targetId);
       for (const [id, targetId] of this.active)
         if (targetId === event.params.targetId) this.active.delete(id);
       for (const client of this.clients)
@@ -198,6 +243,17 @@ export class LinuxHost {
   }
   private async revoke(spaceId: number) {
     this.epochs.set(spaceId, (this.epochs.get(spaceId) ?? 0) + 1);
+    const space = this.spaces.require(spaceId, false);
+    for (const [targetId, sessionId] of this.axSessions) {
+      if (
+        this.targets.get(targetId)?.browserContextId !== space.browserContextId
+      )
+        continue;
+      this.axSessions.delete(targetId);
+      await this.chrome.bridge
+        .call("Target.detachFromTarget", { sessionId })
+        .catch(() => {});
+    }
     for (const client of this.clients) {
       for (const [sessionId, session] of client.sessions) {
         if (session.spaceId !== spaceId) continue;
@@ -336,7 +392,11 @@ export class LinuxHost {
     const { method, spaceId, args = [] } = request;
     switch (method) {
       case "hello":
-        return { instanceId: this.instanceId, headless: this.chrome.headless };
+        return {
+          instanceId: this.instanceId,
+          hostVersion: HOST_VERSION,
+          headless: this.chrome.headless,
+        };
       case "listProfiles":
         return this.spaces.listProfiles();
       case "listTaskSpaces":
@@ -428,25 +488,24 @@ export class LinuxHost {
           );
         await this.target(spaceId, targetId);
         check();
-        const { sessionId } = await this.chrome.bridge.call(
-          "Target.attachToTarget",
-          { targetId, flatten: true },
-        );
-        try {
-          check();
-          client.sessions.set(sessionId, { spaceId, targetId, internal: true });
-          const result = await new LinuxSnapshot((method, params) => {
+        const snapshotWith = (sessionId: string) =>
+          new LinuxSnapshot((method, params) => {
             check();
             return this.chrome.bridge.call(method, params, sessionId);
           }).snapshot(args[0]);
+        let sessionId = await this.attachAx(targetId);
+        let result;
+        try {
+          result = await snapshotWith(sessionId);
+        } catch (error) {
+          if (!/session.*not found/i.test(error?.message ?? "")) throw error;
+          this.axSessions.delete(targetId);
           check();
-          return result;
-        } finally {
-          this.forgetSession(client, sessionId);
-          await this.chrome.bridge
-            .call("Target.detachFromTarget", { sessionId })
-            .catch(() => {});
+          sessionId = await this.attachAx(targetId);
+          result = await snapshotWith(sessionId);
         }
+        check();
+        return result;
       }
 
       case "handOffTaskSpace":

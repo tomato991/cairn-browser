@@ -1,38 +1,54 @@
 import { createConnection, type Socket } from "node:net";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { mkdir, lstat, unlink, open, readFile } from "node:fs/promises";
+import {
+  mkdir,
+  lstat,
+  readdir,
+  unlink,
+  open,
+  readFile,
+} from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { egoError } from "./task-spaces.js";
+import { resolveHeadless } from "./launcher.js";
+import { HOST_VERSION } from "./host-version.js";
 
-export function hostDirectory(): string {
-  const hostFile = fileURLToPath(new URL("./host.js", import.meta.url));
-  const key = createHash("sha256")
-    .update(readFileSync(hostFile))
+export { HOST_VERSION };
+
+export function stateRoot(env = process.env): string {
+  return resolve(
+    env.EGO_LINUX_STATE_DIR ??
+      join(
+        env.XDG_CACHE_HOME ?? join(homedir(), ".cache"),
+        "ego-lite",
+        "linux",
+      ),
+  );
+}
+
+/**
+ * One host per (browser binary, headed/headless, explicit proxy) combination.
+ * The resolved display value is deliberately not part of the key: a display
+ * switch reuses the same host directory instead of leaking one host per session.
+ */
+export function hostKey(env = process.env): string {
+  return createHash("sha256")
     .update(
       JSON.stringify([
-        process.env.EGO_CHROME_BIN,
-        process.env.EGO_LINUX_HEADLESS,
-        process.env.DISPLAY,
-        process.env.WAYLAND_DISPLAY,
+        env.EGO_CHROME_BIN ?? "",
+        resolveHeadless(env) ? "h" : "g",
+        env.EGO_CHROME_PROXY ?? "",
       ]),
     )
     .digest("hex")
-    .slice(0, 16);
-  return join(
-    resolve(
-      process.env.EGO_LINUX_STATE_DIR ??
-        join(
-          process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"),
-          "ego-lite",
-          "linux",
-        ),
-    ),
-    key,
-  );
+    .slice(0, 12);
+}
+
+export function hostDirectory(env = process.env): string {
+  return join(stateRoot(env), hostKey(env));
 }
 
 async function connect(path: string): Promise<Socket> {
@@ -53,6 +69,15 @@ async function connect(path: string): Promise<Socket> {
   });
 }
 
+async function removeStaleSocket(path: string): Promise<void> {
+  const stale = await lstat(path).catch(() => undefined);
+  if (!stale) return;
+  if (!stale.isSocket() || stale.uid !== process.getuid())
+    throw new Error("Refusing to remove an unowned host socket");
+  const current = await lstat(path).catch(() => undefined);
+  if (stale && current?.ino === stale.ino) await unlink(path).catch(() => {});
+}
+
 export class LinuxClient {
   private nextId = 0;
   private pending = new Map<
@@ -66,6 +91,7 @@ export class LinuxClient {
   private buffer = "";
   onEvent: (event: any, spaceId: number) => void = () => {};
   instanceId = "";
+  hostVersion = "";
   constructor(private socket: Socket) {
     socket.setEncoding("utf8");
     socket.on("data", (chunk) => {
@@ -144,6 +170,37 @@ export class LinuxClient {
   }
 }
 
+/** Connect, negotiate protocol versions, and remember the instance. */
+async function handshake(path: string): Promise<LinuxClient> {
+  const client = new LinuxClient(await connect(path));
+  try {
+    const hello = await client.call("hello");
+    client.instanceId = hello?.instanceId ?? "";
+    client.hostVersion = hello?.hostVersion ?? "";
+  } catch (error) {
+    client.close();
+    throw error;
+  }
+  return client;
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Wait until the socket is gone or refuses connections. */
+async function waitForStop(path: string, timeout = 6000): Promise<void> {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    try {
+      (await connect(path)).destroy();
+    } catch {
+      return;
+    }
+    await sleep(50);
+  }
+}
+
 export async function connectHost(start = true): Promise<LinuxClient> {
   const directory = hostDirectory();
   await mkdir(directory, { mode: 0o700, recursive: true });
@@ -157,9 +214,9 @@ export async function connectHost(start = true): Promise<LinuxClient> {
     throw new Error(
       "EGO_LINUX_STATE_DIR is too long for a Unix socket; choose a shorter path",
     );
-  let socket: Socket;
+  let client: LinuxClient | undefined;
   try {
-    socket = await connect(socketPath);
+    client = await handshake(socketPath);
   } catch (error) {
     if (!start || !["ENOENT", "ECONNREFUSED"].includes(error.code)) throw error;
     if (
@@ -170,47 +227,93 @@ export async function connectHost(start = true): Promise<LinuxClient> {
       throw new Error(
         "Headed Linux Chrome requires DISPLAY or WAYLAND_DISPLAY; run from a desktop session or set EGO_LINUX_HEADLESS=1 for headless mode (without handoff)",
       );
-    if (error.code === "ECONNREFUSED") {
-      const stale = await lstat(socketPath).catch(() => undefined);
-      if (stale && (!stale.isSocket() || stale.uid !== process.getuid()))
-        throw new Error("Refusing to remove an unowned host socket");
-      const current = await lstat(socketPath).catch(() => undefined);
-      if (stale && current?.ino === stale.ino)
-        await unlink(socketPath).catch(() => {});
-    }
-    const log = await open(join(directory, "startup.log"), "w", 0o600);
-    const child = spawn(
-      process.execPath,
-      [fileURLToPath(new URL("./host.js", import.meta.url)), directory],
-      { detached: true, stdio: ["ignore", "ignore", log.fd], env: process.env },
-    );
-    let spawnError: Error | undefined;
-    child.once("error", (error) => {
-      spawnError = error;
-    });
-    child.unref();
-    await log.close();
-    const deadline = Date.now() + 20_000;
-    while (!socket!) {
-      if (spawnError) throw spawnError;
-      try {
-        socket = await connect(socketPath);
-      } catch (error) {
-        if (!["ENOENT", "ECONNREFUSED"].includes(error.code)) throw error;
-        if (Date.now() >= deadline)
-          throw new Error(
-            `Linux host did not start: ${(await readFile(join(directory, "startup.log"), "utf8")).slice(-2000)}`,
-          );
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
+    if (error.code === "ECONNREFUSED") await removeStaleSocket(socketPath);
+  }
+  if (client && client.hostVersion !== HOST_VERSION) {
+    // An older host cannot be upgraded in place; stop it and start a new one.
+    await client.call("stop").catch(() => {});
+    client.close();
+    await waitForStop(socketPath);
+    client = undefined;
+    if (!start)
+      throw egoError(
+        "EGO_TASK_HOST_DISCONNECTED",
+        "Linux host was stopped for a protocol upgrade; run the command again",
+      );
+  }
+  if (client) return client;
+  const log = await open(join(directory, "startup.log"), "w", 0o600);
+  const child = spawn(
+    process.execPath,
+    [fileURLToPath(new URL("./host.js", import.meta.url)), directory],
+    { detached: true, stdio: ["ignore", "ignore", log.fd], env: process.env },
+  );
+  let spawnError: Error | undefined;
+  child.once("error", (error) => {
+    spawnError = error;
+  });
+  child.unref();
+  await log.close();
+  const deadline = Date.now() + 20_000;
+  while (!client) {
+    if (spawnError) throw spawnError;
+    try {
+      client = await handshake(socketPath);
+    } catch (error) {
+      if (!["ENOENT", "ECONNREFUSED"].includes(error.code)) throw error;
+      if (Date.now() >= deadline)
+        throw new Error(
+          `Linux host did not start: ${(await readFile(join(directory, "startup.log"), "utf8")).slice(-2000)}`,
+        );
+      await new Promise((resolve) => setTimeout(resolve, 50));
     }
   }
-  const client = new LinuxClient(socket);
-  try {
-    client.instanceId = (await client.call("hello")).instanceId;
-  } catch (error) {
+  if (client.hostVersion !== HOST_VERSION) {
     client.close();
-    throw error;
+    throw new Error(
+      `Linux host protocol ${client.hostVersion || "unknown"} does not match ${HOST_VERSION}; run ego-browser stop`,
+    );
   }
   return client;
+}
+
+/**
+ * Stop every host under the state root, headed and headless alike. Socket files
+ * that refuse connections are leftovers from a crashed host and are removed.
+ */
+export async function stopAllHosts(env = process.env): Promise<number> {
+  const root = stateRoot(env);
+  let entries: string[];
+  try {
+    entries = await readdir(root);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
+    throw error;
+  }
+  let stopped = 0;
+  for (const entry of entries) {
+    const socketPath = join(root, entry, "host.sock");
+    let socket: Socket;
+    try {
+      socket = await connect(socketPath);
+    } catch (error) {
+      if (
+        ["ENOENT", "ECONNREFUSED"].includes(
+          (error as NodeJS.ErrnoException).code ?? "",
+        )
+      )
+        await removeStaleSocket(socketPath).catch(() => {});
+      continue;
+    }
+    const client = new LinuxClient(socket);
+    try {
+      await client.call("stop");
+      stopped++;
+    } catch {
+      // A host that died between connect and stop has nothing left to stop.
+    } finally {
+      client.close();
+    }
+  }
+  return stopped;
 }

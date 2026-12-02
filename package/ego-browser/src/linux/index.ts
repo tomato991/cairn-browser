@@ -1,5 +1,10 @@
 import { findChrome } from "./launcher.js";
-import { connectHost, hostDirectory, type LinuxClient } from "./client.js";
+import {
+  connectHost,
+  hostDirectory,
+  stopAllHosts,
+  type LinuxClient,
+} from "./client.js";
 import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { invalid } from "./task-spaces.js";
@@ -162,12 +167,7 @@ export async function closeLinuxClient() {
   connection = undefined;
 }
 export async function stopLinuxHost() {
-  const client = await connectHost(false);
-  try {
-    await client.call("stop");
-  } finally {
-    client.close();
-  }
+  await stopAllHosts();
 }
 
 /** Report whether a shared Linux host is already listening. */
