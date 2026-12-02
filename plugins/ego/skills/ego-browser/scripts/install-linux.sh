@@ -48,7 +48,11 @@ find_chrome() {
 			printf '%s\n' "$EGO_CHROME_BIN"
 			return 0
 		fi
-		die "EGO_CHROME_BIN=$EGO_CHROME_BIN is not an executable file"
+		if command -v "$EGO_CHROME_BIN" >/dev/null 2>&1; then
+			command -v "$EGO_CHROME_BIN"
+			return 0
+		fi
+		die "EGO_CHROME_BIN=$EGO_CHROME_BIN is not an executable file or command on PATH"
 	fi
 	for bin in google-chrome google-chrome-stable chromium chromium-browser; do
 		if command -v "$bin" >/dev/null 2>&1; then
