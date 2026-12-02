@@ -1,6 +1,6 @@
 {
   "schema": "ego-bench-baseline/1",
-  "updatedAt": "2026-12-02T10:20:20.823Z",
+  "updatedAt": "2026-12-02T10:50:33.747Z",
   "machineId": "1ff977650a32",
   "versions": {
     "host": "0.1.0+host.1",
@@ -551,276 +551,288 @@
   "latency": {
     "1ff977650a32": {
       "cold_start": {
-        "median": 352,
-        "p95": 424
+        "median": 332,
+        "p95": 368
       },
       "warm_cli_start": {
-        "median": 52,
-        "p95": 59
+        "median": 50,
+        "p95": 56
       },
       "rpc_noop": {
-        "median": 44.92,
-        "p95": 67.537
+        "median": 43.974,
+        "p95": 65.073
       },
       "task_space.create": {
-        "median": 34.393,
-        "p95": 40.193
+        "median": 35.342,
+        "p95": 46.336
       },
       "page.new": {
-        "median": 176.704,
-        "p95": 270.913
+        "median": 175.012,
+        "p95": 245.03
       },
       "goto.list": {
-        "median": 125.452,
-        "p95": 160.255
+        "median": 128.371,
+        "p95": 165.541
       },
       "snapshot.first.list": {
-        "median": 353.539,
-        "p95": 425.39
+        "median": 367.601,
+        "p95": 424.461
       },
       "snapshot.next.list": {
-        "median": 377.07,
-        "p95": 391.349
+        "median": 387.587,
+        "p95": 424.167
       },
       "click.list": {
-        "median": 298.061,
-        "p95": 305.682
+        "median": 302.048,
+        "p95": 313.231
       },
       "snapshot.after_action.list": {
-        "median": 379.118,
-        "p95": 401.863
+        "median": 378.768,
+        "p95": 414.233
       },
       "screenshot.list": {
-        "median": 114.617,
-        "p95": 126.738
+        "median": 119.261,
+        "p95": 140.646
       },
       "snapshot.mode.full.list": {
-        "median": 315.807,
-        "p95": 356.685
+        "median": 316.155,
+        "p95": 363.928
       },
       "snapshot.mode.interactive.list": {
-        "median": 301.984,
-        "p95": 330.261
+        "median": 300.139,
+        "p95": 332.565
       },
       "snapshot.mode.text.list": {
-        "median": 293.926,
-        "p95": 326.657
+        "median": 292.504,
+        "p95": 324.079
       },
       "goto.form": {
-        "median": 119.905,
-        "p95": 127.343
+        "median": 120.007,
+        "p95": 131.543
       },
       "snapshot.first.form": {
-        "median": 260.489,
-        "p95": 285.598
+        "median": 263.59,
+        "p95": 306.106
       },
       "snapshot.next.form": {
-        "median": 259.582,
-        "p95": 287.137
+        "median": 266.137,
+        "p95": 296.753
       },
       "click.form": {
-        "median": 77.428,
-        "p95": 83.706
+        "median": 82.347,
+        "p95": 97.434
       },
       "snapshot.after_action.form": {
-        "median": 259.816,
-        "p95": 281.389
+        "median": 259.622,
+        "p95": 273.428
       },
       "screenshot.form": {
-        "median": 77.014,
-        "p95": 95.309
+        "median": 85.615,
+        "p95": 93.504
       },
       "snapshot.mode.full.form": {
-        "median": 250.67,
-        "p95": 280.775
+        "median": 249.951,
+        "p95": 285.26
       },
       "snapshot.mode.interactive.form": {
-        "median": 247.972,
-        "p95": 283.003
+        "median": 249.893,
+        "p95": 288.017
       },
       "snapshot.mode.text.form": {
-        "median": 248.674,
-        "p95": 273.774
+        "median": 251.911,
+        "p95": 292.387
+      },
+      "snapshot.diff.form": {
+        "median": 4.627,
+        "p95": 5.176
       },
       "goto.table": {
-        "median": 133.825,
-        "p95": 143.251
+        "median": 131.464,
+        "p95": 144.602
       },
       "snapshot.first.table": {
-        "median": 448.683,
-        "p95": 484.53
+        "median": 454.357,
+        "p95": 548.235
       },
       "snapshot.next.table": {
-        "median": 473.018,
-        "p95": 497.845
+        "median": 476.243,
+        "p95": 539
       },
       "click.table": {
-        "median": 297.401,
-        "p95": 313.617
+        "median": 300.694,
+        "p95": 311.883
       },
       "snapshot.after_action.table": {
-        "median": 457.184,
-        "p95": 518.48
+        "median": 475.52,
+        "p95": 537.027
       },
       "screenshot.table": {
-        "median": 119.058,
-        "p95": 128.782
+        "median": 121.848,
+        "p95": 135.473
       },
       "snapshot.mode.full.table": {
-        "median": 334.778,
-        "p95": 358.163
+        "median": 336.258,
+        "p95": 367.357
       },
       "snapshot.mode.interactive.table": {
-        "median": 307.237,
-        "p95": 335.905
+        "median": 305.139,
+        "p95": 351.986
       },
       "snapshot.mode.text.table": {
-        "median": 288.438,
-        "p95": 313.862
+        "median": 283.133,
+        "p95": 327.288
+      },
+      "snapshot.diff.table": {
+        "median": 64.114,
+        "p95": 73.906
       },
       "goto.spa": {
-        "median": 118.283,
-        "p95": 121.876
+        "median": 117.388,
+        "p95": 122.776
       },
       "snapshot.first.spa": {
-        "median": 253.329,
-        "p95": 287.139
+        "median": 252.234,
+        "p95": 289.041
       },
       "snapshot.next.spa": {
-        "median": 262.329,
-        "p95": 285.545
+        "median": 257.447,
+        "p95": 283.492
       },
       "click.spa": {
-        "median": 76.198,
-        "p95": 91.403
+        "median": 79.075,
+        "p95": 91.43
       },
       "snapshot.after_action.spa": {
-        "median": 255.47,
-        "p95": 275.413
+        "median": 252.403,
+        "p95": 295.578
       },
       "screenshot.spa": {
-        "median": 84.135,
-        "p95": 95.756
+        "median": 81.35,
+        "p95": 100.598
       },
       "snapshot.mode.full.spa": {
-        "median": 246.303,
-        "p95": 282.291
+        "median": 250.656,
+        "p95": 284.531
       },
       "snapshot.mode.interactive.spa": {
-        "median": 245.005,
-        "p95": 268.65
+        "median": 250.599,
+        "p95": 286.518
       },
       "snapshot.mode.text.spa": {
-        "median": 242.473,
-        "p95": 299.391
+        "median": 251.295,
+        "p95": 287.425
+      },
+      "snapshot.diff.spa": {
+        "median": 4.164,
+        "p95": 5.739
       },
       "goto.iframe": {
-        "median": 229.612,
-        "p95": 239.82
+        "median": 226.304,
+        "p95": 240.996
       },
       "snapshot.first.iframe": {
-        "median": 252.174,
-        "p95": 267.077
+        "median": 253.618,
+        "p95": 285.073
       },
       "snapshot.next.iframe": {
-        "median": 256.684,
-        "p95": 268.872
+        "median": 259.167,
+        "p95": 290.962
       },
       "click.iframe": {
-        "median": 132.809,
-        "p95": 141.756
+        "median": 132.569,
+        "p95": 147.758
       },
       "snapshot.after_action.iframe": {
-        "median": 248.971,
-        "p95": 268.935
+        "median": 261.571,
+        "p95": 330.705
       },
       "screenshot.iframe": {
-        "median": 79.141,
-        "p95": 102.734
+        "median": 84.842,
+        "p95": 103.531
       },
       "snapshot.mode.full.iframe": {
-        "median": 242.985,
-        "p95": 266.127
+        "median": 248.488,
+        "p95": 284.548
       },
       "snapshot.mode.interactive.iframe": {
-        "median": 251.281,
-        "p95": 276.206
+        "median": 248.63,
+        "p95": 286.598
       },
       "snapshot.mode.text.iframe": {
-        "median": 246.585,
-        "p95": 266.605
+        "median": 245.862,
+        "p95": 287.281
       },
       "goto.long": {
-        "median": 178.282,
-        "p95": 186.191
+        "median": 181.571,
+        "p95": 218.381
       },
       "snapshot.first.long": {
-        "median": 2472.068,
-        "p95": 2567.645
+        "median": 2482.689,
+        "p95": 3223.113
       },
       "snapshot.next.long": {
-        "median": 2483.148,
-        "p95": 2562.883
+        "median": 2527.949,
+        "p95": 2873.417
       },
       "click.long": {
-        "median": 700.136,
-        "p95": 713.663
+        "median": 695.198,
+        "p95": 726.944
       },
       "snapshot.after_action.long": {
-        "median": 2529.983,
-        "p95": 2625.173
+        "median": 2565.44,
+        "p95": 2752.937
       },
       "screenshot.long": {
-        "median": 129.879,
-        "p95": 149.42
+        "median": 134.35,
+        "p95": 176.561
       },
       "snapshot.mode.full.long": {
-        "median": 711.486,
-        "p95": 750.213
+        "median": 728.416,
+        "p95": 866.159
       },
       "snapshot.mode.interactive.long": {
-        "median": 550.64,
-        "p95": 582.623
+        "median": 552.3,
+        "p95": 638.782
       },
       "snapshot.mode.text.long": {
-        "median": 567.556,
-        "p95": 599.651
+        "median": 589.662,
+        "p95": 743.839
       },
       "goto.noise": {
-        "median": 144.555,
-        "p95": 162.392
+        "median": 147.373,
+        "p95": 171.03
       },
       "snapshot.first.noise": {
-        "median": 334.97,
-        "p95": 358.653
+        "median": 341.176,
+        "p95": 408.326
       },
       "snapshot.next.noise": {
-        "median": 268.323,
-        "p95": 283.212
+        "median": 264.602,
+        "p95": 295.787
       },
       "click.noise": {
-        "median": 291.242,
-        "p95": 306.992
+        "median": 285.303,
+        "p95": 293.26
       },
       "snapshot.after_action.noise": {
-        "median": 262.333,
-        "p95": 281.021
+        "median": 263.751,
+        "p95": 322.826
       },
       "screenshot.noise": {
-        "median": 96.895,
-        "p95": 104.586
+        "median": 99.901,
+        "p95": 127.964
       },
       "snapshot.mode.full.noise": {
-        "median": 248.688,
-        "p95": 261.285
+        "median": 250.28,
+        "p95": 306.572
       },
       "snapshot.mode.interactive.noise": {
-        "median": 252.731,
-        "p95": 266.558
+        "median": 253.653,
+        "p95": 281.267
       },
       "snapshot.mode.text.noise": {
-        "median": 246.891,
-        "p95": 282.66
+        "median": 246.903,
+        "p95": 268.636
       }
     }
   }

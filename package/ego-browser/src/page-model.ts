@@ -1977,6 +1977,23 @@ class Page {
 
   async snapshot(options: PageSnapshotOptions = {}): Promise<string> {
     validatePublicApiOptions("Page.snapshot", options);
+    return (await this.#snapshotPage(options)).text;
+  }
+
+  /** Snapshot plus a structured diff against the previous diff snapshot. */
+  async snapshotDiff(
+    options: PageSnapshotOptions = {},
+  ): Promise<{ text: string; diff?: any }> {
+    validatePublicApiOptions("Page.snapshotDiff", options);
+    const { diff: _diff, ...rest } = options as PageSnapshotOptions & {
+      diff?: boolean;
+    };
+    return this.#snapshotPage({ ...rest, diff: true });
+  }
+
+  async #snapshotPage(
+    options: PageSnapshotOptions = {},
+  ): Promise<{ text: string; diff?: any }> {
     const rootRefId =
       options.scope === "subtree" && options.root !== undefined
         ? parseRef(options.root)
@@ -2108,16 +2125,45 @@ class Page {
         result,
         snapshotScope === "full_page" && !pruningMode,
       );
+      const diff = result?.diff;
+      if (
+        diff &&
+        !diff.fullFallback &&
+        snapshotScope === "full_page" &&
+        Array.isArray(diff.removed)
+      ) {
+        const removed = diff.removed
+          .map((item: any) => item?.backendNodeId)
+          .filter((id: any) => Number.isSafeInteger(id));
+        if (removed.length)
+          this.#services.pageRefs.invalidateBackends(page.targetId, removed);
+      }
       const content = result?.content || "";
       const header = await this.#snapshotHeader(page);
       const overflow =
         snapshotScope === "only_within_viewport"
           ? await this.#viewportOverflowHint(sessionId, result?.offscreen)
           : "";
-      if (!overflow) return `${header}\n${content}`;
-      // The native content ends with a newline; keep the hint directly below
-      // the last node instead of after a blank line.
-      return `${header}\n${content.replace(/\n+$/, "")}\n${overflow}`;
+      let body = content;
+      let publicDiff = diff;
+      if (diff) {
+        const rewritten = rewriteDiffRefs(
+          diff,
+          result?.refs || [],
+          result?.diffText || "",
+        );
+        publicDiff = rewritten.diff;
+        if (diff.fullFallback) {
+          body = `[diff fullFallback reason=${diff.reason}]\n${content}`;
+        } else {
+          const baseSeq = diff.base?.seq ?? 0;
+          body = `[diff base=#${baseSeq} unchanged=${diff.unchangedCount}]\n${rewritten.diffText}`;
+        }
+      }
+      const text = overflow
+        ? `${header}\n${body.replace(/\n+$/, "")}\n${overflow}`
+        : `${header}\n${body}`;
+      return { text, ...(publicDiff ? { diff: publicDiff } : {}) };
     });
   }
 
@@ -3816,6 +3862,34 @@ export function viewportOverflowHint(metrics: unknown): string {
   if (!above && !below) return "";
   const where = above && below ? "above and below" : above ? "above" : "below";
   return `[more content ${where} the viewport: scrollY=${top}, viewport ${viewport} / page ${page} px; scroll or use snapshot({ scope: "full_page" })]`;
+}
+
+function rewriteDiffRefs(diff: any, refs: Array<any>, diffText: string) {
+  const map = new Map<string, string>();
+  for (const ref of refs)
+    if (ref?.backendNodeId !== undefined && ref?.refId !== undefined)
+      map.set(String(ref.backendNodeId), String(ref.refId));
+  const rewriteRef = (value: unknown) =>
+    typeof value === "string" && /^@\d+$/.test(value)
+      ? `@${map.get(value.slice(1)) ?? value.slice(1)}`
+      : value;
+  const rewriteEntry = (entry: any) => {
+    const { backendNodeId: _backendNodeId, ...rest } = entry ?? {};
+    return { ...rest, ref: rewriteRef(entry?.ref) };
+  };
+  const text = String(diffText ?? "").replace(
+    /@(\d+)/g,
+    (match, id) => `@${map.get(id) ?? id}`,
+  );
+  return {
+    diffText: text,
+    diff: {
+      ...diff,
+      added: (diff?.added ?? []).map(rewriteEntry),
+      removed: (diff?.removed ?? []).map(rewriteEntry),
+      changed: (diff?.changed ?? []).map(rewriteEntry),
+    },
+  };
 }
 
 function pageSnapshotOptionsError(message: string): TypeError {

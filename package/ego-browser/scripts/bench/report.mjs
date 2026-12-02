@@ -45,6 +45,20 @@ function tokenTable(report) {
   return lines.join("\n");
 }
 
+function diffTable(report) {
+  const entries = Object.entries(report.diffs ?? {});
+  if (!entries.length) return "_No diff measurements._";
+  const lines = [
+    "| Fixture | full tokens | diff tokens | saved | fallback | reason |",
+    "| --- | ---: | ---: | ---: | --- | --- |",
+  ];
+  for (const [name, item] of entries)
+    lines.push(
+      `| ${name} | ${cell(item.fullTokens)} | ${cell(item.diffTokens)} | ${(item.saved * 100).toFixed(1)}% | ${item.fallback ? "yes" : ""} | ${cell(item.reason)} |`,
+    );
+  return lines.join("\n");
+}
+
 function workflowTable(report) {
   const entries = Object.values(report.workflows ?? {});
   if (!entries.length) return "_No workflows._";
@@ -82,6 +96,10 @@ export function renderMarkdown(report) {
     "## Workflows",
     "",
     workflowTable(report),
+    "",
+    "## Diffs",
+    "",
+    diffTable(report),
     "",
     `## Errors (${report.errors?.length ?? 0})`,
     "",

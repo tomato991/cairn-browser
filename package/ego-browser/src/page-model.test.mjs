@@ -2986,9 +2986,10 @@ test("snapshot defaults to the viewport, reports its source, and validates optio
       /Unknown ref: 999/,
     );
 
+    // `diff` is now a documented option; probe an unknown key instead.
     await assert.rejects(
-      () => page.snapshot({ diff: true }),
-      /page\.snapshot received unknown option: diff/,
+      () => page.snapshot({ bogus: true }),
+      /page\.snapshot received unknown option: bogus/,
     );
   });
 });

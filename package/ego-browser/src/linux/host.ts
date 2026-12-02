@@ -7,6 +7,7 @@ import { launchChrome, type ChromeInstance } from "./launcher.js";
 import { LinuxTaskSpaces, egoError, invalid } from "./task-spaces.js";
 import { LinuxSnapshot } from "./snapshot-ax.js";
 import { HOST_VERSION } from "./host-version.js";
+import type { DiffBaseline } from "./snapshot-diff.js";
 
 type Session = {
   spaceId: number;
@@ -52,6 +53,11 @@ export class LinuxHost {
   private active = new Map<number, string>();
   private axSessions = new Map<string, string>();
   private axAttaching = new Map<string, Promise<string>>();
+  private axTargets = new Map<string, string>();
+  private diffBaselines = new Map<string, DiffBaseline>();
+  private diffSeq = new Map<string, number>();
+  private spaEpoch = new Map<string, number>();
+  private pageEnabled = new Set<string>();
   private overridden = new Set<string>();
   private identity: Promise<{ ua: string; version: string } | null> | undefined;
   private prewarm = process.env.EGO_AX_PREWARM !== "0";
@@ -159,6 +165,7 @@ export class LinuxHost {
           { targetId, flatten: true },
         );
         this.axSessions.set(targetId, sessionId);
+        this.axTargets.set(sessionId, targetId);
         await this.applyOverrides(sessionId, targetId);
         await this.chrome.bridge
           .call("Accessibility.enable", {}, sessionId)
@@ -251,13 +258,25 @@ export class LinuxHost {
         void this.attachAx(info.targetId).catch(() => {});
     } else if (event.method === "Target.detachedFromTarget") {
       for (const [targetId, sessionId] of this.axSessions)
-        if (sessionId === event.params.sessionId)
+        if (sessionId === event.params.sessionId) {
           this.axSessions.delete(targetId);
+          this.axTargets.delete(sessionId);
+          this.pageEnabled.delete(sessionId);
+        }
+    }
+    if (event.method === "Page.navigatedWithinDocument" && event.sessionId) {
+      const targetId = this.axTargets.get(event.sessionId);
+      if (targetId)
+        this.spaEpoch.set(targetId, (this.spaEpoch.get(targetId) ?? 0) + 1);
     }
     if (event.method === "Target.targetDestroyed") {
       this.targets.delete(event.params.targetId);
       this.axSessions.delete(event.params.targetId);
       this.overridden.delete(event.params.targetId);
+      this.spaEpoch.delete(event.params.targetId);
+      for (const key of [...this.diffBaselines.keys()])
+        if (key.startsWith(`${event.params.targetId}\u0000`))
+          this.diffBaselines.delete(key);
       for (const [id, targetId] of this.active)
         if (targetId === event.params.targetId) this.active.delete(id);
       for (const client of this.clients)
@@ -573,23 +592,80 @@ export class LinuxHost {
           );
         await this.target(spaceId, targetId);
         check();
-        const snapshotWith = (sessionId: string) =>
+        const options = args[0] ?? {};
+        const wantsDiff =
+          options.diff === true && process.env.EGO_SNAPSHOT_DIFF !== "0";
+        const snapshotWith = (sessionId: string, diffInput?: any) =>
           new LinuxSnapshot((method, params) => {
             check();
             return this.chrome.bridge.call(method, params, sessionId);
-          }).snapshot(args[0]);
+          }).snapshot(options, diffInput);
         let sessionId = await this.attachAx(targetId);
+        let diffInput: any;
+        let diffKey: string | undefined;
+        let startSeq = 0;
+        if (wantsDiff) {
+          if (!this.pageEnabled.has(sessionId)) {
+            await this.chrome.bridge
+              .call("Page.enable", {}, sessionId)
+              .catch(() => {});
+            this.pageEnabled.add(sessionId);
+          }
+          const optionsKey = diffOptionsKey(options);
+          diffKey = `${targetId}\u0000${optionsKey}`;
+          startSeq = this.diffSeq.get(diffKey) ?? 0;
+          const baseline = this.diffBaselines.get(diffKey);
+          let documentKey = "";
+          try {
+            const { frameTree } = await this.chrome.bridge.call(
+              "Page.getFrameTree",
+              {},
+              sessionId,
+            );
+            const frame = frameTree?.frame;
+            if (frame) documentKey = `${frame.id}:${frame.loaderId ?? ""}`;
+          } catch {}
+          const hasOtherOptionsBaseline = [...this.diffBaselines.keys()].some(
+            (key) => key.startsWith(`${targetId}\u0000`) && key !== diffKey,
+          );
+          diffInput = {
+            baseline,
+            hasOtherOptionsBaseline,
+            optionsKey,
+            documentKey,
+            spaEpoch: this.spaEpoch.get(targetId) ?? 0,
+          };
+        }
         let result;
         try {
-          result = await snapshotWith(sessionId);
+          result = await snapshotWith(sessionId, diffInput);
         } catch (error) {
           if (!/session.*not found/i.test(error?.message ?? "")) throw error;
           this.axSessions.delete(targetId);
+          this.axTargets.delete(sessionId);
+          this.pageEnabled.delete(sessionId);
           check();
           sessionId = await this.attachAx(targetId);
-          result = await snapshotWith(sessionId);
+          result = await snapshotWith(sessionId, diffInput);
         }
         check();
+        if (wantsDiff && diffInput && diffKey) {
+          // Seq CAS: a concurrent snapshot that committed first wins.
+          if ((this.diffSeq.get(diffKey) ?? 0) === startSeq) {
+            this.diffBaselines.set(diffKey, {
+              seq: startSeq + 1,
+              snapshotId: randomUUID(),
+              optionsKey: diffInput.optionsKey,
+              documentKey: diffInput.documentKey,
+              spaEpoch: diffInput.spaEpoch,
+              truncated: result.diffTruncated === true,
+              nodes: result.diffNodes ?? [],
+            });
+            this.diffSeq.set(diffKey, startSeq + 1);
+          }
+          delete result.diffNodes;
+          delete result.diffTruncated;
+        }
         return result;
       }
 
@@ -621,6 +697,17 @@ export class LinuxHost {
         invalid(`Unsupported Linux host operation: ${method}`);
     }
   }
+}
+
+function diffOptionsKey(options: any): string {
+  return [
+    options.mode ?? "legacy",
+    options.scope ?? "full_page",
+    options.root ?? 0,
+    options.includeStableLocator === true,
+    options.includeActionMarks !== false,
+    "prune2",
+  ].join("|");
 }
 
 export async function runLinuxHost(directory: string) {

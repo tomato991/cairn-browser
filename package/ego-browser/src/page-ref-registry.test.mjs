@@ -187,3 +187,15 @@ test("stale ref tombstones stay bounded for long-lived pages", () => {
   assert.equal(registry.isInvalidated("page-target", "1"), false);
   assert.equal(registry.isInvalidated("page-target", "10001"), true);
 });
+
+test("invalidateBackends marks only the removed backend nodes stale", () => {
+  const registry = new PageRefRegistry();
+  registry.merge("page", [
+    { backendNodeId: 11, frameProvenance: "page" },
+    { backendNodeId: 12, frameProvenance: "page" },
+  ]);
+  registry.invalidateBackends("page", [12]);
+  assert.equal(registry.isInvalidated("page", "11"), false);
+  assert.equal(registry.isInvalidated("page", "12"), true);
+  assert.equal(registry.forTarget("page").get("12"), undefined);
+});

@@ -503,3 +503,137 @@ test("viewport mode reports offscreen buckets and stays deterministic", async ()
   assert.ok(first.offscreen.below.nodes >= 2);
   assert.ok(first.offscreen.below.headings.includes("Welcome"));
 });
+
+test("diff snapshots fall back first and then report changes", async () => {
+  const makeTree = (rename) => {
+    const children = [];
+    const nodes = [
+      {
+        nodeId: "r",
+        backendDOMNodeId: 1,
+        role: { value: "RootWebArea" },
+        name: { value: "Demo" },
+        childIds: [],
+      },
+    ];
+    for (let index = 0; index < 20; index++) {
+      const id = index + 2;
+      const name = rename && index === 1 ? "Run now" : `Run ${index}`;
+      children.push(`b${index}`);
+      nodes.push({
+        nodeId: `b${index}`,
+        backendDOMNodeId: id,
+        role: { value: "button" },
+        name: { value: name },
+        childIds: [],
+      });
+    }
+    nodes[0].childIds = children;
+    return nodes;
+  };
+  const make = (nodes) =>
+    new LinuxSnapshot(async (method) => {
+      if (method === "Accessibility.getFullAXTree") return { nodes };
+      return {};
+    });
+  const input = {
+    hasOtherOptionsBaseline: false,
+    optionsKey: "k",
+    documentKey: "frame:loader",
+    spaEpoch: 0,
+  };
+  const first = await make(makeTree(false)).snapshot({ diff: true }, input);
+  assert.equal(first.diff.fullFallback, true);
+  assert.equal(first.diff.reason, "first");
+  assert.equal(first.diffText, first.content);
+  assert.ok(first.diffNodes.length >= 20);
+  const baseline = {
+    seq: 1,
+    snapshotId: "snap-1",
+    optionsKey: "k",
+    documentKey: "frame:loader",
+    spaEpoch: 0,
+    truncated: false,
+    nodes: first.diffNodes,
+  };
+  const second = await make(makeTree(true)).snapshot(
+    { diff: true },
+    { ...input, baseline },
+  );
+  assert.equal(second.diff.fullFallback, false);
+  assert.equal(second.diff.changed.length, 1);
+  assert.equal(second.diff.changed[0].role, "button");
+  assert.match(second.diffText, /Run now/);
+  const navigation = await make(makeTree(true)).snapshot(
+    { diff: true },
+    { ...input, baseline, documentKey: "frame:other" },
+  );
+  assert.equal(navigation.diff.reason, "navigation");
+  assert.equal(navigation.diff.fullFallback, true);
+});
+
+test("diff falls back on ref churn and on a too-large diff", async () => {
+  const buttons = (count) => {
+    const nodes = [
+      {
+        nodeId: "r",
+        backendDOMNodeId: 1,
+        role: { value: "RootWebArea" },
+        name: { value: "Demo" },
+        childIds: [],
+      },
+    ];
+    for (let index = 0; index < count; index++) {
+      nodes[0].childIds.push(`b${index}`);
+      nodes.push({
+        nodeId: `b${index}`,
+        backendDOMNodeId: index + 2,
+        role: { value: "button" },
+        name: { value: `Run ${index}` },
+        childIds: [],
+      });
+    }
+    return nodes;
+  };
+  const make = (nodes) =>
+    new LinuxSnapshot(async (method) => {
+      if (method === "Accessibility.getFullAXTree") return { nodes };
+      return {};
+    });
+  const input = {
+    hasOtherOptionsBaseline: false,
+    optionsKey: "k",
+    documentKey: "d",
+    spaEpoch: 0,
+  };
+  const first = await make(buttons(20)).snapshot({ diff: true }, input);
+  const baseline = {
+    seq: 1,
+    snapshotId: "s",
+    optionsKey: "k",
+    documentKey: "d",
+    spaEpoch: 0,
+    truncated: false,
+    nodes: first.diffNodes,
+  };
+  const churn = await make(buttons(4)).snapshot(
+    { diff: true },
+    { ...input, baseline },
+  );
+  assert.equal(churn.diff.fullFallback, true);
+  assert.equal(churn.diff.reason, "ref-churn");
+
+  const tinyFirst = await make(buttons(1)).snapshot({ diff: true }, input);
+  const tinyBaseline = {
+    ...baseline,
+    nodes: tinyFirst.diffNodes,
+  };
+  const tinyNext = buttons(1);
+  tinyNext[1].name = { value: "Completely different label" };
+  const tooLarge = await make(tinyNext).snapshot(
+    { diff: true },
+    { ...input, baseline: tinyBaseline },
+  );
+  assert.equal(tooLarge.diff.fullFallback, true);
+  assert.equal(tooLarge.diff.reason, "too-large");
+});

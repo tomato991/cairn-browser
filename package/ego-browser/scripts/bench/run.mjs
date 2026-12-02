@@ -284,6 +284,7 @@ async function main() {
     const metrics = {};
     const tokens = {};
     const workflows = {};
+    let reportDiffs = {};
     let hostStarted = false;
     const ensureHost = async () => {
       if (hostStarted) return;
@@ -369,6 +370,7 @@ async function main() {
         const payload = workerPayload(round.stdout);
         if (payload.error)
           errors.push({ stage: "ops", message: payload.error });
+        if (payload.diffs) reportDiffs = payload.diffs;
         for (const [key, samples] of Object.entries(payload.samples ?? {})) {
           if (Array.isArray(samples)) metrics[key] = summarize(samples);
           else metrics[key] = samples;
@@ -483,6 +485,7 @@ async function main() {
       metrics,
       tokens,
       workflows,
+      diffs: reportDiffs,
       errors,
     };
 

@@ -1,6 +1,16 @@
 import type { CdpCall } from "./bridge.js";
 import { egoError, invalid } from "./task-spaces.js";
 import { estimateTokens, truncateSnapshotName } from "../snapshot-tokens.js";
+import {
+  axNodeFields,
+  computeSnapshotDiff,
+  fallbackDiff,
+  fallbackReason,
+  weakNodeKey,
+  type DiffBaseline,
+  type DiffNode,
+  type SnapshotDiff,
+} from "./snapshot-diff.js";
 
 export type SnapshotMode = "full" | "interactive" | "text" | "legacy";
 
@@ -13,7 +23,16 @@ export interface SnapshotOptions {
   maxResultLength?: number;
   mode?: SnapshotMode;
   maxTokens?: number;
+  diff?: boolean;
 }
+
+export type SnapshotDiffInput = {
+  baseline?: DiffBaseline;
+  hasOtherOptionsBaseline: boolean;
+  optionsKey: string;
+  documentKey: string;
+  spaEpoch: number;
+};
 const interactiveRoles = new Set([
   "button",
   "link",
@@ -159,6 +178,7 @@ type PNode = {
   children: PNode[];
   tier: 0 | 1 | 2 | 3 | 4;
   loc?: string;
+  fields?: Record<string, string | number | boolean | null>;
 };
 
 type ProbeState = {
@@ -297,6 +317,7 @@ function makeNode(
     note: false,
     children,
     tier: 0,
+    fields: axNodeFields(node),
   };
 }
 
@@ -480,11 +501,13 @@ type RenderOptions = {
   maxResultLength?: number;
   dropped?: Set<PNode>;
   cleanup?: boolean;
+  collect?: boolean;
 };
 
 function renderTree(nodes: PNode[], options: RenderOptions) {
   const lines: string[] = [];
   const refs: Array<any> = [];
+  const records: DiffNode[] = [];
   let length = 0;
   const kept = new Map<PNode, boolean>();
   // A container that lost all its children and has no name is noise once a
@@ -503,9 +526,19 @@ function renderTree(nodes: PNode[], options: RenderOptions) {
     kept.set(node, result);
     return result;
   };
-  const visit = (node: PNode, depth: number) => {
+  const visit = (
+    node: PNode,
+    depth: number,
+    parentKey: string | undefined,
+    siblingIndex: number,
+    ancestors: Array<{ role: string; name: string }>,
+  ) => {
     if (options.dropped?.has(node)) return;
     if (options.cleanup && !isKept(node)) return;
+    const key =
+      node.id !== undefined
+        ? `b:${node.id}`
+        : weakNodeKey(parentKey, node.role, siblingIndex, node.name);
     let wrote = false;
     const displayName = node.note
       ? node.name
@@ -524,12 +557,47 @@ function renderTree(nodes: PNode[], options: RenderOptions) {
           frameProvenance: "page",
           ...(node.loc ? { loc: node.loc } : {}),
         });
+      if (options.collect)
+        records.push({
+          key,
+          ...(node.id === undefined ? {} : { backendNodeId: node.id }),
+          role: node.role,
+          name: node.name,
+          fields: node.fields,
+          order: records.length,
+          ...(parentKey === undefined ? {} : { parentKey }),
+          ancestors: ancestors.slice(0, 2),
+        });
     }
-    for (const child of node.children) visit(child, depth + (wrote ? 1 : 0));
+    const childAncestors = wrote
+      ? [{ role: node.role, name: node.name }, ...ancestors].slice(0, 2)
+      : ancestors;
+    const indices = new Map<string, number>();
+    for (const child of node.children) {
+      const index = indices.get(child.role) ?? 0;
+      indices.set(child.role, index + 1);
+      visit(
+        child,
+        depth + (wrote ? 1 : 0),
+        wrote ? key : parentKey,
+        index,
+        childAncestors,
+      );
+    }
   };
-  for (const node of nodes) visit(node, 0);
+  const indices = new Map<string, number>();
+  for (const node of nodes) {
+    const index = indices.get(node.role) ?? 0;
+    indices.set(node.role, index + 1);
+    visit(node, 0, undefined, index, []);
+  }
   const content = lines.join("\n");
-  return { content, refs, estTokens: estimateTokens(content) };
+  return {
+    content,
+    refs,
+    estTokens: estimateTokens(content),
+    ...(options.collect ? { nodes: records } : {}),
+  };
 }
 
 type DroppedCounts = { T1: number; T2: number; T3: number; T4: number };
@@ -586,6 +654,7 @@ type BudgetResult = {
   estTokens: number;
   droppedByTier: DroppedCounts;
   note?: string;
+  nodes?: DiffNode[];
 };
 
 function applyBudget(
@@ -593,23 +662,31 @@ function applyBudget(
   maxTokens: number,
   nameLimit: number,
   maxResultLength: number | undefined,
+  collect = false,
 ): BudgetResult {
   let currentLimit = nameLimit;
-  let rendered = renderTree(nodes, {
-    nameLimit: currentLimit,
-    maxResultLength,
-  });
+  const render = (
+    options: Omit<RenderOptions, "nameLimit" | "maxResultLength"> = {},
+  ) =>
+    renderTree(nodes, {
+      nameLimit: currentLimit,
+      maxResultLength,
+      collect,
+      ...options,
+    });
+  let rendered = render({});
   if (rendered.estTokens <= maxTokens) {
     return {
       content: rendered.content,
       refs: rendered.refs,
       estTokens: rendered.estTokens,
       droppedByTier: { T1: 0, T2: 0, T3: 0, T4: 0 },
+      ...(collect ? { nodes: rendered.nodes } : {}),
     };
   }
   // 1. Shrink long names before dropping any node.
   currentLimit = Math.min(currentLimit, budgetNameLimit);
-  rendered = renderTree(nodes, { nameLimit: currentLimit, maxResultLength });
+  rendered = render({});
   if (rendered.estTokens > maxTokens) {
     const dropped = new Set<PNode>();
     let last: BudgetTrial | undefined;
@@ -627,9 +704,7 @@ function applyBudget(
         const trial = new Set(dropped);
         for (let index = 0; index < count; index += 1)
           trial.add(candidates[index]);
-        const body = renderTree(nodes, {
-          nameLimit: currentLimit,
-          maxResultLength,
+        const body = render({
           dropped: trial,
           cleanup: trial.size > 0,
         });
@@ -665,11 +740,12 @@ function applyBudget(
     refs: rendered.refs,
     estTokens: rendered.estTokens,
     droppedByTier: { T1: 0, T2: 0, T3: 0, T4: 0 },
+    ...(collect ? { nodes: rendered.nodes } : {}),
   };
 }
 
 function finish(measured: {
-  body: { content: string; refs: Array<any> };
+  body: { content: string; refs: Array<any>; nodes?: DiffNode[] };
   note: string;
   counts: DroppedCounts;
 }): BudgetResult {
@@ -682,6 +758,7 @@ function finish(measured: {
     estTokens: estimateTokens(finalContent),
     droppedByTier: measured.counts,
     note: measured.note,
+    ...(measured.body.nodes ? { nodes: measured.body.nodes } : {}),
   };
 }
 
@@ -714,19 +791,74 @@ function validateOptions(opts: SnapshotOptions) {
     invalid("maxTokens requires a snapshot mode");
   if (opts.mode !== undefined && opts.interactiveOnly !== undefined)
     invalid("mode cannot be combined with interactiveOnly");
+  if (opts.diff !== undefined && typeof opts.diff !== "boolean")
+    invalid("diff must be a boolean");
   return scope;
+}
+
+function withDiff(
+  base: { content: string; refs: Array<any>; [key: string]: unknown },
+  diffContext: SnapshotDiffInput | undefined,
+  records: DiffNode[] | undefined,
+  truncated: boolean,
+) {
+  if (!diffContext) return base;
+  const fullTokens = estimateTokens(base.content);
+  const reason = fallbackReason({
+    baseline: diffContext.baseline,
+    hasOtherOptionsBaseline: diffContext.hasOtherOptionsBaseline,
+    documentKey: diffContext.documentKey,
+    spaEpoch: diffContext.spaEpoch,
+    optionsKey: diffContext.optionsKey,
+    truncated,
+  });
+  if (reason)
+    return {
+      ...base,
+      diff: fallbackDiff(diffContext.baseline, reason),
+      diffText: base.content,
+      diffNodes: records ?? [],
+      diffTruncated: truncated,
+    };
+  const computed = computeSnapshotDiff(
+    diffContext.baseline as DiffBaseline,
+    records ?? [],
+    fullTokens,
+  );
+  let fallback: "ref-churn" | "too-large" | undefined;
+  if (computed.baselineMissingRatio > 0.5) fallback = "ref-churn";
+  else if (estimateTokens(computed.diffText) > fullTokens * 0.3)
+    fallback = "too-large";
+  if (fallback)
+    return {
+      ...base,
+      diff: fallbackDiff(diffContext.baseline, fallback),
+      diffText: base.content,
+      diffNodes: records ?? [],
+      diffTruncated: truncated,
+    };
+  return {
+    ...base,
+    diff: computed.diff,
+    diffText: computed.diffText,
+    diffNodes: records ?? [],
+    diffTruncated: truncated,
+  };
 }
 
 export class LinuxSnapshot {
   constructor(private cdp: CdpCall) {}
-  async snapshot(opts: SnapshotOptions = {}) {
+  async snapshot(opts: SnapshotOptions = {}, diffInput?: SnapshotDiffInput) {
     const scope = validateOptions(opts);
     const mode = opts.mode;
+    const wantsDiff =
+      opts.diff === true && process.env.EGO_SNAPSHOT_DIFF !== "0";
+    const diffContext = wantsDiff ? diffInput : undefined;
     const pruning =
       mode !== undefined &&
       mode !== "legacy" &&
       process.env.EGO_SNAPSHOT_PRUNE !== "0";
-    if (!pruning) return this.legacySnapshot(opts, scope);
+    if (!pruning) return this.legacySnapshot(opts, scope, diffContext);
     try {
       const { root, tree, nodes } = await this.axTree(scope, opts.root);
       const state = { order: 0 };
@@ -758,27 +890,36 @@ export class LinuxSnapshot {
       let refs: Array<any>;
       let estTokens: number;
       let droppedByTier: DroppedCounts | null = null;
+      let records: DiffNode[] | undefined;
       if (opts.maxTokens !== undefined) {
         const budget = applyBudget(
           treeNodes,
           opts.maxTokens,
           maxName,
           opts.maxResultLength,
+          Boolean(diffContext),
         );
         content = budget.content;
         refs = budget.refs;
         estTokens = budget.estTokens;
         droppedByTier = budget.droppedByTier;
+        records = budget.nodes;
       } else {
         const rendered = renderTree(treeNodes, {
           nameLimit: maxName,
           maxResultLength: opts.maxResultLength,
+          collect: Boolean(diffContext),
         });
         content = rendered.content;
         refs = rendered.refs;
         estTokens = rendered.estTokens;
+        records = (rendered as { nodes?: DiffNode[] }).nodes;
       }
-      return {
+      const truncated = Boolean(
+        droppedByTier &&
+        Object.values(droppedByTier).some((count) => count > 0),
+      );
+      const base = {
         content,
         refs,
         ...(offscreen ? { offscreen } : {}),
@@ -789,6 +930,7 @@ export class LinuxSnapshot {
           ...(droppedByTier ? { droppedByTier } : {}),
         },
       };
+      return withDiff(base, diffContext, records, truncated);
     } catch (error) {
       if (error.error_code) throw error;
       throw egoError("EGO_SNAPSHOT_FAILED", error.message ?? String(error));
@@ -818,7 +960,11 @@ export class LinuxSnapshot {
   }
 
   /** The original output path. Kept verbatim so default output stays stable. */
-  private async legacySnapshot(opts: SnapshotOptions, scope: string) {
+  private async legacySnapshot(
+    opts: SnapshotOptions,
+    scope: string,
+    diffContext?: SnapshotDiffInput,
+  ) {
     try {
       await this.cdp("Accessibility.enable");
       const { nodes = [] } = await this.cdp("Accessibility.getFullAXTree");
@@ -900,13 +1046,30 @@ export class LinuxSnapshot {
       }
       const refs: Array<any> = [];
       const lines: string[] = [];
+      const records: DiffNode[] = [];
       const emitted = new Set<string>();
+      const collect = Boolean(diffContext);
       let length = 0;
-      const visit = (node: any, depth: number) => {
+      const visit = (
+        node: any,
+        depth: number,
+        parentKey: string | undefined,
+        siblingIndex: number,
+        ancestors: Array<{ role: string; name: string }>,
+      ) => {
         if (!node || emitted.has(node.nodeId)) return;
         const decision = decisions.get(node.nodeId);
         if (!decision) return;
         emitted.add(node.nodeId);
+        const key =
+          decision.id !== undefined
+            ? `b:${decision.id}`
+            : weakNodeKey(
+                parentKey,
+                decision.role,
+                siblingIndex,
+                decision.name,
+              );
         let wrote = false;
         if (decision.include) {
           const line = `${"  ".repeat(depth)}${decision.role}${decision.name ? ` ${JSON.stringify(decision.name)}` : ""}${decision.id ? ` [ref=${decision.id}]` : ""}`;
@@ -925,13 +1088,53 @@ export class LinuxSnapshot {
                 frameProvenance: "page",
                 ...(decision.loc ? { loc: decision.loc } : {}),
               });
+            if (collect)
+              records.push({
+                key,
+                ...(decision.id === undefined
+                  ? {}
+                  : { backendNodeId: decision.id }),
+                role: decision.role,
+                name: decision.name,
+                fields: axNodeFields(node),
+                order: records.length,
+                ...(parentKey === undefined ? {} : { parentKey }),
+                ancestors: ancestors.slice(0, 2),
+              });
           }
         }
-        for (const child of node.childIds ?? [])
-          visit(tree.get(child), depth + (wrote ? 1 : 0));
+        const childAncestors = wrote
+          ? [{ role: decision.role, name: decision.name }, ...ancestors].slice(
+              0,
+              2,
+            )
+          : ancestors;
+        const indices = new Map<string, number>();
+        for (const child of node.childIds ?? []) {
+          const childNode = tree.get(child);
+          const role = childNode?.role?.value ?? "generic";
+          const index = indices.get(role) ?? 0;
+          indices.set(role, index + 1);
+          visit(
+            childNode,
+            depth + (wrote ? 1 : 0),
+            wrote ? key : parentKey,
+            index,
+            childAncestors,
+          );
+        }
       };
-      visit(root, 0);
-      return { content: lines.join("\n"), refs };
+      const indices = new Map<string, number>();
+      const rootRole = root.role?.value ?? "generic";
+      indices.set(rootRole, 1);
+      visit(root, 0, undefined, 0, []);
+      const content = lines.join("\n");
+      return withDiff(
+        { content, refs },
+        diffContext,
+        collect ? records : undefined,
+        false,
+      );
     } catch (error) {
       if (error.error_code) throw error;
       throw egoError("EGO_SNAPSHOT_FAILED", error.message ?? String(error));

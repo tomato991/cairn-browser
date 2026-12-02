@@ -259,6 +259,39 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
         "positiveInteger",
         "Approximate token budget for the content; requires mode. Dropped content is reported with a truncated note line.",
       ),
+      diff: option(
+        "boolean",
+        "Include a diff against the previous successful diff snapshot of the same target, options and document.",
+      ),
+    },
+  },
+  {
+    name: "Page.snapshotDiff",
+    signature:
+      "await page.snapshotDiff({ scope?, root?, mode?, maxTokens?, includeActionMarks?, includeStableLocator? })",
+    summary:
+      "Return { text, diff } where text is the diff-formatted snapshot and diff is the structured change set.",
+    options: {
+      scope: option(
+        "string",
+        "Snapshot scope; defaults to only_within_viewport.",
+        ["full_page", "only_within_viewport", "subtree"],
+      ),
+      root: option(
+        "nonEmptyString",
+        "Valid Page snapshot ref such as @21; required only when scope is subtree.",
+      ),
+      includeActionMarks: option("boolean", "Include action marks."),
+      includeStableLocator: option("boolean", "Include stable locators."),
+      mode: option(
+        "string",
+        "Linux pruning mode; omit for the unpruned output.",
+        ["full", "interactive", "text", "legacy"],
+      ),
+      maxTokens: option(
+        "positiveInteger",
+        "Approximate token budget; requires mode.",
+      ),
     },
   },
   {

@@ -47,7 +47,9 @@ workspace directories, and stops the host and the fixture servers on exit
   `chars/bytes/lines/refs`, `tokens_v1` (heuristic-v1) and `tokens_b4`
   (UTF-8 bytes / 4). `tokens_external` is present only when a tokenizer command
   is configured; different tokenizers are never compared with each other.
-  Ops also record `snapshot.mode.<mode>.<fixture>` first-snapshot timings.
+  Ops also record `snapshot.mode.<mode>.<fixture>` first-snapshot timings and
+  `snapshot.diff.<fixture>` for the form/SPA/table change scenarios; the report
+  carries the resulting full/diff token counts and savings.
 - Workflows: form fill, SPA route changes, and a table row action. `naive_total`
   is the sum of a full snapshot after every action; `ideal_total` is the first
   snapshot plus the token count of lines that are new in later snapshots;

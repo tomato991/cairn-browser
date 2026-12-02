@@ -35,7 +35,9 @@ async function runOps() {
   const iterations = config.samples ?? 20;
   const task = await taskSpace("bench-ops");
   const page = await task.newPage();
+  ego.useTaskSpace(task.spaceId);
   const shotPath = (name) => `${config.shotDir}/${name}.png`;
+  const diffs = {};
 
   const cycle = async (index) => {
     const rotated = fixtures.map(
@@ -64,6 +66,36 @@ async function runOps() {
           page.snapshot({ scope: "full_page", mode }),
         );
       }
+      if (["form", "spa", "table"].includes(fixture.name)) {
+        await page.goto(fixture.url);
+        await settle(page, fixture);
+        const baseline = await ego.snapshot({
+          scope: "full_page",
+          diff: true,
+        });
+        if (fixture.name === "form") await page.fill("#f1", "Ada");
+        else if (fixture.name === "spa") {
+          await page.click("#bench-action");
+          await page.waitForTimeout(120);
+        } else {
+          await page.click("#row-action-50");
+          await page.waitForTimeout(50);
+        }
+        const started = performance.now();
+        const diffed = await ego.snapshot({ scope: "full_page", diff: true });
+        const ms = performance.now() - started;
+        if (recording) add(`snapshot.diff.${fixture.name}`, ms);
+        const fullTokens = tokens.estimateTokens(baseline.content ?? "");
+        const diffTokens = tokens.estimateTokens(diffed.diffText ?? "");
+        diffs[fixture.name] = {
+          fullTokens,
+          diffTokens,
+          saved: fullTokens ? 1 - diffTokens / fullTokens : 0,
+          fallback: Boolean(diffed.diff?.fullFallback),
+          reason: diffed.diff?.reason ?? null,
+          ms,
+        };
+      }
     }
   };
 
@@ -79,13 +111,9 @@ async function runOps() {
     await fresh.close().catch(() => {});
     await cycle(index);
   }
-  samples["snapshot.diff"] = {
-    skipped: true,
-    reason: "diff snapshot not implemented",
-  };
   await page.close().catch(() => {});
   await task.finish({ keep: [] }).catch(() => {});
-  emit({ mode: "ops", samples });
+  emit({ mode: "ops", samples, diffs });
 }
 
 async function runTokens() {

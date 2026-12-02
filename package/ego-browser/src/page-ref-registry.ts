@@ -125,6 +125,18 @@ export class PageRefRegistry {
     return this.#rebuild(targetId);
   }
 
+  /** Mark refs for specific backend nodes inactive (full-page diff removals). */
+  invalidateBackends(targetId: string, backendNodeIds: number[]): void {
+    assertTargetId(targetId);
+    const state = this.#states.get(targetId);
+    if (!state) return;
+    const ids = new Set(backendNodeIds);
+    for (const ref of state.refs)
+      if (ref.backendNodeId !== undefined && ids.has(ref.backendNodeId))
+        ref.active = false;
+    this.#rebuild(targetId);
+  }
+
   invalidate(targetId: string): void {
     assertTargetId(targetId);
     const state = this.#states.get(targetId);

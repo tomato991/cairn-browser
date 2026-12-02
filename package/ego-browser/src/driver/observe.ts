@@ -29,6 +29,7 @@ export type SnapshotOptions = {
   includeStableLocator?: boolean;
   mode?: "full" | "interactive" | "text" | "legacy";
   maxTokens?: number;
+  diff?: boolean;
 };
 
 /** Pruning options are a Linux-host extension; native ego drops them. */
@@ -41,7 +42,7 @@ function isLinuxHost() {
 
 function stripPruningOptions(options: SnapshotOptions): SnapshotOptions {
   if (isLinuxHost()) return options;
-  const { mode, maxTokens, ...rest } = options;
+  const { mode, maxTokens, diff, ...rest } = options;
   return rest;
 }
 
