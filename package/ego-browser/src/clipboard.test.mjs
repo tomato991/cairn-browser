@@ -171,10 +171,74 @@ test("clipboard transactions are serialized within one runtime", async () => {
   ]);
 });
 
-test("paste explains the supported clipboard platforms", async () => {
+test("paste explains how to install a Linux clipboard backend", async () => {
   await assert.rejects(
-    () => __testing.beginNativeClipboardTransaction("temporary", "linux"),
-    /requires macOS or Windows clipboard support.*insertText/,
+    () =>
+      __testing.beginLinuxClipboardTransaction("temporary", { backend: null }),
+    /requires wl-clipboard or xclip.*insertText/,
+  );
+});
+
+test("Linux paste publishes text and restores the previous clipboard", async () => {
+  let clipboard = "before";
+  const backend = {
+    kind: "test",
+    async read() {
+      return clipboard;
+    },
+    async write(text) {
+      clipboard = text;
+    },
+  };
+  const transaction = await __testing.beginLinuxClipboardTransaction(
+    "temporary",
+    { backend },
+  );
+  assert.equal(clipboard, "temporary");
+  assert.equal(await transaction.finish(), "restored");
+  assert.equal(clipboard, "before");
+});
+
+test("Linux paste leaves a clipboard replaced by another process alone", async () => {
+  let clipboard = "before";
+  const backend = {
+    kind: "test",
+    async read() {
+      return clipboard;
+    },
+    async write(text) {
+      clipboard = text;
+    },
+  };
+  const transaction = await __testing.beginLinuxClipboardTransaction(
+    "temporary",
+    { backend },
+  );
+  clipboard = "user copied something";
+  assert.equal(await transaction.finish(), "changed");
+  assert.equal(clipboard, "user copied something");
+});
+
+test("Linux clipboard detection prefers Wayland tools and falls back to xclip", () => {
+  const wayland = __testing.detectLinuxClipboardBackend(
+    { WAYLAND_DISPLAY: "wayland-0", DISPLAY: ":0" },
+    () => true,
+  );
+  assert.equal(wayland?.kind, "wl-copy");
+
+  const x11 = __testing.detectLinuxClipboardBackend(
+    { WAYLAND_DISPLAY: "wayland-0", DISPLAY: ":0" },
+    (command) => command === "xclip",
+  );
+  assert.equal(x11?.kind, "xclip");
+
+  assert.equal(
+    __testing.detectLinuxClipboardBackend({ DISPLAY: ":0" }, () => false),
+    null,
+  );
+  assert.equal(
+    __testing.detectLinuxClipboardBackend({}, () => true),
+    null,
   );
 });
 

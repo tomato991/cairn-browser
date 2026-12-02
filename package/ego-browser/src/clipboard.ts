@@ -3,7 +3,16 @@ import {
   type ChildProcess,
   type SpawnOptions,
 } from "node:child_process";
-import { win32 } from "node:path";
+import {
+  accessSync,
+  closeSync,
+  constants,
+  openSync,
+  statSync,
+  unlinkSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join, win32 } from "node:path";
 import type { Writable } from "node:stream";
 
 export type ClipboardTransactionStatus = "restored" | "changed";
@@ -117,11 +126,257 @@ function beginNativeClipboardTransaction(
 ): Promise<ClipboardTransaction> {
   if (platform === "darwin") return beginDarwinClipboardTransaction(input);
   if (platform === "win32") return beginWin32ClipboardTransaction(input);
+  if (platform === "linux") return beginLinuxClipboardTransaction(input);
   return Promise.reject(
     new Error(
-      "page.keyboard.paste requires macOS or Windows clipboard support; use page.keyboard.insertText() for plain text",
+      "page.keyboard.paste requires macOS, Windows, or Linux clipboard support; use page.keyboard.insertText() for plain text",
     ),
   );
+}
+
+export type LinuxClipboardBackend = {
+  kind: string;
+  read(): Promise<string | null>;
+  write(text: string): Promise<void>;
+};
+
+function commandOnPath(command: string, env: NodeJS.ProcessEnv = process.env) {
+  for (const dir of (env.PATH ?? "").split(delimiter)) {
+    if (!dir) continue;
+    try {
+      accessSync(join(dir, command), constants.X_OK);
+      return true;
+    } catch {
+      // Try the next PATH entry.
+    }
+  }
+  return false;
+}
+
+function runClipboardTool(
+  command: string,
+  args: string[],
+  input: string | undefined,
+  { allowFailure = false }: { allowFailure?: boolean } = {},
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    const chunks: Buffer[] = [];
+    let stderr = "";
+    child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (chunk: string) => {
+      if (stderr.length < 4096) stderr += chunk;
+    });
+    child.once("error", reject);
+    child.once("close", (code) => {
+      if (code === 0 || allowFailure) {
+        resolve(Buffer.concat(chunks).toString("utf8"));
+        return;
+      }
+      const detail = stderr.trim();
+      reject(
+        new Error(
+          `${command} exited with code ${code}${detail ? `: ${detail}` : ""}`,
+        ),
+      );
+    });
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(input ?? "", "utf8");
+  });
+}
+
+/**
+ * Publish clipboard text. X11/Wayland owners fork a daemon that keeps the
+ * selection alive and inherits the parent's pipes, so `close` never fires on
+ * `spawn`; settle on `exit` and drop the daemon's inherited pipe handles.
+ */
+function writeClipboardTool(
+  command: string,
+  args: string[],
+  input: string,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      stdio: ["pipe", "ignore", "pipe"],
+      windowsHide: true,
+    });
+    let stderr = "";
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (chunk: string) => {
+      if (stderr.length < 4096) stderr += chunk;
+    });
+    child.once("error", reject);
+    child.once("exit", (code, signal) => {
+      child.stderr?.destroy();
+      if (code === 0) {
+        resolve();
+        return;
+      }
+      const detail = stderr.trim();
+      reject(
+        new Error(
+          `${command} exited ${
+            signal ? `on ${signal}` : `with code ${code}`
+          }${detail ? `: ${detail}` : ""}`,
+        ),
+      );
+    });
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(input, "utf8");
+  });
+}
+
+/**
+ * Detect a usable Linux clipboard owner. Wayland sessions prefer wl-copy /
+ * wl-paste; X11 sessions fall back to xclip. Returns null when neither tool
+ * can be reached so the caller can explain how to install one.
+ */
+export function detectLinuxClipboardBackend(
+  env: NodeJS.ProcessEnv = process.env,
+  hasCommand: (command: string) => boolean = (command) =>
+    commandOnPath(command, env),
+): LinuxClipboardBackend | null {
+  if (env.WAYLAND_DISPLAY && hasCommand("wl-copy") && hasCommand("wl-paste")) {
+    return {
+      kind: "wl-copy",
+      read: () =>
+        runClipboardTool("wl-paste", ["--no-newline"], undefined, {
+          allowFailure: true,
+        }),
+      write: (text) =>
+        writeClipboardTool(
+          "wl-copy",
+          ["--type", "text/plain;charset=utf-8"],
+          text,
+        ),
+    };
+  }
+  if (env.DISPLAY && hasCommand("xclip")) {
+    return {
+      kind: "xclip",
+      read: () =>
+        runClipboardTool(
+          "xclip",
+          ["-selection", "clipboard", "-o"],
+          undefined,
+          {
+            allowFailure: true,
+          },
+        ),
+      write: (text) =>
+        writeClipboardTool("xclip", ["-selection", "clipboard", "-i"], text),
+    };
+  }
+  return null;
+}
+
+const LINUX_CLIPBOARD_LOCK = join(tmpdir(), "ego-browser-clipboard.lock");
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function acquireLinuxClipboardLock(): Promise<() => void> {
+  const deadline = Date.now() + 5000;
+  while (true) {
+    try {
+      const fd = openSync(LINUX_CLIPBOARD_LOCK, "wx");
+      closeSync(fd);
+      return () => {
+        try {
+          unlinkSync(LINUX_CLIPBOARD_LOCK);
+        } catch {
+          // Another transaction already removed it.
+        }
+      };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      try {
+        if (Date.now() - statSync(LINUX_CLIPBOARD_LOCK).mtimeMs > 30000) {
+          unlinkSync(LINUX_CLIPBOARD_LOCK);
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (Date.now() >= deadline) {
+        throw new Error("another ego-browser process is using the clipboard");
+      }
+      await delay(20);
+    }
+  }
+}
+
+/**
+ * Keep the previous Linux clipboard text around while `input.text` is
+ * published, then restore it unless another process replaced it first.
+ */
+export async function beginLinuxClipboardTransaction(
+  input: ClipboardInput,
+  {
+    backend = detectLinuxClipboardBackend(),
+    useLock = true,
+  }: {
+    backend?: LinuxClipboardBackend | null;
+    useLock?: boolean;
+  } = {},
+): Promise<ClipboardTransaction> {
+  if (!backend) {
+    throw new Error(
+      "page.keyboard.paste requires wl-clipboard or xclip on Linux; install wl-clipboard (Wayland) or xclip (X11), or use page.keyboard.insertText() for plain text",
+    );
+  }
+  const content = typeof input === "string" ? { text: input } : input;
+  const release = useLock ? await acquireLinuxClipboardLock() : () => {};
+  let saved: string | null = null;
+  try {
+    saved = await backend.read();
+  } catch {
+    saved = null;
+  }
+  try {
+    // HTML representations have no portable multi-target owner through these
+    // one-shot commands, so Linux paste uses the plain-text fallback.
+    await backend.write(content.text);
+  } catch (error) {
+    release();
+    throw new Error(
+      `could not set the Linux clipboard through ${backend.kind}: ${(error as Error).message}`,
+      { cause: error },
+    );
+  }
+
+  let finished = false;
+  return {
+    async finish() {
+      if (finished) throw new Error("clipboard transaction already finished");
+      finished = true;
+      try {
+        let current: string | null = null;
+        try {
+          current = await backend.read();
+        } catch {
+          current = null;
+        }
+        if (current !== null && current !== content.text) return "changed";
+        try {
+          await backend.write(saved ?? "");
+        } catch (error) {
+          throw new Error(
+            `could not restore the Linux clipboard through ${backend.kind}: ${(error as Error).message}`,
+            { cause: error },
+          );
+        }
+        return "restored";
+      } finally {
+        release();
+      }
+    },
+  };
 }
 
 type ClipboardHost = {
@@ -669,7 +924,9 @@ const WIN32_CLIPBOARD_HOST_COMMAND = Buffer.from(
 
 export const __testing = {
   beginNativeClipboardTransaction,
+  beginLinuxClipboardTransaction,
   beginWin32ClipboardTransaction,
+  detectLinuxClipboardBackend,
   windowsHtmlClipboardFormat,
   WIN32_CLIPBOARD_HOST,
 };
