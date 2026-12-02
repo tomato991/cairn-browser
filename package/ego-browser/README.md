@@ -25,6 +25,45 @@ console.log(await page.snapshot())
 EOF
 ```
 
+## MCP server
+
+`ego-browser mcp` serves the browser helpers over MCP stdio (newline-delimited
+JSON-RPC 2.0). stdout carries protocol frames only; diagnostics go to stderr.
+The server exposes 11 tools: `browser`, `task_space`, `tabs`, `navigate`,
+`snapshot`, `act`, `fill_form`, `wait`, `network`, `screenshot` and `pdf`.
+
+Claude Desktop (`claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "ego-browser": { "command": "ego-browser", "args": ["mcp"] }
+  }
+}
+```
+
+Cursor (`.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "ego-browser": { "command": "ego-browser", "args": ["mcp"] }
+  }
+}
+```
+
+Codex (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.ego-browser]
+command = "ego-browser"
+args = ["mcp"]
+```
+
+Rollback and narrowing: `EGO_MCP_DISABLE=1` disables the server,
+`EGO_MCP_TOOLS=snapshot,network` exposes only the named tools, and
+`EGO_MCP_READONLY=1` keeps read-only tools only.
+
 Local invocation without the browser (for debugging the helper bundle itself) reads stdin:
 
 ```bash

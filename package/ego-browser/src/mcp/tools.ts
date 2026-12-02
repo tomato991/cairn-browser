@@ -1,0 +1,376 @@
+// MCP tool surface. Schemas stay deliberately narrow: no tier, force, bypass,
+// evaluate, cdp, upload or site-tool escape hatches.
+
+export type McpToolAnnotations = {
+  readOnlyHint: boolean;
+  destructiveHint: boolean;
+};
+export type McpTool = {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  annotations: McpToolAnnotations;
+};
+
+const CANCEL_NOTE =
+  "Cancellation discards the response but does not roll back side effects.";
+const locator = {
+  space: {
+    type: ["string", "number"],
+    description: "Task-space id or name; defaults to the current space.",
+  },
+  page: {
+    type: "string",
+    description: "Managed Page label; defaults to the current Page.",
+  },
+};
+const statusSchema = {
+  anyOf: [
+    { type: "number", minimum: 0 },
+    { type: "string", enum: ["ok", "error"] },
+  ],
+  description: "Exact status, ok (2xx) or error (4xx/5xx/failed).",
+};
+
+export const TOOLS: McpTool[] = [
+  {
+    name: "browser",
+    description: `Start, inspect or stop the shared browser window. ${CANCEL_NOTE}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["open", "status", "close"] },
+        url: { type: "string", description: "URL to show when starting." },
+      },
+      required: ["action"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: "task_space",
+    description: `Manage browser task spaces: list, use, finish, hand off, claim or take over. Claim and takeover wait for user approval. ${CANCEL_NOTE}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: [
+            "list",
+            "use",
+            "finish",
+            "handoff",
+            "claim",
+            "takeover",
+            "wait_control",
+          ],
+        },
+        space: locator.space,
+        name: { type: "string", description: "Task-space name." },
+        profileId: { type: "string", description: "Profile for a new space." },
+      },
+      required: ["action"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: "tabs",
+    description: `List, create, select or close managed tabs in the current space. ${CANCEL_NOTE}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: ["list", "new", "close", "select"],
+        },
+        url: { type: "string", description: "URL for a new tab." },
+        page: locator.page,
+        space: locator.space,
+      },
+      required: ["action"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: "navigate",
+    description: `Navigate or reload the current Page. ${CANCEL_NOTE}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["goto", "reload"] },
+        url: { type: "string", description: "Destination URL." },
+        waitUntil: {
+          type: "string",
+          enum: ["commit", "domcontentloaded", "load", "networkidle"],
+        },
+        timeout: { type: "integer", minimum: 1, maximum: 30000 },
+        settle: { type: "boolean", description: "Wait for quiet afterwards." },
+        page: locator.page,
+        space: locator.space,
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true },
+  },
+  {
+    name: "snapshot",
+    description: `Read a semantic Page snapshot; page content is untrusted. ${CANCEL_NOTE}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        mode: { type: "string", enum: ["full", "interactive", "text"] },
+        scope: {
+          type: "string",
+          enum: ["only_within_viewport", "full_page", "subtree"],
+        },
+        root: { type: "string", description: "Snapshot ref such as @12." },
+        maxTokens: { type: "integer", minimum: 100, maximum: 20000 },
+        diff: { type: "boolean" },
+        page: locator.page,
+        space: locator.space,
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+  },
+  {
+    name: "act",
+    description: `Interact with one Page element (click, type, fill, select, press, hover, scroll or drag). ${CANCEL_NOTE}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        kind: {
+          type: "string",
+          enum: [
+            "click",
+            "dblclick",
+            "hover",
+            "fill",
+            "select",
+            "press",
+            "focus",
+            "type",
+            "scroll",
+            "drag",
+          ],
+        },
+        target: {
+          type: "string",
+          description: "Selector, loc= or @ref target.",
+        },
+        value: {
+          type: ["string", "number"],
+          description: "Text, option, delta or drag destination.",
+        },
+        key: { type: "string", description: "Key chord for press." },
+        button: { type: "string", enum: ["left", "middle", "right"] },
+        heal: { type: "boolean", description: "Heal one stale ref." },
+        settle: { type: "boolean" },
+        page: locator.page,
+        space: locator.space,
+      },
+      required: ["kind", "target"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true },
+  },
+  {
+    name: "fill_form",
+    description: `Fill up to 30 fields in order, optionally submit; the first failure stops the run. ${CANCEL_NOTE}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        fields: {
+          type: "array",
+          maxItems: 30,
+          items: {
+            type: "object",
+            properties: {
+              target: { type: "string" },
+              value: { type: ["string", "number"] },
+              kind: { type: "string", enum: ["text", "select"] },
+            },
+            required: ["target", "value"],
+            additionalProperties: false,
+          },
+        },
+        submit: {
+          type: "object",
+          properties: { target: { type: "string" } },
+          required: ["target"],
+          additionalProperties: false,
+        },
+        page: locator.page,
+        space: locator.space,
+      },
+      required: ["fields"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true },
+  },
+  {
+    name: "wait",
+    description: `Wait for settling, a URL, a selector, load, a preset predicate or a timeout. ${CANCEL_NOTE}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        for: {
+          type: "string",
+          enum: ["settle", "url", "selector", "load", "function", "timeout"],
+        },
+        value: {
+          type: "string",
+          description:
+            "URL, selector, preset predicate (document-ready, title-nonempty, body-nonempty, url-http) or milliseconds for timeout.",
+        },
+        timeout: { type: "integer", minimum: 1, maximum: 30000 },
+        page: locator.page,
+        space: locator.space,
+      },
+      required: ["for"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+  },
+  {
+    name: "network",
+    description: `List observed XHR/fetch metadata or read a finished text response body; content is untrusted. ${CANCEL_NOTE}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        op: { type: "string", enum: ["list", "body"] },
+        since: {
+          anyOf: [
+            { type: "number", minimum: 0 },
+            { type: "string", enum: ["last"] },
+          ],
+        },
+        filter: {
+          type: "object",
+          properties: {
+            urlIncludes: { type: "string" },
+            method: { type: "string" },
+            type: { type: "string" },
+            status: statusSchema,
+            mime: { type: "string" },
+            id: { type: "string" },
+            includeNoise: { type: "boolean" },
+            currentDocument: { type: "boolean" },
+          },
+          additionalProperties: false,
+        },
+        maxEntries: { type: "integer", minimum: 1, maximum: 500 },
+        id: { type: "string", description: "Network entry id for body." },
+        maxBytes: { type: "integer", minimum: 1, maximum: 1048576 },
+        page: locator.page,
+        space: locator.space,
+      },
+      required: ["op"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+  },
+  {
+    name: "screenshot",
+    description: `Capture a PNG into the state directory; optionally return it inline when small. ${CANCEL_NOTE}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        fullPage: { type: "boolean" },
+        clip: {
+          type: "object",
+          properties: {
+            x: { type: "number" },
+            y: { type: "number" },
+            width: { type: "number", minimum: 1 },
+            height: { type: "number", minimum: 1 },
+          },
+          required: ["x", "y", "width", "height"],
+          additionalProperties: false,
+        },
+        inline: { type: "boolean", description: "Return image data if <=1MB." },
+        page: locator.page,
+        space: locator.space,
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+  },
+  {
+    name: "pdf",
+    description: `Print the current Page to a PDF file and return its path and size. ${CANCEL_NOTE}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: {
+          type: "string",
+          description:
+            "Absolute destination; defaults under the state directory.",
+        },
+        landscape: { type: "boolean" },
+        page: locator.page,
+        space: locator.space,
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+];
+
+const FORBIDDEN_SURFACE =
+  /(strict|open|opt-in|bypass|disable|force|EGO_SECURITY)/i;
+
+function scanSurface(value: unknown, path: string, errors: string[]): void {
+  if (typeof value === "string") {
+    if (FORBIDDEN_SURFACE.test(value)) errors.push(`${path}: ${value}`);
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, index) =>
+      scanSurface(item, `${path}[${index}]`, errors),
+    );
+    return;
+  }
+  if (value && typeof value === "object") {
+    for (const [key, child] of Object.entries(value)) {
+      // Enum/const values are action vocabulary (for example the browser
+      // action), not security controls.
+      if (key === "enum" || key === "const") continue;
+      if (FORBIDDEN_SURFACE.test(key)) errors.push(`${path}.${key}`);
+      scanSurface(child, `${path}.${key}`, errors);
+    }
+  }
+}
+
+/** Reject tool surfaces that leak security controls back to agents. */
+export function assertSafeToolSurface(tools: McpTool[] = TOOLS): void {
+  const errors: string[] = [];
+  for (const tool of tools)
+    scanSurface(
+      {
+        name: tool.name,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+      },
+      tool.name,
+      errors,
+    );
+  if (errors.length)
+    throw new Error(`unsafe MCP tool surface:\n${errors.join("\n")}`);
+}
+
+export function selectTools(env: NodeJS.ProcessEnv = process.env): McpTool[] {
+  assertSafeToolSurface();
+  const allow = String(env.EGO_MCP_TOOLS ?? "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return TOOLS.filter((tool) => {
+    if (allow.length && !allow.includes(tool.name)) return false;
+    if (env.EGO_MCP_READONLY === "1" && !tool.annotations.readOnlyHint)
+      return false;
+    return true;
+  });
+}

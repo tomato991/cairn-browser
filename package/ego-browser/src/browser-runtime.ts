@@ -1990,3 +1990,23 @@ export async function auditNetworkBody(entry: {
     // Auditing must not turn a successful body read into a failure.
   }
 }
+
+/** Best-effort host audit for one MCP tools/call; never blocks the tool. */
+export async function auditMcpCall(entry: {
+  tool: string;
+  kind: string;
+  ok: boolean;
+  taskSpace?: number;
+  origin?: string;
+  clientInfo?: Record<string, unknown>;
+  params?: Record<string, unknown>;
+}): Promise<void> {
+  try {
+    if (!isBrowserRuntime()) return;
+    const ego: any = browserEgo();
+    if (typeof ego?.mcpAudit !== "function") return;
+    await ego.mcpAudit(entry);
+  } catch {
+    // Auditing must not turn a tool call into a failure.
+  }
+}

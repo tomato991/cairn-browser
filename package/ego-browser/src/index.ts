@@ -120,10 +120,11 @@ export function installEgoSdk(
     installLifecycleFlush(process.stdout);
   }
   if (target.ego && typeof target.ego === "object") {
-    void emitUpdateNotice(target.ego, (line) => {
-      if (usingDefaultCliLog) bufferOutput(`${line}\n`);
-      else cliLogFn(line);
-    });
+    if (process.env.EGO_BROWSER_MCP !== "1")
+      void emitUpdateNotice(target.ego, (line) => {
+        if (usingDefaultCliLog) bufferOutput(`${line}\n`);
+        else cliLogFn(line);
+      });
     target.ego.helpers = installed;
     target.ego.learnings = {};
     if (!(target.ego as Record<symbol, unknown>)[EGO_WRAPPED]) {

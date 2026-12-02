@@ -996,6 +996,43 @@ export class LinuxHost {
           total: this.downloadTotal,
           denied: this.downloadDenied,
         };
+      case "mcpAudit": {
+        const payload = args[0] ?? {};
+        const tool = String(payload.tool ?? "");
+        const kind = String(payload.kind ?? "call");
+        if (!/^[a-z_]+$/.test(tool) || tool.length > 64)
+          invalid("mcpAudit requires a valid tool name");
+        if (!/^[\w.-]+$/.test(kind) || kind.length > 64)
+          invalid("mcpAudit requires a valid kind");
+        const params =
+          payload.params && typeof payload.params === "object"
+            ? payload.params
+            : {};
+        if (Buffer.byteLength(JSON.stringify(params), "utf8") > 16 * 1024)
+          invalid("mcpAudit params are too large");
+        const clientInfo =
+          payload.clientInfo && typeof payload.clientInfo === "object"
+            ? payload.clientInfo
+            : undefined;
+        await this.auditWrite({
+          taskSpace: Number.isInteger(payload.taskSpace)
+            ? payload.taskSpace
+            : spaceId,
+          action: `mcp:${tool}.${kind}`,
+          ...(typeof payload.origin === "string"
+            ? { origin: payload.origin }
+            : {}),
+          decision: payload.ok === false ? "deny" : "allow",
+          result: {
+            ok: payload.ok !== false,
+            tool,
+            kind,
+            ...(clientInfo ? { clientInfo } : {}),
+            params,
+          },
+        });
+        return { ok: true };
+      }
       case "networkBodyAudit": {
         const payload = args[0] ?? {};
         const requestId = String(payload.requestId ?? "");

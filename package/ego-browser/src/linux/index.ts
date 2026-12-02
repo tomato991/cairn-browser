@@ -187,6 +187,7 @@ export async function installEgoLinux(): Promise<void> {
     downloadInfo: [0, 0],
     downloadStats: [0, 0],
     networkBodyAudit: [1, 1],
+    mcpAudit: [1, 1],
   };
   for (const [method, [min, max]] of Object.entries(counts)) {
     ego[method] = async (...args: unknown[]) => {

@@ -1,0 +1,652 @@
+// MCP tool runtime: lazy browser/host connection, current space/page state,
+// per-space serialization and the tool action handlers.
+
+import { mkdir, open, readFile, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+
+import {
+  claimTaskSpace,
+  listTaskSpaces,
+  taskSpace,
+  takeOverTaskSpace,
+} from "../helpers.js";
+import { runtimeStateDir } from "../env.js";
+import { redactEntry } from "../security/audit.js";
+import { auditMcpCall } from "../browser-runtime.js";
+import {
+  closeLinuxClient,
+  installEgoLinux,
+  linuxHostStatus,
+  openLinuxWindow,
+  stopLinuxHost,
+} from "../linux/index.js";
+import { connectHost } from "../linux/client.js";
+import type { McpCallContext, McpToolCallResult } from "./server.js";
+
+const APPROVAL_TIMEOUT_MS = 120_000;
+const INLINE_SCREENSHOT_LIMIT = 1024 * 1024;
+
+function text(value: unknown): McpToolCallResult {
+  return { text: JSON.stringify(value, null, 2) };
+}
+function untrusted(label: string, value: string): McpToolCallResult {
+  return { text: `[untrusted page content]\n${label}\n${value}` };
+}
+function failure(
+  code: string,
+  message: string,
+  extra: Record<string, unknown> = {},
+): McpToolCallResult {
+  return { text: `[${code}] ${message}`, isError: true, ...extra };
+}
+function asErrorMessage(error: any): string {
+  return String(error?.message ?? error).slice(0, 400);
+}
+
+const PRESET_PREDICATES: Record<string, string> = {
+  "document-ready": "() => document.readyState !== 'loading'",
+  "title-nonempty": "() => document.title.trim().length > 0",
+  "body-nonempty":
+    "() => Boolean(document.body && document.body.innerText.trim())",
+  "url-http":
+    "() => location.protocol === 'http:' || location.protocol === 'https:'",
+};
+
+function presetPredicate(name: string): (() => boolean) | undefined {
+  const source = PRESET_PREDICATES[name];
+  return source
+    ? (Function(`return (${source})`)() as () => boolean)
+    : undefined;
+}
+
+async function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => {
+          const error: any = new Error(`${ms}ms`);
+          error.code = "EGO_MCP_NEEDS_CONFIRM";
+          error.needsConfirm = "用户未批准";
+          reject(error);
+        }, ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function pngSize(buffer: Buffer) {
+  if (buffer.length < 24 || buffer.toString("ascii", 1, 4) !== "PNG")
+    return undefined;
+  return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
+}
+
+export class McpRuntime {
+  private readonly env: NodeJS.ProcessEnv;
+  private readonly stderr?: { write(chunk: string): unknown };
+  private ready = false;
+  private hostClient: any;
+  private space: any;
+  private pageLabel?: string;
+  private lastOrigin?: string;
+  private readonly queues = new Map<string, Promise<unknown>>();
+
+  constructor(options: {
+    env?: NodeJS.ProcessEnv;
+    stderr?: { write(chunk: string): unknown };
+  }) {
+    this.env = options.env ?? process.env;
+    this.stderr = options.stderr;
+  }
+
+  async dispose(): Promise<void> {
+    try {
+      this.hostClient?.close?.();
+    } catch {}
+    try {
+      await closeLinuxClient();
+    } catch {}
+  }
+
+  async reconnect(): Promise<void> {
+    this.ready = false;
+    await this.ensureReady();
+  }
+
+  async audit(entry: {
+    tool: string;
+    kind: string;
+    ok: boolean;
+    clientInfo?: Record<string, unknown>;
+    params: Record<string, unknown>;
+  }): Promise<void> {
+    let origin = this.lastOrigin;
+    try {
+      if (this.space && this.pageLabel)
+        origin = await this.space.page(this.pageLabel).url();
+    } catch {}
+    const spaceId = this.space?.spaceId;
+    await auditMcpCall({
+      tool: entry.tool,
+      kind: entry.kind,
+      ok: entry.ok,
+      ...(spaceId ? { taskSpace: spaceId } : {}),
+      ...(origin ? { origin } : {}),
+      ...(entry.clientInfo ? { clientInfo: entry.clientInfo } : {}),
+      params: redactEntry(entry.params ?? {}),
+    });
+  }
+
+  private async ensureReady(): Promise<void> {
+    if (this.ready) return;
+    await installEgoLinux().catch(() => {});
+    if (process.platform === "linux") {
+      try {
+        this.hostClient = await connectHost(true);
+      } catch (error) {
+        if (!(globalThis as any).ego)
+          throw Object.assign(
+            new Error(`browser host unavailable: ${asErrorMessage(error)}`),
+            { code: "EGO_TASK_HOST_DISCONNECTED" },
+          );
+      }
+    }
+    if (!(globalThis as any).ego)
+      throw Object.assign(new Error("browser runtime is not available"), {
+        code: "EGO_BROWSER_UNAVAILABLE",
+      });
+    this.ready = true;
+  }
+
+  private async withSpace<T>(
+    key: string,
+    action: () => Promise<T>,
+  ): Promise<T> {
+    const previous = this.queues.get(key) ?? Promise.resolve();
+    const run = previous.catch(() => {}).then(action);
+    const tail = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.queues.set(key, tail);
+    try {
+      return await run;
+    } finally {
+      if (this.queues.get(key) === tail) this.queues.delete(key);
+    }
+  }
+
+  private async findSpace(locator: unknown): Promise<any> {
+    const spaces = await listTaskSpaces();
+    const wanted = String(locator);
+    const found = spaces.find(
+      (item: any) =>
+        String(item.spaceId ?? item.id) === wanted || item.name === wanted,
+    );
+    if (!found)
+      throw Object.assign(
+        new Error(`task space not found: ${String(locator)}`),
+        { code: "EGO_TASK_SPACE_NOT_FOUND" },
+      );
+    return found;
+  }
+
+  private async useSpace(locator: unknown, profileId?: string): Promise<any> {
+    const target = locator ?? this.space;
+    if (target === undefined)
+      throw Object.assign(
+        new Error("no task space selected; call task_space use first"),
+        { code: "EGO_TASK_SPACE_NOT_SELECTED" },
+      );
+    const task =
+      typeof target === "object" && target?.spaceId
+        ? target
+        : await taskSpace(
+            typeof target === "number" ? target : String(target),
+            profileId ? { profileId } : {},
+          );
+    this.space = task;
+    try {
+      const pages = await task.pages();
+      this.pageLabel = pages[0]?.label;
+    } catch {
+      this.pageLabel = undefined;
+    }
+    return task;
+  }
+
+  private async resolveTask(args: Record<string, unknown>): Promise<any> {
+    if (args.space !== undefined) return this.useSpace(args.space);
+    if (!this.space)
+      throw Object.assign(
+        new Error("no task space selected; call task_space use first"),
+        { code: "EGO_TASK_SPACE_NOT_SELECTED" },
+      );
+    return this.space;
+  }
+
+  private async resolvePage(
+    args: Record<string, unknown>,
+  ): Promise<{ task: any; page: any; label?: string }> {
+    const task = await this.resolveTask(args);
+    let label =
+      typeof args.page === "string"
+        ? args.page
+        : task === this.space
+          ? this.pageLabel
+          : undefined;
+    if (!label) {
+      const pages = await task.pages();
+      label = pages[0]?.label;
+    }
+    if (!label)
+      throw Object.assign(
+        new Error("no managed Page in this space; create one with tabs new"),
+        { code: "EGO_MCP_NO_PAGE" },
+      );
+    const page = task.page(label);
+    this.pageLabel = label;
+    return { task, page, label };
+  }
+
+  async call(
+    name: string,
+    args: Record<string, unknown>,
+    _context: McpCallContext,
+  ): Promise<McpToolCallResult> {
+    await this.ensureReady();
+    if (name === "browser") return this.browser(args);
+    if (name === "task_space") return this.taskSpace(args);
+    if (name === "tabs") return this.tabs(args);
+    if (name === "screenshot" || name === "pdf")
+      return this.withSpace(this.queueKey(args), () => this.media(name, args));
+    const key = this.queueKey(args);
+    return this.withSpace(key, () => this.pageTool(name, args));
+  }
+
+  private queueKey(args: Record<string, unknown>): string {
+    const space =
+      args.space ??
+      (this.space ? (this.space.spaceId ?? this.space.id) : undefined);
+    return space === undefined ? "browser" : `space:${String(space)}`;
+  }
+
+  private async browser(
+    args: Record<string, unknown>,
+  ): Promise<McpToolCallResult> {
+    const action = String(args.action);
+    if (action === "status") {
+      const status = await linuxHostStatus();
+      return text({
+        running: status.running,
+        instanceId: status.instanceId,
+        space: this.space
+          ? { id: this.space.spaceId, name: this.space.name }
+          : null,
+        page: this.pageLabel ?? null,
+      });
+    }
+    if (action === "close") {
+      await stopLinuxHost();
+      this.space = undefined;
+      this.pageLabel = undefined;
+      this.hostClient = undefined;
+      this.ready = false;
+      return text({ stopped: true });
+    }
+    const opened = await openLinuxWindow(
+      typeof args.url === "string" ? args.url : undefined,
+    );
+    return text({ url: opened.url, headless: opened.headless });
+  }
+
+  private async taskSpace(
+    args: Record<string, unknown>,
+  ): Promise<McpToolCallResult> {
+    const action = String(args.action);
+    if (action === "list") {
+      const spaces = await listTaskSpaces();
+      return text(
+        spaces.map((item: any) => ({
+          id: item.spaceId ?? item.id,
+          name: item.name,
+          ownership: item.ownership,
+          current: (item.spaceId ?? item.id) === this.space?.spaceId,
+        })),
+      );
+    }
+    if (action === "use") {
+      const locator = args.space ?? args.name;
+      const task = await this.useSpace(locator, args.profileId as string);
+      return text({
+        space: { id: task.spaceId, name: task.name },
+        page: this.pageLabel ?? null,
+      });
+    }
+    const task = await this.resolveTask(args);
+    const key = `space:${task.spaceId}`;
+    return this.withSpace(key, async () => {
+      if (action === "finish") {
+        const receipt = await task.finish({ keep: [] });
+        if (this.space === task) {
+          this.space = undefined;
+          this.pageLabel = undefined;
+        }
+        return text(receipt);
+      }
+      if (action === "handoff") {
+        await task.handOff();
+        return text({ handedOff: true, space: task.spaceId });
+      }
+      if (action === "wait_control") {
+        await task.waitForControl({ timeout: APPROVAL_TIMEOUT_MS });
+        return text({ available: true, space: task.spaceId });
+      }
+      const locator = args.space ?? args.name ?? task.spaceId;
+      const approving = action === "claim" ? claimTaskSpace : takeOverTaskSpace;
+      try {
+        const next = await settleWithin(
+          approving(locator),
+          APPROVAL_TIMEOUT_MS,
+        );
+        await this.useSpace(next.spaceId);
+        return text({ approved: true, space: next.spaceId });
+      } catch (error: any) {
+        if (error?.code === "EGO_MCP_NEEDS_CONFIRM" || error?.needsConfirm) {
+          error.needsConfirm = `用户未批准 ${action}`;
+          error.message = `user did not approve ${action}`;
+        }
+        throw error;
+      }
+    });
+  }
+
+  private async tabs(
+    args: Record<string, unknown>,
+  ): Promise<McpToolCallResult> {
+    const action = String(args.action);
+    const task = await this.resolveTask(args);
+    return this.withSpace(`space:${task.spaceId}`, async () => {
+      if (action === "list") {
+        const tabs = await task.tabs();
+        return text(
+          tabs.map((item: any) => ({
+            label: item.label,
+            title: item.title,
+            url: item.url,
+            active: item.active,
+            managed: Boolean(item.page),
+            targetId: item.targetId,
+          })),
+        );
+      }
+      if (action === "new") {
+        const page = await task.newPage();
+        if (typeof args.url === "string" && args.url)
+          await page.goto(args.url, { timeout: 30_000 });
+        this.space = task;
+        this.pageLabel = page.label;
+        return text({
+          page: page.label,
+          url: await page.url().catch(() => ""),
+        });
+      }
+      const { page, label } = await this.resolvePage(args);
+      if (action === "close") {
+        await page.close();
+        if (this.pageLabel === label) this.pageLabel = undefined;
+        return text({ closed: label });
+      }
+      const tabs = await task.tabs();
+      const exists = tabs.some((item: any) => item.label === label);
+      if (!exists)
+        throw Object.assign(new Error(`Page not found: ${label}`), {
+          code: "EGO_MCP_NO_PAGE",
+        });
+      this.space = task;
+      this.pageLabel = label;
+      return text({ selected: label });
+    });
+  }
+
+  private async pageTool(
+    name: string,
+    args: Record<string, unknown>,
+  ): Promise<McpToolCallResult> {
+    const { page } = await this.resolvePage(args);
+    if (name === "navigate") {
+      const timeout = Number(args.timeout ?? 30_000);
+      const options: any = {
+        ...(args.waitUntil ? { waitUntil: args.waitUntil } : {}),
+        ...(args.settle !== undefined ? { settle: args.settle } : {}),
+        timeout,
+      };
+      if (args.action === "reload") await page.reload(options);
+      else await page.goto(String(args.url ?? ""), options);
+      this.lastOrigin = await page.url().catch(() => this.lastOrigin);
+      return text({ url: this.lastOrigin ?? "", page: this.pageLabel });
+    }
+    if (name === "snapshot") {
+      const value = await page.snapshot({
+        mode: args.mode ?? "interactive",
+        maxTokens: args.maxTokens ?? 4000,
+        ...(args.scope ? { scope: args.scope } : {}),
+        ...(args.root ? { root: args.root } : {}),
+        ...(args.diff !== undefined ? { diff: args.diff } : {}),
+      });
+      return untrusted("snapshot:", String(value));
+    }
+    if (name === "act") return this.act(page, args);
+    if (name === "fill_form") return this.fillForm(page, args);
+    if (name === "wait") return this.wait(page, args);
+    if (name === "network") return this.network(page, args);
+    return failure("EGO_MCP_FAILED", `unknown tool: ${name}`);
+  }
+
+  private async act(page: any, args: Record<string, unknown>) {
+    const kind = String(args.kind);
+    const target = String(args.target ?? "");
+    const value = args.value;
+    const common: any = {
+      ...(args.button ? { button: args.button } : {}),
+      ...(args.heal !== undefined ? { heal: args.heal } : {}),
+      ...(args.settle !== undefined ? { settle: args.settle } : {}),
+    };
+    let receipt: any = {};
+    if (kind === "click") receipt = await page.click(target, common);
+    else if (kind === "dblclick") receipt = await page.dblclick(target, common);
+    else if (kind === "hover") receipt = await page.hover(target, common);
+    else if (kind === "fill")
+      receipt = await page.fill(target, String(value ?? ""), common);
+    else if (kind === "select")
+      receipt = await page.selectOption(target, value as any);
+    else if (kind === "press")
+      receipt = await page.press(target, String(args.key ?? value ?? "Enter"));
+    else if (kind === "focus") receipt = await page.focus(target);
+    else if (kind === "type") {
+      await page.focus(target);
+      await page.keyboard.type(String(value ?? ""));
+      receipt = { typed: true };
+    } else if (kind === "scroll") {
+      if (target) await page.hover(target, common);
+      await page.mouse.wheel(0, Number(value ?? 500));
+      receipt = { scrolled: Number(value ?? 500) };
+    } else if (kind === "drag")
+      receipt = await page.dragAndDrop(target, String(value ?? ""));
+    else return failure("EGO_MCP_BAD_KIND", `unsupported act kind: ${kind}`);
+    return text(receipt);
+  }
+
+  private async fillForm(page: any, args: Record<string, unknown>) {
+    const fields = Array.isArray(args.fields) ? args.fields : [];
+    let completed = 0;
+    try {
+      for (const raw of fields) {
+        const field = raw as Record<string, unknown>;
+        if (field.kind === "select")
+          await page.selectOption(String(field.target), field.value as any);
+        else await page.fill(String(field.target), String(field.value ?? ""));
+        completed += 1;
+      }
+      if (args.submit && typeof args.submit === "object") {
+        const submit = args.submit as Record<string, unknown>;
+        await page.click(String(submit.target));
+      }
+    } catch (error) {
+      return {
+        text: `已完成 ${completed}/${fields.length}\n${asErrorMessage(error)}`,
+        isError: true,
+      };
+    }
+    return text({
+      completed,
+      total: fields.length,
+      submitted: Boolean(args.submit),
+    });
+  }
+
+  private async wait(page: any, args: Record<string, unknown>) {
+    const timeout = Math.min(Number(args.timeout ?? 30_000), 30_000);
+    const kind = String(args.for);
+    const value = args.value === undefined ? "" : String(args.value);
+    if (kind === "settle") return text(await page.settle({ maxMs: timeout }));
+    if (kind === "url") {
+      await page.waitForURL(value, { timeout });
+      return text({ matched: value });
+    }
+    if (kind === "selector") {
+      await page.waitForSelector(value, { timeout });
+      return text({ matched: value });
+    }
+    if (kind === "load") {
+      await page.waitForLoadState("load", { timeout });
+      return text({ loaded: true });
+    }
+    if (kind === "timeout") {
+      const ms = Math.min(Number(value || args.timeout || 1000), 30_000);
+      await page.waitForTimeout(ms);
+      return text({ waitedMs: ms });
+    }
+    const predicate = presetPredicate(value);
+    if (!predicate)
+      return failure(
+        "EGO_MCP_BAD_PREDICATE",
+        `unknown preset predicate: ${value}; use ${Object.keys(PRESET_PREDICATES).join(", ")}`,
+      );
+    await page.waitForFunction(predicate, undefined, { timeout });
+    return text({ matched: value });
+  }
+
+  private async network(page: any, args: Record<string, unknown>) {
+    if (args.op === "body") {
+      const id = typeof args.id === "string" ? args.id : "";
+      if (!id) return failure("EGO_MCP_BAD_ARGS", "network body requires id");
+      const body = await page.responseBody(id, {
+        ...(Number.isFinite(args.maxBytes)
+          ? { maxBytes: Number(args.maxBytes) }
+          : {}),
+      });
+      const meta = `\n[mime=${body.mime} bytes=${body.bytes} truncated=${body.truncated}]`;
+      const json =
+        body.json === undefined ? "" : `\njson: ${JSON.stringify(body.json)}`;
+      return { text: `${body.text}${meta}${json}` };
+    }
+    const result = await page.network({
+      ...(args.since !== undefined ? { since: args.since } : {}),
+      ...(args.filter ? { filter: args.filter } : {}),
+      ...(args.maxEntries !== undefined ? { maxEntries: args.maxEntries } : {}),
+    });
+    const textResult = JSON.stringify({
+      entries: result.entries,
+      ids: result.entries.map((entry: any) => entry.id),
+      nextSince: result.nextSince,
+      dropped: result.dropped,
+      ...(result.truncated !== undefined
+        ? { truncated: result.truncated }
+        : {}),
+      ...(result.note ? { note: result.note } : {}),
+    });
+    return untrusted("network:", textResult);
+  }
+
+  private async media(
+    name: string,
+    args: Record<string, unknown>,
+  ): Promise<McpToolCallResult> {
+    const { page } = await this.resolvePage(args);
+    const state = runtimeStateDir();
+    if (name === "screenshot") {
+      const directory = join(state, "mcp", "shots");
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      const path = join(
+        directory,
+        `${Date.now()}-${String(this.pageLabel ?? "page").replace(/[^\w.-]/g, "_")}.png`,
+      );
+      await page.screenshot({
+        path,
+        ...(args.fullPage !== undefined ? { fullPage: args.fullPage } : {}),
+        ...(args.clip ? { clip: args.clip } : {}),
+      });
+      const size = (await stat(path)).size;
+      const handle = await open(path, "r");
+      const header = Buffer.alloc(24);
+      try {
+        await handle.read(header, 0, 24, 0);
+      } finally {
+        await handle.close();
+      }
+      const dimensions = pngSize(header);
+      const result: any = {
+        path,
+        bytes: size,
+        ...(dimensions ? dimensions : {}),
+      };
+      let image: McpToolCallResult["image"];
+      if (args.inline === true && size <= INLINE_SCREENSHOT_LIMIT)
+        image = {
+          mimeType: "image/png",
+          data: (await readFile(path)).toString("base64"),
+        };
+      else if (args.inline === true)
+        result.note = "image larger than 1MB; path only";
+      return {
+        text: JSON.stringify(result, null, 2),
+        ...(image ? { image } : {}),
+      };
+    }
+    const pdfPath =
+      typeof args.path === "string" && args.path
+        ? isAbsolute(args.path)
+          ? args.path
+          : resolve(state, args.path)
+        : join(
+            state,
+            "mcp",
+            "pdf",
+            `${Date.now()}-${basename(this.pageLabel ?? "page")}.pdf`,
+          );
+    await mkdir(dirname(pdfPath), { recursive: true, mode: 0o700 });
+    const result: any = await page.cdp("Page.printToPDF", {
+      landscape: args.landscape === true,
+      printBackground: true,
+    });
+    const data = result?.data;
+    if (typeof data !== "string" || !data)
+      return failure("EGO_MCP_PDF_FAILED", "Page.printToPDF returned no data");
+    const buffer = Buffer.from(data, "base64");
+    await writeFile(pdfPath, buffer, { mode: 0o600 });
+    return text({ path: pdfPath, bytes: buffer.length });
+  }
+}
+
+export function createRuntime(
+  options: {
+    env?: NodeJS.ProcessEnv;
+    stderr?: { write(chunk: string): unknown };
+  } = {},
+): McpRuntime {
+  return new McpRuntime(options);
+}

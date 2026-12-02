@@ -43,6 +43,10 @@ const RESULT_KEYS = new Set([
   "disabled",
   "ignored",
   "requestId",
+  "tool",
+  "kind",
+  "clientInfo",
+  "params",
 ]);
 const MAX_FIELD_CHARS = 256;
 const MAX_ARRAY_ITEMS = 20;

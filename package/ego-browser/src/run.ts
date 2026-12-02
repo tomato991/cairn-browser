@@ -12,6 +12,7 @@ import {
 import { parse } from "acorn";
 
 import { formatCliLogValue } from "./format.js";
+import { runMcpServer } from "./mcp/server.js";
 import * as helpers from "./helpers.js";
 import { addPageContextHint } from "./page-context-guard.js";
 import {
@@ -55,6 +56,7 @@ Typical usage:
 Helpers are pre-imported and the browser connection is prepared automatically.
 
 Commands:
+  ego-browser mcp        serve browser tools over MCP stdio
   ego-browser skill      print the usage guide
   ego-browser status     report whether the shared Linux host is running
   ego-browser stop       stop the shared Linux host
@@ -95,6 +97,15 @@ export async function runMain(options: RunMainOptions = {}) {
     await stopLinuxHost();
     write(stdout, "Linux host stopped.\n");
     return 0;
+  }
+  if (argv[0] === "mcp") {
+    process.env.EGO_BROWSER_MCP = "1";
+    return runMcpServer(argv.slice(1), {
+      ...(options.stdin ? { stdin: options.stdin as any } : {}),
+      stdout,
+      stderr,
+      env: process.env,
+    });
   }
   if (argv[0] === "open") {
     if (argv.length > 2) {

@@ -105,7 +105,12 @@ try {
     ],
   };
   const bundle = await rollup(rollupConfig);
-  await bundle.write({ file: bundledCli, format: "esm", sourcemap: false });
+  await bundle.write({
+    file: bundledCli,
+    format: "esm",
+    sourcemap: false,
+    inlineDynamicImports: true,
+  });
   await bundle.close();
 
   await build({
