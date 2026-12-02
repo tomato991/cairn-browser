@@ -707,3 +707,54 @@ test("click reports a selector missing from every session with the resolver's wo
     "the fast path misses, the shared resolver reports",
   );
 });
+
+test("human mouse is opt-in and adds a curved, delayed click path", async () => {
+  const mouseEvents = () =>
+    calls
+      .filter((call) => call.method === "Input.dispatchMouseEvent")
+      .map((call) => call.params);
+  let calls = [];
+  let restore = setOverrides({
+    cdpOverride(method, params) {
+      calls.push({ method, params });
+      return {};
+    },
+  });
+  try {
+    await click([100, 100]);
+    assert.deepEqual(
+      mouseEvents().map((event) => event.type),
+      ["mouseMoved", "mousePressed", "mouseReleased"],
+    );
+  } finally {
+    restore();
+  }
+
+  process.env.EGO_BROWSER_HUMAN_MOUSE = "1";
+  try {
+    calls = [];
+    restore = setOverrides({
+      cdpOverride(method, params) {
+        calls.push({ method, params });
+        return {};
+      },
+    });
+    await click([300, 250]);
+  } finally {
+    delete process.env.EGO_BROWSER_HUMAN_MOUSE;
+    restore();
+  }
+  const events = mouseEvents();
+  const moves = events.filter((event) => event.type === "mouseMoved");
+  assert.ok(moves.length >= 9 && moves.length <= 21, `${moves.length} moves`);
+  assert.notDeepEqual(
+    { x: Math.round(moves[0].x), y: Math.round(moves[0].y) },
+    { x: 300, y: 250 },
+  );
+  assert.equal(moves.at(-1).x, 300);
+  assert.equal(moves.at(-1).y, 250);
+  assert.deepEqual(
+    events.slice(-2).map((event) => event.type),
+    ["mousePressed", "mouseReleased"],
+  );
+});

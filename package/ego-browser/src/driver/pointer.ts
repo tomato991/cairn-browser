@@ -76,6 +76,13 @@ const INPUT_DISPATCH_TIMEOUT_MS = 1000;
 // A click probe is only read back after a dispatch timeout; an acknowledged
 // click leaves it to remove itself.
 const CLICK_PROBE_TTL_MS = 5_000;
+// Opt-in human path: a cubic Bezier from the last pointer position, then a
+// short hold before press/release. Off by default so tests and callers keep the
+// exact event stream and timing.
+const HUMAN_MOUSE_STEPS = 8;
+const HUMAN_MOVE_DELAY_MS = 8;
+const HUMAN_PRESS_DELAY_MS = 30;
+let lastMousePoint: Point | undefined;
 
 type ClickTarget = Point & { probeId: string | null };
 
@@ -105,19 +112,22 @@ export async function click(target: MouseTarget, options: ClickOptions = {}) {
   const button = options.button || "left";
   const buttons = pressedButtons(button);
   const clickCount = options.clickCount ?? options.clicks ?? 1;
+  const human = humanMouseEnabled();
   maybeHighlight(point, options.label);
   try {
-    await dispatchMouse(point, "mouseMoved", {
-      button: "none",
-      buttons: 0,
-    });
-    await inputEventDelay();
+    if (human) await humanMouseMove(point);
+    else
+      await dispatchMouse(point, "mouseMoved", {
+        button: "none",
+        buttons: 0,
+      });
+    await inputEventDelay(human ? randomBetween(HUMAN_PRESS_DELAY_MS, 120) : 0);
     await dispatchMouse(point, "mousePressed", {
       button,
       buttons,
       clickCount,
     });
-    await inputEventDelay();
+    await inputEventDelay(human ? randomBetween(HUMAN_PRESS_DELAY_MS, 120) : 0);
     await dispatchMouse(point, "mouseReleased", {
       button,
       buttons: 0,
@@ -783,6 +793,72 @@ async function dispatchMouse(
     point.sessionId,
     INPUT_DISPATCH_TIMEOUT_MS,
   );
+  lastMousePoint = { x: point.x, y: point.y, sessionId: point.sessionId };
+}
+
+function humanMouseEnabled() {
+  return process.env.EGO_BROWSER_HUMAN_MOUSE === "1";
+}
+
+function randomBetween(min: number, max: number) {
+  return min + Math.random() * (max - min);
+}
+
+function cubicAt(from: number, c1: number, c2: number, to: number, t: number) {
+  const u = 1 - t;
+  return (
+    u * u * u * from + 3 * u * u * t * c1 + 3 * u * t * t * c2 + t * t * t * to
+  );
+}
+
+/** Move along a slightly bowed cubic from the last pointer position. */
+async function humanMouseMove(point: Point) {
+  const from = lastMousePoint ?? {
+    x: Math.max(1, point.x - 140),
+    y: Math.max(1, point.y - 90),
+  };
+  const dx = point.x - from.x;
+  const dy = point.y - from.y;
+  const distance = Math.hypot(dx, dy);
+  const nx = distance ? -dy / distance : 0;
+  const ny = distance ? dx / distance : 0;
+  const bend =
+    Math.min(120, 30 + distance * 0.2) * (Math.random() < 0.5 ? -1 : 1);
+  const c1 = {
+    x: from.x + dx / 3 + nx * bend,
+    y: from.y + dy / 3 + ny * bend,
+  };
+  const c2 = {
+    x: from.x + (dx * 2) / 3 + nx * bend * 0.6,
+    y: from.y + (dy * 2) / 3 + ny * bend * 0.6,
+  };
+  const steps =
+    HUMAN_MOUSE_STEPS + Math.floor(Math.random() * HUMAN_MOUSE_STEPS);
+  const jitter = distance > 40 ? 1.5 : 0.5;
+  for (let step = 1; step <= steps; step += 1) {
+    const t = step / steps;
+    await dispatchMouse(
+      {
+        x: Math.max(
+          0,
+          cubicAt(from.x, c1.x, c2.x, point.x, t) +
+            (Math.random() - 0.5) * jitter,
+        ),
+        y: Math.max(
+          0,
+          cubicAt(from.y, c1.y, c2.y, point.y, t) +
+            (Math.random() - 0.5) * jitter,
+        ),
+        sessionId: point.sessionId,
+      },
+      "mouseMoved",
+      { button: "none", buttons: 0 },
+    );
+    await inputEventDelay(
+      randomBetween(HUMAN_MOVE_DELAY_MS, HUMAN_MOVE_DELAY_MS + 12),
+    );
+  }
+  await dispatchMouse(point, "mouseMoved", { button: "none", buttons: 0 });
 }
 
 function isInputDispatchTimeout(error: unknown) {

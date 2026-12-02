@@ -73,6 +73,19 @@ integration. Its snapshot currently covers the main document AX tree; snapshots
 of iframe contents are not yet equivalent to native Ego Lite. Browser-wide CDP
 capabilities are deliberately restricted to protect other task contexts.
 
+Open a URL in a Chrome window that outlives the CLI round (this is also what the
+`Ego Browser` desktop entry runs):
+
+```sh
+ego-browser open https://example.com
+```
+
+The menu entry installs to `~/.local/share/applications/ego-browser.desktop`
+with the icon under `~/.local/share/icons/hicolor/512x512/apps/`; the installer
+refreshes the desktop and icon caches when the tools are available. A headed
+host starts Chrome with `--no-startup-window`, so `open` leaves one window
+showing the requested page.
+
 Stop the host and discard its contexts with:
 
 ```sh
@@ -97,13 +110,27 @@ anti-detection switch) so `screen` matches the 1920x1080 window, and
 `EGO_CHROME_DISABLE_GPU=1` to opt out; Chrome then runs with `--disable-gpu`
 and falls back to SwiftShader. Both are native Chrome flags, not faked values.
 
-Known gaps: the headless user agent still contains `HeadlessChrome/...`. Prefer
-a headed host for sites that check it; the supported long-term fix is
-`Emulation.setUserAgentOverride` with matching Client Hints. Do not inject
-JavaScript to rewrite `navigator`, WebGL or screen properties: inconsistent
-getters and prototype traces are easier to detect than the original values.
-Timezone, language and input trajectories are left untouched for the same
-reason.
+Headless pages receive `Emulation.setUserAgentOverride` before their first
+navigation: the UA is rewritten from `HeadlessChrome/158...` to
+`Chrome/158...`, `navigator.platform` becomes `Linux x86_64`, and Client Hints
+report Chromium/Google Chrome with the real version. `EGO_BROWSER_UA_OVERRIDE=0`
+keeps the native UA. Headed pages are never overridden. `EGO_BROWSER_LOCALE`
+sets both `--lang` and the locale override; `EGO_BROWSER_TIMEZONE` sets the
+timezone override. Both are off unless configured, because guessing them from
+the exit IP would be its own fingerprint.
+
+Input timing is unchanged by default. `EGO_BROWSER_HUMAN_MOUSE=1` opts into a
+short Bezier move with 8-20 ms sampling and a 30-120 ms press hold; it is
+deliberately not a click-track model.
+
+CDP audit: the runtime does not send a global `Runtime.enable`;
+`Target.setAutoAttach` keeps `waitForDebuggerOnStart: true` because that is how
+out-of-process iframes are attached and resumed before their first script runs;
+`Runtime.evaluate` sends plain expressions with no `sourceURL`, so there is no
+identifier to neutralize. Do not add JavaScript overrides for `navigator`,
+WebGL or screen properties, do not enable `Runtime` on every target, and do not
+drop the early OOPIF attach. Inconsistent getters and prototype traces are
+easier to detect than the values they try to hide.
 
 For read-only diagnostics after building, run
 `node package/ego-browser/scripts/doctor-linux.mjs --json` from the repo root.
