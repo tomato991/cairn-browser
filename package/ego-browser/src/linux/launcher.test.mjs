@@ -3,9 +3,13 @@ import { lstat, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { createServer } from "node:net";
 import {
   chromeArguments,
   clearStaleSingleton,
+  detectLocalProxy,
+  needsProxyDetection,
+  proxyCandidates,
   resolveHeadless,
   resolveProxyArgs,
 } from "../../dist/src/linux/launcher.js";
@@ -23,7 +27,7 @@ test("explicit proxy switches win over proxy variables", () => {
 test("proxy variables are consulted in order and mapped to Chrome flags", () => {
   assert.deepEqual(resolveProxyArgs({ https_proxy: "http://a:1" }), [
     "--proxy-server=http://a:1",
-    "--proxy-bypass-list=localhost;127.0.0.1;::1;<-loopback>",
+    "--proxy-bypass-list=localhost;127.0.0.1;::1;192.168.0.0/16;10.0.0.0/8;172.16.0.0/12;*.local;<-loopback>",
   ]);
   assert.deepEqual(
     resolveProxyArgs({
@@ -64,7 +68,7 @@ test("bypass entries merge with the loopback defaults", () => {
       EGO_CHROME_PROXY: "http://127.0.0.1:7890",
       EGO_CHROME_PROXY_BYPASS: "*.example.com, 10.0.0.1,localhost",
     })[1],
-    "--proxy-bypass-list=localhost;127.0.0.1;::1;<-loopback>;*.example.com;10.0.0.1",
+    "--proxy-bypass-list=localhost;127.0.0.1;::1;192.168.0.0/16;10.0.0.0/8;172.16.0.0/12;*.local;<-loopback>;*.example.com;10.0.0.1",
   );
 });
 
@@ -107,4 +111,97 @@ test("stale SingletonLock from a dead pid is removed, a live one is kept", async
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("candidates default to the local stack and can be overridden", () => {
+  assert.deepEqual(proxyCandidates({}), [
+    "127.0.0.1:7890",
+    "127.0.0.1:7899",
+    "192.168.0.245:7890",
+  ]);
+  assert.deepEqual(
+    proxyCandidates({ EGO_CHROME_PROXY_CANDIDATES: " a:1 ,b:2," }),
+    ["a:1", "b:2"],
+  );
+  assert.deepEqual(proxyCandidates({ EGO_CHROME_PROXY_CANDIDATES: "" }), []);
+});
+
+test("detection picks the first reachable candidate and caches it", async () => {
+  const server = createServer(() => {});
+  let connections = 0;
+  server.on("connection", () => connections++);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = server.address().port;
+  const env = {
+    EGO_CHROME_PROXY_CANDIDATES: `127.0.0.1:1,127.0.0.1:${port}`,
+  };
+  try {
+    assert.equal(await detectLocalProxy(env), `http://127.0.0.1:${port}`);
+    assert.equal(await detectLocalProxy(env), `http://127.0.0.1:${port}`);
+    assert.equal(connections, 1);
+    assert.equal(
+      await detectLocalProxy({
+        EGO_CHROME_PROXY_CANDIDATES: `127.0.0.1:${port}`,
+      }),
+      `http://127.0.0.1:${port}`,
+    );
+    assert.equal(connections, 2);
+    assert.equal(
+      await detectLocalProxy({
+        EGO_CHROME_PROXY_CANDIDATES: "127.0.0.1:1,127.0.0.1:2",
+      }),
+      null,
+    );
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("detection is skipped for explicit modes and proxy variables", () => {
+  assert.equal(needsProxyDetection({}), true);
+  assert.equal(needsProxyDetection({ EGO_CHROME_PROXY: "auto" }), true);
+  assert.equal(needsProxyDetection({ EGO_CHROME_PROXY: "off" }), false);
+  assert.equal(needsProxyDetection({ EGO_CHROME_PROXY: "system" }), false);
+  assert.equal(needsProxyDetection({ EGO_CHROME_PROXY: "http://a:1" }), false);
+  assert.equal(needsProxyDetection({ https_proxy: "http://a:1" }), false);
+  assert.equal(
+    needsProxyDetection({
+      EGO_CHROME_PROXY: "auto",
+      https_proxy: "http://a:1",
+    }),
+    false,
+  );
+});
+
+test("a detected proxy is the last fallback before system settings", () => {
+  const bypass =
+    "--proxy-bypass-list=localhost;127.0.0.1;::1;192.168.0.0/16;10.0.0.0/8;172.16.0.0/12;*.local;<-loopback>";
+  assert.deepEqual(resolveProxyArgs({}, "http://127.0.0.1:7890"), [
+    "--proxy-server=http://127.0.0.1:7890",
+    bypass,
+  ]);
+  assert.deepEqual(
+    resolveProxyArgs({ EGO_CHROME_PROXY: "auto" }, "http://127.0.0.1:7890")[0],
+    "--proxy-server=http://127.0.0.1:7890",
+  );
+  assert.deepEqual(resolveProxyArgs({}, null), []);
+  assert.deepEqual(
+    resolveProxyArgs({ EGO_CHROME_PROXY: "off" }, "http://127.0.0.1:7890"),
+    ["--no-proxy-server"],
+  );
+  assert.deepEqual(
+    resolveProxyArgs({ EGO_CHROME_PROXY: "system" }, "http://127.0.0.1:7890"),
+    [],
+  );
+  assert.equal(
+    resolveProxyArgs({ https_proxy: "http://a:1" }, "http://b:2")[0],
+    "--proxy-server=http://a:1",
+  );
+});
+
+test("chrome arguments accept a detected proxy", () => {
+  const args = chromeArguments("/tmp/p", true, {}, "http://127.0.0.1:7890");
+  assert.ok(args.includes("--proxy-server=http://127.0.0.1:7890"));
+  assert.ok(args.includes("--disable-gpu"));
+  assert.equal(args.at(-1), "about:blank");
 });

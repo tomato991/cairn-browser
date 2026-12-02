@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { createConnection } from "node:net";
 import { accessSync, constants } from "node:fs";
 import { mkdir, mkdtemp, readlink, rm, unlink } from "node:fs/promises";
 import { join, isAbsolute } from "node:path";
@@ -37,26 +38,129 @@ export interface ChromeInstance {
   close(): Promise<void>;
 }
 
-const defaultBypass = ["localhost", "127.0.0.1", "::1", "<-loopback>"];
+const defaultBypass = [
+  "localhost",
+  "127.0.0.1",
+  "::1",
+  "192.168.0.0/16",
+  "10.0.0.0/8",
+  "172.16.0.0/12",
+  "*.local",
+  "<-loopback>",
+];
+const defaultCandidates = [
+  "127.0.0.1:7890",
+  "127.0.0.1:7899",
+  "192.168.0.245:7890",
+];
+const probeTimeoutMs = 200;
 
-/**
- * Proxy flags for Chrome, derived from the environment. `EGO_CHROME_PROXY` is
- * the explicit switch (`off`, `system`, a proxy URL, or `pac+<url>`); when it is
- * unset the standard proxy variables are honored, in that order. No value means
- * no flags at all: the platform default (GNOME settings) stays in charge.
- */
-export function resolveProxyArgs(env = process.env): string[] {
-  const explicit = env.EGO_CHROME_PROXY?.trim();
-  if (explicit === "off") return ["--no-proxy-server"];
-  if (explicit === "system") return [];
-  const value =
-    explicit ||
+/** Proxy candidates for automatic detection, in priority order. */
+export function proxyCandidates(env = process.env): string[] {
+  const configured = env.EGO_CHROME_PROXY_CANDIDATES;
+  if (configured === undefined) return defaultCandidates;
+  return configured
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function environmentProxy(env: NodeJS.ProcessEnv): string | undefined {
+  return (
     env.https_proxy?.trim() ||
     env.HTTPS_PROXY?.trim() ||
     env.http_proxy?.trim() ||
     env.HTTP_PROXY?.trim() ||
     env.all_proxy?.trim() ||
-    env.ALL_PROXY?.trim();
+    env.ALL_PROXY?.trim()
+  );
+}
+
+/**
+ * True when no explicit proxy mode and no proxy variable is configured, so the
+ * launcher should probe the local candidates instead of trusting system PAC.
+ */
+export function needsProxyDetection(env = process.env): boolean {
+  const explicit = env.EGO_CHROME_PROXY?.trim();
+  if (explicit === "off" || explicit === "system") return false;
+  if (explicit && explicit !== "auto") return false;
+  return !environmentProxy(env);
+}
+
+function parseCandidate(
+  candidate: string,
+): { host: string; port: number } | null {
+  const value = candidate
+    .replace(/^[a-z0-9+.-]+:\/\//i, "")
+    .replace(/\/+$/, "");
+  const split = value.lastIndexOf(":");
+  if (split <= 0) return null;
+  const port = Number(value.slice(split + 1));
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) return null;
+  return { host: value.slice(0, split).replace(/^\[|\]$/g, ""), port };
+}
+
+function canConnect(
+  host: string,
+  port: number,
+  timeout = probeTimeoutMs,
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(ok);
+    };
+    const socket = createConnection({ host, port });
+    const timer = setTimeout(() => finish(false), timeout);
+    socket.once("connect", () => finish(true));
+    socket.once("error", () => finish(false));
+  });
+}
+
+let detection: { key: string; value: Promise<string | null> } | undefined;
+
+/**
+ * First reachable local proxy as an HTTP endpoint, or null. Probed once per
+ * process and candidate list; a mixed HTTP/SOCKS port accepts HTTP CONNECT.
+ */
+export function detectLocalProxy(env = process.env): Promise<string | null> {
+  const candidates = proxyCandidates(env);
+  const key = candidates.join(",");
+  if (detection?.key === key) return detection.value;
+  const value = (async () => {
+    for (const candidate of candidates) {
+      const target = parseCandidate(candidate);
+      if (target && (await canConnect(target.host, target.port)))
+        return `http://${target.host}:${target.port}`;
+    }
+    return null;
+  })();
+  detection = { key, value };
+  return value;
+}
+
+/**
+ * Proxy flags for Chrome. `EGO_CHROME_PROXY` is the explicit switch (`off`,
+ * `system`, `auto`, a proxy URL, or `pac+<url>`). Otherwise proxy variables are
+ * honored, then a reachable local candidate is used, and only when nothing is
+ * found do the platform settings stay in charge.
+ */
+export function resolveProxyArgs(
+  env = process.env,
+  detected?: string | null,
+): string[] {
+  const explicit = env.EGO_CHROME_PROXY?.trim();
+  if (explicit === "off") return ["--no-proxy-server"];
+  if (explicit === "system") return [];
+  const value =
+    (explicit && explicit !== "auto" ? explicit : undefined) ||
+    environmentProxy(env) ||
+    detected ||
+    undefined;
   if (!value) return [];
   if (value.startsWith("pac+"))
     return [`--proxy-pac-url=${value.slice("pac+".length)}`];
@@ -86,6 +190,7 @@ export function chromeArguments(
   profile: string,
   headless: boolean,
   env = process.env,
+  detected?: string | null,
 ): string[] {
   return [
     "--remote-debugging-pipe",
@@ -98,7 +203,7 @@ export function chromeArguments(
     ...(headless
       ? ["--headless=new", "--disable-gpu"]
       : ["--ozone-platform-hint=auto"]),
-    ...resolveProxyArgs(env),
+    ...resolveProxyArgs(env, detected),
     "about:blank",
   ];
 }
@@ -141,6 +246,9 @@ export async function launchChrome(
       "Chrome/Chromium not found; set EGO_CHROME_BIN to an executable path",
     );
   const headless = resolveHeadless(env);
+  const detected = needsProxyDetection(env)
+    ? await detectLocalProxy(env)
+    : undefined;
   const ephemeral = env.EGO_CHROME_EPHEMERAL === "1";
   let profile: string;
   if (ephemeral) {
@@ -150,9 +258,13 @@ export async function launchChrome(
     await mkdir(profile, { recursive: true, mode: 0o700 });
     await clearStaleSingleton(profile);
   }
-  const child = spawn(executable, chromeArguments(profile, headless, env), {
-    stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
-  });
+  const child = spawn(
+    executable,
+    chromeArguments(profile, headless, env, detected),
+    {
+      stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
+    },
+  );
   let stderr = "";
   child.stderr.on("data", (chunk) => {
     stderr = (stderr + chunk).slice(-2000);
