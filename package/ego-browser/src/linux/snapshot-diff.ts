@@ -57,11 +57,33 @@ export const diffFieldNames = [
   "selected",
 ] as const;
 
-/** Fields captured from an AX node; only present values are recorded. */
+const sensitiveValueRoles = new Set(["password", "textbox", "searchbox"]);
+const valueLimit = 120;
+
+/** Fields captured from an AX node; password values are masked. */
 export function axNodeFields(node: any): Record<string, DiffFieldValue> {
   const fields: Record<string, DiffFieldValue> = {};
+  const role = node?.role?.value;
+  const protectedValue = (node?.properties ?? []).some(
+    (property: any) =>
+      property?.name === "protected" && property?.value?.value === true,
+  );
   const value = node?.value?.value;
-  if (value !== undefined && value !== null) fields.value = value;
+  if (value !== undefined && value !== null) {
+    if (role === "password" || protectedValue) fields.value = "***";
+    else if (
+      sensitiveValueRoles.has(role) &&
+      String(node?.name?.value ?? "")
+        .toLowerCase()
+        .includes("password")
+    )
+      fields.value = "***";
+    else {
+      const text = String(value);
+      fields.value =
+        text.length > valueLimit ? `${text.slice(0, valueLimit)}…` : text;
+    }
+  }
   for (const property of node?.properties ?? []) {
     const name = property?.name;
     if (!diffFieldNames.includes(name)) continue;
@@ -75,9 +97,19 @@ export function weakNodeKey(
   parentKey: string | undefined,
   role: string,
   index: number,
-  name: string,
 ): string {
-  return `w:${parentKey ?? ""}|${role}|${index}|${name}`;
+  return `w:${JSON.stringify([parentKey ?? null, role, index])}`;
+}
+
+/** Stable identity key; the document prefix keeps frames/documents apart. */
+export function nodeKey(
+  documentKey: string | undefined,
+  backendNodeId: number | undefined,
+  weakKey: string,
+): string {
+  return backendNodeId === undefined
+    ? `${documentKey ?? ""}|${weakKey}`
+    : `b:${documentKey ?? ""}|${backendNodeId}`;
 }
 
 export function nodeRef(node: DiffNode): string | null {
@@ -95,36 +127,49 @@ function entry(node: DiffNode): DiffEntry {
   };
 }
 
+type Aligned = { key: string; node: DiffNode; parentKey?: string };
+
+/**
+ * Align duplicate identity keys by occurrence (`key#n`) instead of dropping
+ * them, so repeated weak keys do not churn on every snapshot.
+ */
 function mapsByKey(nodes: DiffNode[]) {
-  const map = new Map<string, DiffNode>();
-  const duplicates = new Set<string>();
+  const occurrences = new Map<string, number>();
+  const map = new Map<string, Aligned>();
+  const rawFirst = new Map<string, string>();
   for (const node of nodes) {
-    if (map.has(node.key)) duplicates.add(node.key);
-    else map.set(node.key, node);
+    const count = occurrences.get(node.key) ?? 0;
+    occurrences.set(node.key, count + 1);
+    const key = `${node.key}#${count}`;
+    map.set(key, { key, node });
+    if (count === 0) rawFirst.set(node.key, key);
   }
-  for (const key of duplicates) map.delete(key);
-  return { map, duplicates };
+  for (const aligned of map.values()) {
+    const raw = aligned.node.parentKey;
+    if (raw) aligned.parentKey = rawFirst.get(raw);
+  }
+  return { map, rawFirst };
 }
 
 function changedFields(a: DiffNode, b: DiffNode) {
   const fields: Record<string, ChangedField> = {};
   if (a.name !== b.name) fields.name = { from: a.name, to: b.name };
   for (const name of diffFieldNames) {
-    const before = a.fields?.[name];
-    const after = b.fields?.[name];
-    if (before === undefined && after === undefined) continue;
+    const before = a.fields?.[name] ?? null;
+    const after = b.fields?.[name] ?? null;
+    if (before === null && after === null) continue;
     if (JSON.stringify(before) !== JSON.stringify(after))
-      fields[name] = { from: before ?? null, to: after ?? null };
+      fields[name] = { from: before, to: after };
   }
   return fields;
 }
 
 function ancestorKeys(
-  node: DiffNode | undefined,
-  map: Map<string, DiffNode>,
+  aligned: Aligned | undefined,
+  map: Map<string, Aligned>,
 ): string[] {
   const out: string[] = [];
-  let current = node?.parentKey;
+  let current = aligned?.parentKey;
   const seen = new Set<string>();
   while (current && !seen.has(current)) {
     seen.add(current);
@@ -144,12 +189,7 @@ export function fallbackReason(input: {
 }): FallbackReason | null {
   if (!input.baseline)
     return input.hasOtherOptionsBaseline ? "options" : "first";
-  if (
-    input.baseline.documentKey &&
-    input.documentKey &&
-    input.baseline.documentKey !== input.documentKey
-  )
-    return "navigation";
+  if (input.baseline.documentKey !== input.documentKey) return "navigation";
   if (input.baseline.spaEpoch !== input.spaEpoch) return "spa";
   if (input.baseline.optionsKey !== input.optionsKey) return "options";
   if (input.baseline.truncated || input.truncated) return "truncated";
@@ -222,49 +262,46 @@ export function computeSnapshotDiff(
   const removed: DiffNode[] = [];
   const added: DiffNode[] = [];
   const changed: Array<{
+    aligned: Aligned;
     node: DiffNode;
     fields: Record<string, ChangedField>;
   }> = [];
   let unchangedCount = 0;
 
-  for (const [key, node] of base.map) {
+  for (const [key, aligned] of base.map) {
+    const node = aligned.node;
     const other = next.map.get(key);
     if (!other) {
       removed.push(node);
       continue;
     }
-    if (node.role !== other.role) {
+    const otherNode = other.node;
+    if (node.role !== otherNode.role) {
       removed.push(node);
-      added.push(other);
+      added.push(otherNode);
       continue;
     }
-    const fields = changedFields(node, other);
-    if (Object.keys(fields).length) changed.push({ node: other, fields });
+    const fields = changedFields(node, otherNode);
+    if (Object.keys(fields).length)
+      changed.push({ aligned: other, node: otherNode, fields });
     else unchangedCount += 1;
   }
-  for (const [key, node] of next.map) if (!base.map.has(key)) added.push(node);
-  // Duplicate weak keys cannot be aligned; treat them as churn.
-  for (const key of base.duplicates)
-    removed.push(...baseline.nodes.filter((node) => node.key === key));
-  for (const key of next.duplicates)
-    added.push(...current.filter((node) => node.key === key));
+  for (const [key, other] of next.map)
+    if (!base.map.has(key)) added.push(other.node);
 
-  const candidates = new Set<string>([
-    ...removed.map((node) => node.key),
-    ...added.map((node) => node.key),
-    ...changed.map((item) => item.node.key),
-  ]);
-  const suppressed = new Set<string>();
-  for (const item of changed) {
-    const ancestors = [
-      ...ancestorKeys(item.node, next.map),
-      ...ancestorKeys(base.map.get(item.node.key), base.map),
-    ];
-    if (ancestors.some((key) => candidates.has(key) && key !== item.node.key))
-      suppressed.add(item.node.key);
-  }
+  // Only the deepest change is reported: an ancestor that changed because a
+  // descendant was added, removed or changed is suppressed.
+  const hasChangedDescendant = new Set<string>();
+  const markAncestors = (aligned: Aligned, map: Map<string, Aligned>) => {
+    for (const key of ancestorKeys(aligned, map)) hasChangedDescendant.add(key);
+  };
+  for (const [key, aligned] of next.map)
+    if (!base.map.has(key)) markAncestors(aligned, next.map);
+  for (const item of changed) markAncestors(item.aligned, next.map);
+  for (const [key, aligned] of base.map)
+    if (!next.map.has(key)) markAncestors(aligned, base.map);
   const visibleChanged = changed.filter(
-    (item) => !suppressed.has(item.node.key),
+    (item) => !hasChangedDescendant.has(item.aligned.key),
   );
 
   removed.sort((a, b) => a.order - b.order);

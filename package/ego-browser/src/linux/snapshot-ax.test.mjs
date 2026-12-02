@@ -547,6 +547,7 @@ test("diff snapshots fall back first and then report changes", async () => {
   assert.equal(first.diff.reason, "first");
   assert.equal(first.diffText, first.content);
   assert.ok(first.diffNodes.length >= 20);
+  assert.ok(first.diffNodes.every((item) => item.key.includes("frame:loader")));
   const baseline = {
     seq: 1,
     snapshotId: "snap-1",

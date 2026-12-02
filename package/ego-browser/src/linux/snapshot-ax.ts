@@ -6,6 +6,7 @@ import {
   computeSnapshotDiff,
   fallbackDiff,
   fallbackReason,
+  nodeKey,
   weakNodeKey,
   type DiffBaseline,
   type DiffNode,
@@ -502,6 +503,7 @@ type RenderOptions = {
   dropped?: Set<PNode>;
   cleanup?: boolean;
   collect?: boolean;
+  keyPrefix?: string;
 };
 
 function renderTree(nodes: PNode[], options: RenderOptions) {
@@ -537,8 +539,12 @@ function renderTree(nodes: PNode[], options: RenderOptions) {
     if (options.cleanup && !isKept(node)) return;
     const key =
       node.id !== undefined
-        ? `b:${node.id}`
-        : weakNodeKey(parentKey, node.role, siblingIndex, node.name);
+        ? nodeKey(options.keyPrefix, node.id, "")
+        : nodeKey(
+            options.keyPrefix,
+            undefined,
+            weakNodeKey(parentKey, node.role, siblingIndex),
+          );
     let wrote = false;
     const displayName = node.note
       ? node.name
@@ -663,6 +669,7 @@ function applyBudget(
   nameLimit: number,
   maxResultLength: number | undefined,
   collect = false,
+  keyPrefix?: string,
 ): BudgetResult {
   let currentLimit = nameLimit;
   const render = (
@@ -672,6 +679,7 @@ function applyBudget(
       nameLimit: currentLimit,
       maxResultLength,
       collect,
+      keyPrefix,
       ...options,
     });
   let rendered = render({});
@@ -898,6 +906,7 @@ export class LinuxSnapshot {
           maxName,
           opts.maxResultLength,
           Boolean(diffContext),
+          diffContext?.documentKey,
         );
         content = budget.content;
         refs = budget.refs;
@@ -909,6 +918,7 @@ export class LinuxSnapshot {
           nameLimit: maxName,
           maxResultLength: opts.maxResultLength,
           collect: Boolean(diffContext),
+          keyPrefix: diffContext?.documentKey,
         });
         content = rendered.content;
         refs = rendered.refs;
@@ -1063,12 +1073,11 @@ export class LinuxSnapshot {
         emitted.add(node.nodeId);
         const key =
           decision.id !== undefined
-            ? `b:${decision.id}`
-            : weakNodeKey(
-                parentKey,
-                decision.role,
-                siblingIndex,
-                decision.name,
+            ? nodeKey(diffContext?.documentKey, decision.id, "")
+            : nodeKey(
+                diffContext?.documentKey,
+                undefined,
+                weakNodeKey(parentKey, decision.role, siblingIndex),
               );
         let wrote = false;
         if (decision.include) {
