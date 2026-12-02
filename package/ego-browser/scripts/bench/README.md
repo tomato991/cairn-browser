@@ -39,13 +39,15 @@ workspace directories, and stops the host and the fixture servers on exit
 - Ops, each summarised with `n/min/median/p95/max/noise/samples`:
   `task_space.create`, `page.new`, `rpc_noop`, and per fixture
   `goto`, `snapshot.first`, `snapshot.next`, `click`, `snapshot.after_action`,
-  `screenshot`. `snapshot.diff` is reported as skipped until diff snapshots
+  `screenshot`, plus `snapshot.mode.full|interactive|text.<fixture>`. `snapshot.diff` is reported as skipped until diff snapshots
   exist. `noise` is the relative range `(max-min)/median`; above 0.5 the sample
   is flagged `unstable`.
-- Tokens: `full_page` and `only_within_viewport` per fixture, with
+- Tokens: `full_page` and `only_within_viewport` per fixture and per snapshot
+  mode (`legacy`, `full`, `interactive`, `text`), with
   `chars/bytes/lines/refs`, `tokens_v1` (heuristic-v1) and `tokens_b4`
   (UTF-8 bytes / 4). `tokens_external` is present only when a tokenizer command
   is configured; different tokenizers are never compared with each other.
+  Ops also record `snapshot.mode.<mode>.<fixture>` first-snapshot timings.
 - Workflows: form fill, SPA route changes, and a table row action. `naive_total`
   is the sum of a full snapshot after every action; `ideal_total` is the first
   snapshot plus the token count of lines that are new in later snapshots;

@@ -2029,6 +2029,12 @@ class Page {
       }
       const { root: _root, ...snapshotOptions } = options;
       const snapshotScope = options.scope ?? "only_within_viewport";
+      const pruningMode =
+        typeof (globalThis as { ego?: { linuxInstanceId?: unknown } }).ego
+          ?.linuxInstanceId === "string" &&
+        options.mode !== undefined &&
+        options.mode !== "legacy" &&
+        process.env.EGO_SNAPSHOT_PRUNE !== "0";
       const capture = async () => {
         const result = await this.#services.snapshot({
           ...snapshotOptions,
@@ -2100,13 +2106,13 @@ class Page {
       await this.#registerSnapshotRefs(
         page,
         result,
-        snapshotScope === "full_page",
+        snapshotScope === "full_page" && !pruningMode,
       );
       const content = result?.content || "";
       const header = await this.#snapshotHeader(page);
       const overflow =
         snapshotScope === "only_within_viewport"
-          ? await this.#viewportOverflowHint(sessionId)
+          ? await this.#viewportOverflowHint(sessionId, result?.offscreen)
           : "";
       if (!overflow) return `${header}\n${content}`;
       // The native content ends with a newline; keep the hint directly below
@@ -2122,7 +2128,10 @@ class Page {
    * is below the fold". Any failure to read the metrics (pending dialog, lost
    * frame, slow page) degrades to no hint rather than a failed snapshot.
    */
-  async #viewportOverflowHint(sessionId: string): Promise<string> {
+  async #viewportOverflowHint(
+    sessionId: string,
+    offscreen?: unknown,
+  ): Promise<string> {
     if (this.#services.pendingDialog(sessionId)) return "";
     let metrics: ViewportMetrics | undefined;
     try {
@@ -2135,10 +2144,10 @@ class Page {
         VIEWPORT_METRICS_TIMEOUT_MS,
         VIEWPORT_METRICS_TIMEOUT_MS,
       );
-    } catch {
-      return "";
-    }
-    return viewportOverflowHint(metrics);
+    } catch {}
+    return (
+      offscreenViewportHint(offscreen, metrics) || viewportOverflowHint(metrics)
+    );
   }
 
   async url(): Promise<string> {
@@ -3752,6 +3761,40 @@ const VIEWPORT_METRICS_EXPRESSION =
  * viewport already shows the whole document. Sub-pixel differences from
  * fractional layout are ignored so a page that fits never gets a hint.
  */
+export function offscreenViewportHint(
+  offscreen: unknown,
+  metrics?: unknown,
+): string {
+  if (!offscreen || typeof offscreen !== "object") return "";
+  const value = offscreen as Record<string, any>;
+  const below = value.below;
+  const above = value.above;
+  const pick =
+    below && Number(below.nodes) > 0
+      ? { bucket: below, direction: "below" }
+      : above && Number(above.nodes) > 0
+        ? { bucket: above, direction: "above" }
+        : undefined;
+  if (!pick) return "";
+  const bucket = pick.bucket;
+  const nodes = Math.max(0, Math.round(Number(bucket.nodes) || 0));
+  const interactive = Math.max(0, Math.round(Number(bucket.interactive) || 0));
+  const headings = Array.isArray(bucket.headings)
+    ? bucket.headings.filter((item: unknown) => typeof item === "string")
+    : [];
+  const label =
+    pick.direction === "below" ? "next heading" : "previous heading";
+  const parts = [
+    `[offscreen ${pick.direction}: ${nodes} nodes, ${interactive} interactive`,
+    ...(headings.length ? [`; ${label} ${JSON.stringify(headings[0])}`] : []),
+    ...(metrics && Number.isFinite((metrics as any).scrollY)
+      ? [`; scrollY=${Math.round((metrics as any).scrollY)}`]
+      : []),
+    "]",
+  ];
+  return parts.join("");
+}
+
 export function viewportOverflowHint(metrics: unknown): string {
   if (!metrics || typeof metrics !== "object") return "";
   const { viewportHeight, scrollY, pageHeight } = metrics as Record<

@@ -615,3 +615,35 @@ test("frame provenance ignores a ref token inside an accessible name", async () 
   );
   assert.equal(result.refs[1].frameId, "frame-child");
 });
+
+test("note lines and truncated names survive compaction and ref rewriting", () => {
+  const content = [
+    'RootWebArea "Demo" [ref=1]',
+    '  button "Saaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…(+60)" [ref=2]',
+    '  note "truncated: -12 text, -2 interactive after @2; use scope:subtree root:@2"',
+    '  note "omitted navigation: 40 nodes"',
+  ].join("\n");
+  assert.equal(compactSnapshotContent(content), content);
+  const result = compactSnapshotResult({ content, refs: [] });
+  assert.equal(result.content, content);
+  assert.equal(
+    rewriteSnapshotRefIds(
+      content,
+      new Map([
+        ["1", "1"],
+        ["2", "2"],
+      ]),
+    ),
+    content,
+  );
+  const refs = [
+    {
+      backendNodeId: 2,
+      role: "note",
+      name: 'note "x"',
+      frameProvenance: "page",
+    },
+  ];
+  const prepared = { content, refs: JSON.parse(JSON.stringify(refs)) };
+  assert.equal(compactSnapshotResult(prepared).content, content);
+});

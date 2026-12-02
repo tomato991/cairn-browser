@@ -45,23 +45,40 @@ export function compare(current, baseline, thresholds = defaultThresholds) {
   }
 
   for (const [fixture, scopes] of Object.entries(current.tokens ?? {}))
-    for (const [scope, stats] of Object.entries(scopes)) {
-      const base = baseline.tokens?.[fixture]?.[scope];
-      if (!base) {
+    for (const [scope, entry] of Object.entries(scopes)) {
+      const baseEntry = baseline.tokens?.[fixture]?.[scope];
+      if (!baseEntry) {
         skipped.push({ kind: "token", name: `tokens.${fixture}.${scope}` });
         continue;
       }
-      for (const key of ["tokens_v1", "tokens_external"]) {
-        if (stats[key] == null || base[key] == null) continue;
-        const change = percent(stats[key], base[key]);
-        if (change > thresholds.token)
-          failures.push({
+      const flat = entry.tokens_v1 !== undefined;
+      const modes = flat
+        ? [[null, entry, baseEntry]]
+        : Object.entries(entry).map(([mode, stats]) => [
+            mode,
+            stats,
+            baseEntry[mode],
+          ]);
+      for (const [mode, stats, base] of modes) {
+        if (!base || base.tokens_v1 === undefined) {
+          skipped.push({
             kind: "token",
-            name: `tokens.${fixture}.${scope}.${key}`,
-            current: stats[key],
-            baseline: base[key],
-            change,
+            name: `tokens.${fixture}.${scope}${mode ? `.${mode}` : ""}`,
           });
+          continue;
+        }
+        for (const key of ["tokens_v1", "tokens_external"]) {
+          if (stats[key] == null || base[key] == null) continue;
+          const change = percent(stats[key], base[key]);
+          if (change > thresholds.token)
+            failures.push({
+              kind: "token",
+              name: `tokens.${fixture}.${scope}${mode ? `.${mode}` : ""}.${key}`,
+              current: stats[key],
+              baseline: base[key],
+              change,
+            });
+        }
       }
     }
 

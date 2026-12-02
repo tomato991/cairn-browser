@@ -382,7 +382,11 @@ async function main() {
       const round = await runCli(readFileSync(workerPath, "utf8"), {
         env: {
           ...baseEnv,
-          EGO_BENCH_CONFIG: JSON.stringify(workerConfig("tokens")),
+          EGO_BENCH_CONFIG: JSON.stringify(
+            workerConfig("tokens", {
+              modes: ["legacy", "full", "interactive", "text"],
+            }),
+          ),
         },
       });
       if (!round.ok) {
@@ -412,7 +416,8 @@ async function main() {
               });
             }
           }
-          (tokens[result.fixture] ??= {})[result.scope] = stats;
+          const scopes = (tokens[result.fixture] ??= {});
+          (scopes[result.scope] ??= {})[result.mode ?? "legacy"] = stats;
         }
       }
     }

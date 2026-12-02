@@ -1,5 +1,8 @@
 import type { CdpCall } from "./bridge.js";
 import { egoError, invalid } from "./task-spaces.js";
+import { estimateTokens, truncateSnapshotName } from "../snapshot-tokens.js";
+
+export type SnapshotMode = "full" | "interactive" | "text" | "legacy";
 
 export interface SnapshotOptions {
   scope?: "only_within_viewport" | "full_page" | "subtree";
@@ -8,6 +11,8 @@ export interface SnapshotOptions {
   includeActionMarks?: boolean;
   includeStableLocator?: boolean;
   maxResultLength?: number;
+  mode?: SnapshotMode;
+  maxTokens?: number;
 }
 const interactiveRoles = new Set([
   "button",
@@ -28,9 +33,90 @@ const interactiveRoles = new Set([
   "menuitemradio",
   "treeitem",
 ]);
+// Nodes kept by interactive mode even when they are not actionable.
+const interactiveContextRoles = new Set([
+  ...interactiveRoles,
+  "heading",
+  "dialog",
+  "alertdialog",
+  "alert",
+  "status",
+  "form",
+  "search",
+]);
+// Landmarks and row/list ancestors worth keeping for interactive context.
+const structuralAncestorRoles = new Set([
+  "banner",
+  "complementary",
+  "contentinfo",
+  "form",
+  "main",
+  "navigation",
+  "region",
+  "search",
+  "dialog",
+  "alertdialog",
+  "row",
+  "listitem",
+]);
+const omittedLandmarkRoles = new Set([
+  "banner",
+  "navigation",
+  "contentinfo",
+  "complementary",
+]);
+const containerRoles = new Set([
+  "generic",
+  "none",
+  "presentation",
+  "GenericContainer",
+  "group",
+  "list",
+  "listitem",
+  "section",
+  "article",
+  "main",
+  "navigation",
+  "banner",
+  "contentinfo",
+  "complementary",
+  "form",
+  "region",
+  "tablist",
+  "toolbar",
+  "menu",
+  "menubar",
+  "table",
+  "row",
+  "grid",
+  "tree",
+]);
+const namelessContainerRoles = new Set([
+  "generic",
+  "none",
+  "presentation",
+  "GenericContainer",
+]);
+const decorativeRoles = new Set([
+  "img",
+  "graphics-symbol",
+  "separator",
+  "LineBreak",
+]);
+const headingRoles = new Set([
+  "heading",
+  "dialog",
+  "alertdialog",
+  "alert",
+  "status",
+]);
 const probeFunction =
-  "function () { const e = this.nodeType === 1 ? this : this.parentElement; if (!e) return { visible: false }; const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return { visible: r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth && s.visibility !== 'hidden' && s.display !== 'none', loc: this.id && document.querySelectorAll('#' + CSS.escape(this.id)).length === 1 ? 'css:#' + CSS.escape(this.id) : undefined }; }";
+  "function () { const e = this.nodeType === 1 ? this : this.parentElement; if (!e) return { visible: false }; const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return { visible: r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth && s.visibility !== 'hidden' && s.display !== 'none', above: r.bottom <= 0, below: r.top >= innerHeight, loc: this.id && document.querySelectorAll('#' + CSS.escape(this.id)).length === 1 ? 'css:#' + CSS.escape(this.id) : undefined }; }";
 const probeConcurrency = 16;
+const defaultNameLimit = 200;
+const textNameLimit = 400;
+const budgetNameLimit = 80;
+const shortTextLimit = 120;
 
 type Decision = {
   role: string;
@@ -62,23 +148,677 @@ async function mapLimit<T, R>(
   return results;
 }
 
+type PNode = {
+  role: string;
+  name: string;
+  id?: number;
+  nodeId: string;
+  order: number;
+  focusable: boolean;
+  note: boolean;
+  children: PNode[];
+  tier: 0 | 1 | 2 | 3 | 4;
+  loc?: string;
+};
+
+type ProbeState = {
+  visible: boolean;
+  above: boolean;
+  below: boolean;
+};
+
+function isFocusable(node: any): boolean {
+  return Boolean(
+    (node.properties ?? []).some(
+      (property: any) =>
+        property?.name === "focusable" && property?.value?.value === true,
+    ),
+  );
+}
+
+function countAxNodes(
+  node: any,
+  tree: Map<string, any>,
+  seen = new Set<string>(),
+) {
+  if (!node || seen.has(node.nodeId)) return 0;
+  seen.add(node.nodeId);
+  let total = 1;
+  for (const child of node.childIds ?? [])
+    total += countAxNodes(tree.get(child), tree, seen);
+  return total;
+}
+
+function noteNode(name: string, order: number): PNode {
+  return {
+    role: "note",
+    name,
+    nodeId: `note-${order}`,
+    order,
+    focusable: false,
+    note: true,
+    children: [],
+    tier: 0,
+  };
+}
+
+/**
+ * Build the pruned tree. Rules P1-P7 apply to every mode; P8 (repeated
+ * navigation links) applies to text mode. Interactive mode intentionally does
+ * not dedupe links: its ref set must remain a superset of the full tree's
+ * interactive refs for the same document.
+ */
+function buildPruned(
+  node: any,
+  parentName: string,
+  mode: Exclude<SnapshotMode, "legacy">,
+  seenLinks: Set<string>,
+  tree: Map<string, any>,
+  state: { order: number },
+): PNode[] {
+  if (!node) return [];
+  const role = node.role?.value ?? "generic";
+  const name = node.name?.value ?? "";
+  const id = node.backendDOMNodeId;
+  const focusable = isFocusable(node);
+
+  if (mode === "text" && omittedLandmarkRoles.has(role)) {
+    const count = countAxNodes(node, tree);
+    const note = noteNode(`omitted ${role}: ${count} nodes`, state.order++);
+    return [note];
+  }
+
+  const children = (node.childIds ?? []).flatMap((childId) =>
+    buildPruned(tree.get(childId), name, mode, seenLinks, tree, state),
+  );
+
+  // P1: ignored nodes disappear, their children move up.
+  if (node.ignored) return children;
+
+  // P3: empty or duplicate text runs never carry information of their own.
+  if (role === "StaticText" || role === "InlineTextBox") {
+    if (!name.trim()) return children;
+    if (parentName && name && parentName.includes(name)) return children;
+    if (mode === "text" && [...name].length > shortTextLimit) return children;
+    return [makeNode(node, role, name, id, children, state)];
+  }
+
+  // P4: decorative nodes without a name.
+  if (!name && decorativeRoles.has(role)) return children;
+
+  // P2: unnamed structural containers collapse; their children move up.
+  if (!name && namelessContainerRoles.has(role) && !focusable) return children;
+
+  if (mode === "text") {
+    const allowed =
+      role === "RootWebArea" ||
+      role === "heading" ||
+      role === "paragraph" ||
+      role === "note" ||
+      interactiveContextRoles.has(role);
+    if (!allowed) return children;
+  }
+
+  // P8: repeated navigation/footer links keep their first occurrence.
+  if (mode === "text" && name && interactiveRoles.has(role)) {
+    const key = `${role}\u0000${name}`;
+    if (seenLinks.has(key)) return children;
+    seenLinks.add(key);
+  }
+
+  // P5: an unnamed empty container adds nothing.
+  if (
+    !name &&
+    !focusable &&
+    containerRoles.has(role) &&
+    children.length === 0 &&
+    role !== "RootWebArea"
+  )
+    return [];
+
+  return [makeNode(node, role, name, id, children, state)];
+}
+
+function makeNode(
+  node: any,
+  role: string,
+  name: string,
+  id: number | undefined,
+  children: PNode[],
+  state: { order: number },
+): PNode {
+  return {
+    role,
+    name,
+    ...(id === undefined ? {} : { id }),
+    nodeId: node.nodeId,
+    order: state.order++,
+    focusable: isFocusable(node),
+    note: false,
+    children,
+    tier: 0,
+  };
+}
+
+/** Keep interactive targets plus up to two named ancestors of each. */
+function filterInteractive(root: PNode): PNode[] {
+  const parents = new Map<PNode, PNode>();
+  const visit = (node: PNode) => {
+    for (const child of node.children) {
+      parents.set(child, node);
+      visit(child);
+    }
+  };
+  visit(root);
+  const keep = new Set<PNode>([root]);
+  const markKept = (node: PNode) => {
+    if (interactiveContextRoles.has(node.role) || node.note) keep.add(node);
+    for (const child of node.children) markKept(child);
+  };
+  markKept(root);
+  for (const node of [...keep]) {
+    let current = parents.get(node);
+    let named = 0;
+    while (current && named < 2) {
+      if (current.name) {
+        named += 1;
+        if (structuralAncestorRoles.has(current.role)) keep.add(current);
+      }
+      current = parents.get(current);
+    }
+  }
+  const rebuild = (node: PNode): PNode[] => {
+    const children = node.children.flatMap(rebuild);
+    if (!keep.has(node)) return children;
+    return [{ ...node, children }];
+  };
+  return rebuild(root);
+}
+
+function assignTiers(node: PNode) {
+  if (node.note) node.tier = 2;
+  else if (interactiveRoles.has(node.role)) node.tier = 1;
+  else if (headingRoles.has(node.role)) node.tier = 2;
+  else if (
+    (node.role === "StaticText" || node.role === "InlineTextBox") &&
+    [...node.name].length <= shortTextLimit
+  )
+    node.tier = 3;
+  else node.tier = 4;
+  for (const child of node.children) assignTiers(child);
+}
+
+/** True when a kept descendant belongs to a tier that must survive longer. */
+function hasKeptLowerTier(
+  node: PNode,
+  tier: number,
+  dropped: Set<PNode>,
+): boolean {
+  for (const child of node.children) {
+    if (!dropped.has(child) && child.tier > 0 && child.tier < tier) return true;
+    if (hasKeptLowerTier(child, tier, dropped)) return true;
+  }
+  return false;
+}
+
+function collectNodes(nodes: PNode[], out: PNode[] = []): PNode[] {
+  for (const node of nodes) {
+    out.push(node);
+    collectNodes(node.children, out);
+  }
+  return out;
+}
+
+type OffscreenBucket = {
+  nodes: number;
+  interactive: number;
+  headings: string[];
+};
+type Offscreen = { above: OffscreenBucket; below: OffscreenBucket };
+
+function emptyOffscreen(): Offscreen {
+  return {
+    above: { nodes: 0, interactive: 0, headings: [] },
+    below: { nodes: 0, interactive: 0, headings: [] },
+  };
+}
+
+/**
+ * Probe only the nodes that survived pruning, level by level. Nodes without a
+ * backend id inherit their parent's visibility.
+ */
+async function filterViewport(
+  roots: PNode[],
+  cdp: CdpCall,
+  includeStableLocator: boolean,
+): Promise<{ tree: PNode[]; offscreen: Offscreen }> {
+  const offscreen = emptyOffscreen();
+  const states = new Map<PNode, ProbeState>();
+  let level: Array<{ node: PNode; inherited: ProbeState }> = roots.map(
+    (node) => ({
+      node,
+      inherited: { visible: true, above: false, below: false },
+    }),
+  );
+  while (level.length) {
+    const current = level;
+    level = [];
+    const pending = current.filter(({ node }) => node.id !== undefined);
+    const probes = pending.length
+      ? await mapLimit(pending, probeConcurrency, async ({ node }) => {
+          const { object } = await cdp("DOM.resolveNode", {
+            backendNodeId: node.id,
+            objectGroup: "ego-snapshot",
+          });
+          if (!object?.objectId)
+            return {
+              visible: false,
+              above: false,
+              below: false,
+              loc: undefined,
+            };
+          const { result } = await cdp("Runtime.callFunctionOn", {
+            objectId: object.objectId,
+            functionDeclaration: probeFunction,
+            returnByValue: true,
+          });
+          return {
+            visible: Boolean(result?.value?.visible),
+            above: Boolean(result?.value?.above),
+            below: Boolean(result?.value?.below),
+            loc: result?.value?.loc,
+          };
+        })
+      : [];
+    let probeIndex = 0;
+    for (const item of current) {
+      const { node, inherited } = item;
+      let state: ProbeState = inherited;
+      if (node.id !== undefined) {
+        const probe = probes[probeIndex++];
+        state = probe
+          ? {
+              visible: probe.visible,
+              above: probe.above,
+              below: probe.below,
+            }
+          : { visible: true, above: false, below: false };
+        if (includeStableLocator && probe?.loc) node.loc = probe.loc;
+      }
+      states.set(node, state);
+      if (!state.visible) {
+        const bucket = state.above
+          ? offscreen.above
+          : state.below
+            ? offscreen.below
+            : undefined;
+        if (bucket) {
+          bucket.nodes += 1;
+          if (interactiveRoles.has(node.role)) bucket.interactive += 1;
+          if (
+            node.role === "heading" &&
+            node.name &&
+            bucket.headings.length < 3
+          )
+            bucket.headings.push(node.name);
+        }
+      }
+      for (const child of node.children)
+        level.push({ node: child, inherited: state });
+    }
+  }
+  const rebuild = (node: PNode): PNode[] => {
+    const children = node.children.flatMap(rebuild);
+    if (states.get(node)?.visible === false) return children;
+    return [{ ...node, children }];
+  };
+  return { tree: roots.flatMap(rebuild), offscreen };
+}
+
+type RenderOptions = {
+  nameLimit: number;
+  maxResultLength?: number;
+  dropped?: Set<PNode>;
+  cleanup?: boolean;
+};
+
+function renderTree(nodes: PNode[], options: RenderOptions) {
+  const lines: string[] = [];
+  const refs: Array<any> = [];
+  let length = 0;
+  const kept = new Map<PNode, boolean>();
+  // A container that lost all its children and has no name is noise once a
+  // budget removed content; keep it while rendering the unpruned modes.
+  const isKept = (node: PNode): boolean => {
+    if (options.dropped?.has(node)) return false;
+    const cached = kept.get(node);
+    if (cached !== undefined) return cached;
+    let hasChild = false;
+    for (const child of node.children) if (isKept(child)) hasChild = true;
+    const result =
+      hasChild ||
+      Boolean(node.name) ||
+      node.note ||
+      interactiveRoles.has(node.role);
+    kept.set(node, result);
+    return result;
+  };
+  const visit = (node: PNode, depth: number) => {
+    if (options.dropped?.has(node)) return;
+    if (options.cleanup && !isKept(node)) return;
+    let wrote = false;
+    const displayName = node.note
+      ? node.name
+      : truncateSnapshotName(node.name, options.nameLimit);
+    const line = `${"  ".repeat(depth)}${node.role}${displayName ? ` ${JSON.stringify(displayName)}` : ""}${node.id ? ` [ref=${node.id}]` : ""}`;
+    const nextLength = length + line.length + (lines.length ? 1 : 0);
+    if (!options.maxResultLength || nextLength <= options.maxResultLength) {
+      lines.push(line);
+      length = nextLength;
+      wrote = true;
+      if (node.id)
+        refs.push({
+          backendNodeId: node.id,
+          role: node.role,
+          name: node.name,
+          frameProvenance: "page",
+          ...(node.loc ? { loc: node.loc } : {}),
+        });
+    }
+    for (const child of node.children) visit(child, depth + (wrote ? 1 : 0));
+  };
+  for (const node of nodes) visit(node, 0);
+  const content = lines.join("\n");
+  return { content, refs, estTokens: estimateTokens(content) };
+}
+
+type DroppedCounts = { T1: number; T2: number; T3: number; T4: number };
+
+function countDropped(nodes: PNode[], dropped: Set<PNode>): DroppedCounts {
+  const counts: DroppedCounts = { T1: 0, T2: 0, T3: 0, T4: 0 };
+  const visit = (node: PNode) => {
+    if (dropped.has(node)) {
+      const tier = `T${node.tier}` as keyof DroppedCounts;
+      if (tier in counts) counts[tier] += 1;
+      for (const child of node.children) visit(child);
+      return;
+    }
+    for (const child of node.children) visit(child);
+  };
+  for (const node of nodes) visit(node);
+  return counts;
+}
+
+function truncationNote(
+  nodes: PNode[],
+  dropped: Set<PNode>,
+  counts: DroppedCounts,
+): string {
+  const all = collectNodes(nodes);
+  const droppedNodes = all
+    .filter((node) => dropped.has(node))
+    .sort((a, b) => a.order - b.order);
+  const keptNodes = all
+    .filter((node) => !dropped.has(node) && node.id !== undefined)
+    .sort((a, b) => a.order - b.order);
+  const firstDropped = droppedNodes[0];
+  const lastKept = keptNodes
+    .filter((node) => node.order < (firstDropped?.order ?? Infinity))
+    .at(-1);
+  const after = firstDropped?.id ?? lastKept?.id ?? 0;
+  const root = lastKept?.id ?? after;
+  const text = counts.T2 + counts.T3 + counts.T4;
+  const interactive = counts.T1;
+  return `note "truncated: -${text} text, -${interactive} interactive after @${after}; use scope:subtree root:@${root}"`;
+}
+
+type BudgetTrial = {
+  trial: Set<PNode>;
+  body: { content: string; refs: Array<any>; estTokens: number };
+  counts: DroppedCounts;
+  note: string;
+  total: number;
+};
+
+type BudgetResult = {
+  content: string;
+  refs: Array<any>;
+  estTokens: number;
+  droppedByTier: DroppedCounts;
+  note?: string;
+};
+
+function applyBudget(
+  nodes: PNode[],
+  maxTokens: number,
+  nameLimit: number,
+  maxResultLength: number | undefined,
+): BudgetResult {
+  let currentLimit = nameLimit;
+  let rendered = renderTree(nodes, {
+    nameLimit: currentLimit,
+    maxResultLength,
+  });
+  if (rendered.estTokens <= maxTokens) {
+    return {
+      content: rendered.content,
+      refs: rendered.refs,
+      estTokens: rendered.estTokens,
+      droppedByTier: { T1: 0, T2: 0, T3: 0, T4: 0 },
+    };
+  }
+  // 1. Shrink long names before dropping any node.
+  currentLimit = Math.min(currentLimit, budgetNameLimit);
+  rendered = renderTree(nodes, { nameLimit: currentLimit, maxResultLength });
+  if (rendered.estTokens > maxTokens) {
+    const dropped = new Set<PNode>();
+    let last: BudgetTrial | undefined;
+    for (const tier of [4, 3, 2, 1] as const) {
+      const candidates = collectNodes(nodes)
+        .filter(
+          (node) =>
+            node.tier === tier &&
+            !dropped.has(node) &&
+            !hasKeptLowerTier(node, tier, dropped),
+        )
+        .sort((a, b) => b.order - a.order);
+      if (!candidates.length) continue;
+      const measure: (count: number) => BudgetTrial = (count) => {
+        const trial = new Set(dropped);
+        for (let index = 0; index < count; index += 1)
+          trial.add(candidates[index]);
+        const body = renderTree(nodes, {
+          nameLimit: currentLimit,
+          maxResultLength,
+          dropped: trial,
+          cleanup: trial.size > 0,
+        });
+        const counts = countDropped(nodes, trial);
+        const note = truncationNote(nodes, trial, counts);
+        const total = body.estTokens + (trial.size ? estimateTokens(note) : 0);
+        return { trial, body, counts, note, total };
+      };
+      let low = 1;
+      let high = candidates.length;
+      let best: ReturnType<typeof measure> | undefined;
+      while (low <= high) {
+        const middle = Math.floor((low + high) / 2);
+        const measured = measure(middle);
+        if (measured.total <= maxTokens) {
+          best = measured;
+          high = middle - 1;
+        } else {
+          low = middle + 1;
+        }
+      }
+      if (!best) {
+        for (const candidate of candidates) dropped.add(candidate);
+        last = measure(candidates.length);
+        continue;
+      }
+      return finish(best);
+    }
+    if (last) return finish(last);
+  }
+  return {
+    content: rendered.content,
+    refs: rendered.refs,
+    estTokens: rendered.estTokens,
+    droppedByTier: { T1: 0, T2: 0, T3: 0, T4: 0 },
+  };
+}
+
+function finish(measured: {
+  body: { content: string; refs: Array<any> };
+  note: string;
+  counts: DroppedCounts;
+}): BudgetResult {
+  const finalContent = measured.body.content
+    ? `${measured.body.content}\n${measured.note}`
+    : measured.note;
+  return {
+    content: finalContent,
+    refs: measured.body.refs,
+    estTokens: estimateTokens(finalContent),
+    droppedByTier: measured.counts,
+    note: measured.note,
+  };
+}
+
+function validateOptions(opts: SnapshotOptions) {
+  if (!opts || typeof opts !== "object")
+    invalid("Snapshot options must be an object");
+  const scope = opts.scope ?? "full_page";
+  if (!["full_page", "subtree", "only_within_viewport"].includes(scope))
+    invalid("Invalid snapshot scope");
+  if (scope === "subtree" && (!Number.isInteger(opts.root) || opts.root <= 0))
+    invalid("Subtree snapshot requires a backend node root");
+  if (scope !== "subtree" && opts.root !== undefined)
+    invalid("root requires subtree scope");
+  if (
+    opts.maxResultLength !== undefined &&
+    (!Number.isInteger(opts.maxResultLength) || opts.maxResultLength < 0)
+  )
+    invalid("maxResultLength must be a non-negative integer");
+  if (
+    opts.mode !== undefined &&
+    !["full", "interactive", "text", "legacy"].includes(opts.mode)
+  )
+    invalid("Invalid snapshot mode");
+  if (
+    opts.maxTokens !== undefined &&
+    (!Number.isInteger(opts.maxTokens) || opts.maxTokens < 1)
+  )
+    invalid("maxTokens must be a positive integer");
+  if (opts.maxTokens !== undefined && opts.mode === undefined)
+    invalid("maxTokens requires a snapshot mode");
+  if (opts.mode !== undefined && opts.interactiveOnly !== undefined)
+    invalid("mode cannot be combined with interactiveOnly");
+  return scope;
+}
+
 export class LinuxSnapshot {
   constructor(private cdp: CdpCall) {}
   async snapshot(opts: SnapshotOptions = {}) {
-    if (!opts || typeof opts !== "object")
-      invalid("Snapshot options must be an object");
-    const scope = opts.scope ?? "full_page";
-    if (!["full_page", "subtree", "only_within_viewport"].includes(scope))
-      invalid("Invalid snapshot scope");
-    if (scope === "subtree" && (!Number.isInteger(opts.root) || opts.root <= 0))
-      invalid("Subtree snapshot requires a backend node root");
-    if (scope !== "subtree" && opts.root !== undefined)
-      invalid("root requires subtree scope");
-    if (
-      opts.maxResultLength !== undefined &&
-      (!Number.isInteger(opts.maxResultLength) || opts.maxResultLength < 0)
-    )
-      invalid("maxResultLength must be a non-negative integer");
+    const scope = validateOptions(opts);
+    const mode = opts.mode;
+    const pruning =
+      mode !== undefined &&
+      mode !== "legacy" &&
+      process.env.EGO_SNAPSHOT_PRUNE !== "0";
+    if (!pruning) return this.legacySnapshot(opts, scope);
+    try {
+      const { root, tree, nodes } = await this.axTree(scope, opts.root);
+      const state = { order: 0 };
+      const seenLinks = new Set<string>();
+      const pruned = buildPruned(
+        root,
+        "",
+        mode as Exclude<SnapshotMode, "legacy">,
+        seenLinks,
+        tree,
+        state,
+      );
+      let treeNodes = pruned;
+      if (mode === "interactive" && treeNodes.length)
+        treeNodes = filterInteractive(treeNodes[0]);
+      let offscreen: Offscreen | undefined;
+      if (scope === "only_within_viewport" && treeNodes.length) {
+        const filtered = await filterViewport(
+          treeNodes,
+          this.cdp,
+          opts.includeStableLocator === true,
+        );
+        treeNodes = filtered.tree;
+        offscreen = filtered.offscreen;
+      }
+      for (const node of treeNodes) assignTiers(node);
+      const maxName = mode === "text" ? textNameLimit : defaultNameLimit;
+      let content: string;
+      let refs: Array<any>;
+      let estTokens: number;
+      let droppedByTier: DroppedCounts | null = null;
+      if (opts.maxTokens !== undefined) {
+        const budget = applyBudget(
+          treeNodes,
+          opts.maxTokens,
+          maxName,
+          opts.maxResultLength,
+        );
+        content = budget.content;
+        refs = budget.refs;
+        estTokens = budget.estTokens;
+        droppedByTier = budget.droppedByTier;
+      } else {
+        const rendered = renderTree(treeNodes, {
+          nameLimit: maxName,
+          maxResultLength: opts.maxResultLength,
+        });
+        content = rendered.content;
+        refs = rendered.refs;
+        estTokens = rendered.estTokens;
+      }
+      return {
+        content,
+        refs,
+        ...(offscreen ? { offscreen } : {}),
+        pruned: {
+          mode,
+          maxTokens: opts.maxTokens ?? null,
+          estTokens,
+          ...(droppedByTier ? { droppedByTier } : {}),
+        },
+      };
+    } catch (error) {
+      if (error.error_code) throw error;
+      throw egoError("EGO_SNAPSHOT_FAILED", error.message ?? String(error));
+    } finally {
+      await this.cdp("Runtime.releaseObjectGroup", {
+        objectGroup: "ego-snapshot",
+      }).catch(() => {});
+    }
+  }
+
+  private async axTree(scope: string, rootBackendId?: number) {
+    await this.cdp("Accessibility.enable");
+    const { nodes = [] } = await this.cdp("Accessibility.getFullAXTree");
+    const tree = new Map<string, any>(
+      nodes.map((node: any) => [node.nodeId, node]),
+    );
+    const root =
+      scope === "subtree"
+        ? nodes.find((n: any) => n.backendDOMNodeId === rootBackendId)
+        : nodes[0];
+    if (!root)
+      throw egoError(
+        "EGO_SNAPSHOT_FAILED",
+        "Snapshot root is not available in this document",
+      );
+    return { root, tree, nodes };
+  }
+
+  /** The original output path. Kept verbatim so default output stays stable. */
+  private async legacySnapshot(opts: SnapshotOptions, scope: string) {
     try {
       await this.cdp("Accessibility.enable");
       const { nodes = [] } = await this.cdp("Accessibility.getFullAXTree");

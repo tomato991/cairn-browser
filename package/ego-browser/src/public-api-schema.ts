@@ -235,7 +235,7 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
   {
     name: "Page.snapshot",
     signature:
-      "await page.snapshot({ scope?, root?, includeActionMarks?, includeStableLocator? })",
+      "await page.snapshot({ scope?, root?, includeActionMarks?, includeStableLocator?, mode?, maxTokens? })",
     summary:
       "Return a semantic snapshot of the current viewport, full Page, or one snapshot-ref subtree with Page provenance.",
     options: {
@@ -250,6 +250,15 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
       ),
       includeActionMarks: option("boolean", "Include action marks."),
       includeStableLocator: option("boolean", "Include stable locators."),
+      mode: option(
+        "string",
+        "Linux pruning mode: full keeps structure and text, interactive keeps actionable nodes plus context, text keeps readable text, legacy keeps the unpruned output. Omit for legacy.",
+        ["full", "interactive", "text", "legacy"],
+      ),
+      maxTokens: option(
+        "positiveInteger",
+        "Approximate token budget for the content; requires mode. Dropped content is reported with a truncated note line.",
+      ),
     },
   },
   {

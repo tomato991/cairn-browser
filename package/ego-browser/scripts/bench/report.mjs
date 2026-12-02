@@ -24,16 +24,23 @@ function tokenTable(report) {
   const names = Object.keys(report.tokens ?? {});
   if (!names.length) return "_No token metrics._";
   const lines = [
-    "| Fixture | Scope | chars | refs | tokens_v1 | tokens_b4 | external |",
-    "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
+    "| Fixture | Scope | Mode | chars | refs | tokens_v1 | tokens_b4 | external |",
+    "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |",
   ];
   for (const fixture of names)
     for (const scope of ["full_page", "only_within_viewport"]) {
-      const stats = report.tokens[fixture][scope];
-      if (!stats) continue;
-      lines.push(
-        `| ${fixture} | ${scope} | ${cell(stats.chars)} | ${cell(stats.refs)} | ${cell(stats.tokens_v1)} | ${cell(stats.tokens_b4)} | ${cell(stats.tokens_external)} |`,
-      );
+      const entry = report.tokens[fixture][scope];
+      if (!entry) continue;
+      if (entry.tokens_v1 !== undefined) {
+        lines.push(
+          `| ${fixture} | ${scope} | legacy | ${cell(entry.chars)} | ${cell(entry.refs)} | ${cell(entry.tokens_v1)} | ${cell(entry.tokens_b4)} | ${cell(entry.tokens_external)} |`,
+        );
+        continue;
+      }
+      for (const [mode, stats] of Object.entries(entry))
+        lines.push(
+          `| ${fixture} | ${scope} | ${mode} | ${cell(stats.chars)} | ${cell(stats.refs)} | ${cell(stats.tokens_v1)} | ${cell(stats.tokens_b4)} | ${cell(stats.tokens_external)} |`,
+        );
     }
   return lines.join("\n");
 }

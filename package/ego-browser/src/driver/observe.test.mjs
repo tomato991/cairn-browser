@@ -414,3 +414,27 @@ test("elementCenter does not search an out-of-process iframe through the Page se
   }
   assert.deepEqual(axFrameIds, [null, null, "same-process-frame"]);
 });
+
+test("pruning options are stripped for non-Linux runtimes", async () => {
+  const previous = globalThis.ego;
+  const seen = [];
+  globalThis.ego = {
+    sendCDPMessage() {},
+    async snapshot(options = {}) {
+      seen.push({ ...options });
+      return { content: "", refs: [] };
+    },
+  };
+  try {
+    await snapshot({ scope: "full_page", mode: "full", maxTokens: 100 });
+    assert.equal(seen.at(-1).mode, undefined);
+    assert.equal(seen.at(-1).maxTokens, undefined);
+    globalThis.ego.linuxInstanceId = "host-1";
+    await snapshot({ scope: "full_page", mode: "interactive", maxTokens: 50 });
+    assert.equal(seen.at(-1).mode, "interactive");
+    assert.equal(seen.at(-1).maxTokens, 50);
+  } finally {
+    if (previous === undefined) delete globalThis.ego;
+    else globalThis.ego = previous;
+  }
+});

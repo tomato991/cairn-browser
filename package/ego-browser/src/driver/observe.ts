@@ -27,7 +27,23 @@ export type SnapshotOptions = {
   root?: number;
   includeActionMarks?: boolean;
   includeStableLocator?: boolean;
+  mode?: "full" | "interactive" | "text" | "legacy";
+  maxTokens?: number;
 };
+
+/** Pruning options are a Linux-host extension; native ego drops them. */
+function isLinuxHost() {
+  return (
+    typeof (globalThis as { ego?: { linuxInstanceId?: unknown } }).ego
+      ?.linuxInstanceId === "string"
+  );
+}
+
+function stripPruningOptions(options: SnapshotOptions): SnapshotOptions {
+  if (isLinuxHost()) return options;
+  const { mode, maxTokens, ...rest } = options;
+  return rest;
+}
 
 type ScreenshotClip = {
   x: number;
@@ -53,7 +69,7 @@ export async function drainEvents() {
 
 export async function snapshot(options: SnapshotOptions = {}) {
   const result: any = await invokeEgo("snapshot", () =>
-    browserEgo().snapshot(options),
+    browserEgo().snapshot(stripPruningOptions(options)),
   );
   compactSnapshotResult(result);
   browserSnapshotRefsToRefMap(browserRefMap, result.refs || []);
@@ -75,6 +91,10 @@ export async function snapshotText(options: SnapshotOptions = {}) {
     ...(options.root === undefined ? {} : { root: options.root }),
     includeActionMarks: options.includeActionMarks ?? true,
     includeStableLocator: options.includeStableLocator ?? true,
+    ...(options.mode === undefined ? {} : { mode: options.mode }),
+    ...(options.maxTokens === undefined
+      ? {}
+      : { maxTokens: options.maxTokens }),
   });
   return result.content || "";
 }

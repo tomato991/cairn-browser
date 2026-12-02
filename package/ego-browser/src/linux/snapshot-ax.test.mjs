@@ -149,3 +149,357 @@ test("geometry probes are batched with bounded concurrency and keep order", asyn
   );
   assert.equal(result.refs[1].loc, "css:#x");
 });
+
+// --- pruning modes -------------------------------------------------------
+
+function pruningNodes() {
+  return [
+    {
+      nodeId: "n0",
+      backendDOMNodeId: 1,
+      role: { value: "RootWebArea" },
+      name: { value: "Demo" },
+      childIds: [
+        "n1",
+        "n2",
+        "n4",
+        "n5",
+        "n6",
+        "n7",
+        "n8",
+        "n9",
+        "n10",
+        "n12",
+        "n13",
+        "n15",
+      ],
+    },
+    {
+      nodeId: "n1",
+      backendDOMNodeId: 2,
+      role: { value: "generic" },
+      name: { value: "" },
+      childIds: ["n3"],
+    },
+    {
+      nodeId: "n3",
+      backendDOMNodeId: 4,
+      role: { value: "button" },
+      name: { value: "Save" },
+      childIds: [],
+    },
+    {
+      nodeId: "n2",
+      backendDOMNodeId: 3,
+      role: { value: "StaticText" },
+      name: { value: "Hello" },
+      childIds: [],
+    },
+    {
+      nodeId: "n4",
+      backendDOMNodeId: 5,
+      role: { value: "StaticText" },
+      name: { value: "  " },
+      childIds: [],
+    },
+    { nodeId: "n5", role: { value: "img" }, name: { value: "" }, childIds: [] },
+    {
+      nodeId: "n6",
+      backendDOMNodeId: 6,
+      role: { value: "img" },
+      name: { value: "Logo" },
+      childIds: [],
+    },
+    {
+      nodeId: "n7",
+      role: { value: "generic" },
+      name: { value: "" },
+      childIds: [],
+    },
+    {
+      nodeId: "n8",
+      backendDOMNodeId: 8,
+      role: { value: "link" },
+      name: { value: "Home" },
+      childIds: [],
+    },
+    {
+      nodeId: "n9",
+      backendDOMNodeId: 9,
+      role: { value: "link" },
+      name: { value: "Home" },
+      childIds: [],
+    },
+    {
+      nodeId: "n10",
+      backendDOMNodeId: 10,
+      role: { value: "heading" },
+      name: { value: "Welcome" },
+      childIds: ["n11"],
+    },
+    {
+      nodeId: "n11",
+      backendDOMNodeId: 11,
+      role: { value: "StaticText" },
+      name: { value: "Welcome" },
+      childIds: [],
+    },
+    {
+      nodeId: "n12",
+      backendDOMNodeId: 12,
+      role: { value: "paragraph" },
+      name: { value: "Body text" },
+      childIds: [],
+    },
+    {
+      nodeId: "n13",
+      backendDOMNodeId: 13,
+      role: { value: "navigation" },
+      name: { value: "Menu" },
+      childIds: ["n14"],
+    },
+    {
+      nodeId: "n14",
+      backendDOMNodeId: 14,
+      role: { value: "link" },
+      name: { value: "Docs" },
+      childIds: [],
+    },
+    {
+      nodeId: "n15",
+      backendDOMNodeId: 15,
+      role: { value: "generic" },
+      name: { value: "Ignored" },
+      ignored: true,
+      childIds: ["n16"],
+    },
+    {
+      nodeId: "n16",
+      backendDOMNodeId: 16,
+      role: { value: "button" },
+      name: { value: "Ghost" },
+      childIds: [],
+    },
+  ];
+}
+
+function pruningFixture(nodes = pruningNodes(), extra = () => ({})) {
+  return new LinuxSnapshot(async (method, params) => {
+    if (method === "Accessibility.getFullAXTree") return { nodes };
+    if (method === "DOM.resolveNode")
+      return { object: { objectId: String(params.backendNodeId) } };
+    if (method === "Runtime.callFunctionOn")
+      return { result: { value: extra(params.objectId) } };
+    return {};
+  });
+}
+
+test("omitting mode keeps the legacy output byte for byte", async () => {
+  const expected = [
+    'RootWebArea "Demo" [ref=1]',
+    "  generic [ref=2]",
+    '    button "Save" [ref=4]',
+    '  StaticText "Hello" [ref=3]',
+    '  StaticText "  " [ref=5]',
+    "  img",
+    '  img "Logo" [ref=6]',
+    "  generic",
+    '  link "Home" [ref=8]',
+    '  link "Home" [ref=9]',
+    '  heading "Welcome" [ref=10]',
+    '    StaticText "Welcome" [ref=11]',
+    '  paragraph "Body text" [ref=12]',
+    '  navigation "Menu" [ref=13]',
+    '    link "Docs" [ref=14]',
+    '  button "Ghost" [ref=16]',
+  ].join("\n");
+  const legacy = await pruningFixture().snapshot({});
+  assert.equal(legacy.content, expected);
+  const explicit = await pruningFixture().snapshot({ mode: "legacy" });
+  assert.equal(explicit.content, expected);
+  const saved = process.env.EGO_SNAPSHOT_PRUNE;
+  process.env.EGO_SNAPSHOT_PRUNE = "0";
+  try {
+    assert.equal(
+      (await pruningFixture().snapshot({ mode: "full" })).content,
+      expected,
+    );
+  } finally {
+    if (saved === undefined) delete process.env.EGO_SNAPSHOT_PRUNE;
+    else process.env.EGO_SNAPSHOT_PRUNE = saved;
+  }
+});
+
+test("full mode prunes empty containers, decoration and duplicate text", async () => {
+  const result = await pruningFixture().snapshot({ mode: "full" });
+  assert.equal(
+    result.content,
+    [
+      'RootWebArea "Demo" [ref=1]',
+      '  button "Save" [ref=4]',
+      '  StaticText "Hello" [ref=3]',
+      '  img "Logo" [ref=6]',
+      '  link "Home" [ref=8]',
+      '  link "Home" [ref=9]',
+      '  heading "Welcome" [ref=10]',
+      '  paragraph "Body text" [ref=12]',
+      '  navigation "Menu" [ref=13]',
+      '    link "Docs" [ref=14]',
+      '  button "Ghost" [ref=16]',
+    ].join("\n"),
+  );
+  assert.equal(result.pruned.mode, "full");
+});
+
+test("interactive mode keeps targets and context and never dedupes refs", async () => {
+  const full = await pruningFixture().snapshot({ mode: "full" });
+  const interactive = await pruningFixture().snapshot({ mode: "interactive" });
+  assert.equal(
+    interactive.content,
+    [
+      'RootWebArea "Demo" [ref=1]',
+      '  button "Save" [ref=4]',
+      '  link "Home" [ref=8]',
+      '  link "Home" [ref=9]',
+      '  heading "Welcome" [ref=10]',
+      '  navigation "Menu" [ref=13]',
+      '    link "Docs" [ref=14]',
+      '  button "Ghost" [ref=16]',
+    ].join("\n"),
+  );
+  const interactiveIds = new Set(
+    interactive.refs.map((ref) => ref.backendNodeId),
+  );
+  const fullInteractive = full.refs
+    .filter((ref) =>
+      [
+        "button",
+        "link",
+        "textbox",
+        "searchbox",
+        "checkbox",
+        "radio",
+        "combobox",
+        "listbox",
+        "option",
+        "slider",
+        "spinbutton",
+        "switch",
+        "tab",
+        "menuitem",
+        "menuitemcheckbox",
+        "menuitemradio",
+        "treeitem",
+      ].includes(ref.role),
+    )
+    .map((ref) => ref.backendNodeId);
+  for (const id of fullInteractive)
+    assert.ok(interactiveIds.has(id), `missing ${id}`);
+});
+
+test("text mode drops navigation subtrees with a note", async () => {
+  const result = await pruningFixture().snapshot({ mode: "text" });
+  assert.equal(
+    result.content,
+    [
+      'RootWebArea "Demo" [ref=1]',
+      '  button "Save" [ref=4]',
+      '  StaticText "Hello" [ref=3]',
+      '  link "Home" [ref=8]',
+      '  heading "Welcome" [ref=10]',
+      '  paragraph "Body text" [ref=12]',
+      '  note "omitted navigation: 2 nodes"',
+      '  button "Ghost" [ref=16]',
+    ].join("\n"),
+  );
+});
+
+test("long names are truncated in content but kept whole in refs", async () => {
+  const longName = "x".repeat(260);
+  const nodes = [
+    {
+      nodeId: "a",
+      backendDOMNodeId: 1,
+      role: { value: "RootWebArea" },
+      name: { value: "Demo" },
+      childIds: ["b"],
+    },
+    {
+      nodeId: "b",
+      backendDOMNodeId: 2,
+      role: { value: "button" },
+      name: { value: longName },
+      childIds: [],
+    },
+  ];
+  const full = await pruningFixture(nodes).snapshot({ mode: "full" });
+  assert.match(full.content, /…\(\+60\)/);
+  const ref = full.refs.find((item) => item.backendNodeId === 2);
+  assert.equal(ref.name, longName);
+});
+
+test("maxTokens keeps the estimate under budget and reports drops", async () => {
+  const result = await pruningFixture().snapshot({
+    mode: "full",
+    maxTokens: 80,
+  });
+  assert.ok(result.pruned.estTokens <= 80, String(result.pruned.estTokens));
+  assert.match(
+    result.content,
+    /note "truncated: -\d+ text, -\d+ interactive after @\d+; use scope:subtree root:@\d+"/,
+  );
+  assert.ok(
+    result.pruned.droppedByTier &&
+      Object.values(result.pruned.droppedByTier).some((count) => count > 0),
+  );
+  const lines = result.content.split("\n");
+  let previous = 0;
+  for (const line of lines) {
+    const indent = line.length - line.trimStart().length;
+    assert.equal(indent % 2, 0);
+    assert.ok(indent <= previous + 2);
+    previous = indent;
+  }
+});
+
+test("mode validation rejects incompatible options", async () => {
+  await assert.rejects(pruningFixture().snapshot({ mode: "nope" }), {
+    error_code: "EGO_INVALID_ARGUMENT",
+  });
+  await assert.rejects(pruningFixture().snapshot({ maxTokens: 10 }), {
+    error_code: "EGO_INVALID_ARGUMENT",
+  });
+  await assert.rejects(
+    pruningFixture().snapshot({ mode: "full", maxTokens: 0 }),
+    { error_code: "EGO_INVALID_ARGUMENT" },
+  );
+  await assert.rejects(
+    pruningFixture().snapshot({ mode: "full", interactiveOnly: true }),
+    { error_code: "EGO_INVALID_ARGUMENT" },
+  );
+});
+
+test("viewport mode reports offscreen buckets and stays deterministic", async () => {
+  const geometry = (objectId) => {
+    const id = Number(objectId);
+    if (id === 8) return { visible: false, above: true, below: false };
+    if (id === 10 || id === 12)
+      return { visible: false, above: false, below: true };
+    return { visible: true, above: false, below: false };
+  };
+  const snapshot = pruningFixture(undefined, geometry);
+  const first = await snapshot.snapshot({
+    mode: "full",
+    scope: "only_within_viewport",
+  });
+  const second = await snapshot.snapshot({
+    mode: "full",
+    scope: "only_within_viewport",
+  });
+  assert.equal(first.content, second.content);
+  assert.doesNotMatch(first.content, /link "Home" \[ref=8\]/);
+  assert.equal(first.offscreen.above.nodes, 1);
+  assert.equal(first.offscreen.above.interactive, 1);
+  assert.ok(first.offscreen.below.nodes >= 2);
+  assert.ok(first.offscreen.below.headings.includes("Welcome"));
+});

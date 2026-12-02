@@ -57,6 +57,13 @@ async function runOps() {
       await time(`screenshot.${fixture.name}`, () =>
         page.screenshot({ path: shotPath(fixture.name) }),
       );
+      for (const mode of ["full", "interactive", "text"]) {
+        await page.goto(fixture.url);
+        await settle(page, fixture);
+        await time(`snapshot.mode.${mode}.${fixture.name}`, () =>
+          page.snapshot({ scope: "full_page", mode }),
+        );
+      }
     }
   };
 
@@ -85,26 +92,35 @@ async function runTokens() {
   const task = await taskSpace("bench-tokens");
   const results = [];
   const errors = [];
+  const modes = config.modes ?? ["legacy"];
   for (const fixture of config.fixtures) {
     const page = await task.newPage();
     try {
       for (const scope of ["full_page", "only_within_viewport"]) {
-        try {
-          await page.goto(fixture.url);
-          await settle(page, fixture);
-          const text = tokens.normalizeSnapshot(await page.snapshot({ scope }));
-          results.push({
-            fixture: fixture.name,
-            scope,
-            text,
-            stats: tokens.snapshotStats(text),
-          });
-        } catch (error) {
-          errors.push({
-            fixture: fixture.name,
-            scope,
-            message: String(error?.message ?? error).slice(0, 200),
-          });
+        for (const mode of modes) {
+          try {
+            await page.goto(fixture.url);
+            await settle(page, fixture);
+            const text = tokens.normalizeSnapshot(
+              await page.snapshot(
+                mode === "legacy" ? { scope } : { scope, mode },
+              ),
+            );
+            results.push({
+              fixture: fixture.name,
+              scope,
+              mode,
+              text,
+              stats: tokens.snapshotStats(text),
+            });
+          } catch (error) {
+            errors.push({
+              fixture: fixture.name,
+              scope,
+              mode,
+              message: String(error?.message ?? error).slice(0, 200),
+            });
+          }
         }
       }
     } finally {

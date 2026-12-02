@@ -92,3 +92,19 @@ test("fixture hash mismatch exits 3 and machine mismatch skips latency", () => {
   assert.equal(result.exitCode, 0);
   assert.ok(result.skipped.some((entry) => entry.name === "machineId"));
 });
+
+test("nested token modes are compared per mode", () => {
+  const current = report();
+  current.tokens.list.full_page = {
+    legacy: { tokens_v1: 100 },
+    full: { tokens_v1: 110 },
+  };
+  const base = baseline();
+  base.tokens.list.full_page = {
+    legacy: { tokens_v1: 100 },
+    full: { tokens_v1: 100 },
+  };
+  const result = compare(current, base);
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.failures[0].name, "tokens.list.full_page.full.tokens_v1");
+});
