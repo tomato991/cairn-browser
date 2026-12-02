@@ -192,6 +192,7 @@ export function chromeArguments(
   env = process.env,
   detected?: string | null,
 ): string[] {
+  const antiDetect = env.EGO_CHROME_ANTI_DETECT !== "0";
   return [
     "--remote-debugging-pipe",
     `--user-data-dir=${profile}`,
@@ -201,8 +202,18 @@ export function chromeArguments(
     "--disable-component-update",
     "--disable-domain-reliability",
     ...(headless
-      ? ["--headless=new", "--disable-gpu"]
+      ? [
+          "--headless=new",
+          ...(env.EGO_CHROME_DISABLE_GPU === "1" ? ["--disable-gpu"] : []),
+        ]
       : ["--ozone-platform-hint=auto"]),
+    ...(antiDetect
+      ? [
+          "--disable-blink-features=AutomationControlled",
+          "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+          "--window-size=1920,1080",
+        ]
+      : []),
     ...resolveProxyArgs(env, detected),
     "about:blank",
   ];

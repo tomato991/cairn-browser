@@ -79,6 +79,34 @@ Stop the host and discard its contexts with:
 ego-browser stop
 ```
 
+## Fingerprint notes
+
+The launcher adds three Chrome-native flags by default; `EGO_CHROME_ANTI_DETECT=0`
+removes all three:
+
+- `--disable-blink-features=AutomationControlled` keeps `navigator.webdriver`
+  false even when automation enables it.
+- `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` stops WebRTC from
+  sending UDP outside the proxy and leaking the host address.
+- `--window-size=1920,1080` gives the headless window a desktop size instead of
+  the 800x600 default.
+
+Headless mode no longer passes `--disable-gpu`; set `EGO_CHROME_DISABLE_GPU=1`
+to restore it. On Chrome 158 the headless renderer still reports SwiftShader
+because the browser appends `--use-angle=swiftshader-webgl`; headed mode uses
+the real GPU. Adding `--enable-gpu` restores hardware WebGL in headless, but it
+is not enabled by default.
+
+Known gaps: the headless user agent still contains `HeadlessChrome/...`, and
+headless `screen.width/height` remains 800x600 unless
+`--ozone-override-screen-size=1920,1080` is added. Prefer a headed host for
+sites that check either value; the supported long-term fix is
+`Emulation.setUserAgentOverride` with matching Client Hints. Do not inject
+JavaScript to rewrite `navigator`, WebGL or screen properties: inconsistent
+getters and prototype traces are easier to detect than the original values.
+Timezone, language and input trajectories are left untouched for the same
+reason.
+
 For read-only diagnostics after building, run
 `node package/ego-browser/scripts/doctor-linux.mjs --json` from the repo root.
 For isolated integration checks, run `node scripts/linux-smoke.mjs` from

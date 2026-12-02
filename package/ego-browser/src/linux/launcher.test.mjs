@@ -90,12 +90,46 @@ test("chrome arguments include stability flags and a final about:blank", () => {
   const headless = chromeArguments("/tmp/p", true, { EGO_LINUX_HEADLESS: "1" });
   assert.ok(headless.includes("--disable-component-update"));
   assert.ok(headless.includes("--disable-domain-reliability"));
-  assert.ok(headless.includes("--disable-gpu"));
+  assert.ok(!headless.includes("--disable-gpu"));
   assert.equal(headless.at(-1), "about:blank");
   const headed = chromeArguments("/tmp/p", false, { DISPLAY: ":1" });
   assert.ok(!headed.includes("--disable-gpu"));
   assert.ok(!headed.includes("--headless=new"));
   assert.equal(headed.at(-1), "about:blank");
+});
+
+test("anti-detection flags are on by default and opt out together", () => {
+  const flags = [
+    "--disable-blink-features=AutomationControlled",
+    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+    "--window-size=1920,1080",
+  ];
+  for (const headless of [true, false]) {
+    const args = chromeArguments(
+      "/tmp/p",
+      headless,
+      headless ? { EGO_LINUX_HEADLESS: "1" } : { DISPLAY: ":1" },
+    );
+    for (const flag of flags) assert.ok(args.includes(flag), flag);
+  }
+  const off = chromeArguments("/tmp/p", true, {
+    EGO_LINUX_HEADLESS: "1",
+    EGO_CHROME_ANTI_DETECT: "0",
+  });
+  for (const flag of flags) assert.ok(!off.includes(flag), flag);
+});
+
+test("GPU can be disabled explicitly in headless mode", () => {
+  const forced = chromeArguments("/tmp/p", true, {
+    EGO_LINUX_HEADLESS: "1",
+    EGO_CHROME_DISABLE_GPU: "1",
+  });
+  assert.ok(forced.includes("--disable-gpu"));
+  const headed = chromeArguments("/tmp/p", false, {
+    DISPLAY: ":1",
+    EGO_CHROME_DISABLE_GPU: "1",
+  });
+  assert.ok(!headed.includes("--disable-gpu"));
 });
 
 test("stale SingletonLock from a dead pid is removed, a live one is kept", async () => {
@@ -202,6 +236,6 @@ test("a detected proxy is the last fallback before system settings", () => {
 test("chrome arguments accept a detected proxy", () => {
   const args = chromeArguments("/tmp/p", true, {}, "http://127.0.0.1:7890");
   assert.ok(args.includes("--proxy-server=http://127.0.0.1:7890"));
-  assert.ok(args.includes("--disable-gpu"));
+  assert.ok(args.includes("--headless=new"));
   assert.equal(args.at(-1), "about:blank");
 });
