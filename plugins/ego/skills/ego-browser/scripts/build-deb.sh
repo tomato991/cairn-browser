@@ -1,8 +1,11 @@
 #!/bin/sh
-# Build the self-contained Linux .deb for the CLI and desktop entry.
+# Build the self-contained Cairn Linux .deb for the CLI and desktop entry.
 #
 #   sh skills/ego-browser/scripts/build-deb.sh
-#   EGO_DEB_VERSION=2.2.1-linux.3 sh skills/ego-browser/scripts/build-deb.sh
+#   CAIRN_DEB_VERSION=0.1.0 sh skills/ego-browser/scripts/build-deb.sh
+#
+# Set CAIRN_DEB_COMPAT_ALIAS=1 to also install /usr/bin/ego-browser as a
+# compatibility symlink. The main package deliberately ships only /usr/bin/cairn.
 #
 # Requires Node.js 22+ with npm, dpkg-deb, and a Chrome/Chromium at runtime.
 # The package bundles its own Node runtime, so the target needs no system node.
@@ -12,10 +15,12 @@ set -eu
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 REPO_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/../../.." && pwd)
 PKG_DIR="$REPO_DIR/package/ego-browser"
-NODE_SRC=${EGO_NODE_SRC:-$HOME/.local/node22}
-NODE_BIN=${EGO_NODE_BIN:-$NODE_SRC/bin/node}
-VERSION=${EGO_DEB_VERSION:-2.2.1-linux.3}
-OUT=${EGO_DEB_OUT:-$HOME/Downloads/ego-lite-linux_${VERSION}_amd64.deb}
+NODE_SRC=${CAIRN_NODE_SRC:-${EGO_NODE_SRC:-$HOME/.local/node22}}
+NODE_BIN=${CAIRN_NODE_BIN:-${EGO_NODE_BIN:-$NODE_SRC/bin/node}}
+VERSION=${CAIRN_DEB_VERSION:-${EGO_DEB_VERSION:-0.1.0}}
+OUT=${CAIRN_DEB_OUT:-${EGO_DEB_OUT:-$HOME/Downloads/cairn_${VERSION}_amd64.deb}}
+COMPAT_ALIAS=${CAIRN_DEB_COMPAT_ALIAS:-${EGO_DEB_COMPAT_ALIAS:-0}}
+ICON_SVG="$REPO_DIR/docs/assets/cairn.svg"
 
 log() {
 	printf '%s\n' "$*" >&2
@@ -26,12 +31,13 @@ die() {
 	exit 1
 }
 
-[ -x "$NODE_BIN" ] || die "Node.js 22+ not found at $NODE_BIN; set EGO_NODE_BIN"
+[ -x "$NODE_BIN" ] || die "Node.js 22+ not found at $NODE_BIN; set CAIRN_NODE_BIN"
 [ -x "$NODE_SRC/bin/node" ] || die "$NODE_SRC does not contain a Node runtime"
 [ -f "$PKG_DIR/package.json" ] || die "$PKG_DIR/package.json is missing"
+[ -f "$ICON_SVG" ] || die "$ICON_SVG is missing"
 command -v dpkg-deb >/dev/null 2>&1 || die "dpkg-deb is required"
 
-log "Building ego-browser ($("$NODE_BIN" --version)) ..."
+log "Building Cairn ($("$NODE_BIN" --version)) ..."
 (cd "$PKG_DIR" && PATH="$(dirname "$NODE_BIN"):$PATH" npm run build >/dev/null) ||
 	die "npm run build failed"
 [ -f "$PKG_DIR/dist/out/index.js" ] || die "dist/out/index.js is missing"
@@ -40,33 +46,33 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT INT TERM
 PKG="$WORK/pkg"
 
-mkdir -p "$PKG/opt/ego-lite-linux/lib" \
+mkdir -p "$PKG/opt/cairn/lib" \
 	"$PKG/usr/bin" \
 	"$PKG/usr/share/applications" \
-	"$PKG/usr/share/icons/hicolor/512x512/apps" \
-	"$PKG/usr/share/doc/ego-lite-linux" \
+	"$PKG/usr/share/icons/hicolor/scalable/apps" \
+	"$PKG/usr/share/doc/cairn" \
 	"$PKG/DEBIAN"
 
-cp -a "$NODE_SRC" "$PKG/opt/ego-lite-linux/node"
-cp -a "$PKG_DIR/dist/out" "$PKG/opt/ego-lite-linux/lib/out"
-cp "$REPO_DIR/skills/ego-browser/assets/logo.png" \
-	"$PKG/usr/share/icons/hicolor/512x512/apps/ego-browser.png"
+cp -a "$NODE_SRC" "$PKG/opt/cairn/node"
+cp -a "$PKG_DIR/dist/out" "$PKG/opt/cairn/lib/out"
+cp "$ICON_SVG" "$PKG/usr/share/icons/hicolor/scalable/apps/cairn.svg"
 
-cat >"$PKG/usr/bin/ego-browser" <<'WRAPPER'
+cat >"$PKG/usr/bin/cairn" <<'WRAPPER'
 #!/bin/sh
 set -eu
 
-HOME_DIR=/opt/ego-lite-linux
+HOME_DIR=/opt/cairn
 NODE_BIN="$HOME_DIR/node/bin/node"
 CLI="$HOME_DIR/lib/out/index.js"
 
 if [ ! -x "$NODE_BIN" ] || [ ! -f "$CLI" ]; then
-	printf '%s\n' "ego-browser: installation is incomplete ($CLI missing); reinstall ego-lite-linux" >&2
+	printf '%s\n' "cairn: installation is incomplete ($CLI missing); reinstall cairn" >&2
 	exit 1
 fi
 
 # The harness CLI reads a script from stdin; `nodejs` is accepted for parity
-# with the bundled app, and `-e CODE` is translated to that stdin form.
+# with the upstream ego-browser command, and `-e CODE` is translated to that
+# stdin form.
 if [ "${1:-}" = "nodejs" ]; then
 	shift
 fi
@@ -74,7 +80,7 @@ fi
 case "${1:-}" in
 -e | --eval)
 	[ "$#" -ge 2 ] || {
-		printf '%s\n' "ego-browser: $1 requires a JavaScript argument" >&2
+		printf '%s\n' "cairn: $1 requires a JavaScript argument" >&2
 		exit 2
 	}
 	code=$2
@@ -86,25 +92,29 @@ esac
 
 exec "$NODE_BIN" "$CLI" "$@"
 WRAPPER
-chmod 0755 "$PKG/usr/bin/ego-browser"
+chmod 0755 "$PKG/usr/bin/cairn"
 
-cat >"$PKG/usr/share/applications/ego-browser.desktop" <<'DESKTOP'
+if [ "$COMPAT_ALIAS" = "1" ]; then
+	ln -s cairn "$PKG/usr/bin/ego-browser"
+fi
+
+cat >"$PKG/usr/share/applications/cairn.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
-Name=Ego Browser
-Comment=Browser automation runtime for AI agents
-Exec=/usr/bin/ego-browser open %u
-Icon=/usr/share/icons/hicolor/512x512/apps/ego-browser.png
+Name=Cairn
+Comment=Browser automation runtime for AI agents (ego-browser compatible)
+Exec=/usr/bin/cairn open %u
+Icon=cairn
 Terminal=false
 Categories=Network;WebBrowser;
 MimeType=x-scheme-handler/http;x-scheme-handler/https;
 StartupNotify=true
-StartupWMClass=EgoBrowser
+StartupWMClass=Cairn
 DESKTOP
-chmod 0644 "$PKG/usr/share/applications/ego-browser.desktop" \
-	"$PKG/usr/share/icons/hicolor/512x512/apps/ego-browser.png"
+chmod 0644 "$PKG/usr/share/applications/cairn.desktop" \
+	"$PKG/usr/share/icons/hicolor/scalable/apps/cairn.svg"
 
-cat >"$PKG/usr/share/doc/ego-lite-linux/copyright" <<'COPYRIGHT'
+cat >"$PKG/usr/share/doc/cairn/copyright" <<'COPYRIGHT'
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 
 Files: *
@@ -129,12 +139,12 @@ License: MIT
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  SOFTWARE.
 COPYRIGHT
-gzip -9n -c "$PKG/usr/share/doc/ego-lite-linux/copyright" \
-	>"$PKG/usr/share/doc/ego-lite-linux/copyright.gz"
+gzip -9n -c "$PKG/usr/share/doc/cairn/copyright" \
+	>"$PKG/usr/share/doc/cairn/copyright.gz"
 
 INSTALLED_SIZE=$(du -sk "$PKG" | cut -f1)
 cat >"$PKG/DEBIAN/control" <<CONTROL
-Package: ego-lite-linux
+Package: cairn
 Version: $VERSION
 Architecture: amd64
 Maintainer: tomato <tomatofrank99@gmail.com>
@@ -143,13 +153,14 @@ Section: utils
 Priority: optional
 Depends: libc6 (>= 2.31), ca-certificates
 Recommends: google-chrome-stable | chromium
-Homepage: https://github.com/tomato991/ego-lite-linux
-Description: Self-contained ego-browser CDP harness for the ego lite browser
- ego-browser drives Chrome over the Chrome DevTools Protocol for AI agents,
+Homepage: https://github.com/tomato991/cairn-browser
+Description: Cairn, a Linux Chrome/CDP host compatible with the ego-browser harness
+ cairn drives Chrome over the Chrome DevTools Protocol for AI agents,
  exposing a compact snapshot/ref workflow with task spaces and site skills.
+ The upstream ego-browser command remains available as a compatible alias.
  .
- This package bundles its own Node.js 22 runtime and the ego-browser build
- under /opt/ego-lite-linux, so it does not depend on the system Node.js.
+ This package bundles its own Node.js 22 runtime and the harness build
+ under /opt/cairn, so it does not depend on the system Node.js.
  Chrome or Chromium is required at runtime and is not bundled.
 CONTROL
 
@@ -167,8 +178,8 @@ done
 
 if [ -z "$found" ]; then
 	printf '%s\n' \
-		"ego-browser: Chrome or Chromium was not found." \
-		"ego-browser: install google-chrome-stable (or chromium) before using it." >&2
+		"cairn: Chrome or Chromium was not found." \
+		"cairn: install google-chrome-stable (or chromium) before using it." >&2
 fi
 
 if command -v update-desktop-database >/dev/null 2>&1; then
@@ -178,7 +189,7 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 	gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
 fi
 
-/usr/bin/ego-browser --help || true
+/usr/bin/cairn --help || true
 
 exit 0
 POSTINST
@@ -188,7 +199,7 @@ cat >"$PKG/DEBIAN/prerm" <<'PRERM'
 set -e
 
 # Stop the shared Linux host so no Chrome process outlives the package.
-/usr/bin/ego-browser stop >/dev/null 2>&1 || true
+/usr/bin/cairn stop >/dev/null 2>&1 || true
 
 exit 0
 PRERM

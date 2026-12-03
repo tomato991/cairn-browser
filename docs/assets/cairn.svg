@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Cairn">
+  <title>Cairn</title>
+  <rect width="512" height="512" rx="112" ry="112" fill="#1f2933"/>
+
+  <!-- stacked trail stones -->
+  <path d="M96 404c0-26 36-44 80-44h160c44 0 80 18 80 44s-36 40-80 40H176c-44 0-80-14-80-40z" fill="#cfc7b6"/>
+  <path d="M132 352c0-23 30-38 66-38h132c36 0 66 15 66 38s-30 34-66 34H198c-36 0-66-11-66-34z" fill="#b8b0a0"/>
+  <path d="M166 300c0-20 26-33 56-33h76c30 0 56 13 56 33s-26 30-56 30h-76c-30 0-56-10-56-30z" fill="#e0d8c8"/>
+  <path d="M200 252c0-17 21-28 46-28h36c25 0 46 11 46 28s-21 25-46 25h-36c-25 0-46-8-46-25z" fill="#a89f90"/>
+
+  <!-- carved C on the middle stone -->
+  <path d="M286 290a28 28 0 1 0 0 56" fill="none" stroke="#1f2933" stroke-width="16" stroke-linecap="round"/>
+</svg>

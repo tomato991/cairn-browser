@@ -1,19 +1,22 @@
 #!/bin/sh
-#v1.0 2026.12.02
+#v1.1 2026.12.03
 
-# Install the experimental Linux host from this repository checkout:
+# Install Cairn (the Linux Chrome/CDP host) from this repository checkout:
 #  - requires Node.js 22+
 #  - discovers Chrome/Chromium (or EGO_CHROME_BIN)
 #  - builds package/ego-browser when dist/out/index.js is missing
-#  - writes ~/.local/bin/ego-browser with a pinned Node.js path
+#  - writes ~/.local/bin/cairn with a pinned Node.js path, plus the
+#    compatible ~/.local/bin/ego-browser alias
 
 set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 PKG_DIR="$SCRIPT_DIR/../../../package/ego-browser"
 BIN_DIR="$HOME/.local/bin"
-HELPER_NAME="ego-browser"
+HELPER_NAME="cairn"
 HELPER_PATH="$BIN_DIR/$HELPER_NAME"
+COMPAT_NAME="ego-browser"
+COMPAT_PATH="$BIN_DIR/$COMPAT_NAME"
 
 log() {
 	printf '%s\n' "$*" >&2
@@ -83,11 +86,11 @@ log "Node.js: $("$NODE_BIN" --version) ($NODE_BIN)"
 CHROME_BIN=$(find_chrome) || die "Chrome or Chromium was not found. Install google-chrome or chromium, or set EGO_CHROME_BIN to the browser executable."
 log "Browser: $CHROME_BIN $("$CHROME_BIN" --version 2>/dev/null || true)"
 
-[ -f "$PKG_DIR/package.json" ] || die "could not find package/ego-browser at $PKG_DIR; run this script from a clone of the ego-lite repository"
+[ -f "$PKG_DIR/package.json" ] || die "could not find package/ego-browser at $PKG_DIR; run this script from a clone of the Cairn repository"
 PKG_DIR=$(CDPATH= cd -- "$PKG_DIR" && pwd)
 
 if [ ! -f "$PKG_DIR/dist/out/index.js" ]; then
-	log "Building the ego-browser CLI (one-time) ..."
+	log "Building the Cairn CLI (one-time) ..."
 	if [ ! -d "$PKG_DIR/node_modules" ]; then
 		(cd "$PKG_DIR" && PATH="$NODE_DIR:$PATH" "$NPM_BIN" ci --ignore-scripts --no-audit --no-fund) ||
 			die "npm ci failed in $PKG_DIR"
@@ -104,13 +107,13 @@ set -eu
 NODE_BIN="$NODE_BIN"
 CLI="$PKG_DIR/dist/out/index.js"
 if [ ! -f "\$CLI" ]; then
-	printf '%s\n' "ego-browser: \$CLI is missing; re-run skills/ego-browser/scripts/install-linux.sh" >&2
+	printf '%s\n' "cairn: \$CLI is missing; re-run skills/ego-browser/scripts/install-linux.sh" >&2
 	exit 1
 fi
 case "\${1:-}" in
 -e | --eval)
 	[ "\$#" -ge 2 ] || {
-		printf '%s\n' "ego-browser: -e requires a JavaScript argument" >&2
+		printf '%s\n' "cairn: -e requires a JavaScript argument" >&2
 		exit 2
 	}
 	code=\$2
@@ -126,36 +129,40 @@ esac
 exec "\$NODE_BIN" "\$CLI" "\$@"
 SHIM
 chmod +x "$HELPER_PATH"
+ln -sfn "$HELPER_NAME" "$COMPAT_PATH"
 
 log "Verifying $HELPER_PATH --help ..."
-HELP=$("$HELPER_PATH" --help) || die "ego-browser --help failed"
+HELP=$("$HELPER_PATH" --help) || die "cairn --help failed"
 printf '%s\n' "$HELP" | head -n 1
 
-log "Installed $HELPER_PATH"
+log "Installed $HELPER_PATH (compat alias: $COMPAT_PATH)"
 
-log "Running ego-browser doctor ..."
-"$HELPER_PATH" doctor || log "warning: ego-browser doctor reported problems"
+log "Running cairn doctor ..."
+"$HELPER_PATH" doctor || log "warning: cairn doctor reported problems"
 
 APPS_DIR="$HOME/.local/share/applications"
-ICON_DIR="$HOME/.local/share/icons/hicolor/512x512/apps"
-ICON_PATH="$ICON_DIR/ego-browser.png"
-DESKTOP_PATH="$APPS_DIR/ego-browser.desktop"
-LOGO="$SCRIPT_DIR/../assets/logo.png"
+ICON_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
+ICON_PATH="$ICON_DIR/cairn.svg"
+DESKTOP_PATH="$APPS_DIR/cairn.desktop"
+LOGO="$SCRIPT_DIR/../../../docs/assets/cairn.svg"
 if [ -f "$LOGO" ]; then
 	mkdir -p "$APPS_DIR" "$ICON_DIR"
+	# Remove the pre-Cairn desktop entry and icon so launchers do not show both.
+	rm -f "$APPS_DIR/ego-browser.desktop" \
+		"$HOME/.local/share/icons/hicolor/512x512/apps/ego-browser.png"
 	cp "$LOGO" "$ICON_PATH"
 	cat >"$DESKTOP_PATH" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=Ego Browser
-Comment=Browser automation runtime for AI agents
+Name=Cairn
+Comment=Browser automation runtime for AI agents (ego-browser compatible)
 Exec="$HELPER_PATH" open %u
-Icon=$ICON_PATH
+Icon=cairn
 Terminal=false
 Categories=Network;WebBrowser;
 MimeType=x-scheme-handler/http;x-scheme-handler/https;
 StartupNotify=true
-StartupWMClass=EgoBrowser
+StartupWMClass=Cairn
 DESKTOP
 	chmod 0644 "$DESKTOP_PATH" "$ICON_PATH"
 	if command -v desktop-file-validate >/dev/null 2>&1; then
