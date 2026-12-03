@@ -13,6 +13,7 @@ import { parse } from "acorn";
 import { runDoctor } from "./linux/doctor.js";
 
 import { formatCliLogValue } from "./format.js";
+import { applyCairnEnvAliases } from "./env-compat.js";
 import { runMcpServer } from "./mcp/server.js";
 import * as helpers from "./helpers.js";
 import { addPageContextHint } from "./page-context-guard.js";
@@ -86,6 +87,8 @@ export const USAGE = `Usage:
 `;
 
 export async function runMain(options: RunMainOptions = {}) {
+  // Every CLI path below reads process.env; alias CAIRN_* first.
+  applyCairnEnvAliases();
   const argv = options.argv || process.argv.slice(2);
   const stdout = options.stdout || processStdout;
   const stderr = options.stderr || processStderr;
@@ -111,6 +114,7 @@ export async function runMain(options: RunMainOptions = {}) {
   }
   if (argv[0] === "mcp") {
     process.env.EGO_BROWSER_MCP = "1";
+    process.env.CAIRN_BROWSER_MCP = "1";
     return runMcpServer(argv.slice(1), {
       ...(options.stdin ? { stdin: options.stdin as any } : {}),
       stdout,

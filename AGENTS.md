@@ -26,7 +26,7 @@ This repo contains the open-source harness, the Linux host and the agent skill p
 - `src/linux/space-store.ts` / `supervisor.ts` / `cookies.ts` / `locks.ts` — crash-recovery state, encrypted cookie bundles and per-account fences; `host.ts` also owns per-space queues, quotas and shared-tab ownership.
 - `src/mcp/` — dependency-free MCP stdio server (`cairn mcp`; alias `ego-browser mcp`): JSON-RPC framing/lifecycle, 11 browser tools, per-space serialization, timeouts and host audit.
 - `src/network-log.ts` — per-page ring buffer of observed XHR/fetch metadata, URL redaction, compact list formatting and response-body MIME/JSON helpers. The runtime records events in `browser-runtime.ts`; `Page.network()` and `Page.responseBody()` expose them.
-- `src/state.ts` is the shared mutable runtime state singleton; `src/env.ts` resolves the agent workspace (`EGO_BROWSER_AGENT_WORKSPACE`, falling back to the entry Skill bundled next to the build output, then the repo's `skills/ego-browser`).
+- `src/state.ts` is the shared mutable runtime state singleton; `src/env.ts` resolves the agent workspace (`EGO_BROWSER_AGENT_WORKSPACE`, falling back to the entry Skill bundled next to the build output, then the repo's `skills/ego-browser`). `src/env-compat.ts` maps `CAIRN_*` to the compatible `EGO_*` variables before configuration is read and warns once for deprecated `EGO_*`-only settings.
 - `src/help-runtime.ts` parses the built bundle's JSDoc with acorn at runtime to power `help()` — JSDoc on exported helpers is therefore user-facing documentation.
 
 Data flow: `stdin JS` → `runMain()` → `helperContext()` helpers → browser runtime/CDP → snapshot or DOM/AX resolution → optional site tools → `cliLog(...)`.
@@ -50,6 +50,7 @@ Task spaces are isolated browsing contexts with an ownership model (`agent` / `u
 - `package/ego-browser/skill-body/SKILL.md` — canonical agent-facing usage guide, printed by `cairn skill`.
 - `skills/ego-browser/` — thin entry Skill published to skill markets and plugins: `SKILL.md`, `references/install.md` (plus `install-macos.md` / `install-windows.md`), `references/clearing-state.md`, `scripts/install.sh`, and the site `learnings/`. See `docs/ego-browser-skill-command.md` for the browser-side contract. `plugins/ego/skills/ego-browser/` is a copy of it for hosts that install the plugin from Git: edit only `skills/ego-browser/`, and the commit hook syncs and stages the copy (without the hook, run `npm --prefix plugins/ego run sync-skills`).
 - `skills/ego-browser/learnings/` — reusable per-site experience packs (`manifest.json` + `notes/` + `tools/` + `browser-tools/`).
+- `package/cairn-compat/` — the `ego-browser` compatibility package: a shim (`bin/ego-browser.mjs`) that finds `cairn` (`CAIRN_BIN`, then `PATH`) and forwards argv, stdio and the exit code. It owns the deprecated `ego-browser` bin name; the main package ships only `cairn`.
 
 ## Development Commands
 

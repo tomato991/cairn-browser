@@ -4,6 +4,8 @@ import { dirname, join, resolve } from "node:path";
 import { loadEnvFile as loadNodeEnvFile } from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { applyCairnEnvAliases } from "./env-compat.js";
+
 const SRC_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(SRC_DIR, "..");
 
@@ -49,6 +51,11 @@ function loadEnvFile(path) {
 }
 
 export function loadEnv() {
+  // CAIRN_* aliases must land before the workspace lookup and before .env
+  // content is visible to the rest of the harness.
+  applyCairnEnvAliases();
   loadEnvFile(resolve(REPO_ROOT, ".env"));
+  applyCairnEnvAliases();
   loadEnvFile(resolve(agentWorkspace(), ".env"));
+  applyCairnEnvAliases();
 }

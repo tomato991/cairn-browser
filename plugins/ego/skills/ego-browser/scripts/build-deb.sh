@@ -1,11 +1,17 @@
 #!/bin/sh
-# Build the self-contained Cairn Linux .deb for the CLI and desktop entry.
+# Build the self-contained Cairn Linux .debs for the CLI and desktop entry.
 #
 #   sh skills/ego-browser/scripts/build-deb.sh
 #   CAIRN_DEB_VERSION=0.1.0 sh skills/ego-browser/scripts/build-deb.sh
 #
-# Set CAIRN_DEB_COMPAT_ALIAS=1 to also install /usr/bin/ego-browser as a
-# compatibility symlink. The main package deliberately ships only /usr/bin/cairn.
+# By default this writes two packages:
+#   cairn_<version>_amd64.deb              installs /usr/bin/cairn
+#   cairn-ego-compat_<version>_amd64.deb   installs /usr/bin/ego-browser as a
+#                                          shim that execs cairn, and depends
+#                                          on the matching cairn version.
+#
+# Set CAIRN_DEB_COMPAT_ALIAS=1 for the pre-split behavior: build only the main
+# package and ship /usr/bin/ego-browser as a symlink inside it.
 #
 # Requires Node.js 22+ with npm, dpkg-deb, and a Chrome/Chromium at runtime.
 # The package bundles its own Node runtime, so the target needs no system node.
@@ -19,6 +25,7 @@ NODE_SRC=${CAIRN_NODE_SRC:-${EGO_NODE_SRC:-$HOME/.local/node22}}
 NODE_BIN=${CAIRN_NODE_BIN:-${EGO_NODE_BIN:-$NODE_SRC/bin/node}}
 VERSION=${CAIRN_DEB_VERSION:-${EGO_DEB_VERSION:-0.1.0}}
 OUT=${CAIRN_DEB_OUT:-${EGO_DEB_OUT:-$HOME/Downloads/cairn_${VERSION}_amd64.deb}}
+COMPAT_OUT=${CAIRN_DEB_COMPAT_OUT:-${EGO_DEB_COMPAT_OUT:-$HOME/Downloads/cairn-ego-compat_${VERSION}_amd64.deb}}
 COMPAT_ALIAS=${CAIRN_DEB_COMPAT_ALIAS:-${EGO_DEB_COMPAT_ALIAS:-0}}
 ICON_SVG="$REPO_DIR/docs/assets/cairn.svg"
 
@@ -157,7 +164,7 @@ Homepage: https://github.com/tomato991/cairn-browser
 Description: Cairn, a Linux Chrome/CDP host compatible with the ego-browser harness
  cairn drives Chrome over the Chrome DevTools Protocol for AI agents,
  exposing a compact snapshot/ref workflow with task spaces and site skills.
- The upstream ego-browser command remains available as a compatible alias.
+ Install the cairn-ego-compat package to keep the ego-browser command name.
  .
  This package bundles its own Node.js 22 runtime and the harness build
  under /opt/cairn, so it does not depend on the system Node.js.
@@ -208,3 +215,47 @@ chmod 0755 "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/prerm"
 mkdir -p "$(dirname "$OUT")"
 dpkg-deb --build --root-owner-group "$PKG" "$OUT" >/dev/null
 log "Built $OUT ($(du -h "$OUT" | cut -f1))"
+
+if [ "$COMPAT_ALIAS" != "1" ]; then
+	COMPAT_PKG="$WORK/compat-pkg"
+	mkdir -p "$COMPAT_PKG/usr/bin" \
+		"$COMPAT_PKG/usr/share/doc/cairn-ego-compat" \
+		"$COMPAT_PKG/DEBIAN"
+
+	cat >"$COMPAT_PKG/usr/bin/ego-browser" <<'COMPAT_SHIM'
+#!/bin/sh
+set -eu
+if [ ! -x /usr/bin/cairn ]; then
+	printf '%s\n' "ego-browser: cairn is not installed; install the cairn package" >&2
+	exit 127
+fi
+exec /usr/bin/cairn "$@"
+COMPAT_SHIM
+	chmod 0755 "$COMPAT_PKG/usr/bin/ego-browser"
+
+	cp "$PKG/usr/share/doc/cairn/copyright" \
+		"$COMPAT_PKG/usr/share/doc/cairn-ego-compat/copyright"
+	gzip -9n -c "$COMPAT_PKG/usr/share/doc/cairn-ego-compat/copyright" \
+		>"$COMPAT_PKG/usr/share/doc/cairn-ego-compat/copyright.gz"
+
+	COMPAT_SIZE=$(du -sk "$COMPAT_PKG" | cut -f1)
+	cat >"$COMPAT_PKG/DEBIAN/control" <<CONTROL
+Package: cairn-ego-compat
+Version: $VERSION
+Architecture: amd64
+Maintainer: tomato <tomatofrank99@gmail.com>
+Installed-Size: $COMPAT_SIZE
+Section: utils
+Priority: optional
+Depends: cairn (= $VERSION)
+Homepage: https://github.com/tomato991/cairn-browser
+Description: Compatibility shim providing the ego-browser command
+ The upstream ego-browser command is kept as a thin wrapper that execs
+ cairn with the same arguments, stdio and exit code. Install this package
+ only when an existing workflow calls ego-browser by name.
+CONTROL
+
+	mkdir -p "$(dirname "$COMPAT_OUT")"
+	dpkg-deb --build --root-owner-group "$COMPAT_PKG" "$COMPAT_OUT" >/dev/null
+	log "Built $COMPAT_OUT ($(du -h "$COMPAT_OUT" | cut -f1))"
+fi

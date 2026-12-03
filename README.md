@@ -22,17 +22,17 @@ Chrome instance, gives each agent an isolated task space, and keeps that space
 alive across script rounds. The table compares the design choices that matter
 for agent-driven browsing; it records facts about each project, not a ranking.
 
-| Dimension | Cairn | Playwright | Puppeteer | browser-use | Upstream |
-| --- | --- | --- | --- | --- | --- |
-| Real Chrome, persistent identity | Drives installed Chrome/Chromium; per-profile state directories persist logins | Bundled browsers; `launchPersistentContext` keeps a profile on disk | Bundled Chrome; `userDataDir` keeps a profile on disk | Python agent on Playwright/CDP; can attach to an existing browser | Desktop app with the user's own browser profile and Spaces |
-| Task space ownership | `TaskSpace` and `Page` with agent/user ownership; CLI handoff and takeover | Isolated `BrowserContext` per test; no ownership model | `BrowserContext` isolation; no ownership model | One agent session controls tabs; no ownership model | Spaces UI: each agent gets a space, the user can take over |
-| Snapshot diff and pruning | `full`/`interactive`/`text` modes, token caps, diff snapshots, OOPIF, semantic compression | ARIA/accessibility snapshots; no diff or pruning modes | `page.accessibility.snapshot()`; no diff or pruning modes | DOM/AX extraction for the model; no diff or pruning modes | Structured page snapshot, including nested iframes |
-| Network observation | Per-page XHR/fetch ring buffer, URL redaction, response bodies | Request/response events and HAR recording | Request interception and response events | Built on Playwright; no dedicated observation API documented | Not documented in the public harness notes |
-| MCP | Built-in stdio server with 11 tools (`cairn mcp`) | Official `@playwright/mcp` server, separate package | No bundled MCP server | Agent library; MCP via integrations | Not documented |
-| Crash recovery | Host restores spaces, tabs and stale refs after `kill -9` | Test runner restarts tests; no live-session recovery | No live-session recovery | Session ends with the process | App-managed Spaces; recovery behavior not documented |
-| Security policy and credentials | Host-side default-deny policy, `{{cred:...}}` refs, encrypted bundles, audit log | No built-in action policy; `storageState` for auth state | No built-in action policy; cookies API | No built-in action policy; uses the browser profile you provide | Desktop permission prompts on macOS/Windows; no host policy layer documented |
-| Linux native | Native Linux x86_64 host and `.deb` | Cross-platform, including Linux | Cross-platform, including Linux | Python, runs on Linux | macOS/Windows app; Linux through this host |
-| License | MIT | Apache-2.0 | Apache-2.0 | MIT | MIT (harness); the app is a separate free download |
+| Dimension                        | Cairn                                                                                      | Playwright                                                          | Puppeteer                                                 | browser-use                                                       | Upstream                                                                     |
+| -------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Real Chrome, persistent identity | Drives installed Chrome/Chromium; per-profile state directories persist logins             | Bundled browsers; `launchPersistentContext` keeps a profile on disk | Bundled Chrome; `userDataDir` keeps a profile on disk     | Python agent on Playwright/CDP; can attach to an existing browser | Desktop app with the user's own browser profile and Spaces                   |
+| Task space ownership             | `TaskSpace` and `Page` with agent/user ownership; CLI handoff and takeover                 | Isolated `BrowserContext` per test; no ownership model              | `BrowserContext` isolation; no ownership model            | One agent session controls tabs; no ownership model               | Spaces UI: each agent gets a space, the user can take over                   |
+| Snapshot diff and pruning        | `full`/`interactive`/`text` modes, token caps, diff snapshots, OOPIF, semantic compression | ARIA/accessibility snapshots; no diff or pruning modes              | `page.accessibility.snapshot()`; no diff or pruning modes | DOM/AX extraction for the model; no diff or pruning modes         | Structured page snapshot, including nested iframes                           |
+| Network observation              | Per-page XHR/fetch ring buffer, URL redaction, response bodies                             | Request/response events and HAR recording                           | Request interception and response events                  | Built on Playwright; no dedicated observation API documented      | Not documented in the public harness notes                                   |
+| MCP                              | Built-in stdio server with 11 tools (`cairn mcp`)                                          | Official `@playwright/mcp` server, separate package                 | No bundled MCP server                                     | Agent library; MCP via integrations                               | Not documented                                                               |
+| Crash recovery                   | Host restores spaces, tabs and stale refs after `kill -9`                                  | Test runner restarts tests; no live-session recovery                | No live-session recovery                                  | Session ends with the process                                     | App-managed Spaces; recovery behavior not documented                         |
+| Security policy and credentials  | Host-side default-deny policy, `{{cred:...}}` refs, encrypted bundles, audit log           | No built-in action policy; `storageState` for auth state            | No built-in action policy; cookies API                    | No built-in action policy; uses the browser profile you provide   | Desktop permission prompts on macOS/Windows; no host policy layer documented |
+| Linux native                     | Native Linux x86_64 host and `.deb`                                                        | Cross-platform, including Linux                                     | Cross-platform, including Linux                           | Python, runs on Linux                                             | macOS/Windows app; Linux through this host                                   |
+| License                          | MIT                                                                                        | Apache-2.0                                                          | Apache-2.0                                                | MIT                                                               | MIT (harness); the app is a separate free download                           |
 
 "Upstream" is the macOS/Windows project this host derives from; see
 [Provenance & compatibility](#provenance--compatibility) for attribution and
@@ -40,20 +40,20 @@ the retained contract.
 
 ## Features
 
-| Capability | Where |
-| --- | --- |
-| Linux host: one Chrome per state directory, owned over `--remote-debugging-pipe` (no TCP debug port) | `src/linux/host.ts`, `cairn open/stop/status` |
-| Snapshot modes (`full`, `interactive`, `text`), viewport-first capture, `maxTokens`, diff snapshots | `page.snapshot({ mode, scope, maxTokens })` |
-| Out-of-process iframe (OOPIF) snapshots, including nested frames | `EGO_OOPIF_SNAPSHOT`, `frameId` on child refs |
-| Semantic compression of text-only tables, lists and definition lists | `EGO_SNAPSHOT_SEMANTIC` |
-| Network observation: XHR/fetch list, redaction, response bodies | `page.network()`, `page.responseBody()` |
-| MCP stdio server with 11 tools | `cairn mcp` |
-| Crash recovery: spaces, tabs and ref staleness survive `kill -9` | `src/linux/supervisor.ts`, `instance-supervisor.ts` |
-| Isolation modes: shared, ephemeral, process-per-profile, with queues, quotas and account locks | `EGO_PROFILE_ISOLATION`, `src/linux/task-spaces.ts` |
-| Host-side action policy, confirmed classes, credential references | `EGO_BROWSER_SECURITY`, `src/security/action-policy.ts` |
-| Encrypted auth-state import/export (cookies, localStorage, sessionStorage) | `page.exportStorageState()`, `page.importStorageState()` |
-| Read-only agent overlay and set-of-marks screenshots | `page.overlay()`, `screenshot({ marks: true })` |
-| Chrome version policy and diagnostics | `cairn doctor [--json] [--strict]` |
+| Capability                                                                                           | Where                                                     |
+| ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Linux host: one Chrome per state directory, owned over `--remote-debugging-pipe` (no TCP debug port) | `src/linux/host.ts`, `cairn open/stop/status`             |
+| Snapshot modes (`full`, `interactive`, `text`), viewport-first capture, `maxTokens`, diff snapshots  | `page.snapshot({ mode, scope, maxTokens })`               |
+| Out-of-process iframe (OOPIF) snapshots, including nested frames                                     | `CAIRN_OOPIF_SNAPSHOT`, `frameId` on child refs           |
+| Semantic compression of text-only tables, lists and definition lists                                 | `CAIRN_SNAPSHOT_SEMANTIC`                                 |
+| Network observation: XHR/fetch list, redaction, response bodies                                      | `page.network()`, `page.responseBody()`                   |
+| MCP stdio server with 11 tools                                                                       | `cairn mcp`                                               |
+| Crash recovery: spaces, tabs and ref staleness survive `kill -9`                                     | `src/linux/supervisor.ts`, `instance-supervisor.ts`       |
+| Isolation modes: shared, ephemeral, process-per-profile, with queues, quotas and account locks       | `CAIRN_PROFILE_ISOLATION`, `src/linux/task-spaces.ts`     |
+| Host-side action policy, confirmed classes, credential references                                    | `CAIRN_BROWSER_SECURITY`, `src/security/action-policy.ts` |
+| Encrypted auth-state import/export (cookies, localStorage, sessionStorage)                           | `page.exportStorageState()`, `page.importStorageState()`  |
+| Read-only agent overlay and set-of-marks screenshots                                                 | `page.overlay()`, `screenshot({ marks: true })`           |
+| Chrome version policy and diagnostics                                                                | `cairn doctor [--json] [--strict]`                        |
 
 ## Architecture
 
@@ -85,9 +85,9 @@ Requirements:
 
 - Node.js **22 or later** (the CLI, tests and build).
 - Chrome or Chromium, major version **140–170** (override with
-  `EGO_CHROME_MIN_VERSION` / `EGO_CHROME_MAX_VERSION`). `google-chrome`,
+  `CAIRN_CHROME_MIN_VERSION` / `CAIRN_CHROME_MAX_VERSION`). `google-chrome`,
   `google-chrome-stable`, `chromium` and `chromium-browser` are discovered, or
-  set `EGO_CHROME_BIN`.
+  set `CAIRN_CHROME_BIN`.
 - Linux x86_64. The Chrome sandbox stays enabled; if your system cannot run
   sandboxed Chrome, fix that configuration — the host does not disable it.
 
@@ -96,6 +96,7 @@ layout):
 
 ```bash
 sh skills/ego-browser/scripts/install-linux.sh   # builds if needed, installs ~/.local/bin/cairn
+sh skills/ego-browser/scripts/install-linux.sh --with-ego-alias  # also adds the ego-browser shim
 cairn doctor
 ```
 
@@ -104,6 +105,7 @@ Build and install a self-contained `.deb` (bundles its own Node runtime):
 ```bash
 CAIRN_DEB_VERSION=0.1.0 sh skills/ego-browser/scripts/build-deb.sh
 sudo dpkg -i ~/Downloads/cairn_0.1.0_amd64.deb
+sudo dpkg -i ~/Downloads/cairn-ego-compat_0.1.0_amd64.deb   # optional ego-browser shim
 cairn doctor
 ```
 
@@ -151,8 +153,23 @@ command = "cairn"
 args = ["mcp"]
 ```
 
-Narrow it with `EGO_MCP_READONLY=1`, `EGO_MCP_TOOLS=snapshot,network`, or
-`EGO_MCP_DISABLE=1`.
+Narrow it with `CAIRN_MCP_READONLY=1`, `CAIRN_MCP_TOOLS=snapshot,network`, or
+`CAIRN_MCP_DISABLE=1`.
+
+## Configuration
+
+`CAIRN_*` is the primary environment prefix. Every `CAIRN_X` is mapped to the
+compatible `EGO_X` before the harness reads configuration; an explicit
+`CAIRN_X` wins when both are set. An `EGO_*`-only setting still works but logs
+a one-time deprecation warning on stderr.
+
+```bash
+CAIRN_CHROME_BIN=/usr/bin/google-chrome cairn doctor
+CAIRN_BROWSER_SECURITY=default cairn <<'JS'
+const task = await taskSpace('policy-demo')
+JS
+CAIRN_LINUX_HEADLESS=1 cairn status
+```
 
 ## Compatibility
 
@@ -162,13 +179,15 @@ Kept for compatibility:
 - the `role "name" [ref=N]` snapshot line format and ref semantics,
 - the agent Skill printed by `cairn skill` (alias: `ego-browser skill`),
 - `globalThis.ego` and all 16 helper methods,
-- the `ego-browser` command name and the `EGO_*` environment variables. The
-  `CAIRN_*` prefix is reserved for future aliases; `EGO_*` stays authoritative.
+- the `ego-browser` command name (via the `cairn-compat` shim) and the
+  `EGO_*` environment variables. `CAIRN_*` is authoritative; `EGO_*` is
+  mapped for compatibility and deprecated for new configuration.
 
 The desktop entry installs as **Cairn** and runs `cairn open %u`. The `.deb`
-ships `/usr/bin/cairn`; set `CAIRN_DEB_COMPAT_ALIAS=1` when building to also
-install `/usr/bin/ego-browser` as a symlink. The alias may later move to a
-separate compat package.
+split ships `/usr/bin/cairn` in `cairn` and `/usr/bin/ego-browser` as a shim in
+`cairn-ego-compat`, which depends on `cairn (= <version>)`. Set
+`CAIRN_DEB_COMPAT_ALIAS=1` when building for the pre-split behavior: one
+package with `/usr/bin/ego-browser` as a symlink.
 
 Different from the upstream macOS/Windows app:
 
@@ -301,14 +320,14 @@ logins and tabs through the helper API.
 
 ### Upstream highlights
 
-| Feature | What it does |
-| --- | --- |
-| **Code-based, not CLI-based: fewer round trips** | Capabilities are wrapped as JavaScript functions the agent calls directly, so a multi-step task becomes one script instead of a command loop. |
-| **A dedicated Space for every agent** | Each agent gets its own isolated Space; you can take it over or stop it at any time. |
-| **Parallel workspaces** | Several agents run at once without colliding or stealing your tabs. |
-| **Page Snapshot** | The browser engine produces a structured text view of the page, including deeply nested iframes. |
-| **Any agent can drive it** | Snapshot, fill, click, wait, navigate and capture are exposed as in-page JavaScript tools. |
-| **Experience accumulation** *(upstream, coming soon)* | The official Skill distills successful actions into reusable tools and workflows. |
+| Feature                                               | What it does                                                                                                                                  |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Code-based, not CLI-based: fewer round trips**      | Capabilities are wrapped as JavaScript functions the agent calls directly, so a multi-step task becomes one script instead of a command loop. |
+| **A dedicated Space for every agent**                 | Each agent gets its own isolated Space; you can take it over or stop it at any time.                                                          |
+| **Parallel workspaces**                               | Several agents run at once without colliding or stealing your tabs.                                                                           |
+| **Page Snapshot**                                     | The browser engine produces a structured text view of the page, including deeply nested iframes.                                              |
+| **Any agent can drive it**                            | Snapshot, fill, click, wait, navigate and capture are exposed as in-page JavaScript tools.                                                    |
+| **Experience accumulation** _(upstream, coming soon)_ | The official Skill distills successful actions into reusable tools and workflows.                                                             |
 
 ### Upstream benchmark
 

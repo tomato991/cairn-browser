@@ -3,10 +3,11 @@
 
 # Install Cairn (the Linux Chrome/CDP host) from this repository checkout:
 #  - requires Node.js 22+
-#  - discovers Chrome/Chromium (or EGO_CHROME_BIN)
+#  - discovers Chrome/Chromium (or CAIRN_CHROME_BIN)
 #  - builds package/ego-browser when dist/out/index.js is missing
-#  - writes ~/.local/bin/cairn with a pinned Node.js path, plus the
-#    compatible ~/.local/bin/ego-browser alias
+#  - writes ~/.local/bin/cairn with a pinned Node.js path
+#  - with --with-ego-alias, also writes ~/.local/bin/ego-browser as a shim
+#    that forwards to cairn (it is not a symlink)
 
 set -eu
 
@@ -17,6 +18,21 @@ HELPER_NAME="cairn"
 HELPER_PATH="$BIN_DIR/$HELPER_NAME"
 COMPAT_NAME="ego-browser"
 COMPAT_PATH="$BIN_DIR/$COMPAT_NAME"
+WITH_EGO_ALIAS=0
+
+for arg in "$@"; do
+	case "$arg" in
+	--with-ego-alias) WITH_EGO_ALIAS=1 ;;
+	-h | --help)
+		printf '%s\n' "usage: install-linux.sh [--with-ego-alias]"
+		exit 0
+		;;
+	*)
+		printf '%s\n' "error: unknown argument: $arg" >&2
+		exit 2
+		;;
+	esac
+done
 
 log() {
 	printf '%s\n' "$*" >&2
@@ -32,7 +48,7 @@ node_major() {
 }
 
 find_node22() {
-	for candidate in "${EGO_NODE_BIN:-}" "$HOME/.local/node22/bin/node" "$(command -v node 2>/dev/null || true)"; do
+	for candidate in "${CAIRN_NODE_BIN:-}" "${EGO_NODE_BIN:-}" "$HOME/.local/node22/bin/node" "$(command -v node 2>/dev/null || true)"; do
 		[ -n "$candidate" ] || continue
 		[ -x "$candidate" ] || continue
 		major=$(node_major "$candidate")
@@ -46,16 +62,17 @@ find_node22() {
 }
 
 find_chrome() {
-	if [ -n "${EGO_CHROME_BIN:-}" ]; then
-		if [ -x "$EGO_CHROME_BIN" ]; then
-			printf '%s\n' "$EGO_CHROME_BIN"
+	if [ -n "${CAIRN_CHROME_BIN:-${EGO_CHROME_BIN:-}}" ]; then
+		CHROME_SETTING=${CAIRN_CHROME_BIN:-${EGO_CHROME_BIN:-}}
+		if [ -x "$CHROME_SETTING" ]; then
+			printf '%s\n' "$CHROME_SETTING"
 			return 0
 		fi
-		if command -v "$EGO_CHROME_BIN" >/dev/null 2>&1; then
-			command -v "$EGO_CHROME_BIN"
+		if command -v "$CHROME_SETTING" >/dev/null 2>&1; then
+			command -v "$CHROME_SETTING"
 			return 0
 		fi
-		die "EGO_CHROME_BIN=$EGO_CHROME_BIN is not an executable file or command on PATH"
+		die "CAIRN_CHROME_BIN=$CHROME_SETTING is not an executable file or command on PATH"
 	fi
 	for bin in google-chrome google-chrome-stable chromium chromium-browser; do
 		if command -v "$bin" >/dev/null 2>&1; then
@@ -72,7 +89,7 @@ find_chrome() {
 	return 1
 }
 
-NODE_BIN=$(find_node22) || die "Node.js 22+ is required. Install it (for example with a version manager or from https://nodejs.org/) or point EGO_NODE_BIN at a Node.js 22 binary."
+NODE_BIN=$(find_node22) || die "Node.js 22+ is required. Install it (for example with a version manager or from https://nodejs.org/) or point CAIRN_NODE_BIN at a Node.js 22 binary."
 NODE_DIR=$(dirname "$NODE_BIN")
 if [ -x "$NODE_DIR/npm" ]; then
 	NPM_BIN="$NODE_DIR/npm"
@@ -83,7 +100,7 @@ else
 fi
 log "Node.js: $("$NODE_BIN" --version) ($NODE_BIN)"
 
-CHROME_BIN=$(find_chrome) || die "Chrome or Chromium was not found. Install google-chrome or chromium, or set EGO_CHROME_BIN to the browser executable."
+CHROME_BIN=$(find_chrome) || die "Chrome or Chromium was not found. Install google-chrome or chromium, or set CAIRN_CHROME_BIN to the browser executable."
 log "Browser: $CHROME_BIN $("$CHROME_BIN" --version 2>/dev/null || true)"
 
 [ -f "$PKG_DIR/package.json" ] || die "could not find package/ego-browser at $PKG_DIR; run this script from a clone of the Cairn repository"
@@ -129,13 +146,31 @@ esac
 exec "\$NODE_BIN" "\$CLI" "\$@"
 SHIM
 chmod +x "$HELPER_PATH"
-ln -sfn "$HELPER_NAME" "$COMPAT_PATH"
+
+if [ "$WITH_EGO_ALIAS" = "1" ]; then
+	# Replace any old symlink first: writing through it would overwrite cairn.
+	rm -f "$COMPAT_PATH"
+	cat >"$COMPAT_PATH" <<COMPAT
+#!/bin/sh
+set -eu
+if [ ! -x "$HELPER_PATH" ]; then
+	printf '%s\n' "ego-browser: $HELPER_PATH is missing; reinstall cairn" >&2
+	exit 127
+fi
+exec "$HELPER_PATH" "\$@"
+COMPAT
+	chmod +x "$COMPAT_PATH"
+fi
 
 log "Verifying $HELPER_PATH --help ..."
 HELP=$("$HELPER_PATH" --help) || die "cairn --help failed"
 printf '%s\n' "$HELP" | head -n 1
 
-log "Installed $HELPER_PATH (compat alias: $COMPAT_PATH)"
+if [ "$WITH_EGO_ALIAS" = "1" ]; then
+	log "Installed $HELPER_PATH (ego-browser shim: $COMPAT_PATH)"
+else
+	log "Installed $HELPER_PATH (add --with-ego-alias for the ego-browser shim)"
+fi
 
 log "Running cairn doctor ..."
 "$HELPER_PATH" doctor || log "warning: cairn doctor reported problems"

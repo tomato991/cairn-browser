@@ -17,6 +17,7 @@ import {
 } from "./protocol.js";
 import { selectTools, type McpTool } from "./tools.js";
 import { createRuntime } from "./runtime.js";
+import { applyCairnEnvAliases } from "../env-compat.js";
 
 export type McpToolCallResult = {
   text: string;
@@ -439,6 +440,9 @@ export async function runMcpServer(
   } = {},
 ): Promise<number> {
   const env = options.env ?? process.env;
+  const stderrSink = options.stderr ?? process.stderr;
+  // Protocol stdout is reserved for frames, so warnings go to stderr.
+  applyCairnEnvAliases(env, (line) => stderrSink.write(`cairn: ${line}\n`));
   if (env.EGO_MCP_DISABLE === "1") {
     (options.stderr ?? process.stderr).write(
       "cairn mcp: disabled by EGO_MCP_DISABLE=1\n",

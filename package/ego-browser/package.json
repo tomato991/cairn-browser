@@ -15,8 +15,7 @@
   "author": "tomato <tomatofrank99@gmail.com>",
   "license": "MIT",
   "bin": {
-    "cairn": "./dist/out/index.js",
-    "ego-browser": "./dist/out/index.js"
+    "cairn": "./dist/out/index.js"
   },
   "scripts": {
     "clean": "rm -rf dist artifacts",

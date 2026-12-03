@@ -22,6 +22,7 @@ import { installPageContextGuard } from "./page-context-guard.js";
 import { disposeDownloadArtifacts } from "./driver/downloads.js";
 
 import { loadEnv } from "./env.js";
+import { applyCairnEnvAliases } from "./env-compat.js";
 import { installEgoLinux, closeLinuxClient } from "./linux/index.js";
 
 type HelperFunction = (...args: unknown[]) => unknown;
@@ -148,6 +149,7 @@ export function installEgoSdk(
   return target;
 }
 
+applyCairnEnvAliases();
 loadEnv();
 await installEgoLinux();
 

@@ -239,6 +239,9 @@ export async function installEgoLinux(): Promise<void> {
     };
   }
   process.env.EGO_BROWSER_STATE_DIR ??= join(hostDirectory(), "page-state");
+  // Keep both prefixes in step for the harness default so later alias passes
+  // do not mistake this internal value for deprecated user configuration.
+  process.env.CAIRN_BROWSER_STATE_DIR ??= process.env.EGO_BROWSER_STATE_DIR;
   (globalThis as Record<string, unknown>).ego = ego;
   installed = true;
 }
