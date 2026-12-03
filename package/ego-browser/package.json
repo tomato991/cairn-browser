@@ -1,8 +1,19 @@
 {
   "name": "ego-browser-v2",
-  "version": "0.1.0",
-  "description": "A TypeScript single-file build of the ego-browser CDP harness.",
+  "version": "2.2.1",
+  "private": true,
+  "description": "Linux host and CDP harness for the ego lite browser (unofficial port).",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tomato991/ego-lite-linux.git"
+  },
+  "bugs": {
+    "url": "https://github.com/tomato991/ego-lite-linux/issues"
+  },
+  "homepage": "https://github.com/tomato991/ego-lite-linux#readme",
+  "author": "MarkusLiang <noreply@users.noreply.github.com>",
+  "license": "MIT",
   "bin": {
     "ego-browser": "./dist/out/index.js"
   },
@@ -34,7 +45,6 @@
   "engines": {
     "node": ">=22"
   },
-  "license": "MIT",
   "devDependencies": {
     "@rollup/plugin-node-resolve": "^16.0.3",
     "@rollup/plugin-typescript": "^12.3.0",

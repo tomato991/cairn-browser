@@ -93,6 +93,14 @@ test("fixture hash mismatch exits 3 and machine mismatch skips latency", () => {
   assert.ok(result.skipped.some((entry) => entry.name === "machineId"));
 });
 
+test("a fixture missing from the baseline is skipped, not failed", () => {
+  const current = report();
+  current.fixtures.oopif = { sha256: "ccc", bytes: 20 };
+  const result = compare(current, baseline());
+  assert.equal(result.exitCode, 0);
+  assert.ok(result.skipped.some((entry) => entry.name === "fixtures.oopif"));
+});
+
 test("nested token modes are compared per mode", () => {
   const current = report();
   current.tokens.list.full_page = {

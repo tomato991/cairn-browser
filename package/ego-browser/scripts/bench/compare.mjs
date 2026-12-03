@@ -26,7 +26,17 @@ export function compare(current, baseline, thresholds = defaultThresholds) {
 
   for (const [name, fixture] of Object.entries(current.fixtures ?? {})) {
     const expected = baseline.fixtures?.[name];
-    if (!expected || expected.sha256 !== fixture.sha256) {
+    if (!expected) {
+      // A new fixture has nothing to compare against; skip it until the
+      // baseline is refreshed instead of failing the whole run.
+      skipped.push({
+        kind: "fixture",
+        name: `fixtures.${name}`,
+        reason: "no baseline entry",
+      });
+      continue;
+    }
+    if (expected.sha256 !== fixture.sha256) {
       failures.push({
         kind: "fixture",
         name: `fixtures.${name}.sha256`,

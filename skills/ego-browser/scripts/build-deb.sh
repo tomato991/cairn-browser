@@ -14,7 +14,7 @@ REPO_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/../../.." && pwd)
 PKG_DIR="$REPO_DIR/package/ego-browser"
 NODE_SRC=${EGO_NODE_SRC:-$HOME/.local/node22}
 NODE_BIN=${EGO_NODE_BIN:-$NODE_SRC/bin/node}
-VERSION=${EGO_DEB_VERSION:-2.2.1-linux.2}
+VERSION=${EGO_DEB_VERSION:-2.2.1-linux.3}
 OUT=${EGO_DEB_OUT:-$HOME/Downloads/ego-lite-linux_${VERSION}_amd64.deb}
 
 log() {
@@ -109,6 +109,7 @@ Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 
 Files: *
 Copyright: 2026 CitroLabs
+           2026 MarkusLiang and contributors
 License: MIT
  Permission is hereby granted, free of charge, to any person obtaining a copy
  of this software and associated documentation files (the "Software"), to deal
@@ -136,13 +137,13 @@ cat >"$PKG/DEBIAN/control" <<CONTROL
 Package: ego-lite-linux
 Version: $VERSION
 Architecture: amd64
-Maintainer: ego-lite Linux packaging <liangweiyu@localhost>
+Maintainer: MarkusLiang <noreply@users.noreply.github.com>
 Installed-Size: $INSTALLED_SIZE
 Section: utils
 Priority: optional
 Depends: libc6 (>= 2.31), ca-certificates
 Recommends: google-chrome-stable | chromium
-Homepage: https://github.com/citrolabs/ego-lite
+Homepage: https://github.com/tomato991/ego-lite-linux
 Description: Self-contained ego-browser CDP harness for the ego lite browser
  ego-browser drives Chrome over the Chrome DevTools Protocol for AI agents,
  exposing a compact snapshot/ref workflow with task spaces and site skills.

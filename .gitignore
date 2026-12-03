@@ -87,3 +87,11 @@ package/ego-browser/skill-body/workbench/
 
 # Local Chinese documentation
 docs/zh/
+
+# Packaging and generated output
+artifacts/
+scripts/bench/artifacts/
+*.deb
+*.tgz
+*.log
+latest.json

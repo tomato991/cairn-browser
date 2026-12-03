@@ -48,6 +48,43 @@ jobs:
           name: ego-browser-release-payload
           path: package/ego-browser/dist/ego-browser-release-payload.tar.gz
 
+  bench:
+    # Token and latency regression check. It needs a real Chrome (the runner
+    # image ships google-chrome-stable), so it runs as a separate, fail-soft
+    # job: a missing or sandbox-restricted browser reports neutral instead of
+    # blocking merges, and the job skips itself when Chrome is absent.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: package/ego-browser
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package/ego-browser/package-lock.json
+      - run: npm ci
+      - name: Detect Chrome
+        id: chrome
+        run: |
+          if command -v google-chrome-stable >/dev/null 2>&1 || command -v google-chrome >/dev/null 2>&1; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "Chrome is not available; skipping the benchmark job."
+          fi
+      - name: Token and latency check
+        if: steps.chrome.outputs.available == 'true'
+        run: npm run bench:check
+      - uses: actions/upload-artifact@v4
+        if: steps.chrome.outputs.available == 'true'
+        with:
+          name: bench-latest
+          path: package/ego-browser/scripts/bench/artifacts/latest.json
+          if-no-files-found: ignore
+
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: test
