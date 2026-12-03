@@ -1,16 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Cairn">
   <title>Cairn</title>
-  <desc>Stacked trail stones with an accent C</desc>
-  <rect width="512" height="512" rx="112" fill="#0F172A"/>
-  <rect x="16" y="16" width="480" height="480" rx="96" fill="none" stroke="#1E293B" stroke-width="2"/>
-
-  <!-- stacked trail stones -->
-  <g transform="translate(0 -14)">
-    <path d="M104 404c0-30 40-50 88-50h128c48 0 88 20 88 50s-40 46-88 46H192c-48 0-88-16-88-46z" fill="#334155"/>
-    <path d="M140 346c0-26 34-44 76-44h80c42 0 76 18 76 44s-34 40-76 40h-80c-42 0-76-14-76-40z" fill="#475569"/>
-    <path d="M190 294c0-22 28-37 66-37s66 15 66 37-28 34-66 34-66-12-66-34z" fill="#94A3B8"/>
-
-    <!-- carved C -->
-    <path d="M277 343a30 30 0 1 0 0 42" fill="none" stroke="#22C55E" stroke-width="13" stroke-linecap="round"/>
-  </g>
+  <rect width="512" height="512" rx="112" fill="#0F172A" />
+  <path d="M 380.6 154 A 160 160 0 1 0 380.6 358" fill="none" stroke="#22C55E" stroke-width="64" stroke-linecap="round" />
+  <rect x="220" y="203" width="60" height="26" rx="13" fill="#E2E8F0" />
+  <rect x="205" y="243" width="90" height="26" rx="13" fill="#94A3B8" />
+  <rect x="190" y="283" width="120" height="26" rx="13" fill="#E2E8F0" />
 </svg>
