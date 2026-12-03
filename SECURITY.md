@@ -1,6 +1,7 @@
 # Security policy
 
-This repository is the unofficial Linux port of ego lite. It is a browser
+Cairn is an independent Linux Chrome/CDP host derived from ego lite
+(MIT, © CitroLabs; formerly published as `ego-lite-linux`). It is a browser
 automation harness for AI agents: an agent scripts a real Chrome instance that
 can carry the operator's logins, cookies, and files. This document states the
 threat model, the supported versions, and how to report a vulnerability
@@ -32,19 +33,20 @@ full security stance.
 
 ## Supported versions
 
-Security fixes land on the latest released `2.2.1-linux.x` build only. Older
-`linux.N` builds and unmodified upstream snapshots are not supported.
+Security fixes land on the latest released `0.1.x` build only. Older builds,
+pre-rename `2.2.1-linux.N` packages and unmodified upstream snapshots are not
+supported.
 
 ## Reporting a vulnerability
 
-Use [GitHub private vulnerability reporting](https://github.com/tomato991/ego-lite-linux/security/advisories/new)
+Use [GitHub private vulnerability reporting](https://github.com/tomato991/cairn-browser/security/advisories/new)
 for this repository. Do not open a public issue, discussion, or pull request
 that contains a proof of concept, exploit details, credentials, cookies, tokens,
 session data, or personal information.
 
 Include, when possible:
 
-- affected version (`ego-browser doctor --json` output helps),
+- affected version (`cairn doctor --json` output helps),
 - the environment (OS, Node version, Chrome version),
 - reproduction steps or a minimal script,
 - the impact you believe it has, and whether the issue is already public.

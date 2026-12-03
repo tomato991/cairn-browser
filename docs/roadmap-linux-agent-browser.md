@@ -1,5 +1,10 @@
 # Linux Agent Browser Roadmap
 
+> 2026-12-03: this roadmap predates the **Cairn** rename. "The Linux port"
+> below now ships as Cairn (`tomato991/cairn-browser`, formerly
+> `tomato991/ego-lite-linux`), with `cairn` as the primary command and
+> `ego-browser` as a compatible alias.
+
 **Status:** DRAFT / 2026-12-03
 **Phase 1:** complete.
 **Phase 2:** complete.

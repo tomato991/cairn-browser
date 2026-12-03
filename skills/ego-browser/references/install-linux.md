@@ -1,12 +1,12 @@
-# Experimental Linux host
+# Cairn on Linux
 
-From a clone of this branch, with Node.js 22+ and Chrome or Chromium installed:
+From a clone of this repository, with Node.js 22+ and Chrome or Chromium installed:
 
 ```sh
 sh skills/ego-browser/scripts/install-linux.sh
-ego-browser skill
-ego-browser status
-ego-browser nodejs <<'EOF_JS'
+cairn skill
+cairn status
+cairn nodejs <<'EOF_JS'
 const task = await taskSpace('linux-demo');
 const page = task.page('p1');
 await page.goto('https://example.com');
@@ -17,8 +17,9 @@ EOF_JS
 The installer requires Node.js 22+ (from `PATH`, `~/.local/node22/bin/node`, or
 `EGO_NODE_BIN`) and a Chrome/Chromium binary (`google-chrome`, `chromium`, or
 `EGO_CHROME_BIN`). It builds this checkout when `dist/out/index.js` is missing
-and writes `~/.local/bin/ego-browser`, a wrapper that pins the Node.js path and
-supports `-e CODE`, `nodejs`, `skill`, `status`, and `stop`. No system security
+and writes `~/.local/bin/cairn`, a wrapper that pins the Node.js path and
+supports `-e CODE`, `nodejs`, `skill`, `status`, and `stop`. It also installs
+`~/.local/bin/ego-browser` as a compatible symlink. No system security
 policy is changed. Linux activation happens after `.env` loading and browser
 discovery; `EGO_LINUX=1` enables it explicitly (including CI), and `EGO_LINUX=0`
 disables it. Existing native `ego` bindings are preserved.
@@ -34,7 +35,7 @@ Configuration (process environment or the agent workspace's `.env`):
 | Variable                      | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `EGO_CHROME_BIN`              | Executable path or command on PATH; otherwise Chrome/Chromium is discovered.                                                                                                                                                                                                                                                                                                                                                                          |
-| `EGO_CHROME_MIN_VERSION`      | Lowest supported Chrome major for `ego-browser doctor` and host startup warnings; default `140`.                                                                                                                                                                                                                                                                                                                                                       |
+| `EGO_CHROME_MIN_VERSION`      | Lowest supported Chrome major for `cairn doctor` and host startup warnings; default `140`.                                                                                                                                                                                                                                                                                                                                                       |
 | `EGO_CHROME_MAX_VERSION`      | Highest supported Chrome major; default `170`.                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `EGO_CHROME_STRICT_VERSION`   | `1` makes an out-of-range Chrome version abort host startup; by default it only adds an audit warning.                                                                                                                                                                                                                                                                                                                                                 |
 | `EGO_LINUX_HEADLESS`          | `1` forces headless; `0` requires `DISPLAY` or `WAYLAND_DISPLAY`. Otherwise a display selects headed mode.                                                                                                                                                                                                                                                                                                                                            |
@@ -58,7 +59,7 @@ skips detection.
 A host is shared by CLI rounds using the same Chrome binary, headed/headless
 mode and explicit `EGO_CHROME_PROXY` value; the resolved display is not part of
 that identity, so headed and headless hosts live in separate directories and
-`ego-browser stop` stops both. Profiles persist across host restarts unless
+`cairn stop` stops both. Profiles persist across host restarts unless
 `EGO_CHROME_EPHEMERAL=1`; a `SingletonLock` left by a dead Chrome is cleared
 before launch. Task
 spaces use separate off-the-record BrowserContexts, including separate cookies
@@ -87,14 +88,14 @@ line each; rows that contain actionable refs keep their structure. Set
 `EGO_SNAPSHOT_SEMANTIC=0` to disable the compression.
 
 Open a URL in a Chrome window that outlives the CLI round (this is also what the
-`Ego Browser` desktop entry runs):
+**Cairn** desktop entry runs):
 
 ```sh
-ego-browser open https://example.com
+cairn open https://example.com
 ```
 
-The menu entry installs to `~/.local/share/applications/ego-browser.desktop`
-with the icon under `~/.local/share/icons/hicolor/512x512/apps/`; the installer
+The menu entry installs to `~/.local/share/applications/cairn.desktop` with the
+icon under `~/.local/share/icons/hicolor/scalable/apps/`; the installer
 refreshes the desktop and icon caches when the tools are available. A headed
 host starts Chrome with `--no-startup-window`, so `open` leaves one window
 showing the requested page.
@@ -102,8 +103,10 @@ showing the requested page.
 Stop the host and discard its contexts with:
 
 ```sh
-ego-browser stop
+cairn stop
 ```
+
+Every command above also accepts the compatible `ego-browser` alias.
 
 ## Security policy
 

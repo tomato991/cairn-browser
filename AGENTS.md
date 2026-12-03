@@ -2,9 +2,9 @@
 
 ## Project Overview
 
-`ego-browser` is a Node.js CDP browser-automation harness for AI agents. It drives the ego lite browser through `globalThis.ego` bindings (provided by the closed-source ego lite app), exposes a compact snapshot/ref workflow, and layers reusable site-specific knowledge ("learnings") on top of the browser runtime.
+Cairn (repository `cairn-browser`, formerly `ego-lite-linux`) is an independent Linux Chrome/CDP host and Node.js browser-automation harness for AI agents, derived from ego lite (MIT, © CitroLabs). It drives Chrome through `globalThis.ego` bindings, exposes a compact snapshot/ref workflow, and layers reusable site-specific knowledge ("learnings") on top of the browser runtime. The primary command is `cairn`; `ego-browser` is a compatibility alias, and the `ego` runtime surface is kept as an upstream contract.
 
-This repo contains the open-source harness and the agent skill package — **not** the browser itself. The ego lite app bundles its own `ego-browser` binary that embeds this runtime. The Skill has two layers: `skills/ego-browser/` is a thin entry Skill that tells agents to run `ego-browser skill`, and `package/ego-browser/skill-body/SKILL.md` is the versioned usage guide that command prints (`ego-browser nodejs <<'EOF' ... EOF`). The repo CLI built here takes the heredoc directly on stdin with no subcommand.
+This repo contains the open-source harness, the Linux host and the agent skill package. The upstream ego lite app bundles its own `ego-browser` binary that embeds this runtime; on Linux, Cairn's host replaces it. The Skill has two layers: `skills/ego-browser/` is a thin entry Skill that tells agents to run `cairn skill`, and `package/ego-browser/skill-body/SKILL.md` is the versioned usage guide that command prints (`cairn nodejs <<'EOF' ... EOF`). The repo CLI built here takes the heredoc directly on stdin with no subcommand.
 
 ## Architecture & Data Flow
 
@@ -24,7 +24,7 @@ This repo contains the open-source harness and the agent skill package — **not
 - `src/linux/profiles.ts` / `instance-supervisor.ts` — per-profile Chrome directories/metadata and the bounded per-instance crash policy; `host.ts` runs one Chrome instance per profile when `EGO_PROFILE_ISOLATION=1` (default off).
 - `src/security/action-policy.ts` / `credential-store.ts` — pure action classification/rules/taint and the encrypted credential backends wired through `page` actions and the Linux host.
 - `src/linux/space-store.ts` / `supervisor.ts` / `cookies.ts` / `locks.ts` — crash-recovery state, encrypted cookie bundles and per-account fences; `host.ts` also owns per-space queues, quotas and shared-tab ownership.
-- `src/mcp/` — dependency-free MCP stdio server (`ego-browser mcp`): JSON-RPC framing/lifecycle, 11 browser tools, per-space serialization, timeouts and host audit.
+- `src/mcp/` — dependency-free MCP stdio server (`cairn mcp`; alias `ego-browser mcp`): JSON-RPC framing/lifecycle, 11 browser tools, per-space serialization, timeouts and host audit.
 - `src/network-log.ts` — per-page ring buffer of observed XHR/fetch metadata, URL redaction, compact list formatting and response-body MIME/JSON helpers. The runtime records events in `browser-runtime.ts`; `Page.network()` and `Page.responseBody()` expose them.
 - `src/state.ts` is the shared mutable runtime state singleton; `src/env.ts` resolves the agent workspace (`EGO_BROWSER_AGENT_WORKSPACE`, falling back to the entry Skill bundled next to the build output, then the repo's `skills/ego-browser`).
 - `src/help-runtime.ts` parses the built bundle's JSDoc with acorn at runtime to power `help()` — JSDoc on exported helpers is therefore user-facing documentation.
@@ -47,7 +47,7 @@ Task spaces are isolated browsing contexts with an ownership model (`agent` / `u
 - `package/ego-browser/src/` — runtime, helpers, resolver, drivers, learning subsystem.
 - `package/ego-browser/src/**/*.test.mjs` — tests are colocated with the code (there is no separate `test/` directory).
 - `package/ego-browser/scripts/` — `build.mjs` (esbuild per-file → `dist/src`, rollup bundle → `dist/out/index.js`, renders `skill-body/SKILL.md` via `render-guide.mjs` → `dist/out/ego-browser/SKILL.md` plus `SKILL.macos.md` / `SKILL.windows.md`, selecting `<!-- platform: ... -->` blocks and adding version and end markers, copies the entry Skill and its learnings → `dist/out/agent-skills/ego-browser`), `validate-site-skills.ts`, and the real-browser E2E runner.
-- `package/ego-browser/skill-body/SKILL.md` — canonical agent-facing usage guide, printed by `ego-browser skill`.
+- `package/ego-browser/skill-body/SKILL.md` — canonical agent-facing usage guide, printed by `cairn skill`.
 - `skills/ego-browser/` — thin entry Skill published to skill markets and plugins: `SKILL.md`, `references/install.md` (plus `install-macos.md` / `install-windows.md`), `references/clearing-state.md`, `scripts/install.sh`, and the site `learnings/`. See `docs/ego-browser-skill-command.md` for the browser-side contract. `plugins/ego/skills/ego-browser/` is a copy of it for hosts that install the plugin from Git: edit only `skills/ego-browser/`, and the commit hook syncs and stages the copy (without the hook, run `npm --prefix plugins/ego run sync-skills`).
 - `skills/ego-browser/learnings/` — reusable per-site experience packs (`manifest.json` + `notes/` + `tools/` + `browser-tools/`).
 
@@ -58,11 +58,11 @@ Run from `package/ego-browser/`:
 - `npm test` — build, typecheck, then `node --test` over `src/**/*.test.mjs`.
 - `npm run phase24a:e2e` — shared/ephemeral isolation, cookie bundles, quotas, account locks and cross-space queues.
 - `npm run recovery:e2e` — kill Chrome and the host, then assert space/tab recovery and stale refs.
-- `npm run mcp:e2e` — spawn `ego-browser mcp` over pipes and exercise snapshot, act, network list/body, screenshot and PDF.
+- `npm run mcp:e2e` — spawn `cairn mcp` over pipes and exercise snapshot, act, network list/body, screenshot and PDF.
 - `npm run e2e` — self-contained real-browser E2E suite using the current
   checkout through `--sdk-path`.
 - `npm run validate:site-skills` — validate learned site skills.
-- `node dist/out/index.js <<'JS' ... JS` — run the built CLI from this checkout (requires an `ego` runtime for real browser work; `-h` is also supported).
+- `node dist/out/index.js <<'JS' ... JS` (or `cairn`) — run the built CLI from this checkout (requires an `ego` runtime for real browser work; `-h` is also supported).
 
 ## Code Conventions & Common Patterns
 

@@ -1,9 +1,10 @@
 <div align="center">
 
-**ego-browser for Linux — an unofficial port of ego lite**
+**Cairn — a Linux Chrome/CDP host compatible with the ego-browser harness**
 
-A Linux host and Chrome DevTools Protocol harness that lets AI agents drive a
-real Chrome browser, with task spaces, compact snapshots and an MCP server.
+Cairn lets AI agents drive a real Chrome browser over the Chrome DevTools
+Protocol, with task spaces, compact snapshots and an MCP server. It keeps the
+upstream `ego-browser` helper API, snapshot format and command alias working.
 
 [License](LICENSE) · [Notices](NOTICE) · [Changelog](CHANGELOG.md) ·
 [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) ·
@@ -12,20 +13,23 @@ real Chrome browser, with task spaces, compact snapshots and an MCP server.
 </div>
 
 > [!IMPORTANT]
-> **Unofficial Linux port of [citrolabs/ego-lite](https://github.com/citrolabs/ego-lite).**
-> This repository is not affiliated with, endorsed by, or supported by CitroLabs.
-> It is a community port that runs on Linux without the ego lite desktop app.
+> **Cairn is derived from ego-lite (MIT, © CitroLabs). Not affiliated with or
+> endorsed by CitroLabs.** It is an independent Linux host, formerly published
+> as `ego-lite-linux`, and is built on the open-source [ego-lite
+> harness](https://github.com/citrolabs/ego-lite) and its Linux host from
+> [upstream PR #291](https://github.com/citrolabs/ego-lite/pull/291).
 > "ego", "ego lite" and "CitroLabs" belong to their respective owners; see
 > [NOTICE](NOTICE).
 
-## Linux port
+## Cairn for Linux
 
 ### 1. What this is
 
-Upstream ego lite is a macOS/Windows browser with a built-in agent runtime. This
-fork keeps the open-source harness and replaces the closed-source app with a
+Upstream ego lite is a macOS/Windows browser with a built-in agent runtime.
+Cairn keeps the open-source harness and replaces the closed-source app with a
 Linux host: a small Node.js supervisor that launches Chrome, speaks CDP over a
-pipe, and keeps task spaces alive between CLI calls.
+pipe, and keeps task spaces alive between CLI calls. The primary command is
+`cairn`; `ego-browser` remains a compatible alias for every subcommand.
 
 The upstream harness, its snapshot format and its agent Skill are the work of
 CitroLabs and its contributors. This port builds on their design, vendors the
@@ -37,18 +41,18 @@ upstream project instead.
 
 | Capability | Where |
 | --- | --- |
-| Linux host: one Chrome per state directory, owned over `--remote-debugging-pipe` (no TCP debug port) | `src/linux/host.ts`, `ego-browser open/stop/status` |
+| Linux host: one Chrome per state directory, owned over `--remote-debugging-pipe` (no TCP debug port) | `src/linux/host.ts`, `cairn open/stop/status` |
 | Snapshot modes (`full`, `interactive`, `text`), viewport-first capture, `maxTokens`, diff snapshots | `page.snapshot({ mode, scope, maxTokens })` |
 | Out-of-process iframe (OOPIF) snapshots, including nested frames | `EGO_OOPIF_SNAPSHOT`, `frameId` on child refs |
 | Semantic compression of text-only tables, lists and definition lists | `EGO_SNAPSHOT_SEMANTIC` |
 | Network observation: XHR/fetch list, redaction, response bodies | `page.network()`, `page.responseBody()` |
-| MCP stdio server with 11 tools | `ego-browser mcp` |
+| MCP stdio server with 11 tools | `cairn mcp` |
 | Crash recovery: spaces, tabs and ref staleness survive `kill -9` | `src/linux/supervisor.ts`, `instance-supervisor.ts` |
 | Isolation modes: shared, ephemeral, process-per-profile, with queues, quotas and account locks | `EGO_PROFILE_ISOLATION`, `src/linux/task-spaces.ts` |
 | Host-side action policy, confirmed classes, credential references | `EGO_BROWSER_SECURITY`, `src/security/action-policy.ts` |
 | Encrypted auth-state import/export (cookies, localStorage, sessionStorage) | `page.exportStorageState()`, `page.importStorageState()` |
 | Read-only agent overlay and set-of-marks screenshots | `page.overlay()`, `screenshot({ marks: true })` |
-| Chrome version policy and diagnostics | `ego-browser doctor [--json] [--strict]` |
+| Chrome version policy and diagnostics | `cairn doctor [--json] [--strict]` |
 
 ### 3. Architecture
 
@@ -56,7 +60,7 @@ upstream project instead.
 agent / MCP host
       │  stdin JS or MCP JSON-RPC
       ▼
-ego-browser CLI (Node 22+, dist/out/index.js)
+cairn CLI (Node 22+, dist/out/index.js)
       │  helper API + task spaces
       ▼
 Linux host (Unix socket, 0600)
@@ -67,7 +71,7 @@ Chrome / Chromium ── one managed instance per profile
 
 - The **host** is a long-lived Node process that owns Chrome, maps task spaces to
   browser contexts, enforces policy and keeps the ref ledger. It stops on
-  `ego-browser stop`, on 30 minutes without clients, or when the build changes.
+  `cairn stop`, on 30 minutes without clients, or when the build changes.
 - The **SDK** (`package/ego-browser`) is the bundle an agent script runs; every
   helper is injected into scope, and `help()` documents the surface.
 - The **MCP server** is a thin adapter over the same core API; it contains no
@@ -88,16 +92,16 @@ Requirements:
 From a checkout:
 
 ```bash
-sh skills/ego-browser/scripts/install-linux.sh   # builds if needed, installs ~/.local/bin/ego-browser
-ego-browser doctor
+sh skills/ego-browser/scripts/install-linux.sh   # builds if needed, installs ~/.local/bin/cairn
+cairn doctor
 ```
 
 Build and install a self-contained `.deb` (bundles its own Node runtime):
 
 ```bash
-EGO_DEB_VERSION=2.2.1-linux.3 sh skills/ego-browser/scripts/build-deb.sh
-sudo dpkg -i ~/Downloads/ego-lite-linux_2.2.1-linux.3_amd64.deb
-ego-browser doctor
+CAIRN_DEB_VERSION=0.1.0 sh skills/ego-browser/scripts/build-deb.sh
+sudo dpkg -i ~/Downloads/cairn_0.1.0_amd64.deb
+cairn doctor
 ```
 
 `doctor` checks Node, the Chrome version range, the headless probe, the display,
@@ -109,7 +113,7 @@ availability and disk space. `--strict` turns warnings into a non-zero exit.
 Run a script from stdin:
 
 ```bash
-ego-browser nodejs <<'EOF'
+cairn nodejs <<'EOF'
 const task = await taskSpace('demo')
 const page = task.page('p1')
 await page.goto('https://example.com')
@@ -121,26 +125,27 @@ EOF
 Open a page in a Chrome window that outlives the CLI round:
 
 ```bash
-ego-browser open https://example.com
+cairn open https://example.com
 ```
 
-Serve the same helpers over MCP (`ego-browser mcp`, newline-delimited JSON-RPC
-2.0 on stdio; stdout carries protocol frames only):
+Serve the same helpers over MCP (`cairn mcp`, newline-delimited JSON-RPC 2.0 on
+stdio; stdout carries protocol frames only). The old `ego-browser mcp` command
+still works as an alias:
 
 ```jsonc
 // Claude: ~/.claude.json or .mcp.json
-{ "mcpServers": { "ego-browser": { "command": "ego-browser", "args": ["mcp"] } } }
+{ "mcpServers": { "cairn": { "command": "cairn", "args": ["mcp"] } } }
 ```
 
 ```jsonc
 // Cursor: .cursor/mcp.json
-{ "mcpServers": { "ego-browser": { "command": "ego-browser", "args": ["mcp"] } } }
+{ "mcpServers": { "cairn": { "command": "cairn", "args": ["mcp"] } } }
 ```
 
 ```toml
 # Codex: ~/.codex/config.toml
-[mcp_servers.ego-browser]
-command = "ego-browser"
+[mcp_servers.cairn]
+command = "cairn"
 args = ["mcp"]
 ```
 
@@ -153,7 +158,15 @@ Kept:
 
 - the v2 `TaskSpace` / `Page` API and the v1 global helpers,
 - the `role "name" [ref=N]` snapshot line format and ref semantics,
-- the agent Skill printed by `ego-browser skill`.
+- the agent Skill printed by `cairn skill` (alias: `ego-browser skill`),
+- the `globalThis.ego` bindings and all 16 helper methods,
+- the `ego-browser` command name and the `EGO_*` environment variables. The
+  `CAIRN_*` prefix is reserved for future aliases; `EGO_*` stays authoritative.
+
+The desktop entry installs as **Cairn** and runs `cairn open %u`. The
+`.deb` ships `/usr/bin/cairn`; set `CAIRN_DEB_COMPAT_ALIAS=1` when building to
+also install `/usr/bin/ego-browser` as a symlink. The alias may later move to a
+separate compat package.
 
 Different from the macOS/Windows app:
 
@@ -216,7 +229,7 @@ npm run bench       # fixture benchmark, JSON + Markdown report
 npm run bench:check # quick run compared with scripts/bench/baseline.json
 ```
 
-Measured on this port, Chrome 158.0.8127.36, Linux 5.15, Intel i9-10900 (from
+Measured with Cairn, Chrome 158.0.8127.36, Linux 5.15, Intel i9-10900 (from
 the committed fixture benchmark):
 
 - `list` fixture (infinite scroll), full page: 24,826 tokens in legacy mode,
@@ -235,7 +248,7 @@ your machine rather than reusing them.
 ### 10. Contributing, support and license
 
 - Development setup and the test matrix: [CONTRIBUTING.md](CONTRIBUTING.md).
-- Questions and bug reports for the port: [SUPPORT.md](SUPPORT.md).
+- Questions and bug reports for Cairn: [SUPPORT.md](SUPPORT.md).
 - Security reports: [SECURITY.md](SECURITY.md) — privately, never in a public
   issue.
 - Community standards: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
@@ -248,7 +261,7 @@ your machine rather than reusing them.
 
 The rest of this document is the upstream ego lite description, kept for
 context. It describes the macOS/Windows product, and features, downloads,
-benchmarks and links below may not apply to this Linux port.
+benchmarks and links below may not apply to Cairn.
 
 ego (lite) is a browser where you and your AI agents work in parallel. Your agents run their browser tasks in their own Spaces, isolated workspaces inside the same browser, while you keep browsing in yours, so no agent ever takes the browser away from you. And the automation itself finishes faster, on fewer tokens.
 
@@ -277,9 +290,9 @@ and model, graded against per-task rubrics:
 
 </div>
 
-These are upstream results for the macOS/Windows app. This Linux port has not
+These are upstream results for the macOS/Windows app. Cairn has not
 reproduced them, and the numbers should not be read as a claim about this
-repository. The measurements this port does claim are in section 9 above.
+repository. The measurements Cairn does claim are in section 9 above.
 
 ### Upstream docs and community
 

@@ -46,8 +46,8 @@
   ],
   "author": "tomato <tomatofrank99@gmail.com>",
   "license": "MIT",
-  "homepage": "https://github.com/tomato991/ego-lite-linux",
-  "repository": "https://github.com/tomato991/ego-lite-linux",
+  "homepage": "https://github.com/tomato991/cairn-browser",
+  "repository": "https://github.com/tomato991/cairn-browser",
   "publishConfig": {
     "access": "public"
   }

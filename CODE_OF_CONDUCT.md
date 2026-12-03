@@ -50,7 +50,7 @@ officially representing the community in public spaces.
 ## Enforcement
 
 Report abusive, harassing or otherwise unacceptable behavior to the maintainers
-through [GitHub private reporting](https://github.com/tomato991/ego-lite-linux/security/advisories/new)
+through [GitHub private reporting](https://github.com/tomato991/cairn-browser/security/advisories/new)
 or by contacting a maintainer directly. Do not open a public issue about
 another person's conduct.
 

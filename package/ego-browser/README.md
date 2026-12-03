@@ -1,9 +1,12 @@
-# ego-browser (Node helper runtime)
+# Cairn (Node helper runtime)
 
-The Node.js helper layer that runs inside the `ego-browser` Chromium browser. The browser exposes an `ego` runtime (tabs, CDP, snapshots, task spaces); this package bundles the agent-facing helpers that script that runtime.
+Cairn is a Linux Chrome/CDP host compatible with the `ego-browser` harness. The
+host exposes an `ego` runtime (tabs, CDP, snapshots, task spaces); this package
+bundles the agent-facing helpers that script that runtime. The primary command
+is `cairn`; `ego-browser` remains a compatible alias.
 
 ```text
-ego-browser (Chromium) → globalThis.ego → helper functions → agent heredoc
+Cairn (Chrome/CDP) → globalThis.ego → helper functions → agent heredoc
 ```
 
 ## Build and run
@@ -14,10 +17,10 @@ npm run build     # bundle to dist/out/index.js
 npm test          # build + tsc --noEmit + node --test
 ```
 
-The build emits a single ESM file `dist/out/index.js`. The ego-browser browser dispatches `ego-browser nodejs <<'EOF' ... EOF` heredocs to that bundle. The v2 `TaskSpace` and `Page` APIs are preloaded; the v1 global helpers remain available only for existing scripts.
+The build emits a single ESM file `dist/out/index.js`. The host dispatches `cairn nodejs <<'EOF' ... EOF` heredocs to that bundle (`ego-browser nodejs` still works). The v2 `TaskSpace` and `Page` APIs are preloaded; the v1 global helpers remain available only for existing scripts.
 
 ```bash
-ego-browser nodejs <<'EOF'
+cairn nodejs <<'EOF'
 const task = await taskSpace('demo')
 const page = task.page('p1')
 await page.goto('https://example.com')
@@ -31,7 +34,7 @@ EOF
 
 ## Diagnostics
 
-`ego-browser doctor` checks Node 22+, the Chrome binary and version policy
+`cairn doctor` checks Node 22+, the Chrome binary and version policy
 (default major range 140-170, override with `EGO_CHROME_MIN_VERSION` /
 `EGO_CHROME_MAX_VERSION`), `--remote-debugging-pipe` with a short headless
 probe, the display, local proxy reachability (TCP connect only), state-dir
@@ -41,7 +44,7 @@ permissions, host status, profile isolation, MCP availability and disk space.
 
 ## MCP server
 
-`ego-browser mcp` serves the browser helpers over MCP stdio (newline-delimited
+`cairn mcp` serves the browser helpers over MCP stdio (alias: `ego-browser mcp`; newline-delimited
 JSON-RPC 2.0). stdout carries protocol frames only; diagnostics go to stderr.
 The server exposes 11 tools: `browser`, `task_space`, `tabs`, `navigate`,
 `snapshot`, `act`, `fill_form`, `wait`, `network`, `screenshot` and `pdf`.
@@ -51,7 +54,7 @@ Claude Desktop (`claude_desktop_config.json`):
 ```json
 {
   "mcpServers": {
-    "ego-browser": { "command": "ego-browser", "args": ["mcp"] }
+    "cairn": { "command": "cairn", "args": ["mcp"] }
   }
 }
 ```
@@ -61,7 +64,7 @@ Cursor (`.cursor/mcp.json`):
 ```json
 {
   "mcpServers": {
-    "ego-browser": { "command": "ego-browser", "args": ["mcp"] }
+    "cairn": { "command": "cairn", "args": ["mcp"] }
   }
 }
 ```
@@ -69,8 +72,8 @@ Cursor (`.cursor/mcp.json`):
 Codex (`~/.codex/config.toml`):
 
 ```toml
-[mcp_servers.ego-browser]
-command = "ego-browser"
+[mcp_servers.cairn]
+command = "cairn"
 args = ["mcp"]
 ```
 
@@ -96,14 +99,14 @@ and installs a compatible `globalThis.ego`. Build and install with:
 
 ```bash
 sh ../../skills/ego-browser/scripts/install-linux.sh
-ego-browser status
+cairn status
 ```
 
 The installer requires Node.js 22+ and a Chrome/Chromium binary (or
-`EGO_CHROME_BIN`), writes `~/.local/bin/ego-browser`, and supports
-`ego-browser -e CODE`, `ego-browser nodejs <<'EOF' ... EOF`, `skill`, `status`,
+`EGO_CHROME_BIN`), writes `~/.local/bin/cairn` plus the `ego-browser` alias, and supports
+`cairn -e CODE`, `cairn nodejs <<'EOF' ... EOF`, `skill`, `status`,
 `stop`, and `open [URL]` (open a URL in a Chrome window and leave it running).
-The installer also adds an `Ego Browser` desktop entry. See
+The installer also adds a `Cairn` desktop entry. See
 `../../skills/ego-browser/references/install-linux.md` for configuration and
 behavior.
 
@@ -119,7 +122,7 @@ Known limitations of the Linux host:
 
 ## Skill workspace
 
-The usage guide lives in `skill-body/SKILL.md`; the build renders it to `dist/out/ego-browser/SKILL.md`, where `ego-browser skill` prints it. Site learnings live in the entry Skill at `../../skills/ego-browser/learnings/`; the build copies the entry Skill to `dist/out/agent-skills/ego-browser`. By default the runtime loads agent helpers and site learnings from that bundled entry Skill:
+The usage guide lives in `skill-body/SKILL.md`; the build renders it to `dist/out/ego-browser/SKILL.md`, where `cairn skill` prints it. Site learnings live in the entry Skill at `../../skills/ego-browser/learnings/`; the build copies the entry Skill to `dist/out/agent-skills/ego-browser`. By default the runtime loads agent helpers and site learnings from that bundled entry Skill:
 
 ```text
 dist/out/agent-skills/ego-browser
@@ -128,7 +131,7 @@ dist/out/agent-skills/ego-browser
 Override with `EGO_BROWSER_AGENT_WORKSPACE`:
 
 ```bash
-EGO_BROWSER_AGENT_WORKSPACE=/path/to/skill ego-browser nodejs <<'EOF'
+EGO_BROWSER_AGENT_WORKSPACE=/path/to/skill cairn nodejs <<'EOF'
 cliLog(await siteSkills())
 EOF
 ```

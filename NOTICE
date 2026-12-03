@@ -1,8 +1,26 @@
 NOTICE
 ======
 
-ego-lite-linux is an unofficial Linux port of citrolabs/ego-lite
+Cairn
+-----
+
+Cairn is an independent Linux Chrome/CDP host for the open-source ego-browser
+harness. It was formerly published on GitHub as `ego-lite-linux`; the old URLs
+redirect to https://github.com/tomato991/cairn-browser.
+
+The product name "Cairn", the `cairn` command and the Cairn icon
+(`docs/assets/cairn.svg`) are original to this project. Compatibility with the
+upstream harness is deliberate: `globalThis.ego`, the 16 helper methods, the
+`role "name" [ref=N]` snapshot format and the `ego-browser` command name are
+kept as a stable contract, and the `EGO_*` environment variables retain their
+names (`CAIRN_*` aliases may be added later).
+
+Upstream attribution
+--------------------
+
+Cairn is derived from citrolabs/ego-lite
 (https://github.com/citrolabs/ego-lite), distributed under the MIT License.
+It began as an unofficial Linux port of that project.
 
 This repository is not affiliated with, endorsed by, or sponsored by CitroLabs.
 The upstream project is the original work; see LICENSE for the upstream
@@ -37,7 +55,8 @@ Changes in this fork
 Starting from the vendored Linux host, this fork adds and changes:
 
 - Linux host: persistent Chrome ownership over `--remote-debugging-pipe`, task
-  spaces, per-profile directories, desktop entry and `ego-browser open/stop`.
+  spaces, per-profile directories, desktop entry and `cairn open/stop`
+  (compat alias: `ego-browser open/stop`).
 - Performance and token work: snapshot pruning modes, diff snapshots, settle
   detection, semantic table/list compression and a fixture-based benchmark.
 - Locators and fingerprints: structured stale-ref fingerprints, unique-only
@@ -58,9 +77,10 @@ Trademarks
 
 "ego", "ego lite", "CitroLabs", and the ego and ego lite logos are trademarks
 or registered trademarks of their respective owners. They are used here only to
-identify the upstream project this port derives from and to give attribution.
+identify the upstream project Cairn derives from and to give attribution.
 This repository grants no trademark rights, and nothing in it should be read as
-an endorsement by CitroLabs.
+an endorsement by CitroLabs. Cairn is not a CitroLabs product, and the name
+does not imply any affiliation with the upstream vendor.
 
 Third-party components
 ----------------------
@@ -76,5 +96,7 @@ Third-party components
 - Patrick Hand font (SIL Open Font License 1.1): used only by the upstream
   star-history assets this fork removed. The license is retained at
   `FONT-LICENSE.txt` for provenance.
-- Images under `docs/assets/` are upstream CitroLabs documentation assets,
-  included unmodified for attribution of the upstream project.
+- Images under `docs/assets/` other than `cairn.svg` are upstream CitroLabs
+  documentation assets, included unmodified for attribution of the upstream
+  project. `docs/assets/cairn.svg` is the original Cairn icon. Images are not
+  part of the runtime package.

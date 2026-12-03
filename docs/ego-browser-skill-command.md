@@ -56,15 +56,15 @@ Ship `dist/out/` as one unit inside the app, keeping `ego-browser/` next to
    operating system, not by the parent shell: the Windows guide already covers
    Git Bash, PowerShell, and cmd.
 3. Write it to stdout unchanged and exit 0. The build already adds the first
-   line (`[ego-browser:skill] ego-browser usage guide v<version> (<platform>)`,
+   line (`[cairn:skill] cairn usage guide v<version> (<platform>)`,
    without the parenthesis in the all-platform `SKILL.md`) and the last line
-   (`[ego-browser:skill] end of guide v<version>`); do not add or parse
+   (`[cairn:skill] end of guide v<version>`); do not add or parse
    anything else.
 4. When the SDK is not the bundled one, print one extra line before the guide so
    developers notice the override:
 
    ```text
-   [ego-browser:skill] source=debug-sdk dir=/path/to/dist/out/ego-browser (override, not the bundled guide)
+   [cairn:skill] source=debug-sdk dir=/path/to/dist/out/ego-browser (override, not the bundled guide)
    ```
 
    `source` is `sdk-path` or `debug-sdk`.
@@ -102,7 +102,7 @@ upgrades only replace the bundled payload.
 - [ ] `ego-browser skill` output is byte-identical to the bundled
       `ego-browser/SKILL.macos.md` on macOS and `ego-browser/SKILL.windows.md`
       on Windows, starts with the version line naming that platform, and ends
-      with `[ego-browser:skill] end of guide v<version>`.
+      with `[cairn:skill] end of guide v<version>`.
 - [ ] On macOS the printed guide has no `### PowerShell` section; on Windows it
       has both the `### Bash, Zsh, Git Bash` and `### PowerShell` sections.
 - [ ] With an SDK directory that only contains `ego-browser/SKILL.md`, the

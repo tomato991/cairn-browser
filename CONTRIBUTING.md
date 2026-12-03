@@ -1,10 +1,11 @@
 # Contributing
 
-Thanks for helping the Linux port. This repository is an unofficial Linux port
-of [citrolabs/ego-lite](https://github.com/citrolabs/ego-lite); changes here are
-not upstream contributions unless you also send them to the upstream project.
+Thanks for helping Cairn. Cairn is an independent Linux Chrome/CDP host derived
+from [citrolabs/ego-lite](https://github.com/citrolabs/ego-lite) (MIT,
+© CitroLabs). Changes here are not upstream contributions unless you also send
+them to the upstream project.
 
-Scope of this fork:
+Scope of this project:
 
 - the Linux host in `package/ego-browser/src/linux/`,
 - the harness, snapshot, policy, MCP and benchmark code around it,
@@ -43,7 +44,7 @@ Run these from `package/ego-browser/`:
 | `npm test` | Build, Skill-translation check, `tsc --noEmit`, then `node --test` over unit and benchmark tests. |
 | `npm run style:check` | Prettier over `src/`, `scripts/`, `package.json` and the package README. |
 | `npm run e2e` | Full real-Chrome suite against the current checkout. |
-| `npm run mcp:e2e` | `ego-browser mcp` over pipes: snapshot, act, network, screenshot, PDF. |
+| `npm run mcp:e2e` | `cairn mcp` over pipes: snapshot, act, network, screenshot, PDF. |
 | `npm run recovery:e2e` | Kills Chrome and the host, then asserts space and tab recovery. |
 | `npm run phase24a:e2e` | Isolation, cookie bundles, quotas and account locks. |
 | `npm run bench` | Fixture benchmark with token and latency report. |
@@ -109,6 +110,12 @@ behavior, run it before pushing.
 
 ## Versions
 
-Packaged builds use `2.2.1-linux.N` (the Debian version). The npm package and
-the Skill keep version `2.2.1` so they match the upstream harness API the port
+Packaged builds use `0.1.N` (the Debian version); the first Cairn release is
+`0.1.0`. The npm package version tracks the distribution, while the usage guide
+keeps `2.2.1` so it keeps matching the upstream harness API that Cairn
 implements. Record user-visible changes in [CHANGELOG.md](CHANGELOG.md).
+
+The primary command is `cairn`; keep `ego-browser` working as an alias. The
+`globalThis.ego` surface, the 16 helper methods, the `role "name" [ref=N]`
+snapshot format and the `EGO_*` environment variables are compatibility
+contracts: do not rename or remove them in a minor release.

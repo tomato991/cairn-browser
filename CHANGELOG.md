@@ -1,8 +1,27 @@
 # Changelog
 
-Notable changes to this unofficial Linux port. The `.deb` and host versions use
-`2.2.1-linux.N`; the package and Skill version stay `2.2.1` so they keep
-matching the upstream harness API this port implements.
+Notable changes to Cairn, an independent Linux Chrome/CDP host derived from
+ego lite (MIT, © CitroLabs). Cairn was formerly published as `ego-lite-linux`.
+
+Cairn releases use `0.1.N`. The harness API and the printed Skill guide keep
+the upstream `2.2.1` version so they keep matching the ego-browser contract
+Cairn implements; older `2.2.1-linux.N` packages came before the rename.
+
+## 0.1.0 — 2026-12-03
+
+- Rename the project to **Cairn**; the GitHub repository is now
+  `tomato991/cairn-browser` (formerly `tomato991/ego-lite-linux`, URLs
+  redirect).
+- Add the `cairn` command as the primary CLI; `ego-browser` remains a
+  compatible alias for every subcommand.
+- Ship a new stacked-stone Cairn icon (`docs/assets/cairn.svg`) and a `Cairn`
+  desktop entry that runs `cairn open %u`.
+- The `.deb` is now `cairn` `0.1.0` and installs `/usr/bin/cairn`; set
+  `CAIRN_DEB_COMPAT_ALIAS=1` to add `/usr/bin/ego-browser`.
+- MCP `serverInfo.name` is `cairn`; README examples use `cairn mcp`.
+- Kept unchanged: `globalThis.ego`, the 16 helper methods, the
+  `role "name" [ref=N]` snapshot format, the `EGO_*` environment variables and
+  the upstream CitroLabs attribution.
 
 ## 2.2.1-linux.3 — 2026-12-03
 
