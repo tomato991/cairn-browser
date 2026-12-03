@@ -194,7 +194,7 @@ existing scripts.
 - New public APIs must be added to `public-api-schema.ts`; runtime validation,
   default `help()`, and the usage guide must remain aligned.
 - Embedded hosts should await the exported `disposeEgoSdk()` hook before
-  discarding a Node context; see `../../docs/native-sdk-lifecycle-requirement.md`.
+  discarding a Node context, then drop that context.
 - Site-specific reusable experience belongs under `../../skills/ego-browser/learnings/`, not in this package.
 
 ## License

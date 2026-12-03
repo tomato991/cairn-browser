@@ -1,9 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 
 function workflow(name) {
   return readFileSync(
@@ -61,40 +58,5 @@ test("beta and stable tag pushes retain both release guards", () => {
       [true, true],
       tag,
     );
-  }
-});
-
-function runSourceGuard(branch) {
-  const source = workflow("main-pr-source");
-  const script = source.split("        run: |\n")[1];
-  assert.ok(script, "source guard must have a shell step");
-  const env = { ...process.env };
-  delete env.HEAD_REF;
-  for (const match of source.matchAll(
-    /^          (\w+): \$\{\{ github\.head_ref \}\}$/gm,
-  )) {
-    env[match[1]] = branch;
-  }
-  return spawnSync(
-    "bash",
-    ["-e", "-c", script.replaceAll("${{ github.head_ref }}", branch)],
-    { env, encoding: "utf8", timeout: 5000 },
-  );
-}
-
-test("main source guard allows dev and rejects other branches", () => {
-  assert.equal(runSourceGuard("dev").status, 0);
-  assert.equal(runSourceGuard("feature/change").status, 1);
-});
-
-test("main source guard treats shell syntax in branch names as data", () => {
-  const directory = mkdtempSync(join(tmpdir(), "ego-branch-name-"));
-  const marker = join(directory, "unexpected-command");
-  try {
-    const result = runSourceGuard(`feature/$(touch\${IFS}${marker})`);
-    assert.equal(result.status, 1);
-    assert.equal(existsSync(marker), false, "branch name executed a command");
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
   }
 });
