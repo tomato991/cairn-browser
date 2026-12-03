@@ -109,7 +109,7 @@ Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 
 Files: *
 Copyright: 2026 CitroLabs
-           2026 MarkusLiang and contributors
+           2026 tomato991 and contributors
 License: MIT
  Permission is hereby granted, free of charge, to any person obtaining a copy
  of this software and associated documentation files (the "Software"), to deal
@@ -137,7 +137,7 @@ cat >"$PKG/DEBIAN/control" <<CONTROL
 Package: ego-lite-linux
 Version: $VERSION
 Architecture: amd64
-Maintainer: MarkusLiang <noreply@users.noreply.github.com>
+Maintainer: tomato991 <tomato991@users.noreply.github.com>
 Installed-Size: $INSTALLED_SIZE
 Section: utils
 Priority: optional

@@ -12,7 +12,7 @@
     "url": "https://github.com/tomato991/ego-lite-linux/issues"
   },
   "homepage": "https://github.com/tomato991/ego-lite-linux#readme",
-  "author": "MarkusLiang <noreply@users.noreply.github.com>",
+  "author": "tomato991 <tomato991@users.noreply.github.com>",
   "license": "MIT",
   "bin": {
     "ego-browser": "./dist/out/index.js"
