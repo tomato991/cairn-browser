@@ -1,3 +1,5 @@
+This translation is from upstream and may be outdated; see README.md for the Linux port.
+
 <div align="center">
 
 <img src="docs/assets/banner.png" alt="ego lite" width="100%" />

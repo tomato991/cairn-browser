@@ -1,22 +1,27 @@
-# Contributing to ego-browser
+# Contributing
 
-Thanks for contributing! This repository contains the **JavaScript SDK and agent
-Skill** used by ego lite. The browser application and its native bindings are
-provided separately by the installed ego lite app.
+Thanks for helping the Linux port. This repository is an unofficial Linux port
+of [citrolabs/ego-lite](https://github.com/citrolabs/ego-lite); changes here are
+not upstream contributions unless you also send them to the upstream project.
 
-![ego lite architecture: AI agents, the Skill, the Node.js runtime, and isolated task spaces](docs/assets/ego-lite-architecture.png)
+Scope of this fork:
 
-For the product overview, see [README.md](README.md). For the agent-facing API,
-read the [usage guide](package/ego-browser/skill-body/SKILL.md) and `help()`.
-Repository conventions live
-in [AGENTS.md](AGENTS.md).
+- the Linux host in `package/ego-browser/src/linux/`,
+- the harness, snapshot, policy, MCP and benchmark code around it,
+- the agent Skill under `skills/ego-browser/`,
+- documentation and packaging for Linux.
 
-## Set up and build
+The closed-source ego lite application, its native `ego` bindings and the
+macOS/Windows installers are out of scope here. Report problems with them
+upstream.
 
-Install Node.js **22 or later** and npm. Real-browser development also requires
-ego lite with onboarding complete and its `ego-browser` CLI available on `PATH`.
+## Set up
 
-From the repository root:
+You need:
+
+- Node.js **22 or later** and npm,
+- Chrome or Chromium, major version **140–170** (or set `EGO_CHROME_BIN`),
+- `dpkg-deb` only if you build the Debian package.
 
 ```bash
 cd package/ego-browser
@@ -24,239 +29,86 @@ npm ci
 npm run build
 ```
 
-Unless stated otherwise, the commands below run from `package/ego-browser/`.
-Local dependency installation also installs the Git hooks configured in
-[lefthook.yml](lefthook.yml).
+`npm install` also installs the repository's [lefthook](lefthook.yml) Git hooks.
+The hooks are optional; skipping them is fine as long as you run the checks
+below yourself.
 
-## Understand the build output
+## Build, test and benchmark
 
-`npm run build` regenerates `package/ego-browser/dist/`:
+Run these from `package/ego-browser/`:
 
-| Output                   | Purpose                                                                                                                    |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| `dist/out/index.js`      | The single-file ESM SDK loaded by the ego lite CLI or embedded host. Use this file for browser debugging and distribution. |
-| `dist/out/ego-browser/`  | The matching usage guide `SKILL.md`, printed by `ego-browser skill`.                                                       |
-| `dist/out/agent-skills/` | The entry Skill and site `learnings/` the browser installs into `~/.agents/skills/ego-browser`.                            |
-| `dist/src/`              | Compiled runtime modules used by the repository's unit tests.                                                              |
-| `dist/scripts/`          | Compiled TypeScript maintenance scripts, including the site-learning validator.                                            |
+| Command | What it checks |
+| --- | --- |
+| `npm run build` | esbuild per file plus the rollup bundle in `dist/`. |
+| `npm test` | Build, Skill-translation check, `tsc --noEmit`, then `node --test` over unit and benchmark tests. |
+| `npm run style:check` | Prettier over `src/`, `scripts/`, `package.json` and the package README. |
+| `npm run e2e` | Full real-Chrome suite against the current checkout. |
+| `npm run mcp:e2e` | `ego-browser mcp` over pipes: snapshot, act, network, screenshot, PDF. |
+| `npm run recovery:e2e` | Kills Chrome and the host, then asserts space and tab recovery. |
+| `npm run phase24a:e2e` | Isolation, cookie bundles, quotas and account locks. |
+| `npm run bench` | Fixture benchmark with token and latency report. |
+| `npm run bench:check` | Quick benchmark compared with `scripts/bench/baseline.json`. |
+| `npm run validate:site-skills` | Validates the site learning packs. |
 
-The release payload is the contents of `dist/out/`: `index.js`, the adjacent
-`ego-browser/` guide, and `agent-skills/` with the learnings. Keep them together when
-copying a standalone payload so `ego-browser skill` prints the guide that matches
-the SDK. See [the `ego-browser skill` contract](docs/ego-browser-skill-command.md). `dist/src/index.js` is not the
-single-file release entry point.
+Real-browser suites start their own Chrome, use temporary profiles and a local
+fixture server, and need a display or a headless setup that can run sandboxed
+Chrome. Do not disable the sandbox to make them pass; fix the host
+configuration instead. Windows CI does not run them; `ci.yml` runs the unit and
+protocol tests only, plus a separate fail-soft benchmark job.
 
-Edit source files under `src/`, `scripts/`, `skill-body/`, or `skills/ego-browser/`, then rebuild.
-Build output is generated and must not be committed. The build replaces `dist/`
-and uses `.build.lock` to prevent concurrent builds.
+Every behavior change needs a test. Unit tests live next to the code
+(`src/**/*.test.mjs`) and run against `dist/src`; E2E cases live under
+`scripts/*-e2e.mjs`. Add the regression before the fix and verify it fails first.
 
-## Run the SDK in ego lite
+## Never commit
 
-### Load a build for one command
+`dist/`, `node_modules/`, `scripts/bench/artifacts/`, `*.deb`, `*.tgz`, logs,
+`.DS_Store`, editor state and other local artifacts are generated. Run
+`git status` before committing and remove anything you did not mean to add.
 
-Pass the absolute bundle path to the installed CLI:
+## Change rules
 
-```bash
-ego-browser nodejs --sdk-path "$PWD/dist/out/index.js" <<'EOF'
-help();
-EOF
-```
+- Public API changes update the schema (`src/public-api-schema.ts`), the
+  implementation, regression tests and `skill-body/SKILL.md` together.
+- Linux host changes need a test under `package/ego-browser/src/linux/` and a
+  note in `docs/roadmap-linux-agent-browser.md` when they close a phase item.
+- Keep the vendored header on files marked in [NOTICE](NOTICE); remove it only
+  if the file no longer derives from upstream PR #291.
+- Keep policy checks host-side. A check that only exists in the prompt is not a
+  check.
+- Documentation changes stay consistent across [README.md](README.md),
+  [NOTICE](NOTICE) and [SECURITY.md](SECURITY.md).
 
-Use the same invocation for a browser script written against the current
-TaskSpace/Page API. The installed CLI supplies the native `globalThis.ego`
-bindings; the repository supplies the SDK. `--sdk-path` applies to that command,
-so repeat it for each invocation that should use this build.
+## Commits and pull requests
 
-For inspecting the SDK without connecting to the browser, the repository's
-standalone CLI reads JavaScript directly from stdin:
+Use [Conventional Commits](https://www.conventionalcommits.org/):
+`feat(linux): …`, `fix(snapshot): …`, `docs: …`, `chore: …`, `build: …`,
+`test: …`. One logical change per commit; do not mix a refactor, a behavior
+change and a documentation rewrite in one commit.
 
-```bash
-node dist/out/index.js <<'EOF'
-help();
-EOF
-```
+Open the pull request against this repository, not upstream. In the description,
+cover:
 
-Browser actions still require the native environment provided by ego lite. The
-standalone repository CLI does not take the installed CLI's `nodejs` subcommand.
+- the problem and the resulting behavior,
+- how you verified it (commands, fixtures, real Chrome version),
+- public API or Skill changes,
+- anything still unverified or blocked.
 
-### Use the macOS debug SDK path
+Describe the intent, not the file list. Keep pull requests focused; split large
+work into reviewable pieces.
 
-For repeated local debugging, ego lite can load the SDK from:
+## CI
 
-```text
-~/Library/Application Support/Citro Labs/debug/index.js
-```
+[ci.yml](.github/workflows/ci.yml) runs on pull requests and on `dev`/`main`
+pushes: formatting, `npm audit`, `npm test`, plugin tests and site-skill
+validation. Tag pushes additionally build the release payload. The benchmark
+job is separate and non-blocking because it needs a real Chrome.
 
-Link this path to the build output. Preserve any existing debug file or symlink
-before setting up a different checkout. For a new debug entry:
+Real-browser E2E is local-only (run `npm run e2e`). If you change browser
+behavior, run it before pushing.
 
-```bash
-ego_debug_dir="$HOME/Library/Application Support/Citro Labs/debug"
-mkdir -p "$ego_debug_dir"
-ln -s "$PWD/dist/out/index.js" "$ego_debug_dir/index.js"
-```
+## Versions
 
-Use the absolute source path and quote the destination because it contains
-spaces. The link lets a new CLI invocation use the latest build without copying
-the SDK after every edit:
-
-```bash
-npm run build
-ego-browser nodejs <<'EOF'
-help();
-EOF
-```
-
-Start a new invocation after rebuilding; an already running Node context does
-not reload its imported SDK. Keep the checkout at the linked location. To inspect
-the selected link or explicitly load the debug entry:
-
-```bash
-readlink "$HOME/Library/Application Support/Citro Labs/debug/index.js"
-ego-browser nodejs \
-  --sdk-path "$HOME/Library/Application Support/Citro Labs/debug/index.js" <<'EOF'
-help();
-EOF
-```
-
-If you prefer a copy instead of a symlink, copy the contents of `dist/out/`,
-including `ego-browser/`, into the debug directory. Refresh that copy after every
-build. Have your agent read the Skill from the same checkout or build as the SDK;
-copying or linking JavaScript does not update the Skill already loaded in an
-agent conversation.
-
-When finished, remove the symlink you created to stop using this checkout:
-
-```bash
-rm "$HOME/Library/Application Support/Citro Labs/debug/index.js"
-```
-
-Restore a previous debug entry if you backed one up. Removing the symlink leaves
-the build output intact. The debug override affects normal CLI invocations, so
-use `--sdk-path` when a command needs to select a particular bundle explicitly.
-
-For additional CLI setup and troubleshooting, see
-[local runtime development](docs/local-runtime-development.md).
-
-## Verify a change
-
-| Command                        | What it checks                                                                                                          |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `npm test`                     | Builds the SDK, checks any local Skill translation, typechecks, then runs `src/**/*.test.mjs` with Node's test runner.  |
-| `npm run style:check`          | Checks formatting of runtime source, build scripts, and package documentation.                                          |
-| `npm run validate:site-skills` | Builds and validates the site-learning packs. Run this when changing their manifests, tools, notes, or validation code. |
-| `npm run e2e`                  | Builds the current checkout and runs the complete real-browser suite with its SDK. See the skip rule below.             |
-
-Tests live next to the runtime source and use `node:assert/strict`, injected
-service overrides, or fake native bindings. Add a regression that demonstrates a
-bug before changing its implementation, and verify the behavior after the fix.
-
-Run the real-browser suite for changes to browser behavior, sessions, targeting,
-or task-space lifecycle. It starts a local fixture server, creates a unique
-temporary task space, loads the current build through `--sdk-path`, and cleans up.
-It does not depend on the debug override above. Do not manually switch its task
-space, take control, or change the SDK while it is running. On macOS it selects
-the ego lite app's CLI; use `EGO_BROWSER_REAL_E2E_CLI` to select another installed
-ego lite CLI explicitly.
-
-After a full pass the suite records a fingerprint of its inputs (`dist/out`,
-the suite under `scripts/real-browser-e2e/`, and the selected CLI's size and
-mtime) in `node_modules/.cache/ego-browser-real-e2e/`. A later `npm run e2e`
-with the same fingerprint reports that it is skipping and exits successfully.
-Set `EGO_BROWSER_REAL_E2E_FORCE=1` to run the suite anyway; a run limited with
-`EGO_BROWSER_REAL_E2E_ONLY` neither skips nor records a pass.
-
-Three of its cases wait out the runtime's response timeout on purpose (a
-blocked `page.evaluate`, a navigation that never commits). They shorten it for
-their own process with `EGO_BROWSER_RESPONSE_TIMEOUT_MS`, which the SDK reads
-per call; it is a test aid, and agents keep the 15 s default.
-
-Every build-first command starts with `npm run build`. Set
-`EGO_BROWSER_REUSE_BUILD=1` to keep the existing `dist/` instead, which is how
-the pre-commit hooks build once and run the checks in parallel. Leave it unset
-when running commands by hand so they test the current source.
-
-## Find the code to change
-
-| Location                                                                                | Responsibility                                                                     |
-| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `package/ego-browser/src/index.ts`, `run.ts`, `helpers.ts`                              | SDK installation, script execution, and injected helpers.                          |
-| `package/ego-browser/src/page-model.ts`                                                 | TaskSpace/Page lifecycle and the agent-facing operations.                          |
-| `package/ego-browser/src/public-api-schema.ts`                                          | Public API validation and help definitions.                                        |
-| `package/ego-browser/src/browser-runtime.ts`                                            | Native CDP transport, sessions, events, and dialogs.                               |
-| `package/ego-browser/src/element-resolver.ts`, `page-ref-registry.ts`, `page-ledger.ts` | Element resolution and durable Page/ref identity.                                  |
-| `package/ego-browser/src/driver/`                                                       | Browser action, input, observation, and wait implementations.                      |
-| `package/ego-browser/scripts/real-browser-e2e/`                                         | Real-browser fixtures and regression cases.                                        |
-| `package/ego-browser/skill-body/`                                                       | The canonical usage guide printed by `ego-browser skill`.                          |
-| `skills/ego-browser/`                                                                   | The thin entry Skill, installation guide, installation script, and site learnings. |
-
-Keep changes focused and match the surrounding style. Runtime code uses ESM,
-TypeScript, and `.js` import extensions. Classify element-resolution failures
-honestly as transient or permanent because retry behavior depends on them.
-
-When changing a public API, update its schema, implementation, regression tests,
-and the usage guide together.
-
-Keep reusable site behavior in `skills/ego-browser/learnings/<site>/`. Start from
-an existing pack, declare its tools in `manifest.json`, and use stable URLs and
-selectors. Do not put credentials or one-off task history in learning packs.
-
-## Submit a pull request
-
-Start from the latest branch you intend to target. Current v2 work targets
-`2.0.0-beta-dev`; feature and fix branches should use a descriptive name such as
-`fix/page-ref-lifetime` or `docs/local-sdk-setup`.
-
-Use a focused commit message such as `fix(ego-browser): preserve refs across
-input actions`. In the PR, explain the problem, the resulting behavior, and how
-you verified it. Call out public API or Skill changes, and add an appropriate
-release-note label such as `fix`, `feat`, `docs`, or `ci`.
-
-The pre-commit hooks select checks based on the staged files: after the
-branch-freshness check and one SDK build, the style check, `npm test`,
-site-skill validation and plugin tests run in parallel against that build. The
-freshness check currently compares against `origin/dev`. For a beta-targeted
-PR, verify that the latest `origin/2.0.0-beta-dev` is an ancestor of your
-branch; if the dev check is inapplicable, exclude only `branch-up-to-date` with
-`LEFTHOOK_EXCLUDE=branch-up-to-date` for that commit. Keep the other checks enabled.
-
-The real-browser E2E suite is a pre-push hook rather than a pre-commit one: it
-runs when the commits being pushed touch `package/ego-browser/` or
-`skills/ego-browser/`, and it skips itself when nothing it tests changed since
-the last full pass (see "Verify a change"). Run `npm run e2e` yourself before
-pushing browser-behavior changes if you want the result earlier.
-
-## CI and releases
-
-[CI](.github/workflows/ci.yml) runs on pull requests, pushes to `dev` and `main`,
-and version tags. It installs dependencies, checks formatting and dependency
-vulnerabilities (`npm audit` runs only here, not in the Git hooks), runs
-`npm test`, and validates site learnings. The real-browser E2E suite is a local
-pre-push gate and is not run by this GitHub-hosted workflow.
-
-The current release behavior is:
-
-| Trigger                                       | Result                                                                                              |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Push a `vX.Y.Z-beta.N` tag                    | Creates a beta prerelease **Draft**.                                                                |
-| Push a `vX.Y.Z` tag                           | Publishes a stable release and marks it as Latest. The tagged commit must be reachable from `main`. |
-| Push to `dev` or `main` without a version tag | Runs CI without creating a release.                                                                 |
-
-Pull requests into `main` must come from `dev` or from a `release/*` branch whose
-head commit is already on `dev`. To release a specific dev commit, cut a release
-branch from it, merge that branch into `main` with a merge commit, then tag the
-merge commit:
-
-```bash
-git switch -c release/vX.Y.Z <dev-commit>
-git push -u origin release/vX.Y.Z
-gh pr create --base main --head release/vX.Y.Z --title "release: vX.Y.Z"
-# after merging with a merge commit
-git fetch origin && git tag -a vX.Y.Z origin/main -m "Release vX.Y.Z"
-git push origin vX.Y.Z
-```
-
-Release jobs reuse the tested build and package `dist/out/` into
-`ego-browser-<tag>.zip`. Notes are generated from merged PRs using
-[release categories](.github/release.yml). The workflow publishes the SDK and
-Skill payload, not the ego lite browser application or its installer.
+Packaged builds use `2.2.1-linux.N` (the Debian version). The npm package and
+the Skill keep version `2.2.1` so they match the upstream harness API the port
+implements. Record user-visible changes in [CHANGELOG.md](CHANGELOG.md).

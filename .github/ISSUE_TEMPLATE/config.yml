@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions, setup help and ideas
+    url: https://github.com/tomato991/ego-lite-linux/discussions
+    about: Ask for help or discuss a change before opening an issue.
+  - name: Report a security vulnerability
+    url: https://github.com/tomato991/ego-lite-linux/security/advisories/new
+    about: Report privately. Never post a proof of concept, credentials, or cookies in a public issue.
+  - name: Upstream problems
+    url: https://github.com/citrolabs/ego-lite/issues
+    about: The ego lite desktop app, native bindings and macOS/Windows installers are supported upstream.

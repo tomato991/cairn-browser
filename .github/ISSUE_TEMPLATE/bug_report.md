@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a bug or crash in ego lite
+about: Report a reproducible bug in the Linux port
 title: "[Bug]: "
 labels: ""
 assignees: ""
@@ -8,7 +8,7 @@ assignees: ""
 
 ### Description
 
-<!-- Describe what happened and what you expected. -->
+<!-- What happened, and what did you expect instead? -->
 
 ### Steps to reproduce
 
@@ -16,19 +16,31 @@ assignees: ""
 2.
 3.
 
+### Minimal script
+
+<!-- The smallest ego-browser script or command that shows the problem. Remove secrets. -->
+
+```js
+
+```
+
 ### Environment
 
-- ego lite version:
-- Operating system and version:
+- Version (`2.2.1-linux.N`):
+- Install method (checkout / `.deb`):
+- OS and distribution:
+- Node version (`node --version`):
+- Chrome version:
+- Headless or headed:
 
-### Crash report
+### Diagnostics
 
-**If this is a crash, open `ego://crashes` in ego lite, submit the relevant crash report, and include the uploaded report ID below.**
+<!-- Output of `ego-browser doctor --json` (remove anything private). -->
 
-<!-- Skip this section for non-crash issues. If uploading fails or no crash record is available, describe that here. -->
+```json
 
-- Uploaded crash report ID:
+```
 
 ### Additional information
 
-<!-- Add relevant screenshots, logs, or other details. -->
+<!-- Logs, screenshots, related issues. Never include cookies, tokens, credentials, or private page content. -->
