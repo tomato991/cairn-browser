@@ -154,7 +154,8 @@ args = ["mcp"]
 ```
 
 Narrow it with `CAIRN_MCP_READONLY=1`, `CAIRN_MCP_TOOLS=snapshot,network`, or
-`CAIRN_MCP_DISABLE=1`.
+`CAIRN_MCP_DISABLE=1`. The 11 tools, their parameters, timeouts and error
+codes are documented in [docs/mcp.md](docs/mcp.md).
 
 ## Configuration
 
@@ -165,7 +166,7 @@ a one-time deprecation warning on stderr.
 
 ```bash
 CAIRN_CHROME_BIN=/usr/bin/google-chrome cairn doctor
-CAIRN_BROWSER_SECURITY=default cairn <<'JS'
+CAIRN_BROWSER_SECURITY=balanced cairn <<'JS'
 const task = await taskSpace('policy-demo')
 JS
 CAIRN_LINUX_HEADLESS=1 cairn status

@@ -78,7 +78,7 @@ Every behavior change needs a test. Unit tests live next to the code
 - Keep policy checks host-side. A check that only exists in the prompt is not a
   check.
 - Documentation changes stay consistent across [README.md](README.md),
-  [NOTICE](NOTICE) and [SECURITY.md](SECURITY.md).
+  [docs/mcp.md](docs/mcp.md), [NOTICE](NOTICE) and [SECURITY.md](SECURITY.md).
 
 ## Commits and pull requests
 

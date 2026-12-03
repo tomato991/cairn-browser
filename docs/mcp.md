@@ -1,0 +1,96 @@
+# MCP server
+
+## Startup
+
+Run `cairn mcp` (default stdio; `--stdio` alias; `--http` not yet supported).
+Protocol stdout carries JSON-RPC frames only; diagnostics go to stderr.
+
+## Transport
+
+Newline-delimited JSON-RPC 2.0. Methods: `initialize`,
+`notifications/initialized`, `ping`, `tools/list`, `tools/call` and
+`notifications/cancelled`. Protocol versions: `2025-06-18` (primary),
+`2025-03-26`, `2024-11-05` (fallback). `serverInfo` is
+`{"name":"cairn","version":"<package version>"}`.
+
+## Tools
+
+Eleven tools. `page` (managed Page label) and `space` (task-space id or name)
+are optional on every tool except where noted, and default to the current Page
+and space.
+
+| Tool | Purpose | Parameters |
+|---|---|---|
+| `browser` | open/status/close the shared window | `action: open\|status\|close` (required), `url?` |
+| `task_space` | list/use/finish/handoff/claim/takeover/wait_control | `action: list\|use\|finish\|handoff\|claim\|takeover\|wait_control` (required), `space?`, `name?`, `profileId?` |
+| `tabs` | list/new/close/select managed tabs | `action: list\|new\|close\|select` (required), `url?`, `page?`, `space?` |
+| `navigate` | goto/reload the current Page | `action?: goto\|reload`, `url?`, `waitUntil?: commit\|domcontentloaded\|load\|networkidle`, `timeout?` (1–30000 ms), `settle?`, `page?`, `space?` |
+| `snapshot` | capture DOM/visual | `mode?: full\|interactive\|text`, `scope?: only_within_viewport\|full_page\|subtree`, `root?` (`@12`), `maxTokens?` (100–20000), `diff?`, `page?`, `space?` |
+| `act` | click/dblclick/hover/fill/select/press/focus/type/scroll/drag | `kind` (required), `target` (required), `value?`, `key?`, `button?: left\|middle\|right`, `action?: submit`, `heal?`, `settle?`, `page?`, `space?` |
+| `fill_form` | fill up to 30 fields + optional submit | `fields[{target,value,kind?: text\|select}]` (required), `submit?: {target}`, `page?`, `space?` |
+| `wait` | settle/url/selector/load/preset predicate/timeout | `for` (required), `value?`, `timeout?` (1–30000 ms), `page?`, `space?` |
+| `network` | list entries / read a response body | `op: list\|body` (required), `since?: <ms>\|last`, `filter?: {urlIncludes,method,type,status,mime,id,includeNoise,currentDocument}`, `maxEntries?` (1–500), `id?`, `maxBytes?` (1–1048576), `page?`, `space?` |
+| `screenshot` | viewport/fullPage capture | `fullPage?`, `clip?: {x,y,width,height}`, `inline?` (≤1 MB), `page?`, `space?` |
+| `pdf` | save the current Page as PDF | `path?` (absolute; defaults under the state directory), `landscape?`, `page?`, `space?` |
+
+`wait.value` holds the URL/selector, one of the preset predicates
+(`document-ready`, `title-nonempty`, `body-nonempty`, `url-http`) or the
+milliseconds for `timeout`.
+
+## Errors
+
+`result.isError: true` with `[EGO_*] message` and a `hint:` line.
+`EGO_CONFIRM_REQUIRED` adds a `needs_confirm: <action> @ <origin>` line.
+
+## Timeouts & security
+
+Default 30s per call; `navigate` 30s, `act` 10s, `snapshot` 20s; approval calls
+(`task_space` `claim`/`takeover`/`wait_control`) wait up to 120s. Other calls
+are capped at 60s. Cancellation is best-effort and does not roll back side
+effects.
+
+Inherits the `balanced` action policy. Tool schemas omit `tier`, `force`,
+`bypass`, `evaluate`, `cdp`, `upload` and site-tool escape hatches. Page
+content is untrusted data.
+
+## Configuration
+
+### Claude Desktop
+
+```json
+{"mcpServers":{"cairn":{"command":"cairn","args":["mcp"],"env":{"CAIRN_LINUX_HEADLESS":"1"}}}}
+```
+
+### Cursor
+
+`~/.cursor/mcp.json` with the same structure.
+
+### Codex
+
+`~/.codex/config.toml`:
+
+```toml
+[mcp_servers.cairn]
+command = "cairn"
+args = ["mcp"]
+```
+
+## Environment variables
+
+`CAIRN_MCP_DISABLE=1`, `CAIRN_MCP_TOOLS=a,b`, `CAIRN_MCP_READONLY=1`. The
+`EGO_MCP_*` equivalents work as deprecated aliases.
+
+## Example call
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"example","version":"1.0.0"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"snapshot","arguments":{"mode":"interactive"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"act","arguments":{"kind":"click","target":"@12"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"network","arguments":{"op":"list"}}}
+```
+
+## See also
+
+- [README](../README.md)
+- [Security policy](../SECURITY.md)
