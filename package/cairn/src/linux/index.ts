@@ -1,14 +1,14 @@
 // Vendored from citrolabs/ego-lite PR #291 (MIT). See NOTICE.
 // Modified for the Linux port in this fork; see NOTICE.
 import { findChrome } from "./launcher.js";
-import { homeUrl } from "./assets.js";
+import { assetsDirectory, homeUrl } from "./assets.js";
 import {
   connectHost,
   hostDirectory,
   stopAllHosts,
   type LinuxClient,
 } from "./client.js";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { join } from "node:path";
 import { invalid } from "./task-spaces.js";
 
@@ -87,6 +87,38 @@ function formatUptime(ms: number): string {
 }
 
 /**
+ * Chrome names its top-level window `Cairn`, so the icon is applied by a
+ * detached helper after the tab exists. It is best effort: a missing Python,
+ * Xlib or Pillow, or a closed display only exits the helper.
+ */
+function setWindowIcon(
+  headless: boolean,
+  env: NodeJS.ProcessEnv = process.env,
+) {
+  if (process.platform !== "linux" || !env.DISPLAY || headless) return;
+  if (env.CAIRN_WINDOW_ICON === "0") return;
+  const assets = assetsDirectory();
+  if (!assets) return;
+  try {
+    const child = spawn(
+      "python3",
+      [
+        join(assets, "set-window-icon.py"),
+        "--png",
+        join(assets, "cairn-128.png"),
+        "--class",
+        "Cairn",
+      ],
+      { detached: true, stdio: "ignore", windowsHide: true },
+    );
+    child.on("error", () => {});
+    child.unref();
+  } catch {
+    // The icon is cosmetic; never fail `cairn open` over it.
+  }
+}
+
+/**
  * Open a URL in a Chrome window that outlives this CLI round. The task space is
  * reused by name so repeated menu clicks share one browser context.
  */
@@ -116,6 +148,7 @@ export async function openLinuxWindow(
       });
     } else target = "about:blank";
     const tab = await client.call("createTab", space.id, [target]);
+    setWindowIcon(Boolean(client.headless));
     if (created) {
       // A fresh space comes with a placeholder tab; close it so the menu opens
       // one window instead of a blank one next to the requested page.
