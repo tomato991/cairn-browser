@@ -15,7 +15,8 @@ export type PublicApiOptionKind =
   | "string"
   | "stringArray"
   | "stringRecord"
-  | "point";
+  | "point"
+  | "refTarget";
 
 export type PublicApiOption = {
   description: string;
@@ -350,6 +351,31 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
         "Keep existing web-storage keys instead of clearing each origin first; defaults to false.",
       ),
     },
+  },
+  {
+    name: "Page.overlay",
+    signature: "await page.overlay({ text?, ref?, ttlMs? })",
+    summary:
+      "Show a read-only status bar in the bottom-right corner and optionally highlight one snapshot ref. Text is written with textContent; the overlay never accepts clicks.",
+    options: {
+      text: option(
+        "string",
+        'Status text; defaults to "Agent is working…" and is truncated to 120 characters.',
+      ),
+      ref: option(
+        "refTarget",
+        "Snapshot ref such as @12 (or 12) to outline and label.",
+      ),
+      ttlMs: option(
+        "positiveInteger",
+        "Remove the overlay after this many milliseconds (maximum 60000).",
+      ),
+    },
+  },
+  {
+    name: "Page.clearOverlay",
+    signature: "await page.clearOverlay()",
+    summary: "Remove the status bar, highlight box and @ref label.",
   },
   {
     name: "Page.snapshot",
@@ -1049,6 +1075,11 @@ function validateOptionValue(
       break;
     case "point":
       valid = isPoint(value);
+      break;
+    case "refTarget":
+      valid =
+        typeof value === "string" ||
+        (typeof value === "number" && Number.isFinite(value));
       break;
   }
   if (!valid) {

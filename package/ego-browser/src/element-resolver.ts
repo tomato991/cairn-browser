@@ -142,6 +142,48 @@ export async function resolveElementCenter(
   );
 }
 
+/** Bounding rect of one snapshot ref in its frame's viewport (CSS pixels). */
+export async function resolveElementRect(
+  cdp,
+  sessionId,
+  refMap,
+  selectorOrRef,
+  iframeSessions = new Map(),
+) {
+  const refId = parseRef(selectorOrRef);
+  if (!refId)
+    throw new ElementResolutionError(
+      `Not a snapshot ref: ${selectorOrRef}`,
+      "permanent",
+    );
+  const entry = refMap.get(refId);
+  if (!entry)
+    throw new ElementResolutionError(`Unknown ref: ${refId}`, "transient");
+  assertRefProvenance(refMap, entry, refId);
+  if (entry.backendNodeId === undefined || entry.backendNodeId === null)
+    throw new ElementResolutionError(
+      `Ref @${refId} has no backend node`,
+      "permanent",
+    );
+  const effectiveSessionId = resolveFrameSession(
+    entry.frameId,
+    sessionId,
+    iframeSessions,
+  );
+  try {
+    const result = await send(
+      cdp,
+      "DOM.getBoxModel",
+      { backendNodeId: entry.backendNodeId },
+      effectiveSessionId,
+    );
+    return { ...boxModelRect(result.model), sessionId: effectiveSessionId };
+  } catch (error) {
+    if (error instanceof ElementResolutionError) throw error;
+    throw exactRefError(error, refId);
+  }
+}
+
 export async function resolveElementObjectId(
   cdp,
   sessionId,
@@ -2609,6 +2651,26 @@ function normalizeRole(value) {
       textfield: "textbox",
     }[role] || role
   );
+}
+
+function boxModelRect(model: any = {}) {
+  const content = model.content || [];
+  if (content.length < 8) {
+    throw new ElementResolutionError(
+      "Element has no box model (not rendered or zero-sized)",
+      "transient",
+    );
+  }
+  const xs = [content[0], content[2], content[4], content[6]];
+  const ys = [content[1], content[3], content[5], content[7]];
+  const left = Math.min(...xs);
+  const top = Math.min(...ys);
+  return {
+    x: left,
+    y: top,
+    width: Math.max(...xs) - left,
+    height: Math.max(...ys) - top,
+  };
 }
 
 function boxModelCenter(model: any = {}) {

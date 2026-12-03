@@ -120,6 +120,7 @@ import {
 import {
   ElementResolutionError,
   resolveElementCenter,
+  resolveElementRect,
 } from "./element-resolver.js";
 import {
   injectMarks,
@@ -127,6 +128,13 @@ import {
   selectMarkRefs,
   type MarkCenter,
 } from "./screenshot-marks.js";
+import {
+  clearOverlayExpression,
+  normalizeOverlayOptions,
+  overlayBarExpression,
+  overlayFailure,
+  overlayHighlightExpression,
+} from "./overlay.js";
 import { invokeEgo, probeAgentControl } from "./ego-errors.js";
 import {
   withPage as defaultWithPage,
@@ -681,6 +689,24 @@ export type PageStorageStateImportResult = {
   keys: number;
   skipped: string[];
 };
+export type PageOverlayOptions = {
+  text?: string;
+  ref?: string | number;
+  ttlMs?: number;
+};
+export type PageOverlayResult =
+  | { shown: true; text: string; ref?: string }
+  | { shown: false; reason: string };
+export type PageClearOverlayResult =
+  | { cleared: true }
+  | { cleared: false; reason: string };
+
+function overlayUnsupportedError() {
+  return Object.assign(
+    new Error("page.overlay is disabled by EGO_BROWSER_OVERLAY=0"),
+    { error_code: "EGO_UNSUPPORTED" },
+  );
+}
 
 function storageStateUnsupported() {
   return Object.assign(
@@ -2103,6 +2129,7 @@ class Page {
     );
   }
 
+  #overlayFrameSession?: string;
   #healForAction = false;
   #healUsedForAction = false;
   #lastHeal?: { from: string; to: string; via: string };
@@ -2372,6 +2399,135 @@ class Page {
     return invokeEgo("page.importStorageState", () =>
       ego.storageStateImport(bundleId, options),
     );
+  }
+
+  /**
+   * Show a read-only status bar in the bottom-right corner and, optionally,
+   * highlight one snapshot ref. Values are written with textContent; nothing
+   * is read back and no event listeners are installed.
+   */
+  async overlay(options: PageOverlayOptions = {}): Promise<PageOverlayResult> {
+    validatePublicApiOptions("Page.overlay", options);
+    const normalized = normalizeOverlayOptions(options);
+    if (process.env.EGO_BROWSER_OVERLAY === "0")
+      throw overlayUnsupportedError();
+    const page = await this.#resolve();
+    return this.#withPage(page, async ({ sessionId }) => {
+      const previousFrame = this.#overlayFrameSession;
+      if (previousFrame && previousFrame !== sessionId)
+        await this.#services
+          .cdp(
+            "Runtime.evaluate",
+            { expression: clearOverlayExpression(), returnByValue: true },
+            previousFrame,
+          )
+          .catch(() => {});
+      this.#overlayFrameSession = undefined;
+      let highlight:
+        | {
+            sessionId: string;
+            refId: string;
+            rect: { x: number; y: number; width: number; height: number };
+          }
+        | undefined;
+      if (normalized.refId) {
+        try {
+          const registry = this.#services.pageRefs.forTarget(page.targetId);
+          const frameSessions = await this.#frameSessions(page);
+          const resolved = await resolveElementRect(
+            {
+              sendRaw: (method, params, session) =>
+                this.#services.cdp(method, params, session),
+            },
+            sessionId,
+            registry,
+            `@${normalized.refId}`,
+            frameSessions,
+          );
+          highlight = {
+            sessionId: resolved.sessionId,
+            refId: normalized.refId,
+            rect: {
+              x: resolved.x,
+              y: resolved.y,
+              width: resolved.width,
+              height: resolved.height,
+            },
+          };
+        } catch (error) {
+          return overlayFailure(`ref @${normalized.refId} is not rendered`);
+        }
+      }
+      try {
+        await this.#services.cdp(
+          "Runtime.evaluate",
+          {
+            expression: overlayBarExpression(normalized.text, normalized.ttlMs),
+            returnByValue: true,
+          },
+          sessionId,
+        );
+        if (highlight) {
+          await this.#services.cdp(
+            "Runtime.evaluate",
+            {
+              expression: overlayHighlightExpression(
+                highlight.refId,
+                highlight.rect,
+                normalized.ttlMs,
+              ),
+              returnByValue: true,
+            },
+            highlight.sessionId,
+          );
+          if (highlight.sessionId !== sessionId)
+            this.#overlayFrameSession = highlight.sessionId;
+        }
+        return {
+          shown: true,
+          text: normalized.text,
+          ...(normalized.refId ? { ref: `@${normalized.refId}` } : {}),
+        };
+      } catch (error) {
+        await this.#services
+          .cdp(
+            "Runtime.evaluate",
+            { expression: clearOverlayExpression(), returnByValue: true },
+            sessionId,
+          )
+          .catch(() => {});
+        return overlayFailure(error);
+      }
+    });
+  }
+
+  /** Remove the status bar, highlight box and @ref label. */
+  async clearOverlay(): Promise<PageClearOverlayResult> {
+    if (process.env.EGO_BROWSER_OVERLAY === "0")
+      throw overlayUnsupportedError();
+    const page = await this.#resolve();
+    return this.#withPage(page, async ({ sessionId }) => {
+      try {
+        await this.#services.cdp(
+          "Runtime.evaluate",
+          { expression: clearOverlayExpression(), returnByValue: true },
+          sessionId,
+        );
+        const frameSession = this.#overlayFrameSession;
+        if (frameSession && frameSession !== sessionId)
+          await this.#services
+            .cdp(
+              "Runtime.evaluate",
+              { expression: clearOverlayExpression(), returnByValue: true },
+              frameSession,
+            )
+            .catch(() => {});
+        this.#overlayFrameSession = undefined;
+        return { cleared: true };
+      } catch (error) {
+        return { cleared: false, reason: overlayFailure(error).reason };
+      }
+    });
   }
 
   async #snapshotPage(

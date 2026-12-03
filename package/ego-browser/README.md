@@ -27,6 +27,8 @@ EOF
 
 `page.screenshot({ marks: true })` draws `@ref` number labels (max 200) on the image and removes them before returning; `{ marks: { refs: ["@12"] } }` annotates only selected refs.
 
+`page.overlay({ text?, ref? })` shows a read-only status bar (with an optional ref highlight) that never accepts clicks; `page.clearOverlay()` removes it.
+
 ## Diagnostics
 
 `ego-browser doctor` checks Node 22+, the Chrome binary and version policy
