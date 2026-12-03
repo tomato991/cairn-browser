@@ -1,13 +1,13 @@
 {
-  "name": "ego-agent-skills",
+  "name": "cairn-agent-skills",
   "owner": {
     "name": "tomato",
     "email": "tomatofrank99@gmail.com"
   },
   "plugins": [
     {
-      "name": "ego",
-      "source": "./plugins/ego",
+      "name": "cairn",
+      "source": "./plugins/cairn",
       "description": "Browser automation with the ego-browser Skill"
     }
   ]

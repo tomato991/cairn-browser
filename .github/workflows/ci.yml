@@ -36,7 +36,7 @@ jobs:
         working-directory: .
         run: package/cairn/node_modules/.bin/prettier --check "plugins/**/*.{mjs,js,json,md}"
       - name: Test agent plugin
-        working-directory: plugins/ego
+        working-directory: plugins/cairn
         run: npm test
       - run: npm run validate:site-skills
       - name: Archive release payload

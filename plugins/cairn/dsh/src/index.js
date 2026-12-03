@@ -49,7 +49,7 @@ const SKILL_CANDIDATE = Object.freeze({
   name: PACKAGED_SKILL.name,
   description: PACKAGED_SKILL.description,
   invocation: INVOCATION,
-  provider: "ego",
+  provider: "cairn",
   source: "bundled",
   resourceBase: RESOURCE_BASE,
   rank: 600,
@@ -57,7 +57,7 @@ const SKILL_CANDIDATE = Object.freeze({
   path: SKILL_PATH,
 });
 const SKILL_PROVIDER = Object.freeze({
-  name: "ego",
+  name: "cairn",
   async list() {
     return [SKILL_CANDIDATE];
   },
@@ -72,7 +72,7 @@ const SKILL_PROVIDER = Object.freeze({
       name: PACKAGED_SKILL.name,
       description: PACKAGED_SKILL.description,
       invocation: INVOCATION,
-      provider: "ego",
+      provider: "cairn",
       source: "bundled",
       resourceBase: RESOURCE_BASE,
       path: SKILL_PATH,
@@ -81,7 +81,7 @@ const SKILL_PROVIDER = Object.freeze({
   },
 });
 
-export const name = "ego";
+export const name = "cairn";
 export const inject = ["skills"];
 
 export function apply(ctx) {

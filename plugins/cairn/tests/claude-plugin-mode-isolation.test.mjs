@@ -7,7 +7,7 @@ const repoFile = (path) => new URL(`../../../${path}`, import.meta.url);
 
 const standaloneSkillPath = "skills/ego-browser/SKILL.md";
 const guidePath = "package/cairn/skill-body/SKILL.md";
-const claudePluginRoot = "plugins/ego";
+const claudePluginRoot = "plugins/cairn";
 const claudeManifestPath = `${claudePluginRoot}/.claude-plugin/plugin.json`;
 const claudeSkillPath = `${claudePluginRoot}/skills/ego-browser/SKILL.md`;
 const claudeSkillSupportPaths = [
@@ -115,25 +115,26 @@ test("Claude plugin versions align without an executable runtime", () => {
   assertPureSkillText(source, "Claude plugin manifest");
 });
 
-test("Claude plugin publishes under the ego install and slash namespace", () => {
+test("Claude plugin publishes under the cairn install and slash namespace", () => {
   const marketplace = JSON.parse(
     readRequiredFile(".claude-plugin/marketplace.json"),
   );
   const manifest = JSON.parse(readRequiredFile(claudeManifestPath));
   const pluginReadme = readRequiredFile(`${claudePluginRoot}/README.md`);
 
-  assert.equal(marketplace.plugins[0].name, "ego");
-  assert.equal(manifest.name, "ego");
+  assert.equal(marketplace.plugins[0].name, "cairn");
+  assert.equal(manifest.name, "cairn");
   assert.match(pluginReadme, /claude --plugin-dir/);
-  assert.match(pluginReadme, /ego@ego-agent-skills/);
-  assert.match(pluginReadme, /\/ego:ego-browser/);
+  assert.match(pluginReadme, /cairn@cairn-agent-skills/);
+  assert.match(pluginReadme, /\/cairn:ego-browser/);
   assert.doesNotMatch(pluginReadme, /ego-skills|browser-skills/);
 });
 
 test("standalone Skill defers usage to the versioned guide", () => {
   const skill = readRequiredFile(standaloneSkillPath);
 
-  assert.match(skill, /^ego-browser skill$/m);
+  assert.match(skill, /^# Cairn \(ego-browser Skill\)$/m);
+  assert.match(skill, /`ego-browser` remains a/);
   assertPureSkillText(skill, "standalone Skill");
 });
 
@@ -150,7 +151,7 @@ test("portable Skill and support files use the same heredoc contract", () => {
   const support = claudeSkillSupportPaths.map(readRequiredFile).join("\n");
 
   assert.equal(portable, standalone);
-  assert.match(portable, /^ego-browser skill$/m);
+  assert.match(portable, /^# Cairn \(ego-browser Skill\)$/m);
   assert.match(support, /ego-browser nodejs <<'EOF'/);
   assertPureSkillText(`${portable}\n${support}`, "portable Skill package");
 });
@@ -191,7 +192,7 @@ test("source plugin carries an exact copy of the canonical Skill", () => {
   assert.deepEqual(
     entries(copyRoot),
     entries(canonicalRoot),
-    `${copyRoot} differs from the canonical Skill: run \`npm --prefix plugins/ego run sync-skills\``,
+    `${copyRoot} differs from the canonical Skill: run \`npm --prefix plugins/cairn run sync-skills\``,
   );
 });
 

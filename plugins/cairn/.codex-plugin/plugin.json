@@ -1,5 +1,5 @@
 {
-  "name": "ego",
+  "name": "cairn",
   "version": "2.2.1",
   "description": "Browser automation with the ego-browser Skill",
   "author": {
@@ -13,7 +13,7 @@
   "keywords": ["browser", "automation", "skill", "playwright"],
   "skills": "./skills/",
   "interface": {
-    "displayName": "ego",
+    "displayName": "Cairn",
     "shortDescription": "Automate user's ego browser",
     "longDescription": "Control ego lite through the packaged ego-browser Skill while keeping agent browsing isolated from the user's own tabs.",
     "developerName": "tomato",

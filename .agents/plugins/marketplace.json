@@ -1,14 +1,14 @@
 {
-  "name": "ego-agent-skills",
+  "name": "cairn-agent-skills",
   "interface": {
-    "displayName": "Ego Agent Skills"
+    "displayName": "Cairn Agent Skills"
   },
   "plugins": [
     {
-      "name": "ego",
+      "name": "cairn",
       "source": {
         "source": "local",
-        "path": "./plugins/ego"
+        "path": "./plugins/cairn"
       },
       "policy": {
         "installation": "AVAILABLE",

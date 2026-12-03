@@ -1,6 +1,6 @@
 {
-  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "ego",
+  "name": "cairn",
+  "displayName": "Cairn",
   "version": "2.2.1",
   "description": "Browser automation with the ego-browser Skill",
   "author": {
@@ -10,5 +10,6 @@
   "homepage": "https://github.com/tomato991/cairn-browser",
   "repository": "https://github.com/tomato991/cairn-browser",
   "license": "MIT",
-  "keywords": ["browser", "automation", "skill", "playwright"]
+  "keywords": ["browser", "automation", "skill", "playwright"],
+  "skills": ["./skills/ego-browser"]
 }

@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 const repoFile = (path) => new URL(`../../../${path}`, import.meta.url);
-const pluginRoot = "plugins/ego";
+const pluginRoot = "plugins/cairn";
 const runtimeTerms =
   /\b(?:MCP|REPL|Bun)\b|\brepl_(?:start|eval|read|status|interrupt|stop)\b/i;
 const skillVersion = read("skills/ego-browser/SKILL.md").match(
@@ -40,7 +40,7 @@ test("one pure-Skill portable root serves Agent Plugins hosts", () => {
     manifest.$schema,
     "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   );
-  assert.equal(manifest.name, "ego");
+  assert.equal(manifest.name, "cairn");
   assert.equal(manifest.version, skillVersion);
   assertPureSkillText(source, "Agent Plugins manifest");
   read(`${pluginRoot}/skills/ego-browser/SKILL.md`);
@@ -98,9 +98,9 @@ test("Claude compatibility files expose only the portable Skill", () => {
   const source = read(`${pluginRoot}/.claude-plugin/plugin.json`);
   const manifest = JSON.parse(source);
 
-  assert.equal(marketplace.plugins[0].name, "ego");
+  assert.equal(marketplace.plugins[0].name, "cairn");
   assert.equal(marketplace.plugins[0].source, `./${pluginRoot}`);
-  assert.equal(manifest.name, "ego");
+  assert.equal(manifest.name, "cairn");
   assert.equal(manifest.version, skillVersion);
   assert.equal(marketplace.metadata.version, manifest.version);
   assertPureSkillText(source, "Claude manifest");
@@ -111,7 +111,7 @@ test("Cursor marketplace routes the repository to the plugin", () => {
   const marketplace = json(".cursor-plugin/marketplace.json");
   const plugin = json(`${pluginRoot}/.cursor-plugin/plugin.json`);
 
-  assert.equal(marketplace.name, "ego-agent-skills");
+  assert.equal(marketplace.name, "cairn-agent-skills");
   assert.equal(marketplace.owner.name, plugin.author.name);
   assert.deepEqual(marketplace.plugins, [
     {
@@ -126,16 +126,16 @@ test("Codex marketplace and manifest expose the same pure-Skill plugin", () => {
   const marketplace = json(".agents/plugins/marketplace.json");
   const source = read(`${pluginRoot}/.codex-plugin/plugin.json`);
   const manifest = JSON.parse(source);
-  const entry = marketplace.plugins.find((item) => item.name === "ego");
+  const entry = marketplace.plugins.find((item) => item.name === "cairn");
 
-  assert.equal(marketplace.name, "ego-agent-skills");
+  assert.equal(marketplace.name, "cairn-agent-skills");
   assert.deepEqual(entry.source, {
     source: "local",
-    path: "./plugins/ego",
+    path: "./plugins/cairn",
   });
   assert.equal(entry.policy.installation, "AVAILABLE");
   assert.equal(entry.policy.authentication, "ON_INSTALL");
-  assert.equal(manifest.name, "ego");
+  assert.equal(manifest.name, "cairn");
   assert.equal(manifest.version, skillVersion);
   assert.equal(manifest.skills, "./skills/");
   assert.equal(Object.hasOwn(manifest, "mcpServers"), false);
@@ -249,7 +249,7 @@ test("Codex listing metadata satisfies the plugin directory", () => {
 test("OpenCode adapter registers only the packaged Skill", async () => {
   const pkgSource = read(`${pluginRoot}/package.json`);
   const pkg = JSON.parse(pkgSource);
-  assert.equal(pkg.name, "@citrolabs/ego");
+  assert.equal(pkg.name, "cairn-plugin");
   assert.equal(pkg.version, skillVersion);
   assert.equal(pkg.exports["."], "./index.js");
   assert.equal(pkg.exports["./server"], "./index.js");
@@ -288,7 +288,7 @@ test("OpenCode adapter registers only the packaged Skill", async () => {
     1,
     "repeated hooks add the path once",
   );
-  assert.match(config.skills.paths[0], /plugins\/ego\/skills$/);
+  assert.match(config.skills.paths[0], /plugins\/cairn\/skills$/);
 
   const user = { skills: { paths: ["/user/skills"], urls: [] } };
   await hooks.config(user);
@@ -318,7 +318,7 @@ test("OpenCode adapter registers only the packaged Skill", async () => {
     "content",
   ]);
   assert.equal(skill.name, "ego-browser");
-  assert.match(skill.path, /plugins\/ego\/skills\/ego-browser\/SKILL\.md$/);
+  assert.match(skill.path, /plugins\/cairn\/skills\/ego-browser\/SKILL\.md$/);
   // OpenCode 2 stores the Skill body without its front matter.
   assert.equal(
     skill.content,
@@ -361,7 +361,8 @@ test("portable Skill is the standalone entry Skill without runtime tools", () =>
   const portable = read(`${pluginRoot}/skills/ego-browser/SKILL.md`);
 
   assert.equal(portable, standalone);
-  assert.match(portable, /^ego-browser skill$/m);
+  assert.match(portable, /^# Cairn \(ego-browser Skill\)$/m);
+  assert.match(portable, /`ego-browser` remains a\ncompatible alias/);
   assertPureSkillText(portable, "portable Skill");
 });
 
@@ -376,7 +377,7 @@ test("DeepSeek Harness adapter registers only the packaged Skill", () => {
   assert.ok(pkg.files.includes("cordis.patch.yml"));
   assert.ok(pkg.files.includes("dsh"));
   assert.ok(pkg.files.every((path) => !/^mcp(?:\/|$)/i.test(path)));
-  assert.match(patch, /name:\s*['"]?@citrolabs\/ego\/dsh['"]?/);
+  assert.match(patch, /name:\s*['"]?cairn-plugin\/dsh['"]?/);
   assert.match(adapter, /ctx\.skills\.registerProvider/);
   assert.doesNotMatch(
     adapter,
@@ -435,7 +436,8 @@ test("plugin README documents every host as a pure-Skill install", () => {
   }
 
   assert.match(readme, /claude --plugin-dir/);
-  assert.match(readme, /codex plugin add ego@ego-codex-local/);
+  assert.match(readme, /claude plugin install cairn@cairn-agent-skills/);
+  assert.match(readme, /codex plugin add cairn@cairn-codex-local/);
   assert.match(readme, /agent --plugin-dir/);
   assert.match(readme, /\.cursor-plugin\/plugin\.json/);
   assert.match(readme, /copilot --plugin-dir/);
@@ -449,7 +451,7 @@ test("plugin README documents every host as a pure-Skill install", () => {
   assert.match(
     readme,
     new RegExp(
-      `dist/plugins/ego-v${json(`${pluginRoot}/plugin.json`).version}/`,
+      `dist/plugins/cairn-v${json(`${pluginRoot}/plugin.json`).version}/`,
     ),
   );
   assert.match(readme, /ego-browser nodejs <<'EOF'/);

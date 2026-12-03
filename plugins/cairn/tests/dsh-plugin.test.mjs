@@ -5,11 +5,11 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 const dshPluginUrl = new URL(
-  "../../../plugins/ego/dsh/src/index.js",
+  "../../../plugins/cairn/dsh/src/index.js",
   import.meta.url,
 );
 const packagedSkillUrl = new URL(
-  "../../../plugins/ego/skills/ego-browser/SKILL.md",
+  "../../../plugins/cairn/skills/ego-browser/SKILL.md",
   import.meta.url,
 );
 
@@ -59,7 +59,7 @@ function skillOnlyContext() {
 test("DSH plugin exposes only the Skill service contract", async () => {
   const plugin = await import(dshPluginUrl);
 
-  assert.equal(plugin.name, "ego");
+  assert.equal(plugin.name, "cairn");
   assert.deepEqual(plugin.inject, ["skills"]);
   assert.equal(
     Object.hasOwn(plugin, "createDshToolDefinitions"),
@@ -68,10 +68,11 @@ test("DSH plugin exposes only the Skill service contract", async () => {
   );
 });
 
-test("packaged plugin Skill defers to ego-browser skill and contains no repl tools", () => {
+test("packaged plugin Skill defers to the ego-browser alias and contains no repl tools", () => {
   const skill = readFileSync(packagedSkillUrl, "utf8");
 
-  assert.match(skill, /^ego-browser skill$/m);
+  assert.match(skill, /^# Cairn \(ego-browser Skill\)$/m);
+  assert.match(skill, /`ego-browser` remains a/);
   assert.doesNotMatch(
     skill,
     /\brepl_(?:start|eval|read|status|interrupt|stop)\b/,
@@ -86,7 +87,7 @@ test("DSH registers only the packaged Skill as a bundled provider", async () => 
 
   assert.equal(harness.providers.length, 1);
   const provider = harness.providers[0];
-  assert.equal(provider.name, "ego");
+  assert.equal(provider.name, "cairn");
 
   const expectedPath = fileURLToPath(packagedSkillUrl);
   const resourceBase = {
@@ -109,7 +110,7 @@ test("DSH registers only the packaged Skill as a bundled provider", async () => 
     candidate.description,
     canonical.match(/^description: (.+)$/m)[1],
   );
-  assert.equal(candidate.provider, "ego");
+  assert.equal(candidate.provider, "cairn");
   assert.equal(candidate.source, "bundled");
   assert.equal(candidate.rank, 600);
   assert.deepEqual(candidate.invocation, invocation);
@@ -118,14 +119,14 @@ test("DSH registers only the packaged Skill as a bundled provider", async () => 
   const skill = await provider.get(candidate, { cwd: "/tmp/project" });
   assert.equal(skill.name, "ego-browser");
   assert.equal(skill.description, candidate.description);
-  assert.equal(skill.provider, "ego");
+  assert.equal(skill.provider, "cairn");
   assert.equal(skill.source, "bundled");
-  assert.match(skill.content, /^# ego-browser\b/);
+  assert.match(skill.content, /^# Cairn \(ego-browser Skill\)$/m);
   assert.equal(
     skill.content,
     canonical.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "").trimStart(),
   );
-  assert.match(skill.content, /^ego-browser skill$/m);
+  assert.match(skill.content, /`ego-browser` remains a/);
   assert.doesNotMatch(
     skill.content,
     /\brepl_(?:start|eval|read|status|interrupt|stop)\b/,

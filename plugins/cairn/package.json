@@ -1,12 +1,13 @@
 {
-  "name": "@citrolabs/ego",
+  "name": "cairn-plugin",
   "version": "2.2.1",
+  "private": true,
   "description": "Portable ego-browser Skill for AI agent hosts",
   "type": "module",
   "scripts": {
     "test": "node --test \"tests/**/*.test.mjs\"",
-    "package": "node ../scripts/package-plugins.mjs ego",
-    "sync-skills": "node ../scripts/sync-skills.mjs ego"
+    "package": "node ../scripts/package-plugins.mjs cairn",
+    "sync-skills": "node ../scripts/sync-skills.mjs cairn"
   },
   "exports": {
     ".": "./index.js",

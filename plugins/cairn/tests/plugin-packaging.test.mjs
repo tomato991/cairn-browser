@@ -141,7 +141,7 @@ function createFixture() {
     join(repositoryRoot, "plugins", "scripts", "package-plugins.mjs"),
     join(root, "plugins", "scripts", "package-plugins.mjs"),
   );
-  addPlugin(root, "ego", "1.3.1", "ego-browser", npmNames, "1.0.0");
+  addPlugin(root, "cairn", "1.3.1", "ego-browser", npmNames, "1.0.0");
   addPlugin(root, "sample", "2.4.0", "sample-skill");
   return root;
 }
@@ -259,7 +259,7 @@ function assertArtifacts(root, output, name, version, skillName) {
         );
         assert.equal(
           pkg.name,
-          name === "ego" ? npmNames[id] : `${sourcePackage.name}-${id}`,
+          name === "cairn" ? npmNames[id] : `${sourcePackage.name}-${id}`,
           "only ego names its npm packages; other plugins derive theirs",
         );
         assert.equal(pkg.npmPackages, undefined);
@@ -291,7 +291,7 @@ function assertArtifacts(root, output, name, version, skillName) {
           assert.deepEqual(pkg.pi.skills, ["./skills"]);
           assert.equal(
             pkg.pi.image,
-            `https://raw.githubusercontent.com/citrolabs/ego-lite/v${sourcePackage.version}/skills/ego-browser/assets/logo.png`,
+            `https://raw.githubusercontent.com/tomato991/cairn-browser/v${sourcePackage.version}/skills/ego-browser/assets/logo.png`,
             "the gallery image is pinned to the plugin's release tag",
           );
         } else {
@@ -400,7 +400,8 @@ function assertArtifacts(root, output, name, version, skillName) {
         apply({ skills: { registerProvider: create => { provider = create(); } } });
         const [candidate] = await provider.list();
         const skill = await provider.get(candidate);
-        assert.match(skill.content, /^ego-browser skill$/m);
+        assert.match(skill.content, /^# Cairn \\(ego-browser Skill\\)$/m);
+        assert.match(skill.content, /ego-browser\` remains a/);
         assert.ok(existsSync(skill.path));
       `,
           ],
@@ -415,20 +416,20 @@ function assertArtifacts(root, output, name, version, skillName) {
 
 test("one command builds ten independent host packages without changing source links", () => {
   const root = createFixture();
-  const output = join(root, "plugins", "ego", "release-output");
-  const link = join(root, "plugins", "ego", "skills", "ego-browser");
+  const output = join(root, "plugins", "cairn", "release-output");
+  const link = join(root, "plugins", "cairn", "skills", "ego-browser");
   const target = readlinkSync(link);
   try {
     write(join(output, "old-artifact.zip"), "keep this existing artifact\n");
-    assertSuccess(runPackager(root, ["ego", "--output", output]));
-    assertArtifacts(root, output, "ego", "1.3.1", "ego-browser");
+    assertSuccess(runPackager(root, ["cairn", "--output", output]));
+    assertArtifacts(root, output, "cairn", "1.3.1", "ego-browser");
     assert.equal(readlinkSync(link), target);
     write(
       join(root, "skills", "ego-browser", "references", "install.md"),
       "updated canonical reference\n",
     );
-    assertSuccess(runPackager(root, ["ego", "--output", output]));
-    assertArtifacts(root, output, "ego", "1.3.1", "ego-browser");
+    assertSuccess(runPackager(root, ["cairn", "--output", output]));
+    assertArtifacts(root, output, "cairn", "1.3.1", "ego-browser");
     assert.equal(readlinkSync(link), target);
     assert.equal(
       readFileSync(join(output, "old-artifact.zip"), "utf8"),
@@ -445,10 +446,10 @@ test("--all creates ten artifacts per plugin in separate version directories", (
   try {
     assertSuccess(runPackager(root, ["--all", "--output", output]));
     assert.deepEqual(readdirSync(output).sort(), [
-      "ego-v1.3.1",
+      "cairn-v1.3.1",
       "sample-v2.4.0",
     ]);
-    assertArtifacts(root, output, "ego", "1.3.1", "ego-browser");
+    assertArtifacts(root, output, "cairn", "1.3.1", "ego-browser");
     assertArtifacts(root, output, "sample", "2.4.0", "sample-skill");
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -458,8 +459,8 @@ test("--all creates ten artifacts per plugin in separate version directories", (
 test("an output directory above plugins does not exclude the plugin itself", () => {
   const root = createFixture();
   try {
-    assertSuccess(runPackager(root, ["ego", "--output", root]));
-    assertArtifacts(root, root, "ego", "1.3.1", "ego-browser");
+    assertSuccess(runPackager(root, ["cairn", "--output", root]));
+    assertArtifacts(root, root, "cairn", "1.3.1", "ego-browser");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -469,8 +470,8 @@ test("a missing host adapter fails the batch without replacing previous artifact
   const root = createFixture();
   const output = join(root, "release");
   try {
-    assertSuccess(runPackager(root, ["ego", "--output", output]));
-    const release = join(output, "ego-v1.3.1");
+    assertSuccess(runPackager(root, ["cairn", "--output", output]));
+    const release = join(output, "cairn-v1.3.1");
     assert.equal(existsSync(release), true);
     const previous = new Map(
       readdirSync(release).map((name) => [
@@ -478,17 +479,17 @@ test("a missing host adapter fails the batch without replacing previous artifact
         readFileSync(join(release, name)),
       ]),
     );
-    rmSync(join(root, "plugins", "ego", "dsh", "src", "index.js"));
+    rmSync(join(root, "plugins", "cairn", "dsh", "src", "index.js"));
     write(
       join(root, "skills", "ego-browser", "SKILL.md"),
       "changed after last successful package\n",
     );
-    const result = runPackager(root, ["ego", "--output", output]);
+    const result = runPackager(root, ["cairn", "--output", output]);
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /dsh/);
     for (const [name, bytes] of previous)
       assert.deepEqual(readFileSync(join(release, name)), bytes);
-    assert.deepEqual(readdirSync(output), ["ego-v1.3.1"]);
+    assert.deepEqual(readdirSync(output), ["cairn-v1.3.1"]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -503,14 +504,14 @@ for (const kind of [
 ]) {
   test(`${kind} symlinks fail packaging without changing the source`, () => {
     const root = createFixture();
-    const output = join(root, "plugins", "ego", "release-output");
-    const skillLink = join(root, "plugins", "ego", "skills", "ego-browser");
+    const output = join(root, "plugins", "cairn", "release-output");
+    const skillLink = join(root, "plugins", "cairn", "skills", "ego-browser");
     try {
       write(join(root, "outside", "secret.txt"), "PRIVATE-DATA\n");
       if (kind === "external-file")
         symlinkSync(
           join(root, "outside", "secret.txt"),
-          join(root, "plugins", "ego", "leak.txt"),
+          join(root, "plugins", "cairn", "leak.txt"),
         );
       if (kind === "canonical-child")
         symlinkSync(
@@ -526,11 +527,11 @@ for (const kind of [
         );
       }
       const before = readlinkSync(skillLink);
-      const result = runPackager(root, ["ego", "--output", output]);
+      const result = runPackager(root, ["cairn", "--output", output]);
       assert.notEqual(result.status, 0);
       assert.match(result.stderr, /symbolic link|canonical Skill/i);
       assert.equal(readlinkSync(skillLink), before);
-      assert.equal(existsSync(join(output, "ego-v1.3.1")), false);
+      assert.equal(existsSync(join(output, "cairn-v1.3.1")), false);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -542,8 +543,8 @@ test("invalid selectors fail with clear errors", () => {
   try {
     for (const [args, message] of [
       [["missing"], /unknown plugin.*missing/i],
-      [["ego", "--all"], /choose either/i],
-      [["ego", "--output"], /requires a directory/i],
+      [["cairn", "--all"], /choose either/i],
+      [["cairn", "--output"], /requires a directory/i],
     ]) {
       const result = runPackager(root, args);
       assert.notEqual(result.status, 0);
@@ -560,17 +561,25 @@ test("the documented npm command builds all ten artifacts with working isolated 
     assertSuccess(
       spawnSync(
         "npm",
-        ["--prefix", "plugins/ego", "run", "package", "--", "--output", output],
+        [
+          "--prefix",
+          "plugins/cairn",
+          "run",
+          "package",
+          "--",
+          "--output",
+          output,
+        ],
         { cwd: repositoryRoot, encoding: "utf8" },
       ),
     );
     const { version } = JSON.parse(
       readFileSync(
-        join(repositoryRoot, "plugins", "ego", "plugin.json"),
+        join(repositoryRoot, "plugins", "cairn", "plugin.json"),
         "utf8",
       ),
     );
-    assertArtifacts(repositoryRoot, output, "ego", version, "ego-browser");
+    assertArtifacts(repositoryRoot, output, "cairn", version, "ego-browser");
   } finally {
     rmSync(output, { recursive: true, force: true });
   }

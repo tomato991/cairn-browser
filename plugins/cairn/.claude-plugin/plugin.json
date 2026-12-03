@@ -1,6 +1,5 @@
 {
-  "name": "ego",
-  "displayName": "ego",
+  "name": "cairn",
   "version": "2.2.1",
   "description": "Browser automation with the ego-browser Skill",
   "author": {
@@ -8,8 +7,5 @@
     "email": "tomatofrank99@gmail.com"
   },
   "homepage": "https://github.com/tomato991/cairn-browser",
-  "repository": "https://github.com/tomato991/cairn-browser",
-  "license": "MIT",
-  "keywords": ["browser", "automation", "skill", "playwright"],
-  "skills": ["./skills/ego-browser"]
+  "icon": "./skills/ego-browser/assets/logo.png"
 }
