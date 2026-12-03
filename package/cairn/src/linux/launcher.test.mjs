@@ -1,18 +1,37 @@
 import assert from "node:assert/strict";
-import { lstat, mkdtemp, rm, symlink } from "node:fs/promises";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { createServer } from "node:net";
 import {
+  cftChromeCandidates,
   chromeArguments,
+  classifyChromeBinary,
   clearStaleSingleton,
   detectLocalProxy,
+  findChrome,
   needsProxyDetection,
   proxyCandidates,
   resolveHeadless,
   resolveProxyArgs,
 } from "../../dist/src/linux/launcher.js";
+
+async function makeExecutable(root, relative) {
+  const file = join(root, relative);
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, "#!/bin/sh\nexit 0\n");
+  await chmod(file, 0o755);
+  return file;
+}
 
 test("explicit proxy switches win over proxy variables", () => {
   const env = {
@@ -262,4 +281,150 @@ test("chrome arguments accept a detected proxy", () => {
   assert.ok(args.includes("--proxy-server=http://127.0.0.1:7890"));
   assert.ok(args.includes("--headless=new"));
   assert.equal(args.at(-1), "about:blank");
+});
+
+test("Chrome for Testing discovery takes the newest executable cache", async () => {
+  const home = await mkdtemp(join(tmpdir(), "cft-home-"));
+  try {
+    await makeExecutable(
+      home,
+      ".cache/puppeteer/chrome/linux-131.0.6778.204/chrome-linux64/chrome",
+    );
+    const newest = await makeExecutable(
+      home,
+      ".cache/puppeteer/chrome/linux-152.0.7977.75/chrome-linux64/chrome",
+    );
+    const playwright = await makeExecutable(
+      home,
+      ".cache/ms-playwright/chromium-1140/chrome-linux/chrome",
+    );
+    // A newer directory whose binary is not executable must be skipped.
+    await mkdir(
+      join(home, ".cache/puppeteer/chrome/linux-160.0.1.1/chrome-linux64"),
+      { recursive: true },
+    );
+    await writeFile(
+      join(
+        home,
+        ".cache/puppeteer/chrome/linux-160.0.1.1/chrome-linux64/chrome",
+      ),
+      "not executable",
+    );
+
+    assert.equal(findChrome({ PATH: "" }, { home }), newest);
+    assert.deepEqual(cftChromeCandidates(home), [
+      join(
+        home,
+        ".cache/puppeteer/chrome/linux-160.0.1.1/chrome-linux64/chrome",
+      ),
+      newest,
+      join(
+        home,
+        ".cache/puppeteer/chrome/linux-131.0.6778.204/chrome-linux64/chrome",
+      ),
+      playwright,
+    ]);
+  } finally {
+    await rm(home, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
+test("an explicit CAIRN_CHROME_BIN or EGO_CHROME_BIN wins over CfT", async () => {
+  const home = await mkdtemp(join(tmpdir(), "cft-home-"));
+  try {
+    await makeExecutable(
+      home,
+      ".cache/puppeteer/chrome/linux-152.0.7977.75/chrome-linux64/chrome",
+    );
+    const explicit = await makeExecutable(home, "custom/chrome");
+    assert.equal(
+      findChrome({ PATH: "", CAIRN_CHROME_BIN: explicit }, { home }),
+      explicit,
+    );
+    assert.equal(
+      findChrome({ PATH: "", EGO_CHROME_BIN: explicit }, { home }),
+      explicit,
+    );
+    // A misspelled explicit path does not silently fall back to CfT.
+    assert.equal(
+      findChrome(
+        { PATH: "", CAIRN_CHROME_BIN: join(home, "missing") },
+        { home },
+      ),
+      undefined,
+    );
+  } finally {
+    await rm(home, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
+test("CAIRN_PREFER_CFT=0 falls back to PATH browsers", async () => {
+  const home = await mkdtemp(join(tmpdir(), "cft-home-"));
+  try {
+    await makeExecutable(
+      home,
+      ".cache/puppeteer/chrome/linux-152.0.7977.75/chrome-linux64/chrome",
+    );
+    const bin = join(home, "bin");
+    const systemChrome = await makeExecutable(home, "bin/google-chrome");
+    assert.equal(
+      findChrome({ PATH: bin, CAIRN_PREFER_CFT: "0" }, { home }),
+      systemChrome,
+    );
+    assert.equal(
+      findChrome({ PATH: bin, EGO_PREFER_CFT: "0" }, { home }),
+      systemChrome,
+    );
+    assert.equal(
+      findChrome({ PATH: "" }, { home })?.includes("puppeteer"),
+      true,
+    );
+  } finally {
+    await rm(home, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
+test("chrome arguments load the bundled theme extension unless disabled", () => {
+  const args = chromeArguments("/tmp/p", false, { DISPLAY: ":1" });
+  const load = args.find((arg) => arg.startsWith("--load-extension="));
+  assert.ok(load);
+  const directory = load.slice("--load-extension=".length);
+  assert.ok(directory.endsWith(join("assets", "chrome-theme")));
+  assert.ok(args.includes(`--disable-extensions-except=${directory}`));
+  assert.equal(args.at(-1), "about:blank");
+
+  const disabled = chromeArguments("/tmp/p", false, {
+    DISPLAY: ":1",
+    CAIRN_CHROME_THEME: "0",
+  });
+  assert.ok(!disabled.some((arg) => arg.startsWith("--load-extension=")));
+  assert.ok(
+    !disabled.some((arg) => arg.startsWith("--disable-extensions-except=")),
+  );
+  assert.equal(disabled.at(-1), "about:blank");
+});
+
+test("binary classification distinguishes CfT, Chromium and official Chrome", () => {
+  assert.equal(classifyChromeBinary(undefined), "none");
+  assert.equal(
+    classifyChromeBinary(
+      "/home/u/.cache/puppeteer/chrome/linux-152.0.7977.75/chrome-linux64/chrome",
+      "Google Chrome for Testing 152.0.7977.75",
+    ),
+    "cft",
+  );
+  assert.equal(
+    classifyChromeBinary(
+      "/home/u/.cache/ms-playwright/chromium-1140/chrome-linux/chrome",
+      "Chromium 140.0.7339.82",
+    ),
+    "chromium",
+  );
+  assert.equal(
+    classifyChromeBinary(
+      "/usr/bin/google-chrome",
+      "Google Chrome 158.0.8127.36",
+    ),
+    "system",
+  );
 });

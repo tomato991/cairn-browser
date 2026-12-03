@@ -9,7 +9,13 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { LinuxBridge } from "./bridge.js";
-import { chromeArguments, findChrome, proxyCandidates } from "./launcher.js";
+import {
+  chromeArguments,
+  classifyChromeBinary,
+  findChrome,
+  proxyCandidates,
+} from "./launcher.js";
+import { themeDirectory, themeEnabled } from "./assets.js";
 import { hostDirectory } from "./client.js";
 import { linuxHostStatus } from "./index.js";
 import { runMcpServer } from "../mcp/server.js";
@@ -28,6 +34,7 @@ export type DoctorDependencies = {
   nodeVersion: string;
   findChrome: () => string | undefined;
   chromeVersionText: (binary: string) => string | null;
+  themeDir: () => string | undefined;
   probePipe: (binary: string) => Promise<{ ok: boolean; detail: string }>;
   hostStatus: () => Promise<{ running: boolean; instanceId?: string }>;
   stateDir: string;
@@ -101,9 +108,13 @@ function probePipe(
       EGO_CHROME_PROXY: "off",
       EGO_CHROME_ANTI_DETECT: "0",
     };
-    const child = spawn(binary, chromeArguments(profile, true, probeEnv), {
-      stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
-    });
+    const child = spawn(
+      binary,
+      chromeArguments(profile, true, probeEnv, undefined, { theme: false }),
+      {
+        stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
+      },
+    );
     const bridge = new LinuxBridge(
       child.stdio[3] as Writable,
       child.stdio[4] as Readable,
@@ -152,6 +163,7 @@ function defaultDependencies(env: NodeJS.ProcessEnv): DoctorDependencies {
         return null;
       }
     },
+    themeDir: () => themeDirectory(env),
     probePipe: (binary) => probePipe(binary, env),
     hostStatus: () => linuxHostStatus(),
     stateDir,
@@ -186,14 +198,25 @@ export async function collectDoctorChecks(
   );
 
   const binary = deps.findChrome();
+  let versionText: string | null = null;
+  if (binary) versionText = deps.chromeVersionText(binary);
+  const channel = classifyChromeBinary(binary, versionText);
+  const channelLabel =
+    channel === "cft"
+      ? "Chrome for Testing"
+      : channel === "chromium"
+        ? "Chromium"
+        : channel === "system"
+          ? "official Chrome"
+          : "no binary";
   push(
     "chrome-binary",
     binary ? "ok" : "fail",
-    binary ?? "Chrome/Chromium not found; set EGO_CHROME_BIN",
+    binary
+      ? `${binary} (${versionText ?? "version unknown"}, ${channelLabel})`
+      : "Chrome/Chromium not found; set CAIRN_CHROME_BIN or EGO_CHROME_BIN",
   );
 
-  let versionText: string | null = null;
-  if (binary) versionText = deps.chromeVersionText(binary);
   const parsed = parseChromeVersion(versionText);
   const support = describeChromeSupport(parsed, {}, deps.env);
   push(
@@ -205,6 +228,22 @@ export async function collectDoctorChecks(
         ? "could not read the Chrome version"
         : "no Chrome binary",
   );
+
+  const themeDir = deps.themeDir();
+  if (!themeEnabled(deps.env))
+    push("theme", "ok", "theme disabled (CAIRN_CHROME_THEME=0)");
+  else if (!themeDir) push("theme", "warn", "theme extension assets not found");
+  else if (channel === "cft" || channel === "chromium")
+    push("theme", "ok", `theme extension will load (${themeDir})`);
+  else if (!binary)
+    push("theme", "warn", "theme extension needs a Chrome binary");
+  else if (parsed && parsed.major >= 137)
+    push(
+      "theme",
+      "warn",
+      "official Chrome ignores --load-extension; use Chrome for Testing or load the theme manually",
+    );
+  else push("theme", "ok", `theme extension will load (${themeDir})`);
 
   if (binary) {
     const pipe = await deps.probePipe(binary);
@@ -372,6 +411,7 @@ export const DOCTOR_CHECK_NAMES = [
   "node",
   "chrome-binary",
   "chrome-version",
+  "theme",
   "debugging-pipe",
   "display",
   "proxy",

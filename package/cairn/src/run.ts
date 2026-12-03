@@ -63,11 +63,11 @@ Commands:
   cairn mcp        serve browser tools over MCP stdio
   cairn skill      print the usage guide
   cairn doctor [--json] [--strict]
-                   diagnose Node, Chrome, pipe, display, proxy, state,
+                   diagnose Node, Chrome, theme, pipe, display, proxy, state,
                    host, MCP and disk; --strict treats warnings as errors
   cairn status     report whether the shared Linux host is running
   cairn stop       stop the shared Linux host
-  cairn open [URL] open URL (default about:blank) in a Chrome window
+  cairn open [URL] open URL (default: the Cairn home page) in a Chrome window
 
 ego-browser remains an alias for every command above.
 `;

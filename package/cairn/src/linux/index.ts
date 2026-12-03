@@ -1,6 +1,7 @@
 // Vendored from citrolabs/ego-lite PR #291 (MIT). See NOTICE.
 // Modified for the Linux port in this fork; see NOTICE.
 import { findChrome } from "./launcher.js";
+import { homeUrl } from "./assets.js";
 import {
   connectHost,
   hostDirectory,
@@ -34,9 +35,16 @@ function readChromeVersion(): Promise<string> {
   })());
 }
 
-/** Normalize a menu/CLI URL; bare hosts get an https scheme. */
-export function openTargetUrl(url?: string): string {
-  const value = url?.trim() || "about:blank";
+/**
+ * Normalize a menu/CLI URL; bare hosts get an https scheme. An empty URL opens
+ * the bundled Cairn home page unless CAIRN_HOME=0 asks for about:blank.
+ */
+export function openTargetUrl(
+  url?: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  const value = url?.trim();
+  if (!value) return homeUrl(env) ?? "about:blank";
   if (/^[a-z][a-z0-9+.-]*:/i.test(value) || value.startsWith("/")) return value;
   return `https://${value}`;
 }

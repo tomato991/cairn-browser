@@ -3,7 +3,10 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { findChrome } from "../dist/src/linux/launcher.js";
+import {
+  classifyChromeBinary,
+  findChrome,
+} from "../dist/src/linux/launcher.js";
 
 export function report() {
   const binary = findChrome();
@@ -17,10 +20,17 @@ export function report() {
       }).trim();
     } catch {}
   }
+  const channel = classifyChromeBinary(binary, version);
   return {
     node: process.version,
     platform: process.platform,
-    chrome: { binary: binary ?? null, version, available: Boolean(version) },
+    chrome: {
+      binary: binary ?? null,
+      version,
+      channel,
+      cft: channel === "cft",
+      available: Boolean(version),
+    },
     transport:
       "owned Chrome process via remote-debugging-pipe (no TCP attachment)",
     sandbox: "enabled; startup fails if the OS cannot provide it",

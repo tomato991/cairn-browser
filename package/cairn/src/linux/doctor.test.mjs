@@ -28,8 +28,11 @@ async function makeDeps(overrides = {}, env = {}) {
   const deps = {
     env,
     nodeVersion: "22.1.0",
-    findChrome: () => "/usr/bin/google-chrome",
-    chromeVersionText: () => "Google Chrome 158.0.8127.36",
+    findChrome: () =>
+      "/home/u/.cache/puppeteer/chrome/linux-152.0.7977.75/chrome-linux64/chrome",
+    chromeVersionText: () => "Google Chrome for Testing 152.0.7977.75",
+    themeDir: () =>
+      "/home/u/.cache/puppeteer/chrome/linux-152.0.7977.75/assets/chrome-theme",
     probePipe: async () => ({ ok: true, detail: "pipe ok" }),
     hostStatus: async () => ({ running: true, instanceId: "host-1" }),
     stateDir,
@@ -146,4 +149,41 @@ test("runDoctor writes JSON only to stdout and exits 1 on failure", async () => 
   } finally {
     await made.cleanup();
   }
+});
+
+test("theme check loads with CfT and warns for official Chrome", async () => {
+  const cft = await collect({}, { DISPLAY: ":1" });
+  const theme = cft.find((check) => check.name === "theme");
+  assert.equal(theme.status, "ok");
+  assert.match(theme.detail, /theme extension will load/);
+  const binary = cft.find((check) => check.name === "chrome-binary");
+  assert.match(binary.detail, /Chrome for Testing/);
+  assert.match(binary.detail, /152\.0\.7977\.75/);
+
+  const official = await collect(
+    {
+      findChrome: () => "/usr/bin/google-chrome",
+      chromeVersionText: () => "Google Chrome 158.0.8127.36",
+    },
+    { DISPLAY: ":1" },
+  );
+  const warn = official.find((check) => check.name === "theme");
+  assert.equal(warn.status, "warn");
+  assert.match(warn.detail, /official Chrome ignores --load-extension/);
+  assert.match(
+    official.find((check) => check.name === "chrome-binary").detail,
+    /official Chrome/,
+  );
+});
+
+test("theme check honors CAIRN_CHROME_THEME=0 and missing assets", async () => {
+  const disabled = await collect({}, { CAIRN_CHROME_THEME: "0" });
+  const disabledTheme = disabled.find((check) => check.name === "theme");
+  assert.equal(disabledTheme.status, "ok");
+  assert.match(disabledTheme.detail, /theme disabled/);
+
+  const missing = await collect({ themeDir: () => undefined }, {});
+  const missingTheme = missing.find((check) => check.name === "theme");
+  assert.equal(missingTheme.status, "warn");
+  assert.match(missingTheme.detail, /not found/);
 });

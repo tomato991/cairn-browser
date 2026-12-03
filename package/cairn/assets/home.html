@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cairn</title>
+  <style>
+    :root {
+      --bg: #0F172A;
+      --border: #2D3748;
+      --text-main: #E8E6E1;
+      --text-sub: #A0AEC0;
+      --card-bg: #1A202C;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text-main);
+      font-family: system-ui, -apple-system, sans-serif;
+      font-size: 13px;
+      line-height: 1.5;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100%;
+      padding: 48px 24px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; animation: none !important; }
+    }
+    .container {
+      width: 100%;
+      max-width: 480px;
+      text-align: center;
+    }
+    .brand {
+      margin-bottom: 24px;
+    }
+    .brand img {
+      width: 88px;
+      height: 88px;
+      display: block;
+      margin: 0 auto 16px;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 28px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+    .brand p {
+      margin: 8px 0 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: var(--text-sub);
+    }
+    .search {
+      margin: 32px 0 0;
+      position: relative;
+    }
+    .search input {
+      width: 100%;
+      padding: 10px 12px;
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text-main);
+      font-size: 13px;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+    .search input:focus-within,
+    .search input:focus {
+      border-color: #63B3ED;
+    }
+    .search input::placeholder {
+      color: #718096;
+    }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin: 32px 0 0;
+    }
+    .card {
+      display: block;
+      padding: 16px 12px;
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text-main);
+      font-size: 11px;
+      text-decoration: none;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .card:hover {
+      background: #2D3748;
+      border-color: #4A5568;
+    }
+    .card:focus-visible {
+      outline: 2px solid #63B3ED;
+      outline-offset: 2px;
+    }
+    .card strong {
+      display: block;
+      margin-bottom: 4px;
+      font-weight: 600;
+      font-size: 13px;
+    }
+    .status {
+      margin-top: auto;
+      padding-top: 32px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: var(--text-sub);
+      border-top: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="brand">
+      <img src="./cairn.svg" alt="" width="88" height="88">
+      <h1>Cairn</h1>
+      <p>A quiet cockpit for AI agents on Linux.</p>
+    </div>
+
+    <form class="search" id="searchForm" role="search">
+      <input type="text" id="urlInput" placeholder="Enter URL or search..." autocomplete="off" aria-label="URL or search">
+    </form>
+
+    <section class="cards" aria-label="Documentation links">
+      <a class="card" href="https://github.com/tomato991/cairn-browser">
+        <strong>Docs</strong>
+        Read the README
+      </a>
+      <a class="card" href="https://github.com/tomato991/cairn-browser/blob/main/docs/mcp.md">
+        <strong>MCP</strong>
+        Protocol docs
+      </a>
+      <a class="card" href="https://github.com/tomato991/cairn-browser/blob/main/SECURITY.md">
+        <strong>Security</strong>
+        Policy
+      </a>
+    </section>
+  </div>
+
+  <div class="status">Local runtime ready · Chrome/CDP</div>
+
+  <script>
+    document.getElementById('searchForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var input = document.getElementById('urlInput').value.trim();
+      if (!input) return;
+      var hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(input);
+      if (hasScheme) {
+        location.href = input;
+      } else {
+        location.href = 'https://' + input;
+      }
+    });
+  </script>
+</body>
+</html>

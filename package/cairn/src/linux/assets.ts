@@ -1,0 +1,81 @@
+// Bundled browser assets (icon, home page, theme extension) live next to the
+// build output. The same lookup serves `dist/out/index.js`, the per-file build
+// under `dist/src`, and the package's source `assets/` tree during development.
+
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const maxAssetWalk = 6;
+
+/**
+ * Find the directory that holds `home.html`. In the dist layout this is
+ * `<out>/assets`; from the per-file build it resolves up to `package/cairn/assets`.
+ */
+export function assetsDirectory(
+  moduleUrl: string | URL = import.meta.url,
+): string | undefined {
+  let directory = dirname(fileURLToPath(moduleUrl));
+  for (let depth = 0; depth < maxAssetWalk; depth += 1) {
+    const candidate = join(directory, "assets");
+    if (existsSync(join(candidate, "home.html"))) return candidate;
+    const parent = dirname(directory);
+    if (parent === directory) break;
+    directory = parent;
+  }
+  return undefined;
+}
+
+function envFlag(
+  env: NodeJS.ProcessEnv,
+  name: string,
+  fallback: string,
+): string {
+  const cairn = env[`CAIRN_${name}`];
+  const ego = env[`EGO_${name}`];
+  return cairn ?? ego ?? fallback;
+}
+
+/** CAIRN_CHROME_THEME=0 turns the bundled theme extension off. */
+export function themeEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return envFlag(env, "CHROME_THEME", "1") !== "0";
+}
+
+/** CAIRN_HOME=0 restores the plain about:blank startup page. */
+export function homeEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return envFlag(env, "HOME", "1") !== "0";
+}
+
+/** The theme extension directory when its manifest is present. */
+export function themeDirectory(
+  env: NodeJS.ProcessEnv = process.env,
+  assets = assetsDirectory(),
+): string | undefined {
+  if (!themeEnabled(env) || !assets) return undefined;
+  const directory = join(assets, "chrome-theme");
+  return existsSync(join(directory, "manifest.json")) ? directory : undefined;
+}
+
+/** Chrome flags that load only the bundled theme extension. */
+export function themeArguments(
+  env: NodeJS.ProcessEnv = process.env,
+  assets = assetsDirectory(),
+): string[] {
+  const directory = themeDirectory(env, assets);
+  return directory
+    ? [
+        `--load-extension=${directory}`,
+        `--disable-extensions-except=${directory}`,
+      ]
+    : [];
+}
+
+/** file:// URL of the branded home page, or undefined when disabled/missing. */
+export function homeUrl(
+  env: NodeJS.ProcessEnv = process.env,
+  assets = assetsDirectory(),
+): string | undefined {
+  if (!homeEnabled(env) || !assets) return undefined;
+  const home = join(assets, "home.html");
+  return existsSync(home) ? pathToFileURL(home).href : undefined;
+}

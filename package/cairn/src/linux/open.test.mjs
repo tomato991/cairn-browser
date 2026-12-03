@@ -30,9 +30,11 @@ function fixture(spaces = []) {
   return { calls, connect: async () => client };
 }
 
-test("open targets default to about:blank and bare hosts get https", () => {
-  assert.equal(openTargetUrl(), "about:blank");
-  assert.equal(openTargetUrl("  "), "about:blank");
+test("open targets default to the Cairn home page and bare hosts get https", () => {
+  assert.match(openTargetUrl(), /^file:\/\/.*\/assets\/home\.html$/);
+  assert.match(openTargetUrl("  "), /^file:\/\/.*\/assets\/home\.html$/);
+  assert.equal(openTargetUrl(undefined, { CAIRN_HOME: "0" }), "about:blank");
+  assert.equal(openTargetUrl("  ", { CAIRN_HOME: "0" }), "about:blank");
   assert.equal(openTargetUrl("example.com"), "https://example.com");
   assert.equal(openTargetUrl("file:///tmp/x.html"), "file:///tmp/x.html");
   assert.equal(openTargetUrl("about:blank"), "about:blank");
@@ -70,7 +72,7 @@ test("open creates the task space and closes its placeholder tab", async () => {
       "close",
     ],
   );
-  assert.deepEqual(calls[2].args, ["about:blank"]);
+  assert.match(calls[2].args[0], /^file:\/\/.*\/assets\/home\.html$/);
   assert.deepEqual(calls[1].args, ["Cairn"]);
   assert.deepEqual(calls[4].args, [
     { method: "Target.closeTarget", params: { targetId: "tab-0" } },

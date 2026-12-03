@@ -2,41 +2,151 @@
 // Modified for the Linux port in this fork; see NOTICE.
 import { spawn, type ChildProcess } from "node:child_process";
 import { createConnection } from "node:net";
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, readdirSync } from "node:fs";
 import { mkdir, mkdtemp, readlink, rm, unlink } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join, isAbsolute } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { LinuxBridge } from "./bridge.js";
+import { themeArguments } from "./assets.js";
 
-export function findChrome(env = process.env): string | undefined {
-  const names = env.EGO_CHROME_BIN
-    ? [env.EGO_CHROME_BIN]
-    : [
-        "google-chrome",
-        "google-chrome-stable",
-        "chromium",
-        "chromium-browser",
-        "/snap/bin/chromium",
-      ];
-  for (const name of names) {
-    for (const file of isAbsolute(name)
-      ? [name]
-      : (env.PATH ?? "")
-          .split(":")
-          .filter(Boolean)
-          .map((dir) => join(dir, name))) {
-      try {
-        accessSync(file, constants.X_OK);
-        return file;
-      } catch {}
-    }
+export type ChromeChannel = "cft" | "chromium" | "system" | "none";
+
+function isExecutable(file: string): boolean {
+  try {
+    accessSync(file, constants.X_OK);
+    return true;
+  } catch {
+    return false;
   }
+}
+
+function pathDirectories(env: NodeJS.ProcessEnv): string[] {
+  return (env.PATH ?? "").split(":").filter(Boolean);
+}
+
+function resolveExecutable(
+  value: string,
+  env: NodeJS.ProcessEnv,
+): string | undefined {
+  if (isAbsolute(value)) return isExecutable(value) ? value : undefined;
+  for (const directory of pathDirectories(env)) {
+    const file = join(directory, value);
+    if (isExecutable(file)) return file;
+  }
+  return undefined;
+}
+
+/** CAIRN_CHROME_BIN / EGO_CHROME_BIN always win over auto-discovery. */
+export function explicitChromeBinary(
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  return env.CAIRN_CHROME_BIN?.trim() || env.EGO_CHROME_BIN?.trim();
+}
+
+/** Chrome for Testing discovery is on by default; CAIRN_PREFER_CFT=0 disables. */
+export function preferCft(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (env.CAIRN_PREFER_CFT ?? env.EGO_PREFER_CFT ?? "1") !== "0";
+}
+
+function versionSegments(name: string): number[] {
+  const match = /(\d+(?:\.\d+)*)$/.exec(name);
+  if (!match) return [];
+  return match[1].split(".").map(Number);
+}
+
+function compareVersionDescending(a: string, b: string): number {
+  const left = versionSegments(a);
+  const right = versionSegments(b);
+  for (let index = 0; index < Math.max(left.length, right.length); index++) {
+    const diff = (right[index] ?? 0) - (left[index] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return a.localeCompare(b);
+}
+
+/**
+ * Chrome for Testing installs, newest first. Puppeteer caches full Chrome
+ * versions, so they come before Playwright's Chromium builds.
+ */
+export function cftChromeCandidates(home: string = homedir()): string[] {
+  const sources = [
+    {
+      root: join(home, ".cache", "puppeteer", "chrome"),
+      prefix: "linux-",
+      binary: join("chrome-linux64", "chrome"),
+    },
+    {
+      root: join(home, ".cache", "ms-playwright"),
+      prefix: "chromium-",
+      binary: join("chrome-linux", "chrome"),
+    },
+  ];
+  const candidates: string[] = [];
+  for (const source of sources) {
+    let entries: string[];
+    try {
+      entries = readdirSync(source.root).filter((name) =>
+        name.startsWith(source.prefix),
+      );
+    } catch {
+      continue;
+    }
+    entries.sort(compareVersionDescending);
+    for (const entry of entries)
+      candidates.push(join(source.root, entry, source.binary));
+  }
+  return candidates;
+}
+
+/**
+ * Locate a browser: explicit env first, then the newest Chrome for Testing
+ * cache (default), then PATH names. Elements of the candidate list that are
+ * missing or not executable are skipped.
+ */
+export function findChrome(
+  env = process.env,
+  options: { home?: string } = {},
+): string | undefined {
+  const explicit = explicitChromeBinary(env);
+  if (explicit) return resolveExecutable(explicit, env);
+  if (preferCft(env)) {
+    for (const candidate of cftChromeCandidates(options.home))
+      if (isExecutable(candidate)) return candidate;
+  }
+  const names = [
+    "google-chrome",
+    "google-chrome-stable",
+    "chromium",
+    "chromium-browser",
+    "/snap/bin/chromium",
+  ];
+  for (const name of names) {
+    const file = resolveExecutable(name, env);
+    if (file) return file;
+  }
+}
+
+/** Classify the binary so doctor can explain whether extension flags work. */
+export function classifyChromeBinary(
+  binary: string | undefined,
+  versionText?: string | null,
+): ChromeChannel {
+  if (!binary) return "none";
+  const version = versionText ?? "";
+  if (/Chrome for Testing/i.test(version)) return "cft";
+  if (/Chromium/i.test(version)) return "chromium";
+  if (/(puppeteer|ms-playwright)/.test(binary)) return "cft";
+  if (/chromium/i.test(binary)) return "chromium";
+  return "system";
 }
 
 export interface ChromeInstance {
   process: ChildProcess;
   bridge: LinuxBridge;
   headless: boolean;
+  /** Absolute path of the executable that was actually launched. */
+  binary: string;
   close(): Promise<void>;
 }
 
@@ -195,8 +305,10 @@ export function chromeArguments(
   headless: boolean,
   env = process.env,
   detected?: string | null,
+  options: { theme?: boolean } = {},
 ): string[] {
   const antiDetect = env.EGO_CHROME_ANTI_DETECT !== "0";
+  const theme = options.theme === false ? [] : themeArguments(env);
   return [
     "--remote-debugging-pipe",
     `--user-data-dir=${profile}`,
@@ -229,6 +341,7 @@ export function chromeArguments(
         ]
       : []),
     ...resolveProxyArgs(env, detected),
+    ...theme,
     "about:blank",
   ];
 }
@@ -335,5 +448,5 @@ export async function launchChrome(
       `Could not start sandboxed Chrome: ${error.message}. ${stderr}`,
     );
   }
-  return { process: child, bridge, headless, close };
+  return { process: child, bridge, headless, binary: executable, close };
 }

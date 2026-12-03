@@ -33,6 +33,9 @@ const bundledGuideDir = join(outDir, "ego-browser");
 // carries the site learnings, which the runtime also reads from this copy.
 const entrySkillSourceDir = join(repoRoot, "skills", "ego-browser");
 const bundledEntrySkillDir = join(outDir, "agent-skills", "ego-browser");
+// Icon, branded home page and the theme extension, resolved next to the CLI.
+const assetsSourceDir = join(root, "assets");
+const bundledAssetsDir = join(outDir, "assets");
 const entrySkillEntries = [
   "SKILL.md",
   "references",
@@ -142,6 +145,7 @@ try {
       { recursive: true },
     );
   }
+  await cp(assetsSourceDir, bundledAssetsDir, { recursive: true });
   await chmod(bundledCli, 0o755);
 } finally {
   await lock.close();

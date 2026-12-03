@@ -9,6 +9,8 @@ import { LinuxHost } from "../../dist/src/linux/host.js";
 function makeHost(stateDir) {
   const chrome = {
     headless: true,
+    binary:
+      "/home/u/.cache/puppeteer/chrome/linux-152.0.7977.75/chrome-linux64/chrome",
     bridge: {
       async call(method) {
         if (method === "Browser.getVersion")
@@ -74,6 +76,11 @@ test("hello reports the Chrome version and support policy", async () => {
         });
         const hello = await call("hello");
         assert.deepEqual(hello.chromeVersion, info);
+        assert.equal(
+          hello.chromeBinary,
+          "/home/u/.cache/puppeteer/chrome/linux-152.0.7977.75/chrome-linux64/chrome",
+        );
+        assert.equal(hello.chromeChannel, "cft");
         const audit = await readFile(join(dir, "audit", "audit.jsonl"), "utf8");
         assert.match(audit, /"action":"chrome\.version"/);
         assert.match(audit, /"testedRange":"140-170"/);

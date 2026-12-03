@@ -29,6 +29,7 @@ import {
 } from "../security/action-policy.js";
 import { join } from "node:path";
 import {
+  classifyChromeBinary,
   clearStaleSingleton,
   launchChrome,
   type ChromeInstance,
@@ -3095,6 +3096,11 @@ export class LinuxHost {
           recovering: Boolean(this.recovering),
           recoveryKey: this.recoveryKey,
           recoveredFrom: this.recoveredFrom,
+          chromeBinary: this.chrome.binary,
+          chromeChannel: classifyChromeBinary(
+            this.chrome.binary,
+            this.chromeVersion?.version,
+          ),
           ...(this.chromeVersion ? { chromeVersion: this.chromeVersion } : {}),
         };
       case "dialogs":
