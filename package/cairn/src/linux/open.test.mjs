@@ -7,6 +7,8 @@ function fixture(spaces = []) {
   const calls = [];
   const client = {
     headless: true,
+    chromeVersion: "158.0.8127.36",
+    startedAt: Date.now() - 65_000,
     async call(method, spaceId, args) {
       calls.push({ method, spaceId, args });
       if (method === "listTaskSpaces") return { taskSpaces: spaces };
@@ -38,6 +40,37 @@ test("open targets default to the Cairn home page and bare hosts get https", () 
   assert.equal(openTargetUrl("example.com"), "https://example.com");
   assert.equal(openTargetUrl("file:///tmp/x.html"), "file:///tmp/x.html");
   assert.equal(openTargetUrl("about:blank"), "about:blank");
+});
+
+test("home telemetry travels as query parameters", () => {
+  const url = new URL(
+    openTargetUrl(
+      undefined,
+      {},
+      {
+        chrome: "158.0.8127.36",
+        theme: "dark",
+        sessions: 3,
+        uptime: "00:01:05",
+      },
+    ),
+  );
+  assert.equal(url.searchParams.get("chrome"), "158.0.8127.36");
+  assert.equal(url.searchParams.get("theme"), "dark");
+  assert.equal(url.searchParams.get("sessions"), "3");
+  assert.equal(url.searchParams.get("uptime"), "00:01:05");
+  assert.equal(
+    new URL(openTargetUrl(undefined, {}, { theme: "dark" })).search,
+    "?theme=dark",
+  );
+  assert.equal(
+    openTargetUrl(undefined, { CAIRN_HOME: "0" }, { sessions: 1 }),
+    "about:blank",
+  );
+  assert.equal(
+    openTargetUrl("example.com", {}, { sessions: 1 }),
+    "https://example.com",
+  );
 });
 
 test("open reuses the Cairn space and leaves the host running", async () => {
@@ -72,7 +105,12 @@ test("open creates the task space and closes its placeholder tab", async () => {
       "close",
     ],
   );
-  assert.match(calls[2].args[0], /^file:\/\/.*\/assets\/home\.html$/);
+  assert.match(calls[2].args[0], /^file:\/\/.*\/assets\/home\.html\?/);
+  const home = new URL(calls[2].args[0]);
+  assert.equal(home.searchParams.get("chrome"), "158.0.8127.36");
+  assert.equal(home.searchParams.get("theme"), "dark");
+  assert.equal(home.searchParams.get("sessions"), "2");
+  assert.match(home.searchParams.get("uptime"), /^\d{2}:\d{2}:\d{2}$/);
   assert.deepEqual(calls[1].args, ["Cairn"]);
   assert.deepEqual(calls[4].args, [
     { method: "Target.closeTarget", params: { targetId: "tab-0" } },

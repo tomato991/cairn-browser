@@ -100,6 +100,8 @@ export class LinuxClient {
   generation = 0;
   recoveryKey = "";
   recoveredFrom: Record<string, string> = {};
+  chromeVersion = "";
+  startedAt = 0;
   constructor(private socket: Socket) {
     socket.setEncoding("utf8");
     socket.on("data", (chunk) => {
@@ -200,6 +202,8 @@ async function handshake(path: string): Promise<LinuxClient> {
     client.headless = hello?.headless === true;
     client.generation = Number(hello?.generation) || 0;
     client.recoveryKey = String(hello?.recoveryKey ?? "");
+    client.chromeVersion = String(hello?.chromeVersion?.version ?? "");
+    client.startedAt = Number(hello?.startedAt) || 0;
     client.recoveredFrom =
       hello?.recoveredFrom && typeof hello.recoveredFrom === "object"
         ? (hello.recoveredFrom as Record<string, string>)

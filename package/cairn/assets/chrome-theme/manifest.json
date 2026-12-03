@@ -4,14 +4,14 @@
   "version": "1.0.0",
   "theme": {
     "colors": {
-      "frame": [15, 23, 42],
-      "frame_inactive": [15, 23, 42],
-      "toolbar": [15, 23, 42],
-      "tab_text": [248, 250, 252],
-      "tab_background_text": [148, 163, 184],
-      "bookmark_text": [248, 250, 252],
-      "ntp_background": [15, 23, 42],
-      "ntp_text": [248, 250, 252],
+      "frame": [11, 15, 20],
+      "frame_inactive": [11, 15, 20],
+      "toolbar": [17, 22, 29],
+      "tab_text": [230, 232, 235],
+      "tab_background_text": [154, 164, 178],
+      "bookmark_text": [230, 232, 235],
+      "ntp_background": [11, 15, 20],
+      "ntp_text": [230, 232, 235],
       "button_background": [34, 197, 94]
     },
     "properties": {

@@ -237,6 +237,7 @@ export class LinuxHost {
   private quotaWarned = new Set<string>();
   private quotaState = new Map<number, string>();
   readonly instanceId = randomUUID();
+  readonly startedAt = Date.now();
   private defaultChrome: ChromeInstance;
   private readonly chromeContext = new AsyncLocalStorage<{
     chrome: ChromeInstance;
@@ -3091,6 +3092,7 @@ export class LinuxHost {
         return {
           instanceId: this.instanceId,
           hostVersion: HOST_VERSION,
+          startedAt: this.startedAt,
           headless: this.chrome.headless,
           generation: this.generation,
           recovering: Boolean(this.recovering),

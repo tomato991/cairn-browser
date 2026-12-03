@@ -35,18 +35,55 @@ function readChromeVersion(): Promise<string> {
   })());
 }
 
+/** Live values the home page renders in its Runtime panel. */
+export type HomeTelemetry = {
+  chrome?: string;
+  theme?: string;
+  sessions?: number;
+  uptime?: string;
+};
+
+function homeQuery(telemetry: HomeTelemetry): string {
+  const params = new URLSearchParams();
+  params.set("theme", telemetry.theme?.trim() || "dark");
+  const chrome = telemetry.chrome?.trim();
+  if (chrome) params.set("chrome", chrome);
+  if (telemetry.sessions !== undefined)
+    params.set("sessions", String(telemetry.sessions));
+  const uptime = telemetry.uptime?.trim();
+  if (uptime) params.set("uptime", uptime);
+  return `?${params.toString()}`;
+}
+
 /**
  * Normalize a menu/CLI URL; bare hosts get an https scheme. An empty URL opens
- * the bundled Cairn home page unless CAIRN_HOME=0 asks for about:blank.
+ * the bundled Cairn home page unless CAIRN_HOME=0 asks for about:blank. When
+ * telemetry is supplied, its fields travel as query parameters so the page can
+ * show the live host state instead of placeholders.
  */
 export function openTargetUrl(
   url?: string,
   env: NodeJS.ProcessEnv = process.env,
+  telemetry?: HomeTelemetry,
 ): string {
   const value = url?.trim();
-  if (!value) return homeUrl(env) ?? "about:blank";
+  if (!value) {
+    const home = homeUrl(env);
+    if (!home) return "about:blank";
+    return telemetry ? `${home}${homeQuery(telemetry)}` : home;
+  }
   if (/^[a-z][a-z0-9+.-]*:/i.test(value) || value.startsWith("/")) return value;
   return `https://${value}`;
+}
+
+function formatUptime(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  return [hours, minutes, seconds]
+    .map((part) => String(part).padStart(2, "0"))
+    .join(":");
 }
 
 /**
@@ -57,7 +94,6 @@ export async function openLinuxWindow(
   url?: string,
   connect: () => Promise<LinuxClient> = connectHost,
 ): Promise<{ url: string; headless: boolean }> {
-  const target = openTargetUrl(url);
   const client = await connect();
   try {
     const { taskSpaces = [] } = await client.call("listTaskSpaces");
@@ -66,6 +102,19 @@ export async function openLinuxWindow(
     );
     const created = !space;
     if (!space) space = await client.call("createTaskSpace", null, ["Cairn"]);
+    let target: string;
+    if (url?.trim()) target = openTargetUrl(url);
+    else if (homeUrl()) {
+      const version = client.chromeVersion || (await readChromeVersion());
+      target = openTargetUrl(undefined, process.env, {
+        chrome: version && version !== "unknown" ? version : "Chrome/CDP",
+        theme: "dark",
+        sessions: taskSpaces.length + (created ? 1 : 0),
+        uptime: client.startedAt
+          ? formatUptime(Date.now() - client.startedAt)
+          : undefined,
+      });
+    } else target = "about:blank";
     const tab = await client.call("createTab", space.id, [target]);
     if (created) {
       // A fresh space comes with a placeholder tab; close it so the menu opens
