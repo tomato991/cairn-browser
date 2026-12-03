@@ -2,7 +2,7 @@ This translation is from upstream and may be outdated; see README.md for the Lin
 
 <div align="center">
 
-<img src="docs/assets/banner.png" alt="ego lite" width="100%" />
+<img src="docs/upstream/banner.png" alt="ego lite" width="100%" />
 
 **Il browser più veloce per automatizzare il web con gli agenti AI**
 
@@ -125,7 +125,7 @@ Esecuzioni più veloci, tassi di successo più alti, meno token. Abbiamo messo a
 
 <div align="center">
 
-<img src="docs/assets/real-world-bench.jpg" alt="Real-World Bench, 31 tasks: ego-browser vs Browser Harness, playwright-cli, chrome-devtools-cli and agent-browser on turns, rubric average, perfect rate, trajectory efficiency, average duration and average cost" width="100%" />
+<img src="docs/upstream/real-world-bench.jpg" alt="Real-World Bench, 31 tasks: ego-browser vs Browser Harness, playwright-cli, chrome-devtools-cli and agent-browser on turns, rubric average, perfect rate, trajectory efficiency, average duration and average cost" width="100%" />
 
 </div>
 

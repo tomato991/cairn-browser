@@ -2,7 +2,7 @@ This translation is from upstream and may be outdated; see README.md for the Lin
 
 <div align="center">
 
-<img src="docs/assets/banner.png" alt="ego lite" width="100%" />
+<img src="docs/upstream/banner.png" alt="ego lite" width="100%" />
 
 **AI 에이전트의 웹 자동화가 가장 빠르게 돌아가는 브라우저**
 
@@ -125,7 +125,7 @@ ego-browser로 x.com에서 @ego_agent를 팔로우해 주세요
 
 <div align="center">
 
-<img src="docs/assets/real-world-bench.jpg" alt="Real-World Bench, 31 tasks: ego-browser vs Browser Harness, playwright-cli, chrome-devtools-cli and agent-browser on turns, rubric average, perfect rate, trajectory efficiency, average duration and average cost" width="100%" />
+<img src="docs/upstream/real-world-bench.jpg" alt="Real-World Bench, 31 tasks: ego-browser vs Browser Harness, playwright-cli, chrome-devtools-cli and agent-browser on turns, rubric average, perfect rate, trajectory efficiency, average duration and average cost" width="100%" />
 
 </div>
 
