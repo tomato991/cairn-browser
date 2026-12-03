@@ -3,7 +3,8 @@
 **Status:** DRAFT / 2026-12-03
 **Phase 1:** complete.
 **Phase 2:** complete.
-**Next:** Phase 3 (locator self-healing, full OOPIF/shadow DOM, semantic output, Chrome version management, auth state import/export, minimal agent overlay).
+**Phase 3:** complete.
+**Next:** Release hardening (packaging matrix, performance budgets, compatibility notes) and product polish.
 **Scope:** Our Linux port (`feat/linux-host`), not upstream ego-lite.
 **Related:** [`skills/ego-browser/references/install-linux.md`](../skills/ego-browser/references/install-linux.md)
 
@@ -81,7 +82,33 @@ set reported.
   positioning are approximate.
 - PDF and `fill_form` exist in MCP but not as full `Page` APIs.
 
-## 4. Guiding principle
+## 4. Status (Phase 3)
+
+Phase 3 is complete on `feat/linux-host`. Items 3.1 through 3.5 are complete;
+each row records the commit that closed the item and the evidence the fixture
+set reported.
+
+| Phase 3 item | Status | Commit | Key evidence |
+| --- | --- | --- | --- |
+| **Fingerprint locator + self-healing** | Done | `41e7fc6` | role+name+landmark+id/testid fingerprint; unique-only heal; ambiguous returns candidates; wrong clicks 0. |
+| **Full OOPIF support** | Done (OOPIF) | `e96a4a5` | Cross-origin and nested OOPIF snapshots; `frameId` on child refs; click works; same-process iframe content still not recursed. |
+| **Semantic table/list output** | Done | `1542472` | Text tables compressed into row summaries; full table tokens -61%; interactive refs preserved; legacy output byte-identical. |
+| **Chrome version policy + doctor** | Done | `a4df950` | parse/compare/range 140-170; `ego-browser doctor [--json] [--strict]` 11 checks; strict refuses an out-of-range version. |
+| **Auth state import/export** | Done | `73e9879` | Encrypted cookies, localStorage, and sessionStorage bundles; AES-GCM; `0600`; no plaintext in audit or bundle; strict denied. |
+| **Minimal agent overlay** | Done | `0971d28` | Read-only status pill plus ref highlight; `textContent` only; TTL; clear; no page-content trust. |
+
+### Known gaps from Phase 3
+
+- Same-process iframe content is still not included in snapshots; only OOPIF is
+  recursed.
+- Profile template copy and PSS-based quotas remain deferred.
+- Queue priority/RR aging and automatic quota reclaim are still pending.
+- MCP tools do not expose the `isolation`, `cookieBundle`, `quota`, or
+  `authState` options.
+- OOPIF diff and heal across frames have known edge cases (backend id
+  collisions).
+
+## 5. Guiding principle
 
 Model the cost of an agent step honestly:
 
@@ -107,7 +134,7 @@ Two consequences follow:
   large reduction in resent tokens; each one must report its failure mode in a
   machine-readable field rather than silently degrading.
 
-## 5. Priority order
+## 6. Priority order
 
 1. **Token efficiency** — snapshot size, diffing, pruning, budgets.
 2. **Determinism** — stable refs, settle predicates, stale-ref recovery.
@@ -130,7 +157,7 @@ existing core API is low-cost and high-leverage: it exposes every capability to
 any MCP host without new semantics. It ships early (Phase 2) rather than at the
 end.
 
-## 6. Current baseline
+## 7. Current baseline
 
 The following is already implemented on `feat/linux-host`. It is listed so the
 roadmap does not re-plan it.
@@ -150,7 +177,7 @@ roadmap does not re-plan it.
 - **Simplified iframe/OOPIF coverage**: snapshot text includes frames, but
   actionable frame nodes are not yet equivalent to native Ego Lite.
 
-## 7. Opportunities
+## 8. Opportunities
 
 Effort is S (days), M (weeks), or L (a month or more). Risk describes the cost
 of getting the mechanism wrong, not the cost of building it.
@@ -167,7 +194,7 @@ of getting the mechanism wrong, not the cost of building it.
 | **h. MCP server + core API** | Unix-socket JSON-RPC core API; MCP server with at most 12 tools and merged verbs (for example `act{kind}`); thin adapter only. | Any MCP host gets the browser without reimplementing the harness. Merged verbs keep the tool list small. | S–M | Low — adapter drift; keep it a translation layer over the 16 methods. |
 | **i. Engineering baseline** | Pin a Chrome for Testing version with checksum; maintain a benchmark fixture set that measures cold start, navigation, snapshot, and action P50/P95 **and token counts**; ship `doctor`; build `.deb` and tar.gz; document the AppArmor requirement for Ubuntu 24.04+. | Reproducible performance and installs are prerequisites for every other claim. | M | Low — mostly mechanical; pinning can lag security updates. |
 
-## 8. Three-phase roadmap
+## 9. Three-phase roadmap
 
 Each phase is capped at five items. Acceptance criteria are written as
 observable checks, and every item names the metric it moves.
@@ -261,7 +288,7 @@ observable checks, and every item names the metric it moves.
    request a confirmation dialog without taking over the human's window; the
    overlay is off by default and never blocks headless runs.
 
-## 9. Explicit non-goals
+## 10. Explicit non-goals
 
 1. **More stealth and anti-detection arms race.**
    Returns are diminishing and the compliance risk is real. Launch-flag
@@ -279,7 +306,7 @@ observable checks, and every item names the metric it moves.
    We also do not chase byte-level `loc=` compatibility with native Ego Lite;
    refs are the contract, and locators are best-effort conveniences.
 
-## 10. Compatibility boundary
+## 11. Compatibility boundary
 
 - Keep the **16 method signatures** and the **`role "name" [ref=N]`** snapshot
   format. Scripts written against the current port must keep working.
@@ -293,7 +320,7 @@ observable checks, and every item names the metric it moves.
   is emitted only when it resolves uniquely to the same node; otherwise it is
   omitted.
 
-## 11. Dependencies and risks
+## 12. Dependencies and risks
 
 - **Diff snapshot depends on stable refs.** Stable ref allocation ships first;
   diffing is unsafe before it.
@@ -313,7 +340,7 @@ observable checks, and every item names the metric it moves.
 - **Concurrency costs memory.** Process-per-profile is the most isolated and the
   most expensive; quotas must make that trade-off explicit.
 
-## 12. How we measure
+## 13. How we measure
 
 All measurements run against a fixed Chrome for Testing build on the committed
 fixture set. Token counts come from the same tokenizer used by the target agent
