@@ -59,12 +59,14 @@ export function applyCairnEnvAliases(
   const deprecatedWarned = setFor(DEPRECATED_WARNED, env);
   for (const key of Object.keys(env)) {
     if (!key.startsWith(EGO_PREFIX)) continue;
+    const suffix = key.slice(EGO_PREFIX.length);
+    const cairnKey = `${CAIRN_PREFIX}${suffix}`;
     if (env[key] === undefined) continue;
-    if (`${CAIRN_PREFIX}${key.slice(EGO_PREFIX.length)}` in env) continue;
+    if (cairnKey in env) continue;
     if (deprecatedWarned.has(key)) continue;
     deprecatedWarned.add(key);
     warn(
-      `${key} is deprecated for user-facing config; use ${CAIRN_PREFIX}${key.slice(EGO_PREFIX.length)}`,
+      `${key} is deprecated for user-facing config; use ${cairnKey}`,
     );
   }
 }

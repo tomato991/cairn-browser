@@ -65,3 +65,45 @@ test("repeat passes are idempotent and do not warn again", () => {
     1,
   );
 });
+
+test("CAIRN_* with undefined value suppresses EGO_* deprecation warning", () => {
+  const env = { CAIRN_BROWSER_SECURITY: undefined, EGO_BROWSER_SECURITY: "open" };
+  const warnings = [];
+  applyCairnEnvAliases(env, (line) => warnings.push(line));
+
+  assert.equal(env.EGO_BROWSER_SECURITY, "open");
+  assert.equal(warnings.length, 0);
+});
+
+test("CAIRN_* overrides even if EGO_* was set after first pass", () => {
+  const env = { EGO_CHROME_BIN: "/from/ego" };
+  const warnings = [];
+  applyCairnEnvAliases(env, (line) => warnings.push(line));
+  env.CAIRN_CHROME_BIN = "/from/cairn";
+  applyCairnEnvAliases(env, (line) => warnings.push(line));
+
+  assert.equal(env.EGO_CHROME_BIN, "/from/cairn");
+  assert.equal(warnings.length, 2);
+  assert.match(warnings[1], /CAIRN_CHROME_BIN overrides EGO_CHROME_BIN/);
+});
+
+test("a CAIRN_* echoed to an equal EGO_* stays silent on later passes", () => {
+  const env = { CAIRN_BIN: "/opt/cairn" };
+  const warnings = [];
+  applyCairnEnvAliases(env, (line) => warnings.push(line));
+  applyCairnEnvAliases(env, (line) => warnings.push(line));
+
+  assert.equal(env.EGO_BIN, "/opt/cairn");
+  assert.deepEqual(warnings, []);
+});
+
+test("an internally mirrored default does not warn as a conflict", () => {
+  const env = {
+    EGO_BROWSER_STATE_DIR: "/home/user/.ego-browser/page-state",
+    CAIRN_BROWSER_STATE_DIR: "/home/user/.ego-browser/page-state",
+  };
+  const warnings = [];
+  applyCairnEnvAliases(env, (line) => warnings.push(line));
+
+  assert.deepEqual(warnings, []);
+});

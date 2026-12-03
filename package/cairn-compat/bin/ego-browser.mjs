@@ -3,8 +3,17 @@
 // the primary `cairn` CLI.
 
 import { spawn } from "node:child_process";
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, realpathSync } from "node:fs";
 import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const SELF = (() => {
+  try {
+    return realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return null;
+  }
+})();
 
 function isExecutable(path) {
   try {
@@ -26,8 +35,18 @@ function findOnPath(name) {
 
 function findCairn() {
   const fromEnv = process.env.CAIRN_BIN;
-  if (fromEnv && isExecutable(fromEnv)) return fromEnv;
-  return findOnPath("cairn");
+  if (fromEnv && fromEnv.trim() !== "" && isExecutable(fromEnv)) return fromEnv;
+  const onPath = findOnPath("cairn");
+  // A `cairn` entry that resolves back to this shim (e.g. a symlink) would
+  // recurse forever; treat it as missing instead.
+  if (onPath && SELF) {
+    try {
+      if (realpathSync(onPath) === SELF) return null;
+    } catch {
+      // Unreadable target: let the spawn failure report it.
+    }
+  }
+  return onPath;
 }
 
 const cairn = findCairn();
