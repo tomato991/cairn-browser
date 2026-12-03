@@ -63,7 +63,9 @@ test("the shim forwards argv with spaces and special characters", async () => {
       dir,
       "#!/bin/sh\nprintf '%s\\n' \"args:$*\"\nexit 0\n",
     );
-    const result = runShim(["arg with spaces", "x&y", "z'q"], { CAIRN_BIN: fake });
+    const result = runShim(["arg with spaces", "x&y", "z'q"], {
+      CAIRN_BIN: fake,
+    });
 
     assert.equal(result.status, 0);
     assert.equal(result.stdout, "args:arg with spaces x&y z'q\n");

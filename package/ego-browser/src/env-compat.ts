@@ -65,8 +65,6 @@ export function applyCairnEnvAliases(
     if (cairnKey in env) continue;
     if (deprecatedWarned.has(key)) continue;
     deprecatedWarned.add(key);
-    warn(
-      `${key} is deprecated for user-facing config; use ${cairnKey}`,
-    );
+    warn(`${key} is deprecated for user-facing config; use ${cairnKey}`);
   }
 }

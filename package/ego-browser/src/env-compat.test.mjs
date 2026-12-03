@@ -67,7 +67,10 @@ test("repeat passes are idempotent and do not warn again", () => {
 });
 
 test("CAIRN_* with undefined value suppresses EGO_* deprecation warning", () => {
-  const env = { CAIRN_BROWSER_SECURITY: undefined, EGO_BROWSER_SECURITY: "open" };
+  const env = {
+    CAIRN_BROWSER_SECURITY: undefined,
+    EGO_BROWSER_SECURITY: "open",
+  };
   const warnings = [];
   applyCairnEnvAliases(env, (line) => warnings.push(line));
 
