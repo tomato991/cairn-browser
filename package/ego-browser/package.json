@@ -1,20 +1,21 @@
 {
-  "name": "ego-browser-v2",
-  "version": "2.2.1",
+  "name": "cairn-browser",
+  "version": "0.1.0",
   "private": true,
-  "description": "Linux host and CDP harness for the ego lite browser (unofficial port).",
+  "description": "Cairn: a Linux Chrome/CDP host compatible with the ego-browser harness.",
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tomato991/ego-lite-linux.git"
+    "url": "git+https://github.com/tomato991/cairn-browser.git"
   },
   "bugs": {
-    "url": "https://github.com/tomato991/ego-lite-linux/issues"
+    "url": "https://github.com/tomato991/cairn-browser/issues"
   },
-  "homepage": "https://github.com/tomato991/ego-lite-linux#readme",
+  "homepage": "https://github.com/tomato991/cairn-browser#readme",
   "author": "tomato <tomatofrank99@gmail.com>",
   "license": "MIT",
   "bin": {
+    "cairn": "./dist/out/index.js",
     "ego-browser": "./dist/out/index.js"
   },
   "scripts": {

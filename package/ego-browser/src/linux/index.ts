@@ -54,11 +54,10 @@ export async function openLinuxWindow(
   try {
     const { taskSpaces = [] } = await client.call("listTaskSpaces");
     let space = taskSpaces.find(
-      (item: any) => item.name === "Ego Browser" && item.ownership === "agent",
+      (item: any) => item.name === "Cairn" && item.ownership === "agent",
     );
     const created = !space;
-    if (!space)
-      space = await client.call("createTaskSpace", null, ["Ego Browser"]);
+    if (!space) space = await client.call("createTaskSpace", null, ["Cairn"]);
     const tab = await client.call("createTab", space.id, [target]);
     if (created) {
       // A fresh space comes with a placeholder tab; close it so the menu opens

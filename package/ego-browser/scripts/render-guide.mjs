@@ -1,4 +1,4 @@
-// Renders `skill-body/SKILL.md` into the guides that `ego-browser skill` prints.
+// Renders `skill-body/SKILL.md` into the guides that `cairn skill` prints.
 //
 // The source is one file. Platform-specific passages sit between marker lines:
 //
@@ -32,11 +32,11 @@ export function renderGuide(source, { platform = null, name = "guide" } = {}) {
   }
   const label = platform ? `v${version} (${platform})` : `v${version}`;
   const guide = [
-    `[ego-browser:skill] ego-browser usage guide ${label}`,
+    `[cairn:skill] cairn usage guide ${label}`,
     "",
     unwrapProse(selectPlatform(match[2], platform, name).trim()),
     "",
-    `[ego-browser:skill] end of guide v${version}`,
+    `[cairn:skill] end of guide v${version}`,
     "",
   ].join("\n");
   if (guide.length > maxGuideLength) {

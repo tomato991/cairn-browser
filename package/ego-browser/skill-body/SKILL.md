@@ -7,14 +7,16 @@ Experimental Linux: sandboxed Chrome, isolated task storage, no personal logins.
 Tasks last until host exit/restart, build/configuration change or 30 minutes idle.
 Handoff and retaining tabs on finish require a display; `ego-browser stop` discards
 contexts. Snapshots cover the main document; native permission prompts are unsupported.
-See the entry Skill's `references/install-linux.md` for setup and environment options.
+Setup and environment options: `references/install-linux.md` in the entry Skill.
 
-# ego-browser
+# Cairn
+
+`cairn` is primary; `ego-browser` is a compatible alias.
 
 Call `help()` or `help("page.click")` to print signatures and uncommon options
 of APIs named below; it prints by itself, so do not wrap it in `console.log`.
-For installation or connection problems, read `references/install.md` in the
-ego-browser Skill directory and follow its link for your operating system.
+For install or connection problems, follow `references/install.md` in this
+Skill directory.
 
 ## Run browser scripts
 

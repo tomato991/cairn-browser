@@ -11,7 +11,7 @@ function fixture(spaces = []) {
       calls.push({ method, spaceId, args });
       if (method === "listTaskSpaces") return { taskSpaces: spaces };
       if (method === "createTaskSpace")
-        return { id: 42, name: "Ego Browser", ownership: "agent" };
+        return { id: 42, name: "Cairn", ownership: "agent" };
       if (method === "createTab") return { targetId: "tab-1" };
       if (method === "listTabs")
         return {
@@ -38,8 +38,8 @@ test("open targets default to about:blank and bare hosts get https", () => {
   assert.equal(openTargetUrl("about:blank"), "about:blank");
 });
 
-test("open reuses the Ego Browser space and leaves the host running", async () => {
-  const space = { id: 7, name: "Ego Browser", ownership: "agent" };
+test("open reuses the Cairn space and leaves the host running", async () => {
+  const space = { id: 7, name: "Cairn", ownership: "agent" };
   const { calls, connect } = fixture([space]);
   const result = await openLinuxWindow("example.com", connect);
   assert.deepEqual(result, { url: "https://example.com", headless: true });
@@ -56,7 +56,7 @@ test("open reuses the Ego Browser space and leaves the host running", async () =
 
 test("open creates the task space and closes its placeholder tab", async () => {
   const { calls, connect } = fixture([
-    { id: 9, name: "Ego Browser", ownership: "user" },
+    { id: 9, name: "Cairn", ownership: "user" },
   ]);
   await openLinuxWindow(undefined, connect);
   assert.deepEqual(
@@ -71,7 +71,7 @@ test("open creates the task space and closes its placeholder tab", async () => {
     ],
   );
   assert.deepEqual(calls[2].args, ["about:blank"]);
-  assert.deepEqual(calls[1].args, ["Ego Browser"]);
+  assert.deepEqual(calls[1].args, ["Cairn"]);
   assert.deepEqual(calls[4].args, [
     { method: "Target.closeTarget", params: { targetId: "tab-0" } },
   ]);
@@ -79,7 +79,7 @@ test("open creates the task space and closes its placeholder tab", async () => {
 
 test("open keeps existing tabs when the space is reused", async () => {
   const { calls, connect } = fixture([
-    { id: 7, name: "Ego Browser", ownership: "agent" },
+    { id: 7, name: "Cairn", ownership: "agent" },
   ]);
   await openLinuxWindow("about:blank", connect);
   assert.ok(!calls.some((call) => call.method === "listTabs"));
@@ -98,5 +98,5 @@ test("open rejects extra arguments before starting a host", async () => {
     stdinText: "",
   });
   assert.equal(code, 2);
-  assert.match(stderr, /ego-browser open \[URL\]/);
+  assert.match(stderr, /cairn open \[URL\]/);
 });

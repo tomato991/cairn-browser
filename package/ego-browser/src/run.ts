@@ -42,12 +42,13 @@ export type RunMainOptions = {
   stdinText?: string;
 };
 
-export const HELP = `ego-browser
+export const HELP = `cairn (compat alias: ego-browser)
 
-Read the ego-browser skill for the default workflow and examples.
+Cairn is a Linux Chrome/CDP host compatible with the ego-browser harness.
+Read the Cairn skill for the default workflow and examples.
 
 Typical usage:
-  ego-browser <<'JS'
+  cairn <<'JS'
   const task = await taskSpace('demo')
   const page = task.page('p1')
   await page.goto('https://example.com')
@@ -55,28 +56,33 @@ Typical usage:
   JS
 
 Helpers are pre-imported and the browser connection is prepared automatically.
+The upstream EGO_* environment variables keep their names for compatibility.
 
 Commands:
-  ego-browser mcp        serve browser tools over MCP stdio
-  ego-browser skill      print the usage guide
-  ego-browser doctor [--json] [--strict]
-                         diagnose Node, Chrome, pipe, display, proxy, state,
-                         host, MCP and disk; --strict treats warnings as errors
-  ego-browser status     report whether the shared Linux host is running
-  ego-browser stop       stop the shared Linux host
-  ego-browser open [URL] open URL (default about:blank) in a Chrome window
+  cairn mcp        serve browser tools over MCP stdio
+  cairn skill      print the usage guide
+  cairn doctor [--json] [--strict]
+                   diagnose Node, Chrome, pipe, display, proxy, state,
+                   host, MCP and disk; --strict treats warnings as errors
+  cairn status     report whether the shared Linux host is running
+  cairn stop       stop the shared Linux host
+  cairn open [URL] open URL (default about:blank) in a Chrome window
+
+ego-browser remains an alias for every command above.
 `;
 
 export const USAGE = `Usage:
-  ego-browser <<'JS'
+  cairn (compat alias: ego-browser)
+
+  cairn <<'JS'
   const task = await taskSpace('demo')
   const page = task.page('p1')
   await page.goto('https://example.com')
   console.log(await page.snapshot())
   JS
 
-  ego-browser open [URL]
-  ego-browser doctor [--json] [--strict]
+  cairn open [URL]
+  cairn doctor [--json] [--strict]
 `;
 
 export async function runMain(options: RunMainOptions = {}) {
@@ -122,7 +128,7 @@ export async function runMain(options: RunMainOptions = {}) {
     if (opened.headless)
       write(
         stderr,
-        "ego-browser: the host is headless, so the window is not visible; set EGO_LINUX_HEADLESS=0 in a desktop session to see it.\n",
+        "cairn: the host is headless, so the window is not visible; set EGO_LINUX_HEADLESS=0 in a desktop session to see it.\n",
       );
     return 0;
   }

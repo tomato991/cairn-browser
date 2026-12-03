@@ -32,11 +32,8 @@ test("the bundled usage guide is the unwrapped source guide between version and 
     "SKILL.md",
     "SKILL.windows.md",
   ]);
-  assert.equal(
-    lines[0],
-    `[ego-browser:skill] ego-browser usage guide v${version}`,
-  );
-  assert.equal(lines.at(-1), `[ego-browser:skill] end of guide v${version}`);
+  assert.equal(lines[0], `[cairn:skill] cairn usage guide v${version}`);
+  assert.equal(lines.at(-1), `[cairn:skill] end of guide v${version}`);
   const body = source
     .replace(/^---\n[\s\S]*?\n---\n/, "")
     .replace(platformMarker, "")
@@ -94,9 +91,9 @@ test("each platform guide keeps only its own passages", async () => {
     const lines = guide.trimEnd().split("\n");
     assert.equal(
       lines[0],
-      `[ego-browser:skill] ego-browser usage guide v${version} (${platform})`,
+      `[cairn:skill] cairn usage guide v${version} (${platform})`,
     );
-    assert.equal(lines.at(-1), `[ego-browser:skill] end of guide v${version}`);
+    assert.equal(lines.at(-1), `[cairn:skill] end of guide v${version}`);
     assert.ok(!/<!--/.test(guide));
     assert.ok(guide.length <= 25_000);
     // The platform guide is the source with the other platforms' blocks removed.
@@ -170,11 +167,11 @@ test("renderGuide selects platform blocks and strips the markers", () => {
   );
   assert.match(
     renderGuide(source, { platform: "macos" }),
-    /^\[ego-browser:skill\] ego-browser usage guide v9\.9\.9 \(macos\)\n/,
+    /^\[cairn:skill\] cairn usage guide v9\.9\.9 \(macos\)\n/,
   );
   assert.match(
     renderGuide(source),
-    /^\[ego-browser:skill\] ego-browser usage guide v9\.9\.9\n/,
+    /^\[cairn:skill\] cairn usage guide v9\.9\.9\n/,
   );
   assert.throws(
     () => renderGuide(source, { platform: "linux" }),
@@ -233,14 +230,14 @@ test("the bundled entry Skill matches the published entry Skill", async () => {
   );
 });
 
-test("the entry Skill defers usage to ego-browser skill", async () => {
+test("the entry Skill defers usage to cairn skill", async () => {
   const entry = await readFile(
     join(repoRoot, "skills/ego-browser/SKILL.md"),
     "utf8",
   );
   assert.match(entry, /^\s+bootstrap: "true"$/m);
-  assert.match(entry, /^ego-browser skill$/m);
-  assert.match(entry, /\[ego-browser:skill\] end of guide/);
+  assert.match(entry, /^cairn skill$/m);
+  assert.match(entry, /\[cairn:skill\] end of guide/);
   assert.match(entry, /references\/install\.md/);
   assert.match(entry, /references\/install-macos\.md/);
   assert.match(entry, /references\/install-windows\.md/);

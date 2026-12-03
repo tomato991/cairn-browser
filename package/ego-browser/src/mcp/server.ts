@@ -109,7 +109,7 @@ export function formatToolError(tool: string, error: unknown): string {
     EGO_NETWORK_PENDING:
       "The request is still loading. Wait for settle, then request the body again.",
     EGO_TASK_HOST_DISCONNECTED:
-      "The browser host is not reachable. Restart ego-browser, then take a fresh snapshot.",
+      "The browser host is not reachable. Restart Cairn, then take a fresh snapshot.",
     EGO_MCP_TIMEOUT:
       "The call timed out. Cancellation and timeouts do not roll back side effects; take a fresh snapshot before retrying.",
     EGO_MCP_CANCELLED:
@@ -180,12 +180,12 @@ function serverInfoFromPackage(): { name: string; version: string } {
       const raw = readFileSync(new URL(relative, import.meta.url), "utf8");
       const pkg = JSON.parse(raw);
       if (pkg?.name && pkg?.version)
-        return { name: String(pkg.name), version: String(pkg.version) };
+        return { name: "cairn", version: String(pkg.version) };
     } catch {
       // Try the next layout (dist/src/mcp vs dist/out bundle).
     }
   }
-  return { name: "ego-browser", version: "0.0.0" };
+  return { name: "cairn", version: "0.1.0" };
 }
 
 export class McpServer {
@@ -441,19 +441,19 @@ export async function runMcpServer(
   const env = options.env ?? process.env;
   if (env.EGO_MCP_DISABLE === "1") {
     (options.stderr ?? process.stderr).write(
-      "ego-browser mcp: disabled by EGO_MCP_DISABLE=1\n",
+      "cairn mcp: disabled by EGO_MCP_DISABLE=1\n",
     );
     return 2;
   }
   if (argv.includes("--http")) {
     (options.stderr ?? process.stderr).write(
-      "ego-browser mcp: --http is not supported yet; use --stdio.\n",
+      "cairn mcp: --http is not supported yet; use --stdio.\n",
     );
     return 2;
   }
   if (argv.length && !argv.every((arg) => arg === "--stdio")) {
     (options.stderr ?? process.stderr).write(
-      "ego-browser mcp: only --stdio is supported.\n",
+      "cairn mcp: only --stdio is supported.\n",
     );
     return 2;
   }
