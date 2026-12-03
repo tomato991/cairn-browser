@@ -134,6 +134,7 @@ import {
   overlayBarExpression,
   overlayFailure,
   overlayHighlightExpression,
+  type OverlayProgress,
   type OverlayState,
 } from "./overlay.js";
 import { invokeEgo, probeAgentControl } from "./ego-errors.js";
@@ -694,8 +695,11 @@ export type PageOverlayOptions = {
   text?: string;
   ref?: string | number;
   ttlMs?: number;
-  state?: OverlayState;
+  state?: OverlayState | "working" | "done" | "error";
   detail?: string;
+  actions?: string[];
+  progress?: OverlayProgress;
+  expanded?: boolean;
 };
 export type PageOverlayResult =
   | {
@@ -2437,6 +2441,7 @@ class Page {
         | {
             sessionId: string;
             refId: string;
+            label?: string;
             rect: { x: number; y: number; width: number; height: number };
           }
         | undefined;
@@ -2458,6 +2463,7 @@ class Page {
           highlight = {
             sessionId: resolved.sessionId,
             refId: normalized.refId,
+            label: normalized.actions.at(-1) ?? normalized.detail,
             rect: {
               x: resolved.x,
               y: resolved.y,
@@ -2475,10 +2481,15 @@ class Page {
           "Runtime.evaluate",
           {
             expression: overlayBarExpression(
-              normalized.text,
+              {
+                text: normalized.text,
+                state: normalized.state,
+                detail: normalized.detail,
+                actions: normalized.actions,
+                progress: normalized.progress,
+                expanded: normalized.expanded,
+              },
               normalized.ttlMs,
-              normalized.state,
-              normalized.detail,
             ),
             returnByValue: true,
           },
@@ -2494,6 +2505,7 @@ class Page {
                   highlight.rect,
                   normalized.ttlMs,
                   normalized.state,
+                  highlight.label,
                 ),
                 returnByValue: true,
               },

@@ -30,7 +30,7 @@ EOF
 
 `page.screenshot({ marks: true })` draws `@ref` number labels (max 200) on the image and removes them before returning; `{ marks: { refs: ["@12"] } }` annotates only selected refs.
 
-`page.overlay({ text?, state?, detail?, ref?, ttlMs? })` shows a read-only status card (`state` is `idle`/`working`/`done`/`error`, default `working`, with an optional `detail` line and ref highlight) that never accepts clicks; `page.clearOverlay()` removes it. The stylesheet is injected once per document/frame.
+`page.overlay({ text?, state?, detail?, actions?, progress?, expanded?, ref?, ttlMs? })` shows the read-only Neon telemetry pill (`state` is `idle`/`planning`/`acting`/`blocked`, with legacy `working`/`done`/`error` aliases; `progress` is `{current,total}` or a short string; `actions` keeps the last three expansion lines) and a 2px DOM highlight; it never accepts clicks; `page.clearOverlay()` removes it. The stylesheet is injected once per document/frame.
 
 ## Diagnostics
 

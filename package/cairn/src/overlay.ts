@@ -1,29 +1,41 @@
-// Minimal read-only agent overlay: one status card plus an optional ref
-// highlight. Scripts only write text and numbers; nothing is read back and no
-// event listeners are installed.
+// Minimal read-only agent overlay: a Neon telemetry pill plus an optional DOM
+// highlight. Scripts only write text, states and numbers; nothing is read back
+// and no event listeners are installed.
 
 import {
+  MAX_ACTION_CHARS,
+  MAX_ACTIONS,
   OVERLAY_STYLE,
   highlightHtml,
+  normalizeOverlayState,
   overlayHtml,
+  type OverlayProgress,
   type OverlayState,
+  type OverlayStateInput,
 } from "./overlay-design.js";
 import { parseRef } from "./ref-map.js";
 
-export type { OverlayState } from "./overlay-design.js";
+export type { OverlayProgress, OverlayState, OverlayStateInput };
+export { OVERLAY_STATES } from "./overlay-design.js";
 
 export const DEFAULT_OVERLAY_TEXT = "Agent is working…";
-export const DEFAULT_OVERLAY_STATE: OverlayState = "working";
+export const DEFAULT_OVERLAY_STATE: OverlayState = "acting";
 export const MAX_OVERLAY_TEXT_LENGTH = 120;
 export const MAX_OVERLAY_DETAIL_LENGTH = 80;
+export const MAX_OVERLAY_ACTION_LENGTH = MAX_ACTION_CHARS;
+export const MAX_OVERLAY_ACTIONS = MAX_ACTIONS;
+export const MAX_OVERLAY_PROGRESS_TEXT_LENGTH = 12;
 export const MAX_OVERLAY_TTL_MS = 60_000;
 export const OVERLAY_STYLE_SELECTOR = "style[data-cairn-overlay-style]";
 export const OVERLAY_BAR_ID = "__ego_overlay_bar";
 export const OVERLAY_HIGHLIGHT_ID = "__ego_overlay_highlight";
 export const OVERLAY_MARK_IDS = [OVERLAY_BAR_ID, OVERLAY_HIGHLIGHT_ID] as const;
 
-const OVERLAY_STATES: readonly OverlayState[] = [
+const OVERLAY_STATE_INPUTS: readonly OverlayStateInput[] = [
   "idle",
+  "planning",
+  "acting",
+  "blocked",
   "working",
   "done",
   "error",
@@ -38,17 +50,26 @@ export type OverlayRect = {
 export type NormalizedOverlay = {
   text: string;
   state: OverlayState;
+  actions: string[];
   detail?: string;
+  progress?: OverlayProgress;
+  expanded?: boolean;
   refId?: string;
   ttlMs?: number;
 };
 
+function configuredOverlayText(env: NodeJS.ProcessEnv): string | undefined {
+  const configured = env.EGO_BROWSER_OVERLAY_TEXT;
+  const text = typeof configured === "string" ? configured.trim() : "";
+  return text || undefined;
+}
+
 export function defaultOverlayText(
   env: NodeJS.ProcessEnv = process.env,
 ): string {
-  const configured = env.EGO_BROWSER_OVERLAY_TEXT;
-  const text = typeof configured === "string" ? configured.trim() : "";
-  return text ? truncateOverlayText(text) : DEFAULT_OVERLAY_TEXT;
+  return truncateOverlayText(
+    configuredOverlayText(env) ?? DEFAULT_OVERLAY_TEXT,
+  );
 }
 
 export function truncateOverlayText(text: string): string {
@@ -57,6 +78,52 @@ export function truncateOverlayText(text: string): string {
 
 export function truncateOverlayDetail(text: string): string {
   return Array.from(text).slice(0, MAX_OVERLAY_DETAIL_LENGTH).join("");
+}
+
+function normalizeOverlayProgress(value: unknown): OverlayProgress {
+  if (typeof value === "string") {
+    const compact = value.replace(/\s+/g, " ").trim();
+    if (!compact)
+      throw new TypeError("page.overlay progress string must not be empty");
+    return compact;
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new TypeError(
+      "page.overlay progress must be { current, total } or a string",
+    );
+  const raw = value as { current?: unknown; total?: unknown };
+  for (const key of Object.keys(value))
+    if (key !== "current" && key !== "total")
+      throw new TypeError(
+        "page.overlay progress accepts only current and total",
+      );
+  if (
+    !Number.isInteger(raw.current) ||
+    (raw.current as number) < 0 ||
+    !Number.isInteger(raw.total) ||
+    (raw.total as number) < 1
+  )
+    throw new TypeError(
+      "page.overlay progress must use integer current and total with total >= 1",
+    );
+  const total = Math.min(raw.total as number, 9999);
+  return { current: Math.min(raw.current as number, total), total };
+}
+
+function normalizeOverlayActions(value: unknown): string[] {
+  if (!Array.isArray(value))
+    throw new TypeError("page.overlay actions must be an array of strings");
+  const actions: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string")
+      throw new TypeError("page.overlay actions must be an array of strings");
+    const compact = item.replace(/\s+/g, " ").trim();
+    if (!compact) continue;
+    actions.push(
+      Array.from(compact).slice(0, MAX_OVERLAY_ACTION_LENGTH).join(""),
+    );
+  }
+  return actions.slice(-MAX_OVERLAY_ACTIONS);
 }
 
 /** Validate public overlay options; invalid values raise TypeError. */
@@ -72,28 +139,49 @@ export function normalizeOverlayOptions(
     ttlMs?: unknown;
     state?: unknown;
     detail?: unknown;
+    actions?: unknown;
+    progress?: unknown;
+    expanded?: unknown;
   };
-  let text: string;
-  if (raw.text === undefined) text = defaultOverlayText(env);
-  else if (typeof raw.text === "string") text = raw.text;
-  else throw new TypeError("page.overlay text must be a string");
-  text = truncateOverlayText(text);
   let state: OverlayState = DEFAULT_OVERLAY_STATE;
   if (raw.state !== undefined) {
     if (
       typeof raw.state !== "string" ||
-      !OVERLAY_STATES.includes(raw.state as OverlayState)
+      !OVERLAY_STATE_INPUTS.includes(raw.state as OverlayStateInput)
     )
       throw new TypeError(
-        `page.overlay state must be one of ${OVERLAY_STATES.join(", ")}`,
+        `page.overlay state must be one of ${OVERLAY_STATE_INPUTS.join(", ")}`,
       );
-    state = raw.state as OverlayState;
+    state = normalizeOverlayState(raw.state);
   }
+  let text: string;
+  if (raw.text === undefined)
+    text = truncateOverlayText(
+      configuredOverlayText(env) ??
+        (raw.state === "done"
+          ? "Done"
+          : state === "idle"
+            ? "Standing by"
+            : DEFAULT_OVERLAY_TEXT),
+    );
+  else if (typeof raw.text === "string") text = truncateOverlayText(raw.text);
+  else throw new TypeError("page.overlay text must be a string");
   let detail: string | undefined;
   if (raw.detail !== undefined) {
     if (typeof raw.detail !== "string")
       throw new TypeError("page.overlay detail must be a string");
     detail = truncateOverlayDetail(raw.detail);
+  }
+  let actions: string[] = [];
+  if (raw.actions !== undefined) actions = normalizeOverlayActions(raw.actions);
+  let progress: OverlayProgress | undefined;
+  if (raw.progress !== undefined)
+    progress = normalizeOverlayProgress(raw.progress);
+  let expanded: boolean | undefined;
+  if (raw.expanded !== undefined) {
+    if (typeof raw.expanded !== "boolean")
+      throw new TypeError("page.overlay expanded must be a boolean");
+    expanded = raw.expanded;
   }
   let refId: string | undefined;
   if (raw.ref !== undefined) {
@@ -119,7 +207,10 @@ export function normalizeOverlayOptions(
   return {
     text,
     state,
+    actions,
     ...(detail !== undefined ? { detail } : {}),
+    ...(progress !== undefined ? { progress } : {}),
+    ...(expanded !== undefined ? { expanded } : {}),
     ...(refId ? { refId } : {}),
     ...(ttlMs ? { ttlMs } : {}),
   };
@@ -164,15 +255,22 @@ function scheduleRemoval(ids: string[], token: string, ttlMs: number): string {
   }, ${ttlMs});`;
 }
 
-/** Status card in the page's bottom-right corner. */
+export type OverlayBarView = {
+  text: string;
+  state?: OverlayStateInput;
+  detail?: string;
+  actions?: readonly string[];
+  progress?: OverlayProgress;
+  expanded?: boolean;
+};
+
+/** Telemetry pill anchored to the bottom-right corner. */
 export function overlayBarExpression(
-  text: string,
+  view: OverlayBarView,
   ttlMs?: number,
-  state: OverlayState = DEFAULT_OVERLAY_STATE,
-  detail?: string,
 ): string {
   const token = `bar-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const markup = overlayHtml({ text, state, detail });
+  const markup = overlayHtml(view);
   return `(() => {
   ${styleInjectionExpression()}
   ${removeIdsExpression()}
@@ -188,39 +286,49 @@ export function overlayBarExpression(
 })()`;
 }
 
-/** Highlight outline and @ref label around one element. */
+/** Highlight outline, @ref label and optional micro-action label. */
 export function overlayHighlightExpression(
   refId: string,
   rect: OverlayRect,
   ttlMs?: number,
-  state: OverlayState = DEFAULT_OVERLAY_STATE,
+  state: OverlayStateInput = DEFAULT_OVERLAY_STATE,
+  label?: string,
 ): string {
   const token = `mark-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const markup = highlightHtml({ ref: `@${refId}`, state });
+  const markup = highlightHtml({ ref: `@${refId}`, state, label });
   const x = Math.round(rect.x);
   const y = Math.round(rect.y);
   const width = Math.max(0, Math.round(rect.width));
   const height = Math.max(0, Math.round(rect.height));
   return `(() => {
   ${styleInjectionExpression()}
-  ${removeIdsExpression([OVERLAY_HIGHLIGHT_ID])}
   const host = document.createElement("div");
   host.innerHTML = ${JSON.stringify(markup)};
-  const el = host.firstElementChild;
-  if (!el) return null;
-  el.id = ${JSON.stringify(OVERLAY_HIGHLIGHT_ID)};
+  const fresh = host.firstElementChild;
+  if (!fresh) return null;
+  let el = document.getElementById(${JSON.stringify(OVERLAY_HIGHLIGHT_ID)});
+  const isNew = !el;
+  if (isNew) {
+    el = fresh;
+    el.id = ${JSON.stringify(OVERLAY_HIGHLIGHT_ID)};
+  } else {
+    el.className = fresh.className;
+    el.innerHTML = fresh.innerHTML;
+    el.setAttribute("data-ref", fresh.getAttribute("data-ref"));
+    el.setAttribute("data-state", fresh.getAttribute("data-state"));
+  }
   el.setAttribute("data-ego-overlay-token", ${JSON.stringify(token)});
   el.style.left = "${x}px";
   el.style.top = "${y}px";
   el.style.width = "${width}px";
   el.style.height = "${height}px";
-  (document.documentElement || document.body).appendChild(el);
+  if (isNew) (document.documentElement || document.body).appendChild(el);
   ${ttlMs === undefined ? "" : scheduleRemoval([OVERLAY_HIGHLIGHT_ID], token, ttlMs)}
   return el.id;
 })()`;
 }
 
-/** Remove the status card and the ref highlight. */
+/** Remove the telemetry pill and the ref highlight. */
 export function clearOverlayExpression(): string {
   return `(() => {
   ${removeIdsExpression()}

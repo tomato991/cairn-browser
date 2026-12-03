@@ -10,6 +10,7 @@ export type PublicApiOptionKind =
   | "positiveMilliseconds"
   | "networkSince"
   | "networkFilter"
+  | "overlayProgress"
   | "quota"
   | "screenshotMarks"
   | "string"
@@ -354,26 +355,39 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
   },
   {
     name: "Page.overlay",
-    signature: "await page.overlay({ text?, state?, detail?, ref?, ttlMs? })",
+    signature:
+      "await page.overlay({ text?, state?, detail?, actions?, progress?, expanded?, ref?, ttlMs? })",
     summary:
-      "Show a read-only status card in the bottom-right corner and optionally highlight one snapshot ref. The card renders text, an idle/working/done/error state and an optional detail line through escaped markup; the overlay never accepts clicks.",
+      "Show a read-only Neon telemetry pill in the bottom-right corner and optionally illuminate one snapshot ref with a 2px border. Collapsed shows state, intent and progress; expanded shows the last three actions. The overlay never accepts clicks and installs no listeners.",
     options: {
       text: option(
         "string",
-        'Status text; defaults to "Agent is working…" and is truncated to 120 characters.',
+        'Intent text; defaults to "Agent is working…" ("Standing by" when idle), and is truncated to 120 characters.',
       ),
       state: option(
         "string",
-        "Visual state of the status card; defaults to working.",
-        ["idle", "working", "done", "error"],
+        "Visual state; legacy working/done/error map to acting/idle/blocked. Defaults to acting.",
+        ["idle", "planning", "acting", "blocked", "working", "done", "error"],
       ),
       detail: option(
         "string",
         "Optional secondary line, such as the current step; truncated to 80 characters.",
       ),
+      actions: option(
+        "stringArray",
+        "Recent micro-actions; expanded shows only the last three, 60 characters each.",
+      ),
+      progress: option(
+        "overlayProgress",
+        "Progress counter as {current,total} or a short string such as 3/5; current is clamped to total.",
+      ),
+      expanded: option(
+        "boolean",
+        "Expand the micro-action log; blocked expands automatically.",
+      ),
       ref: option(
         "refTarget",
-        "Snapshot ref such as @12 (or 12) to outline and label.",
+        "Snapshot ref such as @12 (or 12) to illuminate and label.",
       ),
       ttlMs: option(
         "positiveInteger",
@@ -960,6 +974,23 @@ function isNetworkFilter(value: unknown): boolean {
   return true;
 }
 
+function isOverlayProgress(value: unknown): boolean {
+  if (typeof value === "string") return value.trim().length > 0;
+  if (!isPlainObject(value)) return false;
+  if (Object.keys(value).some((key) => key !== "current" && key !== "total"))
+    return false;
+  const { current, total } = value as {
+    current?: unknown;
+    total?: unknown;
+  };
+  return (
+    Number.isInteger(current) &&
+    (current as number) >= 0 &&
+    Number.isInteger(total) &&
+    (total as number) >= 1
+  );
+}
+
 export function validatePublicApiOptions(name: string, value: unknown): void {
   const entry = publicApiEntry(name);
   if (!entry?.options) {
@@ -1076,6 +1107,9 @@ function validateOptionValue(
     case "networkFilter":
       valid = isNetworkFilter(value);
       break;
+    case "overlayProgress":
+      valid = isOverlayProgress(value);
+      break;
     case "quota":
       valid = isQuotaOption(value);
       break;
@@ -1143,6 +1177,11 @@ function validateOptionValue(
     if (specification.kind === "stringRecord") {
       throw new TypeError(
         `${apiName} ${optionName} must be an object with string values`,
+      );
+    }
+    if (specification.kind === "overlayProgress") {
+      throw new TypeError(
+        `${apiName} ${optionName} must be {current,total} integers or a non-empty string`,
       );
     }
     throw new TypeError(

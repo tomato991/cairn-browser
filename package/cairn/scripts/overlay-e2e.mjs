@@ -1,6 +1,7 @@
-// Real agent-overlay acceptance: design-system status card + ref highlight,
-// singleton replacement, TTL, clear, navigation reset, reduced motion, unknown
-// ref degradation, screenshot visibility and the rollback switch.
+// Real agent-overlay acceptance: Neon telemetry pill + 2px DOM illumination,
+// state/actions/progress/expanded, singleton replacement, TTL, clear,
+// navigation reset, reduced motion, light theme, unknown ref degradation,
+// screenshot visibility and the rollback switch.
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtemp, stat } from "node:fs/promises";
@@ -65,73 +66,149 @@ const snap = await page.snapshot({ mode: 'full', scope: 'full_page' });
 const ref = (snap.match(/button "Overlay target" \\[ref=(\\d+)\\]/) || [])[1];
 if (!ref) throw new Error('target ref missing');
 const state = () => page.evaluate(() => {
-  const bar = document.querySelector('[data-ego-overlay]');
+  const bar = document.querySelector('[data-ego-overlay="status"]');
+  const mark = document.querySelector('[data-ego-overlay-mark="highlight"]');
   return {
-    bars: document.querySelectorAll('[data-ego-overlay]').length,
-    marks: document.querySelectorAll('[data-ego-overlay-mark]').length,
+    pills: document.querySelectorAll('[data-ego-overlay="status"]').length,
+    marks: document.querySelectorAll('[data-ego-overlay-mark="highlight"]').length,
     styleTags: document.querySelectorAll('style[data-cairn-overlay-style]').length,
     text: bar?.querySelector('.cairn-text')?.textContent ?? '',
-    detail: bar?.querySelector('.cairn-detail')?.textContent ?? null,
+    progress: bar?.querySelector('.cairn-progress')?.textContent ?? null,
+    actions: [...(bar?.querySelectorAll('.cairn-action') ?? [])].map((n) => n.textContent),
     className: bar?.className ?? '',
-    injectedNodes: bar?.querySelectorAll('script,img,b').length ?? 0,
+    dataState: bar?.getAttribute('data-state') ?? '',
+    ariaLive: bar?.getAttribute('aria-live') ?? '',
+    ariaBusy: bar?.getAttribute('aria-busy') ?? '',
+    refLabel: mark?.querySelector('.cairn-ref')?.textContent ?? null,
+    actionLabel: mark?.querySelector('.cairn-label')?.textContent ?? null,
+    injectedNodes: bar?.querySelectorAll('script,img,b,i').length ?? 0,
+    markBorder: mark ? getComputedStyle(mark).borderTopWidth : null,
+    markRadius: mark ? getComputedStyle(mark).borderTopLeftRadius : null,
   };
 });
 
-// 1. Working state with a ref highlight.
-const first = await page.overlay({ text: 'Working…', state: 'working', ref: '@' + ref });
+// 1. Acting telemetry pill with progress and DOM illumination.
+const first = await page.overlay({
+  text: 'Extracting pricing table',
+  state: 'acting',
+  actions: ['Clicking @12', 'Reading table'],
+  progress: { current: 3, total: 5 },
+  ref: '@' + ref,
+});
 const shown = await state();
 
-// 2. prefers-reduced-motion emulation disables the animation.
+// 2. Expanded micro-log: last three actions, 60-character cap, literal text.
+const expandedResult = await page.overlay({
+  text: 'Reading rows',
+  state: 'acting',
+  expanded: true,
+  actions: ['<b>x</b>', 'a'.repeat(80), 'one'],
+});
+const expanded = await state();
+
+// 3. Blocked forces expansion; legacy done maps to idle with Done copy.
+const blockedResult = await page.overlay({
+  text: 'CAPTCHA blocks the form',
+  state: 'error',
+  actions: ['Opening challenge'],
+});
+const blocked = await state();
+const doneResult = await page.overlay({ state: 'done' });
+const done = await state();
+const workingResult = await page.overlay({ text: 'Legacy', state: 'working' });
+const workingClass = (await state()).className;
+
+// 4. Screenshot with pill + highlight (back to acting with ref).
+await page.overlay({
+  text: 'Extracting pricing table',
+  state: 'acting',
+  actions: ['Clicking @12', 'Reading table'],
+  progress: { current: 3, total: 5 },
+  ref: '@' + ref,
+});
+// Canonical dark surface for the screenshot artifact.
+await page.cdp('Emulation.setEmulatedMedia', {
+  media: '',
+  features: [{ name: 'prefers-color-scheme', value: 'dark' }],
+});
+const dark = await page.evaluate(() => {
+  const bar = document.querySelector('[data-ego-overlay="status"]');
+  const computed = getComputedStyle(bar);
+  return {
+    surface: computed.backgroundColor,
+    text: computed.color,
+    borderToken: computed.getPropertyValue('--cairn-border').trim(),
+  };
+});
+const shot = await page.screenshot({ path: shotPath, fullPage: false });
+
+// 5. Reduced motion disables animation.
 await page.cdp('Emulation.setEmulatedMedia', {
   media: '',
   features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
 });
 const reducedMotion = await page.evaluate(() => {
-  const bar = document.querySelector('[data-ego-overlay]');
+  const bar = document.querySelector('[data-ego-overlay="status"]');
   const dot = document.querySelector('.cairn-dot');
+  const mark = document.querySelector('[data-ego-overlay-mark="highlight"]');
   const style = document.querySelector('style[data-cairn-overlay-style]');
   return {
     matches: matchMedia('(prefers-reduced-motion: reduce)').matches,
     barAnimation: bar ? getComputedStyle(bar).animationName : null,
     dotAnimation: dot ? getComputedStyle(dot).animationName : null,
+    markTransition: mark ? getComputedStyle(mark).transitionDuration : null,
     styleHasMediaQuery: style ? style.textContent.includes('prefers-reduced-motion') : false,
   };
 });
 
-// 3. Screenshot with overlay + highlight.
-const shot = await page.screenshot({ path: shotPath, fullPage: false });
+// 6. Light theme inverts the surface without touching layout.
+await page.cdp('Emulation.setEmulatedMedia', {
+  media: '',
+  features: [{ name: 'prefers-color-scheme', value: 'light' }],
+});
+const light = await page.evaluate(() => {
+  const bar = document.querySelector('[data-ego-overlay="status"]');
+  const computed = getComputedStyle(bar);
+  return {
+    surface: computed.backgroundColor,
+    text: computed.color,
+    border: computed.borderTopColor,
+    radius: computed.borderTopLeftRadius,
+    padding: computed.padding,
+    position: computed.position,
+    pointerEvents: computed.pointerEvents,
+    borderToken: computed.getPropertyValue('--cairn-border').trim(),
+  };
+});
+await page.cdp('Emulation.setEmulatedMedia', { media: '', features: [] });
 
-// 4. Singleton replacement without a ref drops the stale highlight; user text
-//    stays text even when it looks like markup.
-const second = await page.overlay({ text: '<b>Second</b>', state: 'done', detail: '3 files' });
-const afterSecond = await state();
-
-// 5. Unknown ref degrades to the status card alone.
-const unknown = await page.overlay({ text: 'Unknown', state: 'error', ref: '@99999' });
+// 7. Unknown ref degrades to the pill alone; singleton replacement drops it.
+const unknown = await page.overlay({ text: 'Unknown', state: 'blocked', ref: '@99999' });
 const afterUnknown = await state();
 
-// 6. clearOverlay removes both nodes.
+// 8. clearOverlay removes both nodes but keeps the reusable stylesheet.
 const cleared = await page.clearOverlay();
 const afterClear = await state();
 
-// 7. TTL removes the card.
+// 9. TTL removes the pill.
 await page.overlay({ text: 'TTL', ttlMs: 200 });
 await page.waitForTimeout(450);
 const afterTtl = await state();
 
-// 8. Navigation removes the overlay with the old document.
+// 10. Navigation removes the overlay with the old document.
 await page.overlay({ text: 'Nav' });
 await page.goto(base + '/b');
 const afterNavigation = await state();
 
-// 9. Defaults keep working state and the stock text; stylesheet is reused.
+// 11. Defaults keep the acting state and the stock text.
 const defaulted = await page.overlay({});
 const afterDefault = await state();
 await page.overlay({ text: 'again' });
 const afterRepeat = await state();
 
 console.log(JSON.stringify({
-  ref, first, shown, reducedMotion, second, afterSecond, unknown, afterUnknown,
+  ref, first, shown, expandedResult, expanded, blockedResult, blocked, doneResult,
+  done, workingResult, workingClass, dark, reducedMotion, light, unknown, afterUnknown,
   cleared, afterClear, afterTtl, afterNavigation, defaulted, afterDefault,
   afterRepeat, shot,
 }));
@@ -161,8 +238,12 @@ const shotSize = await stat(main.result.shot)
   .catch(() => 0);
 const {
   shown,
+  expanded,
+  blocked,
+  done,
+  dark,
   reducedMotion,
-  afterSecond,
+  light,
   afterUnknown,
   afterClear,
   afterTtl,
@@ -176,33 +257,66 @@ const fail = (message) => {
   );
 };
 if (main.result.first.shown !== true) fail("overlay not shown");
-if (main.result.first.state !== "working") fail("default state not echoed");
+if (main.result.first.state !== "acting") fail("state not echoed");
 if (!main.result.first.ref?.startsWith("@")) fail("ref not echoed");
-if (shown.bars !== 1) fail("status card count");
-if (shown.marks !== 1) fail("highlight count");
-if (shown.text !== "Working…") fail("status text");
+if (shown.pills !== 1) fail("telemetry pill count");
+if (shown.marks !== 1) fail("DOM illumination count");
 if (shown.styleTags !== 1) fail("stylesheet not injected exactly once");
+if (shown.text !== "Extracting pricing table") fail("intent text");
+if (shown.progress !== "3/5") fail("progress fraction");
+if (shown.actions.length !== 0) fail("collapsed pill rendered actions");
+if (!shown.className.includes("is-acting")) fail("acting class missing");
+if (shown.dataState !== "acting") fail("acting data-state missing");
+if (shown.ariaLive !== "polite") fail("pill must be aria-live polite");
+if (shown.refLabel !== `@${main.result.ref}`) fail("ref label");
+if (shown.actionLabel !== "Reading table") fail("micro-action label");
+if (shown.injectedNodes !== 0) fail("markup in text was parsed");
+if (shown.markBorder !== "2px") fail("highlight is not 2px");
+if (shown.markRadius !== "2px") fail("highlight radius is not 2px");
+
+if (expanded.actions.length !== 3) fail("expanded log must keep three");
+if (expanded.actions[0] !== "<b>x</b>") fail("action text is not literal");
+if (Array.from(expanded.actions[1] ?? "").length !== 60)
+  fail("action truncation length");
+if (!expanded.className.includes("is-expanded")) fail("expanded class missing");
+
+if (!blocked.className.includes("is-blocked")) fail("blocked class missing");
+if (!blocked.className.includes("is-expanded"))
+  fail("blocked must auto-expand");
+if (blocked.actions[0] !== "Opening challenge") fail("blocked log missing");
+if (!done.className.includes("is-idle")) fail("done did not map to idle");
+if (done.text !== "Done") fail("done copy missing");
+if (!main.result.workingClass.includes("is-acting"))
+  fail("legacy working did not map to acting");
+
+if (dark.surface !== "rgb(17, 19, 21)") fail("dark surface token");
+if (dark.text !== "rgb(232, 230, 225)") fail("dark text token");
+if (dark.borderToken !== "#C2BCAF") fail("dark border token");
 if (!reducedMotion.matches) fail("reduced-motion emulation not active");
 if (reducedMotion.barAnimation !== "none") fail("overlay still animates");
 if (reducedMotion.dotAnimation !== "none") fail("dot still animates");
+if (reducedMotion.markTransition !== "0s") fail("highlight still transitions");
 if (!reducedMotion.styleHasMediaQuery) fail("media query missing from sheet");
-if (afterSecond.bars !== 1 || afterSecond.marks !== 0)
-  fail("overlay is not a singleton");
-if (afterSecond.text !== "<b>Second</b>") fail("text is not literal");
-if (afterSecond.injectedNodes !== 0) fail("markup in text was parsed");
-if (!afterSecond.className.includes("is-done")) fail("done class missing");
-if (afterSecond.detail !== "3 files") fail("detail not rendered");
-if (afterUnknown.bars !== 1 || afterUnknown.marks !== 0)
-  fail("unknown ref did not degrade to the card");
+
+if (light.surface !== "rgb(232, 230, 225)") fail("light surface token");
+if (light.text !== "rgb(17, 19, 21)") fail("light text token");
+if (light.borderToken !== "#C2BCAF") fail("light border token");
+if (light.radius !== "6px") fail("pill radius");
+if (light.padding !== "8px 12px") fail("pill padding");
+if (light.position !== "fixed") fail("pill is not fixed");
+if (light.pointerEvents !== "none") fail("pill must not capture pointers");
+
+if (afterUnknown.pills !== 1 || afterUnknown.marks !== 0)
+  fail("unknown ref did not degrade to the pill");
 if (!main.result.unknown.refSkipped) fail("unknown ref was not reported");
-if (afterClear.bars !== 0 || afterClear.marks !== 0)
+if (afterClear.pills !== 0 || afterClear.marks !== 0)
   fail("clearOverlay left nodes");
 if (afterClear.styleTags !== 1) fail("clear removed the reusable sheet");
-if (afterTtl.bars !== 0 || afterTtl.marks !== 0) fail("ttl did not remove");
-if (afterNavigation.bars !== 0) fail("overlay survived navigation");
+if (afterTtl.pills !== 0 || afterTtl.marks !== 0) fail("ttl did not remove");
+if (afterNavigation.pills !== 0) fail("overlay survived navigation");
 if (afterDefault.text !== "Agent is working…") fail("default text");
-if (!afterDefault.className.includes("is-working"))
-  fail("default state is not working");
+if (!afterDefault.className.includes("is-acting"))
+  fail("default state is not acting");
 if (afterRepeat.styleTags !== 1) fail("repeat call injected another sheet");
 if (shotSize <= 1024) fail("screenshot too small");
 if (disabled.result.ok || disabled.result.error_code !== "EGO_UNSUPPORTED")
@@ -212,23 +326,34 @@ console.log(
   JSON.stringify(
     {
       ref: main.result.ref,
-      cardCount: shown.bars,
+      pillCount: shown.pills,
       highlightCount: shown.marks,
       styleTagCount: shown.styleTags,
-      cardText: shown.text,
-      reducedMotion: {
-        matches: reducedMotion.matches,
-        barAnimation: reducedMotion.barAnimation,
-        dotAnimation: reducedMotion.dotAnimation,
+      intent: shown.text,
+      progress: shown.progress,
+      highlight: {
+        border: shown.markBorder,
+        radius: shown.markRadius,
+        refLabel: shown.refLabel,
+        actionLabel: shown.actionLabel,
       },
-      singleton: { bars: afterSecond.bars, marks: afterSecond.marks },
-      escapedText: afterSecond.text,
-      unknownRef: { bars: afterUnknown.bars, marks: afterUnknown.marks },
+      expandedActions: expanded.actions,
+      blocked: { className: blocked.className, actions: blocked.actions },
+      legacy: { done: done.className, working: main.result.workingClass },
+      dark,
+      reducedMotion,
+      light,
+      singleton: {
+        pills: afterRepeat.pills,
+        marks: afterRepeat.marks,
+        styleTags: afterRepeat.styleTags,
+      },
+      unknownRef: { pills: afterUnknown.pills, marks: afterUnknown.marks },
       afterClear,
       afterTtl,
       afterNavigation,
       defaultText: afterDefault.text,
-      defaultClass: afterDefault.className,
+      screenshotPath: main.result.shot,
       screenshotBytes: shotSize,
       disabledExport: disabled.result.error_code,
     },

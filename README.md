@@ -52,7 +52,7 @@ the retained contract.
 | Isolation modes: shared, ephemeral, process-per-profile, with queues, quotas and account locks       | `CAIRN_PROFILE_ISOLATION`, `src/linux/task-spaces.ts`     |
 | Host-side action policy, confirmed classes, credential references                                    | `CAIRN_BROWSER_SECURITY`, `src/security/action-policy.ts` |
 | Encrypted auth-state import/export (cookies, localStorage, sessionStorage)                           | `page.exportStorageState()`, `page.importStorageState()`  |
-| Read-only agent overlay and set-of-marks screenshots                                                 | `page.overlay()`, `screenshot({ marks: true })`           |
+| Read-only Neon telemetry overlay (state/intent/progress + DOM highlight) and set-of-marks screenshots | `page.overlay()`, `screenshot({ marks: true })`           |
 | Chrome version policy and diagnostics                                                                | `cairn doctor [--json] [--strict]`                        |
 
 ## Architecture

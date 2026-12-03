@@ -183,7 +183,7 @@ Page API:
 
 - State and observation: `label`, `spaceId`, `openedBy`, `targetId`, `url()`,
   `title()`, `info()`, `snapshot()`, `screenshot({marks?})`,
-  `overlay({text?,state?,detail?,ref?,ttlMs?})`, `clearOverlay()`, `network()`,
+  `overlay({text?,state?,actions?,progress?})`, `clearOverlay()`, `network()`,
   `responseBody()`
 - Navigation and waits: `goto()`, `reload()`, `waitForURL()`,
   `waitForEvent()`, `waitForSelector()`, `waitForLoadState()`,
