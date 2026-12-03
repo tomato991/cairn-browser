@@ -13,6 +13,7 @@ export type PublicApiOptionKind =
   | "quota"
   | "screenshotMarks"
   | "string"
+  | "stringArray"
   | "stringRecord"
   | "point";
 
@@ -319,6 +320,34 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
       maxBytes: option(
         "positiveInteger",
         "Truncate the body to this many bytes; defaults to 262144 and is capped at 1MB.",
+      ),
+    },
+  },
+  {
+    name: "Page.exportStorageState",
+    signature: "await page.exportStorageState({ origins? })",
+    summary:
+      "Export cookies, localStorage and sessionStorage for this task space into an encrypted bundle. Returns an opaque bundleId plus counts; values never leave the host in the response.",
+    options: {
+      origins: option(
+        "stringArray",
+        "Limit the export to these http(s) origins; origins without an open tab are reported in warnings.",
+      ),
+    },
+  },
+  {
+    name: "Page.importStorageState",
+    signature: "await page.importStorageState(bundleId, { origins?, merge? })",
+    summary:
+      "Restore an encrypted storage-state bundle into this task space. Cookies are injected for the space context and web storage into tabs already showing each origin.",
+    options: {
+      origins: option(
+        "stringArray",
+        "Restore only these http(s) origins; origins without an open tab are returned in skipped.",
+      ),
+      merge: option(
+        "boolean",
+        "Keep existing web-storage keys instead of clearing each origin first; defaults to false.",
       ),
     },
   },
@@ -993,6 +1022,11 @@ function validateOptionValue(
       break;
     case "string":
       valid = typeof value === "string";
+      break;
+    case "stringArray":
+      valid =
+        Array.isArray(value) &&
+        value.every((item) => typeof item === "string" && item.length > 0);
       break;
     case "stringRecord":
       valid =

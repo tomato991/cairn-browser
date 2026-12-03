@@ -661,6 +661,33 @@ export type PageResponseBodyResult = {
   text: string;
   json?: unknown;
 };
+export type PageStorageStateExportOptions = { origins?: string[] };
+export type PageStorageStateImportOptions = {
+  origins?: string[];
+  merge?: boolean;
+};
+export type PageStorageStateExportResult = {
+  bundleId: string;
+  origins: number;
+  keys: number;
+  bytes: number;
+  sha256: string;
+  cookies: number;
+  warnings?: string[];
+};
+export type PageStorageStateImportResult = {
+  origins: number;
+  cookies: number;
+  keys: number;
+  skipped: string[];
+};
+
+function storageStateUnsupported() {
+  return Object.assign(
+    new Error("storage state export/import requires the Linux host"),
+    { error_code: "EGO_UNSUPPORTED" },
+  );
+}
 
 function networkClientError(code: string, message: string) {
   const error: any = new Error(message);
@@ -2307,6 +2334,43 @@ class Page {
           ...(json !== undefined ? { json } : {}),
         };
       }),
+    );
+  }
+
+  /**
+   * Export cookies and web storage for this task space into an encrypted
+   * bundle. Only counts and an opaque bundleId cross the host boundary.
+   */
+  async exportStorageState(
+    options: PageStorageStateExportOptions = {},
+  ): Promise<PageStorageStateExportResult> {
+    validatePublicApiOptions("Page.exportStorageState", options);
+    const ego: any = (globalThis as any).ego;
+    if (typeof ego?.storageStateExport !== "function")
+      throw storageStateUnsupported();
+    return invokeEgo("page.exportStorageState", () =>
+      ego.storageStateExport(options),
+    );
+  }
+
+  /**
+   * Restore an encrypted storage-state bundle. Cookies are injected into the
+   * task-space context; web storage only into tabs already showing the origin.
+   */
+  async importStorageState(
+    bundleId: string,
+    options: PageStorageStateImportOptions = {},
+  ): Promise<PageStorageStateImportResult> {
+    validatePublicApiOptions("Page.importStorageState", options);
+    if (typeof bundleId !== "string" || bundleId.length === 0)
+      throw new TypeError(
+        "page.importStorageState bundleId must be a non-empty string",
+      );
+    const ego: any = (globalThis as any).ego;
+    if (typeof ego?.storageStateImport !== "function")
+      throw storageStateUnsupported();
+    return invokeEgo("page.importStorageState", () =>
+      ego.storageStateImport(bundleId, options),
     );
   }
 

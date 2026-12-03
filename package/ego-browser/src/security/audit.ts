@@ -49,6 +49,10 @@ const RESULT_KEYS = new Set([
   "params",
   "by",
   "action",
+  "op",
+  "bundleId",
+  "origins",
+  "keys",
 ]);
 const MAX_FIELD_CHARS = 256;
 const MAX_ARRAY_ITEMS = 20;

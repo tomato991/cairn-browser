@@ -203,6 +203,8 @@ export async function installEgoLinux(): Promise<void> {
     cookieBundleImport: [0, 1],
     cookieBundleExport: [0, 1],
     cookieBundleDelete: [0, 1],
+    storageStateExport: [0, 1],
+    storageStateImport: [1, 2],
     quota: [1, 1],
     acquireAccountLock: [0, 1],
     renewAccountLock: [0, 1],

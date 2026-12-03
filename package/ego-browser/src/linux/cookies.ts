@@ -1,7 +1,12 @@
 // Encrypted cookie bundles. The agent only ever sees an opaque bundle id;
 // plaintext cookies stay inside the host and are injected with Storage.setCookies.
 
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes,
+} from "node:crypto";
 import {
   chmod,
   mkdir,
@@ -10,7 +15,7 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 export type CookieRecord = {
   name: string;
@@ -25,7 +30,32 @@ export type CookieRecord = {
 };
 
 const MAX_BUNDLE_BYTES = 2 * 1024 * 1024;
+const MAX_STORAGE_BUNDLE_BYTES = 8 * 1024 * 1024;
 const BUNDLE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+async function loadOrCreateKey(keyFile: string): Promise<Buffer> {
+  const configured = process.env.EGO_COOKIE_KEY;
+  if (configured) {
+    const raw = Buffer.from(configured, "base64");
+    if (raw.length === 32) return raw;
+    const hex = Buffer.from(configured, "hex");
+    if (hex.length === 32) return hex;
+  }
+  try {
+    const raw = await readFile(keyFile);
+    if (raw.length === 32) return raw;
+  } catch {}
+  await mkdir(dirname(keyFile), { recursive: true, mode: 0o700 });
+  const raw = randomBytes(32);
+  await writeFile(keyFile, raw, { mode: 0o600, flag: "wx" }).catch(
+    async (error: any) => {
+      if (error?.code !== "EEXIST") throw error;
+    },
+  );
+  const stored = await readFile(keyFile);
+  if (stored.length !== 32) throw new Error("cookie key is invalid");
+  return stored;
+}
 
 function domainAllowed(domain: string, whitelist: string[]): boolean {
   if (!whitelist.length) return true;
@@ -123,28 +153,7 @@ export class CookieBundleStore {
   }
 
   private async loadKey(): Promise<Buffer> {
-    if (this.key) return this.key;
-    const configured = process.env.EGO_COOKIE_KEY;
-    if (configured) {
-      const raw = Buffer.from(configured, "base64");
-      if (raw.length === 32) return (this.key = raw);
-      const hex = Buffer.from(configured, "hex");
-      if (hex.length === 32) return (this.key = hex);
-    }
-    try {
-      const raw = await readFile(this.keyFile);
-      if (raw.length === 32) return (this.key = raw);
-    } catch {}
-    await mkdir(this.directory, { recursive: true, mode: 0o700 });
-    const raw = randomBytes(32);
-    await writeFile(this.keyFile, raw, { mode: 0o600, flag: "wx" }).catch(
-      async (error: any) => {
-        if (error?.code !== "EEXIST") throw error;
-      },
-    );
-    const stored = await readFile(this.keyFile);
-    if (stored.length !== 32) throw new Error("cookie key is invalid");
-    return (this.key = stored);
+    return (this.key ??= await loadOrCreateKey(this.keyFile));
   }
 
   file(bundleId: string): string {
@@ -231,6 +240,145 @@ export class CookieBundleStore {
       domains: envelope.domains ?? [],
       ...(payload.account ? { account: payload.account } : {}),
       ...(payload.origin ? { origin: payload.origin } : {}),
+    };
+  }
+
+  async delete(bundleId: string): Promise<void> {
+    await unlink(this.file(bundleId)).catch(() => {});
+  }
+}
+
+export type StorageBundlePayload = {
+  storage: unknown;
+  cookies: CookieRecord[];
+};
+
+type StorageEnvelope = {
+  v: 1;
+  iv: string;
+  tag: string;
+  data: string;
+  origins: string[];
+  savedAt: number;
+};
+
+/**
+ * Encrypted authentication-state bundles: cookies plus per-origin web storage.
+ * Same key file as cookie bundles, but a separate directory, AAD bound to the
+ * bundle id and origin list, and a larger size cap for localStorage.
+ */
+export class StorageStateBundleStore {
+  readonly directory: string;
+  readonly keyFile: string;
+  private key?: Buffer;
+
+  constructor(stateDir: string) {
+    this.directory = join(stateDir, "storage");
+    this.keyFile = join(stateDir, ".key");
+  }
+
+  private async loadKey(): Promise<Buffer> {
+    return (this.key ??= await loadOrCreateKey(this.keyFile));
+  }
+
+  file(bundleId: string): string {
+    if (!BUNDLE_ID.test(bundleId))
+      throw Object.assign(new Error("invalid bundle id"), {
+        error_code: "EGO_INVALID_ARGUMENT",
+      });
+    return join(this.directory, `${bundleId}.bin`);
+  }
+
+  async save(
+    bundleId: string,
+    payload: StorageBundlePayload,
+    origins: string[],
+  ): Promise<{ bytes: number; sha256: string }> {
+    const key = await this.loadKey();
+    const envelope: StorageEnvelope = {
+      v: 1,
+      iv: "",
+      tag: "",
+      data: "",
+      origins,
+      savedAt: Date.now(),
+    };
+    const aad = Buffer.from(`${bundleId}|${origins.join(",")}`);
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", key, iv);
+    cipher.setAAD(aad);
+    const data = Buffer.concat([
+      cipher.update(JSON.stringify(payload), "utf8"),
+      cipher.final(),
+    ]);
+    envelope.iv = iv.toString("base64");
+    envelope.tag = cipher.getAuthTag().toString("base64");
+    envelope.data = data.toString("base64");
+    await mkdir(this.directory, { recursive: true, mode: 0o700 });
+    const path = this.file(bundleId);
+    const bytes = Buffer.from(JSON.stringify(envelope), "utf8");
+    await writeFile(path, bytes, { mode: 0o600 });
+    await chmod(path, 0o600).catch(() => {});
+    return {
+      bytes: bytes.length,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+    };
+  }
+
+  async load(bundleId: string): Promise<{
+    storage: unknown;
+    cookies: CookieRecord[];
+    origins: string[];
+    bytes: number;
+    sha256: string;
+  }> {
+    const path = this.file(bundleId);
+    const raw = await readFile(path);
+    if (raw.length > MAX_STORAGE_BUNDLE_BYTES)
+      throw Object.assign(new Error("storage bundle is too large"), {
+        error_code: "EGO_INVALID_ARGUMENT",
+      });
+    const envelope = JSON.parse(raw.toString("utf8")) as StorageEnvelope;
+    if (
+      envelope.v !== 1 ||
+      !envelope.iv ||
+      !envelope.tag ||
+      !envelope.data ||
+      !Array.isArray(envelope.origins)
+    )
+      throw Object.assign(new Error("storage bundle is invalid"), {
+        error_code: "EGO_INVALID_ARGUMENT",
+      });
+    const key = await this.loadKey();
+    const aad = Buffer.from(
+      `${bundleId}|${envelope.origins.map(String).join(",")}`,
+    );
+    const decipher = createDecipheriv(
+      "aes-256-gcm",
+      key,
+      Buffer.from(envelope.iv, "base64"),
+    );
+    decipher.setAAD(aad);
+    decipher.setAuthTag(Buffer.from(envelope.tag, "base64"));
+    let payload: any;
+    try {
+      payload = JSON.parse(
+        Buffer.concat([
+          decipher.update(Buffer.from(envelope.data, "base64")),
+          decipher.final(),
+        ]).toString("utf8"),
+      );
+    } catch {
+      throw Object.assign(new Error("storage bundle could not be decrypted"), {
+        error_code: "EGO_INVALID_ARGUMENT",
+      });
+    }
+    return {
+      storage: payload?.storage,
+      cookies: Array.isArray(payload?.cookies) ? payload.cookies : [],
+      origins: envelope.origins.map(String),
+      bytes: raw.length,
+      sha256: createHash("sha256").update(raw).digest("hex"),
     };
   }
 

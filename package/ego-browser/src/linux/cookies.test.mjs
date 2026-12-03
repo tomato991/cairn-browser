@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
   CookieBundleStore,
+  StorageStateBundleStore,
   normalizeCookieBundle,
 } from "../../dist/src/linux/cookies.js";
 
@@ -81,6 +82,59 @@ test("cookie bundles encrypt, decrypt and reject tampering", async () => {
     envelope.data = Buffer.from("tampered").toString("base64");
     await writeFile(path, JSON.stringify(envelope));
     await assert.rejects(() => store.load("bundle-a"));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("storage bundles encrypt, bind origins in AAD and stay opaque", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "storage-bundle-"));
+  try {
+    const store = new StorageStateBundleStore(dir);
+    const payload = {
+      storage: {
+        version: 1,
+        origins: [
+          {
+            origin: "https://a.test",
+            localStorage: [{ name: "token", value: "SECRET-LOCAL" }],
+          },
+        ],
+      },
+      cookies: [
+        { name: "sid", value: "SECRET-COOKIE", domain: "a.test", path: "/" },
+      ],
+    };
+    const saved = await store.save("bundle-a", payload, ["https://a.test"]);
+    assert.ok(saved.bytes > 0);
+    assert.match(saved.sha256, /^[0-9a-f]{64}$/);
+    const loaded = await store.load("bundle-a");
+    assert.deepEqual(loaded.storage, payload.storage);
+    assert.equal(loaded.cookies[0].value, "SECRET-COOKIE");
+    assert.deepEqual(loaded.origins, ["https://a.test"]);
+    assert.equal(loaded.sha256, saved.sha256);
+
+    const { readFile, writeFile, stat, chmod } =
+      await import("node:fs/promises");
+    const path = store.file("bundle-a");
+    const raw = await readFile(path, "utf8");
+    assert.ok(!raw.includes("SECRET-LOCAL"));
+    assert.ok(!raw.includes("SECRET-COOKIE"));
+    const fileMode = (await stat(path)).mode & 0o777;
+    const dirMode = (await stat(store.directory)).mode & 0o777;
+    assert.equal(fileMode, 0o600);
+    assert.equal(dirMode, 0o700);
+
+    // The origin list participates in the AAD, so editing it breaks decryption.
+    const envelope = JSON.parse(raw);
+    envelope.origins = ["https://evil.test"];
+    await writeFile(path, JSON.stringify(envelope));
+    await chmod(path, 0o600);
+    await assert.rejects(() => store.load("bundle-a"));
+
+    await assert.rejects(() => store.load("../escape"), {
+      error_code: "EGO_INVALID_ARGUMENT",
+    });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
