@@ -1,3 +1,4 @@
+// Vendored from citrolabs/ego-lite PR #291 (MIT). See NOTICE.
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";

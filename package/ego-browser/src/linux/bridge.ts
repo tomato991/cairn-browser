@@ -1,3 +1,5 @@
+// Vendored from citrolabs/ego-lite PR #291 (MIT). See NOTICE.
+// Modified for the Linux port in this fork; see NOTICE.
 import type { Readable, Writable } from "node:stream";
 
 export type CdpCall = (

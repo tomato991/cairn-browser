@@ -1,3 +1,4 @@
+// Vendored from citrolabs/ego-lite PR #291 (MIT). See NOTICE.
 import assert from "node:assert/strict";
 import { createConnection, createServer } from "node:net";
 import { spawn } from "node:child_process";

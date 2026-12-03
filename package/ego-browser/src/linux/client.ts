@@ -1,3 +1,5 @@
+// Vendored from citrolabs/ego-lite PR #291 (MIT). See NOTICE.
+// Modified for the Linux port in this fork; see NOTICE.
 import { createConnection, type Socket } from "node:net";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";

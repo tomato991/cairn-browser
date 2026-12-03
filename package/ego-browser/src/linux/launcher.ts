@@ -1,3 +1,5 @@
+// Vendored from citrolabs/ego-lite PR #291 (MIT). See NOTICE.
+// Modified for the Linux port in this fork; see NOTICE.
 import { spawn, type ChildProcess } from "node:child_process";
 import { createConnection } from "node:net";
 import { accessSync, constants } from "node:fs";

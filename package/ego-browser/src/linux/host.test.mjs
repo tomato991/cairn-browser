@@ -1,3 +1,4 @@
+// Vendored from citrolabs/ego-lite PR #291 (MIT). See NOTICE.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EventEmitter } from "node:events";
