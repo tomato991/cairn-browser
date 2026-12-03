@@ -35,12 +35,31 @@ const statusSchema = {
 export const TOOLS: McpTool[] = [
   {
     name: "browser",
-    description: `Start, inspect or stop the shared browser window. ${CANCEL_NOTE}`,
+    description: `Start, inspect or stop the shared browser window. ${CANCEL_NOTE} Profile management (profile_create/profile_delete/profile_list) requires host support.`,
     inputSchema: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["open", "status", "close"] },
+        action: {
+          type: "string",
+          enum: [
+            "open",
+            "status",
+            "close",
+            "profile_create",
+            "profile_delete",
+            "profile_list",
+          ],
+        },
         url: { type: "string", description: "URL to show when starting." },
+        name: {
+          type: "string",
+          description:
+            "Profile name for profile_create (requires host support).",
+        },
+        profileId: {
+          type: "string",
+          description: "Profile id for profile_delete (requires host support).",
+        },
       },
       required: ["action"],
       additionalProperties: false,
@@ -68,6 +87,26 @@ export const TOOLS: McpTool[] = [
         space: locator.space,
         name: { type: "string", description: "Task-space name." },
         profileId: { type: "string", description: "Profile for a new space." },
+        isolation: {
+          type: "string",
+          enum: ["shared", "ephemeral", "profile"],
+          description: "Isolation tier for a new space.",
+        },
+        cookieBundleId: {
+          type: "string",
+          description: "Encrypted bundle ID for storage state import/export.",
+        },
+        quota: {
+          type: "object",
+          properties: {
+            maxTabs: { type: "integer", minimum: 1 },
+            maxMemoryBytes: { type: "integer", minimum: 0 },
+            maxDownloadBytes: { type: "integer", minimum: 0 },
+            maxDurationMs: { type: "integer", minimum: 0 },
+          },
+          additionalProperties: false,
+          description: "Resource limits for a new space.",
+        },
       },
       required: ["action"],
       additionalProperties: false,
@@ -276,6 +315,34 @@ export const TOOLS: McpTool[] = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, destructiveHint: false },
+  },
+  {
+    name: "auth_state",
+    description: `Export or import browser storage state (cookies, localStorage); export is read-only, import overwrites state. ${CANCEL_NOTE}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["export", "import"] },
+        bundleId: {
+          type: "string",
+          description: "Bundle ID for import; required when action is import.",
+        },
+        origins: {
+          type: "array",
+          items: { type: "string" },
+          description: "Origins to include (export) or import (import).",
+        },
+        merge: {
+          type: "boolean",
+          description: "Merge into existing state when importing.",
+        },
+        page: locator.page,
+        space: locator.space,
+      },
+      required: ["action"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true },
   },
   {
     name: "screenshot",

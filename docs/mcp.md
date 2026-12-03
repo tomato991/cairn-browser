@@ -15,14 +15,14 @@ Newline-delimited JSON-RPC 2.0. Methods: `initialize`,
 
 ## Tools
 
-Eleven tools. `page` (managed Page label) and `space` (task-space id or name)
+Twelve tools. `page` (managed Page label) and `space` (task-space id or name)
 are optional on every tool except where noted, and default to the current Page
 and space.
 
 | Tool | Purpose | Parameters |
 |---|---|---|
-| `browser` | open/status/close the shared window | `action: open\|status\|close` (required), `url?` |
-| `task_space` | list/use/finish/handoff/claim/takeover/wait_control | `action: list\|use\|finish\|handoff\|claim\|takeover\|wait_control` (required), `space?`, `name?`, `profileId?` |
+| `browser` | open/status/close the shared window; manage profiles when the host supports it | `action: open\|status\|close\|profile_create\|profile_delete\|profile_list` (required), `url?`, `name?` (profile_create), `profileId?` (profile_delete). Profile actions return `EGO_UNSUPPORTED` when the host lacks `profileCreate`/`profileDelete`/`listProfiles`. |
+| `task_space` | list/use/finish/handoff/claim/takeover/wait_control | `action: list\|use\|finish\|handoff\|claim\|takeover\|wait_control` (required), `space?`, `name?`, `profileId?`, `isolation?: shared\|ephemeral\|profile`, `cookieBundleId?`, `quota?: {maxTabs?,maxMemoryBytes?,maxDownloadBytes?,maxDurationMs?}` (creation options apply to a new named space) |
 | `tabs` | list/new/close/select managed tabs | `action: list\|new\|close\|select` (required), `url?`, `page?`, `space?` |
 | `navigate` | goto/reload the current Page | `action?: goto\|reload`, `url?`, `waitUntil?: commit\|domcontentloaded\|load\|networkidle`, `timeout?` (1–30000 ms), `settle?`, `page?`, `space?` |
 | `snapshot` | capture DOM/visual | `mode?: full\|interactive\|text`, `scope?: only_within_viewport\|full_page\|subtree`, `root?` (`@12`), `maxTokens?` (100–20000), `diff?`, `page?`, `space?` |
@@ -30,6 +30,7 @@ and space.
 | `fill_form` | fill up to 30 fields + optional submit | `fields[{target,value,kind?: text\|select}]` (required), `submit?: {target}`, `page?`, `space?` |
 | `wait` | settle/url/selector/load/preset predicate/timeout | `for` (required), `value?`, `timeout?` (1–30000 ms), `page?`, `space?` |
 | `network` | list entries / read a response body | `op: list\|body` (required), `since?: <ms>\|last`, `filter?: {urlIncludes,method,type,status,mime,id,includeNoise,currentDocument}`, `maxEntries?` (1–500), `id?`, `maxBytes?` (1–1048576), `page?`, `space?` |
+| `auth_state` | export/import encrypted storage state (cookies, localStorage) | `action: export\|import` (required), `bundleId?` (required for import), `origins?`, `merge?`, `page?`, `space?`. Export returns `{bundleId,origins,keys,bytes}`; import returns `{origins,cookies,keys,skipped}`. |
 | `screenshot` | viewport/fullPage capture | `fullPage?`, `clip?: {x,y,width,height}`, `inline?` (≤1 MB), `page?`, `space?` |
 | `pdf` | save the current Page as PDF | `path?` (absolute; defaults under the state directory), `landscape?`, `page?`, `space?` |
 
@@ -41,6 +42,9 @@ milliseconds for `timeout`.
 
 `result.isError: true` with `[EGO_*] message` and a `hint:` line.
 `EGO_CONFIRM_REQUIRED` adds a `needs_confirm: <action> @ <origin>` line.
+`EGO_UNSUPPORTED` means the host lacks an optional binding (profile management
+or storage state); `EGO_INVALID_ARGUMENT` covers unknown actions and missing
+required arguments.
 
 ## Timeouts & security
 

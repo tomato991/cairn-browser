@@ -28,7 +28,7 @@ for agent-driven browsing; it records facts about each project, not a ranking.
 | Task space ownership             | `TaskSpace` and `Page` with agent/user ownership; CLI handoff and takeover                 | Isolated `BrowserContext` per test; no ownership model              | `BrowserContext` isolation; no ownership model            | One agent session controls tabs; no ownership model               | Spaces UI: each agent gets a space, the user can take over                   |
 | Snapshot diff and pruning        | `full`/`interactive`/`text` modes, token caps, diff snapshots, OOPIF, semantic compression | ARIA/accessibility snapshots; no diff or pruning modes              | `page.accessibility.snapshot()`; no diff or pruning modes | DOM/AX extraction for the model; no diff or pruning modes         | Structured page snapshot, including nested iframes                           |
 | Network observation              | Per-page XHR/fetch ring buffer, URL redaction, response bodies                             | Request/response events and HAR recording                           | Request interception and response events                  | Built on Playwright; no dedicated observation API documented      | Not documented in the public harness notes                                   |
-| MCP                              | Built-in stdio server with 11 tools (`cairn mcp`)                                          | Official `@playwright/mcp` server, separate package                 | No bundled MCP server                                     | Agent library; MCP via integrations                               | Not documented                                                               |
+| MCP                              | Built-in stdio server with 12 tools (`cairn mcp`)                                          | Official `@playwright/mcp` server, separate package                 | No bundled MCP server                                     | Agent library; MCP via integrations                               | Not documented                                                               |
 | Crash recovery                   | Host restores spaces, tabs and stale refs after `kill -9`                                  | Test runner restarts tests; no live-session recovery                | No live-session recovery                                  | Session ends with the process                                     | App-managed Spaces; recovery behavior not documented                         |
 | Security policy and credentials  | Host-side default-deny policy, `{{cred:...}}` refs, encrypted bundles, audit log           | No built-in action policy; `storageState` for auth state            | No built-in action policy; cookies API                    | No built-in action policy; uses the browser profile you provide   | Desktop permission prompts on macOS/Windows; no host policy layer documented |
 | Linux native                     | Native Linux x86_64 host and `.deb`                                                        | Cross-platform, including Linux                                     | Cross-platform, including Linux                           | Python, runs on Linux                                             | macOS/Windows app; Linux through this host                                   |
@@ -47,7 +47,7 @@ the retained contract.
 | Out-of-process iframe (OOPIF) snapshots, including nested frames                                     | `CAIRN_OOPIF_SNAPSHOT`, `frameId` on child refs           |
 | Semantic compression of text-only tables, lists and definition lists                                 | `CAIRN_SNAPSHOT_SEMANTIC`                                 |
 | Network observation: XHR/fetch list, redaction, response bodies                                      | `page.network()`, `page.responseBody()`                   |
-| MCP stdio server with 11 tools                                                                       | `cairn mcp`                                               |
+| MCP stdio server with 12 tools                                                                       | `cairn mcp`                                               |
 | Crash recovery: spaces, tabs and ref staleness survive `kill -9`                                     | `src/linux/supervisor.ts`, `instance-supervisor.ts`       |
 | Isolation modes: shared, ephemeral, process-per-profile, with queues, quotas and account locks       | `CAIRN_PROFILE_ISOLATION`, `src/linux/task-spaces.ts`     |
 | Host-side action policy, confirmed classes, credential references                                    | `CAIRN_BROWSER_SECURITY`, `src/security/action-policy.ts` |
@@ -156,7 +156,7 @@ args = ["mcp"]
 ```
 
 Narrow it with `CAIRN_MCP_READONLY=1`, `CAIRN_MCP_TOOLS=snapshot,network`, or
-`CAIRN_MCP_DISABLE=1`. The 11 tools, their parameters, timeouts and error
+`CAIRN_MCP_DISABLE=1`. The 12 tools, their parameters, timeouts and error
 codes are documented in [docs/mcp.md](docs/mcp.md).
 
 ## Configuration

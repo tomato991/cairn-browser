@@ -46,8 +46,9 @@ permissions, host status, profile isolation, MCP availability and disk space.
 
 `cairn mcp` serves the browser helpers over MCP stdio (alias: `ego-browser mcp`; newline-delimited
 JSON-RPC 2.0). stdout carries protocol frames only; diagnostics go to stderr.
-The server exposes 11 tools: `browser`, `task_space`, `tabs`, `navigate`,
-`snapshot`, `act`, `fill_form`, `wait`, `network`, `screenshot` and `pdf`.
+The server exposes 12 tools: `browser`, `task_space`, `tabs`, `navigate`,
+`snapshot`, `act`, `fill_form`, `wait`, `network`, `auth_state`, `screenshot`
+and `pdf`.
 
 Claude Desktop (`claude_desktop_config.json`):
 

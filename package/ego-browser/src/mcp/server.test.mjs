@@ -85,12 +85,12 @@ test("tools are gated until notifications/initialized", async () => {
   assert.deepEqual(frames.at(-1).result, {});
 });
 
-test("tools/list exposes at most 12 annotated tools", async () => {
+test("tools/list exposes 12 annotated tools", async () => {
   const { frames, send, initialize } = harness();
   await initialize();
   await send({ jsonrpc: "2.0", id: 4, method: "tools/list" });
   const tools = frames.find((frame) => frame.id === 4).result.tools;
-  assert.ok(tools.length <= 12);
+  assert.equal(tools.length, 12);
   assert.deepEqual(
     tools.map((tool) => tool.name),
     [
@@ -103,6 +103,7 @@ test("tools/list exposes at most 12 annotated tools", async () => {
       "fill_form",
       "wait",
       "network",
+      "auth_state",
       "screenshot",
       "pdf",
     ],
@@ -113,6 +114,30 @@ test("tools/list exposes at most 12 annotated tools", async () => {
     assert.equal(typeof tool.annotations.readOnlyHint, "boolean");
     assert.equal(typeof tool.annotations.destructiveHint, "boolean");
   }
+});
+
+test("tool schemas stay closed and auth_state is fully specified", () => {
+  assert.equal(TOOLS.length, 12);
+  for (const tool of TOOLS)
+    assert.equal(
+      tool.inputSchema.additionalProperties,
+      false,
+      `${tool.name} must reject unknown arguments`,
+    );
+  const auth = TOOLS.find((tool) => tool.name === "auth_state");
+  assert.deepEqual(auth.inputSchema.required, ["action"]);
+  assert.deepEqual(auth.inputSchema.properties.action.enum, [
+    "export",
+    "import",
+  ]);
+  assert.deepEqual(auth.annotations, {
+    readOnlyHint: false,
+    destructiveHint: true,
+  });
+  const browser = TOOLS.find((tool) => tool.name === "browser");
+  for (const action of ["profile_create", "profile_delete", "profile_list"])
+    assert.ok(browser.inputSchema.properties.action.enum.includes(action));
+  assert.match(browser.description, /requires host support/);
 });
 
 test("the tool surface never leaks security controls", () => {

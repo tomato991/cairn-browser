@@ -42,6 +42,59 @@ function failure(
 function asErrorMessage(error: any): string {
   return String(error?.message ?? error).slice(0, 400);
 }
+function unsupported(action: string, method: string): McpToolCallResult {
+  return failure(
+    "EGO_UNSUPPORTED",
+    `${action} requires host support (ego.${method})\nhint: this host does not implement ${method}; manage profiles outside Cairn or use a host that supports it.`,
+  );
+}
+
+const BROWSER_ACTIONS = new Set([
+  "open",
+  "status",
+  "close",
+  "profile_create",
+  "profile_delete",
+  "profile_list",
+]);
+const TASK_SPACE_ACTIONS = new Set([
+  "list",
+  "use",
+  "finish",
+  "handoff",
+  "claim",
+  "takeover",
+  "wait_control",
+]);
+const TAB_ACTIONS = new Set(["list", "new", "close", "select"]);
+
+/** Build taskSpace() creation options from MCP arguments. */
+export function creationOptions(args: Record<string, unknown>): {
+  profileId?: string;
+  isolation?: string;
+  cookieBundleId?: string;
+  quota?: Record<string, number>;
+} {
+  const options: {
+    profileId?: string;
+    isolation?: string;
+    cookieBundleId?: string;
+    quota?: Record<string, number>;
+  } = {};
+  if (typeof args.profileId === "string" && args.profileId)
+    options.profileId = args.profileId;
+  if (typeof args.isolation === "string" && args.isolation)
+    options.isolation = args.isolation;
+  if (typeof args.cookieBundleId === "string" && args.cookieBundleId)
+    options.cookieBundleId = args.cookieBundleId;
+  if (
+    args.quota &&
+    typeof args.quota === "object" &&
+    !Array.isArray(args.quota)
+  )
+    options.quota = args.quota as Record<string, number>;
+  return options;
+}
 
 const PRESET_PREDICATES: Record<string, string> = {
   "document-ready": "() => document.readyState !== 'loading'",
@@ -194,7 +247,15 @@ export class McpRuntime {
     return found;
   }
 
-  private async useSpace(locator: unknown, profileId?: string): Promise<any> {
+  private async useSpace(
+    locator: unknown,
+    options: {
+      profileId?: string;
+      isolation?: string;
+      cookieBundleId?: string;
+      quota?: Record<string, number>;
+    } = {},
+  ): Promise<any> {
     const target = locator ?? this.space;
     if (target === undefined)
       throw Object.assign(
@@ -206,7 +267,7 @@ export class McpRuntime {
         ? target
         : await taskSpace(
             typeof target === "number" ? target : String(target),
-            profileId ? { profileId } : {},
+            options,
           );
     this.space = task;
     try {
@@ -278,6 +339,11 @@ export class McpRuntime {
     args: Record<string, unknown>,
   ): Promise<McpToolCallResult> {
     const action = String(args.action);
+    if (!BROWSER_ACTIONS.has(action))
+      return failure(
+        "EGO_INVALID_ARGUMENT",
+        `unknown browser action: ${action}`,
+      );
     if (action === "status") {
       const status = await linuxHostStatus();
       return text({
@@ -297,6 +363,52 @@ export class McpRuntime {
       this.ready = false;
       return text({ stopped: true });
     }
+    if (action === "profile_create") {
+      const ego = (globalThis as any).ego;
+      if (!ego || typeof ego.profileCreate !== "function")
+        return unsupported(action, "profileCreate");
+      const name = typeof args.name === "string" ? args.name : "";
+      const result = await ego.profileCreate(name);
+      if (result?.error)
+        return failure(
+          String(result.error_code ?? "EGO_MCP_FAILED"),
+          String(result.error),
+        );
+      return text({ created: true, name, profileId: result?.id ?? null });
+    }
+    if (action === "profile_delete") {
+      const ego = (globalThis as any).ego;
+      if (!ego || typeof ego.profileDelete !== "function")
+        return unsupported(action, "profileDelete");
+      const profileId = String(args.profileId ?? "");
+      if (!profileId)
+        return failure(
+          "EGO_INVALID_ARGUMENT",
+          "profile_delete requires profileId",
+        );
+      const result = await ego.profileDelete(profileId);
+      if (result?.error)
+        return failure(
+          String(result.error_code ?? "EGO_MCP_FAILED"),
+          String(result.error),
+        );
+      return text({ deleted: true, profileId });
+    }
+    if (action === "profile_list") {
+      const ego = (globalThis as any).ego;
+      if (!ego || typeof ego.listProfiles !== "function")
+        return unsupported(action, "listProfiles");
+      const result = await ego.listProfiles();
+      const profiles = Array.isArray(result?.profiles) ? result.profiles : [];
+      return text(
+        profiles.map((p: any) => ({
+          id: p.id,
+          name: p.name,
+          inUse: Boolean(p.inUse),
+          running: Boolean(p.running),
+        })),
+      );
+    }
     const opened = await openLinuxWindow(
       typeof args.url === "string" ? args.url : undefined,
     );
@@ -307,6 +419,11 @@ export class McpRuntime {
     args: Record<string, unknown>,
   ): Promise<McpToolCallResult> {
     const action = String(args.action);
+    if (!TASK_SPACE_ACTIONS.has(action))
+      return failure(
+        "EGO_INVALID_ARGUMENT",
+        `unknown task_space action: ${action}`,
+      );
     if (action === "list") {
       const spaces = await listTaskSpaces();
       return text(
@@ -320,7 +437,7 @@ export class McpRuntime {
     }
     if (action === "use") {
       const locator = args.space ?? args.name;
-      const task = await this.useSpace(locator, args.profileId as string);
+      const task = await this.useSpace(locator, creationOptions(args));
       return text({
         space: { id: task.spaceId, name: task.name },
         page: this.pageLabel ?? null,
@@ -368,6 +485,8 @@ export class McpRuntime {
     args: Record<string, unknown>,
   ): Promise<McpToolCallResult> {
     const action = String(args.action);
+    if (!TAB_ACTIONS.has(action))
+      return failure("EGO_INVALID_ARGUMENT", `unknown tabs action: ${action}`);
     const task = await this.resolveTask(args);
     return this.withSpace(`space:${task.spaceId}`, async () => {
       if (action === "list") {
@@ -443,7 +562,46 @@ export class McpRuntime {
     if (name === "fill_form") return this.fillForm(page, args);
     if (name === "wait") return this.wait(page, args);
     if (name === "network") return this.network(page, args);
+    if (name === "auth_state") return this.authState(page, args);
     return failure("EGO_MCP_FAILED", `unknown tool: ${name}`);
+  }
+
+  private async authState(page: any, args: Record<string, unknown>) {
+    const action = String(args.action);
+    const origins = Array.isArray(args.origins)
+      ? args.origins.map((origin) => String(origin))
+      : undefined;
+    if (action === "export") {
+      const result = await page.exportStorageState(origins ? { origins } : {});
+      return text({
+        bundleId: result?.bundleId,
+        origins: result?.origins ?? 0,
+        keys: result?.keys ?? 0,
+        bytes: result?.bytes ?? 0,
+      });
+    }
+    if (action === "import") {
+      const bundleId = typeof args.bundleId === "string" ? args.bundleId : "";
+      if (!bundleId)
+        return failure(
+          "EGO_INVALID_ARGUMENT",
+          "auth_state import requires bundleId",
+        );
+      const options: { origins?: string[]; merge?: boolean } = {};
+      if (origins) options.origins = origins;
+      if (args.merge !== undefined) options.merge = Boolean(args.merge);
+      const result = await page.importStorageState(bundleId, options);
+      return text({
+        origins: result?.origins ?? 0,
+        cookies: result?.cookies ?? 0,
+        keys: result?.keys ?? 0,
+        skipped: Array.isArray(result?.skipped) ? result.skipped : [],
+      });
+    }
+    return failure(
+      "EGO_INVALID_ARGUMENT",
+      `unknown auth_state action: ${action}`,
+    );
   }
 
   private async act(page: any, args: Record<string, unknown>) {
