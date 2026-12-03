@@ -113,6 +113,8 @@ cairn doctor
 proxy reachability, state-dir permissions, host status, profile isolation, MCP
 availability and disk space. `--strict` turns warnings into a non-zero exit.
 
+Packaging, upgrade, rollback and signing details: [Release and installation](docs/release.md).
+
 ## Quick start
 
 Run a script from stdin:

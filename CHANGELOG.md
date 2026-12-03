@@ -7,6 +7,19 @@ Cairn releases use `0.1.N`. The harness API and the printed Skill guide keep
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
+## Unreleased
+
+- Cairn is the independent project name and primary command: `cairn` runs
+  every subcommand (`open`, `stop`, `status`, `doctor`, `skill`, `mcp`), and
+  `ego-browser` is shipped as the separate `cairn-ego-compat` package whose
+  shim forwards argv, stdio and the exit code to `cairn`.
+- `CAIRN_*` is the primary environment prefix; `EGO_*` keeps working through
+  an alias layer that logs a one-time deprecation warning.
+- Document the default security policy, credentials, isolation and audit in
+  SECURITY.md; add the 11-tool MCP reference in `docs/mcp.md`, the install,
+  upgrade, rollback and signing guide in `docs/release.md`, and a Chinese
+  README (`README.zh-CN.md`).
+
 ## 0.1.0 — 2026-12-03
 
 - Rename the project to **Cairn**; the GitHub repository is now

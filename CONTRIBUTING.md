@@ -79,6 +79,8 @@ Every behavior change needs a test. Unit tests live next to the code
   check.
 - Documentation changes stay consistent across [README.md](README.md),
   [docs/mcp.md](docs/mcp.md), [NOTICE](NOTICE) and [SECURITY.md](SECURITY.md).
+- Release-affecting changes update [docs/release.md](docs/release.md) (artifacts,
+  install/upgrade, signing state) and [CHANGELOG.md](CHANGELOG.md) together.
 
 ## Commits and pull requests
 
