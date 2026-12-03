@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,29 +7,25 @@
   <style>
     :root {
       --bg: #0F172A;
-      --bg-deep: #020617;
       --text-main: #F8FAFC;
       --text-muted: #94A3B8;
       --border: #475569;
       --card-bg: #1E293B;
       --accent: #22C55E;
-      --accent-bg: #0F172A;
       --ring: #FFFFFF;
+      --grid: 8px;
     }
-    @media (prefers-color-scheme: light) {
-      :root {
-        --bg: #F1F5F9;
-        --bg-deep: #FFFFFF;
-        --text-main: #0F172A;
-        --text-muted: #64748B;
-        --border: #CBD5E1;
-        --card-bg: #FFFFFF;
-        --accent: #16A34A;
-        --accent-bg: #F1F5F9;
-        --ring: #0F172A;
-      }
+    html[data-theme="light"] {
+      --bg: #F1F5F9;
+      --text-main: #0F172A;
+      --text-muted: #64748B;
+      --border: #CBD5E1;
+      --card-bg: #FFFFFF;
+      --accent: #16A34A;
+      --ring: #0F172A;
     }
     * { box-sizing: border-box; }
+    html, body { height: 100%; }
     .visually-hidden {
       position: absolute;
       width: 1px;
@@ -41,7 +37,6 @@
       white-space: nowrap;
       border: 0;
     }
-    html, body { height: 100%; }
     body {
       margin: 0;
       padding: 0;
@@ -54,50 +49,93 @@
       flex-direction: column;
       align-items: center;
       min-height: 100%;
-      padding: 64px 24px;
+      padding: 24px var(--grid);
+      color-scheme: dark;
     }
     @media (prefers-reduced-motion: reduce) {
       * { transition: none !important; animation: none !important; }
     }
     .container {
       width: 100%;
-      max-width: 480px;
-      text-align: center;
+      max-width: 880px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: auto auto auto;
+      gap: var(--grid);
     }
-    header.brand {
-      margin-bottom: 40px;
+    .brand-row {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
     }
-    header.brand img {
-      width: 88px;
-      height: 88px;
-      display: block;
-      margin: 0 auto 12px;
-      border-radius: 12px;
+    .brand-row img {
+      width: 48px;
+      height: 48px;
+      flex: 0 0 auto;
     }
-    header.brand h1 {
+    .brand-col {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .brand-col h1 {
       margin: 0;
       font-size: 28px;
       font-weight: 600;
       letter-spacing: -0.02em;
     }
-    header.brand p {
-      margin: 8px 0 0;
+    .brand-col p {
+      margin: 0;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 11px;
       color: var(--text-muted);
     }
-    main {
-      width: 100%;
+    .runtime-status {
+      grid-column: 3;
+      grid-row: 2 / span 2;
       display: flex;
       flex-direction: column;
-      align-items: center;
-      gap: 32px;
+      gap: 12px;
+      padding: 16px;
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: var(--text-muted);
     }
-    .search {
+    .runtime-status div {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .runtime-status div span:first-child {
+      color: var(--text-muted);
+    }
+    .runtime-status div span:last-child {
+      color: var(--text-main);
+      text-align: right;
+    }
+    .runtime-status .dot::before {
+      content: "";
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      margin-right: 6px;
+      vertical-align: -2px;
+    }
+    .search-col {
+      grid-column: 1 / span 2;
+    }
+    .search-col form {
       position: relative;
-      width: 100%;
     }
-    .search input {
+    .search-col input {
       width: 100%;
       padding: 12px 16px;
       background: var(--card-bg);
@@ -108,18 +146,18 @@
       outline: none;
       transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
-    .search input::placeholder {
+    .search-col input::placeholder {
       color: var(--text-muted);
     }
-    .search input:focus {
+    .search-col input:focus {
       border-color: var(--accent);
       box-shadow: 0 0 0 2px var(--ring), 0 0 0 4px var(--accent);
     }
     nav.cards {
+      grid-column: 1 / span 2;
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 16px;
-      width: 100%;
+      gap: 12px;
     }
     nav.cards a {
       display: block;
@@ -135,7 +173,7 @@
     nav.cards a:hover {
       background: var(--accent);
       border-color: var(--accent);
-      color: var(--accent-bg);
+      color: var(--bg);
     }
     nav.cards a:focus-visible {
       outline: 2px solid var(--ring);
@@ -149,16 +187,19 @@
       color: var(--text-main);
     }
     nav.cards a:hover strong {
-      color: var(--accent-bg);
+      color: var(--bg);
     }
     footer.status {
-      margin-top: auto;
-      padding-top: 40px;
+      grid-column: 1 / -1;
+      padding-top: 16px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 11px;
       color: var(--text-muted);
       border-top: 1px solid var(--border);
-      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
     }
     footer.status::before {
       content: "";
@@ -174,36 +215,45 @@
 </head>
 <body>
   <div class="container">
-    <header class="brand">
-      <img src="./cairn.svg" alt="Cairn logo" width="88" height="88">
-      <h1>Cairn</h1>
-      <p>A quiet cockpit for AI agents on Linux.</p>
+    <header class="brand-row">
+      <img src="./cairn.svg" alt="Cairn logo" width="48" height="48">
+      <div class="brand-col">
+        <h1>Cairn</h1>
+        <p>A quiet cockpit for AI agents on Linux.</p>
+      </div>
     </header>
 
-    <main>
-      <form class="search" id="searchForm" role="search">
+    <div class="runtime-status">
+      <div class="dot"><span>Runtime</span><span>Ready</span></div>
+      <div><span>Chrome/CDP</span><span>Active</span></div>
+      <div><span>Theme</span><span>Dark</span></div>
+      <div><span>Sessions</span><span>0</span></div>
+    </div>
+
+    <div class="search-col">
+      <form id="searchForm" role="search">
         <label for="urlInput" class="visually-hidden">Enter URL or search</label>
         <input type="text" id="urlInput" placeholder="Enter URL or search..." autocomplete="off">
       </form>
+    </div>
 
-      <nav class="cards" aria-label="Documentation links">
-        <a href="https://github.com/tomato991/cairn-browser">
-          <strong>Docs</strong>
-          Read the README
-        </a>
-        <a href="https://github.com/tomato991/cairn-browser/blob/main/docs/mcp.md">
-          <strong>MCP</strong>
-          Protocol docs
-        </a>
-        <a href="https://github.com/tomato991/cairn-browser/blob/main/SECURITY.md">
-          <strong>Security</strong>
-          Policy
-        </a>
-      </nav>
-    </main>
+    <nav class="cards" aria-label="Documentation links">
+      <a href="https://github.com/tomato991/cairn-browser">
+        <strong>Docs</strong>
+        Read the README
+      </a>
+      <a href="https://github.com/tomato991/cairn-browser/blob/main/docs/mcp.md">
+        <strong>MCP</strong>
+        Protocol docs
+      </a>
+      <a href="https://github.com/tomato991/cairn-browser/blob/main/SECURITY.md">
+        <strong>Security</strong>
+        Policy
+      </a>
+    </nav>
+
+    <footer class="status">Local runtime ready</footer>
   </div>
-
-  <footer class="status">Local runtime ready · Chrome/CDP</footer>
 
   <script>
     document.getElementById('searchForm').addEventListener('submit', function (e) {
