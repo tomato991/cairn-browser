@@ -120,7 +120,7 @@ test("headless detection follows the override and the display", () => {
 
 test("chrome arguments include stability flags and a final about:blank", () => {
   const headless = chromeArguments("/tmp/p", true, { EGO_LINUX_HEADLESS: "1" });
-  assert.ok(headless.includes("--class=EgoBrowser"));
+  assert.ok(headless.includes("--class=Cairn"));
   assert.ok(headless.includes("--disable-component-update"));
   assert.ok(headless.includes("--disable-domain-reliability"));
   assert.ok(!headless.includes("--disable-gpu"));

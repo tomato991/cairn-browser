@@ -312,7 +312,7 @@ export function chromeArguments(
   return [
     "--remote-debugging-pipe",
     `--user-data-dir=${profile}`,
-    "--class=EgoBrowser",
+    "--class=Cairn",
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-background-networking",

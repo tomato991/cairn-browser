@@ -6,14 +6,19 @@
   <title>Cairn</title>
   <style>
     :root {
-      --bg: #0B0F14;
-      --panel: #11161D;
-      --raised: #1A212B;
-      --text: #E6E8EB;
-      --muted: #9AA4B2;
-      --border: #26303C;
+      --bg: #0B1220;
+      --panel: #111A2B;
+      --raised: #16223A;
+      --text: #E8EDF7;
+      --muted: #94A3B8;
+      --border: #22314A;
       --accent: #22C55E;
       --ring: #22C55E;
+      --sidebar: #0E1626;
+      --divider: #1E2A40;
+      --grid: rgba(148, 163, 184, 0.04);
+      --card-hover: #16223A;
+      --card-hover-border: #2E4160;
     }
     html[data-theme="light"] {
       --bg: #F3F4F6;
@@ -24,6 +29,11 @@
       --border: #D1D5DB;
       --accent: #16A34A;
       --ring: #16A34A;
+      --sidebar: #FFFFFF;
+      --divider: #D1D5DB;
+      --grid: transparent;
+      --card-hover: #E5E7EB;
+      --card-hover-border: #9CA3AF;
     }
     * { box-sizing: border-box; }
     html, body { height: 100%; }
@@ -33,12 +43,19 @@
       height: 100vh;
       margin: 0;
       overflow: hidden;
-      background: var(--bg);
+      background:
+        linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 40px 40px,
+        linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 40px 40px,
+        radial-gradient(1200px 600px at 20% -10%, #16223A 0%, transparent 60%),
+        #0B1220;
       color: var(--text);
       font: 13px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
       color-scheme: dark;
     }
-    html[data-theme="light"] body { color-scheme: light; }
+    html[data-theme="light"] body {
+      background: var(--bg);
+      color-scheme: light;
+    }
     .visually-hidden {
       position: absolute;
       width: 1px;
@@ -61,8 +78,8 @@
       gap: 8px;
       height: 100vh;
       padding: 16px 0;
-      border-right: 1px solid var(--border);
-      background: var(--panel);
+      border-right: 1px solid var(--divider);
+      background: var(--sidebar);
     }
     .brand {
       display: grid;
@@ -225,10 +242,12 @@
       text-decoration: none;
       transition: background-color 120ms ease-out, border-color 120ms ease-out;
     }
-    .card:hover { background: var(--raised); border-color: var(--accent); }
+    .card:hover {
+      background: var(--card-hover);
+      border-color: var(--card-hover-border);
+    }
     .card strong { font-size: 13px; font-weight: 600; }
     .card span { font-size: 11px; color: var(--muted); }
-    .card:hover span { color: var(--text); }
 
     .telemetry {
       padding: 16px;
