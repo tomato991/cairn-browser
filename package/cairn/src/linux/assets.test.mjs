@@ -54,7 +54,7 @@ test("the build copies the icon, home page and theme manifest", async () => {
     ),
   );
   assert.equal(themeManifest.manifest_version, 3);
-  assert.deepEqual(themeManifest.theme.colors.frame, [15, 19, 21]);
+  assert.deepEqual(themeManifest.theme.colors.frame, [15, 23, 42]);
 
   const home = await readFile(join(bundledAssets, "home.html"), "utf8");
   assert.match(home, /src="\.\/cairn\.svg"/);
