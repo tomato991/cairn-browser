@@ -132,6 +132,9 @@ HELP=$("$HELPER_PATH" --help) || die "ego-browser --help failed"
 printf '%s\n' "$HELP" | head -n 1
 
 log "Installed $HELPER_PATH"
+
+log "Running ego-browser doctor ..."
+"$HELPER_PATH" doctor || log "warning: ego-browser doctor reported problems"
 case ":$PATH:" in
 *":$BIN_DIR:"*) : ;;
 *) log "warning: $BIN_DIR is not on PATH; add it to your shell profile" ;;

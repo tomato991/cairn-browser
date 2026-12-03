@@ -27,6 +27,16 @@ EOF
 
 `page.screenshot({ marks: true })` draws `@ref` number labels (max 200) on the image and removes them before returning; `{ marks: { refs: ["@12"] } }` annotates only selected refs.
 
+## Diagnostics
+
+`ego-browser doctor` checks Node 22+, the Chrome binary and version policy
+(default major range 140-170, override with `EGO_CHROME_MIN_VERSION` /
+`EGO_CHROME_MAX_VERSION`), `--remote-debugging-pipe` with a short headless
+probe, the display, local proxy reachability (TCP connect only), state-dir
+permissions, host status, profile isolation, MCP availability and disk space.
+`--json` prints only JSON on stdout and diagnostics on stderr; any `fail` exits
+1, and `--strict` turns warnings into failures.
+
 ## MCP server
 
 `ego-browser mcp` serves the browser helpers over MCP stdio (newline-delimited

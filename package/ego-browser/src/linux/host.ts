@@ -65,6 +65,7 @@ import {
   type StorageOrigin,
 } from "../security/storage-state.js";
 import { LinuxSnapshot, type SnapshotFrame } from "./snapshot-ax.js";
+import { describeChromeSupport, parseChromeVersion } from "./chrome-version.js";
 import { HOST_VERSION } from "./host-version.js";
 import type { DiffBaseline } from "./snapshot-diff.js";
 import {
@@ -151,6 +152,12 @@ export class LinuxHost {
   private store?: SpaceStore;
   private cookieStore?: CookieBundleStore;
   private storageBundles?: StorageStateBundleStore;
+  private chromeVersion?: {
+    version: string;
+    supported: boolean;
+    reason: string;
+    testedRange: string;
+  };
   private locks?: AccountLocks;
   private generation = 0;
   private recovering?: Promise<void>;
@@ -1120,6 +1127,36 @@ export class LinuxHost {
       await detach();
       return { frames: [], detach };
     }
+  }
+  /**
+   * Record the running Chrome version and apply the version policy. Outside
+   * the tested range the host still starts (an audit entry explains why);
+   * EGO_CHROME_STRICT_VERSION=1 turns that into a startup failure.
+   */
+  async loadChromeVersionPolicy() {
+    const identity = await this.browserIdentity();
+    const raw = identity?.version ?? "";
+    const parsed =
+      parseChromeVersion(raw) ?? parseChromeVersion(identity?.ua ?? "");
+    const support = describeChromeSupport(parsed);
+    const info = {
+      version: raw || "unknown",
+      ...support,
+    };
+    this.chromeVersion = info;
+    await this.auditWrite({
+      action: "chrome.version",
+      decision: "allow",
+      ...(support.supported ? {} : { reason: "unsupported_chrome_version" }),
+      result: {
+        version: info.version,
+        supported: support.supported,
+        testedRange: support.testedRange,
+      },
+    });
+    if (!support.supported && process.env.EGO_CHROME_STRICT_VERSION === "1")
+      throw egoError("EGO_UNSUPPORTED_CHROME_VERSION", support.reason);
+    return info;
   }
   private attachAx(targetId: string): Promise<string> {
     const known = this.axSessions.get(targetId);
@@ -3033,6 +3070,7 @@ export class LinuxHost {
           recovering: Boolean(this.recovering),
           recoveryKey: this.recoveryKey,
           recoveredFrom: this.recoveredFrom,
+          ...(this.chromeVersion ? { chromeVersion: this.chromeVersion } : {}),
         };
       case "dialogs":
         return { dialogs: this.dialogHistory.slice(-20) };
@@ -4031,10 +4069,12 @@ export async function runLinuxHost(directory: string) {
       if (!host) {
         host = new LinuxHost(next, directory);
         await next.bridge.call("Target.setDiscoverTargets", { discover: true });
+        await host.loadChromeVersionPolicy();
         await host.bootstrap(undefined);
       } else {
         void previousChrome;
         await host.restartChrome(next, reason);
+        await host.loadChromeVersionPolicy();
       }
       await supervisorLog.append({
         event: "restart",
@@ -4061,6 +4101,7 @@ export async function runLinuxHost(directory: string) {
       chrome = await launchChrome(directory);
       watchChrome(chrome);
       host = new LinuxHost(chrome, directory);
+      await host.loadChromeVersionPolicy();
       await host.loadLocks();
       if (saved) policy.restore(saved.restartTimestamps ?? []);
       await chrome.bridge.call("Target.setDiscoverTargets", { discover: true });

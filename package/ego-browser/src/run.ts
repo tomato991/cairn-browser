@@ -10,6 +10,7 @@ import {
   stderr as processStderr,
 } from "node:process";
 import { parse } from "acorn";
+import { runDoctor } from "./linux/doctor.js";
 
 import { formatCliLogValue } from "./format.js";
 import { runMcpServer } from "./mcp/server.js";
@@ -58,6 +59,9 @@ Helpers are pre-imported and the browser connection is prepared automatically.
 Commands:
   ego-browser mcp        serve browser tools over MCP stdio
   ego-browser skill      print the usage guide
+  ego-browser doctor [--json] [--strict]
+                         diagnose Node, Chrome, pipe, display, proxy, state,
+                         host, MCP and disk; --strict treats warnings as errors
   ego-browser status     report whether the shared Linux host is running
   ego-browser stop       stop the shared Linux host
   ego-browser open [URL] open URL (default about:blank) in a Chrome window
@@ -72,6 +76,7 @@ export const USAGE = `Usage:
   JS
 
   ego-browser open [URL]
+  ego-browser doctor [--json] [--strict]
 `;
 
 export async function runMain(options: RunMainOptions = {}) {
@@ -120,6 +125,19 @@ export async function runMain(options: RunMainOptions = {}) {
         "ego-browser: the host is headless, so the window is not visible; set EGO_LINUX_HEADLESS=0 in a desktop session to see it.\n",
       );
     return 0;
+  }
+  if (argv[0] === "doctor") {
+    const flags = argv.slice(1);
+    if (flags.some((flag) => flag !== "--json" && flag !== "--strict")) {
+      write(stderr, USAGE);
+      return 2;
+    }
+    return runDoctor({
+      json: flags.includes("--json"),
+      strict: flags.includes("--strict"),
+      stdout,
+      stderr,
+    });
   }
   if (argv.length === 1 && argv[0] === "status") {
     const status = await linuxHostStatus();

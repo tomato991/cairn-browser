@@ -53,6 +53,9 @@ const RESULT_KEYS = new Set([
   "bundleId",
   "origins",
   "keys",
+  "version",
+  "supported",
+  "testedRange",
 ]);
 const MAX_FIELD_CHARS = 256;
 const MAX_ARRAY_ITEMS = 20;

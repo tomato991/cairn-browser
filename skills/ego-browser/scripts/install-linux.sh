@@ -133,6 +133,9 @@ printf '%s\n' "$HELP" | head -n 1
 
 log "Installed $HELPER_PATH"
 
+log "Running ego-browser doctor ..."
+"$HELPER_PATH" doctor || log "warning: ego-browser doctor reported problems"
+
 APPS_DIR="$HOME/.local/share/applications"
 ICON_DIR="$HOME/.local/share/icons/hicolor/512x512/apps"
 ICON_PATH="$ICON_DIR/ego-browser.png"
