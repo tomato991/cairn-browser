@@ -1,20 +1,33 @@
-// Minimal read-only agent overlay: one status bar plus an optional ref
+// Minimal read-only agent overlay: one status card plus an optional ref
 // highlight. Scripts only write text and numbers; nothing is read back and no
 // event listeners are installed.
 
+import {
+  OVERLAY_STYLE,
+  highlightHtml,
+  overlayHtml,
+  type OverlayState,
+} from "./overlay-design.js";
 import { parseRef } from "./ref-map.js";
 
+export type { OverlayState } from "./overlay-design.js";
+
 export const DEFAULT_OVERLAY_TEXT = "Agent is working…";
+export const DEFAULT_OVERLAY_STATE: OverlayState = "working";
 export const MAX_OVERLAY_TEXT_LENGTH = 120;
+export const MAX_OVERLAY_DETAIL_LENGTH = 80;
 export const MAX_OVERLAY_TTL_MS = 60_000;
+export const OVERLAY_STYLE_SELECTOR = "style[data-cairn-overlay-style]";
 export const OVERLAY_BAR_ID = "__ego_overlay_bar";
-export const OVERLAY_BOX_ID = "__ego_overlay_box";
-export const OVERLAY_TAG_ID = "__ego_overlay_tag";
-export const OVERLAY_MARK_IDS = [
-  OVERLAY_BAR_ID,
-  OVERLAY_BOX_ID,
-  OVERLAY_TAG_ID,
-] as const;
+export const OVERLAY_HIGHLIGHT_ID = "__ego_overlay_highlight";
+export const OVERLAY_MARK_IDS = [OVERLAY_BAR_ID, OVERLAY_HIGHLIGHT_ID] as const;
+
+const OVERLAY_STATES: readonly OverlayState[] = [
+  "idle",
+  "working",
+  "done",
+  "error",
+];
 
 export type OverlayRect = {
   x: number;
@@ -24,6 +37,8 @@ export type OverlayRect = {
 };
 export type NormalizedOverlay = {
   text: string;
+  state: OverlayState;
+  detail?: string;
   refId?: string;
   ttlMs?: number;
 };
@@ -40,6 +55,10 @@ export function truncateOverlayText(text: string): string {
   return Array.from(text).slice(0, MAX_OVERLAY_TEXT_LENGTH).join("");
 }
 
+export function truncateOverlayDetail(text: string): string {
+  return Array.from(text).slice(0, MAX_OVERLAY_DETAIL_LENGTH).join("");
+}
+
 /** Validate public overlay options; invalid values raise TypeError. */
 export function normalizeOverlayOptions(
   options: unknown,
@@ -47,12 +66,35 @@ export function normalizeOverlayOptions(
 ): NormalizedOverlay {
   if (!options || typeof options !== "object" || Array.isArray(options))
     throw new TypeError("page.overlay options must be an object");
-  const raw = options as { text?: unknown; ref?: unknown; ttlMs?: unknown };
+  const raw = options as {
+    text?: unknown;
+    ref?: unknown;
+    ttlMs?: unknown;
+    state?: unknown;
+    detail?: unknown;
+  };
   let text: string;
   if (raw.text === undefined) text = defaultOverlayText(env);
   else if (typeof raw.text === "string") text = raw.text;
   else throw new TypeError("page.overlay text must be a string");
   text = truncateOverlayText(text);
+  let state: OverlayState = DEFAULT_OVERLAY_STATE;
+  if (raw.state !== undefined) {
+    if (
+      typeof raw.state !== "string" ||
+      !OVERLAY_STATES.includes(raw.state as OverlayState)
+    )
+      throw new TypeError(
+        `page.overlay state must be one of ${OVERLAY_STATES.join(", ")}`,
+      );
+    state = raw.state as OverlayState;
+  }
+  let detail: string | undefined;
+  if (raw.detail !== undefined) {
+    if (typeof raw.detail !== "string")
+      throw new TypeError("page.overlay detail must be a string");
+    detail = truncateOverlayDetail(raw.detail);
+  }
   let refId: string | undefined;
   if (raw.ref !== undefined) {
     const parsed = parseRef(raw.ref);
@@ -74,7 +116,13 @@ export function normalizeOverlayOptions(
       );
     ttlMs = raw.ttlMs as number;
   }
-  return { text, ...(refId ? { refId } : {}), ...(ttlMs ? { ttlMs } : {}) };
+  return {
+    text,
+    state,
+    ...(detail !== undefined ? { detail } : {}),
+    ...(refId ? { refId } : {}),
+    ...(ttlMs ? { ttlMs } : {}),
+  };
 }
 
 export function overlayFailure(reason: unknown): {
@@ -93,6 +141,20 @@ function removeIdsExpression(
   return `for (const id of ${JSON.stringify(ids)}) document.getElementById(id)?.remove();`;
 }
 
+/**
+ * Inject the design-system stylesheet into the current document exactly once.
+ * `clearOverlay` leaves the inert sheet in place so later overlays do not
+ * re-inject it.
+ */
+function styleInjectionExpression(): string {
+  return `if (!document.querySelector(${JSON.stringify(OVERLAY_STYLE_SELECTOR)})) {
+  const style = document.createElement("style");
+  style.setAttribute("data-cairn-overlay-style", "");
+  style.textContent = ${JSON.stringify(OVERLAY_STYLE)};
+  (document.head || document.documentElement).appendChild(style);
+}`;
+}
+
 function scheduleRemoval(ids: string[], token: string, ttlMs: number): string {
   return `setTimeout(() => {
     for (const id of ${JSON.stringify(ids)}) {
@@ -102,56 +164,63 @@ function scheduleRemoval(ids: string[], token: string, ttlMs: number): string {
   }, ${ttlMs});`;
 }
 
-/** Status bar in the page's bottom-right corner. */
-export function overlayBarExpression(text: string, ttlMs?: number): string {
+/** Status card in the page's bottom-right corner. */
+export function overlayBarExpression(
+  text: string,
+  ttlMs?: number,
+  state: OverlayState = DEFAULT_OVERLAY_STATE,
+  detail?: string,
+): string {
   const token = `bar-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const markup = overlayHtml({ text, state, detail });
   return `(() => {
+  ${styleInjectionExpression()}
   ${removeIdsExpression()}
-  const el = document.createElement("div");
+  const host = document.createElement("div");
+  host.innerHTML = ${JSON.stringify(markup)};
+  const el = host.firstElementChild;
+  if (!el) return null;
   el.id = ${JSON.stringify(OVERLAY_BAR_ID)};
-  el.setAttribute("data-ego-overlay", "bar");
   el.setAttribute("data-ego-overlay-token", ${JSON.stringify(token)});
-  el.textContent = ${JSON.stringify(text)};
-  el.style.cssText = "position:fixed;right:16px;bottom:16px;pointer-events:none;z-index:2147483647;background:rgba(17,17,17,0.88);color:#fff;font:600 12px/18px system-ui,sans-serif;padding:6px 10px;border-radius:6px;box-shadow:0 2px 8px rgba(0,0,0,0.35);max-width:60vw;white-space:pre-wrap;word-break:break-word";
   (document.documentElement || document.body).appendChild(el);
   ${ttlMs === undefined ? "" : scheduleRemoval([OVERLAY_BAR_ID], token, ttlMs)}
   return el.id;
 })()`;
 }
 
-/** Highlight box and @ref label around one element. */
+/** Highlight outline and @ref label around one element. */
 export function overlayHighlightExpression(
   refId: string,
   rect: OverlayRect,
   ttlMs?: number,
+  state: OverlayState = DEFAULT_OVERLAY_STATE,
 ): string {
   const token = `mark-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const markup = highlightHtml({ ref: `@${refId}`, state });
   const x = Math.round(rect.x);
   const y = Math.round(rect.y);
   const width = Math.max(0, Math.round(rect.width));
   const height = Math.max(0, Math.round(rect.height));
   return `(() => {
-  ${removeIdsExpression([OVERLAY_BOX_ID, OVERLAY_TAG_ID])}
-  const box = document.createElement("div");
-  box.id = ${JSON.stringify(OVERLAY_BOX_ID)};
-  box.setAttribute("data-ego-overlay-mark", "box");
-  box.setAttribute("data-ego-overlay-token", ${JSON.stringify(token)});
-  box.style.cssText = "position:fixed;pointer-events:none;z-index:2147483647;left:${x}px;top:${y}px;width:${width}px;height:${height}px;border:2px solid #ff2d55;border-radius:3px;box-shadow:0 0 0 2px rgba(255,45,85,0.25)";
-  const tag = document.createElement("div");
-  tag.id = ${JSON.stringify(OVERLAY_TAG_ID)};
-  tag.setAttribute("data-ego-overlay-mark", "tag");
-  tag.setAttribute("data-ego-overlay-token", ${JSON.stringify(token)});
-  tag.textContent = ${JSON.stringify(`@${refId}`)};
-  tag.style.cssText = "position:fixed;pointer-events:none;z-index:2147483647;left:${x}px;top:${Math.max(0, y - 20)}px;background:#ff2d55;color:#fff;font:600 12px/16px monospace;padding:1px 4px;border-radius:3px;box-shadow:0 0 0 2px #fff";
-  const root = document.documentElement || document.body;
-  root.appendChild(box);
-  root.appendChild(tag);
-  ${ttlMs === undefined ? "" : scheduleRemoval([OVERLAY_BOX_ID, OVERLAY_TAG_ID], token, ttlMs)}
-  return [box.id, tag.id];
+  ${styleInjectionExpression()}
+  ${removeIdsExpression([OVERLAY_HIGHLIGHT_ID])}
+  const host = document.createElement("div");
+  host.innerHTML = ${JSON.stringify(markup)};
+  const el = host.firstElementChild;
+  if (!el) return null;
+  el.id = ${JSON.stringify(OVERLAY_HIGHLIGHT_ID)};
+  el.setAttribute("data-ego-overlay-token", ${JSON.stringify(token)});
+  el.style.left = "${x}px";
+  el.style.top = "${y}px";
+  el.style.width = "${width}px";
+  el.style.height = "${height}px";
+  (document.documentElement || document.body).appendChild(el);
+  ${ttlMs === undefined ? "" : scheduleRemoval([OVERLAY_HIGHLIGHT_ID], token, ttlMs)}
+  return el.id;
 })()`;
 }
 
-/** Remove bar, highlight box and label. */
+/** Remove the status card and the ref highlight. */
 export function clearOverlayExpression(): string {
   return `(() => {
   ${removeIdsExpression()}

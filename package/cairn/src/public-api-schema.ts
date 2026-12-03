@@ -354,13 +354,22 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
   },
   {
     name: "Page.overlay",
-    signature: "await page.overlay({ text?, ref?, ttlMs? })",
+    signature: "await page.overlay({ text?, state?, detail?, ref?, ttlMs? })",
     summary:
-      "Show a read-only status bar in the bottom-right corner and optionally highlight one snapshot ref. Text is written with textContent; the overlay never accepts clicks.",
+      "Show a read-only status card in the bottom-right corner and optionally highlight one snapshot ref. The card renders text, an idle/working/done/error state and an optional detail line through escaped markup; the overlay never accepts clicks.",
     options: {
       text: option(
         "string",
         'Status text; defaults to "Agent is working…" and is truncated to 120 characters.',
+      ),
+      state: option(
+        "string",
+        "Visual state of the status card; defaults to working.",
+        ["idle", "working", "done", "error"],
+      ),
+      detail: option(
+        "string",
+        "Optional secondary line, such as the current step; truncated to 80 characters.",
       ),
       ref: option(
         "refTarget",

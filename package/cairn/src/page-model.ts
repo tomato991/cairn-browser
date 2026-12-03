@@ -134,6 +134,7 @@ import {
   overlayBarExpression,
   overlayFailure,
   overlayHighlightExpression,
+  type OverlayState,
 } from "./overlay.js";
 import { invokeEgo, probeAgentControl } from "./ego-errors.js";
 import {
@@ -693,9 +694,17 @@ export type PageOverlayOptions = {
   text?: string;
   ref?: string | number;
   ttlMs?: number;
+  state?: OverlayState;
+  detail?: string;
 };
 export type PageOverlayResult =
-  | { shown: true; text: string; ref?: string }
+  | {
+      shown: true;
+      text: string;
+      state: OverlayState;
+      ref?: string;
+      refSkipped?: string;
+    }
   | { shown: false; reason: string };
 export type PageClearOverlayResult =
   | { cleared: true }
@@ -2402,9 +2411,10 @@ class Page {
   }
 
   /**
-   * Show a read-only status bar in the bottom-right corner and, optionally,
-   * highlight one snapshot ref. Values are written with textContent; nothing
-   * is read back and no event listeners are installed.
+   * Show a read-only status card in the bottom-right corner and, optionally,
+   * highlight one snapshot ref. The card renders text, state and detail through
+   * the design-system markup (escaped); nothing is read back and no event
+   * listeners are installed.
    */
   async overlay(options: PageOverlayOptions = {}): Promise<PageOverlayResult> {
     validatePublicApiOptions("Page.overlay", options);
@@ -2430,6 +2440,7 @@ class Page {
             rect: { x: number; y: number; width: number; height: number };
           }
         | undefined;
+      let refSkipped: string | undefined;
       if (normalized.refId) {
         try {
           const registry = this.#services.pageRefs.forTarget(page.targetId);
@@ -2455,38 +2466,52 @@ class Page {
             },
           };
         } catch (error) {
-          return overlayFailure(`ref @${normalized.refId} is not rendered`);
+          // An unknown or vanished ref degrades to the status card alone.
+          refSkipped = `ref @${normalized.refId} is not rendered`;
         }
       }
       try {
         await this.#services.cdp(
           "Runtime.evaluate",
           {
-            expression: overlayBarExpression(normalized.text, normalized.ttlMs),
+            expression: overlayBarExpression(
+              normalized.text,
+              normalized.ttlMs,
+              normalized.state,
+              normalized.detail,
+            ),
             returnByValue: true,
           },
           sessionId,
         );
         if (highlight) {
-          await this.#services.cdp(
-            "Runtime.evaluate",
-            {
-              expression: overlayHighlightExpression(
-                highlight.refId,
-                highlight.rect,
-                normalized.ttlMs,
-              ),
-              returnByValue: true,
-            },
-            highlight.sessionId,
-          );
-          if (highlight.sessionId !== sessionId)
-            this.#overlayFrameSession = highlight.sessionId;
+          try {
+            await this.#services.cdp(
+              "Runtime.evaluate",
+              {
+                expression: overlayHighlightExpression(
+                  highlight.refId,
+                  highlight.rect,
+                  normalized.ttlMs,
+                  normalized.state,
+                ),
+                returnByValue: true,
+              },
+              highlight.sessionId,
+            );
+            if (highlight.sessionId !== sessionId)
+              this.#overlayFrameSession = highlight.sessionId;
+          } catch (error) {
+            // Keep the status card when only the highlight cannot be drawn.
+            refSkipped = `ref @${normalized.refId} could not be highlighted`;
+          }
         }
         return {
           shown: true,
           text: normalized.text,
-          ...(normalized.refId ? { ref: `@${normalized.refId}` } : {}),
+          state: normalized.state,
+          ...(highlight ? { ref: `@${normalized.refId}` } : {}),
+          ...(refSkipped ? { refSkipped } : {}),
         };
       } catch (error) {
         await this.#services

@@ -100,7 +100,7 @@ set reported.
 | **Semantic table/list output** | Done | `1542472` | Text tables compressed into row summaries; full table tokens -61%; interactive refs preserved; legacy output byte-identical. |
 | **Chrome version policy + doctor** | Done | `a4df950` | parse/compare/range 140-170; `ego-browser doctor [--json] [--strict]` 11 checks; strict refuses an out-of-range version. |
 | **Auth state import/export** | Done | `73e9879` | Encrypted cookies, localStorage, and sessionStorage bundles; AES-GCM; `0600`; no plaintext in audit or bundle; strict denied. |
-| **Minimal agent overlay** | Done | `0971d28` | Read-only status pill plus ref highlight; `textContent` only; TTL; clear; no page-content trust. |
+| **Minimal agent overlay** | Done | `0971d28` | Read-only status card (text/state/detail) plus ref highlight; escaped markup; one stylesheet per document/frame; TTL; clear; no page-content trust. |
 
 ### Known gaps from Phase 3
 

@@ -2,20 +2,23 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   clearOverlayExpression,
+  DEFAULT_OVERLAY_STATE,
   DEFAULT_OVERLAY_TEXT,
+  MAX_OVERLAY_DETAIL_LENGTH,
   MAX_OVERLAY_TEXT_LENGTH,
   MAX_OVERLAY_TTL_MS,
   normalizeOverlayOptions,
   OVERLAY_BAR_ID,
-  OVERLAY_BOX_ID,
-  OVERLAY_TAG_ID,
+  OVERLAY_HIGHLIGHT_ID,
+  OVERLAY_STYLE_SELECTOR,
   overlayBarExpression,
   overlayFailure,
   overlayHighlightExpression,
 } from "../dist/src/overlay.js";
 
-test("defaults to the working text and allows an env override", () => {
+test("defaults to the working state and allows an env text override", () => {
   assert.equal(normalizeOverlayOptions({}).text, DEFAULT_OVERLAY_TEXT);
+  assert.equal(normalizeOverlayOptions({}).state, DEFAULT_OVERLAY_STATE);
   assert.equal(
     normalizeOverlayOptions({}, { EGO_BROWSER_OVERLAY_TEXT: "  Loading  " })
       .text,
@@ -34,7 +37,24 @@ test("truncates text to 120 characters without splitting surrogate pairs", () =>
     Array.from(normalizeOverlayOptions({ text: emoji }).text).length,
     MAX_OVERLAY_TEXT_LENGTH,
   );
-  assert.throws(() => normalizeOverlayOptions({ text: 42 }), TypeError);
+});
+
+test("state accepts the four design states and rejects anything else", () => {
+  for (const state of ["idle", "working", "done", "error"])
+    assert.equal(normalizeOverlayOptions({ state }).state, state);
+  for (const bad of ["busy", "", 1, null, true])
+    assert.throws(() => normalizeOverlayOptions({ state: bad }), TypeError);
+});
+
+test("detail is a string truncated to 80 characters", () => {
+  assert.equal(
+    normalizeOverlayOptions({ detail: "step 2/5" }).detail,
+    "step 2/5",
+  );
+  const long = normalizeOverlayOptions({ detail: "d".repeat(120) }).detail;
+  assert.equal(Array.from(long ?? "").length, MAX_OVERLAY_DETAIL_LENGTH);
+  assert.equal(normalizeOverlayOptions({}).detail, undefined);
+  assert.throws(() => normalizeOverlayOptions({ detail: 7 }), TypeError);
 });
 
 test("ref accepts @N and N but rejects other strings", () => {
@@ -54,41 +74,50 @@ test("ttlMs is bounded by 1 and 60000", () => {
     assert.throws(() => normalizeOverlayOptions({ ttlMs: bad }), TypeError);
 });
 
-test("bar script writes textContent and escapes HTML-like input", () => {
+test("bar script injects the stylesheet once and escapes user text", () => {
   const text = `<script>alert("x")</script>`;
-  const script = overlayBarExpression(text);
-  assert.match(script, /textContent =/);
-  assert.ok(script.includes(JSON.stringify(text)));
-  assert.ok(!script.includes("innerHTML"));
-  assert.match(script, /position:fixed/);
-  assert.match(script, /pointer-events:none/);
-  assert.match(script, /z-index:2147483647/);
-  assert.match(script, /right:16px/);
-  assert.match(script, /bottom:16px/);
+  const script = overlayBarExpression(
+    text,
+    undefined,
+    "working",
+    "<b>step</b>",
+  );
+  assert.ok(script.includes("querySelector"));
+  assert.ok(script.includes(JSON.stringify(OVERLAY_STYLE_SELECTOR)));
+  assert.ok(script.includes('setAttribute("data-cairn-overlay-style", "")'));
+  assert.equal(script.split("style.textContent =").length, 2);
+  assert.ok(script.includes("innerHTML"));
+  assert.ok(!script.includes("<script>alert"));
+  assert.ok(script.includes("&lt;script&gt;"));
+  assert.ok(script.includes("&lt;b&gt;step&lt;/b&gt;"));
+  assert.ok(script.includes('class=\\"cairn-overlay is-working\\"'));
   assert.ok(script.includes(JSON.stringify(OVERLAY_BAR_ID)));
-  assert.ok(script.includes('"data-ego-overlay", "bar"'));
-  // A repeated call removes the earlier singleton first.
-  assert.ok(script.includes(JSON.stringify(OVERLAY_BOX_ID)));
-  assert.ok(script.includes(JSON.stringify(OVERLAY_TAG_ID)));
+  assert.ok(script.includes(JSON.stringify(OVERLAY_HIGHLIGHT_ID)));
+  assert.ok(script.includes("position"));
 });
 
-test("highlight script draws the box and @ref tag without touching the bar", () => {
+test("bar script reflects the requested state", () => {
+  const done = overlayBarExpression("ok", undefined, "done");
+  assert.ok(done.includes('class=\\"cairn-overlay is-done\\"'));
+  assert.ok(done.includes('aria-busy=\\"false\\"'));
+  assert.ok(!done.includes('class=\\"cairn-progress\\"'));
+});
+
+test("highlight script draws one marker at the ref rect", () => {
   const script = overlayHighlightExpression("3", {
     x: 10.4,
     y: 20.6,
     width: 30,
     height: 40,
   });
-  assert.ok(script.includes("left:10px"));
-  assert.ok(script.includes("top:21px"));
-  assert.ok(script.includes("width:30px"));
-  assert.ok(script.includes("height:40px"));
-  assert.ok(script.includes(`@3`));
-  assert.ok(script.includes(JSON.stringify(OVERLAY_BOX_ID)));
-  assert.ok(script.includes(JSON.stringify(OVERLAY_TAG_ID)));
-  assert.ok(!script.includes(JSON.stringify(OVERLAY_BAR_ID) + "])"));
-  assert.ok(!script.includes("innerHTML"));
-  assert.ok(script.includes('"data-ego-overlay-mark", "box"'));
+  assert.ok(script.includes('el.style.left = "10px"'));
+  assert.ok(script.includes('el.style.top = "21px"'));
+  assert.ok(script.includes('el.style.width = "30px"'));
+  assert.ok(script.includes('el.style.height = "40px"'));
+  assert.ok(script.includes("@3"));
+  assert.ok(script.includes('data-ego-overlay-mark=\\"highlight\\"'));
+  assert.ok(script.includes(JSON.stringify(OVERLAY_HIGHLIGHT_ID)));
+  assert.ok(!script.includes(JSON.stringify(OVERLAY_BAR_ID)));
 });
 
 test("ttl schedules removal with a token guard", () => {
@@ -105,9 +134,9 @@ test("ttl schedules removal with a token guard", () => {
   assert.match(mark, /250\);/);
 });
 
-test("clear removes all overlay ids and failures degrade", () => {
+test("clear removes both overlay ids and failures degrade", () => {
   const script = clearOverlayExpression();
-  for (const id of [OVERLAY_BAR_ID, OVERLAY_BOX_ID, OVERLAY_TAG_ID])
+  for (const id of [OVERLAY_BAR_ID, OVERLAY_HIGHLIGHT_ID])
     assert.ok(script.includes(JSON.stringify(id)));
   assert.deepEqual(overlayFailure(new Error("boom")), {
     shown: false,
