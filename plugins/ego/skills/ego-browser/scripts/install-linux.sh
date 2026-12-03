@@ -4,7 +4,7 @@
 # Install Cairn (the Linux Chrome/CDP host) from this repository checkout:
 #  - requires Node.js 22+
 #  - discovers Chrome/Chromium (or CAIRN_CHROME_BIN)
-#  - builds package/ego-browser when dist/out/index.js is missing
+#  - builds package/cairn when dist/out/index.js is missing
 #  - writes ~/.local/bin/cairn with a pinned Node.js path
 #  - with --with-ego-alias, also writes ~/.local/bin/ego-browser as a shim
 #    that forwards to cairn (it is not a symlink)
@@ -12,7 +12,7 @@
 set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-PKG_DIR="$SCRIPT_DIR/../../../package/ego-browser"
+PKG_DIR="$SCRIPT_DIR/../../../package/cairn"
 BIN_DIR="$HOME/.local/bin"
 HELPER_NAME="cairn"
 HELPER_PATH="$BIN_DIR/$HELPER_NAME"
@@ -103,7 +103,7 @@ log "Node.js: $("$NODE_BIN" --version) ($NODE_BIN)"
 CHROME_BIN=$(find_chrome) || die "Chrome or Chromium was not found. Install google-chrome or chromium, or set CAIRN_CHROME_BIN to the browser executable."
 log "Browser: $CHROME_BIN $("$CHROME_BIN" --version 2>/dev/null || true)"
 
-[ -f "$PKG_DIR/package.json" ] || die "could not find package/ego-browser at $PKG_DIR; run this script from a clone of the Cairn repository"
+[ -f "$PKG_DIR/package.json" ] || die "could not find package/cairn at $PKG_DIR; run this script from a clone of the Cairn repository"
 PKG_DIR=$(CDPATH= cd -- "$PKG_DIR" && pwd)
 
 if [ ! -f "$PKG_DIR/dist/out/index.js" ]; then

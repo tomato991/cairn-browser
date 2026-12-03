@@ -20,21 +20,21 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: package/ego-browser
+        working-directory: package/cairn
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: package/ego-browser/package-lock.json
+          cache-dependency-path: package/cairn/package-lock.json
       - run: npm ci
       - run: npm run style:check
       - run: npm audit --registry=https://registry.npmjs.org --audit-level=moderate
       - run: npm test
       - name: Check plugin style
         working-directory: .
-        run: package/ego-browser/node_modules/.bin/prettier --check "plugins/**/*.{mjs,js,json,md}"
+        run: package/cairn/node_modules/.bin/prettier --check "plugins/**/*.{mjs,js,json,md}"
       - name: Test agent plugin
         working-directory: plugins/ego
         run: npm test
@@ -46,7 +46,7 @@ jobs:
         if: env.SHOULD_RELEASE == 'true'
         with:
           name: ego-browser-release-payload
-          path: package/ego-browser/dist/ego-browser-release-payload.tar.gz
+          path: package/cairn/dist/ego-browser-release-payload.tar.gz
 
   bench:
     # Token and latency regression check. It needs a real Chrome (the runner
@@ -57,14 +57,14 @@ jobs:
     continue-on-error: true
     defaults:
       run:
-        working-directory: package/ego-browser
+        working-directory: package/cairn
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: package/ego-browser/package-lock.json
+          cache-dependency-path: package/cairn/package-lock.json
       - run: npm ci
       - name: Detect Chrome
         id: chrome
@@ -82,7 +82,7 @@ jobs:
         if: steps.chrome.outputs.available == 'true'
         with:
           name: bench-latest
-          path: package/ego-browser/scripts/bench/artifacts/latest.json
+          path: package/cairn/scripts/bench/artifacts/latest.json
           if-no-files-found: ignore
 
   release:
@@ -94,7 +94,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: package/ego-browser
+        working-directory: package/cairn
     steps:
       - uses: actions/checkout@v4
         with:
@@ -102,7 +102,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: ego-browser-release-payload
-          path: package/ego-browser/dist
+          path: package/cairn/dist
       - name: Extract release payload
         run: |
           mkdir -p dist/out
@@ -154,7 +154,7 @@ jobs:
           latest="${{ steps.release.outputs.latest }}"
           previous_tag="${{ steps.release.outputs.previous_tag }}"
           commit_sha="$(git rev-parse HEAD)"
-          artifact="package/ego-browser/dist/ego-browser-${release_tag}.zip"
+          artifact="package/cairn/dist/ego-browser-${release_tag}.zip"
           notes_file="$(mktemp)"
           release_args=()
           notes_args=()

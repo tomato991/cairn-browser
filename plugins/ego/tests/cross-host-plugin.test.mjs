@@ -411,7 +411,7 @@ test("portable Skill includes Codex UI metadata", () => {
 });
 
 test("versioned guide remains the heredoc source of truth", () => {
-  const guide = read("package/ego-browser/skill-body/SKILL.md");
+  const guide = read("package/cairn/skill-body/SKILL.md");
   assert.match(guide, /ego-browser nodejs <<'EOF'/);
   assertPureSkillText(guide, "versioned guide");
 });

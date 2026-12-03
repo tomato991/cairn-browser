@@ -187,9 +187,9 @@ drop the early OOPIF attach. Inconsistent getters and prototype traces are
 easier to detect than the values they try to hide.
 
 For read-only diagnostics after building, run
-`node package/ego-browser/scripts/doctor-linux.mjs --json` from the repo root.
+`node package/cairn/scripts/doctor-linux.mjs --json` from the repo root.
 For isolated integration checks, run `node scripts/linux-smoke.mjs` from
-`package/ego-browser`; add `--headed` to verify handoff under a private Xvfb
+`package/cairn`; add `--headed` to verify handoff under a private Xvfb
 session, or `--real-session` to preserve the current desktop's display environment
 without starting Xvfb. For a Wayland-only check, run
 `env -u DISPLAY node scripts/linux-smoke.mjs --real-session` from a Wayland session.

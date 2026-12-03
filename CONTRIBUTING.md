@@ -7,7 +7,7 @@ them to the upstream project.
 
 Scope of this project:
 
-- the Linux host in `package/ego-browser/src/linux/`,
+- the Linux host in `package/cairn/src/linux/`,
 - the harness, snapshot, policy, MCP and benchmark code around it,
 - the agent Skill under `skills/ego-browser/`,
 - documentation and packaging for Linux.
@@ -25,7 +25,7 @@ You need:
 - `dpkg-deb` only if you build the Debian package.
 
 ```bash
-cd package/ego-browser
+cd package/cairn
 npm ci
 npm run build
 ```
@@ -36,7 +36,7 @@ below yourself.
 
 ## Build, test and benchmark
 
-Run these from `package/ego-browser/`:
+Run these from `package/cairn/`:
 
 | Command | What it checks |
 | --- | --- |
@@ -71,7 +71,7 @@ Every behavior change needs a test. Unit tests live next to the code
 
 - Public API changes update the schema (`src/public-api-schema.ts`), the
   implementation, regression tests and `skill-body/SKILL.md` together.
-- Linux host changes need a test under `package/ego-browser/src/linux/` and a
+- Linux host changes need a test under `package/cairn/src/linux/` and a
   note in `docs/roadmap-linux-agent-browser.md` when they close a phase item.
 - Keep the vendored header on files marked in [NOTICE](NOTICE); remove it only
   if the file no longer derives from upstream PR #291.

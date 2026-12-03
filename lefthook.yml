@@ -1,13 +1,13 @@
 # lefthook.yml - git hooks for ego-lite
 #
 # Enable hooks:
-#   cd package/ego-browser && npm install
+#   cd package/cairn && npm install
 #
-# lefthook is a package/ego-browser devDependency. npm install runs the
+# lefthook is a package/cairn devDependency. npm install runs the
 # prepare script, which installs hooks into the repository's .git/hooks.
 #
 # The git root is the repository root, while the JS package lives in
-# package/ego-browser. Commands cd into that package when needed.
+# package/cairn. Commands cd into that package when needed.
 #
 # pre-commit keeps the fast checks: it builds the SDK once, then runs the
 # style check, repository tests, site-skill validation and plugin tests in
@@ -38,31 +38,31 @@ pre-commit:
               exit 1
           - name: build
             run: |
-              git diff --cached --name-only --diff-filter=ACMR | grep -Eq '^(package/ego-browser/|skills/ego-browser/)' || exit 0
-              cd package/ego-browser && npm run build
+              git diff --cached --name-only --diff-filter=ACMR | grep -Eq '^(package/cairn/|skills/ego-browser/)' || exit 0
+              cd package/cairn && npm run build
     - group:
         parallel: true
         jobs:
           - name: style-check
             run: |
-              files=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '^(package/ego-browser|plugins)/.*\.(ts|mjs|js|json|md)$' | grep -v '^skills/ego-browser/learnings/' || true)
+              files=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '^(package/cairn|plugins)/.*\.(ts|mjs|js|json|md)$' | grep -v '^skills/ego-browser/learnings/' || true)
               [ -z "$files" ] && exit 0
-              package/ego-browser/node_modules/.bin/prettier --check $files
+              package/cairn/node_modules/.bin/prettier --check $files
           - name: smoke-test
             env:
               EGO_BROWSER_REUSE_BUILD: "1"
             run: |
-              git diff --cached --name-only --diff-filter=ACMR | grep -Eq '^(package/ego-browser/|skills/ego-browser/)' || exit 0
-              cd package/ego-browser && npm test
+              git diff --cached --name-only --diff-filter=ACMR | grep -Eq '^(package/cairn/|skills/ego-browser/)' || exit 0
+              cd package/cairn && npm test
           - name: site-skill-validation
             env:
               EGO_BROWSER_REUSE_BUILD: "1"
             run: |
-              git diff --cached --name-only --diff-filter=ACMR | grep -Eq '^(package/ego-browser/(src/learning/|scripts/validate-site-skills\.ts)|skills/ego-browser/learnings/)' || exit 0
-              cd package/ego-browser && npm run validate:site-skills
+              git diff --cached --name-only --diff-filter=ACMR | grep -Eq '^(package/cairn/(src/learning/|scripts/validate-site-skills\.ts)|skills/ego-browser/learnings/)' || exit 0
+              cd package/cairn && npm run validate:site-skills
           - name: plugin-tests
             run: |
-              git diff --cached --name-only --diff-filter=ACMR | grep -Eq '^(plugins/|skills/ego-browser/|package/ego-browser/skill-body/|\.agents/plugins/|\.claude-plugin/|\.cursor-plugin/)' || exit 0
+              git diff --cached --name-only --diff-filter=ACMR | grep -Eq '^(plugins/|skills/ego-browser/|package/cairn/skill-body/|\.agents/plugins/|\.claude-plugin/|\.cursor-plugin/)' || exit 0
               npm --prefix plugins/ego test
 
 pre-push:
@@ -73,9 +73,9 @@ pre-push:
         # origin/dev an ancestor of HEAD, so the merge-base diff lists them;
         # without origin/dev (offline, fresh clone) run the suite anyway.
         if git rev-parse --verify --quiet origin/dev >/dev/null; then
-          git diff --name-only origin/dev...HEAD | grep -Eq '^(package/ego-browser/|skills/ego-browser/)' || exit 0
+          git diff --name-only origin/dev...HEAD | grep -Eq '^(package/cairn/|skills/ego-browser/)' || exit 0
         fi
-        cd package/ego-browser && npm run e2e
+        cd package/cairn && npm run e2e
 
 post-commit:
   jobs:

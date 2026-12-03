@@ -4,11 +4,11 @@
 
 Cairn (repository `cairn-browser`, formerly `ego-lite-linux`) is an independent Linux Chrome/CDP host and Node.js browser-automation harness for AI agents, derived from ego lite (MIT, © CitroLabs). It drives Chrome through `globalThis.ego` bindings, exposes a compact snapshot/ref workflow, and layers reusable site-specific knowledge ("learnings") on top of the browser runtime. The primary command is `cairn`; `ego-browser` is a compatibility alias, and the `ego` runtime surface is kept as an upstream contract.
 
-This repo contains the open-source harness, the Linux host and the agent skill package. The upstream ego lite app bundles its own `ego-browser` binary that embeds this runtime; on Linux, Cairn's host replaces it. The Skill has two layers: `skills/ego-browser/` is a thin entry Skill that tells agents to run `cairn skill`, and `package/ego-browser/skill-body/SKILL.md` is the versioned usage guide that command prints (`cairn nodejs <<'EOF' ... EOF`). The repo CLI built here takes the heredoc directly on stdin with no subcommand.
+This repo contains the open-source harness, the Linux host and the agent skill package. The upstream ego lite app bundles its own `ego-browser` binary that embeds this runtime; on Linux, Cairn's host replaces it. The Skill has two layers: `skills/ego-browser/` is a thin entry Skill that tells agents to run `cairn skill`, and `package/cairn/skill-body/SKILL.md` is the versioned usage guide that command prints (`cairn nodejs <<'EOF' ... EOF`). The repo CLI built here takes the heredoc directly on stdin with no subcommand.
 
 ## Architecture & Data Flow
 
-- `package/ego-browser/src/index.ts` is the entrypoint with two startup paths:
+- `package/cairn/src/index.ts` is the entrypoint with two startup paths:
   - Executed directly as a CLI → `runMain()` (reads JavaScript from stdin, executes it).
   - Imported as a module (how the app embeds it) → `installEgoSdk(globalThis)`.
 - Both paths expose the same helper surface. `public-api-schema.ts` is the
@@ -44,17 +44,17 @@ Task spaces are isolated browsing contexts with an ownership model (`agent` / `u
 
 ## Key Directories
 
-- `package/ego-browser/src/` — runtime, helpers, resolver, drivers, learning subsystem.
-- `package/ego-browser/src/**/*.test.mjs` — tests are colocated with the code (there is no separate `test/` directory).
-- `package/ego-browser/scripts/` — `build.mjs` (esbuild per-file → `dist/src`, rollup bundle → `dist/out/index.js`, renders `skill-body/SKILL.md` via `render-guide.mjs` → `dist/out/ego-browser/SKILL.md` plus `SKILL.macos.md` / `SKILL.windows.md`, selecting `<!-- platform: ... -->` blocks and adding version and end markers, copies the entry Skill and its learnings → `dist/out/agent-skills/ego-browser`), `validate-site-skills.ts`, and the real-browser E2E runner.
-- `package/ego-browser/skill-body/SKILL.md` — canonical agent-facing usage guide, printed by `cairn skill`.
+- `package/cairn/src/` — runtime, helpers, resolver, drivers, learning subsystem.
+- `package/cairn/src/**/*.test.mjs` — tests are colocated with the code (there is no separate `test/` directory).
+- `package/cairn/scripts/` — `build.mjs` (esbuild per-file → `dist/src`, rollup bundle → `dist/out/index.js`, renders `skill-body/SKILL.md` via `render-guide.mjs` → `dist/out/ego-browser/SKILL.md` plus `SKILL.macos.md` / `SKILL.windows.md`, selecting `<!-- platform: ... -->` blocks and adding version and end markers, copies the entry Skill and its learnings → `dist/out/agent-skills/ego-browser`), `validate-site-skills.ts`, and the real-browser E2E runner.
+- `package/cairn/skill-body/SKILL.md` — canonical agent-facing usage guide, printed by `cairn skill`.
 - `skills/ego-browser/` — thin entry Skill published to skill markets and plugins: `SKILL.md`, `references/install.md` (plus `install-macos.md` / `install-windows.md`), `references/clearing-state.md`, `scripts/install.sh`, and the site `learnings/`. See `docs/ego-browser-skill-command.md` for the browser-side contract. `plugins/ego/skills/ego-browser/` is a copy of it for hosts that install the plugin from Git: edit only `skills/ego-browser/`, and the commit hook syncs and stages the copy (without the hook, run `npm --prefix plugins/ego run sync-skills`).
 - `skills/ego-browser/learnings/` — reusable per-site experience packs (`manifest.json` + `notes/` + `tools/` + `browser-tools/`).
 - `package/cairn-compat/` — the `ego-browser` compatibility package: a shim (`bin/ego-browser.mjs`) that finds `cairn` (`CAIRN_BIN`, then `PATH`) and forwards argv, stdio and the exit code. It owns the deprecated `ego-browser` bin name; the main package ships only `cairn`.
 
 ## Development Commands
 
-Run from `package/ego-browser/`:
+Run from `package/cairn/`:
 
 - `npm test` — build, typecheck, then `node --test` over `src/**/*.test.mjs`.
 - `npm run phase24a:e2e` — shared/ephemeral isolation, cookie bundles, quotas, account locks and cross-space queues.

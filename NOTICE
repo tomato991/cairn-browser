@@ -35,19 +35,19 @@ original authors and are licensed under the MIT License. Each file keeps a
 header comment marking it as vendored; see the upstream pull request for the
 original authorship history.
 
-  package/ego-browser/src/linux/bridge.ts
-  package/ego-browser/src/linux/bridge.test.mjs
-  package/ego-browser/src/linux/client.ts
-  package/ego-browser/src/linux/client.test.mjs
-  package/ego-browser/src/linux/host.ts
-  package/ego-browser/src/linux/host.test.mjs
-  package/ego-browser/src/linux/index.ts
-  package/ego-browser/src/linux/launcher.ts
-  package/ego-browser/src/linux/snapshot-ax.ts
-  package/ego-browser/src/linux/snapshot-ax.test.mjs
-  package/ego-browser/src/linux/task-spaces.ts
-  package/ego-browser/src/linux/task-spaces.test.mjs
-  package/ego-browser/src/linux/transport.test.mjs
+  package/cairn/src/linux/bridge.ts
+  package/cairn/src/linux/bridge.test.mjs
+  package/cairn/src/linux/client.ts
+  package/cairn/src/linux/client.test.mjs
+  package/cairn/src/linux/host.ts
+  package/cairn/src/linux/host.test.mjs
+  package/cairn/src/linux/index.ts
+  package/cairn/src/linux/launcher.ts
+  package/cairn/src/linux/snapshot-ax.ts
+  package/cairn/src/linux/snapshot-ax.test.mjs
+  package/cairn/src/linux/task-spaces.ts
+  package/cairn/src/linux/task-spaces.test.mjs
+  package/cairn/src/linux/transport.test.mjs
 
 Changes in this fork
 --------------------
@@ -88,7 +88,7 @@ Third-party components
 - acorn (MIT): runtime dependency, used to parse JSDoc for `help()`.
 - Development dependencies (rollup, esbuild, typescript, prettier, lefthook,
   `@rollup/*`, `@types/node`, tslib) are recorded in
-  `package/ego-browser/package-lock.json`, each under its own license.
+  `package/cairn/package-lock.json`, each under its own license.
 - Node.js is required at runtime and is not distributed by this repository. The
   `.deb` build script bundles the Node runtime of the build machine; that copy
   remains under the Node.js license.

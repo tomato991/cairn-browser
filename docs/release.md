@@ -22,7 +22,7 @@ If dependencies are missing: `sudo apt-get -f install`.
 - Stop the host first: `cairn stop`.
 - Install the newer deb over the old one; state and profiles are preserved.
 - Host state, audit logs and credentials live under the per-user XDG cache and state directories; browser profiles live under the data directory (`XDG_DATA_HOME`, default `~/.local/share`). They are kept unless explicitly removed.
-- Verify with `cairn doctor` and a smoke test (`node scripts/linux-smoke.mjs` from `package/ego-browser`).
+- Verify with `cairn doctor` and a smoke test (`node scripts/linux-smoke.mjs` from `package/cairn`).
 
 ## Uninstall
 ```bash
@@ -43,7 +43,7 @@ sudo dpkg -r cairn
 - Do not enable third-party repositories without verifying the fingerprint.
 
 ## Release checklist
-1. From `package/ego-browser`: `npm test`, `npm run style:check`, `npm run bench -- --only tokens`.
+1. From `package/cairn`: `npm test`, `npm run style:check`, `npm run bench -- --only tokens`.
 2. Build the harness and both debs from a clean tree.
 3. Run `cairn doctor` and `node scripts/linux-smoke.mjs` on a fresh profile.
 4. Record SHA256 for both artifacts.

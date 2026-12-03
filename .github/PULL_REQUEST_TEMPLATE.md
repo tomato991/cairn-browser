@@ -17,7 +17,7 @@
 
 <!-- Commands you ran and their result. Do not check a box you did not run. -->
 
-- [ ] `cd package/ego-browser && npm test`
+- [ ] `cd package/cairn && npm test`
 - [ ] `npm run style:check`
 - [ ] `npm run e2e` (real Chrome) — version:
 - [ ] `npm run bench:check`

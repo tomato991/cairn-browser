@@ -341,7 +341,7 @@ EOF
 
 `skills/ego-browser` here is a copy of the canonical `skills/ego-browser` at the
 repository root, the thin entry Skill. The usage guide it points to lives in
-`package/ego-browser/skill-body/SKILL.md` and ships with ego lite. Edit only
+`package/cairn/skill-body/SKILL.md` and ships with ego lite. Edit only
 the canonical Skill. When a commit stages changes under `skills/ego-browser/`,
 the commit hook refreshes the copy from the staged Skill and stages it too, so
 unstaged edits and untracked drafts never reach the copy. Without the hook,

@@ -6,7 +6,7 @@ import test from "node:test";
 const repoFile = (path) => new URL(`../../../${path}`, import.meta.url);
 
 const standaloneSkillPath = "skills/ego-browser/SKILL.md";
-const guidePath = "package/ego-browser/skill-body/SKILL.md";
+const guidePath = "package/cairn/skill-body/SKILL.md";
 const claudePluginRoot = "plugins/ego";
 const claudeManifestPath = `${claudePluginRoot}/.claude-plugin/plugin.json`;
 const claudeSkillPath = `${claudePluginRoot}/skills/ego-browser/SKILL.md`;

@@ -20,7 +20,7 @@ set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 REPO_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/../../.." && pwd)
-PKG_DIR="$REPO_DIR/package/ego-browser"
+PKG_DIR="$REPO_DIR/package/cairn"
 NODE_SRC=${CAIRN_NODE_SRC:-${EGO_NODE_SRC:-$HOME/.local/node22}}
 NODE_BIN=${CAIRN_NODE_BIN:-${EGO_NODE_BIN:-$NODE_SRC/bin/node}}
 VERSION=${CAIRN_DEB_VERSION:-${EGO_DEB_VERSION:-0.1.0}}
