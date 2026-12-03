@@ -135,6 +135,44 @@ log "Installed $HELPER_PATH"
 
 log "Running ego-browser doctor ..."
 "$HELPER_PATH" doctor || log "warning: ego-browser doctor reported problems"
+
+APPS_DIR="$HOME/.local/share/applications"
+ICON_DIR="$HOME/.local/share/icons/hicolor/512x512/apps"
+ICON_PATH="$ICON_DIR/ego-browser.png"
+DESKTOP_PATH="$APPS_DIR/ego-browser.desktop"
+LOGO="$SCRIPT_DIR/../assets/logo.png"
+if [ -f "$LOGO" ]; then
+	mkdir -p "$APPS_DIR" "$ICON_DIR"
+	cp "$LOGO" "$ICON_PATH"
+	cat >"$DESKTOP_PATH" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Ego Browser
+Comment=Browser automation runtime for AI agents
+Exec="$HELPER_PATH" open %u
+Icon=$ICON_PATH
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=x-scheme-handler/http;x-scheme-handler/https;
+StartupNotify=true
+StartupWMClass=EgoBrowser
+DESKTOP
+	chmod 0644 "$DESKTOP_PATH" "$ICON_PATH"
+	if command -v desktop-file-validate >/dev/null 2>&1; then
+		desktop-file-validate "$DESKTOP_PATH" || log "warning: desktop-file-validate reported issues"
+	fi
+	if command -v update-desktop-database >/dev/null 2>&1; then
+		update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || log "warning: update-desktop-database failed"
+	fi
+	if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+		gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 ||
+			log "warning: gtk-update-icon-cache failed"
+	fi
+	log "Installed menu entry $DESKTOP_PATH"
+else
+	log "warning: $LOGO is missing; skipped the desktop entry"
+fi
+
 case ":$PATH:" in
 *":$BIN_DIR:"*) : ;;
 *) log "warning: $BIN_DIR is not on PATH; add it to your shell profile" ;;

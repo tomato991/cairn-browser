@@ -44,10 +44,10 @@
     "automation",
     "skill"
   ],
-  "author": "citrolabs",
+  "author": "tomato <tomatofrank99@gmail.com>",
   "license": "MIT",
-  "homepage": "https://github.com/citrolabs/ego-lite",
-  "repository": "https://github.com/citrolabs/ego-lite",
+  "homepage": "https://github.com/tomato991/ego-lite-linux",
+  "repository": "https://github.com/tomato991/ego-lite-linux",
   "publishConfig": {
     "access": "public"
   }

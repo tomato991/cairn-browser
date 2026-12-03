@@ -3,9 +3,9 @@
   "version": "2.2.1",
   "description": "Browser automation with the ego-browser Skill",
   "author": {
-    "name": "citrolabs",
-    "email": "contact@citrolabs.ai"
+    "name": "tomato",
+    "email": "tomatofrank99@gmail.com"
   },
-  "homepage": "https://github.com/citrolabs/ego-lite",
+  "homepage": "https://github.com/tomato991/ego-lite-linux",
   "icon": "./skills/ego-browser/assets/logo.png"
 }
