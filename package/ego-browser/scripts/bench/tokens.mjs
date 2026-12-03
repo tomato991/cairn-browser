@@ -21,7 +21,11 @@ export function normalizeSnapshot(text) {
   )
     lines.shift();
   return lines
-    .map((line) => line.replace(/\[ref=\d+\]/g, "[ref=0]"))
+    .map((line) =>
+      line
+        .replace(/\[ref=\d+\]/g, "[ref=0]")
+        .replace(/orphan frame [0-9A-Fa-f]+/g, "orphan frame FRAME"),
+    )
     .join("\n");
 }
 

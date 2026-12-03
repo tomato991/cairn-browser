@@ -144,6 +144,29 @@ export function rewriteSnapshotRefIds(
   });
 }
 
+/**
+ * Rewrite ref metadata by occurrence order. OOPIF snapshots can print the same
+ * renderer-local backend id in two frames, so an id-keyed map would collapse
+ * them; refs and written lines are produced in the same order.
+ */
+export function rewriteSnapshotRefIdsInOrder(
+  content: string,
+  refIds: readonly string[],
+): string {
+  if (typeof content !== "string" || refIds.length === 0) return content;
+  let index = 0;
+  return content.replace(/[^\r\n]+/g, (line) => {
+    if (index >= refIds.length) return line;
+    const start = findSnapshotMetadataStart(line);
+    if (start < 0) return line;
+    const metadata = line.slice(start);
+    const match = metadata.match(/^\[ref=[^,\]]+/);
+    if (!match) return line;
+    const replacement = `[ref=${refIds[index++]}`;
+    return line.slice(0, start) + replacement + metadata.slice(match[0].length);
+  });
+}
+
 function findSnapshotMetadataStart(text: string): number {
   let quoted = false;
   let escaped = false;

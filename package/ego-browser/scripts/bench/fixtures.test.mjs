@@ -11,6 +11,7 @@ test("fixture pages are deterministic across builds", () => {
     "table",
     "spa",
     "iframe",
+    "oopif",
     "long",
     "noise",
     "spa-items",
@@ -29,7 +30,7 @@ test("fixture servers serve every page without caching", async () => {
   const second = await startFixtures();
   try {
     assert.deepEqual(first.fixtures, second.fixtures);
-    assert.equal(Object.keys(first.urls).length, 13);
+    assert.equal(Object.keys(first.urls).length, 14);
     for (const url of Object.values(first.urls)) {
       const response = await fetch(url);
       assert.equal(response.status, 200);

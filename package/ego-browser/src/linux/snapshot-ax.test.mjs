@@ -1052,3 +1052,220 @@ test("text-only list items fold into one line each", async () => {
   assert.ok(estimateTokens(after.content) < estimateTokens(before.content));
   assert.ok(after.refs.some((ref) => ref.backendNodeId === 2));
 });
+
+// --- OOPIF frame recursion -------------------------------------------------
+
+function oopifMainTree() {
+  return [
+    {
+      nodeId: "root",
+      backendDOMNodeId: 1,
+      role: { value: "RootWebArea" },
+      name: { value: "Demo" },
+      childIds: ["main"],
+    },
+    {
+      nodeId: "main",
+      backendDOMNodeId: 5,
+      role: { value: "main" },
+      childIds: ["iframe", "heading"],
+    },
+    {
+      nodeId: "heading",
+      backendDOMNodeId: 6,
+      role: { value: "heading" },
+      name: { value: "Parent" },
+    },
+    {
+      nodeId: "iframe",
+      backendDOMNodeId: 2,
+      role: { value: "Iframe" },
+      childIds: [],
+    },
+  ];
+}
+
+function oopifChildTree(buttonId = 4) {
+  return [
+    {
+      nodeId: "croot",
+      backendDOMNodeId: 7,
+      role: { value: "RootWebArea" },
+      childIds: ["button"],
+    },
+    {
+      nodeId: "button",
+      backendDOMNodeId: buttonId,
+      role: { value: "button" },
+      name: { value: "Frame action" },
+    },
+  ];
+}
+
+function oopifFrame(frameId, ownerBackendNodeId, childNodes, parentFrameId) {
+  return {
+    frameId,
+    ownerBackendNodeId,
+    ...(parentFrameId === undefined ? {} : { parentFrameId }),
+    cdp: async (method) => {
+      if (method === "Accessibility.getFullAXTree")
+        return { nodes: childNodes };
+      return {};
+    },
+  };
+}
+
+test("OOPIF trees nest under their owner and carry frame provenance", async () => {
+  const snapshot = new LinuxSnapshot(async (method) => {
+    if (method === "Accessibility.getFullAXTree")
+      return { nodes: oopifMainTree() };
+    return {};
+  });
+  const result = await snapshot.snapshot(
+    { mode: "full", scope: "full_page" },
+    undefined,
+    [oopifFrame("F1", 2, oopifChildTree())],
+  );
+  assert.match(
+    result.content,
+    /Iframe \[ref=2\]\n {6}root \[ref=\d+\]\n {8}button "Frame action" \[ref=\d+\]/,
+  );
+  const pageRefs = result.refs.filter((ref) => ref.frameProvenance === "page");
+  const frameRefs = result.refs.filter(
+    (ref) => ref.frameProvenance === "frame",
+  );
+  assert.deepEqual(
+    pageRefs.map((ref) => ref.backendNodeId),
+    [1, 5, 2, 6],
+  );
+  assert.ok(pageRefs.every((ref) => ref.frameId === undefined));
+  assert.deepEqual(
+    frameRefs.map((ref) => ref.backendNodeId),
+    [7, 4],
+  );
+  assert.ok(frameRefs.every((ref) => ref.frameId === "F1"));
+  for (const ref of result.refs)
+    assert.match(result.content, new RegExp(`\\[ref=${ref.backendNodeId}\\]`));
+});
+
+test("legacy snapshots ignore frame data byte for byte", async () => {
+  const make = () =>
+    new LinuxSnapshot(async (method) => {
+      if (method === "Accessibility.getFullAXTree")
+        return { nodes: oopifMainTree() };
+      return {};
+    });
+  const plain = await make().snapshot({});
+  const withFrames = await make().snapshot({}, undefined, [
+    oopifFrame("F1", 2, oopifChildTree()),
+  ]);
+  assert.equal(withFrames.content, plain.content);
+  assert.equal(withFrames.refs.length, plain.refs.length);
+  assert.ok(withFrames.refs.every((ref) => ref.frameId === undefined));
+});
+
+test("an unreadable owner appends an orphan frame without losing refs", async () => {
+  const snapshot = new LinuxSnapshot(async (method) => {
+    if (method === "Accessibility.getFullAXTree")
+      return { nodes: oopifMainTree() };
+    return {};
+  });
+  const result = await snapshot.snapshot(
+    { mode: "full", scope: "full_page" },
+    undefined,
+    [oopifFrame("F9", 999, oopifChildTree())],
+  );
+  assert.match(result.content, /note "orphan frame F9"/);
+  assert.match(result.content, /root \[ref=\d+\]/);
+  assert.match(result.content, /button "Frame action" \[ref=\d+\]/);
+  const frameRefs = result.refs.filter(
+    (ref) => ref.frameProvenance === "frame",
+  );
+  assert.equal(frameRefs.length, 2);
+  assert.ok(frameRefs.every((ref) => ref.frameId === "F9"));
+});
+
+test("nested OOPIFs nest two levels regardless of input order", async () => {
+  const innerOwnerTree = oopifChildTree(4);
+  innerOwnerTree[0].childIds.push("inner-owner");
+  innerOwnerTree.push({
+    nodeId: "inner-owner",
+    backendDOMNodeId: 3,
+    role: { value: "Iframe" },
+  });
+  const innerTree = [
+    {
+      nodeId: "iroot",
+      backendDOMNodeId: 8,
+      role: { value: "RootWebArea" },
+      childIds: ["deep"],
+    },
+    {
+      nodeId: "deep",
+      backendDOMNodeId: 9,
+      role: { value: "link" },
+      name: { value: "Deep link" },
+    },
+  ];
+  const snapshot = new LinuxSnapshot(async (method) => {
+    if (method === "Accessibility.getFullAXTree")
+      return { nodes: oopifMainTree() };
+    return {};
+  });
+  const result = await snapshot.snapshot(
+    { mode: "full", scope: "full_page" },
+    undefined,
+    [
+      oopifFrame("INNER", 3, innerTree, "OUTER"),
+      oopifFrame("OUTER", 2, innerOwnerTree),
+    ],
+  );
+  assert.match(
+    result.content,
+    /Iframe \[ref=2\]\n {6}root \[ref=\d+\]\n {8}button "Frame action" \[ref=\d+\]\n {8}Iframe \[ref=\d+\]\n {10}root \[ref=\d+\]\n {12}link "Deep link" \[ref=\d+\]/,
+  );
+  const outer = result.refs.find((ref) => ref.backendNodeId === 4);
+  const link = result.refs.find((ref) => ref.backendNodeId === 9);
+  assert.equal(outer.frameId, "OUTER");
+  assert.equal(link.frameId, "INNER");
+});
+
+test("same-process iframe content is not duplicated", async () => {
+  const tree = oopifMainTree();
+  tree[3].childIds = ["inline"];
+  tree.push({
+    nodeId: "inline",
+    backendDOMNodeId: 11,
+    role: { value: "button" },
+    name: { value: "Inline action" },
+  });
+  const snapshot = new LinuxSnapshot(async (method) => {
+    if (method === "Accessibility.getFullAXTree") return { nodes: tree };
+    return {};
+  });
+  const result = await snapshot.snapshot({ mode: "full", scope: "full_page" });
+  assert.equal((result.content.match(/Inline action/g) ?? []).length, 1);
+});
+
+test("interactive and text modes keep the OOPIF owner chain", async () => {
+  for (const mode of ["interactive", "text"]) {
+    const snapshot = new LinuxSnapshot(async (method) => {
+      if (method === "Accessibility.getFullAXTree")
+        return { nodes: oopifMainTree() };
+      return {};
+    });
+    const result = await snapshot.snapshot(
+      { mode, scope: "full_page" },
+      undefined,
+      [oopifFrame("F1", 2, oopifChildTree())],
+    );
+    assert.match(
+      result.content,
+      /Iframe \[ref=\d+\]\n +root \[ref=\d+\]\n +button "Frame action" \[ref=\d+\]/,
+      mode,
+    );
+    assert.doesNotMatch(result.content, /orphan frame/, mode);
+    const button = result.refs.find((ref) => ref.role === "button");
+    assert.equal(button.frameId, "F1", mode);
+  }
+});

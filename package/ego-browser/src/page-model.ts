@@ -149,6 +149,7 @@ import {
 import {
   preparePageSnapshotResult,
   rewriteSnapshotRefIds,
+  rewriteSnapshotRefIdsInOrder,
 } from "./snapshot-result.js";
 import {
   clearSpacePageNotices,
@@ -4377,15 +4378,19 @@ class Page {
       ? registry.replace(page.targetId, nativeRefs)
       : registry.merge(page.targetId, nativeRefs);
     if (typeof result?.content === "string") {
-      result.content = rewriteSnapshotRefIds(
-        result.content,
-        new Map(
-          nativeRefs.map((ref, index) => [
-            originalIds[index],
-            String(ref.refId),
-          ]),
-        ),
-      );
+      const publicIds = nativeRefs.map((ref) => String(ref.refId));
+      const unique = new Set(originalIds).size === originalIds.length;
+      result.content = unique
+        ? rewriteSnapshotRefIds(
+            result.content,
+            new Map(
+              nativeRefs.map((ref, index) => [
+                originalIds[index],
+                String(ref.refId),
+              ]),
+            ),
+          )
+        : rewriteSnapshotRefIdsInOrder(result.content, publicIds);
     }
     await this.#saveRefs(page);
     return refs;

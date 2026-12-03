@@ -205,6 +205,16 @@ ${actionBlock()}</main>`,
   );
 }
 
+function oopifPage() {
+  return page(
+    "Fixture OOPIF",
+    `<main><h1>OOPIF</h1>
+<iframe id="oopif" src="/cross-origin-frame" width="420" height="160"></iframe>
+${actionBlock()}</main>`,
+    actionScript,
+  );
+}
+
 function longPage(random) {
   const paragraphs = [];
   for (let index = 1; index <= 3000; index++)
@@ -338,6 +348,7 @@ export function buildFixtures(seed = SEED) {
     table: tablePage(random),
     spa: spaPage(),
     iframe: iframePage(),
+    oopif: oopifPage(),
     long: longPage(random),
     noise: noisePage(random),
     "spa-items": spaItemsPage(),
@@ -356,7 +367,8 @@ export function buildFixtures(seed = SEED) {
       bytes: Buffer.byteLength(html, "utf8"),
       sha256: createHash("sha256").update(html).digest("hex"),
       readySelector: name === "spa" ? "#items" : "#bench-action",
-      settleMs: name === "iframe" ? 300 : name === "spa" ? 100 : 0,
+      settleMs:
+        name === "iframe" || name === "oopif" ? 300 : name === "spa" ? 100 : 0,
     };
   }
   return fixtures;

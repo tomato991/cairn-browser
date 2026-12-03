@@ -40,6 +40,19 @@ export type SnapshotDiffInput = {
   documentKey: string;
   spaEpoch: number;
 };
+
+/**
+ * One out-of-process iframe whose AX tree is merged under its owner. `cdp` is
+ * bound to the child target's session; `ownerBackendNodeId` is resolved in the
+ * parent frame's session because the main document cannot see across OOPIFs.
+ */
+export type SnapshotFrame = {
+  frameId: string;
+  ownerBackendNodeId?: number;
+  /** Frame that owns this iframe element; absent for a direct page child. */
+  parentFrameId?: string;
+  cdp: CdpCall;
+};
 const interactiveRoles = new Set([
   "button",
   "link",
@@ -69,6 +82,9 @@ const interactiveContextRoles = new Set([
   "status",
   "form",
   "search",
+  // Frame owners stay so merged OOPIF subtrees keep their nesting.
+  "Iframe",
+  "iframe",
 ]);
 // Landmarks and row/list ancestors worth keeping for interactive context.
 const structuralAncestorRoles = new Set([
@@ -187,6 +203,9 @@ type PNode = {
   tier: 0 | 1 | 2 | 3 | 4;
   loc?: string;
   fields?: Record<string, string | number | boolean | null>;
+  frameId?: string;
+  frameProvenance?: "page" | "frame";
+  keyPrefix?: string;
 };
 
 type SnapshotRefEntry = {
@@ -258,6 +277,7 @@ async function attachFingerprints(
   nodes: SnapshotNode[],
   refs: SnapshotRefEntry[],
   cdp: CdpCall,
+  frameCdp?: ReadonlyMap<string, CdpCall>,
 ): Promise<void> {
   if (!nodes.length || !refs.length) return;
   const refIds = new Set(
@@ -271,30 +291,39 @@ async function attachFingerprints(
       refIds.has(node.backendNodeId) &&
       interactiveRoles.has(node.role),
   );
-  if (targets.length) {
+  const byFrame = new Map<string, SnapshotNode[]>();
+  for (const node of targets) {
+    const key = node.frameId ?? "";
+    const group = byFrame.get(key) ?? [];
+    group.push(node);
+    byFrame.set(key, group);
+  }
+  for (const [frameId, group] of byFrame) {
+    const call = frameId === "" ? cdp : frameCdp?.get(frameId);
+    if (!call) continue;
     let nodeIds: number[] = [];
     try {
       // The frontend node ids used by getAttributes need a requested document.
-      await cdp("DOM.getDocument", { depth: 0 });
-      const pushed = await cdp("DOM.pushNodesByBackendIdsToFrontend", {
-        backendNodeIds: targets.map((node) => node.backendNodeId),
+      await call("DOM.getDocument", { depth: 0 });
+      const pushed = await call("DOM.pushNodesByBackendIdsToFrontend", {
+        backendNodeIds: group.map((node) => node.backendNodeId),
       });
       if (
         Array.isArray(pushed?.nodeIds) &&
-        pushed.nodeIds.length === targets.length
+        pushed.nodeIds.length === group.length
       )
         nodeIds = pushed.nodeIds;
     } catch {
       // Attribute capture is best effort; the name-based fingerprint stands.
     }
     await mapLimit(
-      targets.flatMap((node, index) =>
+      group.flatMap((node, index) =>
         nodeIds[index] === undefined ? [] : [{ node, nodeId: nodeIds[index] }],
       ),
       fingerprintConcurrency,
       async ({ node, nodeId }) => {
         try {
-          const response = await cdp("DOM.getAttributes", { nodeId });
+          const response = await call("DOM.getAttributes", { nodeId });
           const attrs = readFingerprintAttrs(response?.attributes);
           if (attrs) node.attrs = attrs;
         } catch {
@@ -319,11 +348,39 @@ function collectSnapshotNodes(roots: PNode[]): SnapshotNode[] {
       role: node.role,
       name: node.name,
       depth,
+      ...(node.frameId ? { frameId: node.frameId } : {}),
     });
     for (const child of node.children) visit(child, depth + 1);
   };
   for (const root of roots) visit(root, 0);
   return out;
+}
+
+function markFrameProvenance(nodes: PNode[], frameId: string): void {
+  for (const node of nodes) {
+    node.frameId = frameId;
+    node.frameProvenance = "frame";
+    node.keyPrefix = frameId;
+    markFrameProvenance(node.children, frameId);
+  }
+}
+
+function findFrameOwner(
+  nodes: PNode[],
+  ownerBackendNodeId: number,
+  frameId: string | undefined,
+): PNode | undefined {
+  for (const node of nodes) {
+    if (
+      node.id === ownerBackendNodeId &&
+      node.frameId === frameId &&
+      node.role.toLowerCase() === "iframe"
+    )
+      return node;
+    const found = findFrameOwner(node.children, ownerBackendNodeId, frameId);
+    if (found) return found;
+  }
+  return undefined;
 }
 
 type ProbeState = {
@@ -681,11 +738,12 @@ function renderTree(nodes: PNode[], options: RenderOptions) {
   ) => {
     if (options.dropped?.has(node)) return;
     if (options.cleanup && !isKept(node)) return;
+    const keyPrefix = node.keyPrefix ?? options.keyPrefix;
     const key =
       node.id !== undefined
-        ? nodeKey(options.keyPrefix, node.id, "")
+        ? nodeKey(keyPrefix, node.id, "")
         : nodeKey(
-            options.keyPrefix,
+            keyPrefix,
             undefined,
             weakNodeKey(parentKey, node.role, siblingIndex),
           );
@@ -704,7 +762,8 @@ function renderTree(nodes: PNode[], options: RenderOptions) {
           backendNodeId: node.id,
           role: node.role,
           name: node.name,
-          frameProvenance: "page",
+          frameProvenance: node.frameProvenance ?? "page",
+          ...(node.frameId ? { frameId: node.frameId } : {}),
           ...(node.loc ? { loc: node.loc } : {}),
         });
       if (options.collect)
@@ -1000,7 +1059,11 @@ function withDiff(
 
 export class LinuxSnapshot {
   constructor(private cdp: CdpCall) {}
-  async snapshot(opts: SnapshotOptions = {}, diffInput?: SnapshotDiffInput) {
+  async snapshot(
+    opts: SnapshotOptions = {},
+    diffInput?: SnapshotDiffInput,
+    frames: SnapshotFrame[] = [],
+  ) {
     const scope = validateOptions(opts);
     const mode = opts.mode;
     const wantsDiff =
@@ -1036,6 +1099,14 @@ export class LinuxSnapshot {
         treeNodes = filtered.tree;
         offscreen = filtered.offscreen;
       }
+      const frameCdp = new Map<string, CdpCall>();
+      for (const frame of frames) frameCdp.set(frame.frameId, frame.cdp);
+      if (frames.length && scope !== "subtree")
+        treeNodes = await this.mergeFrames(
+          treeNodes,
+          mode as Exclude<SnapshotMode, "legacy">,
+          frames,
+        );
       if (treeNodes.length && process.env.EGO_SNAPSHOT_SEMANTIC !== "0")
         treeNodes = compressNodes(semanticInputNodes(treeNodes));
       for (const node of treeNodes) assignTiers(node);
@@ -1071,7 +1142,12 @@ export class LinuxSnapshot {
         estTokens = rendered.estTokens;
         records = (rendered as { nodes?: DiffNode[] }).nodes;
       }
-      await attachFingerprints(collectSnapshotNodes(treeNodes), refs, this.cdp);
+      await attachFingerprints(
+        collectSnapshotNodes(treeNodes),
+        refs,
+        this.cdp,
+        frameCdp.size ? frameCdp : undefined,
+      );
       const truncated = Boolean(
         droppedByTier &&
         Object.values(droppedByTier).some((count) => count > 0),
@@ -1096,6 +1172,81 @@ export class LinuxSnapshot {
         objectGroup: "ego-snapshot",
       }).catch(() => {});
     }
+  }
+
+  private async frameForest(
+    frame: SnapshotFrame,
+    mode: Exclude<SnapshotMode, "legacy">,
+  ): Promise<PNode[]> {
+    await frame.cdp("Accessibility.enable").catch(() => {});
+    const { nodes = [] } = await frame.cdp("Accessibility.getFullAXTree");
+    if (!nodes.length) return [];
+    const tree = new Map<string, any>(
+      nodes.map((node: any) => [node.nodeId, node]),
+    );
+    const root = nodes[0];
+    if (!root) return [];
+    const forest = buildPruned(root, "", mode, new Set<string>(), tree, {
+      order: 0,
+    });
+    let result = forest;
+    if (mode === "interactive" && result.length)
+      result = filterInteractive(result[0]);
+    if (result.length) result[0].role = "root";
+    markFrameProvenance(result, frame.frameId);
+    return result;
+  }
+
+  /**
+   * Merge every OOPIF forest under its owner Iframe node. Frames whose owner is
+   * not in the current tree (pruned away, or an unreadable owner) are appended
+   * with an orphan note so their refs are never lost. Frames are retried after
+   * each successful merge so nesting order does not matter.
+   */
+  private async mergeFrames(
+    roots: PNode[],
+    mode: Exclude<SnapshotMode, "legacy">,
+    frames: SnapshotFrame[],
+  ): Promise<PNode[]> {
+    const forests = new Map<SnapshotFrame, PNode[]>();
+    for (const frame of frames) {
+      try {
+        forests.set(frame, await this.frameForest(frame, mode));
+      } catch {
+        forests.set(frame, []);
+      }
+    }
+    const pending = frames.filter((frame) => (forests.get(frame) ?? []).length);
+    const frameIds = new Set(frames.map((frame) => frame.frameId));
+    let progress = true;
+    while (pending.length && progress) {
+      progress = false;
+      for (let index = 0; index < pending.length; index++) {
+        const frame = pending[index];
+        if (frame.ownerBackendNodeId === undefined) continue;
+        const scope =
+          frame.parentFrameId && frameIds.has(frame.parentFrameId)
+            ? frame.parentFrameId
+            : undefined;
+        const owner = findFrameOwner(roots, frame.ownerBackendNodeId, scope);
+        if (!owner) continue;
+        owner.children.push(...forests.get(frame)!);
+        pending.splice(index--, 1);
+        progress = true;
+      }
+    }
+    let order = 0;
+    for (const frame of pending) {
+      roots.push(
+        noteNode(
+          `orphan frame ${frame.frameId}`,
+          Number.MAX_SAFE_INTEGER - order,
+        ),
+        ...forests.get(frame)!,
+      );
+      order += 1;
+    }
+    return roots;
   }
 
   private async axTree(scope: string, rootBackendId?: number) {

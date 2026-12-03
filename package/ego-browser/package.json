@@ -17,6 +17,7 @@
     "phase24b:e2e": "node scripts/phase24b-e2e.mjs",
     "screenshot-marks:e2e": "node scripts/screenshot-marks-e2e.mjs",
     "ref-heal:e2e": "node scripts/ref-heal-e2e.mjs",
+    "oopif:e2e": "node scripts/oopif-e2e.mjs",
     "action-policy:e2e": "node scripts/action-policy-e2e.mjs",
     "prepare": "if [ \"$CI\" = \"true\" ]; then exit 0; fi; cd ../.. && lefthook install",
     "style:check": "prettier --check \"src/**/*.{ts,mjs,js}\" \"scripts/**/*.{ts,mjs,js}\" package.json README.md",

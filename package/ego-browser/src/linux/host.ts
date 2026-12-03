@@ -52,7 +52,7 @@ import {
   type PersistedTab,
 } from "./space-store.js";
 import { LinuxTaskSpaces, egoError, invalid } from "./task-spaces.js";
-import { LinuxSnapshot } from "./snapshot-ax.js";
+import { LinuxSnapshot, type SnapshotFrame } from "./snapshot-ax.js";
 import { HOST_VERSION } from "./host-version.js";
 import type { DiffBaseline } from "./snapshot-diff.js";
 import {
@@ -936,6 +936,176 @@ export class LinuxHost {
         .call("Emulation.setLocaleOverride", { locale }, sessionId)
         .catch(() => {});
     this.overridden.add(targetId);
+  }
+  /**
+   * Attach one host session per out-of-process iframe below a Page and resolve
+   * each frame's owner node in its parent frame's session. Discovery walks
+   * parentFrameId edges from the Page's own frame tree, so unrelated iframe
+   * targets are never attached. Every attached session is detached by the
+   * returned cleanup, keeping snapshot recursion stateless.
+   */
+  private async collectOopifFrames(
+    pageTargetId: string,
+    pageSessionId: string,
+    check: () => void,
+  ): Promise<{ frames: SnapshotFrame[]; detach: () => Promise<void> }> {
+    const sessions: string[] = [];
+    const detach = async () => {
+      for (const sessionId of sessions)
+        await this.chrome.bridge
+          .call("Target.detachFromTarget", { sessionId })
+          .catch(() => {});
+      sessions.length = 0;
+    };
+    if (process.env.EGO_OOPIF_SNAPSHOT === "0") return { frames: [], detach };
+    const call = (method: string, params: any = {}, sessionId?: string) => {
+      check();
+      return this.chrome.bridge.call(method, params, sessionId);
+    };
+    try {
+      const { frameTree } = await call("Page.getFrameTree", {}, pageSessionId);
+      const pageRootFrameId = frameTree?.frame?.id;
+      if (typeof pageRootFrameId !== "string") return { frames: [], detach };
+      const pageFrameIds = new Set<string>();
+      const visit = (node: any) => {
+        const frameId = node?.frame?.id;
+        if (typeof frameId !== "string") return;
+        pageFrameIds.add(frameId);
+        for (const child of node.childFrames ?? []) visit(child);
+      };
+      visit(frameTree);
+
+      const { targetInfos = [] } =
+        await this.chrome.bridge.call("Target.getTargets");
+      const pageInfo = this.targets.get(pageTargetId);
+      const context = pageInfo?.browserContextId;
+      const chromeId =
+        this.targetChrome.get(pageTargetId) ?? this.currentChromeId;
+      const candidates = new Map<string, any>();
+      for (const info of targetInfos) {
+        if (info?.type !== "iframe") continue;
+        if (
+          context !== undefined &&
+          info.browserContextId !== undefined &&
+          info.browserContextId !== context
+        )
+          continue;
+        if ((this.targetChrome.get(info.targetId) ?? chromeId) !== chromeId)
+          continue;
+        const parentFrameId = info.parentFrameId ?? info.parentId;
+        if (typeof parentFrameId !== "string") continue;
+        candidates.set(info.targetId, { info, parentFrameId });
+      }
+
+      type FrameRecord = {
+        targetId: string;
+        sessionId: string;
+        frameId: string;
+        parentFrameId: string;
+      };
+      const records: FrameRecord[] = [];
+      const knownParents = new Set<string>([...pageFrameIds]);
+      const attach = async (info: any): Promise<FrameRecord | undefined> => {
+        let sessionId: string;
+        try {
+          ({ sessionId } = await this.chrome.bridge.call(
+            "Target.attachToTarget",
+            { targetId: info.targetId, flatten: true },
+          ));
+        } catch {
+          return undefined;
+        }
+        sessions.push(sessionId);
+        try {
+          const child = await call("Page.getFrameTree", {}, sessionId);
+          const frameId = child?.frameTree?.frame?.id;
+          if (typeof frameId !== "string") return undefined;
+          return {
+            targetId: info.targetId,
+            sessionId,
+            frameId,
+            parentFrameId: info.parentFrameId ?? info.parentId,
+          };
+        } catch {
+          return undefined;
+        }
+      };
+      // Grow the owned frontier: start from frames in the Page tree, then add
+      // nested OOPIFs whose parent frame is already owned.
+      let grew = true;
+      const seen = new Set<string>();
+      while (grew) {
+        grew = false;
+        for (const [targetId, candidate] of candidates) {
+          if (seen.has(targetId)) continue;
+          if (!knownParents.has(candidate.parentFrameId)) continue;
+          seen.add(targetId);
+          const record = await attach(candidate.info);
+          if (!record) continue;
+          records.push(record);
+          knownParents.add(record.frameId);
+          knownParents.add(record.targetId);
+          grew = true;
+        }
+      }
+
+      const byFrameId = new Map(
+        records.map((record) => [record.frameId, record]),
+      );
+      const depthOf = (record: FrameRecord): number => {
+        let depth = 0;
+        let current: string | undefined = record.parentFrameId;
+        const visited = new Set<string>();
+        while (current && !visited.has(current)) {
+          if (current === pageRootFrameId) return depth;
+          visited.add(current);
+          const parent = byFrameId.get(current);
+          if (!parent) return depth;
+          depth += 1;
+          current = parent.parentFrameId;
+        }
+        return depth;
+      };
+      const byTargetId = new Map(
+        records.map((record) => [record.targetId, record]),
+      );
+      const ordered = [...byFrameId.values()].sort(
+        (left, right) => depthOf(left) - depthOf(right),
+      );
+      const frames: SnapshotFrame[] = [];
+      for (const record of ordered) {
+        const parentSession = pageFrameIds.has(record.parentFrameId)
+          ? pageSessionId
+          : (
+              byFrameId.get(record.parentFrameId) ??
+              records.find((item) => item.targetId === record.parentFrameId)
+            )?.sessionId;
+        let ownerBackendNodeId: number | undefined;
+        if (parentSession !== undefined) {
+          try {
+            const owner = await call(
+              "DOM.getFrameOwner",
+              { frameId: record.frameId },
+              parentSession,
+            );
+            if (Number.isSafeInteger(owner?.backendNodeId))
+              ownerBackendNodeId = owner.backendNodeId;
+          } catch {}
+        }
+        const parentFrameId =
+          byTargetId.get(record.parentFrameId)?.frameId ?? record.parentFrameId;
+        frames.push({
+          frameId: record.frameId,
+          parentFrameId,
+          ...(ownerBackendNodeId === undefined ? {} : { ownerBackendNodeId }),
+          cdp: (method, params) => call(method, params, record.sessionId),
+        });
+      }
+      return { frames, detach };
+    } catch {
+      await detach();
+      return { frames: [], detach };
+    }
   }
   private attachAx(targetId: string): Promise<string> {
     const known = this.axSessions.get(targetId);
@@ -3228,11 +3398,15 @@ export class LinuxHost {
         const options = args[0] ?? {};
         const wantsDiff =
           options.diff === true && process.env.EGO_SNAPSHOT_DIFF !== "0";
-        const snapshotWith = (sessionId: string, diffInput?: any) =>
+        const snapshotWith = (
+          sessionId: string,
+          frames: SnapshotFrame[],
+          diffInput?: any,
+        ) =>
           new LinuxSnapshot((method, params) => {
             check();
             return this.chrome.bridge.call(method, params, sessionId);
-          }).snapshot(options, diffInput);
+          }).snapshot(options, diffInput, frames);
         let sessionId = await this.attachAx(targetId);
         let diffInput: any;
         let diffKey: string | undefined;
@@ -3270,16 +3444,48 @@ export class LinuxHost {
           };
         }
         let result;
+        const wantsOopif =
+          options.mode !== undefined &&
+          options.mode !== "legacy" &&
+          options.scope !== "subtree" &&
+          process.env.EGO_SNAPSHOT_PRUNE !== "0";
+        let frameState: {
+          frames: SnapshotFrame[];
+          detach: () => Promise<void>;
+        } = { frames: [], detach: async () => {} };
+        if (wantsOopif) {
+          frameState = await this.collectOopifFrames(
+            targetId,
+            sessionId,
+            check,
+          );
+        }
         try {
-          result = await snapshotWith(sessionId, diffInput);
-        } catch (error) {
-          if (!/session.*not found/i.test(error?.message ?? "")) throw error;
-          this.axSessions.delete(targetId);
-          this.axTargets.delete(sessionId);
-          this.pageEnabled.delete(sessionId);
-          check();
-          sessionId = await this.attachAx(targetId);
-          result = await snapshotWith(sessionId, diffInput);
+          try {
+            result = await snapshotWith(
+              sessionId,
+              frameState.frames,
+              diffInput,
+            );
+          } catch (error) {
+            if (!/session.*not found/i.test(error?.message ?? "")) throw error;
+            await frameState.detach();
+            this.axSessions.delete(targetId);
+            this.axTargets.delete(sessionId);
+            this.pageEnabled.delete(sessionId);
+            check();
+            sessionId = await this.attachAx(targetId);
+            frameState = wantsOopif
+              ? await this.collectOopifFrames(targetId, sessionId, check)
+              : { frames: [], detach: async () => {} };
+            result = await snapshotWith(
+              sessionId,
+              frameState.frames,
+              diffInput,
+            );
+          }
+        } finally {
+          await frameState.detach();
         }
         check();
         if (wantsDiff && diffInput && diffKey) {
