@@ -1248,6 +1248,64 @@ test("same-process iframe content is not duplicated", async () => {
   assert.equal((result.content.match(/Inline action/g) ?? []).length, 1);
 });
 
+test("same-process frames merge under their owner with frame provenance", async () => {
+  const calls = [];
+  const snapshot = new LinuxSnapshot(async (method) => {
+    if (method === "Accessibility.getFullAXTree")
+      return { nodes: oopifMainTree() };
+    return {};
+  });
+  const result = await snapshot.snapshot(
+    { mode: "full", scope: "full_page" },
+    undefined,
+    [
+      {
+        frameId: "SAME",
+        ownerBackendNodeId: 2,
+        cdp: async (method) => {
+          calls.push(method);
+          if (method === "Accessibility.getFullAXTree")
+            return { nodes: oopifChildTree() };
+          return {};
+        },
+      },
+    ],
+  );
+  assert.match(
+    result.content,
+    /Iframe \[ref=2\]\n {6}root \[ref=\d+\]\n {8}button "Frame action" \[ref=\d+\]/,
+  );
+  assert.ok(calls.includes("Accessibility.getFullAXTree"));
+  const button = result.refs.find((ref) => ref.name === "Frame action");
+  assert.equal(button.frameId, "SAME");
+  assert.equal(button.frameProvenance, "frame");
+  const parent = result.refs.find((ref) => ref.name === "Parent");
+  assert.equal(parent.frameId, undefined);
+});
+
+test("a frame whose content is already inlined is not merged twice", async () => {
+  const tree = oopifMainTree();
+  tree[3].childIds = ["inline"];
+  tree.push({
+    nodeId: "inline",
+    backendDOMNodeId: 11,
+    role: { value: "button" },
+    name: { value: "Inline action" },
+  });
+  const snapshot = new LinuxSnapshot(async (method) => {
+    if (method === "Accessibility.getFullAXTree") return { nodes: tree };
+    return {};
+  });
+  const result = await snapshot.snapshot(
+    { mode: "full", scope: "full_page" },
+    undefined,
+    [oopifFrame("F1", 2, oopifChildTree())],
+  );
+  assert.equal((result.content.match(/Inline action/g) ?? []).length, 1);
+  assert.doesNotMatch(result.content, /Frame action/);
+  assert.doesNotMatch(result.content, /orphan frame/);
+});
+
 test("interactive and text modes keep the OOPIF owner chain", async () => {
   for (const mode of ["interactive", "text"]) {
     const snapshot = new LinuxSnapshot(async (method) => {

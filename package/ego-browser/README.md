@@ -113,8 +113,10 @@ behavior.
 
 Known limitations of the Linux host:
 
-- Snapshots cover the main document accessibility tree; iframe contents are not
-  yet equivalent to native ego lite.
+- Pruned snapshots recurse through same-process and out-of-process iframes
+  (disable either kind with `EGO_SAME_PROCESS_IFRAME=0` or
+  `EGO_OOPIF_SNAPSHOT=0`); the legacy snapshot keeps returning only the main
+  document tree.
 - There is no native Spaces UI or permission-prompt integration. Handoff and
   finish that retain tabs require a headed host.
 - Each task space uses an isolated off-the-record BrowserContext; personal

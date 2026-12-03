@@ -44,9 +44,12 @@ export type SnapshotDiffInput = {
 };
 
 /**
- * One out-of-process iframe whose AX tree is merged under its owner. `cdp` is
- * bound to the child target's session; `ownerBackendNodeId` is resolved in the
- * parent frame's session because the main document cannot see across OOPIFs.
+ * One child frame whose AX tree is merged under its owner, whether it is
+ * out-of-process or same-process. `cdp` reads that frame's document: an OOPIF
+ * binds it to the child target's session, while a same-process frame reuses
+ * the Page session and scopes `Accessibility.getFullAXTree` by `frameId`.
+ * `ownerBackendNodeId` is resolved in the session that owns the parent
+ * document, which is the only place the owner element exists.
  */
 export type SnapshotFrame = {
   frameId: string;
@@ -1200,10 +1203,13 @@ export class LinuxSnapshot {
   }
 
   /**
-   * Merge every OOPIF forest under its owner Iframe node. Frames whose owner is
-   * not in the current tree (pruned away, or an unreadable owner) are appended
-   * with an orphan note so their refs are never lost. Frames are retried after
-   * each successful merge so nesting order does not matter.
+   * Merge every child-frame forest under its owner Iframe node: OOPIF and
+   * same-process frames share this path. Frames whose owner is not in the
+   * current tree (pruned away, or an unreadable owner) are appended with an
+   * orphan note so their refs are never lost. Frames are retried after each
+   * successful merge so nesting order does not matter. An owner that already
+   * has children means the frame's document was inlined by the browser; it is
+   * left alone instead of merged twice.
    */
   private async mergeFrames(
     roots: PNode[],
@@ -1232,6 +1238,11 @@ export class LinuxSnapshot {
             : undefined;
         const owner = findFrameOwner(roots, frame.ownerBackendNodeId, scope);
         if (!owner) continue;
+        if (owner.children.length) {
+          pending.splice(index--, 1);
+          progress = true;
+          continue;
+        }
         owner.children.push(...forests.get(frame)!);
         pending.splice(index--, 1);
         progress = true;

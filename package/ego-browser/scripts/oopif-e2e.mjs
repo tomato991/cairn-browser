@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const cli = new URL("../dist/out/index.js", import.meta.url).pathname;
-const hits = { frame: 0, deep: 0 };
+const hits = { frame: 0, deep: 0, same: 0, sameDeep: 0 };
 
 const server = createServer((request, response) => {
   const url = request.url ?? "/";
@@ -22,6 +22,16 @@ const server = createServer((request, response) => {
     response.end("ok");
     return;
   }
+  if (url === "/hit-same") {
+    hits.same += 1;
+    response.end("ok");
+    return;
+  }
+  if (url === "/hit-same-deep") {
+    hits.sameDeep += 1;
+    response.end("ok");
+    return;
+  }
   response.setHeader("content-type", "text/html");
   if (url === "/child") {
     response.end(
@@ -32,6 +42,12 @@ const server = createServer((request, response) => {
   if (url === "/inner") {
     response.end(
       `<!doctype html><a href="#" onclick="fetch('/hit-deep');return false">Deep link</a>`,
+    );
+    return;
+  }
+  if (url === "/inner-same") {
+    response.end(
+      `<!doctype html><a href="#" onclick="fetch('/hit-same-deep');return false">Deep link</a>`,
     );
     return;
   }
@@ -54,7 +70,21 @@ const server = createServer((request, response) => {
     return;
   }
   if (url === "/same-child") {
-    response.end(`<!doctype html><button>Same action</button>`);
+    response.end(
+      `<!doctype html><button onclick="fetch('/hit-same')">Same action</button>`,
+    );
+    return;
+  }
+  if (url === "/same-outer") {
+    response.end(
+      `<!doctype html><p>Same outer</p><iframe src="http://localhost:${port}/inner-same"></iframe>`,
+    );
+    return;
+  }
+  if (url === "/same-nested") {
+    response.end(
+      `<!doctype html><main><h1>Parent</h1><iframe src="/same-outer"></iframe></main>`,
+    );
     return;
   }
   response.end(
@@ -121,7 +151,16 @@ if (deepRef) await page.click('@' + deepRef, { timeout: 5000 }).catch((e) => (ou
 await page.goto(${JSON.stringify(base + "/same")});
 await page.waitForTimeout(600);
 const same = await page.snapshot({ mode: 'full', scope: 'full_page' });
-out.same = same;
+const sameRef = (same.match(/button "Same action" \\[ref=(\\d+)\\]/) || [])[1];
+out.same = { snapshot: same, ref: sameRef };
+if (sameRef) await page.click('@' + sameRef, { timeout: 5000 }).catch((e) => (out.sameClickError = String(e)));
+
+await page.goto(${JSON.stringify(base + "/same-nested")});
+await page.waitForTimeout(900);
+const sameNested = await page.snapshot({ mode: 'full', scope: 'full_page' });
+const sameNestedRef = (sameNested.match(/link "Deep link" \\[ref=(\\d+)\\]/) || [])[1];
+out.sameNested = { snapshot: sameNested, ref: sameNestedRef };
+if (sameNestedRef) await page.click('@' + sameNestedRef, { timeout: 5000 }).catch((e) => (out.sameNestedClickError = String(e)));
 
 console.log(JSON.stringify(out));
 await task.finish({ keep: [] });
@@ -170,10 +209,30 @@ if (
 )
   fail("nested OOPIF is not two levels deep");
 if (main.deepClickError) fail(`nested click failed: ${main.deepClickError}`);
-if ((main.same.match(/Same action/g) ?? []).length !== 0)
-  fail("same-process iframe content was duplicated or added");
-if ((main.same.match(/Iframe/g) ?? []).length !== 1)
-  fail("same-process iframe appeared more than once");
+if ((main.same.snapshot.match(/Same action/g) ?? []).length !== 1)
+  fail("same-process iframe content was duplicated or missing");
+if (!main.same.ref) fail("same-process button ref missing");
+if (
+  !indented(
+    main.same.snapshot,
+    `Iframe \\[ref=\\d+\\]\\n +root \\[ref=\\d+\\]\\n +button "Same action"`,
+  )
+)
+  fail("same-process frame is not nested under its owner");
+if (main.sameClickError)
+  fail(`same-process click failed: ${main.sameClickError}`);
+if ((main.sameNested.snapshot.match(/Deep link/g) ?? []).length !== 1)
+  fail("OOPIF inside a same-process frame is missing or duplicated");
+if (!main.sameNested.ref) fail("same-process nested deep link ref missing");
+if (
+  !indented(
+    main.sameNested.snapshot,
+    `Iframe \\[ref=\\d+\\]\\n +root \\[ref=\\d+\\]\\n(?: +[^\\n]*\\n)*? +Iframe \\[ref=\\d+\\]\\n +root \\[ref=\\d+\\]\\n +link "Deep link"`,
+  )
+)
+  fail("same-process -> OOPIF nesting is not two levels deep");
+if (main.sameNestedClickError)
+  fail(`same-process nested click failed: ${main.sameNestedClickError}`);
 if (/Frame action/.test(rollback.snapshot))
   fail("EGO_OOPIF_SNAPSHOT=0 still recursed");
 for (const [mode, text] of [
@@ -191,6 +250,9 @@ for (const [mode, text] of [
 }
 if (hits.frame !== 1) fail(`cross-origin click hits=${hits.frame}`);
 if (hits.deep !== 1) fail(`nested click hits=${hits.deep}`);
+if (hits.same !== 1) fail(`same-process click hits=${hits.same}`);
+if (hits.sameDeep !== 1)
+  fail(`same-process nested click hits=${hits.sameDeep}`);
 
 console.log(
   JSON.stringify(
@@ -202,7 +264,13 @@ console.log(
       legacyEqual: main.legacy.equal,
       legacyHasFrameAction: /Frame action/.test(main.legacy.text),
       rollbackHasFrameAction: /Frame action/.test(rollback.snapshot),
-      sameIframeLines: (main.same.match(/Iframe/g) ?? []).length,
+      sameHits: hits.same,
+      sameDeepHits: hits.sameDeep,
+      sameRef: main.same.ref,
+      sameIframeLines: (main.same.snapshot.match(/Iframe/g) ?? []).length,
+      sameSnapshot: main.same.snapshot,
+      sameNestedRef: main.sameNested.ref,
+      sameNestedSnapshot: main.sameNested.snapshot,
       crossSnapshot: main.cross.snapshot,
       interactiveSnapshot: main.cross.interactive,
       textSnapshot: main.cross.text,

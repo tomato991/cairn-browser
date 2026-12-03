@@ -96,7 +96,7 @@ set reported.
 | Phase 3 item | Status | Commit | Key evidence |
 | --- | --- | --- | --- |
 | **Fingerprint locator + self-healing** | Done | `41e7fc6` | role+name+landmark+id/testid fingerprint; unique-only heal; ambiguous returns candidates; wrong clicks 0. |
-| **Full OOPIF support** | Done (OOPIF) | `e96a4a5` | Cross-origin and nested OOPIF snapshots; `frameId` on child refs; click works; same-process iframe content still not recursed. |
+| **Full iframe support** | Done | this change | Same-process and OOPIF snapshots share one frame plan; nested same-process → OOPIF works; `frameId` on child refs; click works; `EGO_SAME_PROCESS_IFRAME=0` rolls back. |
 | **Semantic table/list output** | Done | `1542472` | Text tables compressed into row summaries; full table tokens -61%; interactive refs preserved; legacy output byte-identical. |
 | **Chrome version policy + doctor** | Done | `a4df950` | parse/compare/range 140-170; `ego-browser doctor [--json] [--strict]` 11 checks; strict refuses an out-of-range version. |
 | **Auth state import/export** | Done | `73e9879` | Encrypted cookies, localStorage, and sessionStorage bundles; AES-GCM; `0600`; no plaintext in audit or bundle; strict denied. |
@@ -104,8 +104,9 @@ set reported.
 
 ### Known gaps from Phase 3
 
-- Same-process iframe content is still not included in snapshots; only OOPIF is
-  recursed.
+- Same-process iframe recursion is on by default for pruned snapshots
+  (`EGO_SAME_PROCESS_IFRAME=0` disables it); the legacy snapshot path still
+  ignores every child frame.
 - Profile template copy and PSS-based quotas remain deferred.
 - Queue priority/RR aging and automatic quota reclaim are still pending.
 - MCP tools do not expose the `isolation`, `cookieBundle`, `quota`, or

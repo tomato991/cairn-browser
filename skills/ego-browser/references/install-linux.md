@@ -89,11 +89,11 @@ Headless handoff and finish that retains tabs fail explicitly because there is n
 Use `takeOverTaskSpace(task.id)` only when the user has authorized taking back
 control. The Linux host has no native Ego Lite Spaces UI or permission-prompt
 integration. In the non-legacy snapshot modes it covers the main document AX
-tree plus out-of-process iframe (OOPIF) subtrees, which are nested under their
-`Iframe` owner; same-process iframe content is still absent, so snapshots are
-not yet equivalent to native Ego Lite. Set `EGO_OOPIF_SNAPSHOT=0` to disable
-OOPIF recursion. Browser-wide CDP capabilities are deliberately restricted to
-protect other task contexts.
+tree plus same-process and out-of-process iframe (OOPIF) subtrees, which are
+nested under their `Iframe` owners and recurse through nested frames. Set
+`EGO_SAME_PROCESS_IFRAME=0` or `EGO_OOPIF_SNAPSHOT=0` to disable either kind.
+Browser-wide CDP capabilities are deliberately restricted to protect other
+task contexts.
 In the non-legacy snapshot modes (`full`, `interactive`, `text`), text-only
 table rows, list items and definition lists are compressed into one semantic
 line each; rows that contain actionable refs keep their structure. Set
