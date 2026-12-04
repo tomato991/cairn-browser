@@ -4765,6 +4765,7 @@ export class WorkerSpaDomSession {
     state: ExtractedDomState;
     layout: LayoutComputationResult;
     uidByCssPath: Map<string, string>;
+    cssPathByUid: Map<string, string>;
   } {
     const state = this.runDriver<ExtractedDomState>("exportState", null);
     this.lastExportedState = state;
@@ -4806,6 +4807,14 @@ export class WorkerSpaDomSession {
 
     const nodes: SemanticNode[] = [];
     const uidByCssPath = new Map<string, string>();
+    const cssPathByUid = new Map<string, string>();
+    if (state.root) {
+      const indexCssPaths = (n: ExtractedDomNode) => {
+        cssPathByUid.set(n.uid, n.cssPath);
+        for (const c of n.children) indexCssPaths(c);
+      };
+      indexCssPaths(state.root);
+    }
     const cleanTextSegments: string[] = [];
     const hiddenTaintedText: string[] = [];
     const taintFlags: TaintLabel[] = [];
@@ -4954,6 +4963,10 @@ export class WorkerSpaDomSession {
         includeHiddenLayoutInfo && layout.nodes.size > 0
           ? isElementOccluded(layout, node.uid)
           : { occluded: false };
+      const resolvedOccludedBy = occlusionInfo.occludedBy
+        ? (cssPathByUid.get(occlusionInfo.occludedBy) ??
+          occlusionInfo.occludedBy)
+        : undefined;
       const layoutExtras = (
         taintSources: TaintSource[],
       ): Partial<SemanticNode> => ({
@@ -4961,9 +4974,7 @@ export class WorkerSpaDomSession {
           ? {
               boundingBox: layoutMetrics.box,
               occluded: occlusionInfo.occluded,
-              ...(occlusionInfo.occludedBy
-                ? { occludedBy: occlusionInfo.occludedBy }
-                : {}),
+              ...(resolvedOccludedBy ? { occludedBy: resolvedOccludedBy } : {}),
             }
           : {}),
         ...(taintSources.length > 0 ? { taintSources } : {}),
@@ -5267,6 +5278,7 @@ export class WorkerSpaDomSession {
       state,
       layout,
       uidByCssPath,
+      cssPathByUid,
     };
   }
 
@@ -5538,13 +5550,16 @@ export class WorkerSpaDomSession {
         ) {
           const occ = isElementOccluded(built.layout, targetUid);
           if (occ.occluded) {
+            const occludedBySelector = occ.occludedBy
+              ? (built.cssPathByUid.get(occ.occludedBy) ?? occ.occludedBy)
+              : undefined;
             return {
               ok: false,
               engine: "worker-spa",
               url: built.state.url,
               epoch: this.epoch,
-              ...(occ.occludedBy ? { occludedBy: occ.occludedBy } : {}),
-              detail: `Click target "${cmd.target}" is occluded by ${occ.occludedBy ?? "overlay"}`,
+              ...(occludedBySelector ? { occludedBy: occludedBySelector } : {}),
+              detail: `Click target "${cmd.target}" is occluded by ${occludedBySelector ?? "overlay"}`,
               elapsedMs: elapsed(),
             };
           }
