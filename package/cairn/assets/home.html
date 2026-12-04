@@ -3,11 +3,24 @@
 <head>
   <script>
     (function () {
+      var VALID = {
+        system: 1,
+        dark: 1,
+        light: 1,
+        aurora: 1,
+        amber: 1,
+        crimson: 1,
+        paper: 1,
+      };
       var choice = "system";
       var fromQuery = null;
       try {
-        var requested = new URLSearchParams(location.search).get("theme");
-        if (requested === "light" || requested === "dark") fromQuery = requested;
+        var requested = (
+          new URLSearchParams(location.search).get("theme") || ""
+        )
+          .trim()
+          .toLowerCase();
+        if (VALID[requested] && requested !== "system") fromQuery = requested;
       } catch (error) {}
       if (fromQuery) {
         choice = fromQuery;
@@ -16,9 +29,15 @@
         } catch (error) {}
       } else {
         try {
-          var stored = localStorage.getItem("cairn-theme");
-          if (stored === "light" || stored === "dark" || stored === "system")
-            choice = stored;
+          var hashMatch = /^#?theme=(system|dark|light|aurora|amber|crimson|paper)$/.exec(
+            location.hash,
+          );
+          if (hashMatch) {
+            choice = hashMatch[1];
+          } else {
+            var stored = localStorage.getItem("cairn-theme");
+            if (stored && VALID[stored]) choice = stored;
+          }
         } catch (error) {}
       }
       var theme =
@@ -35,94 +54,254 @@
   <title>Cairn</title>
   <link rel="icon" type="image/svg+xml" href="./cairn.svg">
   <style>
-    :root {
-      --bg: #18181A;
-      --panel: #222224;
-      --raised: #2C2C2E;
-      --text: #F5F5F7;
-      --muted: #9D9DA2;
-      --border: rgba(255, 255, 255, 0.08);
-      --accent: #0A84FF;
-      --success: #32D74B;
-      --warn: #FF9F0A;
-      --danger: #FF453A;
+    :root,
+    html[data-theme="dark"] {
+      --bg: #0B0D12;
+      --panel: #13161E;
+      --raised: #1B202C;
+      --sidebar: #080A0E;
+      --text: #F4F6FA;
+      --muted: #9AA9BE;
+      --border: rgba(255, 255, 255, 0.09);
+      --divider: rgba(255, 255, 255, 0.065);
+      --grid: rgba(148, 163, 184, 0.055);
+      --accent: #64D2FF;
+      --accent-fill: #64D2FF;
+      --accent-text: #64D2FF;
+      --accent-ink: #07131C;
+      --success: #34D399;
+      --warn: #FBBF24;
+      --danger: #FB7185;
       --info: #64D2FF;
-      --chip-success-text: #32D74B;
-      --chip-warn-text: #FF9F0A;
-      --chip-danger-text: #FF6961;
+      --chip-success-text: #34D399;
+      --chip-warn-text: #FBBF24;
+      --chip-danger-text: #FB7185;
       --chip-info-text: #64D2FF;
-      --ring: var(--accent);
-      --sidebar: #0C0C0E;
-      --divider: rgba(255, 255, 255, 0.06);
-      --grid: rgba(255, 255, 255, 0.045);
-      --glow: #1C1C1E;
-      --card-hover: #2C2C2E;
-      --card-hover-border: rgba(255, 255, 255, 0.15);
-      --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
-      --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-
-      --glass-bg: color-mix(in srgb, var(--panel) 85%, transparent);
-      --glass-blur: blur(24px) saturate(180%);
-      --glass-border: rgba(255, 255, 255, 0.08);
-      --glass-highlight: rgba(255, 255, 255, 0.06);
-      --glass-focus: rgba(255, 255, 255, 0.1);
-      --glass-shadow: 0 1px 2px rgba(0, 0, 0, 0.3),
-        0 8px 24px -8px rgba(0, 0, 0, 0.45);
-      --ease: cubic-bezier(0.32, 0.72, 0, 1);
+      --glow-a: rgba(100, 210, 255, 0.14);
+      --glow-b: rgba(52, 211, 153, 0.08);
+      --card-hover: #1E2433;
+      --card-hover-border: rgba(100, 210, 255, 0.28);
+      --glass-bg: color-mix(in srgb, var(--panel) 84%, transparent);
+      --glass-blur: blur(24px) saturate(165%);
+      --glass-border: rgba(255, 255, 255, 0.09);
+      --glass-highlight: rgba(255, 255, 255, 0.07);
+      --glass-focus: rgba(255, 255, 255, 0.12);
+      --glass-shadow: 0 2px 4px rgba(0, 0, 0, 0.36),
+        0 18px 42px -16px rgba(0, 0, 0, 0.65);
+      --scrim: rgba(4, 6, 10, 0.72);
+      --font-ui: "IBM Plex Sans", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      color-scheme: dark;
     }
+
     html[data-theme="light"] {
-      --bg: #F5F5F7;
+      --bg: #F2F4F8;
       --panel: #FFFFFF;
-      --raised: #E8E8ED;
-      --text: #1D1D1F;
-      --muted: #5E5E63;
-      --border: rgba(0, 0, 0, 0.08);
-      --accent: #007AFF;
-      --success: #28CD41;
-      --warn: #FF9500;
-      --danger: #FF3B30;
-      --info: #32ADE6;
-      --chip-success-text: #18792A;
-      --chip-warn-text: #9A5B00;
-      --chip-danger-text: #C9231B;
-      --chip-info-text: #006699;
-      --ring: var(--accent);
+      --raised: #E6EAF1;
       --sidebar: #FFFFFF;
-      --divider: rgba(0, 0, 0, 0.06);
-      --grid: rgba(0, 0, 0, 0.04);
-      --glow: #FFFFFF;
-      --card-hover: #E8E8ED;
-      --card-hover-border: rgba(0, 0, 0, 0.14);
-
-      --glass-bg: color-mix(in srgb, var(--panel) 85%, transparent);
-      --glass-blur: blur(24px) saturate(180%);
-      --glass-border: rgba(0, 0, 0, 0.08);
-      --glass-highlight: rgba(255, 255, 255, 0.9);
-      --glass-focus: rgba(255, 255, 255, 0.95);
-      --glass-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.16),
-        0 2px 6px rgba(0, 0, 0, 0.06);
+      --text: #0F172A;
+      --muted: #475569;
+      --border: rgba(15, 23, 42, 0.1);
+      --divider: rgba(15, 23, 42, 0.07);
+      --grid: rgba(15, 23, 42, 0.045);
+      --accent: #0284C7;
+      --accent-fill: #0369A1;
+      --accent-text: #0369A1;
+      --accent-ink: #FFFFFF;
+      --success: #059669;
+      --warn: #B45309;
+      --danger: #DC2626;
+      --info: #0284C7;
+      --chip-success-text: #047857;
+      --chip-warn-text: #B45309;
+      --chip-danger-text: #B91C1C;
+      --chip-info-text: #0369A1;
+      --glow-a: rgba(2, 132, 199, 0.11);
+      --glow-b: rgba(59, 130, 246, 0.07);
+      --card-hover: #F8FAFC;
+      --card-hover-border: rgba(2, 132, 199, 0.32);
+      --glass-bg: color-mix(in srgb, var(--panel) 88%, transparent);
+      --glass-border: rgba(15, 23, 42, 0.1);
+      --glass-highlight: rgba(255, 255, 255, 0.96);
+      --glass-focus: rgba(255, 255, 255, 1);
+      --glass-shadow: 0 14px 36px -12px rgba(15, 23, 42, 0.14),
+        0 2px 6px rgba(15, 23, 42, 0.06);
+      --scrim: rgba(15, 23, 42, 0.44);
+      color-scheme: light;
     }
+
+    html[data-theme="aurora"] {
+      --bg: #070D16;
+      --panel: #0D1826;
+      --raised: #132236;
+      --sidebar: #050911;
+      --text: #ECFEFF;
+      --muted: #8EC5D6;
+      --border: rgba(45, 212, 191, 0.14);
+      --divider: rgba(142, 197, 214, 0.1);
+      --grid: rgba(45, 212, 191, 0.05);
+      --accent: #2DD4BF;
+      --accent-fill: #2DD4BF;
+      --accent-text: #5EEAD4;
+      --accent-ink: #04201E;
+      --success: #34D399;
+      --warn: #FBBF24;
+      --danger: #FB7185;
+      --info: #5EEAD4;
+      --chip-success-text: #34D399;
+      --chip-warn-text: #FBBF24;
+      --chip-danger-text: #FB7185;
+      --chip-info-text: #5EEAD4;
+      --glow-a: rgba(45, 212, 191, 0.16);
+      --glow-b: rgba(56, 189, 248, 0.1);
+      --card-hover: #172A42;
+      --card-hover-border: rgba(45, 212, 191, 0.36);
+      --glass-bg: color-mix(in srgb, var(--panel) 84%, transparent);
+      --glass-border: rgba(94, 234, 212, 0.13);
+      --glass-highlight: rgba(236, 254, 255, 0.07);
+      --glass-focus: rgba(236, 254, 255, 0.13);
+      --glass-shadow: 0 2px 4px rgba(2, 6, 12, 0.45),
+        0 20px 44px -16px rgba(2, 12, 22, 0.72);
+      --scrim: rgba(3, 8, 15, 0.74);
+      color-scheme: dark;
+    }
+
+    html[data-theme="amber"] {
+      --bg: #100D0B;
+      --panel: #1A1612;
+      --raised: #241F1A;
+      --sidebar: #0B0907;
+      --text: #F9F4EC;
+      --muted: #B9AA98;
+      --border: rgba(245, 176, 65, 0.14);
+      --divider: rgba(249, 244, 236, 0.08);
+      --grid: rgba(245, 176, 65, 0.045);
+      --accent: #F5B041;
+      --accent-fill: #F5B041;
+      --accent-text: #F5B041;
+      --accent-ink: #1C1305;
+      --success: #4ADE80;
+      --warn: #FBBF24;
+      --danger: #FB7185;
+      --info: #F5B041;
+      --chip-success-text: #4ADE80;
+      --chip-warn-text: #FBBF24;
+      --chip-danger-text: #FB7185;
+      --chip-info-text: #F5B041;
+      --glow-a: rgba(245, 176, 65, 0.15);
+      --glow-b: rgba(180, 83, 9, 0.1);
+      --card-hover: #2C2620;
+      --card-hover-border: rgba(245, 176, 65, 0.36);
+      --glass-bg: color-mix(in srgb, var(--panel) 86%, transparent);
+      --glass-border: rgba(245, 176, 65, 0.14);
+      --glass-highlight: rgba(249, 244, 236, 0.07);
+      --glass-focus: rgba(249, 244, 236, 0.13);
+      --glass-shadow: 0 2px 4px rgba(0, 0, 0, 0.42),
+        0 20px 44px -16px rgba(0, 0, 0, 0.72);
+      --scrim: rgba(10, 7, 5, 0.76);
+      color-scheme: dark;
+    }
+
+    html[data-theme="crimson"] {
+      --bg: #110A0E;
+      --panel: #1D1118;
+      --raised: #281822;
+      --sidebar: #0C070A;
+      --text: #FDF2F8;
+      --muted: #CE9FB6;
+      --border: rgba(244, 114, 182, 0.15);
+      --divider: rgba(253, 242, 248, 0.08);
+      --grid: rgba(244, 114, 182, 0.045);
+      --accent: #F472B6;
+      --accent-fill: #F472B6;
+      --accent-text: #F472B6;
+      --accent-ink: #250817;
+      --success: #4ADE80;
+      --warn: #FBBF24;
+      --danger: #FDA4AF;
+      --info: #F472B6;
+      --chip-success-text: #4ADE80;
+      --chip-warn-text: #FBBF24;
+      --chip-danger-text: #FDA4AF;
+      --chip-info-text: #F472B6;
+      --glow-a: rgba(244, 114, 182, 0.15);
+      --glow-b: rgba(190, 24, 93, 0.11);
+      --card-hover: #321E2A;
+      --card-hover-border: rgba(244, 114, 182, 0.36);
+      --glass-bg: color-mix(in srgb, var(--panel) 86%, transparent);
+      --glass-border: rgba(244, 114, 182, 0.14);
+      --glass-highlight: rgba(253, 242, 248, 0.07);
+      --glass-focus: rgba(253, 242, 248, 0.13);
+      --glass-shadow: 0 2px 4px rgba(0, 0, 0, 0.45),
+        0 20px 44px -16px rgba(10, 2, 6, 0.74);
+      --scrim: rgba(10, 4, 8, 0.76);
+      color-scheme: dark;
+    }
+
+    html[data-theme="paper"] {
+      --bg: #F1ECE4;
+      --panel: #FCFAF6;
+      --raised: #E5DED3;
+      --sidebar: #FAF7F2;
+      --text: #1C1917;
+      --muted: #57534E;
+      --border: rgba(28, 25, 23, 0.11);
+      --divider: rgba(28, 25, 23, 0.08);
+      --grid: rgba(28, 25, 23, 0.045);
+      --accent: #B45309;
+      --accent-fill: #B45309;
+      --accent-text: #9A3412;
+      --accent-ink: #FFFFFF;
+      --success: #15803D;
+      --warn: #9A3412;
+      --danger: #B91C1C;
+      --info: #0369A1;
+      --chip-success-text: #15803D;
+      --chip-warn-text: #9A3412;
+      --chip-danger-text: #B91C1C;
+      --chip-info-text: #0369A1;
+      --glow-a: rgba(180, 83, 9, 0.09);
+      --glow-b: rgba(120, 113, 108, 0.07);
+      --card-hover: #F5EFE6;
+      --card-hover-border: rgba(180, 83, 9, 0.34);
+      --glass-bg: color-mix(in srgb, var(--panel) 90%, transparent);
+      --glass-border: rgba(28, 25, 23, 0.1);
+      --glass-highlight: rgba(255, 255, 255, 0.92);
+      --glass-focus: rgba(255, 255, 255, 0.98);
+      --glass-shadow: 0 12px 32px -12px rgba(41, 37, 36, 0.14),
+        0 2px 6px rgba(41, 37, 36, 0.06);
+      --scrim: rgba(28, 25, 23, 0.45);
+      color-scheme: light;
+    }
+
     * { box-sizing: border-box; }
     html, body { height: 100%; }
     [hidden] { display: none !important; }
+
     body {
+      position: relative;
       display: grid;
-      grid-template-columns: 64px 1fr;
+      grid-template-columns: 76px 1fr;
       height: 100vh;
       margin: 0;
       overflow: hidden;
-      background:
-        linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 40px 40px,
-        linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 40px 40px,
-        radial-gradient(1200px 600px at 20% -10%, var(--glow) 0%, transparent 60%),
-        var(--bg);
+      background-color: var(--bg);
       color: var(--text);
       font: 400 15px/1.55 var(--font-ui);
-      color-scheme: dark;
     }
-    html[data-theme="light"] body {
-      color-scheme: light;
+
+    .atmosphere {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background:
+        radial-gradient(circle at 1px 1px, var(--grid) 1px, transparent 0) 0 0 / 28px 28px,
+        radial-gradient(920px 540px at 18% -8%, var(--glow-a) 0%, transparent 62%),
+        radial-gradient(760px 460px at 92% 102%, var(--glow-b) 0%, transparent 60%);
     }
+
     .visually-hidden {
       position: absolute;
       width: 1px;
@@ -132,20 +311,38 @@
       clip: rect(0 0 0 0);
       white-space: nowrap;
     }
-    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
     html.theme-transition,
     html.theme-transition *,
     html.theme-transition *::before,
     html.theme-transition *::after {
-      transition: background-color 300ms var(--ease), color 300ms var(--ease),
-        border-color 300ms var(--ease), box-shadow 300ms var(--ease),
-        fill 300ms var(--ease), stroke 300ms var(--ease) !important;
-    }
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { transition: none !important; animation: none !important; }
+      transition: background-color 280ms var(--ease), color 220ms var(--ease),
+        border-color 240ms var(--ease), box-shadow 260ms var(--ease),
+        fill 220ms var(--ease), stroke 220ms var(--ease) !important;
     }
 
-    /* Two elevations: the backdrop, and raised glass panels. */
+    @keyframes viewEnter {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes pulseBeacon {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.65; transform: scale(0.92); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition: none !important;
+        animation: none !important;
+      }
+    }
+
     .glass {
       background: var(--panel);
       background: var(--glass-bg);
@@ -155,29 +352,64 @@
       box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
     }
 
-    /* Rail */
+    /* Sculpted Left Navigation Rail */
     .rail {
+      position: relative;
+      z-index: 2;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
       height: 100vh;
-      padding: 16px 0;
+      padding: 16px 6px;
       border-right: 1px solid var(--divider);
-      background: var(--sidebar);
+      background: color-mix(in srgb, var(--sidebar) 88%, transparent);
+      backdrop-filter: blur(20px) saturate(150%);
+      -webkit-backdrop-filter: blur(20px) saturate(150%);
     }
+
     .brand {
       display: grid;
       place-items: center;
-      width: 40px;
-      height: 40px;
-      border-radius: 10px;
-      transition: background-color 200ms var(--ease);
+      width: 46px;
+      height: 46px;
+      border-radius: 13px;
+      border: 1px solid var(--glass-border);
+      background: color-mix(in srgb, var(--panel) 80%, transparent);
+      box-shadow: inset 0 1px 0 var(--glass-highlight), 0 6px 18px -6px rgba(0, 0, 0, 0.35);
+      transition: transform 200ms var(--ease), border-color 200ms var(--ease);
     }
-    .brand:hover { background: var(--raised); }
-    .brand img { display: block; border-radius: 8px; }
-    .nav { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
-    .nav-item svg {
+    .brand:hover {
+      transform: translateY(-1px);
+      border-color: var(--card-hover-border);
+    }
+    .brand img { display: block; border-radius: 9px; }
+
+    .nav {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    .nav-item {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 44px;
+      height: 44px;
+      padding: 0;
+      border: 1px solid transparent;
+      border-radius: 12px;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      transition: color 180ms var(--ease), background-color 180ms var(--ease),
+        border-color 180ms var(--ease), transform 180ms var(--ease);
+    }
+    .nav-item svg,
+    .rail-studio-btn svg {
       width: 20px;
       height: 20px;
       fill: none;
@@ -186,25 +418,10 @@
       stroke-linecap: round;
       stroke-linejoin: round;
     }
-    .nav-item {
-      position: relative;
-      display: grid;
-      place-items: center;
-      width: 40px;
-      height: 40px;
-      padding: 0;
-      border: 1px solid transparent;
-      border-radius: 10px;
-      background: transparent;
-      color: var(--muted);
-      cursor: pointer;
-      transition: color 200ms var(--ease), background-color 200ms var(--ease),
-        border-color 200ms var(--ease);
-    }
     .nav-item::before {
       content: "";
       position: absolute;
-      left: -9px;
+      left: -10px;
       top: 50%;
       width: 3px;
       height: 20px;
@@ -215,33 +432,64 @@
       transform: scaleY(0.4);
       transition: opacity 200ms var(--ease), transform 200ms var(--ease);
     }
-    .nav-item:hover { color: var(--text); background: var(--raised); }
+    .nav-item:hover {
+      color: var(--text);
+      background: var(--raised);
+    }
     .nav-item[aria-current="page"] {
       color: var(--text);
-      background: color-mix(in srgb, var(--accent) 15%, transparent);
-      border-color: var(--glass-border);
+      background: color-mix(in srgb, var(--accent) 16%, transparent);
+      border-color: color-mix(in srgb, var(--accent) 34%, var(--glass-border));
     }
     .nav-item[aria-current="page"]::before {
       opacity: 1;
       transform: scaleY(1);
     }
+
+    .rail-footer {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      margin-top: auto;
+      width: 100%;
+    }
+
+    .rail-studio-btn {
+      display: grid;
+      place-items: center;
+      width: 44px;
+      height: 44px;
+      padding: 0;
+      border: 1px solid var(--glass-border);
+      border-radius: 12px;
+      background: var(--raised);
+      color: var(--accent-text);
+      cursor: pointer;
+      transition: transform 180ms var(--ease), border-color 180ms var(--ease), background-color 180ms var(--ease);
+    }
+    .rail-studio-btn:hover {
+      transform: translateY(-1px);
+      border-color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 14%, var(--raised));
+    }
+
     .theme-toggle {
       display: grid;
       gap: 2px;
-      width: 60px;
-      margin-top: auto;
-      padding: 2px;
+      width: 64px;
+      padding: 3px;
       border: 1px solid var(--glass-border);
-      border-radius: 10px;
+      border-radius: 11px;
       background: var(--raised);
     }
     .theme-choice {
       min-width: 0;
       width: 100%;
-      height: 36px;
-      padding: 8px 4px;
+      height: 30px;
+      padding: 6px 2px;
       border: 0;
-      border-radius: 7px;
+      border-radius: 8px;
       background: transparent;
       color: var(--muted);
       font: 600 11px/1 var(--font-ui);
@@ -249,248 +497,457 @@
       white-space: nowrap;
       text-align: center;
       cursor: pointer;
-      transition: background-color 200ms var(--ease), color 200ms var(--ease);
+      transition: background-color 180ms var(--ease), color 180ms var(--ease);
     }
     .theme-choice:hover { color: var(--text); }
     .theme-choice[aria-checked="true"] {
       background: var(--panel);
       color: var(--text);
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
     }
+
     .rail-status {
       display: grid;
       place-items: center;
-      margin-top: 12px;
-      width: 40px;
-      height: 40px;
+      width: 32px;
+      height: 24px;
     }
     .dot {
-      width: 8px;
-      height: 8px;
+      width: 7px;
+      height: 7px;
       border-radius: 50%;
       background: var(--accent);
-      box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent);
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent);
+    }
+    .rail-status .dot {
+      animation: pulseBeacon 3.2s ease-in-out infinite;
     }
 
-    /* Main */
+    /* Main Scroll Canvas */
     .main {
+      position: relative;
+      z-index: 1;
       display: flex;
       flex-direction: column;
       min-width: 0;
       overflow: auto;
-      padding: 32px;
+      padding: 28px 34px 24px;
     }
     .content {
       display: flex;
       flex-direction: column;
       flex: 1;
-      gap: 36px;
+      gap: 28px;
       width: 100%;
       max-width: 1280px;
       min-height: 100%;
       margin: 0 auto;
     }
-    .view { display: flex; flex-direction: column; gap: 32px; }
+    .view {
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+    .view:not([hidden]) {
+      animation: viewEnter 240ms var(--ease) both;
+    }
+
+    /* Hero & Top Header */
     .top {
       display: flex;
-      align-items: flex-start;
+      align-items: center;
       justify-content: space-between;
-      gap: 16px;
+      gap: 20px;
       flex-wrap: wrap;
+    }
+    .hero-identity {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+    .hero-emblem {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 62px;
+      height: 62px;
+      border-radius: 18px;
+      border: 1px solid var(--glass-border);
+      background: color-mix(in srgb, var(--panel) 90%, transparent);
+      box-shadow: inset 0 1px 0 var(--glass-highlight),
+        0 0 36px -8px color-mix(in srgb, var(--accent) 45%, transparent),
+        var(--glass-shadow);
+      flex-shrink: 0;
+    }
+    .hero-emblem img {
+      display: block;
+      width: 46px;
+      height: 46px;
+      border-radius: 12px;
     }
     h1, .page-title {
       margin: 0;
-      font-size: 34px;
-      line-height: 1.15;
-      font-weight: 600;
-      letter-spacing: -0.02em;
+      font-size: 36px;
+      line-height: 1.1;
+      font-weight: 700;
+      letter-spacing: -0.025em;
     }
-    .tagline { margin: 6px 0 0; font-size: 15px; color: var(--muted); }
-    .state {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 6px 12px;
-      border: 1px solid var(--glass-border);
-      border-radius: 8px;
-      background: var(--raised);
+    .hero-title {
+      background: linear-gradient(120deg, var(--text) 35%, var(--accent-text) 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: var(--text);
+      -webkit-text-fill-color: transparent;
+    }
+    .tagline {
+      margin: 5px 0 0;
+      font-size: 14px;
       color: var(--muted);
-      font-family: var(--font-mono);
-      font-size: 12px;
     }
-    .state .dot { width: 6px; height: 6px; box-shadow: none; }
-    .state.chip { padding: 6px 12px; border-radius: 8px; font-size: 12px; }
+    .top-right {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 10px;
+    }
     .top-badges {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
+      justify-content: flex-end;
       gap: 8px;
     }
-    .chip-success .dot { background: var(--success); }
-    .chip-warn .dot { background: var(--warn); }
-    .chip-danger .dot { background: var(--danger); }
-    .chip-info .dot { background: var(--info); }
+    .state {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 11px;
+      border: 1px solid var(--glass-border);
+      border-radius: 9px;
+      background: var(--raised);
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1;
+    }
+    .state .dot { width: 6px; height: 6px; box-shadow: none; }
 
-    /* Command — the focus surface */
+    .cmdk-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 36px;
+      padding: 6px 12px;
+      border: 1px solid var(--glass-border);
+      border-radius: 10px;
+      background: var(--panel);
+      color: var(--text);
+      font: 500 13px/1 var(--font-ui);
+      cursor: pointer;
+      transition: border-color 180ms var(--ease), background-color 180ms var(--ease), transform 180ms var(--ease);
+    }
+    .cmdk-pill:hover {
+      border-color: var(--accent);
+      background: var(--card-hover);
+      transform: translateY(-1px);
+    }
+    .cmdk-pill svg {
+      width: 15px;
+      height: 15px;
+      fill: none;
+      stroke: var(--accent-text);
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    kbd {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 6px;
+      border: 1px solid var(--glass-border);
+      border-radius: 6px;
+      background: var(--raised);
+      color: var(--muted);
+      font: 600 11px/1 var(--font-mono);
+    }
+
+    /* Omnibar & Telemetry Split */
+    .deck-top-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.9fr);
+      gap: 18px;
+      align-items: stretch;
+    }
     .command {
-      width: 100%;
-      max-width: 760px;
-      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 16px;
+      padding: 20px;
       border-radius: 18px;
       box-shadow: inset 0 1px 0 var(--glass-focus), var(--glass-shadow);
-      transition: border-color 200ms var(--ease), box-shadow 200ms var(--ease);
+    }
+    .command-hint {
+      margin: 8px 0 0;
+      font-size: 12.5px;
+      color: var(--muted);
     }
     .command:focus-within {
       border-color: color-mix(in srgb, var(--accent) 55%, transparent);
       box-shadow: inset 0 1px 0 var(--glass-focus),
-        0 0 0 3px color-mix(in srgb, var(--ring) 22%, transparent),
+        0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent),
         var(--glass-shadow);
     }
     .command label {
       display: block;
       margin-bottom: 8px;
-      font-size: 12px;
-      font-weight: 500;
-      letter-spacing: 0.06em;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
       text-transform: uppercase;
       color: var(--muted);
     }
-    .input-row { display: flex; gap: 8px; }
+    .input-row { display: flex; gap: 10px; }
     .input-row input {
       flex: 1;
       min-width: 0;
       height: 44px;
-      padding: 10px 12px;
+      padding: 10px 14px;
       border: 1px solid var(--glass-border);
-      border-radius: 10px;
-      background: color-mix(in srgb, var(--bg) 70%, transparent);
+      border-radius: 11px;
+      background: color-mix(in srgb, var(--bg) 72%, transparent);
       color: var(--text);
-      font: 400 15px/1.4 var(--font-ui);
-      transition: border-color 200ms var(--ease), box-shadow 200ms var(--ease);
+      font: 400 14px/1.4 var(--font-ui);
+      transition: border-color 180ms var(--ease), box-shadow 180ms var(--ease);
     }
     .input-row input::placeholder { color: var(--muted); }
     .input-row input:hover { border-color: var(--muted); }
     .input-row input:focus-within {
       border-color: var(--accent);
-      box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 34%, transparent);
       outline: none;
     }
-    .input-row input.is-error {
-      border-color: var(--danger);
+
+    .quick-pills {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
     }
+    .quick-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 32px;
+      padding: 5px 11px;
+      border: 1px solid var(--glass-border);
+      border-radius: 999px;
+      background: var(--raised);
+      color: var(--muted);
+      font: 500 12px/1 var(--font-ui);
+      text-decoration: none;
+      cursor: pointer;
+      transition: color 160ms var(--ease), border-color 160ms var(--ease), background-color 160ms var(--ease);
+    }
+    .quick-pill:hover {
+      color: var(--text);
+      border-color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 12%, var(--raised));
+    }
+
     .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 44px;
       padding: 10px 16px;
       border: 1px solid var(--glass-border);
-      border-radius: 10px;
+      border-radius: 11px;
       background: var(--raised);
       color: var(--text);
       font: 600 13px/1 var(--font-ui);
       cursor: pointer;
-      transition: color 200ms var(--ease), background-color 200ms var(--ease),
-        border-color 200ms var(--ease);
+      transition: color 180ms var(--ease), background-color 180ms var(--ease),
+        border-color 180ms var(--ease), transform 180ms var(--ease);
     }
-    .btn:hover { color: var(--accent); border-color: var(--accent); }
-    .btn-primary {
-      background: var(--accent);
+    .btn:hover {
+      color: var(--accent-text);
       border-color: var(--accent);
-      color: #FFFFFF;
+    }
+    .btn-primary {
+      background: var(--accent-fill);
+      border-color: var(--accent-fill);
+      color: var(--accent-ink);
     }
     .btn-primary:hover {
-      background: color-mix(in srgb, var(--accent) 85%, #FFFFFF);
-      border-color: color-mix(in srgb, var(--accent) 85%, #FFFFFF);
+      color: var(--accent-ink);
+      filter: brightness(1.08);
+      transform: translateY(-1px);
     }
-    .btn-secondary {
-      background: var(--panel);
-      border-color: var(--glass-border);
-    }
-    .btn-secondary:hover {
-      background: var(--raised);
-      border-color: var(--glass-border);
-    }
-    .btn-danger {
-      background: transparent;
-      border-color: var(--danger);
-      color: var(--danger);
-    }
-    .btn-danger:hover {
-      background: color-mix(in srgb, var(--danger) 15%, transparent);
-      border-color: var(--danger);
-    }
-    .btn-success {
-      background: transparent;
-      border-color: var(--success);
-      color: var(--success);
-    }
-    .btn-success:hover {
-      background: color-mix(in srgb, var(--success) 15%, transparent);
-      border-color: var(--success);
+    .btn-sm {
+      min-height: 34px;
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-size: 12px;
     }
 
-    /* Workspace */
-    .workspace {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) 340px;
-      gap: 16px;
-      align-items: start;
+    /* Telemetry HUD */
+    .panel { padding: 20px; border-radius: 18px; }
+    .telemetry h2,
+    .section-title {
+      margin: 0 0 12px;
+      font-size: 17px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
     }
-    .cards {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 16px;
+    .telemetry dl { margin: 0; }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 7px 0;
+      border-bottom: 1px solid var(--divider);
+      font-family: var(--font-mono);
+      font-size: 12.5px;
     }
-    .card {
+    .row:last-child { border-bottom: 0; padding-bottom: 0; }
+    .row dt { color: var(--muted); }
+    .row dd {
+      margin: 0;
+      max-width: 190px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--text);
+      text-align: right;
+    }
+
+    /* Bento Metric Grid */
+    .bento-grid {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .bento-card {
+      position: relative;
       display: flex;
       flex-direction: column;
-      gap: 4px;
-      padding: 16px;
-      border-radius: 14px;
-      color: var(--text);
-      text-decoration: none;
-      transition: background-color 200ms var(--ease),
-        border-color 200ms var(--ease);
+      justify-content: space-between;
+      gap: 10px;
+      padding: 18px;
+      border-radius: 16px;
+      overflow: hidden;
+      transition: transform 200ms var(--ease), border-color 200ms var(--ease), background-color 200ms var(--ease);
     }
-    .card:hover {
+    .bento-card:hover {
+      transform: translateY(-2px);
       background: var(--card-hover);
       border-color: var(--card-hover-border);
     }
-    .card strong { font-size: 16px; font-weight: 600; }
-    .card span { font-size: 12px; font-weight: 500; letter-spacing: 0.02em; color: var(--muted); }
+    .bento-span-2 { grid-column: span 2; }
+    .bento-span-1 { grid-column: span 1; }
+    .bento-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .bento-label {
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .bento-value {
+      font: 700 32px/1.05 var(--font-mono);
+      letter-spacing: -0.03em;
+      color: var(--text);
+    }
+    .bento-value.accent { color: var(--accent-text); }
+    .bento-foot {
+      font-size: 12.5px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+    .bento-spark {
+      width: 100%;
+      height: 30px;
+      display: block;
+    }
+
+    /* Quick-Copy CLI Cards */
+    .cli-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .cli-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 16px;
+      border-radius: 14px;
+    }
+    .cli-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+    .cli-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .cli-code {
+      font: 600 13px/1.35 var(--font-mono);
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Chips */
     .chip {
       display: inline-flex;
       align-items: center;
-      padding: 4px 10px;
+      padding: 4px 9px;
       border-radius: 6px;
       font-size: 11px;
       font-weight: 600;
       line-height: 1;
+      white-space: nowrap;
     }
     .chip-success {
       background: color-mix(in srgb, var(--success) 15%, transparent);
-      border: 1px solid color-mix(in srgb, var(--success) 30%, transparent);
+      border: 1px solid color-mix(in srgb, var(--success) 32%, transparent);
       color: var(--chip-success-text);
     }
     .chip-warn {
       background: color-mix(in srgb, var(--warn) 15%, transparent);
-      border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
+      border: 1px solid color-mix(in srgb, var(--warn) 32%, transparent);
       color: var(--chip-warn-text);
     }
     .chip-danger {
       background: color-mix(in srgb, var(--danger) 15%, transparent);
-      border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
+      border: 1px solid color-mix(in srgb, var(--danger) 32%, transparent);
       color: var(--chip-danger-text);
     }
     .chip-info {
       background: color-mix(in srgb, var(--info) 15%, transparent);
-      border: 1px solid color-mix(in srgb, var(--info) 30%, transparent);
+      border: 1px solid color-mix(in srgb, var(--info) 32%, transparent);
       color: var(--chip-info-text);
     }
 
-    /* Agent-OS Super-Tools */
+    /* Agent-OS Super-Tools Studio */
     .supertools-panel {
       display: flex;
       flex-direction: column;
       gap: 16px;
-      padding: 20px;
+      padding: 22px;
       border-radius: 18px;
     }
     .supertools-header {
@@ -500,67 +957,89 @@
       gap: 16px;
       flex-wrap: wrap;
     }
-    .supertools-header h2 {
+    .supertools-header h3 {
       margin: 0;
-      font-size: 20px;
+      font-size: 19px;
       font-weight: 600;
-      letter-spacing: -0.01em;
     }
     .supertools-sub {
-      margin: 2px 0 0;
+      margin: 3px 0 0;
       font-size: 13px;
       color: var(--muted);
     }
     .profile-toggle {
       display: inline-flex;
-      gap: 2px;
+      gap: 3px;
       padding: 3px;
       border: 1px solid var(--glass-border);
-      border-radius: 10px;
+      border-radius: 11px;
       background: var(--raised);
     }
     .profile-choice {
-      height: 32px;
-      padding: 6px 12px;
+      min-height: 36px;
+      padding: 7px 14px;
       border: 0;
-      border-radius: 7px;
+      border-radius: 8px;
       background: transparent;
       color: var(--muted);
-      font: 600 12px/1 var(--font-ui);
+      font: 600 12.5px/1 var(--font-ui);
       cursor: pointer;
-      transition: background-color 200ms var(--ease), color 200ms var(--ease);
+      transition: background-color 180ms var(--ease), color 180ms var(--ease);
     }
     .profile-choice:hover { color: var(--text); }
     .profile-choice[aria-checked="true"] {
       background: var(--panel);
       color: var(--text);
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
     }
+
     .profile-summary {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 13px 15px;
+      border: 1px solid var(--divider);
+      border-radius: 13px;
+      background: color-mix(in srgb, var(--raised) 58%, transparent);
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .profile-summary-top {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      padding: 10px 14px;
-      border: 1px solid var(--divider);
-      border-radius: 12px;
-      background: color-mix(in srgb, var(--raised) 55%, transparent);
-      font-size: 13px;
-      color: var(--muted);
     }
     .profile-summary strong { color: var(--text); font-weight: 600; }
     .profile-summary code {
-      padding: 1px 6px;
+      padding: 2px 7px;
       border: 1px solid var(--glass-border);
-      border-radius: 5px;
+      border-radius: 6px;
       background: var(--panel);
       color: var(--text);
-      font: 12px/1.5 var(--font-mono);
+      font: 600 12px/1.4 var(--font-mono);
     }
+    .budget-track {
+      height: 5px;
+      width: 100%;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--text) 10%, transparent);
+      overflow: hidden;
+    }
+    .budget-fill {
+      height: 100%;
+      width: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--accent), var(--success));
+      transform-origin: left center;
+      transform: scaleX(0.4);
+      transition: transform 280ms var(--ease);
+    }
+
     .tool-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
       gap: 12px;
     }
     .tool-card {
@@ -568,23 +1047,26 @@
       flex-direction: column;
       align-items: flex-start;
       gap: 8px;
-      padding: 14px;
+      min-height: 108px;
+      padding: 15px;
       border: 1px solid var(--glass-border);
-      border-radius: 12px;
-      background: color-mix(in srgb, var(--panel) 72%, transparent);
+      border-radius: 13px;
+      background: color-mix(in srgb, var(--panel) 74%, transparent);
       color: var(--text);
       text-align: left;
       font: inherit;
       cursor: pointer;
-      transition: background-color 200ms var(--ease), border-color 200ms var(--ease);
+      transition: transform 180ms var(--ease), background-color 180ms var(--ease), border-color 180ms var(--ease);
     }
     .tool-card:hover {
+      transform: translateY(-1px);
       background: var(--card-hover);
       border-color: var(--card-hover-border);
     }
     .tool-card[aria-pressed="true"] {
       border-color: var(--accent);
-      background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+      background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent);
     }
     .tool-card-top {
       display: flex;
@@ -594,287 +1076,762 @@
       gap: 8px;
     }
     .tool-name {
-      font: 600 13px/1.2 var(--font-mono);
+      font: 600 13.5px/1.2 var(--font-mono);
       color: var(--text);
     }
     .tool-desc {
-      font-size: 13px;
+      font-size: 12.5px;
       line-height: 1.45;
       color: var(--muted);
     }
+
     .tool-detail {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding: 12px 14px;
+      padding: 14px 16px;
       border: 1px solid var(--glass-border);
-      border-radius: 12px;
+      border-radius: 13px;
       background: var(--raised);
       font-size: 13px;
     }
+    .tool-detail-main {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
     .tool-detail code {
-      font: 12px/1.5 var(--font-mono);
+      font: 600 12.5px/1.45 var(--font-mono);
       color: var(--text);
+      word-break: break-word;
     }
-    .tool-table {
-      display: grid;
-      gap: 0;
-      margin: 0;
+    .tool-detail-meta {
+      font-size: 12.5px;
+      color: var(--muted);
     }
+
+    .tool-table { display: grid; gap: 0; margin: 0; }
     .tool-row {
       display: grid;
-      grid-template-columns: 150px 110px minmax(0, 1fr);
+      grid-template-columns: 140px 110px minmax(0, 1fr);
       gap: 16px;
       align-items: center;
-      padding: 12px 0;
+      padding: 11px 0;
       border-bottom: 1px solid var(--divider);
     }
     .tool-row:last-child { border-bottom: 0; padding-bottom: 0; }
     .tool-row code {
-      padding: 2px 6px;
+      padding: 3px 8px;
       border: 1px solid var(--glass-border);
       border-radius: 6px;
       background: var(--raised);
-      font: 600 12px/1.5 var(--font-mono);
+      font: 600 12px/1.4 var(--font-mono);
       color: var(--text);
       justify-self: start;
     }
-    .tool-row .tool-cat {
-      font-size: 12px;
-      font-weight: 500;
-      color: var(--muted);
-    }
-    .tool-row .tool-spec {
-      font-size: 14px;
-      color: var(--muted);
-    }
+    .tool-cat { font-size: 12px; font-weight: 500; color: var(--muted); }
+    .tool-spec { font-size: 13.5px; color: var(--muted); }
 
-    .panel { padding: 20px; border-radius: 18px; }
-    .section-title, .telemetry h2 {
-      margin: 0 0 12px;
-      font-size: 20px;
-      font-weight: 600;
-      letter-spacing: -0.01em;
-    }
-    .telemetry dl { margin: 0; }
-    .row {
+    /* Cinema Theme Studio */
+    .studio-bar {
       display: flex;
+      flex-wrap: wrap;
+      align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding: 8px 0;
-      border-bottom: 1px solid var(--divider);
-      font-family: var(--font-mono);
-      font-size: 13px;
+      padding: 14px 18px;
+      border-radius: 14px;
     }
-    .row:last-child { border-bottom: 0; padding-bottom: 0; }
-    .row dt { color: var(--muted); }
-    .row dd {
-      margin: 0;
-      max-width: 200px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+    .studio-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+      gap: 16px;
+    }
+    .theme-card {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 14px;
+      border: 1px solid var(--glass-border);
+      border-radius: 16px;
+      background: var(--panel);
+      background: var(--glass-bg);
       color: var(--text);
-      text-align: right;
+      text-align: left;
+      font: inherit;
+      cursor: pointer;
+      transition: transform 200ms var(--ease), border-color 200ms var(--ease), box-shadow 200ms var(--ease);
+    }
+    .theme-card:hover {
+      transform: translateY(-2px);
+      border-color: var(--card-hover-border);
+    }
+    .theme-card[aria-pressed="true"] {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 34%, transparent), var(--glass-shadow);
     }
 
-    /* Secondary views */
-    .empty { max-width: 760px; }
-    .empty-title { margin: 0; font-size: 20px; font-weight: 600; }
-    .empty-meta {
-      margin: 6px 0 0;
-      font-family: var(--font-mono);
-      font-size: 13px;
+    /* Miniature Browser Window Preview inside Theme Card */
+    .mini-chrome {
+      --pv-frame: #0B0D12;
+      --pv-toolbar: #13161E;
+      --pv-bg: #0B0D12;
+      --pv-card: #1B202C;
+      --pv-text: #F4F6FA;
+      --pv-muted: #9AA9BE;
+      --pv-accent: #64D2FF;
+      width: 100%;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid rgba(128, 128, 128, 0.22);
+      background: var(--pv-bg);
+    }
+    .mini-tabbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 8px 0;
+      background: var(--pv-frame);
+    }
+    .mini-dots {
+      display: inline-flex;
+      gap: 4px;
+      padding-bottom: 5px;
+    }
+    .mini-dots span {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--pv-muted);
+      opacity: 0.45;
+    }
+    .mini-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 6px 6px 0 0;
+      background: var(--pv-toolbar);
+      color: var(--pv-text);
+      font: 600 10px/1 var(--font-ui);
+    }
+    .mini-tab i {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--pv-accent);
+    }
+    .mini-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 8px;
+      background: var(--pv-toolbar);
+      border-bottom: 1px solid rgba(128, 128, 128, 0.16);
+    }
+    .mini-omnibar {
+      flex: 1;
+      height: 14px;
+      border-radius: 999px;
+      background: var(--pv-bg);
+      border: 1px solid rgba(128, 128, 128, 0.2);
+    }
+    .mini-pill {
+      width: 14px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--pv-accent);
+    }
+    .mini-body {
+      display: grid;
+      grid-template-columns: 20px 1fr;
+      gap: 8px;
+      padding: 8px;
+      height: 70px;
+      background: var(--pv-bg);
+    }
+    .mini-rail {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 2px;
+      border-radius: 6px;
+      background: var(--pv-toolbar);
+    }
+    .mini-rail span {
+      width: 8px;
+      height: 8px;
+      border-radius: 3px;
+      background: var(--pv-muted);
+      opacity: 0.35;
+    }
+    .mini-rail span:first-child {
+      background: var(--pv-accent);
+      opacity: 1;
+    }
+    .mini-stage {
+      display: grid;
+      grid-template-columns: 1.2fr 0.8fr;
+      gap: 6px;
+    }
+    .mini-card {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 7px;
+      border-radius: 7px;
+      background: var(--pv-card);
+      border: 1px solid rgba(128, 128, 128, 0.18);
+    }
+    .mini-line {
+      height: 5px;
+      border-radius: 3px;
+      background: var(--pv-text);
+      opacity: 0.85;
+      width: 68%;
+    }
+    .mini-line.sub {
+      width: 48%;
+      background: var(--pv-muted);
+      opacity: 0.65;
+    }
+    .mini-bar {
+      height: 6px;
+      width: 44%;
+      border-radius: 999px;
+      background: var(--pv-accent);
+    }
+    .theme-card-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .theme-card-title {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .theme-card-title strong {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .theme-card-title span {
+      font-size: 12px;
       color: var(--muted);
     }
-    .body-copy { margin: 10px 0 0; font-size: 15px; color: var(--muted); }
-    .body-copy code, .caps code, .policy code {
-      padding: 1px 5px;
-      border: 1px solid var(--glass-border);
-      border-radius: 5px;
-      background: var(--raised);
-      color: var(--text);
-      font: 13px/1.6 var(--font-mono);
+    .theme-card-badges {
+      display: flex;
+      align-items: center;
+      gap: 6px;
     }
-    .caps { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
-    .caps li {
+
+    /* Architecture SVG Diagram */
+    .arch-diagram-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      padding: 20px;
+      border-radius: 18px;
+    }
+    .arch-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    .arch-stage-btn {
+      cursor: pointer;
+    }
+    .arch-stage-btn rect.stage-box {
+      transition: stroke 180ms var(--ease), fill 180ms var(--ease);
+    }
+    .arch-stage-btn[aria-pressed="true"] rect.stage-box {
+      stroke: var(--accent);
+      stroke-width: 2;
+    }
+    .arch-stages-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    /* Security Policy Matrix & Lists */
+    .policy-grid {
       display: grid;
-      gap: 2px;
-      padding-top: 12px;
-      border-top: 1px solid var(--divider);
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 14px;
     }
-    .caps li:first-child { padding-top: 0; border-top: 0; }
-    .caps strong { font-size: 15px; font-weight: 600; }
-    .caps span { font-size: 15px; color: var(--muted); }
+    .policy-card {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 18px;
+      border-radius: 16px;
+    }
+    .policy-card h3 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+    }
+    .policy-card p {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
     .policy { display: grid; gap: 0; margin: 0; }
     .policy-row {
       display: grid;
       grid-template-columns: 180px minmax(0, 1fr);
       gap: 16px;
-      padding: 10px 0;
+      padding: 11px 0;
       border-bottom: 1px solid var(--divider);
     }
     .policy-row:last-child { border-bottom: 0; padding-bottom: 0; }
     .policy-row dt {
       font-size: 12px;
-      font-weight: 500;
+      font-weight: 600;
       letter-spacing: 0.06em;
       text-transform: uppercase;
       color: var(--muted);
       padding-top: 2px;
     }
-    .policy-row dd { margin: 0; font-size: 15px; }
-    .doc-link {
-      display: inline-block;
-      margin-top: 16px;
-      color: var(--accent);
-      font-size: 15px;
-      font-weight: 500;
-      text-decoration: none;
-      border-bottom: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
-      transition: border-color 200ms var(--ease);
+    .policy-row dd { margin: 0; font-size: 14px; color: var(--text); }
+    .policy-row code,
+    .policy-card code,
+    .caps code {
+      padding: 2px 6px;
+      border: 1px solid var(--glass-border);
+      border-radius: 5px;
+      background: var(--raised);
+      color: var(--text);
+      font: 12.5px/1.5 var(--font-mono);
     }
-    .doc-link:hover { border-bottom-color: var(--accent); }
-    .inline-link { color: var(--accent); text-decoration: none; }
-    .inline-link:hover { text-decoration: underline; }
+    .caps { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+    .caps li {
+      display: grid;
+      gap: 3px;
+      padding-top: 12px;
+      border-top: 1px solid var(--divider);
+    }
+    .caps li:first-child { padding-top: 0; border-top: 0; }
+    .caps strong { font-size: 14.5px; font-weight: 600; }
+    .caps span { font-size: 14px; color: var(--muted); }
 
+    /* Command Palette Dialog */
+    dialog.cmdk {
+      width: min(620px, calc(100vw - 32px));
+      margin: 12vh auto auto;
+      padding: 0;
+      border-radius: 18px;
+      color: var(--text);
+      overflow: hidden;
+    }
+    dialog.cmdk::backdrop {
+      background: var(--scrim);
+      backdrop-filter: blur(6px);
+    }
+    .cmdk-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--divider);
+    }
+    .cmdk-head svg {
+      width: 18px;
+      height: 18px;
+      fill: none;
+      stroke: var(--accent-text);
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex-shrink: 0;
+    }
+    .cmdk-input {
+      flex: 1;
+      min-width: 0;
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      font: 500 15px/1.4 var(--font-ui);
+    }
+    .cmdk-input:focus { outline: none; }
+    .cmdk-input::placeholder { color: var(--muted); }
+    .cmdk-close {
+      min-height: 32px;
+      padding: 4px 10px;
+      border: 1px solid var(--glass-border);
+      border-radius: 8px;
+      background: var(--raised);
+      color: var(--muted);
+      font: 600 11px/1 var(--font-mono);
+      cursor: pointer;
+    }
+    .cmdk-close:hover { color: var(--text); border-color: var(--accent); }
+    .cmdk-list {
+      max-height: 340px;
+      overflow: auto;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .cmdk-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      width: 100%;
+      min-height: 44px;
+      padding: 10px 12px;
+      border: 1px solid transparent;
+      border-radius: 11px;
+      background: transparent;
+      color: var(--text);
+      font: 500 14px/1.2 var(--font-ui);
+      text-align: left;
+      cursor: pointer;
+    }
+    .cmdk-item:hover,
+    .cmdk-item[aria-selected="true"] {
+      background: color-mix(in srgb, var(--accent) 14%, var(--raised));
+      border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+    }
+    .cmdk-item-sub {
+      font: 500 12px/1 var(--font-mono);
+      color: var(--muted);
+    }
+    .cmdk-empty {
+      padding: 20px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 13.5px;
+    }
+
+    /* Footer */
     .statusbar {
       display: flex;
       justify-content: space-between;
-      gap: 8px;
+      align-items: center;
+      gap: 10px;
       flex-wrap: wrap;
       margin-top: auto;
-      padding-top: 12px;
+      padding-top: 14px;
       border-top: 1px solid var(--divider);
       color: var(--muted);
       font: 12px/1.5 var(--font-mono);
     }
-    .statusbar .theme-status { color: var(--accent); }
-    @media (max-width: 960px) {
-      .workspace { grid-template-columns: 1fr; }
+    .statusbar .theme-status { color: var(--accent-text); font-weight: 600; }
+
+    @media (max-width: 1080px) {
+      .deck-top-grid { grid-template-columns: 1fr; }
+      .bento-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .bento-span-2, .bento-span-1 { grid-column: span 1; }
+      .cli-grid { grid-template-columns: 1fr; }
     }
+
     @media (max-width: 640px) {
-      .main { padding: 24px; }
-      .cards { grid-template-columns: 1fr; }
-      .policy-row { grid-template-columns: 1fr; gap: 4px; }
-      .tool-row { grid-template-columns: 1fr; gap: 4px; }
+      body {
+        grid-template-columns: 1fr;
+        grid-template-rows: 1fr auto;
+      }
+      .rail {
+        grid-row: 2;
+        flex-direction: row;
+        justify-content: space-between;
+        height: auto;
+        padding: 8px 12px;
+        border-right: 0;
+        border-top: 1px solid var(--divider);
+      }
+      .brand { width: 38px; height: 38px; }
+      .nav { flex-direction: row; margin-top: 0; gap: 4px; }
+      .nav-item::before { display: none; }
+      .rail-footer {
+        flex-direction: row;
+        width: auto;
+        margin-top: 0;
+      }
+      .theme-toggle {
+        grid-template-columns: repeat(3, 1fr);
+        width: auto;
+      }
+      .rail-status { display: none; }
+      .main { padding: 18px 16px; }
+      .top-right { align-items: flex-start; }
+      .top-badges { justify-content: flex-start; }
+      .bento-grid { grid-template-columns: 1fr; }
+      .policy-row, .tool-row { grid-template-columns: 1fr; gap: 4px; }
     }
   </style>
 </head>
 <body>
-  <aside class="rail" aria-label="Primary">
+  <div class="atmosphere" aria-hidden="true"></div>
+
+  <aside class="rail" aria-label="Primary navigation">
     <a class="brand" href="./home.html" aria-label="Cairn home">
       <img src="./cairn.svg" width="32" height="32" alt="Cairn">
     </a>
-    <nav class="nav" aria-label="Sections">
-      <button class="nav-item" type="button" data-view="home" aria-controls="view-home" aria-label="Home" aria-current="page">
+
+    <nav class="nav" aria-label="Workspace sections">
+      <button class="nav-item" type="button" data-view="overview" aria-controls="view-overview" aria-label="Overview (1)" title="Overview (1)" aria-current="page">
         <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/>
+          <rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/>
+          <rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/>
+          <rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/>
+          <rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/>
         </svg>
       </button>
-      <button class="nav-item" type="button" data-view="tasks" aria-controls="view-tasks" aria-label="Tasks">
+      <button class="nav-item" type="button" data-view="agent-os" aria-controls="view-agent-os" aria-label="Agent-OS Studio (2)" title="Agent-OS Studio (2)">
         <svg viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/>
+          <path d="M12 3 4.5 7.5v9L12 21l7.5-4.5v-9L12 3z"/>
+          <path d="M4.5 7.5 12 12l7.5-4.5"/>
+          <path d="M12 12v9"/>
         </svg>
       </button>
-      <button class="nav-item" type="button" data-view="network" aria-controls="view-network" aria-label="Network">
+      <button class="nav-item" type="button" data-view="themes" aria-controls="view-themes" aria-label="Theme Studio (3)" title="Theme Studio (3)">
         <svg viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18"/>
+          <circle cx="12" cy="12" r="8.5"/>
+          <circle cx="12" cy="8.5" r="1.4"/>
+          <circle cx="15.5" cy="12" r="1.4"/>
+          <circle cx="9.2" cy="14.5" r="1.4"/>
         </svg>
       </button>
-      <button class="nav-item" type="button" data-view="security" aria-controls="view-security" aria-label="Security">
+      <button class="nav-item" type="button" data-view="architecture" aria-controls="view-architecture" aria-label="Architecture (4)" title="Architecture (4)">
         <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6z"/><path d="m9 12 2 2 4-4"/>
+          <rect x="3.5" y="4.5" width="6" height="5" rx="1.2"/>
+          <rect x="14.5" y="4.5" width="6" height="5" rx="1.2"/>
+          <rect x="9" y="14.5" width="6" height="5" rx="1.2"/>
+          <path d="M9.5 7h5M6.5 9.5v2.5h11V9.5M12 12v2.5"/>
         </svg>
       </button>
-      <button class="nav-item" type="button" data-view="agent-os" aria-controls="view-agent-os" aria-label="Agent-OS">
+      <button class="nav-item" type="button" data-view="security" aria-controls="view-security" aria-label="Security (5)" title="Security (5)">
         <svg viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/>
+          <path d="M12 3 5 6v6c0 4.3 3 7.8 7 9 4-1.2 7-4.7 7-9V6l-7-3z"/>
+          <path d="m9.2 12.2 2 2 3.8-4"/>
         </svg>
       </button>
     </nav>
-    <div class="theme-toggle" role="radiogroup" aria-label="Theme" aria-orientation="vertical">
-      <button class="theme-choice" type="button" role="radio" data-theme-choice="system" aria-checked="true">System</button>
-      <button class="theme-choice" type="button" role="radio" data-theme-choice="light" aria-checked="false" tabindex="-1">Light</button>
-      <button class="theme-choice" type="button" role="radio" data-theme-choice="dark" aria-checked="false" tabindex="-1">Dark</button>
-    </div>
-    <div class="rail-status" title="Runtime online">
-      <span class="dot"></span><span class="visually-hidden">Runtime online</span>
+
+    <div class="rail-footer">
+      <button class="rail-studio-btn" type="button" id="rail-themes-btn" aria-label="Open Theme Studio" title="Open Theme Studio">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5c0-1.1-.8-1.9-1.9-1.9h-1.8a2.2 2.2 0 0 1-2.2-2.2V6.2c0-1.5-1.1-2.7-2.6-2.7z"/>
+        </svg>
+      </button>
+
+      <div class="theme-toggle" role="radiogroup" aria-label="Quick theme" aria-orientation="vertical">
+        <button class="theme-choice" type="button" role="radio" data-theme-choice="system" aria-checked="true">System</button>
+        <button class="theme-choice" type="button" role="radio" data-theme-choice="light" aria-checked="false" tabindex="-1">Light</button>
+        <button class="theme-choice" type="button" role="radio" data-theme-choice="dark" aria-checked="false" tabindex="-1">Dark</button>
+      </div>
+
+      <div class="rail-status" title="Runtime online">
+        <span class="dot"></span><span class="visually-hidden">Runtime online</span>
+      </div>
     </div>
   </aside>
 
   <main class="main">
     <div class="content">
-      <section class="view" id="view-home" data-view="home">
+      <!-- VIEW 1: OVERVIEW -->
+      <section class="view" id="view-overview" data-view="overview">
         <header class="top">
-          <div>
-            <h1>Cairn</h1>
-            <p class="tagline">Local browser cockpit &middot; Agent-OS 0.4.0</p>
+          <div class="hero-identity">
+            <div class="hero-emblem">
+              <img src="./cairn.svg" width="46" height="46" alt="Cairn Waystone">
+            </div>
+            <div>
+              <h1 class="hero-title">Cairn</h1>
+              <p class="tagline">Autonomous Browser Engine &middot; v0.5.0</p>
+            </div>
           </div>
-          <div class="top-badges" aria-label="Runtime status badges">
-            <div class="state chip chip-success" id="badge-host"><span class="dot"></span><span id="badge-host-text">Host ready</span></div>
-            <div class="state chip chip-info" id="badge-agentos"><span class="dot"></span><span id="badge-agentos-text">Agent-OS 0.4.0</span></div>
-            <div class="state chip chip-info" id="badge-profile"><span class="dot"></span><span id="badge-profile-text">Profile: Balanced</span></div>
-            <div class="state chip chip-warn" id="badge-policy"><span class="dot"></span><span id="badge-policy-text">Policy: balanced</span></div>
+
+          <div class="top-right">
+            <div class="top-badges" aria-label="Runtime status badges">
+              <div class="state chip chip-success" id="badge-host"><span class="dot"></span><span id="badge-host-text">Host ready</span></div>
+              <div class="state chip chip-info" id="badge-agentos"><span class="dot"></span><span id="badge-agentos-text">Agent-OS 0.5.0</span></div>
+              <div class="state chip chip-info" id="badge-profile"><span class="dot"></span><span id="badge-profile-text">Profile: Balanced</span></div>
+              <div class="state chip chip-warn" id="badge-policy"><span class="dot"></span><span id="badge-policy-text">Policy: balanced</span></div>
+            </div>
+            <button class="cmdk-pill" type="button" id="cmdk-trigger" aria-haspopup="dialog" aria-controls="cmdk-dialog">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>
+              </svg>
+              <span>Command Palette</span>
+              <kbd>Ctrl+K</kbd>
+            </button>
           </div>
         </header>
 
-        <section class="command glass" aria-label="Open a URL">
-          <form id="open-form">
-            <label for="url-input">Open URL or run a task</label>
-            <div class="input-row">
-              <input id="url-input" type="text" placeholder="https://example.com or run task..." autocomplete="off" spellcheck="false">
-              <button class="btn" type="submit">Open</button>
+        <div class="deck-top-grid">
+          <section class="command glass" aria-label="Open a URL or jump">
+            <form id="open-form">
+              <label for="url-input">Launch target URL in Cairn task space</label>
+              <div class="input-row">
+                <input id="url-input" type="text" placeholder="https://example.com or local fixture..." autocomplete="off" spellcheck="false">
+                <button class="btn btn-primary" type="submit">Launch</button>
+              </div>
+              <p class="command-hint">Navigate in this task space, or press <code>Ctrl+K</code> for commands and <code>1</code>&ndash;<code>5</code> for views.</p>
+            </form>
+            <div class="quick-pills" aria-label="Quick navigation">
+              <button class="quick-pill" type="button" data-jump-view="agent-os">Agent-OS Studio</button>
+              <button class="quick-pill" type="button" data-jump-view="themes">6-Theme Studio</button>
+              <button class="quick-pill" type="button" data-jump-view="architecture">Pipeline &amp; RWLock</button>
+              <button class="quick-pill" type="button" data-jump-view="security">Zero-Trust Policy</button>
             </div>
-          </form>
-        </section>
+          </section>
 
-        <section class="workspace">
-          <nav class="cards" aria-label="Quick actions">
-            <a class="card glass" href="https://github.com/tomato991/cairn-browser">
-              <strong>Open URL</strong><span>Enter a web address</span>
-            </a>
-            <a class="card glass" href="#agent-os" id="card-agent-os">
-              <strong>Agent-OS</strong><span>7 cognitive super-tools</span>
-            </a>
-            <a class="card glass" href="https://github.com/tomato991/cairn-browser/blob/main/docs/mcp.md">
-              <strong>Inspect</strong><span>Network and MCP tooling</span>
-            </a>
-            <a class="card glass" href="https://github.com/tomato991/cairn-browser/blob/main/SECURITY.md">
-              <strong>Docs</strong><span>Read documentation</span>
-            </a>
-          </nav>
-
-          <aside class="telemetry panel glass" aria-label="Runtime telemetry">
-            <h2>Runtime</h2>
+          <aside class="telemetry panel glass" aria-label="Live runtime telemetry">
+            <h2>Live Telemetry HUD</h2>
             <dl>
               <div class="row"><dt>Chrome/CDP</dt><dd id="t-chrome">&mdash;</dd></div>
-              <div class="row"><dt>Theme</dt><dd id="t-theme">&mdash;</dd></div>
+              <div class="row"><dt>Theme</dt><dd id="t-theme">Obsidian (dark)</dd></div>
               <div class="row"><dt>Profile</dt><dd id="t-profile">Balanced</dd></div>
               <div class="row"><dt>Sessions</dt><dd id="t-sessions">&mdash;</dd></div>
               <div class="row"><dt>Uptime</dt><dd id="t-uptime">&mdash;</dd></div>
+              <div class="row"><dt>Task Space</dt><dd id="task-sessions">Ready for agent run</dd></div>
             </dl>
           </aside>
+        </div>
+
+        <section class="bento-grid" aria-label="Verified benchmark metrics">
+          <article class="bento-card bento-span-2 glass">
+            <div class="bento-top">
+              <span class="bento-label">Peak Playbook Efficiency</span>
+              <span class="chip chip-success">Verified</span>
+            </div>
+            <div class="bento-value accent">234x</div>
+            <svg class="bento-spark" viewBox="0 0 220 30" aria-hidden="true">
+              <path d="M4 25 C40 24, 72 19, 108 14 C144 9, 178 4, 216 3" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/>
+              <circle cx="216" cy="3" r="3" fill="var(--success)"/>
+            </svg>
+            <div class="bento-foot">234.32x turns &times; tokens reduction on deterministic multi-step workflows</div>
+          </article>
+
+          <article class="bento-card bento-span-2 glass">
+            <div class="bento-top">
+              <span class="bento-label">Smart-Fill Efficiency</span>
+              <span class="chip chip-info">Semantic</span>
+            </div>
+            <div class="bento-value">189x</div>
+            <svg class="bento-spark" viewBox="0 0 220 30" aria-hidden="true">
+              <rect x="4" y="16" width="28" height="10" rx="3" fill="var(--raised)"/>
+              <rect x="38" y="12" width="38" height="14" rx="3" fill="var(--raised)"/>
+              <rect x="82" y="8" width="54" height="18" rx="3" fill="color-mix(in srgb, var(--accent) 45%, transparent)"/>
+              <rect x="142" y="4" width="74" height="22" rx="3" fill="var(--accent)"/>
+            </svg>
+            <div class="bento-foot">188.76x composite gain via single-call semantic mapping &amp; validation</div>
+          </article>
+
+          <article class="bento-card bento-span-2 glass">
+            <div class="bento-top">
+              <span class="bento-label">6-Task Composite Index</span>
+              <span class="chip chip-info">S1&ndash;S6</span>
+            </div>
+            <div class="bento-value">36.85x</div>
+            <svg class="bento-spark" viewBox="0 0 220 30" aria-hidden="true">
+              <path d="M4 24 L44 21 L88 18 L132 13 L176 7 L216 5" fill="none" stroke="var(--success)" stroke-width="2" stroke-linecap="round"/>
+              <circle cx="44" cy="21" r="2.2" fill="var(--accent)"/>
+              <circle cx="88" cy="18" r="2.2" fill="var(--accent)"/>
+              <circle cx="132" cy="13" r="2.2" fill="var(--accent)"/>
+              <circle cx="176" cy="7" r="2.2" fill="var(--accent)"/>
+            </svg>
+            <div class="bento-foot">Measured end-to-end across Sense, Extract, Smart-Fill, Playbook &amp; Parallel</div>
+          </article>
+
+          <article class="bento-card bento-span-2 glass">
+            <div class="bento-top">
+              <span class="bento-label">MCP Tools</span>
+              <span class="chip chip-info">Stdio</span>
+            </div>
+            <div class="bento-value">17</div>
+            <div class="bento-foot">10 core browser primitives + 7 Agent-OS cognitive super-tools</div>
+          </article>
+
+          <article class="bento-card bento-span-2 glass">
+            <div class="bento-top">
+              <span class="bento-label">Accuracy</span>
+              <span class="chip chip-success">Deterministic</span>
+            </div>
+            <div class="bento-value">100%</div>
+            <div class="bento-foot">Fail-closed policy enforcement &amp; strict untrusted-content isolation</div>
+          </article>
+
+          <article class="bento-card bento-span-2 glass">
+            <div class="bento-top">
+              <span class="bento-label">Cinema Themes</span>
+              <span class="chip chip-info">MV3 Sync</span>
+            </div>
+            <div class="bento-value">6</div>
+            <div class="bento-foot">Obsidian, Alabaster, Aurora, Noir Gold, Velvet Rose &amp; Sandstone</div>
+          </article>
         </section>
+
+        <section class="cli-grid" aria-label="Quick CLI commands">
+          <div class="cli-card glass">
+            <div class="cli-meta">
+              <span class="cli-title">Start MCP Server</span>
+              <code class="cli-code">cairn mcp</code>
+            </div>
+            <button class="btn btn-sm" type="button" data-copy="cairn mcp">Copy</button>
+          </div>
+          <div class="cli-card glass">
+            <div class="cli-meta">
+              <span class="cli-title">Switch Shell Theme</span>
+              <code class="cli-code">cairn theme aurora</code>
+            </div>
+            <button class="btn btn-sm" type="button" data-copy="cairn theme aurora">Copy</button>
+          </div>
+          <div class="cli-card glass">
+            <div class="cli-meta">
+              <span class="cli-title">Run Host Diagnostics</span>
+              <code class="cli-code">cairn doctor</code>
+            </div>
+            <button class="btn btn-sm" type="button" data-copy="cairn doctor">Copy</button>
+          </div>
+        </section>
+      </section>
+
+      <!-- VIEW 2: AGENT-OS STUDIO -->
+      <section class="view" id="view-agent-os" data-view="agent-os" hidden>
+        <header class="top">
+          <div>
+            <h2 class="page-title">Agent-OS Studio</h2>
+            <p class="tagline">7 cognitive super-tools and animated tier-budget profiles for Cairn 0.5.0</p>
+          </div>
+        </header>
 
         <section class="supertools-panel glass" aria-label="Agent-OS Super-Tools">
           <div class="supertools-header">
             <div>
-              <h2>Agent-OS Super-Tools</h2>
-              <p class="supertools-sub">Cognitive page intelligence, deterministic extraction, and multi-tab execution</p>
+              <h3>Agent-OS Super-Tools</h3>
+              <p class="supertools-sub">Select a cognitive budget tier and inspect live SDK / MCP call contracts</p>
             </div>
             <div class="profile-toggle" role="radiogroup" aria-label="Tier profile">
-              <button class="profile-choice" type="button" role="radio" data-profile-choice="lite" aria-checked="false" tabindex="-1">Lite</button>
-              <button class="profile-choice" type="button" role="radio" data-profile-choice="balanced" aria-checked="true" tabindex="0">Balanced</button>
-              <button class="profile-choice" type="button" role="radio" data-profile-choice="pro" aria-checked="false" tabindex="-1">Pro</button>
+              <button class="profile-choice" type="button" role="radio" data-profile-choice="lite" aria-checked="false" tabindex="-1">Lite (450)</button>
+              <button class="profile-choice" type="button" role="radio" data-profile-choice="balanced" aria-checked="true" tabindex="0">Balanced (1200)</button>
+              <button class="profile-choice" type="button" role="radio" data-profile-choice="pro" aria-checked="false" tabindex="-1">Pro (3000)</button>
             </div>
           </div>
 
           <div class="profile-summary" id="profile-summary" aria-live="polite">
-            <span><strong id="profile-summary-name">Balanced</strong> &mdash; <span id="profile-summary-desc">Default cognitive mode with full forms, APIs, and playbooks</span></span>
-            <code id="profile-summary-budget">1200 tok budget</code>
+            <div class="profile-summary-top">
+              <span><strong id="profile-summary-name">Balanced</strong> &mdash; <span id="profile-summary-desc">Default cognitive mode with full forms, APIs, and playbooks</span></span>
+              <code id="profile-summary-budget">1200 tok budget</code>
+            </div>
+            <div class="budget-track" aria-hidden="true">
+              <div class="budget-fill" id="profile-budget-fill"></div>
+            </div>
           </div>
 
           <div class="tool-grid" id="supertools-grid">
@@ -930,86 +1887,14 @@
           </div>
 
           <div class="tool-detail" id="tool-detail" aria-live="polite">
-            <code id="tool-detail-call">await page.sense({ profile: "balanced" })</code>
-            <span id="tool-detail-note">Single-probe digest bounded by untrusted content markers</span>
+            <div class="tool-detail-main">
+              <code id="tool-detail-call">await page.sense({ profile: "balanced" })</code>
+              <span class="tool-detail-meta" id="tool-detail-note">Single-probe digest bounded by untrusted content markers</span>
+            </div>
+            <button class="btn btn-sm" type="button" id="tool-copy-btn">Copy SDK Call</button>
           </div>
         </section>
-      </section>
 
-      <section class="view" id="view-tasks" data-view="tasks" hidden>
-        <header>
-          <h2 class="page-title">Tasks</h2>
-          <p class="tagline">Agent workflows running in this task space.</p>
-        </header>
-        <div class="panel glass empty">
-          <p class="empty-title">No active tasks</p>
-          <p class="empty-meta" id="task-sessions">No sessions tracked</p>
-          <p class="body-copy">Tasks are driven by scripts. Start one from the <a class="inline-link" href="https://github.com/tomato991/cairn-browser/blob/main/README.md">README</a> or the CLI.</p>
-        </div>
-      </section>
-
-      <section class="view" id="view-network" data-view="network" hidden>
-        <header>
-          <h2 class="page-title">Network</h2>
-          <p class="tagline">Observed in this task space.</p>
-        </header>
-        <div class="panel glass">
-          <h3 class="section-title">Capabilities</h3>
-          <ul class="caps">
-            <li>
-              <strong>XHR / fetch list</strong>
-              <span><code>page.network()</code> lists method, URL, type, status and timing.</span>
-            </li>
-            <li>
-              <strong>Response bodies</strong>
-              <span><code>page.responseBody(id)</code> reads text and JSON within the size cap.</span>
-            </li>
-            <li>
-              <strong>Redaction</strong>
-              <span>Tokens, cookies and signed query values are scrubbed in-host.</span>
-            </li>
-          </ul>
-          <a class="doc-link" href="https://github.com/tomato991/cairn-browser/blob/main/docs/mcp.md">MCP network tools &rarr;</a>
-        </div>
-      </section>
-
-      <section class="view" id="view-security" data-view="security" hidden>
-        <header>
-          <h2 class="page-title">Security</h2>
-          <p class="tagline">Policy applied before any action reaches Chrome.</p>
-        </header>
-        <div class="panel glass">
-          <dl class="policy">
-            <div class="policy-row">
-              <dt>Default policy</dt>
-              <dd><code>balanced</code> &mdash; an unknown action class fails closed to deny.</dd>
-            </div>
-            <div class="policy-row">
-              <dt>Downloads</dt>
-              <dd>Private per-task directory at 0600; executable and script extensions denied.</dd>
-            </div>
-            <div class="policy-row">
-              <dt>Uploads</dt>
-              <dd>Realpath allowlist: workspace, temp, download roots. <code>~/.ssh</code> and peers blocked.</dd>
-            </div>
-            <div class="policy-row">
-              <dt>Permissions</dt>
-              <dd>Deny by default; agents get no switch to enable a class.</dd>
-            </div>
-            <div class="policy-row">
-              <dt>Credentials</dt>
-              <dd>Agents use <code>{{cred:service.field}}</code> references; raw secrets are denied.</dd>
-            </div>
-          </dl>
-          <a class="doc-link" href="https://github.com/tomato991/cairn-browser/blob/main/SECURITY.md">Read SECURITY.md &rarr;</a>
-        </div>
-      </section>
-
-      <section class="view" id="view-agent-os" data-view="agent-os" hidden>
-        <header>
-          <h2 class="page-title">Agent-OS</h2>
-          <p class="tagline">Cairn 0.4.0 cognitive capabilities and tier profiles.</p>
-        </header>
         <div class="panel glass">
           <h3 class="section-title">Super-Tool Contracts</h3>
           <div class="tool-table">
@@ -1050,32 +1935,371 @@
             </div>
           </div>
         </div>
+      </section>
+
+      <!-- VIEW 3: CINEMA THEME STUDIO -->
+      <section class="view" id="view-themes" data-view="themes" hidden>
+        <header class="top">
+          <div>
+            <h2 class="page-title">Cinema Theme Studio</h2>
+            <p class="tagline">Synchronized Chrome MV3 window frames, new-tab chrome, and Command Deck glass tokens</p>
+          </div>
+        </header>
+
+        <div class="studio-bar glass">
+          <span>Active shell command: <code id="theme-studio-cli">cairn theme system</code></span>
+          <button class="btn btn-sm" type="button" id="theme-studio-copy">Copy CLI</button>
+        </div>
+
+        <div class="studio-grid" id="theme-studio-grid">
+          <button class="theme-card" type="button" data-theme-choice="system" aria-pressed="true">
+            <div class="mini-chrome" style="--pv-frame:#181D27;--pv-toolbar:#222938;--pv-bg:#0F141D;--pv-card:#1B2230;--pv-text:#F4F6FA;--pv-muted:#9AA9BE;--pv-accent:#64D2FF;">
+              <div class="mini-tabbar">
+                <span class="mini-dots"><span></span><span></span><span></span></span>
+                <span class="mini-tab"><i></i>System Sync</span>
+              </div>
+              <div class="mini-toolbar"><span class="mini-omnibar"></span><span class="mini-pill"></span></div>
+              <div class="mini-body">
+                <div class="mini-rail"><span></span><span></span><span></span></div>
+                <div class="mini-stage">
+                  <div class="mini-card"><span class="mini-line"></span><span class="mini-line sub"></span><span class="mini-bar"></span></div>
+                  <div class="mini-card"><span class="mini-line"></span><span class="mini-line sub"></span></div>
+                </div>
+              </div>
+            </div>
+            <div class="theme-card-foot">
+              <div class="theme-card-title">
+                <strong>System Auto</strong>
+                <span>Follows GNOME / GTK color-scheme</span>
+              </div>
+              <div class="theme-card-badges">
+                <span class="chip chip-info">Auto</span>
+              </div>
+            </div>
+          </button>
+
+          <button class="theme-card" type="button" data-theme-choice="dark" aria-pressed="false">
+            <div class="mini-chrome" style="--pv-frame:#0B0D12;--pv-toolbar:#13161E;--pv-bg:#0B0D12;--pv-card:#1B202C;--pv-text:#F4F6FA;--pv-muted:#9AA9BE;--pv-accent:#64D2FF;">
+              <div class="mini-tabbar">
+                <span class="mini-dots"><span></span><span></span><span></span></span>
+                <span class="mini-tab"><i></i>Obsidian</span>
+              </div>
+              <div class="mini-toolbar"><span class="mini-omnibar"></span><span class="mini-pill"></span></div>
+              <div class="mini-body">
+                <div class="mini-rail"><span></span><span></span><span></span></div>
+                <div class="mini-stage">
+                  <div class="mini-card"><span class="mini-line"></span><span class="mini-line sub"></span><span class="mini-bar"></span></div>
+                  <div class="mini-card"><span class="mini-line"></span><span class="mini-line sub"></span></div>
+                </div>
+              </div>
+            </div>
+            <div class="theme-card-foot">
+              <div class="theme-card-title">
+                <strong>Obsidian</strong>
+                <span>Midnight glass &amp; precision cyan</span>
+              </div>
+              <div class="theme-card-badges">
+                <span class="chip chip-info">Dark</span>
+                <span class="chip chip-success">AA+</span>
+              </div>
+            </div>
+          </button>
+
+          <button class="theme-card" type="button" data-theme-choice="light" aria-pressed="false">
+            <div class="mini-chrome" style="--pv-frame:#F2F4F8;--pv-toolbar:#FFFFFF;--pv-bg:#F2F4F8;--pv-card:#E6EAF1;--pv-text:#0F172A;--pv-muted:#475569;--pv-accent:#0284C7;">
+              <div class="mini-tabbar">
+                <span class="mini-dots"><span></span><span></span><span></span></span>
+                <span class="mini-tab"><i></i>Alabaster</span>
+              </div>
+              <div class="mini-toolbar"><span class="mini-omnibar"></span><span class="mini-pill"></span></div>
+              <div class="mini-body">
+                <div class="mini-rail"><span></span><span></span><span></span></div>
+                <div class="mini-stage">
+                  <div class="mini-card"><span class="mini-line"></span><span class="mini-line sub"></span><span class="mini-bar"></span></div>
+                  <div class="mini-card"><span class="mini-line"></span><span class="mini-line sub"></span></div>
+                </div>
+              </div>
+            </div>
+            <div class="theme-card-foot">
+              <div class="theme-card-title">
+                <strong>Alabaster</strong>
+                <span>Gallery porcelain &amp; sapphire</span>
+              </div>
+              <div class="theme-card-badges">
+                <span class="chip chip-info">Light</span>
+                <span class="chip chip-success">AA+</span>
+              </div>
+            </div>
+          </button>
+
+          <button class="theme-card" type="button" data-theme-choice="aurora" aria-pressed="false">
+            <div class="mini-chrome" style="--pv-frame:#070D16;--pv-toolbar:#0D1826;--pv-bg:#070D16;--pv-card:#132236;--pv-text:#ECFEFF;--pv-muted:#8EC5D6;--pv-accent:#2DD4BF;">
+              <div class="mini-tabbar">
+                <span class="mini-dots"><span></span><span></span><span></span></span>
+                <span class="mini-tab"><i></i>Aurora</span>
+              </div>
+              <div class="mini-toolbar"><span class="mini-omnibar"></span><span class="mini-pill"></span></div>
+              <div class="mini-body">
+                <div class="mini-rail"><span></span><span></span><span></span></div>
+                <div class="mini-stage">
+                  <div class="mini-card"><span class="mini-line"></span><span class="mini-line sub"></span><span class="mini-bar"></span></div>
+                  <div class="mini-card"><span class="mini-line"></span><span class="mini-line sub"></span></div>
+                </div>
+              </div>
+            </div>
+            <div class="theme-card-foot">
+              <div class="theme-card-title">
+                <strong>Aurora</strong>
+                <span>Nordic fjord &amp; bioluminescent teal</span>
+              </div>
+              <div class="theme-card-badges">
+                <span class="chip chip-info">Dark</span>
+                <span class="chip chip-success">AA+</span>
+              </div>
+            </div>
+          </button>
+
+          <button class="theme-card" type="button" data-theme-choice="amber" aria-pressed="false">
+            <div class="mini-chrome" style="--pv-frame:#100D0B;--pv-toolbar:#1A1612;--pv-bg:#100D0B;--pv-card:#241F1A;--pv-text:#F9F4EC;--pv-muted:#B9AA98;--pv-accent:#F5B041;">
+              <div class="mini-tabbar">
+                <span class="mini-dots"><span></span><span></span><span></span></span>
+                <span class="mini-tab"><i></i>Noir Gold</span>
+              </div>
+              <div class="mini-toolbar"><span class="mini-omnibar"></span><span class="mini-pill"></span></div>
+              <div class="mini-body">
+                <div class="mini-rail"><span></span><span></span><span></span></div>
+                <div class="mini-stage">
+                  <div class="mini-card"><span class="mini-line"></span><span class="mini-line sub"></span><span class="mini-bar"></span></div>
+                  <div class="mini-card"><span class="mini-line"></span><span class="mini-line sub"></span></div>
+                </div>
+              </div>
+            </div>
+            <div class="theme-card-foot">
+              <div class="theme-card-title">
+                <strong>Noir Gold</strong>
+                <span>Analog cinema charcoal &amp; champagne</span>
+              </div>
+              <div class="theme-card-badges">
+                <span class="chip chip-info">Dark</span>
+                <span class="chip chip-success">AA+</span>
+              </div>
+            </div>
+          </button>
+
+          <button class="theme-card" type="button" data-theme-choice="crimson" aria-pressed="false">
+            <div class="mini-chrome" style="--pv-frame:#110A0E;--pv-toolbar:#1D1118;--pv-bg:#110A0E;--pv-card:#281822;--pv-text:#FDF2F8;--pv-muted:#CE9FB6;--pv-accent:#F472B6;">
+              <div class="mini-tabbar">
+                <span class="mini-dots"><span></span><span></span><span></span></span>
+                <span class="mini-tab"><i></i>Velvet Rose</span>
+              </div>
+              <div class="mini-toolbar"><span class="mini-omnibar"></span><span class="mini-pill"></span></div>
+              <div class="mini-body">
+                <div class="mini-rail"><span></span><span></span><span></span></div>
+                <div class="mini-stage">
+                  <div class="mini-card"><span class="mini-line"></span><span class="mini-line sub"></span><span class="mini-bar"></span></div>
+                  <div class="mini-card"><span class="mini-line"></span><span class="mini-line sub"></span></div>
+                </div>
+              </div>
+            </div>
+            <div class="theme-card-foot">
+              <div class="theme-card-title">
+                <strong>Velvet Rose</strong>
+                <span>Cinema darkroom &amp; rose quartz</span>
+              </div>
+              <div class="theme-card-badges">
+                <span class="chip chip-info">Dark</span>
+                <span class="chip chip-success">AA+</span>
+              </div>
+            </div>
+          </button>
+
+          <button class="theme-card" type="button" data-theme-choice="paper" aria-pressed="false">
+            <div class="mini-chrome" style="--pv-frame:#F1ECE4;--pv-toolbar:#FCFAF6;--pv-bg:#F1ECE4;--pv-card:#E5DED3;--pv-text:#1C1917;--pv-muted:#57534E;--pv-accent:#B45309;">
+              <div class="mini-tabbar">
+                <span class="mini-dots"><span></span><span></span><span></span></span>
+                <span class="mini-tab"><i></i>Sandstone</span>
+              </div>
+              <div class="mini-toolbar"><span class="mini-omnibar"></span><span class="mini-pill"></span></div>
+              <div class="mini-body">
+                <div class="mini-rail"><span></span><span></span><span></span></div>
+                <div class="mini-stage">
+                  <div class="mini-card"><span class="mini-line"></span><span class="mini-line sub"></span><span class="mini-bar"></span></div>
+                  <div class="mini-card"><span class="mini-line"></span><span class="mini-line sub"></span></div>
+                </div>
+              </div>
+            </div>
+            <div class="theme-card-foot">
+              <div class="theme-card-title">
+                <strong>Sandstone</strong>
+                <span>Warm limestone &amp; terracotta</span>
+              </div>
+              <div class="theme-card-badges">
+                <span class="chip chip-info">Light</span>
+                <span class="chip chip-success">AA+</span>
+              </div>
+            </div>
+          </button>
+        </div>
+      </section>
+
+      <!-- VIEW 4: ARCHITECTURE -->
+      <section class="view" id="view-architecture" data-view="architecture" hidden>
+        <header>
+          <h2 class="page-title">Architecture &amp; Network Pipeline</h2>
+          <p class="tagline">Zero-CDN deterministic stack from AI agent hosts to Chrome 152 CDP</p>
+        </header>
+
+        <section class="arch-diagram-wrap glass" aria-label="Interactive system architecture diagram">
+          <div class="arch-stages-row" role="group" aria-label="Inspect pipeline stages">
+            <button class="btn btn-sm" type="button" data-arch-stage="agents" aria-pressed="true">1. AI Agents</button>
+            <button class="btn btn-sm" type="button" data-arch-stage="mcp" aria-pressed="false">2. 17 MCP / SDK / CLI</button>
+            <button class="btn btn-sm" type="button" data-arch-stage="host" aria-pressed="false">3. Linux Host RWLock</button>
+            <button class="btn btn-sm" type="button" data-arch-stage="chrome" aria-pressed="false">4. Chrome 152 + Agent-OS</button>
+          </div>
+
+          <svg class="arch-svg" viewBox="0 0 960 190" role="img" aria-label="Cairn Architecture Flow">
+            <defs>
+              <marker id="arch-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--accent)"/>
+              </marker>
+            </defs>
+
+            <g class="arch-stage-btn" data-arch-node="agents" aria-pressed="true">
+              <rect class="stage-box" x="14" y="28" width="200" height="118" rx="14" fill="var(--raised)" stroke="var(--accent)" stroke-width="2"/>
+              <text x="34" y="64" fill="var(--accent-text)" font-family="var(--font-mono)" font-size="11" font-weight="700">STAGE 01</text>
+              <text x="34" y="92" fill="var(--text)" font-family="var(--font-ui)" font-size="16" font-weight="700">AI Agents</text>
+              <text x="34" y="116" fill="var(--muted)" font-family="var(--font-ui)" font-size="12">Claude, GPT, Local 4B</text>
+            </g>
+
+            <path d="M 216 87 L 254 87" stroke="var(--accent)" stroke-width="2" marker-end="url(#arch-arrow)"/>
+
+            <g class="arch-stage-btn" data-arch-node="mcp" aria-pressed="false">
+              <rect class="stage-box" x="260" y="28" width="206" height="118" rx="14" fill="var(--raised)" stroke="var(--glass-border)" stroke-width="1.5"/>
+              <text x="280" y="64" fill="var(--accent-text)" font-family="var(--font-mono)" font-size="11" font-weight="700">STAGE 02</text>
+              <text x="280" y="92" fill="var(--text)" font-family="var(--font-ui)" font-size="16" font-weight="700">17 MCP / SDK / CLI</text>
+              <text x="280" y="116" fill="var(--muted)" font-family="var(--font-ui)" font-size="12">Typed RPC &amp; JSON-RPC</text>
+            </g>
+
+            <path d="M 468 87 L 506 87" stroke="var(--accent)" stroke-width="2" marker-end="url(#arch-arrow)"/>
+
+            <g class="arch-stage-btn" data-arch-node="host" aria-pressed="false">
+              <rect class="stage-box" x="512" y="28" width="206" height="118" rx="14" fill="var(--raised)" stroke="var(--glass-border)" stroke-width="1.5"/>
+              <text x="532" y="64" fill="var(--accent-text)" font-family="var(--font-mono)" font-size="11" font-weight="700">STAGE 03</text>
+              <text x="532" y="92" fill="var(--text)" font-family="var(--font-ui)" font-size="16" font-weight="700">Linux Host RWLock</text>
+              <text x="532" y="116" fill="var(--muted)" font-family="var(--font-ui)" font-size="12">Policy, Vault &amp; Theme</text>
+            </g>
+
+            <path d="M 720 87 L 758 87" stroke="var(--accent)" stroke-width="2" marker-end="url(#arch-arrow)"/>
+
+            <g class="arch-stage-btn" data-arch-node="chrome" aria-pressed="false">
+              <rect class="stage-box" x="764" y="28" width="182" height="118" rx="14" fill="var(--raised)" stroke="var(--glass-border)" stroke-width="1.5"/>
+              <text x="784" y="64" fill="var(--accent-text)" font-family="var(--font-mono)" font-size="11" font-weight="700">STAGE 04</text>
+              <text x="784" y="92" fill="var(--text)" font-family="var(--font-ui)" font-size="16" font-weight="700">Chrome 152 CDP</text>
+              <text x="784" y="116" fill="var(--muted)" font-family="var(--font-ui)" font-size="12">Agent-OS &amp; 6 Themes</text>
+            </g>
+
+            <text x="14" y="174" fill="var(--muted)" font-family="var(--font-mono)" font-size="11.5">Unix Socket 0600 &middot; Token Auth &middot; --remote-debugging-pipe &middot; Zero External CDN</text>
+          </svg>
+
+          <div class="tool-detail" aria-live="polite">
+            <div class="tool-detail-main">
+              <code id="arch-detail-title">AI Agents &rarr; 17 MCP / SDK / CLI</code>
+              <span class="tool-detail-meta" id="arch-detail-desc">Any MCP host or TypeScript script interacts via compact super-tools (sense, extract, smart_fill, playbook, parallel) with strict token budgets.</span>
+            </div>
+          </div>
+        </section>
+
         <div class="panel glass">
-          <h3 class="section-title">Tier Profiles</h3>
+          <h3 class="section-title">Network Observation &amp; RWLock Concurrency</h3>
+          <ul class="caps">
+            <li>
+              <strong>Same-space RWLock fan-out</strong>
+              <span>Read-only operations (<code>sense</code>, <code>extract</code>, <code>network</code>, <code>snapshot</code>) run concurrently while mutating actions stay serialized per space.</span>
+            </li>
+            <li>
+              <strong>XHR / fetch &amp; GraphQL inference</strong>
+              <span><code>page.network()</code> and <code>api_discover</code> capture status, method, timing, and endpoint shapes without extra LLM turns.</span>
+            </li>
+            <li>
+              <strong>Host-side redaction</strong>
+              <span><code>page.responseBody(id)</code> and query projection scrub tokens, cookies, and signed auth headers before returning to agents.</span>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- VIEW 5: SECURITY -->
+      <section class="view" id="view-security" data-view="security" hidden>
+        <header>
+          <h2 class="page-title">Zero-Trust Security Matrix</h2>
+          <p class="tagline">Host-enforced guardrails evaluated before any action reaches Chrome</p>
+        </header>
+
+        <div class="policy-grid">
+          <article class="policy-card glass">
+            <span class="chip chip-warn">Policy Modes</span>
+            <h3>Balanced &amp; Strict</h3>
+            <p>Unknown action classes fail closed to deny. Strict mode blocks arbitrary script evaluation and restricts origin navigation.</p>
+          </article>
+          <article class="policy-card glass">
+            <span class="chip chip-info">Credential Vault</span>
+            <h3>Opaque <code>{{cred:...}}</code> Refs</h3>
+            <p>Agents submit symbolic references such as <code>{{cred:service.field}}</code>. Raw secrets are resolved only inside host memory.</p>
+          </article>
+          <article class="policy-card glass">
+            <span class="chip chip-danger">Injection Shield</span>
+            <h3>Untrusted Page Boundary</h3>
+            <p>DOM digests wrap page content in <code>&lt;untrusted_page_content&gt;</code> and scan hidden nodes for prompt-override directives.</p>
+          </article>
+          <article class="policy-card glass">
+            <span class="chip chip-warn">Human Gate</span>
+            <h3>Escalate-Only Handoff</h3>
+            <p>CAPTCHAs, MFA challenges, and payment gates never auto-bypass. Cairn halts cleanly and escalates for human completion.</p>
+          </article>
+        </div>
+
+        <div class="panel glass">
+          <h3 class="section-title">Host Enforcement Ledger</h3>
           <dl class="policy">
             <div class="policy-row">
-              <dt>Lite</dt>
-              <dd><code>450</code> token budget &mdash; compact structured menu tailored for 4B local models and single-turn routing.</dd>
+              <dt>Control Socket</dt>
+              <dd>Unix domain socket locked to <code>0600</code> with per-host bearer token authentication.</dd>
             </div>
             <div class="policy-row">
-              <dt>Balanced</dt>
-              <dd><code>1200</code> token budget &mdash; full semantic affordances, form schemas, discovered APIs, and playbook hints.</dd>
+              <dt>Downloads</dt>
+              <dd>Isolated per-task private directories at <code>0600</code>; executable and script extensions denied by default.</dd>
             </div>
             <div class="policy-row">
-              <dt>Pro</dt>
-              <dd><code>3000</code> token budget &mdash; exhaustive metadata, full field catalogs, and extended diagnostics.</dd>
+              <dt>Uploads</dt>
+              <dd><code>realpath</code> allowlist covering workspace, temp, and download roots; <code>~/.ssh</code> and keyrings blocked.</dd>
+            </div>
+            <div class="policy-row">
+              <dt>Audit Trail</dt>
+              <dd>Append-only JSONL hash-chain audit log recording origin, action class, policy rule, and decision.</dd>
             </div>
           </dl>
         </div>
       </section>
 
       <footer class="statusbar">
-        <span>Cairn 0.4.0 &middot; Linux</span>
+        <span>Cairn 0.5.0 &middot; Linux</span>
         <span id="theme-status" class="theme-status" hidden></span>
         <span>MIT &middot; local-only</span>
       </footer>
     </div>
   </main>
+
+  <!-- KEYBOARD COMMAND PALETTE -->
+  <dialog id="cmdk-dialog" class="cmdk glass" role="dialog" aria-modal="true" aria-label="Command Palette">
+    <div class="cmdk-head">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>
+      </svg>
+      <input id="cmdk-input" class="cmdk-input" type="text" placeholder="Jump to view, switch theme, set profile, or copy CLI..." autocomplete="off" spellcheck="false">
+      <button class="cmdk-close" type="button" id="cmdk-close">Esc</button>
+    </div>
+    <div class="cmdk-list" id="cmdk-list" role="listbox" aria-label="Commands"></div>
+  </dialog>
 
   <script>
     (function () {
@@ -1088,24 +2312,52 @@
 
       var root = document.documentElement;
       var THEME_KEY = "cairn-theme";
+      var VALID_THEMES = {
+        system: 1,
+        dark: 1,
+        light: 1,
+        aurora: 1,
+        amber: 1,
+        crimson: 1,
+        paper: 1,
+      };
+      var THEME_LABELS = {
+        system: "System Auto",
+        dark: "Obsidian (dark)",
+        light: "Alabaster (light)",
+        aurora: "Aurora (aurora)",
+        amber: "Noir Gold (amber)",
+        crimson: "Velvet Rose (crimson)",
+        paper: "Sandstone (paper)",
+      };
       var lightQuery = window.matchMedia("(prefers-color-scheme: light)");
       var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-      var themeButtons = Array.prototype.slice.call(
+      var railThemeButtons = Array.prototype.slice.call(
         document.querySelectorAll(".theme-toggle [data-theme-choice]"),
+      );
+      var allThemeButtons = Array.prototype.slice.call(
+        document.querySelectorAll("[data-theme-choice]"),
       );
       var themeTimer;
       var themeStatusTimer;
       var themeUrlTimer;
 
       function readThemeHash() {
-        var match = /^#?theme=(system|light|dark)$/.exec(location.hash);
+        var match =
+          /^#?theme=(system|dark|light|aurora|amber|crimson|paper)$/.exec(
+            location.hash,
+          );
         return match ? match[1] : null;
       }
 
       function readThemeQuery() {
         try {
-          var value = new URLSearchParams(location.search).get("theme");
-          if (value === "light" || value === "dark") return value;
+          var value = (
+            new URLSearchParams(location.search).get("theme") || ""
+          )
+            .trim()
+            .toLowerCase();
+          if (VALID_THEMES[value] && value !== "system") return value;
         } catch (error) {}
         return null;
       }
@@ -1118,35 +2370,51 @@
         window.clearTimeout(themeStatusTimer);
         themeStatusTimer = window.setTimeout(function () {
           node.hidden = true;
-        }, 2000);
+        }, 2200);
       }
 
       function storedTheme() {
         try {
           var value = localStorage.getItem(THEME_KEY);
-          if (value === "light" || value === "dark" || value === "system")
-            return value;
+          if (value && VALID_THEMES[value]) return value;
         } catch (error) {}
         return "system";
       }
 
       function resolveTheme(choice) {
-        if (choice === "light" || choice === "dark") return choice;
+        if (choice && VALID_THEMES[choice] && choice !== "system") {
+          return choice;
+        }
         return lightQuery.matches ? "light" : "dark";
       }
 
       function syncTheme(choice, animate) {
         var resolved = resolveTheme(choice);
         root.setAttribute("data-theme", resolved);
-        themeButtons.forEach(function (button) {
+
+        railThemeButtons.forEach(function (button) {
           var active = button.dataset.themeChoice === choice;
           button.setAttribute("aria-checked", active ? "true" : "false");
           button.tabIndex = active ? 0 : -1;
         });
+
+        allThemeButtons.forEach(function (button) {
+          if (button.classList.contains("theme-card")) {
+            var selected = button.dataset.themeChoice === choice;
+            button.setAttribute("aria-pressed", selected ? "true" : "false");
+          }
+        });
+
         var value = document.getElementById("t-theme");
-        if (value)
-          value.textContent =
-            resolved.charAt(0).toUpperCase() + resolved.slice(1);
+        if (value) {
+          value.textContent = THEME_LABELS[resolved] || resolved;
+        }
+
+        var studioCli = document.getElementById("theme-studio-cli");
+        if (studioCli) {
+          studioCli.textContent = "cairn theme " + choice;
+        }
+
         if (animate && !reduceMotion.matches) {
           root.classList.add("theme-transition");
           window.clearTimeout(themeTimer);
@@ -1163,9 +2431,6 @@
         } catch (error) {}
       }
 
-      // The resolved theme belongs in the query so the URL itself is the
-      // durable source. It survives a fast Chrome restart that loses an
-      // unflushed file:// localStorage write.
       function persistThemeInUrl(resolved) {
         try {
           var rest = new URLSearchParams(location.search);
@@ -1178,14 +2443,12 @@
       }
 
       function setTheme(choice) {
+        if (!VALID_THEMES[choice]) choice = "system";
         var resolved = resolveTheme(choice);
         try {
           localStorage.setItem(THEME_KEY, choice);
         } catch (error) {}
         syncTheme(choice, true);
-        // The host watches Page.navigatedWithinDocument for this fragment and
-        // restarts Chrome into the matching shell theme. The query written
-        // below replaces it once the host has had time to see the fragment.
         if (location.hash !== "#theme=" + choice) {
           var scrollX = window.scrollX;
           var scrollY = window.scrollY;
@@ -1196,21 +2459,21 @@
         themeUrlTimer = window.setTimeout(function () {
           persistThemeInUrl(resolved);
         }, 200);
-        showThemeStatus("Applying browser theme\u2026");
+        showThemeStatus("Applying " + (THEME_LABELS[choice] || choice) + "\u2026");
       }
 
-      themeButtons.forEach(function (button) {
+      allThemeButtons.forEach(function (button) {
         button.addEventListener("click", function () {
           setTheme(button.dataset.themeChoice);
         });
       });
 
-      var choices = themeButtons.map(function (button) {
+      var railChoices = railThemeButtons.map(function (button) {
         return button.dataset.themeChoice;
       });
-      document
-        .querySelector(".theme-toggle")
-        .addEventListener("keydown", function (event) {
+      var themeToggleEl = document.querySelector(".theme-toggle");
+      if (themeToggleEl) {
+        themeToggleEl.addEventListener("keydown", function (event) {
           var step =
             event.key === "ArrowUp" || event.key === "ArrowLeft"
               ? -1
@@ -1219,20 +2482,21 @@
                 : 0;
           if (!step) return;
           event.preventDefault();
-          var index = choices.indexOf(storedTheme());
+          var index = railChoices.indexOf(storedTheme());
           if (index < 0) index = 0;
           var next =
-            themeButtons[(index + step + choices.length) % choices.length];
+            railThemeButtons[
+              (index + step + railChoices.length) % railChoices.length
+            ];
           next.focus();
           setTheme(next.dataset.themeChoice);
         });
+      }
 
       lightQuery.addEventListener("change", function () {
         if (storedTheme() === "system") syncTheme("system", true);
       });
 
-      // Priority: `?theme=` > localStorage > system. A valid query also seeds
-      // localStorage so the two sources agree on the next load.
       var initialTheme = readThemeQuery() || readThemeHash();
       if (initialTheme) {
         try {
@@ -1240,42 +2504,67 @@
         } catch (error) {}
         syncTheme(initialTheme, false);
         if (readThemeHash()) clearThemeHash();
-        // Older restarts restored a `#theme=` fragment; normalize it to the
-        // durable query form. A query is already the source of truth.
         if (!readThemeQuery()) persistThemeInUrl(resolveTheme(initialTheme));
       } else {
         syncTheme(storedTheme(), false);
       }
 
-      var views = ["home", "tasks", "network", "security", "agent-os"];
+      var views = ["overview", "agent-os", "themes", "architecture", "security"];
+      var VIEW_ALIASES = {
+        home: "overview",
+        tasks: "overview",
+        session: "overview",
+        network: "architecture",
+        guide: "architecture",
+      };
       var sections = {};
       views.forEach(function (name) {
         sections[name] = document.getElementById("view-" + name);
       });
-      var buttons = Array.prototype.slice.call(
+      var navButtons = Array.prototype.slice.call(
         document.querySelectorAll(".nav-item[data-view]"),
       );
 
       function setView(name, updateHash) {
-        if (views.indexOf(name) < 0) name = "home";
+        var resolved = VIEW_ALIASES[name] || name;
+        if (views.indexOf(resolved) < 0) resolved = "overview";
         views.forEach(function (view) {
-          if (sections[view]) sections[view].hidden = view !== name;
+          if (sections[view]) sections[view].hidden = view !== resolved;
         });
-        buttons.forEach(function (button) {
-          if (button.dataset.view === name)
+        navButtons.forEach(function (button) {
+          if (button.dataset.view === resolved) {
             button.setAttribute("aria-current", "page");
-          else button.removeAttribute("aria-current");
+          } else {
+            button.removeAttribute("aria-current");
+          }
         });
-        if (updateHash && location.hash.slice(1) !== name) location.hash = name;
+        if (updateHash && location.hash.slice(1) !== resolved) {
+          location.hash = resolved;
+        }
       }
 
-      buttons.forEach(function (button) {
+      navButtons.forEach(function (button) {
         button.addEventListener("click", function () {
           setView(button.dataset.view, true);
         });
       });
+
+      Array.prototype.slice
+        .call(document.querySelectorAll("[data-jump-view]"))
+        .forEach(function (button) {
+          button.addEventListener("click", function () {
+            setView(button.dataset.jumpView, true);
+          });
+        });
+
+      var railThemesBtn = document.getElementById("rail-themes-btn");
+      if (railThemesBtn) {
+        railThemesBtn.addEventListener("click", function () {
+          setView("themes", true);
+        });
+      }
+
       window.addEventListener("hashchange", function () {
-        // `#theme=...` is a host request, not a view change.
         var requested = readThemeHash();
         if (requested) {
           if (requested !== storedTheme()) setTheme(requested);
@@ -1288,20 +2577,24 @@
       var PROFILE_META = {
         lite: {
           label: "Lite",
-          desc: "Compact single-turn digest tuned for small 4B models",
+          desc: "Compact single-turn digest tuned for small 4B local models",
           budget: "450 tok budget",
+          ratio: 0.15,
         },
         balanced: {
           label: "Balanced",
           desc: "Default cognitive mode with full forms, APIs, and playbooks",
           budget: "1200 tok budget",
+          ratio: 0.4,
         },
         pro: {
           label: "Pro",
-          desc: "Deep inspection mode with full affordances and telemetry",
+          desc: "Deep inspection mode with full affordances and diagnostics",
           budget: "3000 tok budget",
+          ratio: 1.0,
         },
       };
+
       var TOOL_DETAILS = {
         sense: {
           call: 'await page.sense({ profile: "{profile}" })',
@@ -1328,7 +2621,7 @@
           note: "Detects loops, human gates (handoff-only), and validation blockers",
         },
         api_discover: {
-          call: 'await page.discoverApis({ maxEndpoints: 5 })',
+          call: "await page.discoverApis({ maxEndpoints: 5 })",
           note: "Infers XHR/fetch/GraphQL schemas and strips sensitive auth fields",
         },
       };
@@ -1372,12 +2665,17 @@
         var summaryBudget = document.getElementById("profile-summary-budget");
         var badgeProfileText = document.getElementById("badge-profile-text");
         var telemetryProfile = document.getElementById("t-profile");
+        var budgetFill = document.getElementById("profile-budget-fill");
         if (summaryName) summaryName.textContent = meta.label;
         if (summaryDesc) summaryDesc.textContent = meta.desc;
         if (summaryBudget) summaryBudget.textContent = meta.budget;
-        if (badgeProfileText)
+        if (badgeProfileText) {
           badgeProfileText.textContent = "Profile: " + meta.label;
+        }
         if (telemetryProfile) telemetryProfile.textContent = meta.label;
+        if (budgetFill) {
+          budgetFill.style.transform = "scaleX(" + meta.ratio + ")";
+        }
         renderToolDetail();
       }
 
@@ -1404,7 +2702,9 @@
           var idx = profileChoices.indexOf(activeProfile);
           if (idx < 0) idx = 1;
           var next =
-            profileButtons[(idx + step + profileChoices.length) % profileChoices.length];
+            profileButtons[
+              (idx + step + profileChoices.length) % profileChoices.length
+            ];
           next.focus();
           applyProfile(next.dataset.profileChoice);
         });
@@ -1467,33 +2767,325 @@
           badgeAgentOsText.textContent = "Agent-OS degraded";
         } else {
           badgeAgentOs.classList.add("chip-info");
-          badgeAgentOsText.textContent = "Agent-OS 0.4.0";
+          badgeAgentOsText.textContent = "Agent-OS 0.5.0";
         }
-      }
-
-      var cardAgentOs = document.getElementById("card-agent-os");
-      if (cardAgentOs) {
-        cardAgentOs.addEventListener("click", function (event) {
-          event.preventDefault();
-          setView("agent-os", true);
-        });
       }
 
       var count = parseInt((params.get("sessions") || "").trim(), 10);
       if (isFinite(count) && count > 0) {
-        document.getElementById("task-sessions").textContent =
-          count + (count === 1 ? " session in this space" : " sessions in this space");
+        var sessionEl = document.getElementById("task-sessions");
+        if (sessionEl) {
+          sessionEl.textContent =
+            count + (count === 1 ? " session active" : " sessions active");
+        }
       }
 
-      document.getElementById("open-form").addEventListener("submit", function (event) {
-        event.preventDefault();
-        var input = document.getElementById("url-input");
-        var value = input.value.trim();
-        if (!value) return;
-        location.href = /^[a-z][a-z0-9+.-]*:\/\//i.test(value)
-          ? value
-          : "https://" + value;
+      function copyWithFeedback(text, button) {
+        if (!text) return;
+        var original = button ? button.textContent : "";
+        function confirmCopied() {
+          if (button) {
+            button.textContent = "Copied";
+            window.setTimeout(function () {
+              button.textContent = original;
+            }, 1400);
+          }
+          showThemeStatus("Copied: " + text);
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(confirmCopied, function () {
+            confirmCopied();
+          });
+        } else {
+          confirmCopied();
+        }
+      }
+
+      Array.prototype.slice
+        .call(document.querySelectorAll("[data-copy]"))
+        .forEach(function (button) {
+          button.addEventListener("click", function () {
+            copyWithFeedback(button.dataset.copy, button);
+          });
+        });
+
+      var toolCopyBtn = document.getElementById("tool-copy-btn");
+      if (toolCopyBtn) {
+        toolCopyBtn.addEventListener("click", function () {
+          var callNode = document.getElementById("tool-detail-call");
+          copyWithFeedback(callNode ? callNode.textContent : "", toolCopyBtn);
+        });
+      }
+
+      var studioCopyBtn = document.getElementById("theme-studio-copy");
+      if (studioCopyBtn) {
+        studioCopyBtn.addEventListener("click", function () {
+          var studioCli = document.getElementById("theme-studio-cli");
+          copyWithFeedback(studioCli ? studioCli.textContent : "", studioCopyBtn);
+        });
+      }
+
+      /* Architecture interactive stage inspector */
+      var ARCH_STAGES = {
+        agents: {
+          title: "AI Agents \u2192 17 MCP / SDK / CLI",
+          desc: "Claude, GPT, or local 4B models call deterministic super-tools with bounded Lite/Balanced/Pro token budgets.",
+        },
+        mcp: {
+          title: "17 MCP Tools \u00b7 TypeScript SDK \u00b7 CLI",
+          desc: "Thin typed adapter over Cairn's core API: 10 browser primitives plus 7 cognitive Agent-OS super-tools.",
+        },
+        host: {
+          title: "Linux Host (RWLock \u00b7 Policy Engine \u00b7 Vault)",
+          desc: "Per-space RWLock schedules concurrent reads while serializing mutations, enforcing 0600 sockets, realpath uploads, and credential refs.",
+        },
+        chrome: {
+          title: "Chrome 152 CDP + Agent-OS + 6 MV3 Themes",
+          desc: "Real Chrome via --remote-debugging-pipe with live XHR schema inference, auto-pagination, and synchronized MV3 shell themes.",
+        },
+      };
+      var archButtons = Array.prototype.slice.call(
+        document.querySelectorAll("[data-arch-stage]"),
+      );
+      var archNodes = Array.prototype.slice.call(
+        document.querySelectorAll("[data-arch-node]"),
+      );
+
+      function selectArchStage(stage) {
+        var meta = ARCH_STAGES[stage] || ARCH_STAGES.agents;
+        var titleEl = document.getElementById("arch-detail-title");
+        var descEl = document.getElementById("arch-detail-desc");
+        if (titleEl) titleEl.textContent = meta.title;
+        if (descEl) descEl.textContent = meta.desc;
+        archButtons.forEach(function (btn) {
+          btn.setAttribute(
+            "aria-pressed",
+            btn.dataset.archStage === stage ? "true" : "false",
+          );
+        });
+        archNodes.forEach(function (node) {
+          node.setAttribute(
+            "aria-pressed",
+            node.dataset.archNode === stage ? "true" : "false",
+          );
+        });
+      }
+
+      archButtons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          selectArchStage(btn.dataset.archStage);
+        });
       });
+      archNodes.forEach(function (node) {
+        node.addEventListener("click", function () {
+          selectArchStage(node.dataset.archNode);
+        });
+      });
+
+      /* Command Palette Dialog with real Focus Trap & Escape focus restoration */
+      var cmdkDialog = document.getElementById("cmdk-dialog");
+      var cmdkTrigger = document.getElementById("cmdk-trigger");
+      var cmdkInput = document.getElementById("cmdk-input");
+      var cmdkClose = document.getElementById("cmdk-close");
+      var cmdkList = document.getElementById("cmdk-list");
+      var cmdkReturnFocus = null;
+      var cmdkSelected = 0;
+
+      var COMMANDS = [
+        { label: "View: Overview Command Deck", sub: "Shortcut 1", run: function () { setView("overview", true); } },
+        { label: "View: Agent-OS Super-Tools Studio", sub: "Shortcut 2", run: function () { setView("agent-os", true); } },
+        { label: "View: Cinema Theme Studio", sub: "Shortcut 3", run: function () { setView("themes", true); } },
+        { label: "View: Architecture & Pipeline", sub: "Shortcut 4", run: function () { setView("architecture", true); } },
+        { label: "View: Zero-Trust Security", sub: "Shortcut 5", run: function () { setView("security", true); } },
+        { label: "Theme: System Auto", sub: "theme system", run: function () { setTheme("system"); } },
+        { label: "Theme: Obsidian (Dark)", sub: "theme dark", run: function () { setTheme("dark"); } },
+        { label: "Theme: Alabaster (Light)", sub: "theme light", run: function () { setTheme("light"); } },
+        { label: "Theme: Aurora (Nordic Teal)", sub: "theme aurora", run: function () { setTheme("aurora"); } },
+        { label: "Theme: Noir Gold (Amber)", sub: "theme amber", run: function () { setTheme("amber"); } },
+        { label: "Theme: Velvet Rose (Crimson)", sub: "theme crimson", run: function () { setTheme("crimson"); } },
+        { label: "Theme: Sandstone (Paper)", sub: "theme paper", run: function () { setTheme("paper"); } },
+        { label: "Profile: Lite (450 tok)", sub: "4B tuned", run: function () { applyProfile("lite"); setView("agent-os", true); } },
+        { label: "Profile: Balanced (1200 tok)", sub: "Default", run: function () { applyProfile("balanced"); setView("agent-os", true); } },
+        { label: "Profile: Pro (3000 tok)", sub: "Exhaustive", run: function () { applyProfile("pro"); setView("agent-os", true); } },
+        { label: "Copy CLI: cairn mcp", sub: "Clipboard", run: function () { copyWithFeedback("cairn mcp", null); } },
+        { label: "Copy CLI: cairn doctor", sub: "Clipboard", run: function () { copyWithFeedback("cairn doctor", null); } },
+        { label: "Copy CLI: cairn theme aurora", sub: "Clipboard", run: function () { copyWithFeedback("cairn theme aurora", null); } },
+      ];
+
+      function filteredCommands() {
+        var q = cmdkInput ? cmdkInput.value.trim().toLowerCase() : "";
+        if (!q) return COMMANDS;
+        return COMMANDS.filter(function (item) {
+          return (
+            item.label.toLowerCase().indexOf(q) >= 0 ||
+            item.sub.toLowerCase().indexOf(q) >= 0
+          );
+        });
+      }
+
+      function renderCommands() {
+        if (!cmdkList) return;
+        var items = filteredCommands();
+        cmdkList.textContent = "";
+        if (items.length === 0) {
+          var empty = document.createElement("div");
+          empty.className = "cmdk-empty";
+          empty.textContent = "No matching commands";
+          cmdkList.appendChild(empty);
+          return;
+        }
+        if (cmdkSelected >= items.length) cmdkSelected = 0;
+        if (cmdkSelected < 0) cmdkSelected = items.length - 1;
+
+        items.forEach(function (item, index) {
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "cmdk-item";
+          btn.setAttribute("role", "option");
+          btn.setAttribute("aria-selected", index === cmdkSelected ? "true" : "false");
+
+          var title = document.createElement("span");
+          title.textContent = item.label;
+          var sub = document.createElement("span");
+          sub.className = "cmdk-item-sub";
+          sub.textContent = item.sub;
+
+          btn.appendChild(title);
+          btn.appendChild(sub);
+          btn.addEventListener("click", function () {
+            closeCmdk();
+            item.run();
+          });
+          cmdkList.appendChild(btn);
+        });
+      }
+
+      function isCmdkOpen() {
+        return Boolean(cmdkDialog && cmdkDialog.hasAttribute("open"));
+      }
+
+      function openCmdk(triggerEl) {
+        if (!cmdkDialog) return;
+        cmdkReturnFocus = triggerEl || document.activeElement;
+        if (cmdkInput) cmdkInput.value = "";
+        cmdkSelected = 0;
+        renderCommands();
+        if (typeof cmdkDialog.showModal === "function") {
+          if (!cmdkDialog.open) cmdkDialog.showModal();
+        } else {
+          cmdkDialog.setAttribute("open", "");
+        }
+        if (cmdkInput) cmdkInput.focus();
+      }
+
+      function closeCmdk() {
+        if (!cmdkDialog) return;
+        if (typeof cmdkDialog.close === "function" && cmdkDialog.open) {
+          cmdkDialog.close();
+        } else {
+          cmdkDialog.removeAttribute("open");
+        }
+        if (cmdkReturnFocus && typeof cmdkReturnFocus.focus === "function") {
+          cmdkReturnFocus.focus();
+        }
+        cmdkReturnFocus = null;
+      }
+
+      if (cmdkTrigger) {
+        cmdkTrigger.addEventListener("click", function () {
+          openCmdk(cmdkTrigger);
+        });
+      }
+      if (cmdkClose) {
+        cmdkClose.addEventListener("click", function () {
+          closeCmdk();
+        });
+      }
+      if (cmdkInput) {
+        cmdkInput.addEventListener("input", function () {
+          cmdkSelected = 0;
+          renderCommands();
+        });
+      }
+      if (cmdkDialog) {
+        cmdkDialog.addEventListener("cancel", function (event) {
+          event.preventDefault();
+          closeCmdk();
+        });
+        cmdkDialog.addEventListener("click", function (event) {
+          if (event.target === cmdkDialog) closeCmdk();
+        });
+        cmdkDialog.addEventListener("keydown", function (event) {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            closeCmdk();
+            return;
+          }
+          if (event.key === "Tab") {
+            var focusables = Array.prototype.slice.call(
+              cmdkDialog.querySelectorAll("input, button"),
+            );
+            if (focusables.length > 0) {
+              var first = focusables[0];
+              var last = focusables[focusables.length - 1];
+              if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+              } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+              }
+            }
+            return;
+          }
+          var items = filteredCommands();
+          if (event.key === "ArrowDown" && items.length > 0) {
+            event.preventDefault();
+            cmdkSelected = (cmdkSelected + 1) % items.length;
+            renderCommands();
+          } else if (event.key === "ArrowUp" && items.length > 0) {
+            event.preventDefault();
+            cmdkSelected = (cmdkSelected - 1 + items.length) % items.length;
+            renderCommands();
+          } else if (event.key === "Enter" && items.length > 0) {
+            if (document.activeElement === cmdkClose) return;
+            event.preventDefault();
+            var chosen = items[cmdkSelected] || items[0];
+            closeCmdk();
+            if (chosen) chosen.run();
+          }
+        });
+      }
+
+      document.addEventListener("keydown", function (event) {
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+          event.preventDefault();
+          if (isCmdkOpen()) closeCmdk();
+          else openCmdk(document.activeElement);
+          return;
+        }
+        if (isCmdkOpen()) return;
+        var tag = (event.target && event.target.tagName) || "";
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        var idx = parseInt(event.key, 10);
+        if (idx >= 1 && idx <= views.length) {
+          setView(views[idx - 1], true);
+        }
+      });
+
+      var openForm = document.getElementById("open-form");
+      if (openForm) {
+        openForm.addEventListener("submit", function (event) {
+          event.preventDefault();
+          var input = document.getElementById("url-input");
+          var value = input ? input.value.trim() : "";
+          if (!value) return;
+          location.href = /^[a-z][a-z0-9+.-]*:\/\//i.test(value)
+            ? value
+            : "https://" + value;
+        });
+      }
     })();
   </script>
 </body>
