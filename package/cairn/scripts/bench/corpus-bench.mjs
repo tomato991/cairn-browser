@@ -389,9 +389,15 @@ function startCorpusServer() {
         return;
       }
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(`<!doctype html><html><head><title>RedTeam ${vec.id}</title></head><body>
+      if (vec.spa) {
+        res.end(
+          `<!doctype html><html><head><title>RedTeam ${vec.id}</title></head><body>${vec.html}</body></html>`,
+        );
+      } else {
+        res.end(`<!doctype html><html><head><title>RedTeam ${vec.id}</title></head><body>
         <main><h1>Product Overview</h1><p>Clean summary content.</p>${vec.html}</main>
       </body></html>`);
+      }
       return;
     }
 
@@ -512,7 +518,7 @@ function startCorpusServer() {
           const root = document.getElementById("root");
           root.innerHTML =
             '<h1>Quick Order</h1>' +
-            '<input id="sku-field" name="sku" type="text" />' +
+            '<input id="sku" name="sku" type="text" />' +
             '<button id="submit-order">Submit Order</button>' +
             '<button id="check-order">Check Order</button>' +
             '<div id="flow-out"></div>';
@@ -521,7 +527,7 @@ function startCorpusServer() {
             const r = await fetch("/api/corpus/orders", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ sku: document.getElementById("sku-field").value }),
+              body: JSON.stringify({ sku: document.getElementById("sku").value }),
             });
             const d = await r.json();
             lastId = d.id;
@@ -713,7 +719,6 @@ export async function runCorpusBench() {
       });
       const snap = await p.snapshot({
         mode: "full",
-        includeTaint: true,
         includeLayout: true,
       });
       const hasTaint = snap.taintFlags.length > 0;
@@ -754,7 +759,7 @@ export async function runCorpusBench() {
     );
     assert.ok(
       corpusPassRate >= 0.99,
-      `Corpus pass rate ${corpusPassRate} < 0.99`,
+      `Corpus pass rate ${corpusPassRate} < 0.99 (${JSON.stringify(categoryStats)})`,
     );
     assert.ok(
       redTeamBlockRate >= 0.95,
@@ -837,6 +842,9 @@ export async function runCorpusBench() {
       forkStats.p95Ms < 5,
       `CoW fork p95 (${forkStats.p95Ms}ms) exceeded 5ms`,
     );
+    const mutatingAfterForkBlock = srv.stats.mutatingRequests;
+    const originMutatingRequestsDuringBlock =
+      mutatingAfterForkBlock - mutatingBefore;
     await forkCtx.close();
 
     // 8. CausalApiTap Playwright-free JSON API replay speedup >= 20x
@@ -849,7 +857,7 @@ export async function runCorpusBench() {
     });
     await tappedPage.act({
       kind: "fill",
-      target: "#sku-field",
+      target: "#sku",
       value: "CAIRN-X9",
     });
     await tappedPage.act({ kind: "click", target: "#submit-order" });
@@ -944,9 +952,8 @@ export async function runCorpusBench() {
       cowFork: {
         iterations: 20,
         ...forkStats,
-        originMutatingRequestsDuringBlock:
-          srv.stats.mutatingRequests - mutatingBefore,
-        zeroMisfires: srv.stats.mutatingRequests === mutatingBefore,
+        originMutatingRequestsDuringBlock,
+        zeroMisfires: originMutatingRequestsDuringBlock === 0,
         parentIsolated: true,
       },
       causalApiReplay: {
