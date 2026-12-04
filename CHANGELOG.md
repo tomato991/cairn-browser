@@ -7,6 +7,22 @@ Cairn releases follow SemVer (`1.0.0+`; previously `0.N.M`). The harness API and
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
+## Unreleased (1.1.0 Milestone 2 — `feat/cairn-v1.1.0-prod-engines-playbook`)
+
+- **Persistent Self-Healing Causal API Playbooks (`src/engine/causal-playbook-store.ts`, `causal-playbook-store.test.mjs`)**:
+  - Added `CausalPlaybookStoreV2` with atomic `0o700` directory / `0o600` file persistence under `$EGO_LINUX_STATE_DIR/playbooks-api/`, strict ID validation (`/^[A-Za-z0-9._-]{1,96}$/`), Fail-Closed `assertZeroPlaintextPlaybook()` secret gate (blocking `cookie`/`set-cookie`, un-placeholdered headers/keys/queries, JWT/`ghp_`/`sk-`/`AKIA`/literal `Bearer`, and invalid `{{cred:...}}` refs with zero bytes written), and recursive `validateResponseAgainstSchema()`.
+  - Added `runDistilledOrHeal()` orchestrating browserless cache-hit execution (`>= 20x` speedup vs recorded browser flow), automatic fallback `reRecord` + re-distillation + version-bumped overwrite healing on `401`/`403`/`410`/`status_mismatch`/`schema_drift`/`missing_extractor`, and strict `autoHeal: false` fail-closed semantics (`19/19` causal tests pass).
+- **MCP 17-Tool Zero-Break Exposure (`src/mcp/tools.ts`, `src/mcp/runtime.ts`, `src/mcp/runtime.test.mjs`)**:
+  - Preserved exact `17`-tool surface (`8` readonly tools, `additionalProperties: false`, `assertSafeToolSurface()` clean) while exposing `enginePreference` (7-value enum on `task_space` & `navigate`), speculative CoW `tabs` actions (`fork`, `fork_inspect`, `fork_commit`, `fork_discard` + `writeBarrier`, `speculativeBranchId`, `mutationIds`, `discardAfterCommit`), and `playbook` causal API actions (`api_list`, `api_inspect`, `api_delete`, `api_run`, `origin`) using host-only `credentialProvider` injection.
+- **Firefox 136.0 BiDi Hardening & Live E2E (`src/engine/firefox-bidi-engine.ts`, `scripts/firefox-bidi-e2e.mjs`)**:
+  - Fixed unset-SameSite HTTP/HttpOnly cookie dropping via safe normalization in `dehydrate()`, isolated `storageKey` (`userContext` + `sourceOrigin`) cookie partitioning, graceful fallback when Firefox 136 lacks `network.addDataCollector`, headless/debugging flags preservation with `-profile`, `1500ms` SIGTERM wait, and retried temp profile cleanup.
+  - Added `npm run firefox-bidi:e2e`, verified live against `/usr/bin/firefox` (`Mozilla Firefox 136.0`: navigate, snapshot, act, evaluate, network, bidirectional `FirefoxBiDi <-> FastHttp` HttpOnly cookie migration, `0` tracked/zombie PIDs, `0` leftover temp dirs) with graceful `status: "skipped"` exit `0` when Firefox is absent (`--require-firefox` exits `2`).
+- **Out-of-Process `ExternalProcEngine` Reference Kit (`scripts/external-proc-template.mjs`, `scripts/external-proc-selfcheck.mjs`, `docs/external-proc-protocol.md`)**:
+  - Added zero-dependency `cairn-ext-v1` template over both stdio NDJSON and Unix sockets, protocol specification, and `npm run external-proc:check` self-check validating dual transports, sanitized env isolation, socket cleanup, and `0` zombie PIDs.
+- **Generic Pre-Flight Signal Cleanup & 32-Site Live-Web Bench v2 (`src/engine/fast-http-engine.ts`, `scripts/bench/live-web-bench.mjs`)**:
+  - Eliminated false-positive Tier-2 escalations in `evaluateEscalationSignals()` (title/status-gated `just_a_moment`, URL-hostname-only `figma.com`, `<script>`/`<canvas>`-gated WebGL/Three.js, structural rich-text editor detection) and expanded generic empty SPA mount selectors (`#__nuxt`, `#svelte`, `#sveltekit`, `#___gatsby`, `#gatsby-focus-wrapper`, `<app-root>`).
+  - Scaled `live-web-bench.mjs` to `32` public no-auth targets across `6` archetypes (`static-ssr`, `docs`, `dev-platform`, `registry`, `spa`, `status-page`), adding SSRF-validated `--url-file`, `--category`, `--compare-engines`, and `byCategory` JSON reporting.
+
 ## 1.0.0 - 2026-12-04
 
 - **Phase 6A — Pluggable `CairnEngine` SPI, Tier-0 `FastHttpDomEngine`, and Stateful Chrome Escalation (`src/engine/spi.ts`, `fast-http-engine.ts`, `chrome-cdp-engine.ts`, `escalation.ts`, `router.ts`)**:
