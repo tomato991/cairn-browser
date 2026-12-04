@@ -317,11 +317,22 @@ const {
 
 assert.equal(typeof createTriTierEngineRouter, "function");
 
-const router = createTriTierEngineRouter({
+let router;
+let ctx;
+let isolatedSpa;
+let loopCtx;
+let extStdio;
+let extUnix;
+let extRouter;
+let extCtx;
+let unixCtx;
+
+try {
+router = createTriTierEngineRouter({
   fastHttp: { allowLoopback: true },
   workerSpa: { poolSize: 2, allowLoopback: true },
 });
-const ctx = await router.createContext("e2e-phase6b", { isolation: "shared" });
+ctx = await router.createContext("e2e-phase6b", { isolation: "shared" });
 
 // 1. SSR stays on Tier-0 (fast-http)
 const ssrPage = await ctx.newPage(${JSON.stringify(`${baseUrl}/ssr`)});
@@ -339,7 +350,7 @@ assert.equal(spaNav.engine, "worker-spa");
 assert.equal(spaNav.quiescence?.reason, "settled");
 assert.equal(spaNav.quiescence?.pendingFetchesAtSettle, 0);
 assert.equal(spaNav.quiescence?.mutationsSettled, true);
-const spaSnap = await spaPage.snapshot({ mode: "interactive" });
+const spaSnap = await spaPage.snapshot({ mode: "full" });
 assert.match(spaSnap.text, /Lidar Unit X1/);
 assert.match(spaSnap.text, /IMU Module M2/);
 
@@ -456,14 +467,14 @@ const taintBundle = await taintPage.dehydrate();
 assert.ok(taintBundle.taintManifest.length > 0, "Hidden injections must populate taintManifest");
 
 // 7. while(true){} infinite-loop circuit breaker & pool self-healing
-const isolatedSpa = new WorkerSpaEngine({
+isolatedSpa = new WorkerSpaEngine({
   poolSize: 1,
   maxWorkers: 2,
   scriptTimeoutMs: 350,
   wallClockTimeoutMs: 1200,
   allowLoopback: true,
 });
-const loopCtx = await isolatedSpa.createContext("loop-breaker");
+loopCtx = await isolatedSpa.createContext("loop-breaker");
 const loopPage = await loopCtx.newPage();
 const loopNav = await loopPage.navigate(${JSON.stringify(`${baseUrl}/infinite-loop`)});
 assert.equal(loopNav.escalation?.shouldEscalate, true, "Infinite loop must trip watchdog escalation cleanly");
@@ -473,30 +484,30 @@ await loopPage.close();
 const healedPage = await loopCtx.newPage();
 const healedNav = await healedPage.navigate(${JSON.stringify(`${baseUrl}/spa-delayed`)}, { waitUntil: "quiescent" });
 assert.equal(healedNav.quiescence?.reason, "settled");
-const healedSnap = await healedPage.snapshot({ mode: "interactive" });
+const healedSnap = await healedPage.snapshot({ mode: "full" });
 assert.match(healedSnap.text, /Lidar Unit X1/);
 await loopCtx.close();
 await isolatedSpa.dispose();
 
 // 8. external-proc (stdio & unix) via mock-external-engine.mjs
-const extStdio = new ExternalProcEngine({
+extStdio = new ExternalProcEngine({
   transport: {
     mode: "stdio",
     command: process.execPath,
     args: [${JSON.stringify(mockExtPath)}, "--stdio"],
   },
 });
-const extUnix = new ExternalProcEngine({
+extUnix = new ExternalProcEngine({
   transport: {
     mode: "unix",
     socketPath: ${JSON.stringify(unixSocketPath)},
   },
 });
-const extRouter = createHybridEngineRouter({
+extRouter = createHybridEngineRouter({
   externalProc: extStdio,
   externalProcDomains: ["127.0.0.1"],
 });
-const extCtx = await extRouter.createContext("ext-e2e");
+extCtx = await extRouter.createContext("ext-e2e");
 const extPage = await extCtx.newPage(${JSON.stringify(`${baseUrl}/ext-page`)});
 assert.equal(extPage.engineKind, "external-proc");
 const extSnap = await extPage.snapshot({ mode: "interactive" });
@@ -504,7 +515,7 @@ assert.match(extSnap.text, /External Kernel Verified|Go/);
 await extCtx.close();
 await extRouter.dispose();
 
-const unixCtx = await extUnix.createContext("ext-unix-e2e");
+unixCtx = await extUnix.createContext("ext-unix-e2e");
 const unixPage = await unixCtx.newPage();
 await unixPage.navigate(${JSON.stringify(`${baseUrl}/ext-page`)});
 const unixSnap = await unixPage.snapshot({ mode: "interactive" });
@@ -519,9 +530,6 @@ assert.ok(telemetry.tier1Count >= 1);
 assert.ok(telemetry.tier0ToTier1Count >= 4);
 assert.ok(telemetry.tier1ToTier2Count >= 1);
 assert.ok(telemetry.escalatedCount >= 5);
-
-await ctx.close();
-await router.dispose();
 
 console.log(JSON.stringify({
   ok: true,
@@ -558,6 +566,19 @@ console.log(JSON.stringify({
   },
   telemetry,
 }, null, 2));
+} finally {
+  await Promise.allSettled([
+    ctx?.close(),
+    router?.dispose(),
+    loopCtx?.close(),
+    isolatedSpa?.dispose(),
+    extCtx?.close(),
+    extRouter?.dispose(),
+    extStdio?.dispose(),
+    unixCtx?.close(),
+    extUnix?.dispose(),
+  ]);
+}
 `;
 }
 

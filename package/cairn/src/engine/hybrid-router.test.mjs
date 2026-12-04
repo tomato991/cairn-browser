@@ -1345,3 +1345,53 @@ test("HybridEngineRouter prevents escalation loops and tracks external-proc tele
 
   await ctx.close();
 });
+
+test("HybridEngineRouter preserves target getLastQuiescence() metrics on fast-http -> worker-spa navigate escalation", async () => {
+  const fastHttp = createMockFastHttpEngine({
+    onNavigateEscalation: () => ({
+      shouldEscalate: true,
+      reason: "js_hydration_required",
+      confidence: 0.94,
+      detail: "Empty SPA shell",
+      signals: ["spa:empty_mount"],
+      recommendedTarget: "chrome-cdp",
+    }),
+  });
+
+  const expectedQuiescence = {
+    waitedMs: 48,
+    pendingFetchesAtSettle: 0,
+    mutationsSettled: true,
+    softNavigated: false,
+    reason: "settled",
+    quietWindowMs: 35,
+  };
+
+  const baseWorkerSpa = createMockPluggableEngine("worker-spa");
+  const workerSpa = {
+    ...baseWorkerSpa,
+    async createContext(name, ctxOpts) {
+      const ctx = await baseWorkerSpa.createContext(name, ctxOpts);
+      const origNewPage = ctx.newPage.bind(ctx);
+      ctx.newPage = async (url) => {
+        const page = await origNewPage(url);
+        page.getLastQuiescence = () => expectedQuiescence;
+        return page;
+      };
+      return ctx;
+    },
+  };
+
+  const router = createHybridEngineRouter({ fastHttp, workerSpa });
+  const ctx = await router.createContext("quiescence-handoff");
+  const page = await ctx.newPage();
+  const nav = await page.navigate("https://spa.example.test/delayed", {
+    waitUntil: "quiescent",
+  });
+
+  assert.equal(page.engineKind, "worker-spa");
+  assert.equal(nav.engine, "worker-spa");
+  assert.deepEqual(nav.quiescence, expectedQuiescence);
+
+  await ctx.close();
+});
