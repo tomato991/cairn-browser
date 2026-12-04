@@ -9,10 +9,12 @@ import {
   type LinuxClient,
 } from "./client.js";
 import { execFile, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { invalid } from "./task-spaces.js";
 import {
   environmentTheme,
+  isResolvedTheme,
   preferredThemeMode,
   resolveTheme,
   writeThemePreference,
@@ -108,13 +110,17 @@ function setWindowIcon(
   if (env.CAIRN_WINDOW_ICON === "0") return;
   const assets = assetsDirectory();
   if (!assets) return;
+  const icon256 = join(assets, "cairn-256.png");
+  const iconPath = existsSync(icon256)
+    ? icon256
+    : join(assets, "cairn-128.png");
   try {
     const child = spawn(
       "python3",
       [
         join(assets, "set-window-icon.py"),
         "--png",
-        join(assets, "cairn-128.png"),
+        iconPath,
         "--class",
         "Cairn",
       ],
@@ -125,6 +131,14 @@ function setWindowIcon(
   } catch {
     // The icon is cosmetic; never fail `cairn open` over it.
   }
+}
+
+function isHomeOrBlankTab(url: unknown, home: string | undefined): boolean {
+  if (typeof url !== "string" || !url || url === "about:blank") return true;
+  return Boolean(
+    home &&
+    (url === home || url.startsWith(`${home}?`) || url.startsWith(`${home}#`)),
+  );
 }
 
 /**
@@ -147,15 +161,58 @@ export async function openLinuxWindow(
     );
     if (requested) {
       const applied = await client.call("setTheme", null, [requested]);
-      if (applied?.resolved === "light" || applied?.resolved === "dark")
-        resolved = applied.resolved;
+      if (isResolvedTheme(applied?.resolved)) resolved = applied.resolved;
     }
     const { taskSpaces = [] } = await client.call("listTaskSpaces");
     let space = taskSpaces.find(
-      (item: any) => item.name === "Cairn" && item.ownership === "agent",
+      (item: any) =>
+        item.name === "Cairn" &&
+        item.ownership === "agent" &&
+        item.isolation === "shared",
     );
-    const created = !space;
-    if (!space) space = await client.call("createTaskSpace", null, ["Cairn"]);
+    const legacy = !space
+      ? taskSpaces.find(
+          (item: any) =>
+            item.name === "Cairn" &&
+            item.ownership === "agent" &&
+            item.isolation !== "shared",
+        )
+      : undefined;
+    let created = false;
+    let legacyClosed = false;
+    if (!space) {
+      // Use Chrome's default persistent BrowserContext ("shared") rather than
+      // an ephemeral OTR context: Chrome 152 crashes with SIGSEGV when opening
+      // the AppMenu inside a CDP-created OTR context under --no-startup-window.
+      try {
+        space = await client.call("createTaskSpace", null, [
+          "Cairn",
+          { isolation: "shared" },
+        ]);
+        created = true;
+        if (legacy) {
+          const home = homeUrl(env);
+          const { tabs } = await client
+            .call("listTabs", legacy.id)
+            .catch(() => ({ tabs: undefined }));
+          if (
+            Array.isArray(tabs) &&
+            tabs.every((item: any) => isHomeOrBlankTab(item?.url, home))
+          ) {
+            await client.call("closeTaskSpace", legacy.id).catch(() => {});
+            legacyClosed = true;
+          }
+        }
+      } catch (error: any) {
+        if (error?.error_code !== "EGO_POLICY_DENIED") throw error;
+        if (legacy) {
+          space = legacy;
+        } else {
+          space = await client.call("createTaskSpace", null, ["Cairn"]);
+          created = true;
+        }
+      }
+    }
     let target: string;
     if (url?.trim()) target = openTargetUrl(url);
     else if (homeUrl(env)) {
@@ -163,14 +220,15 @@ export async function openLinuxWindow(
       target = openTargetUrl(undefined, env, {
         theme: resolved,
         chrome: version && version !== "unknown" ? version : "Chrome/CDP",
-        sessions: taskSpaces.length + (created ? 1 : 0),
+        sessions:
+          taskSpaces.length + (created ? 1 : 0) - (legacyClosed ? 1 : 0),
         uptime: client.startedAt
           ? formatUptime(Date.now() - client.startedAt)
           : undefined,
       });
     } else target = "about:blank";
     const tab = await client.call("createTab", space.id, [target]);
-    setWindowIcon(Boolean(client.headless));
+    setWindowIcon(Boolean(client.headless), env);
     if (created) {
       // A fresh space comes with a placeholder tab; close it so the menu opens
       // one window instead of a blank one next to the requested page.
