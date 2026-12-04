@@ -4424,7 +4424,7 @@ interface PrewarmedVmContext {
   bridgeTarget: BridgeTarget;
 }
 
-const VM_CONTEXT_POOL_SIZE = 8;
+const VM_CONTEXT_POOL_SIZE = 24;
 const vmContextPool: PrewarmedVmContext[] = [];
 let replenishScheduled = false;
 
