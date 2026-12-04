@@ -7,6 +7,7 @@ import {
   type StorageState,
 } from "../security/storage-state.js";
 import { estimateTokens, truncateSnapshotName } from "../snapshot-tokens.js";
+import { CAIRN_VERSION } from "../version.js";
 import type {
   CairnEngine,
   CairnEngineContext,
@@ -43,8 +44,7 @@ export const FAST_HTTP_CAPABILITIES: EngineCapabilities = Object.freeze({
   zeroCopyDelta: true,
 });
 
-const DEFAULT_USER_AGENT =
-  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Cairn/0.6.0 FastHttp/1.0";
+const DEFAULT_USER_AGENT = `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Cairn/${CAIRN_VERSION} FastHttp/1.0`;
 const DEFAULT_TIMEOUT_MS = 10_000;
 const DEFAULT_MAX_BYTES = 2 * 1024 * 1024; // 2 MiB
 const MAX_REDIRECTS = 5;

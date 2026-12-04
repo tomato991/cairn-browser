@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { unlink } from "node:fs/promises";
 import net from "node:net";
 import type { Readable, Writable } from "node:stream";
+import { CAIRN_VERSION } from "../version.js";
 import type {
   CairnEngine,
   CairnEngineContext,
@@ -751,7 +752,7 @@ export class ExternalProcPage implements CairnEnginePage {
         width: 1280,
         height: 720,
         deviceScaleFactor: 1,
-        userAgent: "Cairn/0.7.0 ExternalProc",
+        userAgent: `Cairn/${CAIRN_VERSION} ExternalProc`,
       },
       cookies: bundle?.cookies ?? [],
       storage: bundle?.storage ?? { version: 1, origins: [] },

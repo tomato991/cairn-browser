@@ -16,6 +16,7 @@ import type {
   WorkerToHostMessage,
 } from "./worker-spa-protocol.js";
 import type { EngineSnapshotOptions, SemanticActionCommand } from "./types.js";
+import { CAIRN_VERSION } from "../version.js";
 
 const DEFAULT_SLOT_ID = "main";
 
@@ -25,8 +26,7 @@ const DEFAULT_INIT_OPTIONS: WorkerInitOptions = {
   quiescenceTimeoutMs: 2500,
   shortTimerThresholdMs: 250,
   maxScripts: 32,
-  userAgent:
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Cairn/0.7.0 WorkerSpa/1.0",
+  userAgent: `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Cairn/${CAIRN_VERSION} WorkerSpa/1.0`,
   viewport: { width: 1280, height: 720, deviceScaleFactor: 1 },
   blockOccludedClicks: true,
 };

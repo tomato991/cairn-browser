@@ -210,11 +210,9 @@ test("the build copies the icon, home page and theme manifest", async () => {
   assert.match(home, /new URLSearchParams\(location\.search\)\.get\("theme"\)/);
   assert.match(home, /"theme=" \+ resolved/);
   assert.match(home, /persistThemeInUrl\(resolved\);\s*\}, 200\);/);
-  assert.match(home, /Cairn 0\.5\.1/);
-  assert.match(
-    home,
-    new RegExp(`Cairn ${CAIRN_VERSION.replaceAll(".", "\\.")}`),
-  );
+  const escapedVersion = CAIRN_VERSION.replaceAll(".", "\\.");
+  assert.match(home, new RegExp(`Agent-OS ${escapedVersion}`));
+  assert.match(home, new RegExp(`Cairn ${escapedVersion}`));
 
   // The bundled icon must be the real Cairn mark, not a placeholder.
   const bundledIcon = await readFile(join(bundledAssets, "cairn.svg"), "utf8");
@@ -293,9 +291,12 @@ test("cinema command deck includes 6-theme studio, command palette, Agent-OS, an
   assert.match(home, /event\.key === "Home"/);
   assert.match(home, /event\.key === "End"/);
   assert.match(home, /event\.key\.toLowerCase\(\) === "m"/);
+  const escapedVersion = CAIRN_VERSION.replaceAll(".", "\\.");
   assert.match(
     home,
-    /Cairn 0\.5\.1 &middot; Shared Context &middot; Local-only/,
+    new RegExp(
+      `Cairn ${escapedVersion} &middot; Shared Context &middot; Local-only`,
+    ),
   );
 
   // All 7 Agent-OS super-tools and tier profiles.
@@ -346,4 +347,33 @@ test("cinema command deck includes 6-theme studio, command palette, Agent-OS, an
     parseJs(code, { ecmaVersion: "latest", sourceType: "script" });
   }
   assert.equal((home.match(/var PROFILE_META =/g) || []).length, 1);
+});
+
+test("version lockstep across manifests, CAIRN_VERSION, and bundled home.html", async () => {
+  const cairnPkg = JSON.parse(
+    await readFile(join(pkgRoot, "package.json"), "utf8"),
+  );
+  const cairnLock = JSON.parse(
+    await readFile(join(pkgRoot, "package-lock.json"), "utf8"),
+  );
+  const compatPkg = JSON.parse(
+    await readFile(join(pkgRoot, "..", "cairn-compat", "package.json"), "utf8"),
+  );
+
+  assert.equal(cairnPkg.version, CAIRN_VERSION);
+  assert.equal(cairnLock.version, CAIRN_VERSION);
+  assert.equal(cairnLock.packages?.[""]?.version, CAIRN_VERSION);
+  assert.equal(compatPkg.version, CAIRN_VERSION);
+
+  const home = await readFile(join(bundledAssets, "home.html"), "utf8");
+  assert.doesNotMatch(home, /0\.5\.1/);
+  const escaped = CAIRN_VERSION.replaceAll(".", "\\.");
+  assert.match(home, new RegExp(`Agent-OS ${escaped}`));
+  assert.match(home, new RegExp(`v${escaped}`));
+  assert.match(home, new RegExp(`for Cairn ${escaped}`));
+  assert.match(home, new RegExp(`Cairn ${escaped} &middot; Linux`));
+  assert.match(
+    home,
+    new RegExp(`Cairn ${escaped} &middot; Shared Context &middot; Local-only`),
+  );
 });

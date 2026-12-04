@@ -21,7 +21,7 @@ Cairn 是独立开源项目（MIT），用真实 Chrome + CDP 实现 `globalThis
 - 页面预热：`page.prewarm()` 在首个动作前抓取视口快照并短暂稳定，降低后续轮次成本。
 - 并行读取：不同 task space 的页面读取可并发进行。
 - 工作区锁：`workspaceLock()` 提供带 TTL、等待与 fencing 的跨进程命名锁（SDK-only）。
-- 电影级品牌视觉、控制菜单与 6 套工作室主题（0.5.1）：全新三维雕刻风 **Luminous Obsidian Waystone** 品牌 Logo（`cairn.svg` + `128/256/512` 透明圆角 PNG 窗口与桌面图标，并自动刷新 hicolor 图标缓存）、零外链毛玻璃 **Command Deck** 控制台首页（含右上角三点毛玻璃 **Cairn 控制菜单** `M`、实时缩略窗口预览的 `#themes` 主题工坊、`#agent-os` 7 工具交互台与 `Cmd/Ctrl+K` 键盘命令面板）、共享持久上下文零崩溃修复，以及 6 套 WCAG `>= 4.5:1` 精选主题（`dark` 曜黑、`light` 瓷白、`aurora` 极光、`amber` 鎏金、`crimson` 绛紫、`paper` 砂岩）+ `system` 自动跟随，Chrome 外壳与页面及页内遥测浮层全链路同步。
+- 电影级品牌视觉、控制菜单与 6 套工作室主题（1.0.0）：全新三维雕刻风 **Luminous Obsidian Waystone** 品牌 Logo（`cairn.svg` + `128/256/512` 透明圆角 PNG 窗口与桌面图标，并自动刷新 hicolor 图标缓存）、零外链毛玻璃 **Command Deck** 控制台首页（含右上角三点毛玻璃 **Cairn 控制菜单** `M`、实时缩略窗口预览的 `#themes` 主题工坊、`#agent-os` 7 工具交互台与 `Cmd/Ctrl+K` 键盘命令面板）、共享持久上下文零崩溃修复，以及 6 套 WCAG `>= 4.5:1` 精选主题（`dark` 曜黑、`light` 瓷白、`aurora` 极光、`amber` 鎏金、`crimson` 绛紫、`paper` 砂岩）+ `system` 自动跟随，Chrome 外壳与页面及页内遥测浮层全链路同步。
 - Linux 原生：Linux x86_64 宿主，一个 profile 一个 Chrome，提供 `.deb`。
 
 ## 安装
@@ -37,9 +37,9 @@ sh skills/ego-browser/scripts/install-linux.sh
 或构建自包含 `.deb`（内置 Node 运行时）：
 
 ```bash
-CAIRN_DEB_VERSION=0.5.1 sh skills/ego-browser/scripts/build-deb.sh
-sudo dpkg -i ~/Downloads/cairn_0.5.1_amd64.deb
-sudo dpkg -i ~/Downloads/cairn-ego-compat_0.5.1_amd64.deb   # 可选：保留 ego-browser 命令名
+CAIRN_DEB_VERSION=1.0.0 sh skills/ego-browser/scripts/build-deb.sh
+sudo dpkg -i ~/Downloads/cairn_1.0.0_amd64.deb
+sudo dpkg -i ~/Downloads/cairn-ego-compat_1.0.0_amd64.deb   # 可选：保留 ego-browser 命令名
 cairn doctor
 ```
 
@@ -62,7 +62,7 @@ JS
 cairn mcp
 ```
 
-## 主题切换（0.5.1 6 套工作室主题）
+## 主题切换（1.0.0 6 套工作室主题）
 
 支持 `system` 及 6 套与 Chrome MV3 外壳同步的高对比度主题（`dark` 曜黑、`light` 瓷白、`aurora` 极光、`amber` 鎏金、`crimson` 绛紫、`paper` 砂岩）：
 
@@ -117,6 +117,7 @@ npm run engine:e2e     # Phase 6A 真实 Chrome 152 有状态热切换 E2E
 npm run bench:spa      # Phase 6B 三级路由、Worker-SPA、2D 布局与 ExternalProc 基准
 npm run worker-spa:e2e # Phase 6B 8 场景 Worker-SPA + Chrome 152 + ExternalProc E2E
 npm run bench:corpus   # Phase 6C 100 用例语料、<5ms CoW fork、71x API 重放与 300 并发基准
+npm run bench:live     # 真实公网多引擎混合路由与热升级基准
 npm run phase6c:e2e    # Phase 6C 真 Chrome WS RemoteCDP + BiDi + Fork 写屏障 + Causal API E2E
 ```
 

@@ -59,6 +59,9 @@ log "Building Cairn ($("$NODE_BIN" --version)) ..."
 (cd "$PKG_DIR" && PATH="$(dirname "$NODE_BIN"):$PATH" npm run build >/dev/null) ||
 	die "npm run build failed"
 [ -f "$PKG_DIR/dist/out/index.js" ] || die "dist/out/index.js is missing"
+[ -f "$PKG_DIR/dist/out/host.js" ] || die "dist/out/host.js is missing"
+[ -f "$PKG_DIR/dist/out/worker-spa-runtime.js" ] ||
+	die "dist/out/worker-spa-runtime.js is missing"
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT INT TERM
