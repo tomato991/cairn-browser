@@ -3,7 +3,7 @@
   "updatedAt": "2026-12-03T05:56:51.891Z",
   "machineId": "1ff977650a32",
   "versions": {
-    "host": "0.1.0+host.3",
+    "host": "0.2.0+host.3",
     "node": "v22.23.5",
     "chrome": "Google Chrome 158.0.8127.36",
     "os": "Linux 5.15.0-139-generic",

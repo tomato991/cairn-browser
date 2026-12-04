@@ -30,7 +30,7 @@ page when you can.
 
 ## What to include in a bug report
 
-- the version (`0.1.0`) and how it was installed (checkout or `.deb`),
+- the version (`0.2.0`) and how it was installed (checkout or `.deb`),
 - OS and distro, Node version, Chrome version,
 - the script you ran, minimized,
 - the expected and actual behavior, with the exact error text,

@@ -2,9 +2,10 @@
 # Build the self-contained Cairn Linux .debs for the CLI and desktop entry.
 #
 #   sh skills/ego-browser/scripts/build-deb.sh
-#   CAIRN_DEB_VERSION=0.1.0 sh skills/ego-browser/scripts/build-deb.sh
+#   CAIRN_DEB_VERSION=0.2.0 sh skills/ego-browser/scripts/build-deb.sh
 #
-# By default this writes two packages:
+# By default the package version comes from package/cairn/package.json, and
+# two packages are written:
 #   cairn_<version>_amd64.deb              installs /usr/bin/cairn
 #   cairn-ego-compat_<version>_amd64.deb   installs /usr/bin/ego-browser as a
 #                                          shim that execs cairn, and depends
@@ -23,9 +24,7 @@ REPO_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/../../.." && pwd)
 PKG_DIR="$REPO_DIR/package/cairn"
 NODE_SRC=${CAIRN_NODE_SRC:-${EGO_NODE_SRC:-$HOME/.local/node22}}
 NODE_BIN=${CAIRN_NODE_BIN:-${EGO_NODE_BIN:-$NODE_SRC/bin/node}}
-VERSION=${CAIRN_DEB_VERSION:-${EGO_DEB_VERSION:-0.1.0}}
-OUT=${CAIRN_DEB_OUT:-${EGO_DEB_OUT:-$HOME/Downloads/cairn_${VERSION}_amd64.deb}}
-COMPAT_OUT=${CAIRN_DEB_COMPAT_OUT:-${EGO_DEB_COMPAT_OUT:-$HOME/Downloads/cairn-ego-compat_${VERSION}_amd64.deb}}
+PACKAGE_JSON="$PKG_DIR/package.json"
 COMPAT_ALIAS=${CAIRN_DEB_COMPAT_ALIAS:-${EGO_DEB_COMPAT_ALIAS:-0}}
 ICON_SVG="$REPO_DIR/docs/assets/cairn.svg"
 
@@ -40,9 +39,16 @@ die() {
 
 [ -x "$NODE_BIN" ] || die "Node.js 22+ not found at $NODE_BIN; set CAIRN_NODE_BIN"
 [ -x "$NODE_SRC/bin/node" ] || die "$NODE_SRC does not contain a Node runtime"
-[ -f "$PKG_DIR/package.json" ] || die "$PKG_DIR/package.json is missing"
+[ -f "$PACKAGE_JSON" ] || die "$PACKAGE_JSON is missing"
 [ -f "$ICON_SVG" ] || die "$ICON_SVG is missing"
+command -v python3 >/dev/null 2>&1 ||
+	die "python3 is required to read the package version"
 command -v dpkg-deb >/dev/null 2>&1 || die "dpkg-deb is required"
+
+DEFAULT_VERSION=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$PACKAGE_JSON")
+VERSION=${CAIRN_DEB_VERSION:-${EGO_DEB_VERSION:-$DEFAULT_VERSION}}
+OUT=${CAIRN_DEB_OUT:-${EGO_DEB_OUT:-$HOME/Downloads/cairn_${VERSION}_amd64.deb}}
+COMPAT_OUT=${CAIRN_DEB_COMPAT_OUT:-${EGO_DEB_COMPAT_OUT:-$HOME/Downloads/cairn-ego-compat_${VERSION}_amd64.deb}}
 
 log "Building Cairn ($("$NODE_BIN" --version)) ..."
 (cd "$PKG_DIR" && PATH="$(dirname "$NODE_BIN"):$PATH" npm run build >/dev/null) ||

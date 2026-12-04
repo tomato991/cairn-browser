@@ -3,22 +3,30 @@
 Notable changes to Cairn, an independent Linux Chrome/CDP host derived from
 ego lite (MIT, © CitroLabs). Cairn was formerly published as `ego-lite-linux`.
 
-Cairn releases use `0.1.N`. The harness API and the printed Skill guide keep
+Cairn releases use `0.2.N`. The harness API and the printed Skill guide keep
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
-## Unreleased
+## 0.2.0 - 2026-12-04
 
-- Cairn is the independent project name and primary command: `cairn` runs
-  every subcommand (`open`, `stop`, `status`, `doctor`, `skill`, `mcp`), and
-  `ego-browser` is shipped as the separate `cairn-ego-compat` package whose
-  shim forwards argv, stdio and the exit code to `cairn`.
-- `CAIRN_*` is the primary environment prefix; `EGO_*` keeps working through
-  an alias layer that logs a one-time deprecation warning.
+- Expand the MCP server to 12 browser tools, including the `auth_state` tool and
+  `isolation`, `quota` and `profile` parameters.
+- Observe page network traffic (`Page.network()` / `Page.responseBody()`), recurse
+  into OOPIF and same-process iframes during snapshots, compress text-heavy lists,
+  tables and definition lists into semantic lines, and add diff snapshots.
+- Recover crash state; add per-space isolation, quotas and per-account locks;
+  enforce the action policy, encrypted credentials and taint tracking; export and
+  import authenticated state.
+- Make Cairn an independent project: `CAIRN_*` is the primary environment prefix
+  (`EGO_*` keeps working through an alias layer), and `ego-browser` moves to the
+  separate `cairn-ego-compat` compatibility package.
+- Ship a full-width cockpit home page with four-view navigation, a Chrome theme
+  extension, the Neon icon and `_NET_WM_ICON` window icons.
+- Add `cairn --version` (`-v` and `version` also work) and print `cairn 0.2.0`.
 - Document the default security policy, credentials, isolation and audit in
-  SECURITY.md; add the 11-tool MCP reference in `docs/mcp.md`, the install,
-  upgrade, rollback and signing guide in `docs/release.md`, and a Chinese
-  README (`README.zh-CN.md`).
+  SECURITY.md; add the MCP reference in `docs/mcp.md`, the install, upgrade,
+  rollback and signing guide in `docs/release.md`, and a Chinese README
+  (`README.zh-CN.md`).
 
 ## 0.1.0 — 2026-12-03
 

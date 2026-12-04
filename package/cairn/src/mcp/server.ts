@@ -18,6 +18,7 @@ import {
 import { selectTools, type McpTool } from "./tools.js";
 import { createRuntime } from "./runtime.js";
 import { applyCairnEnvAliases } from "../env-compat.js";
+import { CAIRN_VERSION } from "../version.js";
 
 export type McpToolCallResult = {
   text: string;
@@ -186,7 +187,7 @@ function serverInfoFromPackage(): { name: string; version: string } {
       // Try the next layout (dist/src/mcp vs dist/out bundle).
     }
   }
-  return { name: "cairn", version: "0.1.0" };
+  return { name: "cairn", version: CAIRN_VERSION };
 }
 
 export class McpServer {

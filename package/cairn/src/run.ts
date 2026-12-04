@@ -13,6 +13,7 @@ import { parse } from "acorn";
 import { runDoctor } from "./linux/doctor.js";
 
 import { formatCliLogValue } from "./format.js";
+import { CAIRN_VERSION } from "./version.js";
 import { applyCairnEnvAliases } from "./env-compat.js";
 import { runMcpServer } from "./mcp/server.js";
 import * as helpers from "./helpers.js";
@@ -62,6 +63,7 @@ The upstream EGO_* environment variables keep their names for compatibility.
 Commands:
   cairn mcp        serve browser tools over MCP stdio
   cairn skill      print the usage guide
+  cairn --version  print the Cairn version (-v and version also work)
   cairn doctor [--json] [--strict]
                    diagnose Node, Chrome, theme, pipe, display, proxy, state,
                    host, MCP and disk; --strict treats warnings as errors
@@ -95,6 +97,13 @@ export async function runMain(options: RunMainOptions = {}) {
 
   if (argv[0] === "-h" || argv[0] === "--help") {
     write(stdout, HELP);
+    return 0;
+  }
+  if (
+    argv.length === 1 &&
+    (argv[0] === "-v" || argv[0] === "--version" || argv[0] === "version")
+  ) {
+    write(stdout, `cairn ${CAIRN_VERSION}\n`);
     return 0;
   }
   if (argv.length === 1 && argv[0] === "skill") {
