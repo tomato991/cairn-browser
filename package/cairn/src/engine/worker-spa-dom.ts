@@ -4424,9 +4424,9 @@ interface PrewarmedVmContext {
   bridgeTarget: BridgeTarget;
 }
 
-const VM_CONTEXT_POOL_SIZE = 24;
+const VM_CONTEXT_POOL_SIZE = 12;
 const vmContextPool: PrewarmedVmContext[] = [];
-let replenishScheduled = false;
+let replenishTimer: ReturnType<typeof setTimeout> | null = null;
 
 function createBootstrappedContext(
   scriptTimeoutMs: number,
@@ -4460,13 +4460,16 @@ function createBootstrappedContext(
   return { ctx, bridgeTarget };
 }
 
-function schedulePoolReplenish(scriptTimeoutMs: number): void {
-  if (replenishScheduled || vmContextPool.length >= VM_CONTEXT_POOL_SIZE) {
+function schedulePoolReplenish(scriptTimeoutMs: number, delayMs = 25): void {
+  if (vmContextPool.length >= VM_CONTEXT_POOL_SIZE) {
     return;
   }
-  replenishScheduled = true;
-  setImmediate(() => {
-    replenishScheduled = false;
+  if (replenishTimer) {
+    clearTimeout(replenishTimer);
+    replenishTimer = null;
+  }
+  replenishTimer = setTimeout(() => {
+    replenishTimer = null;
     if (vmContextPool.length < VM_CONTEXT_POOL_SIZE) {
       try {
         vmContextPool.push(createBootstrappedContext(scriptTimeoutMs, null));
@@ -4474,16 +4477,17 @@ function schedulePoolReplenish(scriptTimeoutMs: number): void {
         return;
       }
       if (vmContextPool.length < VM_CONTEXT_POOL_SIZE) {
-        schedulePoolReplenish(scriptTimeoutMs);
+        schedulePoolReplenish(scriptTimeoutMs, delayMs);
       }
     }
-  });
+  }, delayMs);
+  replenishTimer.unref();
 }
 
 export function prewarmVmContextPool(scriptTimeoutMs = 1500): void {
   getBootstrapScript();
   getDriverScript();
-  schedulePoolReplenish(scriptTimeoutMs);
+  schedulePoolReplenish(scriptTimeoutMs, 2);
 }
 
 interface ExecutedScriptEntry {
