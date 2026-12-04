@@ -741,8 +741,12 @@ export async function dismissObstacles(
   const detected: ObstacleInfo[] = [];
   const dismissed: string[] = [];
   const skipped: Array<{ label: string; reason: string }> = [];
+  const clickedTargets = new Set<string>();
 
   for (const item of probed) {
+    if (item.dismissTarget && clickedTargets.has(item.dismissTarget)) {
+      continue;
+    }
     const fullText = `${item.label} ${item.text || ""}`.trim();
     const dangerous = isDangerousObstacleText(fullText);
     const hasSafeButton = Boolean(
@@ -789,6 +793,7 @@ export async function dismissObstacles(
     }
 
     try {
+      clickedTargets.add(item.dismissTarget);
       await bridge.click(item.dismissTarget);
       dismissed.push(item.dismissLabel || item.label);
     } catch (err) {
@@ -1334,7 +1339,7 @@ export async function smartFill(
   }
 
   if (options.settle !== false && bridge.waitForSettle) {
-    await bridge.waitForSettle().catch(() => {});
+    await bridge.waitForSettle({ quietMs: 150, maxMs: 450 }).catch(() => {});
   }
 
   let validationErrors: string[] = [];
