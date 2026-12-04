@@ -142,8 +142,7 @@ function startLocalServer() {
               '<button id="launch-webgl-btn" type="button">Launch 3D View</button>' +
               "</form>" +
               '<div id="react-echo"></div>' +
-              '<div id="soft-route-echo"></div>' +
-              '<canvas id="gl-canvas" width="240" height="160"></canvas>';
+              '<div id="soft-route-echo"></div>';
 
             const input = document.getElementById("react-org");
             let tracked = "";
@@ -162,9 +161,13 @@ function startLocalServer() {
             });
 
             document.getElementById("launch-webgl-btn").addEventListener("click", function () {
-              const c = document.getElementById("gl-canvas");
+              const c = document.createElement("canvas");
+              c.id = "gl-canvas";
+              c.width = 240;
+              c.height = 160;
+              root.appendChild(c);
               window.__WEBGL_REQUESTED__ = true;
-              if (c && typeof c.getContext === "function") {
+              if (typeof c.getContext === "function") {
                 c.getContext("webgl");
               }
             });
