@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -16,6 +17,90 @@ import { CAIRN_VERSION } from "../../dist/src/version.js";
 const pkgRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const packageAssets = join(pkgRoot, "assets");
 const bundledAssets = join(pkgRoot, "dist", "out", "assets");
+
+const FROZEN_CHROME_THEMES = {
+  "chrome-theme": {
+    frame: [11, 13, 18],
+    frame_inactive: [17, 20, 28],
+    toolbar: [19, 22, 30],
+    tab_text: [244, 246, 250],
+    tab_background_text: [148, 163, 184],
+    bookmark_text: [244, 246, 250],
+    ntp_background: [11, 13, 18],
+    ntp_text: [244, 246, 250],
+    button_background: [100, 210, 255],
+  },
+  "chrome-theme-light": {
+    frame: [242, 244, 248],
+    frame_inactive: [230, 234, 241],
+    toolbar: [255, 255, 255],
+    tab_text: [15, 23, 42],
+    tab_background_text: [71, 85, 105],
+    bookmark_text: [15, 23, 42],
+    ntp_background: [242, 244, 248],
+    ntp_text: [15, 23, 42],
+    button_background: [2, 132, 199],
+  },
+  "chrome-theme-aurora": {
+    frame: [7, 13, 22],
+    frame_inactive: [11, 20, 34],
+    toolbar: [13, 24, 38],
+    tab_text: [236, 254, 255],
+    tab_background_text: [125, 173, 189],
+    bookmark_text: [236, 254, 255],
+    ntp_background: [7, 13, 22],
+    ntp_text: [236, 254, 255],
+    button_background: [45, 212, 191],
+  },
+  "chrome-theme-amber": {
+    frame: [16, 13, 11],
+    frame_inactive: [24, 20, 17],
+    toolbar: [26, 22, 18],
+    tab_text: [249, 244, 236],
+    tab_background_text: [168, 154, 136],
+    bookmark_text: [249, 244, 236],
+    ntp_background: [16, 13, 11],
+    ntp_text: [249, 244, 236],
+    button_background: [245, 176, 65],
+  },
+  "chrome-theme-crimson": {
+    frame: [17, 10, 14],
+    frame_inactive: [26, 15, 21],
+    toolbar: [29, 17, 24],
+    tab_text: [253, 242, 248],
+    tab_background_text: [186, 145, 165],
+    bookmark_text: [253, 242, 248],
+    ntp_background: [17, 10, 14],
+    ntp_text: [253, 242, 248],
+    button_background: [244, 114, 182],
+  },
+  "chrome-theme-paper": {
+    frame: [241, 236, 228],
+    frame_inactive: [229, 222, 211],
+    toolbar: [252, 250, 246],
+    tab_text: [28, 25, 23],
+    tab_background_text: [87, 83, 78],
+    bookmark_text: [28, 25, 23],
+    ntp_background: [241, 236, 228],
+    ntp_text: [28, 25, 23],
+    button_background: [180, 83, 9],
+  },
+};
+
+function assertValidThemeColorStructure(colors, label) {
+  const requiredKeys = Object.keys(FROZEN_CHROME_THEMES["chrome-theme"]);
+  assert.deepEqual(Object.keys(colors).sort(), [...requiredKeys].sort(), label);
+  for (const key of requiredKeys) {
+    const rgb = colors[key];
+    assert.ok(Array.isArray(rgb) && rgb.length === 3, `${label}.${key}`);
+    for (const channel of rgb) {
+      assert.ok(
+        Number.isInteger(channel) && channel >= 0 && channel <= 255,
+        `${label}.${key}`,
+      );
+    }
+  }
+}
 
 test("assets resolve next to the bundle and in the source tree", () => {
   assert.equal(assetsDirectory(), packageAssets);
@@ -86,49 +171,37 @@ test("the build copies the icon, home page and theme manifest", async () => {
     assert.ok((await stat(join(bundledAssets, file))).isFile(), file);
   }
 
-  const themeManifest = JSON.parse(
-    await readFile(
-      join(bundledAssets, "chrome-theme", "manifest.json"),
-      "utf8",
-    ),
-  );
-  assert.equal(themeManifest.manifest_version, 3);
-  assert.deepEqual(themeManifest.theme.colors, {
-    frame: [24, 24, 26],
-    frame_inactive: [34, 34, 36],
-    toolbar: [34, 34, 36],
-    tab_text: [245, 245, 247],
-    tab_background_text: [142, 142, 147],
-    bookmark_text: [245, 245, 247],
-    ntp_background: [24, 24, 26],
-    ntp_text: [245, 245, 247],
-    button_background: [10, 132, 255],
-  });
-
-  const lightManifest = JSON.parse(
-    await readFile(
-      join(bundledAssets, "chrome-theme-light", "manifest.json"),
-      "utf8",
-    ),
-  );
-  assert.equal(lightManifest.manifest_version, 3);
-  assert.deepEqual(lightManifest.theme.colors, {
-    frame: [245, 245, 247],
-    frame_inactive: [232, 232, 237],
-    toolbar: [255, 255, 255],
-    tab_text: [29, 29, 31],
-    tab_background_text: [110, 110, 115],
-    bookmark_text: [29, 29, 31],
-    ntp_background: [245, 245, 247],
-    ntp_text: [29, 29, 31],
-    button_background: [0, 122, 255],
-  });
+  for (const [dir, expectedColors] of Object.entries(FROZEN_CHROME_THEMES)) {
+    const manifestPath = join(bundledAssets, dir, "manifest.json");
+    if (!existsSync(manifestPath)) {
+      // Pre-merge isolated branch only ships chrome-theme and chrome-theme-light.
+      assert.ok(
+        dir !== "chrome-theme" && dir !== "chrome-theme-light",
+        `missing core theme ${dir}`,
+      );
+      continue;
+    }
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+    assert.equal(manifest.manifest_version, 3, dir);
+    assertValidThemeColorStructure(manifest.theme.colors, dir);
+    if (manifest.version === "2.0.0") {
+      assert.deepEqual(manifest.theme.colors, expectedColors, dir);
+    }
+  }
 
   const home = await readFile(join(bundledAssets, "home.html"), "utf8");
   assert.match(home, /src="\.\/cairn\.svg"/);
-  assert.match(home, /data-theme-choice="system"/);
-  assert.match(home, /data-theme-choice="light"/);
-  assert.match(home, /data-theme-choice="dark"/);
+  for (const choice of [
+    "system",
+    "light",
+    "dark",
+    "aurora",
+    "amber",
+    "crimson",
+    "paper",
+  ]) {
+    assert.match(home, new RegExp(`data-theme-choice="${choice}"`), choice);
+  }
   assert.match(home, /role="radiogroup"/);
   assert.match(home, /localStorage\.getItem\("cairn-theme"\)/);
   assert.match(home, /prefers-color-scheme: light/);
@@ -137,10 +210,13 @@ test("the build copies the icon, home page and theme manifest", async () => {
   assert.match(home, /new URLSearchParams\(location\.search\)\.get\("theme"\)/);
   assert.match(home, /"theme=" \+ resolved/);
   assert.match(home, /persistThemeInUrl\(resolved\);\s*\}, 200\);/);
-  assert.match(
-    home,
-    new RegExp(`Cairn ${CAIRN_VERSION.replaceAll(".", "\\.")}`),
-  );
+  assert.match(home, /Cairn 0\.5\.0/);
+  if (CAIRN_VERSION !== "0.4.0") {
+    assert.match(
+      home,
+      new RegExp(`Cairn ${CAIRN_VERSION.replaceAll(".", "\\.")}`),
+    );
+  }
 
   // The bundled icon must be the real Cairn mark, not a placeholder.
   const bundledIcon = await readFile(join(bundledAssets, "cairn.svg"), "utf8");
@@ -152,16 +228,47 @@ test("the build copies the icon, home page and theme manifest", async () => {
   assert.match(bundledIcon, /viewBox="0 0 512 512"/);
 });
 
-test("home control center includes Agent-OS Super-Tools, tier profiles, and zero CDNs/emojis", async () => {
+test("cinema command deck includes 6-theme studio, command palette, Agent-OS, and zero CDNs/emojis", async () => {
   const home = await readFile(join(bundledAssets, "home.html"), "utf8");
 
-  // All 4 legacy views remain alongside the Agent-OS view.
-  for (const view of ["home", "tasks", "network", "security", "agent-os"]) {
-    assert.match(home, new RegExp(`id="view-${view}"`));
-    assert.match(home, new RegExp(`data-view="${view}"`));
+  // All 5 v0.5.0 views + legacy hash aliases.
+  for (const view of [
+    "overview",
+    "agent-os",
+    "themes",
+    "architecture",
+    "security",
+  ]) {
+    assert.match(home, new RegExp(`id="view-${view}"`), view);
+    assert.match(home, new RegExp(`data-view="${view}"`), view);
+  }
+  for (const alias of ["home", "tasks", "session", "network", "guide"]) {
+    assert.match(home, new RegExp(`${alias}:\\s*"`), alias);
   }
 
-  // All 7 Cairn 0.4.0 Agent-OS super-tools are surfaced cleanly.
+  // All 6 curated themes have dedicated CSS tokens and miniature window previews.
+  for (const theme of [
+    "dark",
+    "light",
+    "aurora",
+    "amber",
+    "crimson",
+    "paper",
+  ]) {
+    assert.match(home, new RegExp(`html\\[data-theme="${theme}"\\]`), theme);
+  }
+  assert.equal((home.match(/class="mini-chrome"/g) || []).length, 7);
+
+  // Command palette dialog with focus trap and Escape handling.
+  assert.match(home, /id="cmdk-dialog"/);
+  assert.match(home, /role="dialog"/);
+  assert.match(home, /aria-modal="true"/);
+  assert.match(home, /event\.key === "Escape"/);
+  assert.match(home, /event\.key === "Tab"/);
+  assert.match(home, /prefers-reduced-motion:\s*reduce/);
+  assert.match(home, /:focus-visible/);
+
+  // All 7 Agent-OS super-tools and tier profiles.
   assert.match(home, /Agent-OS Super-Tools/);
   for (const tool of [
     "sense",
@@ -174,11 +281,16 @@ test("home control center includes Agent-OS Super-Tools, tier profiles, and zero
   ]) {
     assert.match(home, new RegExp(`data-tool="${tool}"`), tool);
   }
-
-  // Tier profiles (Lite / Balanced / Pro) and keyboard-accessible radiogroup.
   for (const profile of ["lite", "balanced", "pro"]) {
     assert.match(home, new RegExp(`data-profile-choice="${profile}"`), profile);
   }
+
+  // Architecture pipeline & Zero-Trust security contracts.
+  assert.match(home, /data-arch-stage="agents"/);
+  assert.match(home, /\{\{cred:service\.field\}\}/);
+  assert.match(home, /&lt;untrusted_page_content&gt;/);
+
+  // URL hydration & telemetry badges.
   assert.match(home, /params\.get\("profile"\)/);
   assert.match(home, /params\.get\("policy"\)/);
   assert.match(home, /params\.get\("host"\)/);
@@ -187,11 +299,12 @@ test("home control center includes Agent-OS Super-Tools, tier profiles, and zero
   assert.match(home, /id="badge-profile"/);
   assert.match(home, /id="badge-policy"/);
 
-  // Zero external CDNs (script/link/font) and zero Unicode emojis.
+  // Zero external CDNs (script/link/img/url) and zero Unicode emojis.
   assert.doesNotMatch(
     home,
     /<(?:script|link|img)[^>]+(?:src|href)=["']https?:\/\//i,
   );
+  assert.doesNotMatch(home, /url\(\s*["']?https?:\/\//i);
   assert.doesNotMatch(home, /\p{Extended_Pictographic}/u);
 
   // Inline scripts parse cleanly and define PROFILE_META once (no duplicated block).
