@@ -210,8 +210,8 @@ test("the build copies the icon, home page and theme manifest", async () => {
   assert.match(home, /new URLSearchParams\(location\.search\)\.get\("theme"\)/);
   assert.match(home, /"theme=" \+ resolved/);
   assert.match(home, /persistThemeInUrl\(resolved\);\s*\}, 200\);/);
-  assert.match(home, /Cairn 0\.5\.0/);
-  if (CAIRN_VERSION !== "0.4.0") {
+  assert.match(home, /Cairn 0\.5\.1/);
+  if (CAIRN_VERSION !== "0.4.0" && CAIRN_VERSION !== "0.5.0") {
     assert.match(
       home,
       new RegExp(`Cairn ${CAIRN_VERSION.replaceAll(".", "\\.")}`),
@@ -267,6 +267,38 @@ test("cinema command deck includes 6-theme studio, command palette, Agent-OS, an
   assert.match(home, /event\.key === "Tab"/);
   assert.match(home, /prefers-reduced-motion:\s*reduce/);
   assert.match(home, /:focus-visible/);
+
+  // Top-right three-dot Cairn Control Menu with keyboard navigation and sections.
+  assert.match(home, /id="app-menu-wrap"/);
+  assert.match(home, /id="app-menu-btn"/);
+  assert.match(home, /id="app-menu-popover"/);
+  assert.match(home, /aria-haspopup="menu"/);
+  assert.match(home, /aria-controls="app-menu-popover"/);
+  assert.match(home, /role="menu"/);
+  assert.match(home, /role="menuitem"/);
+  assert.equal((home.match(/class="app-menu-orb"/g) || []).length, 7);
+  assert.equal((home.match(/class="app-menu-tier-btn"/g) || []).length, 3);
+  for (const view of [
+    "overview",
+    "agent-os",
+    "themes",
+    "architecture",
+    "security",
+  ]) {
+    assert.match(home, new RegExp(`data-menu-view="${view}"`), view);
+  }
+  for (const action of ["cmdk", "copy-mcp", "copy-doctor", "copy-theme"]) {
+    assert.match(home, new RegExp(`data-menu-action="${action}"`), action);
+  }
+  assert.match(home, /event\.key === "ArrowDown"/);
+  assert.match(home, /event\.key === "ArrowUp"/);
+  assert.match(home, /event\.key === "Home"/);
+  assert.match(home, /event\.key === "End"/);
+  assert.match(home, /event\.key\.toLowerCase\(\) === "m"/);
+  assert.match(
+    home,
+    /Cairn 0\.5\.1 &middot; Shared Context &middot; Local-only/,
+  );
 
   // All 7 Agent-OS super-tools and tier profiles.
   assert.match(home, /Agent-OS Super-Tools/);
