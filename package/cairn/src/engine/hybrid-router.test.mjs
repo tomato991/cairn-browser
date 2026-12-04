@@ -13,6 +13,7 @@ import {
   sanitizeBundleForLog,
   sanitizeCookiesForCdp,
 } from "../../dist/src/engine/index.js";
+import { resolveEscalationTarget } from "../../dist/src/engine/router.js";
 
 function createMockFastHttpEngine(options = {}) {
   const createdContexts = [];
@@ -835,4 +836,512 @@ test("escalatePage warns on proxyBindingId mismatch and rejects unsafe URL schem
 
   await fastCtx.close();
   await chromeCtx.close();
+});
+
+function createMockPluggableEngine(kind, options = {}) {
+  let pageCounter = 0;
+  const createdContexts = [];
+  const capabilities = options.capabilities ?? {
+    javascript: true,
+    screenshots: false,
+    webgl: false,
+    authInteractive: false,
+    softNavigation: true,
+    cowFork: false,
+    nativeTaint: kind === "worker-spa",
+    zeroCopyDelta: kind === "worker-spa",
+    layout2d: kind === "worker-spa",
+    quiescence: kind === "worker-spa",
+    processIsolated: true,
+  };
+
+  return {
+    kind,
+    displayName: `Mock ${kind} Engine`,
+    capabilities,
+    createdContexts,
+    async healthCheck() {
+      return {
+        ok: true,
+        estimatedMemoryMb: kind === "worker-spa" ? 32 : 16,
+      };
+    },
+    async createContext(name, ctxOpts) {
+      const pages = [];
+      const ctx = {
+        id: `mock-${kind}-ctx-${createdContexts.length + 1}`,
+        name,
+        engineKind: kind,
+        async newPage(url) {
+          pageCounter += 1;
+          let currentUrl = url ?? "about:blank";
+          let currentTitle = `${kind} Page`;
+          let epoch = 0;
+          let closed = false;
+          let storedBundle = null;
+
+          const page = {
+            id: `${kind}-page-${pageCounter}`,
+            engineKind: kind,
+            capabilities,
+            get closed() {
+              return closed;
+            },
+            async url() {
+              return currentUrl;
+            },
+            async title() {
+              return currentTitle;
+            },
+            async navigate(nextUrl) {
+              currentUrl = nextUrl;
+              epoch += 1;
+              currentTitle = `${kind}:${new URL(nextUrl).pathname}`;
+              const escalation = options.onNavigateEscalation?.(
+                nextUrl,
+                storedBundle,
+              );
+              return {
+                engine: kind,
+                url: currentUrl,
+                status: 200,
+                title: currentTitle,
+                epoch,
+                elapsedMs: 3,
+                ...(escalation ? { escalation } : {}),
+              };
+            },
+            async snapshot() {
+              return {
+                engine: kind,
+                epoch,
+                url: currentUrl,
+                title: currentTitle,
+                text: `${kind} snapshot for ${currentUrl}`,
+                nodes: [],
+                taintFlags: [],
+                elapsedMs: 2,
+                estimatedTokens: 12,
+              };
+            },
+            async act(cmd) {
+              epoch += 1;
+              const custom = options.onAct?.(cmd, {
+                url: currentUrl,
+                bundle: storedBundle,
+              });
+              if (custom) {
+                return {
+                  engine: kind,
+                  url: currentUrl,
+                  epoch,
+                  elapsedMs: 2,
+                  ...custom,
+                };
+              }
+              return {
+                ok: true,
+                engine: kind,
+                url: currentUrl,
+                epoch,
+                elapsedMs: 2,
+              };
+            },
+            async inspectEscalation() {
+              return (
+                options.onInspectEscalation?.(currentUrl, storedBundle) ?? {
+                  shouldEscalate: false,
+                  confidence: 1,
+                  detail: `${kind} healthy`,
+                  signals: [],
+                  recommendedTarget: kind,
+                }
+              );
+            },
+            async dehydrate() {
+              if (storedBundle) {
+                return {
+                  ...structuredClone(storedBundle),
+                  sourceEngine: kind,
+                  currentUrl,
+                  timestampMs: Date.now(),
+                };
+              }
+              return {
+                schemaVersion: "1.0",
+                sourceEngine: kind,
+                timestampMs: Date.now(),
+                currentUrl,
+                proxyBindingId: ctxOpts?.proxyBindingId,
+                historyStack: [{ url: currentUrl, title: currentTitle }],
+                viewport: {
+                  width: 1280,
+                  height: 720,
+                  deviceScaleFactor: 1,
+                  userAgent: `Mock/${kind}`,
+                },
+                cookies: [],
+                storage: { version: 1, origins: [] },
+                ephemeralDomDraft: {
+                  scrollPosition: { x: 0, y: 0 },
+                  dirtyInputs: [],
+                },
+                taintManifest: [],
+              };
+            },
+            async hydrate(bundle) {
+              storedBundle = structuredClone(bundle);
+              currentUrl = bundle.currentUrl;
+              epoch += 1;
+              currentTitle = `${kind}:hydrated`;
+            },
+            async close() {
+              closed = true;
+            },
+          };
+          pages.push(page);
+          return page;
+        },
+        async listPages() {
+          return pages;
+        },
+        async exportBundle() {
+          return pages[0].dehydrate();
+        },
+        async importBundle(bundle) {
+          const p = await this.newPage(bundle.currentUrl);
+          await p.hydrate(bundle);
+          return p;
+        },
+        async close() {
+          for (const p of pages) await p.close();
+        },
+      };
+      createdContexts.push(ctx);
+      return ctx;
+    },
+  };
+}
+
+test("decideEngineRoute supports spaDomains and externalProcDomains pre-flight rules", () => {
+  const spaRoute = decideEngineRoute("https://app.spa-host.test/dash", "auto", {
+    spaDomains: ["spa-host.test"],
+    externalProcDomains: ["ext-only.test"],
+  });
+  assert.equal(spaRoute.selected, "worker-spa");
+  assert.equal(spaRoute.preFlight, true);
+
+  const extRoute = decideEngineRoute(
+    "https://portal.ext-only.test/v1",
+    "auto",
+    {
+      spaDomains: ["spa-host.test"],
+      externalProcDomains: [/ext-only\.test/],
+    },
+  );
+  assert.equal(extRoute.selected, "external-proc");
+  assert.equal(extRoute.preFlight, true);
+});
+
+test("resolveEscalationTarget enforces tri-tier policy and hard-boundary bypass", () => {
+  const withAll = new Set([
+    "fast-http",
+    "worker-spa",
+    "chrome-cdp",
+    "external-proc",
+  ]);
+  const noWorker = new Set(["fast-http", "chrome-cdp"]);
+  const extOnly = new Set(["fast-http", "worker-spa", "external-proc"]);
+
+  // fast-http + JS solvable -> worker-spa when available, else chrome-cdp
+  assert.equal(
+    resolveEscalationTarget(
+      "fast-http",
+      {
+        shouldEscalate: true,
+        reason: "js_hydration_required",
+        confidence: 0.9,
+        detail: "empty #root",
+        signals: [],
+        recommendedTarget: "chrome-cdp",
+      },
+      withAll,
+    ),
+    "worker-spa",
+  );
+  assert.equal(
+    resolveEscalationTarget(
+      "fast-http",
+      {
+        shouldEscalate: true,
+        reason: "empty_interactive_tree",
+        confidence: 0.9,
+        detail: "noscript",
+        signals: [],
+        recommendedTarget: "chrome-cdp",
+      },
+      noWorker,
+    ),
+    "chrome-cdp",
+  );
+
+  // Hard boundary bypasses worker-spa straight to chrome-cdp
+  for (const reason of [
+    "waf_challenge",
+    "canvas_or_webgl",
+    "rich_editor",
+    "human_gate",
+    "unsupported_api",
+    "explicit",
+  ]) {
+    assert.equal(
+      resolveEscalationTarget(
+        "fast-http",
+        {
+          shouldEscalate: true,
+          reason,
+          confidence: 0.95,
+          detail: reason,
+          signals: [],
+          recommendedTarget: "chrome-cdp",
+        },
+        withAll,
+      ),
+      "chrome-cdp",
+    );
+    // Falls back to external-proc if chrome-cdp is unavailable
+    assert.equal(
+      resolveEscalationTarget(
+        "fast-http",
+        {
+          shouldEscalate: true,
+          reason,
+          confidence: 0.95,
+          detail: reason,
+          signals: [],
+          recommendedTarget: "chrome-cdp",
+        },
+        extOnly,
+      ),
+      "external-proc",
+    );
+  }
+
+  // From worker-spa -> always chrome-cdp (or external-proc if chrome-cdp missing)
+  assert.equal(
+    resolveEscalationTarget(
+      "worker-spa",
+      {
+        shouldEscalate: true,
+        reason: "canvas_or_webgl",
+        confidence: 0.95,
+        detail: "webgl",
+        signals: [],
+        recommendedTarget: "chrome-cdp",
+      },
+      withAll,
+    ),
+    "chrome-cdp",
+  );
+  assert.equal(
+    resolveEscalationTarget(
+      "worker-spa",
+      {
+        shouldEscalate: true,
+        reason: "unsupported_api",
+        confidence: 0.95,
+        detail: "no chrome",
+        signals: [],
+        recommendedTarget: "chrome-cdp",
+      },
+      extOnly,
+    ),
+    "external-proc",
+  );
+});
+
+test("HybridEngineRouter performs 2-hop chained escalation on navigate() and act(), keeping page.id and telemetry", async () => {
+  const fastHttp = createMockFastHttpEngine({
+    onNavigateEscalation: (url) =>
+      url.includes("/spa-with-webgl")
+        ? {
+            shouldEscalate: true,
+            reason: "js_hydration_required",
+            confidence: 0.94,
+            detail: "Empty SPA shell",
+            signals: ["spa:empty_mount"],
+            recommendedTarget: "chrome-cdp",
+          }
+        : undefined,
+    onActEscalation: (cmd) =>
+      cmd.target === "#open-webgl"
+        ? {
+            shouldEscalate: true,
+            reason: "js_hydration_required",
+            confidence: 0.91,
+            detail: "Requires JS click handler",
+            signals: ["js-handler"],
+            recommendedTarget: "chrome-cdp",
+          }
+        : undefined,
+  });
+
+  const workerSpa = createMockPluggableEngine("worker-spa", {
+    onInspectEscalation: (url) =>
+      url.includes("/spa-with-webgl")
+        ? {
+            shouldEscalate: true,
+            reason: "canvas_or_webgl",
+            confidence: 0.98,
+            detail: "Runtime WebGL context requested",
+            signals: ["webgl"],
+            recommendedTarget: "chrome-cdp",
+          }
+        : undefined,
+    onAct: (cmd) =>
+      cmd.target === "#open-webgl"
+        ? {
+            ok: false,
+            requiresEscalation: {
+              shouldEscalate: true,
+              reason: "canvas_or_webgl",
+              confidence: 0.98,
+              detail: "Click initialized WebGL canvas",
+              signals: ["webgl"],
+              recommendedTarget: "chrome-cdp",
+            },
+          }
+        : { ok: true },
+  });
+
+  const chrome = createFakeChromeHarness();
+  const router = createHybridEngineRouter({
+    fastHttp,
+    workerSpa,
+    chromeCdp: chrome.engine,
+    spaDomains: ["spa-preflight.test"],
+  });
+
+  const ctx = await router.createContext("tri-tier", {
+    proxyBindingId: "proxy-tri-1",
+  });
+
+  // 1. Pre-flight spaDomains -> worker-spa directly
+  const spaDirect = await ctx.newPage("https://spa-preflight.test/dashboard");
+  assert.equal(spaDirect.engineKind, "worker-spa");
+  assert.equal(router.getTelemetry().tier1Count, 1);
+  assert.equal(router.getTelemetry().savedMemoryMbEst, 135);
+
+  // 2. navigate() 2-hop chained escalation: fast-http -> worker-spa -> chrome-cdp
+  const navChainPage = await ctx.newPage("https://docs.example.com/start");
+  const navChainId = navChainPage.id;
+  const nav2Hop = await navChainPage.navigate(
+    "https://app.example.com/spa-with-webgl",
+  );
+  assert.equal(navChainPage.id, navChainId);
+  assert.equal(navChainPage.engineKind, "chrome-cdp");
+  assert.equal(nav2Hop.engine, "chrome-cdp");
+  assert.deepEqual(
+    navChainPage.escalationHistory.map((e) => [e.fromEngine, e.toEngine]),
+    [
+      ["fast-http", "worker-spa"],
+      ["worker-spa", "chrome-cdp"],
+    ],
+  );
+
+  // 3. act() 2-hop chained escalation + non-@ref replay onto chrome-cdp
+  const actChainPage = await ctx.newPage("https://app.example.com/hybrid");
+  const actChainId = actChainPage.id;
+  const actOutcome = await actChainPage.act({
+    kind: "click",
+    target: "#open-webgl",
+  });
+  assert.equal(actChainPage.id, actChainId);
+  assert.equal(actChainPage.engineKind, "chrome-cdp");
+  assert.equal(actOutcome.ok, true);
+  assert.equal(actOutcome.engine, "chrome-cdp");
+  assert.deepEqual(
+    actChainPage.escalationHistory.map((e) => [e.fromEngine, e.toEngine]),
+    [
+      ["fast-http", "worker-spa"],
+      ["worker-spa", "chrome-cdp"],
+    ],
+  );
+
+  const telemetry = router.getTelemetry();
+  assert.equal(telemetry.tier0ToTier1Count, 2);
+  assert.equal(telemetry.tier1ToTier2Count, 2);
+  assert.equal(telemetry.escalatedCount, 4);
+  assert.ok(telemetry.tier1Count >= 3);
+
+  await ctx.close();
+});
+
+test("HybridEngineRouter prevents escalation loops and tracks external-proc telemetry", async () => {
+  const fastHttp = createMockFastHttpEngine({
+    onNavigateEscalation: () => ({
+      shouldEscalate: true,
+      reason: "js_hydration_required",
+      confidence: 0.9,
+      detail: "Needs worker-spa",
+      signals: ["spa"],
+      recommendedTarget: "worker-spa",
+    }),
+  });
+
+  // Misbehaving worker-spa that tries to escalate back to fast-http (or self)
+  const loopingWorkerSpa = createMockPluggableEngine("worker-spa", {
+    onInspectEscalation: () => ({
+      shouldEscalate: true,
+      reason: "policy_override",
+      confidence: 0.9,
+      detail: "Attempted loop back to fast-http",
+      signals: ["loop"],
+      recommendedTarget: "fast-http",
+    }),
+  });
+
+  const externalProc = createMockPluggableEngine("external-proc", {
+    onInspectEscalation: (url) =>
+      url.includes("/loop-back")
+        ? {
+            shouldEscalate: true,
+            reason: "policy_override",
+            confidence: 0.9,
+            detail: "Attempted loop back to worker-spa",
+            signals: ["loop"],
+            recommendedTarget: "worker-spa",
+          }
+        : undefined,
+  });
+
+  const router = createHybridEngineRouter({
+    fastHttp,
+    workerSpa: loopingWorkerSpa,
+    externalProc,
+    externalProcDomains: ["ext.example.test"],
+  });
+
+  const ctx = await router.createContext("loop-and-ext");
+
+  // Pre-flight external-proc domain
+  const extPage = await ctx.newPage("https://ext.example.test/portal");
+  assert.equal(extPage.engineKind, "external-proc");
+  assert.equal(router.getTelemetry().externalProcCount, 1);
+
+  // Loop test: fast-http -> worker-spa -> external-proc; external-proc requests worker-spa -> blocked by visited set!
+  const loopPage = await ctx.newPage();
+  const nav = await loopPage.navigate("https://spa.example.test/loop-back");
+  assert.equal(loopPage.engineKind, "external-proc");
+  assert.equal(nav.engine, "external-proc");
+  assert.equal(loopPage.escalationHistory.length, 2);
+  assert.deepEqual(
+    loopPage.escalationHistory.map((e) => [e.fromEngine, e.toEngine]),
+    [
+      ["fast-http", "worker-spa"],
+      ["worker-spa", "external-proc"],
+    ],
+  );
+
+  await ctx.close();
 });
