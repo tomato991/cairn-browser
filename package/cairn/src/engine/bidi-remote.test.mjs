@@ -16,6 +16,11 @@ import {
 import {
   REMOTE_CDP_CAPABILITIES,
   RemoteCdpEngine,
+  assertEndpointUrl,
+  assertNavigationUrl,
+  computeSemanticDelta,
+  parseDocumentCookieFallback,
+  parseTargetRef,
 } from "../../dist/src/engine/remote-cdp-engine.js";
 import {
   WsLiteClient,
@@ -1717,4 +1722,340 @@ setInterval(() => {}, 1000);
 
   assert.equal(getTrackedBiDiProcessCount(), 0);
   assert.throws(() => process.kill(pid, 0), /ESRCH/);
+});
+
+test("assertEndpointUrl & assertNavigationUrl: blocks file://, metadata 169.254.169.254, private network and loopback when disallowed", () => {
+  assert.throws(
+    () => assertEndpointUrl("file:///tmp/dev.sock", ["ws:", "wss:"]),
+    /Disallowed endpoint protocol/i,
+  );
+  assert.throws(
+    () =>
+      assertEndpointUrl("ws://169.254.169.254:9222/devtools", ["ws:", "wss:"]),
+    /metadata/i,
+  );
+  assert.throws(
+    () =>
+      assertEndpointUrl("http://169.254.10.2:9222/json/version", [
+        "http:",
+        "https:",
+      ]),
+    /link-local/i,
+  );
+  assert.throws(
+    () =>
+      assertEndpointUrl("ws://192.168.1.50:9222/devtools", ["ws:", "wss:"], {
+        allowPrivateNetwork: false,
+      }),
+    /private-network/i,
+  );
+  assert.throws(
+    () =>
+      assertEndpointUrl("ws://127.0.0.1:9222/devtools", ["ws:", "wss:"], {
+        allowLoopback: false,
+      }),
+    /loopback/i,
+  );
+
+  // Navigation SSRF guard: private network blocked by default, loopback allowed unless false
+  assert.throws(() => assertNavigationUrl("file:///etc/passwd"), /scheme/i);
+  assert.throws(
+    () => assertNavigationUrl("http://169.254.169.254/latest/meta-data/"),
+    /metadata/i,
+  );
+  assert.throws(
+    () => assertNavigationUrl("http://10.0.0.42/admin"),
+    /private\/link-local/i,
+  );
+  assert.throws(
+    () =>
+      assertNavigationUrl("http://127.0.0.1:8080/", { allowLoopback: false }),
+    /loopback/i,
+  );
+  assert.equal(assertNavigationUrl("about:blank").href, "about:blank");
+  assert.equal(
+    assertNavigationUrl("http://10.0.0.42/admin", { allowPrivateNetwork: true })
+      .hostname,
+    "10.0.0.42",
+  );
+});
+
+test("WsLiteClient: multi-chunk fragmented binary/text frames, interleaved ping/pong & upgrade header verification", async () => {
+  const seenHeaders = [];
+  const server = http.createServer((_req, res) => {
+    res.writeHead(404);
+    res.end();
+  });
+  const wsHub = attachWsServer(server, ({ req, sendRawFrame, handlers }) => {
+    seenHeaders.push(req.headers);
+    handlers.onMessage = (msg) => {
+      if (msg === "frag-3") {
+        sendRawFrame(0x1, Buffer.from("part1-"), false);
+        sendRawFrame(0x9, Buffer.from("mid"), true);
+        sendRawFrame(0x0, Buffer.from("part2-"), false);
+        sendRawFrame(0x0, Buffer.from("part3"), true);
+      } else if (Buffer.isBuffer(msg)) {
+        sendRawFrame(0x2, Buffer.concat([Buffer.from([0xaa]), msg]), true);
+      }
+    };
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = server.address().port;
+
+  try {
+    const client = new WsLiteClient(`ws://127.0.0.1:${port}/stream`, {
+      headers: {
+        Authorization: "Bearer ws-custom-99",
+        "X-Cairn-Agent": "author-3",
+      },
+      connectTimeoutMs: 2000,
+    });
+    await client.connect();
+    assert.equal(seenHeaders[0].authorization, "Bearer ws-custom-99");
+    assert.equal(seenHeaders[0]["x-cairn-agent"], "author-3");
+
+    const received = [];
+    let pingPayload = null;
+    client.on("ping", (p) => {
+      pingPayload = p.toString("utf8");
+    });
+    client.on("message", (data, isBin) => {
+      received.push({ data, isBin });
+    });
+
+    client.sendText("frag-3");
+    client.send(Buffer.from([0x01, 0x02, 0x03]), true);
+    await new Promise((r) => setTimeout(r, 40));
+
+    assert.equal(pingPayload, "mid");
+    assert.equal(received[0].isBin, false);
+    assert.equal(received[0].data, "part1-part2-part3");
+    assert.equal(received[1].isBin, true);
+    assert.deepEqual(received[1].data, Buffer.from([0xaa, 0x01, 0x02, 0x03]));
+
+    await client.ping("p1", 1000);
+    await client.close();
+  } finally {
+    wsHub.closeAll();
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("BiDi RemoteValue & LocalValue: full-type roundtrip and prototype-pollution guard", () => {
+  assert.equal(unwrapBiDiRemoteValue({ type: "undefined" }), undefined);
+  assert.equal(unwrapBiDiRemoteValue({ type: "null" }), null);
+  assert.equal(unwrapBiDiRemoteValue({ type: "boolean", value: false }), false);
+  assert.equal(
+    unwrapBiDiRemoteValue({ type: "string", value: "cairn" }),
+    "cairn",
+  );
+  assert.equal(
+    unwrapBiDiRemoteValue({ type: "number", value: "Infinity" }),
+    Infinity,
+  );
+  assert.equal(
+    unwrapBiDiRemoteValue({ type: "number", value: "-Infinity" }),
+    -Infinity,
+  );
+  assert.ok(
+    Object.is(unwrapBiDiRemoteValue({ type: "number", value: "-0" }), -0),
+  );
+  assert.equal(
+    unwrapBiDiRemoteValue({ type: "bigint", value: "9007199254740993" }),
+    9007199254740993n,
+  );
+  assert.deepEqual(
+    unwrapBiDiRemoteValue({
+      type: "set",
+      value: [
+        { type: "string", value: "a" },
+        { type: "number", value: 2 },
+      ],
+    }),
+    ["a", 2],
+  );
+  assert.deepEqual(
+    unwrapBiDiRemoteValue({
+      type: "map",
+      value: [
+        [
+          { type: "string", value: "k1" },
+          { type: "boolean", value: true },
+        ],
+        ["constructor", { type: "string", value: "blocked" }],
+      ],
+    }),
+    { k1: true },
+  );
+  const rx = unwrapBiDiRemoteValue({
+    type: "regexp",
+    value: { pattern: "^cairn$", flags: "i" },
+  });
+  assert.ok(rx instanceof RegExp && rx.test("CAIRN"));
+  assert.equal(
+    unwrapBiDiRemoteValue({ type: "date", value: "2026-12-04T00:00:00.000Z" }),
+    "2026-12-04T00:00:00.000Z",
+  );
+  assert.deepEqual(
+    unwrapBiDiRemoteValue({
+      type: "node",
+      sharedId: "node-9",
+      value: { localName: "button" },
+    }),
+    { sharedId: "node-9", localName: "button" },
+  );
+
+  // Round-trip wrapBiDiLocalValue -> unwrapBiDiRemoteValue
+  const sample = {
+    count: 5,
+    nanVal: Number.NaN,
+    negInf: Number.NEGATIVE_INFINITY,
+    big: 12345678901234567890n,
+    nested: [true, null, "ok", { inner: 42 }],
+  };
+  const roundtripped = unwrapBiDiRemoteValue(wrapBiDiLocalValue(sample));
+  assert.equal(roundtripped.count, 5);
+  assert.ok(Number.isNaN(roundtripped.nanVal));
+  assert.equal(roundtripped.negInf, Number.NEGATIVE_INFINITY);
+  assert.equal(roundtripped.big, 12345678901234567890n);
+  assert.deepEqual(roundtripped.nested, [true, null, "ok", { inner: 42 }]);
+});
+
+test("computeSemanticDelta: accurately tracks added (+), removed (-), changed (~) and identical states", () => {
+  const baseNodes = [
+    { ref: 1, role: "heading", name: "Title", tag: "h1", cssPath: "h1" },
+    {
+      ref: 2,
+      role: "textbox",
+      name: "Email",
+      tag: "input",
+      cssPath: "#email",
+      value: "",
+    },
+    { ref: 3, role: "button", name: "Old", tag: "button", cssPath: "#old" },
+  ];
+  const nextNodes = [
+    { ref: 1, role: "heading", name: "Title", tag: "h1", cssPath: "h1" },
+    {
+      ref: 2,
+      role: "textbox",
+      name: "Email",
+      tag: "input",
+      cssPath: "#email",
+      value: "a@b.c",
+    },
+    {
+      ref: 4,
+      role: "link",
+      name: "Docs",
+      tag: "a",
+      cssPath: "a:nth-of-type(1)",
+    },
+  ];
+
+  const delta = computeSemanticDelta(1, baseNodes, nextNodes, false);
+  assert.equal(delta.baseEpoch, 1);
+  assert.equal(delta.added, 1);
+  assert.equal(delta.changed, 1);
+  assert.equal(delta.removed, 1);
+  assert.match(delta.diffText, /\+ link "Docs" \[ref=4\]/);
+  assert.match(delta.diffText, /~ textbox "Email" \[ref=2\] value="a@b\.c"/);
+  assert.match(delta.diffText, /- button "Old" \[ref=3\]/);
+
+  const emptyDelta = computeSemanticDelta(2, nextNodes, nextNodes, false);
+  assert.equal(emptyDelta.added + emptyDelta.removed + emptyDelta.changed, 0);
+  assert.equal(emptyDelta.diffText, "");
+});
+
+test("parseDocumentCookieFallback & parseTargetRef: parses cookies and semantic ref variants cleanly", () => {
+  const parsed = parseDocumentCookieFallback(
+    "session=abc=123; theme=dark; ; invalid_entry",
+    "https://app.cairn.dev/dashboard",
+  );
+  assert.deepEqual(parsed, [
+    { name: "session", value: "abc=123", domain: "app.cairn.dev", path: "/" },
+    { name: "theme", value: "dark", domain: "app.cairn.dev", path: "/" },
+  ]);
+  assert.deepEqual(parseDocumentCookieFallback("a=1", "not-a-url"), []);
+
+  assert.equal(parseTargetRef("[ref=12]"), 12);
+  assert.equal(parseTargetRef("[ref=@7]"), 7);
+  assert.equal(parseTargetRef("ref=3"), 3);
+  assert.equal(parseTargetRef("@e9"), 9);
+  assert.equal(parseTargetRef("e15"), 15);
+  assert.equal(parseTargetRef("42"), 42);
+  assert.equal(parseTargetRef("#submit-btn"), undefined);
+  assert.equal(parseTargetRef("Sign In"), undefined);
+});
+
+test("RemoteCdpEngine & FirefoxBiDiEngine: immediate RPC rejection on unexpected WS disconnect with zero dangling handles", async () => {
+  // 1) RemoteCDP unexpected disconnect mid-call
+  const cdpServer = http.createServer((_req, res) => {
+    res.writeHead(404);
+    res.end();
+  });
+  let cdpSocketRef = null;
+  const cdpHub = attachWsServer(cdpServer, ({ socket, send, handlers }) => {
+    cdpSocketRef = socket;
+    handlers.onMessage = (raw) => {
+      const msg = JSON.parse(raw);
+      if (msg.method === "Target.createBrowserContext") {
+        // Drop TCP connection mid-flight without replying
+        socket.destroy();
+      } else {
+        send(JSON.stringify({ id: msg.id, result: {} }));
+      }
+    };
+  });
+  await new Promise((resolve) => cdpServer.listen(0, "127.0.0.1", resolve));
+  const cdpPort = cdpServer.address().port;
+
+  const cdpEngine = new RemoteCdpEngine({
+    wsEndpoint: `ws://127.0.0.1:${cdpPort}/devtools/browser/1`,
+    timeoutMs: 5000,
+  });
+  try {
+    await assert.rejects(() => cdpEngine.createContext("drop-test"), /closed/i);
+    assert.equal(cdpSocketRef?.destroyed, true);
+  } finally {
+    await cdpEngine.dispose();
+    cdpHub.closeAll();
+    cdpServer.closeAllConnections?.();
+    await new Promise((resolve) => cdpServer.close(resolve));
+  }
+
+  // 2) FirefoxBiDi unexpected disconnect mid-call
+  const bidiServer = http.createServer((_req, res) => {
+    res.writeHead(404);
+    res.end();
+  });
+  const bidiHub = attachWsServer(bidiServer, ({ socket, send, handlers }) => {
+    handlers.onMessage = (raw) => {
+      const msg = JSON.parse(raw);
+      if (msg.method === "session.new" || msg.method === "session.subscribe") {
+        send(JSON.stringify({ type: "success", id: msg.id, result: {} }));
+      } else if (msg.method === "browser.createUserContext") {
+        socket.destroy();
+      }
+    };
+  });
+  await new Promise((resolve) => bidiServer.listen(0, "127.0.0.1", resolve));
+  const bidiPort = bidiServer.address().port;
+
+  const bidiEngine = new FirefoxBiDiEngine({
+    wsEndpoint: `ws://127.0.0.1:${bidiPort}/session`,
+    timeoutMs: 5000,
+  });
+  try {
+    await assert.rejects(
+      () => bidiEngine.createContext("bidi-drop-test"),
+      /closed/i,
+    );
+  } finally {
+    await bidiEngine.dispose();
+    bidiHub.closeAll();
+    bidiServer.closeAllConnections?.();
+    await new Promise((resolve) => bidiServer.close(resolve));
+  }
 });
