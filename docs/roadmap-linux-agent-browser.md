@@ -5,13 +5,13 @@
 > `tomato991/ego-lite-linux`), with `cairn` as the primary command and
 > `ego-browser` as a compatible alias.
 
-**Status:** DESIGN_READY / UNVERIFIED (Phase 4 — Cairn 0.4.0 Agent-OS) | 2026-12-04
+**Status:** VERIFIED (Phase 4 — Cairn 0.4.0 Agent-OS) | 2026-12-04
 **Branch:** `feat/cairn-agent-os` (derived from `feat/linux-host` @ `081e610`, `v0.3.0`)
 **Phase 1:** complete.
 **Phase 2:** complete.
 **Phase 3:** complete.
-**Phase 4 (Cairn 0.4.0 Agent-OS):** DESIGN_READY / UNVERIFIED — Agent-native Cognitive OS, super-tools for all AI tiers, same-space read concurrency, real-browser E2E CLI parity, quantified multi-tier agent benchmark.
-**Next:** Implement and verify Phase 4 modules, wire SDK/MCP/CLI, run real-Chrome E2E + `bench:agent`, rebuild and verify `.deb` artifacts.
+**Phase 4 (Cairn 0.4.0 Agent-OS):** VERIFIED — All 8 pillars implemented, audited, and verified on real Chrome 152 (`1141/1141` tests, 17 MCP tools, `agent-os:e2e`, `mcp:e2e`, `recovery:e2e`, `phase24a:e2e`, 6-scenario `bench:agent`, `.deb` `cwd=/` zero-arg unpack).
+**Next:** User authorization for system `dpkg -i` upgrade, merge to `feat/linux-host`/`main`, and optional `git push` / `v0.4.0` tag.
 **Scope:** Our Linux port (`feat/linux-host` / `feat/cairn-agent-os`), not upstream ego-lite.
 **Related:** [`skills/ego-browser/references/install-linux.md`](../skills/ego-browser/references/install-linux.md)
 
@@ -134,16 +134,16 @@ total_task_cost = LLM_turns * (prompt_tokens + model_latency)
 
 Phase 4 collapses multi-turn browser choreography into deterministic, zero-external-LLM, sub-50ms browser-side primitives:
 
-| Pillar | Module (`package/cairn/src/`) | SDK & MCP Surface | Status | Target Gain vs `ego-lite` Legacy |
+| Pillar | Module (`package/cairn/src/`) | SDK & MCP Surface | Status | Verified Evidence (Real Chrome 152.0.7977.75) |
 | --- | --- | --- | --- | --- |
-| **4.1 Cognitive Page Sense Engine** | `agent-os/sense.ts` | `page.sense(opts)` / MCP `sense` | `DESIGN_READY` | Archetype + obstacles + forms + APIs + affordances + prompt-injection scan in `<400` tokens (`lite` profile) |
-| **4.2 Network API Auto-Discovery & Projection** | `agent-os/api-discover.ts` | `page.discoverApis()` / `page.queryApi()` / MCP `network(op=discover\|query)` | `DESIGN_READY` | 10x–50x fewer tokens on SPA/API apps via inferred schema & field projection |
-| **4.3 API-First & Schema-Driven Extractor + Auto-Paginator** | `agent-os/extract.ts` | `page.extract(opts)` / MCP `extract` | `DESIGN_READY` | 20x–100x fewer tokens & turns on multi-page tables/cards/articles (0 intermediate LLM turns) |
-| **4.4 Intent Act, Auto-Obstacle Shield, Semantic Smart-Fill & Verify** | `agent-os/intent-act.ts` | `page.actIntent()` / `page.smartFill()` / `page.dismissObstacles()` / MCP `act` & `fill_form` | `DESIGN_READY` | Near-zero ref hallucination & cookie-banner stalls; multi-field forms + post-condition verification in 1 call |
-| **4.5 Deterministic Playbook Compiler & Self-Healing Runner** | `agent-os/playbooks.ts` | `task.playbook()` / `page.runPlaybook()` / MCP `playbook` | `DESIGN_READY` | 10x–100x speedup on repeat site workflows (10+ steps in 1 call, 0 intermediate LLM turns) |
-| **4.6 Same-Space RWLock, Priority Queue & Multi-Page Parallel Fan-Out** | `linux/host.ts` + `agent-os/parallel.ts` | `task.parallel(opts)` / MCP `parallel` | `DESIGN_READY` | Concurrent read-only ops inside one space + single-call N-URL parallel map-reduce |
-| **4.7 Co-Pilot Diagnostics, Anti-Loop & Human-Gate Handoff** | `agent-os/diagnose.ts` | `page.diagnose()` / MCP `diagnose` | `DESIGN_READY` | Detects stuck loops, modals, validation/API errors, and CAPTCHA/MFA gates (clean handoff, never bypasses) |
-| **4.8 CLI E2E Parity, Home Telemetry UI & `bench:agent` Gate** | `run.ts`, `assets/home.html`, `scripts/bench/agent-bench.mjs` | `cairn nodejs --sdk-path`, `npm run e2e`, `npm run bench:agent` | `DESIGN_READY` | Upstream real-browser E2E passes natively; quantified `ego-lite` vs `0.3.0` vs `0.4.0` benchmark JSON archived |
+| **4.1 Cognitive Page Sense Engine** | `agent-os/sense.ts` | `page.sense(opts)` / MCP `sense` | `VERIFIED` | `lite` digest `173–348` tokens (`<= 450` cap), archetype + obstacles + 6 hidden prompt injections + boundary escaping |
+| **4.2 Network API Auto-Discovery & Projection** | `agent-os/api-discover.ts` | `page.discoverApis()` / `page.queryApi()` / MCP `network(op=discover\|query)` | `VERIFIED` | S2 SPA: `1` turn, `125.5 ms` (`2.74x` faster), `6.65x` fewer tokens, `100%` accuracy (50/50 orders vs 2% legacy) |
+| **4.3 API-First & Schema-Driven Extractor + Auto-Paginator** | `agent-os/extract.ts` | `page.extract(opts)` / MCP `extract` | `VERIFIED` | S1 5-page catalog: `60/60` deduped items in 1 extract call (`9.80x` fewer tokens, `3x` fewer turns, `29.4x` efficiencyIndex) |
+| **4.4 Intent Act, Auto-Obstacle Shield, Semantic Smart-Fill & Verify** | `agent-os/intent-act.ts` | `page.actIntent()` / `page.smartFill()` / `page.dismissObstacles()` / MCP `act` & `fill_form` | `VERIFIED` | S3 8-field form + cookie modal: `1` turn (`11x` fewer), `17.16x` fewer tokens, `714.4 ms`, `100%` accuracy (`188.76x` efficiencyIndex) |
+| **4.5 Deterministic Playbook Compiler & Self-Healing Runner** | `agent-os/playbooks.ts` | `task.playbook()` / `page.runPlaybook()` / MCP `playbook` | `VERIFIED` | S5 replay: `1` turn (`4x` fewer), `338` tokens (`58.58x` fewer vs legacy), `234.32x` efficiencyIndex, `0o600` store + `{{cred:...}}` preserved |
+| **4.6 Same-Space RWLock, Priority Queue & Multi-Page Parallel Fan-Out** | `linux/host.ts` + `agent-os/parallel.ts` | `task.parallel(opts)` / MCP `parallel` | `VERIFIED` | Concurrent same-space reads + priority aging + S4 5-URL fan-out in `654–916 ms` (`5x` fewer turns, `8.74x` fewer tokens, `0` tab leaks) |
+| **4.7 Co-Pilot Diagnostics, Anti-Loop & Human-Gate Handoff** | `agent-os/diagnose.ts` | `page.diagnose()` / MCP `diagnose` | `VERIFIED` | S6 adversarial: `inj:true, gate:true, loop:true` (clean `handoff`, zero CAPTCHA bypass) vs `0/3` in legacy and 0.3.0 |
+| **4.8 CLI E2E Parity, Home Telemetry UI & `bench:agent` Gate** | `run.ts`, `assets/home.html`, `scripts/bench/agent-bench.mjs` | `cairn nodejs --sdk-path`, `npm run bench:agent`, `npm run agent-os:e2e` | `VERIFIED` | Overall composite: `3.67x` turns, `10.04x` tokens_v1 (`13.80x` bytes), `1.13x` Chrome wall, `36.85x` efficiencyIndex, `100%` avg accuracy; `nodejs --sdk-path` verified (`EGO_BROWSER_REAL_E2E_CLI=~/.local/bin/cairn`); `.deb` `cwd=/` zero-arg pass |
 
 ### Security & Compatibility Invariants (Zero-Regression Redlines)
 
