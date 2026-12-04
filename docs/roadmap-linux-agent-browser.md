@@ -5,14 +5,11 @@
 > `tomato991/ego-lite-linux`), with `cairn` as the primary command and
 > `ego-browser` as a compatible alias.
 
-**Status:** VERIFIED (Phase 4 — Cairn 0.4.0 Agent-OS) | 2026-12-04
-**Branch:** `feat/cairn-agent-os` (derived from `feat/linux-host` @ `081e610`, `v0.3.0`)
-**Phase 1:** complete.
-**Phase 2:** complete.
-**Phase 3:** complete.
-**Phase 4 (Cairn 0.4.0 Agent-OS):** VERIFIED — All 8 pillars implemented, audited, and verified on real Chrome 152 (`1141/1141` tests, 17 MCP tools, `agent-os:e2e`, `mcp:e2e`, `recovery:e2e`, `phase24a:e2e`, 6-scenario `bench:agent`, `.deb` `cwd=/` zero-arg unpack).
-**Next:** User authorization for system `dpkg -i` upgrade, merge to `feat/linux-host`/`main`, and optional `git push` / `v0.4.0` tag.
-**Scope:** Our Linux port (`feat/linux-host` / `feat/cairn-agent-os`), not upstream ego-lite.
+**Status:** DESIGN_READY / UNVERIFIED (Phase 5 — Cairn 0.5.0 Cinema Brand & Multi-Theme Visual System) | 2026-12-04
+**Branch:** `feat/cairn-cinema-design-v050` (derived from `feat/linux-host` @ `b4e0ba5`, `v0.4.0`)
+**Phase 1–4:** complete & verified (`v0.4.0` Agent-OS).
+**Phase 5 (Cairn 0.5.0 Cinema Design & Multi-Theme Studio):** DESIGN_READY / UNVERIFIED — Flagship sculpted Obsidian Waystone logo, 6-theme MV3 Chrome shell + page + HUD palette system (`dark`, `light`, `aurora`, `amber`, `crimson`, `paper` + `system`), cinema Command Deck `home.html` with live Theme Studio & keyboard command palette, and full `README`/`CHANGELOG` synchronization.
+**Scope:** Our Linux port (`feat/linux-host` / `feat/cairn-cinema-design-v050`), not upstream ego-lite.
 **Related:** [`skills/ego-browser/references/install-linux.md`](../skills/ego-browser/references/install-linux.md)
 
 ## 1. Positioning
@@ -164,6 +161,30 @@ Phase 4 collapses multi-turn browser choreography into deterministic, zero-exter
 - **R3 (Weak-Model Elevation — "人人成神" Gate)**: `sense(profile="lite")` digest stays `<= 500` tokens across standard/noise/form/table/SPA fixtures, emits deterministic semantic affordances + obstacle alerts + prompt-injection flags, and `diagnose()` catches synthetic stuck loops and human gates with `100%` precision.
 - **R4 (Concurrency & Latency)**: Same-space read-only calls (`snapshot`/`sense`/`extract`/`network`) execute concurrently in `LinuxHost` while mutating actions retain strict per-space serialization.
 - **R5 (Packaging & UI Integrity)**: Rebuilt `cairn_0.4.0_amd64.deb` and `cairn-ego-compat_0.4.0_amd64.deb` unpack cleanly into `/tmp`, launch with `cwd=/` and zero CLI arguments, pass `cairn doctor`, and upgraded `home.html` passes contrast & visual verification in both Light and Dark themes.
+
+## 4.6. Phase 5 — Cairn 0.5.0 "Obsidian Monolith: Cinema-Grade Brand, 6-Theme Shell & Command Deck UI/UX"
+
+**Version Target:** `0.5.0` (`feat/cairn-cinema-design-v050`)
+**Design Intelligence Source:** `ui-ux-pro-max` (Glassmorphism + Dark Precision IDE/Developer Tool + Single-Family Geometric Sans/Mono + WCAG >= 4.5:1 + Reduced Motion + Focus Trap)
+
+### Frozen 6-Theme Chrome MV3 & Page Token Specification
+
+| Theme Key | Display Name | Extension Dir | Chrome `frame` | Chrome `frame_inactive` | Chrome `toolbar` | Chrome `tab_text` | Chrome `tab_background_text` | Chrome `bookmark_text` | Chrome `ntp_background` | Chrome `ntp_text` | Chrome `button_background` | `ntp_logo_alternate` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | ---: |
+| `dark` | Obsidian | `chrome-theme` | `[11, 13, 18]` | `[17, 20, 28]` | `[19, 22, 30]` | `[244, 246, 250]` | `[148, 163, 184]` | `[244, 246, 250]` | `[11, 13, 18]` | `[244, 246, 250]` | `[100, 210, 255]` | `1` |
+| `light` | Alabaster | `chrome-theme-light` | `[242, 244, 248]` | `[230, 234, 241]` | `[255, 255, 255]` | `[15, 23, 42]` | `[71, 85, 105]` | `[15, 23, 42]` | `[242, 244, 248]` | `[15, 23, 42]` | `[2, 132, 199]` | `0` |
+| `aurora` | Aurora | `chrome-theme-aurora` | `[7, 13, 22]` | `[11, 20, 34]` | `[13, 24, 38]` | `[236, 254, 255]` | `[125, 173, 189]` | `[236, 254, 255]` | `[7, 13, 22]` | `[236, 254, 255]` | `[45, 212, 191]` | `1` |
+| `amber` | Noir Gold | `chrome-theme-amber` | `[16, 13, 11]` | `[24, 20, 17]` | `[26, 22, 18]` | `[249, 244, 236]` | `[168, 154, 136]` | `[249, 244, 236]` | `[16, 13, 11]` | `[249, 244, 236]` | `[245, 176, 65]` | `1` |
+| `crimson` | Velvet Rose | `chrome-theme-crimson` | `[17, 10, 14]` | `[26, 15, 21]` | `[29, 17, 24]` | `[253, 242, 248]` | `[186, 145, 165]` | `[253, 242, 248]` | `[17, 10, 14]` | `[253, 242, 248]` | `[244, 114, 182]` | `1` |
+| `paper` | Sandstone | `chrome-theme-paper` | `[241, 236, 228]` | `[229, 222, 211]` | `[252, 250, 246]` | `[28, 25, 23]` | `[87, 83, 78]` | `[28, 25, 23]` | `[241, 236, 228]` | `[28, 25, 23]` | `[180, 83, 9]` | `0` |
+
+### Phase 5 Deliverables & Quantitative Redlines
+
+- **D1 Flagship Brand Logo**: Sculpted 3-tier Luminous Obsidian Waystone SVG (`package/cairn/assets/cairn.svg` == `docs/assets/cairn.svg`, `viewBox="0 0 512 512"`) + crisp Lanczos-supersampled `cairn-128.png` / `cairn-256.png` / `cairn-512.png` installed in `.deb` hicolor icon dirs.
+- **D2 6-Theme Chrome Shell & CLI**: Full `system | dark | light | aurora | amber | crimson | paper` support across `theme.ts`, `assets.ts`, `run.ts` (`cairn theme <name>`), `home.html` URL sync (`#theme=`/`?theme=`), and 6 bundled MV3 Chrome theme extensions.
+- **D3 Cinema Command Deck UI/UX (`home.html`)**: Volumetric ambient lighting, glassmorphic Bento overview, dedicated `#themes` Studio with live miniature Chrome-window preview cards, upgraded `#agent-os` interactive 7-tool inspector + tier gauge, Zero-CDN `#architecture` SVG pipeline, `#security` matrix, `Cmd/Ctrl+K` command palette with focus trap, `prefers-reduced-motion`, WCAG `>= 4.5:1` across all 6 themes, zero emojis, zero external CDNs.
+- **D4 Glassmorphic In-Page Telemetry HUD (`overlay-design.ts`)**: Upgraded frosted glass pill & crisp corner-accent highlight preserving 100% of ARIA semantics and `overlay-design.test.mjs`.
+- **D5 Documentation & Packaging Lockstep**: `README.md`, `README.zh-CN.md`, `CHANGELOG.md`, `docs/release.md`, `version.ts`, `package.json`, `cairn-compat/package.json` synced to `0.5.0`; multi-theme real Chrome 152 screenshots visually verified; `cairn_0.5.0_amd64.deb` + `cairn-ego-compat_0.5.0_amd64.deb` built and verified with `cwd=/` zero-arg launch.
 
 ## 5. Guiding principle
 
