@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Cairn Noir Gold",
+  "version": "2.0.0",
+  "theme": {
+    "colors": {
+      "frame": [16, 13, 11],
+      "frame_inactive": [24, 20, 17],
+      "toolbar": [26, 22, 18],
+      "tab_text": [249, 244, 236],
+      "tab_background_text": [168, 154, 136],
+      "bookmark_text": [249, 244, 236],
+      "ntp_background": [16, 13, 11],
+      "ntp_text": [249, 244, 236],
+      "button_background": [245, 176, 65]
+    },
+    "properties": {
+      "ntp_logo_alternate": 1
+    }
+  }
+}

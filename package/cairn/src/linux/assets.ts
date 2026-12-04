@@ -1,11 +1,13 @@
-// Bundled browser assets (icon, home page, theme extension) live next to the
-// build output. The same lookup serves `dist/out/index.js`, the per-file build
-// under `dist/src`, and the package's source `assets/` tree during development.
+// Bundled browser assets (icons, home page, 6 theme extensions) live next to
+// the build output. The same lookup serves `dist/out/index.js`, the per-file
+// build under `dist/src`, and the package's source `assets/` tree during
+// development.
 
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
+  THEME_CATALOG,
   preferredThemeMode,
   resolveTheme,
   themeDirectoryFor,
@@ -67,6 +69,17 @@ export function themeDirectory(
   if (!themeEnabled(env) || !assets) return undefined;
   const resolved = themeMode ?? resolveTheme(preferredThemeMode(env), env);
   return themeDirectoryFor(resolved, assets);
+}
+
+export function themeAssetDirectories(
+  assets = assetsDirectory(),
+): Record<ResolvedTheme, string | undefined> {
+  return Object.fromEntries(
+    THEME_CATALOG.map((entry) => [
+      entry.id,
+      themeDirectoryFor(entry.id, assets),
+    ]),
+  ) as Record<ResolvedTheme, string | undefined>;
 }
 
 /** Chrome flags that load only the bundled theme extension. */

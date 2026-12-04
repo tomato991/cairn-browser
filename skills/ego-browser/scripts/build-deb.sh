@@ -27,6 +27,7 @@ NODE_BIN=${CAIRN_NODE_BIN:-${EGO_NODE_BIN:-$NODE_SRC/bin/node}}
 PACKAGE_JSON="$PKG_DIR/package.json"
 COMPAT_ALIAS=${CAIRN_DEB_COMPAT_ALIAS:-${EGO_DEB_COMPAT_ALIAS:-0}}
 ICON_SVG="$REPO_DIR/docs/assets/cairn.svg"
+ASSETS_DIR="$REPO_DIR/package/cairn/assets"
 
 log() {
 	printf '%s\n' "$*" >&2
@@ -41,6 +42,10 @@ die() {
 [ -x "$NODE_SRC/bin/node" ] || die "$NODE_SRC does not contain a Node runtime"
 [ -f "$PACKAGE_JSON" ] || die "$PACKAGE_JSON is missing"
 [ -f "$ICON_SVG" ] || die "$ICON_SVG is missing"
+for icon_size in 128 256 512; do
+	[ -f "$ASSETS_DIR/cairn-${icon_size}.png" ] ||
+		die "$ASSETS_DIR/cairn-${icon_size}.png is missing"
+done
 command -v python3 >/dev/null 2>&1 ||
 	die "python3 is required to read the package version"
 command -v dpkg-deb >/dev/null 2>&1 || die "dpkg-deb is required"
@@ -63,12 +68,19 @@ mkdir -p "$PKG/opt/cairn/lib" \
 	"$PKG/usr/bin" \
 	"$PKG/usr/share/applications" \
 	"$PKG/usr/share/icons/hicolor/scalable/apps" \
+	"$PKG/usr/share/icons/hicolor/128x128/apps" \
+	"$PKG/usr/share/icons/hicolor/256x256/apps" \
+	"$PKG/usr/share/icons/hicolor/512x512/apps" \
 	"$PKG/usr/share/doc/cairn" \
 	"$PKG/DEBIAN"
 
 cp -a "$NODE_SRC" "$PKG/opt/cairn/node"
 cp -a "$PKG_DIR/dist/out" "$PKG/opt/cairn/lib/out"
 cp "$ICON_SVG" "$PKG/usr/share/icons/hicolor/scalable/apps/cairn.svg"
+for icon_size in 128 256 512; do
+	cp "$ASSETS_DIR/cairn-${icon_size}.png" \
+		"$PKG/usr/share/icons/hicolor/${icon_size}x${icon_size}/apps/cairn.png"
+done
 
 cat >"$PKG/usr/bin/cairn" <<'WRAPPER'
 #!/bin/sh
@@ -125,7 +137,10 @@ StartupNotify=true
 StartupWMClass=Cairn
 DESKTOP
 chmod 0644 "$PKG/usr/share/applications/cairn.desktop" \
-	"$PKG/usr/share/icons/hicolor/scalable/apps/cairn.svg"
+	"$PKG/usr/share/icons/hicolor/scalable/apps/cairn.svg" \
+	"$PKG/usr/share/icons/hicolor/128x128/apps/cairn.png" \
+	"$PKG/usr/share/icons/hicolor/256x256/apps/cairn.png" \
+	"$PKG/usr/share/icons/hicolor/512x512/apps/cairn.png"
 
 cat >"$PKG/usr/share/doc/cairn/copyright" <<'COPYRIGHT'
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
