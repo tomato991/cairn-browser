@@ -5,12 +5,14 @@
 > `tomato991/ego-lite-linux`), with `cairn` as the primary command and
 > `ego-browser` as a compatible alias.
 
-**Status:** DRAFT / 2026-12-03
+**Status:** DESIGN_READY / UNVERIFIED (Phase 4 — Cairn 0.4.0 Agent-OS) | 2026-12-04
+**Branch:** `feat/cairn-agent-os` (derived from `feat/linux-host` @ `081e610`, `v0.3.0`)
 **Phase 1:** complete.
 **Phase 2:** complete.
 **Phase 3:** complete.
-**Next:** Release hardening (packaging matrix, performance budgets, compatibility notes) and product polish.
-**Scope:** Our Linux port (`feat/linux-host`), not upstream ego-lite.
+**Phase 4 (Cairn 0.4.0 Agent-OS):** DESIGN_READY / UNVERIFIED — Agent-native Cognitive OS, super-tools for all AI tiers, same-space read concurrency, real-browser E2E CLI parity, quantified multi-tier agent benchmark.
+**Next:** Implement and verify Phase 4 modules, wire SDK/MCP/CLI, run real-Chrome E2E + `bench:agent`, rebuild and verify `.deb` artifacts.
+**Scope:** Our Linux port (`feat/linux-host` / `feat/cairn-agent-os`), not upstream ego-lite.
 **Related:** [`skills/ego-browser/references/install-linux.md`](../skills/ego-browser/references/install-linux.md)
 
 ## 1. Positioning
@@ -113,6 +115,55 @@ set reported.
   `authState` options.
 - OOPIF diff and heal across frames have known edge cases (backend id
   collisions).
+
+## 4.5. Phase 4 — Cairn 0.4.0 "Agent-Native Super-Browser (Agent-OS)"
+
+**Version Target:** `0.4.0` (`feat/cairn-agent-os`)
+**Design Date:** 2026-12-04
+**Design Goal:** Elevate AI agents of every capability tier (from compact local 4B/Flash models to frontier reasoning models) to high-precision, low-turn, deterministic web execution — achieving an order-of-magnitude to 100x reduction in LLM turns, tokens, and wall-clock latency compared to raw low-level ReAct browser loops (`ego-lite` legacy) while preserving 100% backward compatibility and host-enforced security.
+
+### First-Principles Efficiency Model
+
+Low-level browser tools force every agent into a high-turn ReAct loop:
+
+```text
+total_task_cost = LLM_turns * (prompt_tokens + model_latency)
+                + obstacle_and_retry_overhead
+                + redundant_dom_parsing_tokens
+```
+
+Phase 4 collapses multi-turn browser choreography into deterministic, zero-external-LLM, sub-50ms browser-side primitives:
+
+| Pillar | Module (`package/cairn/src/`) | SDK & MCP Surface | Status | Target Gain vs `ego-lite` Legacy |
+| --- | --- | --- | --- | --- |
+| **4.1 Cognitive Page Sense Engine** | `agent-os/sense.ts` | `page.sense(opts)` / MCP `sense` | `DESIGN_READY` | Archetype + obstacles + forms + APIs + affordances + prompt-injection scan in `<400` tokens (`lite` profile) |
+| **4.2 Network API Auto-Discovery & Projection** | `agent-os/api-discover.ts` | `page.discoverApis()` / `page.queryApi()` / MCP `network(op=discover\|query)` | `DESIGN_READY` | 10x–50x fewer tokens on SPA/API apps via inferred schema & field projection |
+| **4.3 API-First & Schema-Driven Extractor + Auto-Paginator** | `agent-os/extract.ts` | `page.extract(opts)` / MCP `extract` | `DESIGN_READY` | 20x–100x fewer tokens & turns on multi-page tables/cards/articles (0 intermediate LLM turns) |
+| **4.4 Intent Act, Auto-Obstacle Shield, Semantic Smart-Fill & Verify** | `agent-os/intent-act.ts` | `page.actIntent()` / `page.smartFill()` / `page.dismissObstacles()` / MCP `act` & `fill_form` | `DESIGN_READY` | Near-zero ref hallucination & cookie-banner stalls; multi-field forms + post-condition verification in 1 call |
+| **4.5 Deterministic Playbook Compiler & Self-Healing Runner** | `agent-os/playbooks.ts` | `task.playbook()` / `page.runPlaybook()` / MCP `playbook` | `DESIGN_READY` | 10x–100x speedup on repeat site workflows (10+ steps in 1 call, 0 intermediate LLM turns) |
+| **4.6 Same-Space RWLock, Priority Queue & Multi-Page Parallel Fan-Out** | `linux/host.ts` + `agent-os/parallel.ts` | `task.parallel(opts)` / MCP `parallel` | `DESIGN_READY` | Concurrent read-only ops inside one space + single-call N-URL parallel map-reduce |
+| **4.7 Co-Pilot Diagnostics, Anti-Loop & Human-Gate Handoff** | `agent-os/diagnose.ts` | `page.diagnose()` / MCP `diagnose` | `DESIGN_READY` | Detects stuck loops, modals, validation/API errors, and CAPTCHA/MFA gates (clean handoff, never bypasses) |
+| **4.8 CLI E2E Parity, Home Telemetry UI & `bench:agent` Gate** | `run.ts`, `assets/home.html`, `scripts/bench/agent-bench.mjs` | `cairn nodejs --sdk-path`, `npm run e2e`, `npm run bench:agent` | `DESIGN_READY` | Upstream real-browser E2E passes natively; quantified `ego-lite` vs `0.3.0` vs `0.4.0` benchmark JSON archived |
+
+### Security & Compatibility Invariants (Zero-Regression Redlines)
+
+1. **100% Backward Compatibility**: All 16 native `ego` bindings, all 12 legacy MCP tools, and `role "name" [ref=N]` snapshot output remain intact.
+2. **Host-Enforced Security**: Every Phase 4 primitive inherits `balanced`/`strict` action policy, `<untrusted_page_content>` framing, hidden-text prompt-injection scanning, taint tracking, `{{cred:service.field}}` redaction, and JSONL audit logging. `assertSafeToolSurface` continues to reject security-control leakage in MCP tool schemas.
+3. **Human-Gate Compliance**: `dismissObstacles` only dismisses non-destructive overlays (cookie consent, newsletter/promo popups, generic close buttons) and NEVER auto-submits payment, login, destructive actions, or CAPTCHA/anti-bot challenges; detected human gates trigger clean `handoff` recommendations.
+4. **Tier-Adaptive Scaffolding**: `profile: "lite" | "balanced" | "pro"` adapts output compactness and inline next-action menus so small/local models (`lite`, `<= 400–1200` tokens) achieve high completion rates without context overflow.
+
+### Phase 4 Quantitative Acceptance Redlines
+
+- **R1 (Correctness & Zero Regression)**: `npm test` (1083+ existing + all new Agent-OS unit tests), `npm run typecheck`, `npm run style:check`, `npm run mcp:e2e`, `npm run recovery:e2e`, `npm run phase24a:e2e`, and fixed `npm run e2e` all pass 100% with 0 skips/failures.
+- **R2 (Efficiency Multiplier — `bench:agent`)**: Reproducible fixture benchmark comparing `ego-lite` legacy workflow vs `Cairn 0.3.0` vs `Cairn 0.4.0` Agent-OS demonstrates:
+  - Multi-page paginated table/card extraction (5 pages): `>= 25x` token reduction and `>= 10x` LLM-turn reduction (1 turn vs 10+ turns).
+  - Multi-URL parallel research (5 pages): `>= 10x` LLM-turn reduction and `>= 2.5x` wall-clock speedup via same-space concurrency.
+  - Complex form + cookie banner + validation: `>= 6x` LLM-turn reduction and `100%` first-attempt field accuracy without obstacle failure.
+  - Compiled Playbook replay (repeat multi-step task): `>= 50x` token reduction (1 call, 0 intermediate snapshots).
+  - Composite Agent-OS Efficiency Index (turns × tokens reduction): documented honestly with raw JSON numbers, no synthetic padding.
+- **R3 (Weak-Model Elevation — "人人成神" Gate)**: `sense(profile="lite")` digest stays `<= 500` tokens across standard/noise/form/table/SPA fixtures, emits deterministic semantic affordances + obstacle alerts + prompt-injection flags, and `diagnose()` catches synthetic stuck loops and human gates with `100%` precision.
+- **R4 (Concurrency & Latency)**: Same-space read-only calls (`snapshot`/`sense`/`extract`/`network`) execute concurrently in `LinuxHost` while mutating actions retain strict per-space serialization.
+- **R5 (Packaging & UI Integrity)**: Rebuilt `cairn_0.4.0_amd64.deb` and `cairn-ego-compat_0.4.0_amd64.deb` unpack cleanly into `/tmp`, launch with `cwd=/` and zero CLI arguments, pass `cairn doctor`, and upgraded `home.html` passes contrast & visual verification in both Light and Dark themes.
 
 ## 5. Guiding principle
 
