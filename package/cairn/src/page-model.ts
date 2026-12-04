@@ -394,6 +394,16 @@ type PageSnapshotOptions = Omit<SnapshotOptions, "root"> & {
   root?: string;
 };
 
+export type PagePrewarmOptions = {
+  timeout?: number;
+  mode?: SnapshotOptions["mode"];
+  maxTokens?: number;
+};
+
+export type PagePrewarmResult =
+  | { warmed: true; ms: number; contentLength: number }
+  | { warmed: false; reason: string };
+
 type PageScreenshotOptions = Omit<CaptureScreenshotOptions, "full"> & {
   path?: string;
   fullPage?: boolean;
@@ -2245,6 +2255,56 @@ class Page {
         now: () => this.#services.now(),
       }),
     );
+  }
+
+  /**
+   * Warm this Page before acting: take a viewport snapshot so the
+   * accessibility tree and diff baseline are built, then let the page settle.
+   * Never throws; a failure resolves `{warmed:false, reason}`.
+   */
+  async prewarm(options: PagePrewarmOptions = {}): Promise<PagePrewarmResult> {
+    const started = this.#services.now();
+    const settings: PagePrewarmOptions =
+      options && typeof options === "object" ? options : {};
+    try {
+      validatePublicApiOptions("Page.prewarm", settings);
+    } catch (error: any) {
+      return { warmed: false, reason: error?.message ?? String(error) };
+    }
+    const timeoutMs = settings.timeout ?? 5_000;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const text = await Promise.race([
+        this.snapshot({
+          scope: "only_within_viewport",
+          mode: settings.mode ?? "interactive",
+          maxTokens: settings.maxTokens ?? 200,
+        }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(`prewarm timed out after ${timeoutMs}ms`)),
+            timeoutMs,
+          );
+          timer.unref?.();
+        }),
+      ]);
+      await this.settle({ quietMs: 50, maxMs: 300 }).catch(() => {});
+      return {
+        warmed: true,
+        ms: Math.max(0, Math.round(this.#services.now() - started)),
+        contentLength: text.length,
+      };
+    } catch (error: any) {
+      return {
+        warmed: false,
+        reason:
+          typeof error?.message === "string" && error.message
+            ? error.message
+            : String(error),
+      };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   async goto(

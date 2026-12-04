@@ -91,21 +91,20 @@ resend the command. Switch to the `.mjs` file form.
 
 <!-- /platform -->
 
-The script always runs in Node.js, not in the web Page. Browser helpers and
-Node.js APIs belong in the script; Page globals such as `window`, `document`,
-`location`, and DOM APIs do not. Put browser-side JavaScript inside
-`page.evaluate()`. Do not import Playwright or launch another browser.
+The script runs in Node.js, not the Page: browser helpers belong in the
+script, Page globals such as `window` and `document` do not. Put browser-side
+JavaScript in `page.evaluate()`; do not import Playwright or launch another
+browser.
 
-The Node.js runtime uses ESM; load local files with dynamic imports such as
-`await import("node:fs/promises")`. Use absolute paths. The script does not
-inherit your shell environment, so write every input into the script.
+The runtime uses ESM; load local files with dynamic imports such as
+`await import("node:fs/promises")` and absolute paths. The script does not
+inherit your shell environment, so write every input into it.
 
-Ego-browser exposes a small custom API. It is not Playwright, even where names
-and options look similar. Use only the TaskSpace, Page, FileChooser, mouse, and
-keyboard APIs listed in this Skill. Do not infer methods such as `locator()`,
-`getByRole()`, `context()`, `expect()`, or `route()`. When the listed API does
-not cover an operation, use `page.evaluate()` or `page.cdp()` instead of
-guessing another method.
+The API is not Playwright, even where names and options look similar. Use only
+the TaskSpace, Page, FileChooser, mouse, and keyboard APIs listed here. Do not
+infer methods such as `locator()`, `getByRole()`, `context()`, `expect()`, or
+`route()`. When the listed API does not cover an operation, use
+`page.evaluate()` or `page.cdp()` instead of guessing another method.
 
 Only these pointer actions accept an optional `label` option: `click()`,
 `dblclick()`, `hover()`, `dragAndDrop()`, `mouse.click()`, `mouse.move()`, and
@@ -179,7 +178,7 @@ as user-owned when deciding whether a Page may be closed.
 Page API:
 
 - State and observation: `label`, `spaceId`, `openedBy`, `targetId`, `url()`,
-  `title()`, `info()`, `snapshot()`, `screenshot({marks?})`,
+  `title()`, `info()`, `snapshot()`, `prewarm()`, `screenshot({marks?})`,
   `overlay({text?,state?,actions?,progress?})`, `clearOverlay()`, `network()`,
   `responseBody()`, `waitForNetworkResponse(pattern, options?)`
 - Navigation and waits: `goto()`, `reload()`, `waitForURL()`,
@@ -248,8 +247,9 @@ Wait for the expected result: use `waitForURL()` for navigation,
 `waitForSelector()` for element state, or `waitForFunction()` for application
 state. Avoid fixed delays when an observable condition exists. Actions stop
 waiting for a missing target once the page is idle, so `waitForSelector()`
-first when an element is expected later. A snapshot captures the current
-moment; it does not wait for the page to become stable.
+first when an element is expected later. After entering a Page, call
+`page.prewarm()` before the first action: it snapshots the viewport and
+settles, warming the next snapshot; it never throws.
 `page.snapshot()` captures the current viewport. For content outside it, use
 `page.snapshot({ scope: "full_page" })`. When the document scrolls past the
 viewport, the snapshot ends with a `[more content below the viewport: ...]`

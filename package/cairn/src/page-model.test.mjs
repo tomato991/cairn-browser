@@ -3045,6 +3045,76 @@ test("snapshot defaults to the viewport, reports its source, and validates optio
   });
 });
 
+test("prewarm snapshots the viewport, settles, and reports its length", async () => {
+  await withFixture(async (fixture) => {
+    const task = taskForRound(fixture, "round-a", { now: () => Date.now() });
+    const page = await openTestPage(task, "https://example.test/warm");
+    fixture.snapshotOptions.length = 0;
+
+    const result = await page.prewarm();
+    assert.equal(result.warmed, true);
+    assert.ok(result.ms >= 0);
+    assert.ok(
+      result.contentLength >= "snapshot:https://example.test/warm".length,
+    );
+    assert.deepEqual(fixture.snapshotOptions.at(-1), {
+      mode: "interactive",
+      maxTokens: 200,
+      scope: "only_within_viewport",
+      includeActionMarks: true,
+      includeStableLocator: true,
+    });
+
+    const custom = await page.prewarm({
+      timeout: 2_000,
+      mode: "full",
+      maxTokens: 50,
+    });
+    assert.equal(custom.warmed, true);
+    assert.deepEqual(fixture.snapshotOptions.at(-1), {
+      mode: "full",
+      maxTokens: 50,
+      scope: "only_within_viewport",
+      includeActionMarks: true,
+      includeStableLocator: true,
+    });
+  });
+});
+
+test("prewarm downgrades failures instead of throwing", async () => {
+  await withFixture(async (fixture) => {
+    const task = taskForRound(fixture, "round-a", {
+      now: () => Date.now(),
+      snapshot: async () => {
+        throw new Error("snapshot unavailable");
+      },
+    });
+    const page = await openTestPage(task, "https://example.test/down");
+
+    const failed = await page.prewarm();
+    assert.equal(failed.warmed, false);
+    assert.match(failed.reason, /snapshot unavailable/);
+
+    const invalid = await page.prewarm({ bogus: true });
+    assert.equal(invalid.warmed, false);
+    assert.match(invalid.reason, /unknown option: bogus/);
+  });
+});
+
+test("prewarm times out instead of hanging", async () => {
+  await withFixture(async (fixture) => {
+    const task = taskForRound(fixture, "round-a", {
+      now: () => Date.now(),
+      snapshot: () => new Promise(() => {}),
+    });
+    const page = await openTestPage(task, "https://example.test/slow");
+
+    const result = await page.prewarm({ timeout: 20 });
+    assert.equal(result.warmed, false);
+    assert.match(result.reason, /prewarm timed out after 20ms/);
+  });
+});
+
 test("a viewport snapshot reports content outside the viewport", async () => {
   await withFixture(async (fixture) => {
     const task = taskForRound(fixture, "round-a");

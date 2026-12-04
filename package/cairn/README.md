@@ -171,6 +171,22 @@ response rather than replaying the first.
 Use `page.network()`/`page.responseBody()` directly when the request already
 finished before you could arm the wait.
 
+## Page prewarm
+
+Enter a Page before acting: `prewarm()` takes a viewport snapshot (building the
+accessibility tree and the diff baseline) and then lets the page settle. It
+never throws — a failure resolves `{warmed:false, reason}`, so a warm-up that
+cannot run never blocks the round:
+
+```js
+const warm = await page.prewarm(); // {warmed:true, ms, contentLength}
+```
+
+Options are `{timeout = 5000, mode = "interactive", maxTokens = 200}`. Prefer a
+`prewarm()` after navigation and before the first action when the next round
+needs stable refs; a subsequent `snapshot()` reuses the warmed session and only
+pays for the DOM read.
+
 ## Parallel reads
 
 A task space serializes its browser operations: two calls on Pages in the same

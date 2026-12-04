@@ -286,6 +286,27 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
     },
   },
   {
+    name: "Page.prewarm",
+    signature: "await page.prewarm({ timeout?, mode?, maxTokens? })",
+    summary:
+      "Enter a Page before acting: take a viewport snapshot to build the accessibility tree and diff baseline, then settle. Returns {warmed,ms,contentLength}; failures resolve {warmed:false,reason} instead of throwing.",
+    options: {
+      timeout: option(
+        "positiveMilliseconds",
+        "Overall budget for the snapshot warm-up; defaults to 5000.",
+      ),
+      mode: option(
+        "string",
+        "Snapshot pruning mode used for the warm-up; defaults to interactive.",
+        ["full", "interactive", "text", "legacy"],
+      ),
+      maxTokens: option(
+        "positiveInteger",
+        "Approximate token budget for the warm-up snapshot; defaults to 200.",
+      ),
+    },
+  },
+  {
     name: "Page.network",
     signature:
       "await page.network({ since?, filter?, maxEntries?, maxTokens?, includeQuery?, detail? })",

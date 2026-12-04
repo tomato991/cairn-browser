@@ -21,6 +21,7 @@ test("the public API schema contains the v2 entry points and object methods", ()
     "TaskSpace.newPage",
     "TaskSpace.finish",
     "Page.snapshot",
+    "Page.prewarm",
     "Page.network",
     "Page.responseBody",
     "Page.waitForNetworkResponse",
@@ -90,6 +91,11 @@ test("schema-driven option validation rejects unknown and invalid fields", () =>
     mode: "interactive",
     budgetKb: 4,
     diff: true,
+  });
+  validatePublicApiOptions("Page.prewarm", {
+    timeout: 1_000,
+    mode: "interactive",
+    maxTokens: 200,
   });
   validatePublicApiOptions("Page.click", { diff: true });
   validatePublicApiOptions("Page.batch", {
