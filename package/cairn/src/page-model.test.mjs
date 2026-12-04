@@ -91,6 +91,7 @@ function createFixture(rootDir) {
   const sessionOverrides = new Map();
   const sessionTargets = new Map();
   const snapshotOptions = [];
+  const queuedSnapshots = [];
   const browserEventListeners = new Set();
   const sleepDurations = [];
   let targetDiscovery = true;
@@ -751,6 +752,8 @@ function createFixture(rootDir) {
       const tab = tabs.get(activeTarget);
       snapshotOptions.push({ ...options });
       calls.push(["snapshot", activeTarget]);
+      const queued = queuedSnapshots.shift();
+      if (queued) return structuredClone(queued);
       return {
         content: `snapshot:${tab?.url}`,
         refs: [
@@ -862,6 +865,9 @@ function createFixture(rootDir) {
     services,
     sleepDurations,
     snapshotOptions,
+    queueSnapshot(result) {
+      queuedSnapshots.push(result);
+    },
     tabs,
     addExternalTab(targetId, url, { active = false, ...details } = {}) {
       tabs.set(targetId, { targetId, url, title: url, active, ...details });
@@ -8278,5 +8284,105 @@ test("snapshot describes a Page that stops answering after the first document ch
       },
     );
     assert.equal(calls, 2, "the second frame discovery is the one that failed");
+  });
+});
+
+test("Page click attaches a DOM-delta diff receipt when diff is enabled", async () => {
+  await withFixture(async (fixture) => {
+    const task = taskForRound(fixture, "round-a");
+    const page = await openTestPage(task, "https://example.test/login");
+    fixture.queueSnapshot({
+      content: "snapshot:login-before",
+      refs: [{ backendNodeId: 21, role: "button", name: "Sign in" }],
+    });
+    fixture.queueSnapshot({
+      content: "snapshot:login-after",
+      refs: [{ backendNodeId: 99, role: "alert", name: "Invalid Password" }],
+      diff: {
+        base: { seq: 1, snapshotId: "snap-1" },
+        fullFallback: false,
+        added: [
+          {
+            ref: "@99",
+            backendNodeId: 99,
+            role: "alert",
+            name: "Invalid Password",
+          },
+          { ref: "@98", backendNodeId: 98, role: "log", name: "audit noise" },
+        ],
+        removed: [],
+        changed: [
+          {
+            ref: null,
+            role: "log",
+            name: "repeated noise",
+            fields: { value: { from: "a", to: "b" } },
+          },
+        ],
+        unchangedCount: 2,
+      },
+      diffText:
+        '+ alert "Invalid Password" @99\n+ log "audit noise" @98\n~ log "repeated noise" value "a" -> "b"',
+    });
+
+    const receipt = await page.click("#sign-in", { diff: true });
+
+    assert.deepEqual(
+      receipt.diff.added.map((entry) => entry.role),
+      ["alert"],
+    );
+    assert.deepEqual(receipt.diff.changed, []);
+    assert.equal(receipt.diff.unchangedCount, 2);
+    assert.match(receipt.diffText, /alert "Invalid Password"/);
+    assert.doesNotMatch(receipt.diffText, /log /);
+
+    const diffSnapshots = fixture.snapshotOptions.filter(
+      (options) => options.diff === true,
+    );
+    assert.equal(diffSnapshots.length, 2, "baseline and post-action snapshot");
+    for (const options of diffSnapshots) {
+      assert.equal(options.mode, "interactive");
+      assert.equal(options.maxTokens, 1200);
+    }
+  });
+});
+
+test("Page click leaves the receipt unchanged when diff is off or the env default is off", async () => {
+  await withFixture(async (fixture) => {
+    const task = taskForRound(fixture, "round-a");
+    const page = await openTestPage(task, "https://example.test/plain");
+    const before = fixture.snapshotOptions.length;
+
+    assert.deepEqual(await page.click("#plain"), {});
+    assert.equal(fixture.snapshotOptions.length, before);
+  });
+});
+
+test("EGO_ACTION_DIFF=1 enables action diff receipts by default", async () => {
+  await withFixture(async (fixture) => {
+    const task = taskForRound(fixture, "round-a");
+    const page = await openTestPage(task, "https://example.test/env-diff");
+    fixture.queueSnapshot({ content: "before", refs: [] });
+    fixture.queueSnapshot({
+      content: "after",
+      refs: [{ backendNodeId: 41, role: "alert", name: "Saved" }],
+      diff: {
+        fullFallback: false,
+        added: [{ ref: "@41", role: "alert", name: "Saved" }],
+        removed: [],
+        changed: [],
+        unchangedCount: 0,
+      },
+      diffText: '+ alert "Saved" @41',
+    });
+    const previous = process.env.EGO_ACTION_DIFF;
+    process.env.EGO_ACTION_DIFF = "1";
+    try {
+      const receipt = await page.click("#save");
+      assert.equal(receipt.diff.added[0].role, "alert");
+    } finally {
+      if (previous === undefined) delete process.env.EGO_ACTION_DIFF;
+      else process.env.EGO_ACTION_DIFF = previous;
+    }
   });
 });

@@ -24,6 +24,14 @@ function fakePage(calls) {
         skipped: ["https://skipped.test"],
       };
     },
+    async click(target, options) {
+      calls.push(["click", target, options]);
+      return { diff: { added: [{ role: "alert", name: "Invalid" }] } };
+    },
+    async type(target, text, options) {
+      calls.push(["type", target, text, options]);
+      return {};
+    },
   };
 }
 
@@ -196,4 +204,16 @@ test("creationOptions ignores empty and malformed values", () => {
     }),
     {},
   );
+});
+
+test("act forwards diff to a single action receipt", async () => {
+  const { runtime, calls } = runtimeWithPage();
+  const result = await runtime.call(
+    "act",
+    { kind: "click", target: "#go", diff: true },
+    {},
+  );
+  assert.equal(result.isError, undefined);
+  assert.deepEqual(JSON.parse(result.text).diff.added[0].role, "alert");
+  assert.deepEqual(calls, [["click", "#go", { diff: true }]]);
 });

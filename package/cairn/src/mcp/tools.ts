@@ -212,6 +212,11 @@ export const TOOLS: McpTool[] = [
         },
         heal: { type: "boolean", description: "Heal one stale ref." },
         settle: { type: "boolean" },
+        diff: {
+          type: "boolean",
+          description:
+            "Attach a DOM-delta diff (added/removed/changed, diffText) to the receipt.",
+        },
         page: locator.page,
         space: locator.space,
       },

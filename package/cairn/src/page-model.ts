@@ -411,6 +411,15 @@ type PagePressOptions = PageKeyboardPressOptions & {
   timeout?: number;
   settle?: SettleOption;
   heal?: boolean;
+  diff?: boolean;
+};
+
+type PageTypeOptions = {
+  delay?: number;
+  timeout?: number;
+  settle?: SettleOption;
+  heal?: boolean;
+  diff?: boolean;
 };
 
 type WaitForControlOptions = {
@@ -659,6 +668,8 @@ export type PageActionReceipt = {
   dialog?: Record<string, unknown>;
   settle?: SettleResult;
   healed?: { from: string; to: string; via: string };
+  diff?: Record<string, unknown>;
+  diffText?: string;
 };
 
 export type PageNetworkOptions = NetworkQueryOptions;
@@ -1061,6 +1072,15 @@ class PageKeyboard {
     validatePublicApiOptions("Page.keyboard.type", options);
     text = await resolveCredentialInput(text);
     await this.#controller.type(text, options);
+  }
+
+  /** Type into the focused element inside an existing action boundary. */
+  async typeInSession(
+    sessionId: string,
+    text: string,
+    options: PageKeyboardTypeOptions = {},
+  ): Promise<void> {
+    await this.#controller.typeInSession(sessionId, text, options);
   }
 }
 
@@ -2569,7 +2589,7 @@ class Page {
 
   async #snapshotPage(
     options: PageSnapshotOptions = {},
-  ): Promise<{ text: string; diff?: any }> {
+  ): Promise<{ text: string; diff?: any; diffText?: string }> {
     const rootRefId =
       options.scope === "subtree" && options.root !== undefined
         ? parseRef(options.root)
@@ -2725,6 +2745,7 @@ class Page {
           : "";
       let body = content;
       let publicDiff = diff;
+      let publicDiffText: string | undefined;
       if (diff) {
         const rewritten = rewriteDiffRefs(
           diff,
@@ -2732,6 +2753,7 @@ class Page {
           result?.diffText || "",
         );
         publicDiff = rewritten.diff;
+        publicDiffText = rewritten.diffText;
         if (diff.fullFallback) {
           body = `[diff fullFallback reason=${diff.reason}]\n${content}`;
         } else {
@@ -2742,7 +2764,17 @@ class Page {
       const text = overflow
         ? `${header}\n${body.replace(/\n+$/, "")}\n${overflow}`
         : `${header}\n${body}`;
-      return { text, ...(publicDiff ? { diff: publicDiff } : {}) };
+      return {
+        text,
+        ...(publicDiff
+          ? {
+              diff: publicDiff,
+              ...(publicDiffText !== undefined
+                ? { diffText: publicDiffText }
+                : {}),
+            }
+          : {}),
+      };
     });
   }
 
@@ -3332,6 +3364,7 @@ class Page {
         timeout: options.timeout,
         settle: options.settle,
         heal: options.heal,
+        diff: options.diff,
         ...(options.action === "submit"
           ? { actionClass: "submit" as const }
           : {}),
@@ -3362,6 +3395,7 @@ class Page {
         timeout: options.timeout,
         settle: options.settle,
         heal: options.heal,
+        diff: options.diff,
       },
     );
   }
@@ -3383,7 +3417,11 @@ class Page {
           this.keyboard.modifierMask(),
           iframeSessions,
         ),
-      { actionName: "page.hover", timeout: options.timeout },
+      {
+        actionName: "page.hover",
+        timeout: options.timeout,
+        diff: options.diff,
+      },
     );
   }
 
@@ -3434,6 +3472,7 @@ class Page {
         timeout: options.timeout,
         settle: options.settle,
         heal: options.heal,
+        diff: options.diff,
       },
     );
   }
@@ -3441,8 +3480,13 @@ class Page {
   async selectOption(
     selector: string,
     valueOrValues: PageSelectOption | PageSelectOption[] | null,
-    options: { timeout?: number; settle?: SettleOption; heal?: boolean } = {},
-  ): Promise<string[]> {
+    options: {
+      timeout?: number;
+      settle?: SettleOption;
+      heal?: boolean;
+      diff?: boolean;
+    } = {},
+  ): Promise<string[] | (PageActionReceipt & { selected: string[] })> {
     validatePublicApiOptions("Page.selectOption", options);
     const choices =
       valueOrValues === null
@@ -3453,6 +3497,8 @@ class Page {
     choices.forEach(validateSelectOptionChoice);
     const timeoutMs = options.timeout ?? DEFAULT_PAGE_ACTION_TIMEOUT_MS;
     const page = await this.#resolve();
+    const diffEnabled = actionDiffEnabled(options.diff);
+    if (diffEnabled) await this.#snapshotForActionDiff();
     const selected = await this.#runInputBoundary(page, (sessionId) =>
       this.#retryElementAction(
         "page.selectOption",
@@ -3473,7 +3519,10 @@ class Page {
     );
     if (resolveSettleSettings(options.settle))
       await this.settle(options.settle);
-    return selected;
+    if (!diffEnabled) return selected;
+    const receipt: PageActionReceipt & { selected: string[] } = { selected };
+    await this.#attachActionDiff(receipt);
+    return receipt;
   }
 
   async focus(
@@ -3514,6 +3563,37 @@ class Page {
         timeout,
         settle: options.settle,
         heal: options.heal,
+        diff: options.diff,
+      },
+    );
+  }
+
+  async type(
+    selector: string,
+    text: string,
+    options: PageTypeOptions = {},
+  ): Promise<PageActionReceipt> {
+    validatePublicApiOptions("Page.type", options);
+    const { timeout, delay } = options;
+    text = await resolveCredentialInput(text);
+    return this.#runAction(
+      selector,
+      async (sessionId, refMap, iframeSessions, services) => {
+        await focusInPage(
+          services,
+          sessionId,
+          refMap,
+          selector,
+          iframeSessions,
+        );
+        await this.keyboard.typeInSession(sessionId, text, { delay });
+      },
+      {
+        actionName: "page.type",
+        timeout,
+        settle: options.settle,
+        heal: options.heal,
+        diff: options.diff,
       },
     );
   }
@@ -3720,16 +3800,19 @@ class Page {
       timeout?: number;
       settle?: SettleOption;
       heal?: boolean;
+      diff?: boolean;
       actionClass?: "interact" | "submit";
     } = {},
   ): Promise<PageActionReceipt> {
     await this.#services.actionGate?.(options.actionClass ?? "interact");
     const page = await this.#resolve();
+    const diffEnabled = actionDiffEnabled(options.diff);
     const settleSettings = resolveSettleSettings(
       options.settle,
       process.env,
       options.timeout,
     );
+    if (diffEnabled) await this.#snapshotForActionDiff();
     this.#healForAction =
       options.heal === true || process.env.EGO_BROWSER_HEAL === "1";
     this.#healUsedForAction = false;
@@ -3766,7 +3849,30 @@ class Page {
     this.#healForAction = false;
     if (settleSettings)
       receipt.settle = await this.#settleWith(page, settleSettings);
+    if (diffEnabled) await this.#attachActionDiff(receipt);
     return receipt;
+  }
+
+  async #snapshotForActionDiff(): Promise<
+    { diff?: any; diffText?: string } | undefined
+  > {
+    try {
+      return await this.#snapshotPage({
+        diff: true,
+        mode: "interactive",
+        maxTokens: 1200,
+      });
+    } catch {
+      return undefined;
+    }
+  }
+
+  async #attachActionDiff(receipt: PageActionReceipt): Promise<void> {
+    const after = await this.#snapshotForActionDiff();
+    if (!after?.diff) return;
+    const filtered = filterActionDiffNoise(after.diff, after.diffText);
+    receipt.diff = filtered.diff;
+    if (filtered.diffText !== undefined) receipt.diffText = filtered.diffText;
   }
 
   async #resolveActionTargets(
@@ -4752,6 +4858,35 @@ export function viewportOverflowHint(metrics: unknown): string {
   if (!above && !below) return "";
   const where = above && below ? "above and below" : above ? "above" : "below";
   return `[more content ${where} the viewport: scrollY=${top}, viewport ${viewport} / page ${page} px; scroll or use snapshot({ scope: "full_page" })]`;
+}
+
+function actionDiffEnabled(option: boolean | undefined): boolean {
+  if (option !== undefined) return option;
+  return process.env.EGO_ACTION_DIFF === "1";
+}
+
+// Snapshot diffs expose a node role but not aria-live attributes. Live-region
+// logs are the only noisy role that is identifiable, so filter role="log"
+// entries and their rendered diff lines. alert/status stay visible because
+// their content is usually the action outcome.
+function filterActionDiffNoise(
+  diff: any,
+  diffText?: string,
+): { diff: any; diffText?: string } {
+  const noisy = (entry: any) => String(entry?.role ?? "") === "log";
+  const filter = (items: any) =>
+    Array.isArray(items) ? items.filter((entry) => !noisy(entry)) : items;
+  const filtered = {
+    ...diff,
+    added: filter(diff?.added),
+    removed: filter(diff?.removed),
+    changed: filter(diff?.changed),
+  };
+  if (typeof diffText !== "string") return { diff: filtered };
+  const lines = diffText
+    .split("\n")
+    .filter((line) => !/^\s*[+~-]\s+log(?:\s|$)/.test(line));
+  return { diff: filtered, diffText: lines.join("\n") };
 }
 
 function rewriteDiffRefs(diff: any, refs: Array<any>, diffText: string) {

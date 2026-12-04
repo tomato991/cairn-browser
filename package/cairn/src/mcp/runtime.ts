@@ -613,24 +613,44 @@ export class McpRuntime {
       ...(args.action === "submit" ? { action: "submit" } : {}),
       ...(args.heal !== undefined ? { heal: args.heal } : {}),
       ...(args.settle !== undefined ? { settle: args.settle } : {}),
+      ...(args.diff !== undefined ? { diff: args.diff } : {}),
     };
     let receipt: any = {};
     if (kind === "click") receipt = await page.click(target, common);
     else if (kind === "dblclick") receipt = await page.dblclick(target, common);
-    else if (kind === "hover") receipt = await page.hover(target, common);
+    else if (kind === "hover")
+      receipt = await page.hover(target, {
+        ...(args.diff !== undefined ? { diff: args.diff } : {}),
+      });
     else if (kind === "fill")
       receipt = await page.fill(target, String(value ?? ""), common);
     else if (kind === "select")
-      receipt = await page.selectOption(target, value as any);
+      receipt = await page.selectOption(target, value as any, {
+        ...(args.heal !== undefined ? { heal: args.heal } : {}),
+        ...(args.settle !== undefined ? { settle: args.settle } : {}),
+        ...(args.diff !== undefined ? { diff: args.diff } : {}),
+      });
     else if (kind === "press")
-      receipt = await page.press(target, String(args.key ?? value ?? "Enter"));
+      receipt = await page.press(target, String(args.key ?? value ?? "Enter"), {
+        ...(args.heal !== undefined ? { heal: args.heal } : {}),
+        ...(args.settle !== undefined ? { settle: args.settle } : {}),
+        ...(args.diff !== undefined ? { diff: args.diff } : {}),
+      });
     else if (kind === "focus") receipt = await page.focus(target);
     else if (kind === "type") {
-      await page.focus(target);
-      await page.keyboard.type(String(value ?? ""));
-      receipt = { typed: true };
+      if (typeof page.type === "function")
+        receipt = await page.type(target, String(value ?? ""), {
+          ...(args.heal !== undefined ? { heal: args.heal } : {}),
+          ...(args.settle !== undefined ? { settle: args.settle } : {}),
+          ...(args.diff !== undefined ? { diff: args.diff } : {}),
+        });
+      else {
+        await page.focus(target);
+        await page.keyboard.type(String(value ?? ""));
+        receipt = { typed: true };
+      }
     } else if (kind === "scroll") {
-      if (target) await page.hover(target, common);
+      await page.hover(target);
       await page.mouse.wheel(0, Number(value ?? 500));
       receipt = { scrolled: Number(value ?? 500) };
     } else if (kind === "drag")

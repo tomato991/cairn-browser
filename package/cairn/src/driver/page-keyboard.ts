@@ -163,18 +163,28 @@ export class PageKeyboardController {
     options: PageKeyboardTypeOptions = {},
   ): Promise<unknown> {
     assertText(text, "page.keyboard.type");
-    return this.#run(async (sessionId) => {
-      for (const character of text) {
-        if (keyboardLayout.has(character)) {
-          await this.#down(sessionId, character);
-          if (options.delay) await this.#services.sleep(options.delay);
-          await this.#up(sessionId, character);
-        } else {
-          if (options.delay) await this.#services.sleep(options.delay);
-          await this.#insertText(sessionId, character);
-        }
+    return this.#run((sessionId) =>
+      this.typeInSession(sessionId, text, options),
+    );
+  }
+
+  /** Type text inside an existing Page action boundary. */
+  async typeInSession(
+    sessionId: string,
+    text: string,
+    options: PageKeyboardTypeOptions = {},
+  ): Promise<void> {
+    assertText(text, "page.keyboard.type");
+    for (const character of text) {
+      if (keyboardLayout.has(character)) {
+        await this.#down(sessionId, character);
+        if (options.delay) await this.#services.sleep(options.delay);
+        await this.#up(sessionId, character);
+      } else {
+        if (options.delay) await this.#services.sleep(options.delay);
+        await this.#insertText(sessionId, character);
       }
-    });
+    }
   }
 
   async #down(sessionId: string, input: string): Promise<void> {

@@ -52,6 +52,10 @@ const heal = option(
   "boolean",
   "Heal one stale ref before failing by taking an interactive snapshot and matching role, name and landmark context; off by default.",
 );
+const diff = option(
+  "boolean",
+  "Attach a DOM-delta diff to the receipt: added/removed/changed entries plus diffText. EGO_ACTION_DIFF=1 enables it by default.",
+);
 const settle = option(
   "settle",
   "Wait for the page to settle after the action. true uses the defaults; {quietMs,maxMs} overrides them. EGO_BROWSER_SETTLE=1 enables it globally.",
@@ -693,7 +697,7 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
   {
     name: "Page.click",
     signature:
-      "await page.click(selector, { action?, button?, clickCount?, delay?, position?, force?, timeout?, label?, settle?, heal? })",
+      "await page.click(selector, { action?, button?, clickCount?, delay?, position?, force?, timeout?, label?, settle?, heal?, diff? })",
     summary: "Click an element with native CDP input.",
     options: {
       action: option(
@@ -710,12 +714,13 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
       label,
       settle,
       heal,
+      diff,
     },
   },
   {
     name: "Page.dblclick",
     signature:
-      "await page.dblclick(selector, { button?, delay?, position?, force?, timeout?, label? })",
+      "await page.dblclick(selector, { button?, delay?, position?, force?, timeout?, label?, settle?, heal?, diff? })",
     summary: "Double-click an element with native CDP input.",
     options: {
       button,
@@ -726,14 +731,15 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
       label,
       settle,
       heal,
+      diff,
     },
   },
   {
     name: "Page.hover",
     signature:
-      "await page.hover(selector, { position?, force?, timeout?, label? })",
+      "await page.hover(selector, { position?, force?, timeout?, label?, diff? })",
     summary: "Move the mouse over an element.",
-    options: { position, force, timeout: actionTimeout, label },
+    options: { position, force, timeout: actionTimeout, label, diff },
   },
   {
     name: "Page.dragAndDrop",
@@ -752,7 +758,7 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
   {
     name: "Page.fill",
     signature:
-      "await page.fill(selector, value, { clearFirst?, timeout?, settle?, heal? })",
+      "await page.fill(selector, value, { clearFirst?, timeout?, settle?, heal?, diff? })",
     summary:
       "Fill the selected field, its editing host, or its unique fillable descendant, then confirm editing took effect.",
     options: {
@@ -760,15 +766,16 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
       timeout: actionTimeout,
       settle,
       heal,
+      diff,
     },
   },
   {
     name: "Page.selectOption",
     signature:
-      "await page.selectOption(selector, valueOrValues, { timeout?, settle?, heal? })",
+      "await page.selectOption(selector, valueOrValues, { timeout?, settle?, heal?, diff? })",
     summary:
-      "Select by a value-or-label string or { value?, label?, index? }; arrays select multiple options, while null or [] clears the selection. The select must be enabled, but disabled options remain programmatically selectable.",
-    options: { timeout: actionTimeout, settle, heal },
+      "Select by a value-or-label string or { value?, label?, index? }; arrays select multiple options, while null or [] clears the selection. The select must be enabled, but disabled options remain programmatically selectable. With diff enabled the result is { selected, diff?, diffText? } instead of a bare string[].",
+    options: { timeout: actionTimeout, settle, heal, diff },
   },
   {
     name: "Page.focus",
@@ -780,10 +787,18 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
   {
     name: "Page.press",
     signature:
-      "await page.press(selector, chord, { delay?, timeout?, settle?, heal? })",
+      "await page.press(selector, chord, { delay?, timeout?, settle?, heal?, diff? })",
     summary:
       "Focus one element and press a key or shortcut chord. Named keys are case-insensitive; single-character keys preserve case.",
-    options: { delay, timeout: actionTimeout, settle, heal },
+    options: { delay, timeout: actionTimeout, settle, heal, diff },
+  },
+  {
+    name: "Page.type",
+    signature:
+      "await page.type(selector, text, { delay?, timeout?, settle?, heal?, diff? })",
+    summary:
+      "Focus one element and type text into it with keyboard input; diff attaches the same DOM-delta receipt as click.",
+    options: { delay, timeout: actionTimeout, settle, heal, diff },
   },
   {
     name: "Page.setInputFiles",

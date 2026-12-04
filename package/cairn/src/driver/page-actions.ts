@@ -42,6 +42,7 @@ export type PageClickOptions = {
   timeout?: number;
   label?: string;
   action?: "submit";
+  diff?: boolean;
 };
 
 export type PageFillOptions = {
@@ -49,6 +50,7 @@ export type PageFillOptions = {
   timeout?: number;
   settle?: boolean | { quietMs?: number; maxMs?: number };
   heal?: boolean;
+  diff?: boolean;
 };
 
 export type PageSelectOption =
@@ -190,6 +192,7 @@ export type PageHoverOptions = {
   force?: boolean;
   timeout?: number;
   label?: string;
+  diff?: boolean;
 };
 
 export type PageDragAndDropOptions = {
