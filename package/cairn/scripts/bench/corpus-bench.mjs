@@ -564,34 +564,43 @@ function startCorpusServer() {
       resolveStart({
         baseUrl: `http://127.0.0.1:${addr.port}`,
         stats: serverStats,
-        close: () => new Promise((done) => server.close(() => done())),
+        close: () => {
+          server.closeAllConnections?.();
+          return new Promise((done) => server.close(() => done()));
+        },
       });
     });
   });
 }
 
 export async function runCorpusBench() {
-  const srv = await startCorpusServer();
-  const bidiSrv = await startMockBiDiServer();
-
-  const fastHttp = new FastHttpDomEngine({ allowLoopback: true });
-  const workerSpa = new WorkerSpaEngine({
-    poolSize: 3,
-    maxWorkers: 6,
-    allowLoopback: true,
-  });
-  const firefoxBiDi = new FirefoxBiDiEngine({
-    wsEndpoint: bidiSrv.wsUrl,
-    allowLoopback: true,
-  });
-
-  const router = new HybridEngineRouter({
-    fastHttp,
-    workerSpa,
-    firefoxBiDi,
-  });
+  let srv = null;
+  let bidiSrv = null;
+  let fastHttp = null;
+  let workerSpa = null;
+  let firefoxBiDi = null;
+  let router = null;
 
   try {
+    srv = await startCorpusServer();
+    bidiSrv = await startMockBiDiServer();
+
+    fastHttp = new FastHttpDomEngine({ allowLoopback: true });
+    workerSpa = new WorkerSpaEngine({
+      poolSize: 3,
+      maxWorkers: 6,
+      allowLoopback: true,
+    });
+    firefoxBiDi = new FirefoxBiDiEngine({
+      wsEndpoint: bidiSrv.wsUrl,
+      allowLoopback: true,
+    });
+
+    router = new HybridEngineRouter({
+      fastHttp,
+      workerSpa,
+      firefoxBiDi,
+    });
     const ctx = await router.createContext("cairn-corpus-100");
     let passedCases = 0;
     const totalCases = 100;
@@ -959,12 +968,12 @@ export async function runCorpusBench() {
       routerTelemetry,
     };
   } finally {
-    await router.dispose().catch(() => {});
-    await fastHttp.dispose?.().catch(() => {});
-    await workerSpa.dispose().catch(() => {});
-    await firefoxBiDi.dispose().catch(() => {});
-    await bidiSrv.close().catch(() => {});
-    await srv.close().catch(() => {});
+    await router?.dispose().catch(() => {});
+    await fastHttp?.dispose?.().catch(() => {});
+    await workerSpa?.dispose().catch(() => {});
+    await firefoxBiDi?.dispose().catch(() => {});
+    await bidiSrv?.close().catch(() => {});
+    await srv?.close().catch(() => {});
   }
 }
 

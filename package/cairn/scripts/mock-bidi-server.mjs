@@ -1348,6 +1348,7 @@ export async function startMockBiDiServer(options = {}) {
         ws.socket.destroy();
       }
       sockets.clear();
+      server.closeAllConnections?.();
       await new Promise((done) => server.close(() => done()));
     },
   };

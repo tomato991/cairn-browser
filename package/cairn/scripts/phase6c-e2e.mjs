@@ -249,10 +249,37 @@ function startE2eHttpServer() {
       resolveStart({
         baseUrl: `http://127.0.0.1:${addr.port}`,
         stats,
-        close: () => new Promise((done) => server.close(() => done())),
+        close: () => {
+          server.closeAllConnections?.();
+          return new Promise((done) => server.close(() => done()));
+        },
       });
     });
   });
+}
+
+async function terminateChildProcess(child) {
+  if (child.exitCode === null && child.signalCode === null) {
+    await new Promise((done) => {
+      const killTimer = setTimeout(() => {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          // ignore
+        }
+      }, 3000);
+      child.once("exit", () => {
+        clearTimeout(killTimer);
+        done();
+      });
+      try {
+        child.kill("SIGTERM");
+      } catch {
+        clearTimeout(killTimer);
+        done();
+      }
+    });
+  }
 }
 
 async function launchRealChromeRemoteDebug(profileDir) {
@@ -279,32 +306,59 @@ async function launchRealChromeRemoteDebug(profileDir) {
   });
 
   let stderrBuf = "";
-  const wsUrl = await new Promise((resolveWs, rejectWs) => {
-    const timer = setTimeout(() => {
-      rejectWs(
-        new Error(
-          `Timed out waiting for Chrome DevTools WS URL. stderr=${stderrBuf}`,
-        ),
-      );
-    }, 15_000);
-
-    child.once("error", (err) => {
-      clearTimeout(timer);
-      rejectWs(err);
-    });
-    child.once("exit", (code) => {
-      clearTimeout(timer);
-      rejectWs(new Error(`Chrome exited early (${code}). stderr=${stderrBuf}`));
-    });
-    child.stderr.on("data", (chunk) => {
-      stderrBuf += String(chunk);
-      const match = /DevTools listening on (ws:\/\/[^\s]+)/.exec(stderrBuf);
-      if (match) {
+  let wsUrl;
+  try {
+    wsUrl = await new Promise((resolveWs, rejectWs) => {
+      let settled = false;
+      const cleanup = () => {
         clearTimeout(timer);
-        resolveWs(match[1]);
-      }
+        child.off("error", onError);
+        child.off("exit", onExit);
+        child.stderr.off("data", onData);
+      };
+      const onError = (err) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        rejectWs(err);
+      };
+      const onExit = (code) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        rejectWs(
+          new Error(`Chrome exited early (${code}). stderr=${stderrBuf}`),
+        );
+      };
+      const onData = (chunk) => {
+        if (settled) return;
+        stderrBuf += String(chunk);
+        const match = /DevTools listening on (ws:\/\/[^\s]+)/.exec(stderrBuf);
+        if (match) {
+          settled = true;
+          cleanup();
+          resolveWs(match[1]);
+        }
+      };
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        rejectWs(
+          new Error(
+            `Timed out waiting for Chrome DevTools WS URL. stderr=${stderrBuf}`,
+          ),
+        );
+      }, 15_000);
+
+      child.on("error", onError);
+      child.on("exit", onExit);
+      child.stderr.on("data", onData);
     });
-  });
+  } catch (err) {
+    await terminateChildProcess(child);
+    throw err;
+  }
 
   const parsedWs = new URL(wsUrl);
   const httpEndpoint = `http://${parsedWs.host}`;
@@ -314,39 +368,14 @@ async function launchRealChromeRemoteDebug(profileDir) {
     wsUrl,
     httpEndpoint,
     process: child,
-    async close() {
-      if (child.exitCode === null && child.signalCode === null) {
-        await new Promise((done) => {
-          const killTimer = setTimeout(() => {
-            try {
-              child.kill("SIGKILL");
-            } catch {
-              // ignore
-            }
-          }, 3000);
-          child.once("exit", () => {
-            clearTimeout(killTimer);
-            done();
-          });
-          try {
-            child.kill("SIGTERM");
-          } catch {
-            clearTimeout(killTimer);
-            done();
-          }
-        });
-      }
-    },
+    close: () => terminateChildProcess(child),
   };
 }
 
 export async function runPhase6cE2e() {
-  const srv = await startE2eHttpServer();
-  const bidiSrv = await startMockBiDiServer();
-  const chromeProfileDir = await mkdtemp(
-    join(tmpdir(), "cairn-phase6c-chrome-"),
-  );
-
+  let srv = null;
+  let bidiSrv = null;
+  let chromeProfileDir = null;
   let chromeInstance = null;
   let remoteCdp = null;
   let firefoxBiDi = null;
@@ -355,6 +384,10 @@ export async function runPhase6cE2e() {
   let router = null;
 
   try {
+    srv = await startE2eHttpServer();
+    bidiSrv = await startMockBiDiServer();
+    chromeProfileDir = await mkdtemp(join(tmpdir(), "cairn-phase6c-chrome-"));
+
     // 1. Launch real Chrome with --remote-debugging-port=0 & connect RemoteCdpEngine via /json/version discovery
     chromeInstance = await launchRealChromeRemoteDebug(chromeProfileDir);
     const versionResp = await fetch(
@@ -808,9 +841,11 @@ export async function runPhase6cE2e() {
       bidiSrv?.close(),
       srv?.close(),
     ]);
-    await rm(chromeProfileDir, { recursive: true, force: true }).catch(
-      () => {},
-    );
+    if (chromeProfileDir) {
+      await rm(chromeProfileDir, { recursive: true, force: true }).catch(
+        () => {},
+      );
+    }
   }
 }
 
