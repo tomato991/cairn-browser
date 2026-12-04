@@ -28,6 +28,11 @@ def load_icon(path: str) -> tuple[int, int, array]:
 
     with Image.open(path) as image:
         rgba = image.convert("RGBA")
+        # Keep ChangeProperty payload below X11's 65,535-word (262,140-byte)
+        # 16-bit request-length limit so python-xlib never raises struct.error.
+        if rgba.width * rgba.height > 65000:
+            resample = getattr(getattr(Image, "Resampling", Image), "LANCZOS", Image.LANCZOS)
+            rgba = rgba.resize((128, 128), resample)
         width, height = rgba.size
         data = array("I", [width, height])
         data.extend((a << 24) | (r << 16) | (g << 8) | b for r, g, b, a in rgba.getdata())
