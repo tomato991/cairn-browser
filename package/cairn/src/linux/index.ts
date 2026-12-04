@@ -146,8 +146,10 @@ export async function openLinuxWindow(
     const created = !space;
     if (!space) space = await client.call("createTaskSpace", null, ["Cairn"]);
     let target: string;
+    let homeTarget = false;
     if (url?.trim()) target = openTargetUrl(url);
     else if (homeUrl()) {
+      homeTarget = true;
       const version = client.chromeVersion || (await readChromeVersion());
       target = openTargetUrl(undefined, process.env, {
         chrome: version && version !== "unknown" ? version : "Chrome/CDP",
@@ -157,6 +159,9 @@ export async function openLinuxWindow(
           : undefined,
       });
     } else target = "about:blank";
+    // `CAIRN_THEME` also seeds the page so the cockpit and the shell agree on
+    // the first frame; the page clears the fragment once it applies it.
+    if (homeTarget && requested) target += `#theme=${requested}`;
     const tab = await client.call("createTab", space.id, [target]);
     setWindowIcon(Boolean(client.headless));
     if (created) {

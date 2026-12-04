@@ -36,6 +36,7 @@ import {
   resolveTheme,
   type ResolvedTheme,
   themeModeFromUrl,
+  themeRestartNeeded,
   themeSwitchEnabled,
   writeThemePreference,
   type ThemeApplyResult,
@@ -4211,7 +4212,8 @@ export async function runLinuxHost(directory: string) {
     const before = currentShell;
     await writeThemePreference(mode);
     const resolved = resolveTheme(mode);
-    if (resolved === before) return { mode, resolved, restarted: false };
+    if (!themeRestartNeeded(before, mode))
+      return { mode, resolved, restarted: false };
     if (stopping || recovering || crashTimer)
       return { mode, resolved, restarted: false, deferred: true };
     recovering = true;

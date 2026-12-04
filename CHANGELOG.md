@@ -7,6 +7,23 @@ Cairn releases use `0.2.N`. The harness API and the printed Skill guide keep
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
+## 0.2.3 - 2026-12-04
+
+- Fix shell theme switching: the preference order is now explicit (`CAIRN_THEME`
+  > `theme.json` > system), only the exact local `home.html#theme=...` fragment
+  can request a restart, and a request that resolves to the running shell does
+  not restart Chrome. Requests made during recovery are replayed instead of
+  being dropped, and the home page clears the fragment after the host sees it
+  so reloads and later navigations cannot replay the switch. `CAIRN_THEME`
+  launches also seed the home page, so a forced dark/light screenshot shows a
+  matching cockpit instead of the system choice. `system` now falls back to the
+  GTK theme name when GNOME has no `color-scheme` key, so the shell matches the
+  light/dark value Chrome reports to the page.
+- Enlarge the cockpit typography: 15 px body text at 1.55 line-height, 34 px
+  titles, 16 px card titles, 20 px section titles, 13 px telemetry, 12 px
+  labels and 44 px command input, with 36 px theme buttons for easier clicking.
+- Bump to 0.2.3.
+
 ## 0.2.2 - 2026-12-04
 
 - Sync the Chrome tab strip and toolbar with the page theme: a bundled light

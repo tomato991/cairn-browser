@@ -26,9 +26,9 @@ sh skills/ego-browser/scripts/install-linux.sh
 或构建自包含 `.deb`（内置 Node 运行时）：
 
 ```bash
-CAIRN_DEB_VERSION=0.2.2 sh skills/ego-browser/scripts/build-deb.sh
-sudo dpkg -i ~/Downloads/cairn_0.2.2_amd64.deb
-sudo dpkg -i ~/Downloads/cairn-ego-compat_0.2.2_amd64.deb   # 可选：保留 ego-browser 命令名
+CAIRN_DEB_VERSION=0.2.3 sh skills/ego-browser/scripts/build-deb.sh
+sudo dpkg -i ~/Downloads/cairn_0.2.3_amd64.deb
+sudo dpkg -i ~/Downloads/cairn-ego-compat_0.2.3_amd64.deb   # 可选：保留 ego-browser 命令名
 cairn doctor
 ```
 

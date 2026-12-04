@@ -2,7 +2,7 @@
 # Build the self-contained Cairn Linux .debs for the CLI and desktop entry.
 #
 #   sh skills/ego-browser/scripts/build-deb.sh
-#   CAIRN_DEB_VERSION=0.2.2 sh skills/ego-browser/scripts/build-deb.sh
+#   CAIRN_DEB_VERSION=0.2.3 sh skills/ego-browser/scripts/build-deb.sh
 #
 # By default the package version comes from package/cairn/package.json, and
 # two packages are written:

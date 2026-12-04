@@ -95,7 +95,7 @@
         radial-gradient(1200px 600px at 20% -10%, var(--glow) 0%, transparent 60%),
         var(--bg);
       color: var(--text);
-      font: 400 13px/1.5 var(--font-ui);
+      font: 400 15px/1.55 var(--font-ui);
       color-scheme: dark;
     }
     html[data-theme="light"] body {
@@ -206,21 +206,24 @@
     .theme-toggle {
       display: grid;
       gap: 2px;
-      width: 48px;
+      width: 60px;
       margin-top: auto;
-      padding: 3px;
+      padding: 2px;
       border: 1px solid var(--glass-border);
       border-radius: 10px;
       background: var(--raised);
     }
     .theme-choice {
-      padding: 5px 0;
+      min-width: 56px;
+      height: 36px;
+      padding: 8px 10px;
       border: 0;
       border-radius: 7px;
       background: transparent;
       color: var(--muted);
-      font: 500 8px/1 var(--font-ui);
+      font: 600 12px/1 var(--font-ui);
       letter-spacing: 0.02em;
+      white-space: nowrap;
       cursor: pointer;
       transition: background-color 200ms var(--ease), color 200ms var(--ease);
     }
@@ -273,12 +276,12 @@
     }
     h1, .page-title {
       margin: 0;
-      font-size: 32px;
+      font-size: 34px;
       line-height: 1.15;
       font-weight: 600;
       letter-spacing: -0.02em;
     }
-    .tagline { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+    .tagline { margin: 6px 0 0; font-size: 15px; color: var(--muted); }
     .state {
       display: flex;
       align-items: center;
@@ -289,7 +292,7 @@
       background: var(--raised);
       color: var(--muted);
       font-family: var(--font-mono);
-      font-size: 11px;
+      font-size: 12px;
     }
     .state .dot { width: 6px; height: 6px; box-shadow: none; }
 
@@ -311,7 +314,7 @@
     .command label {
       display: block;
       margin-bottom: 8px;
-      font-size: 11px;
+      font-size: 12px;
       font-weight: 500;
       letter-spacing: 0.06em;
       text-transform: uppercase;
@@ -321,12 +324,13 @@
     .input-row input {
       flex: 1;
       min-width: 0;
+      height: 44px;
       padding: 10px 12px;
       border: 1px solid var(--glass-border);
       border-radius: 10px;
       background: color-mix(in srgb, var(--bg) 70%, transparent);
       color: var(--text);
-      font: 400 13px/1.4 var(--font-ui);
+      font: 400 15px/1.4 var(--font-ui);
       transition: border-color 200ms var(--ease);
     }
     .input-row input::placeholder { color: var(--muted); }
@@ -337,7 +341,7 @@
       border-radius: 10px;
       background: var(--raised);
       color: var(--text);
-      font: 600 12px/1 var(--font-ui);
+      font: 600 13px/1 var(--font-ui);
       cursor: pointer;
       transition: color 200ms var(--ease), background-color 200ms var(--ease),
         border-color 200ms var(--ease);
@@ -371,13 +375,13 @@
       background: var(--card-hover);
       border-color: var(--card-hover-border);
     }
-    .card strong { font-size: 13px; font-weight: 600; }
-    .card span { font-size: 11px; font-weight: 500; color: var(--muted); }
+    .card strong { font-size: 16px; font-weight: 600; }
+    .card span { font-size: 12px; font-weight: 500; letter-spacing: 0.02em; color: var(--muted); }
 
     .panel { padding: 20px; border-radius: 18px; }
     .section-title, .telemetry h2 {
       margin: 0 0 12px;
-      font-size: 15px;
+      font-size: 20px;
       font-weight: 600;
       letter-spacing: -0.01em;
     }
@@ -389,7 +393,7 @@
       padding: 8px 0;
       border-bottom: 1px solid var(--divider);
       font-family: var(--font-mono);
-      font-size: 11px;
+      font-size: 13px;
     }
     .row:last-child { border-bottom: 0; padding-bottom: 0; }
     .row dt { color: var(--muted); }
@@ -405,21 +409,21 @@
 
     /* Secondary views */
     .empty { max-width: 760px; }
-    .empty-title { margin: 0; font-size: 15px; font-weight: 600; }
+    .empty-title { margin: 0; font-size: 20px; font-weight: 600; }
     .empty-meta {
       margin: 6px 0 0;
       font-family: var(--font-mono);
-      font-size: 11px;
+      font-size: 13px;
       color: var(--muted);
     }
-    .body-copy { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+    .body-copy { margin: 10px 0 0; font-size: 15px; color: var(--muted); }
     .body-copy code, .caps code, .policy code {
       padding: 1px 5px;
       border: 1px solid var(--glass-border);
       border-radius: 5px;
       background: var(--raised);
       color: var(--text);
-      font: 11px/1.6 var(--font-mono);
+      font: 13px/1.6 var(--font-mono);
     }
     .caps { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
     .caps li {
@@ -429,8 +433,8 @@
       border-top: 1px solid var(--divider);
     }
     .caps li:first-child { padding-top: 0; border-top: 0; }
-    .caps strong { font-size: 13px; font-weight: 600; }
-    .caps span { font-size: 13px; color: var(--muted); }
+    .caps strong { font-size: 15px; font-weight: 600; }
+    .caps span { font-size: 15px; color: var(--muted); }
     .policy { display: grid; gap: 0; margin: 0; }
     .policy-row {
       display: grid;
@@ -441,19 +445,19 @@
     }
     .policy-row:last-child { border-bottom: 0; padding-bottom: 0; }
     .policy-row dt {
-      font-size: 11px;
+      font-size: 12px;
       font-weight: 500;
       letter-spacing: 0.06em;
       text-transform: uppercase;
       color: var(--muted);
       padding-top: 2px;
     }
-    .policy-row dd { margin: 0; font-size: 13px; }
+    .policy-row dd { margin: 0; font-size: 15px; }
     .doc-link {
       display: inline-block;
       margin-top: 16px;
       color: var(--accent);
-      font-size: 13px;
+      font-size: 15px;
       font-weight: 500;
       text-decoration: none;
       border-bottom: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
@@ -472,7 +476,7 @@
       padding-top: 12px;
       border-top: 1px solid var(--divider);
       color: var(--muted);
-      font: 11px/1.5 var(--font-mono);
+      font: 12px/1.5 var(--font-mono);
     }
     .statusbar .theme-status { color: var(--accent); }
     @media (max-width: 960px) {
@@ -641,7 +645,7 @@
       </section>
 
       <footer class="statusbar">
-        <span>Cairn 0.2.2 &middot; Linux</span>
+        <span>Cairn 0.2.3 &middot; Linux</span>
         <span id="theme-status" class="theme-status" hidden></span>
         <span>MIT &middot; local-only</span>
       </footer>
@@ -668,9 +672,7 @@
       var themeStatusTimer;
 
       function readThemeHash() {
-        var match = /(?:^|&)theme=(system|light|dark)(?:&|$)/.exec(
-          location.hash.replace(/^#/, ""),
-        );
+        var match = /^#?theme=(system|light|dark)$/.exec(location.hash);
         return match ? match[1] : null;
       }
 
@@ -720,19 +722,28 @@
         }
       }
 
+      function clearThemeHash() {
+        if (!readThemeHash()) return;
+        try {
+          history.replaceState(null, "", location.pathname + location.search);
+        } catch (error) {}
+      }
+
       function setTheme(choice) {
         try {
           localStorage.setItem(THEME_KEY, choice);
         } catch (error) {}
         syncTheme(choice, true);
         // The host watches Page.navigatedWithinDocument for this fragment and
-        // restarts Chrome into the matching shell theme.
+        // restarts Chrome into the matching shell theme. Drop it right after so
+        // a reload or a later navigation never replays the same request.
         if (location.hash !== "#theme=" + choice) {
           var scrollX = window.scrollX;
           var scrollY = window.scrollY;
           location.hash = "theme=" + choice;
           window.scrollTo(scrollX, scrollY);
         }
+        window.setTimeout(clearThemeHash, 120);
         showThemeStatus("Applying browser theme\u2026");
       }
 
@@ -778,9 +789,7 @@
           localStorage.setItem(THEME_KEY, initialTheme);
         } catch (error) {}
         syncTheme(initialTheme, false);
-        try {
-          history.replaceState(null, "", location.pathname + location.search);
-        } catch (error) {}
+        clearThemeHash();
       }
 
       var views = ["home", "tasks", "network", "security"];
@@ -812,7 +821,10 @@
       });
       window.addEventListener("hashchange", function () {
         // `#theme=...` is a host request, not a view change.
-        if (readThemeHash()) return;
+        if (readThemeHash()) {
+          window.setTimeout(clearThemeHash, 120);
+          return;
+        }
         setView(location.hash.slice(1), false);
       });
       setView(location.hash.slice(1), false);

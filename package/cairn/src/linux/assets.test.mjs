@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFile, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
@@ -40,6 +41,37 @@ test("assets resolve next to the bundle and in the source tree", () => {
     themeArguments({ CAIRN_CHROME_THEME: "0" }, packageAssets),
     [],
   );
+});
+
+test("the loaded theme directory follows the resolved preference", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "cairn-assets-"));
+  try {
+    await writeFile(
+      join(directory, "theme.json"),
+      JSON.stringify({ mode: "light" }),
+      "utf8",
+    );
+    const env = { EGO_LINUX_STATE_DIR: directory };
+    assert.equal(
+      themeDirectory(env, packageAssets),
+      join(packageAssets, "chrome-theme-light"),
+    );
+    assert.equal(
+      themeDirectory({ ...env, CAIRN_THEME: "dark" }, packageAssets),
+      join(packageAssets, "chrome-theme"),
+    );
+    await writeFile(
+      join(directory, "theme.json"),
+      JSON.stringify({ mode: "dark" }),
+      "utf8",
+    );
+    assert.equal(
+      themeDirectory(env, packageAssets),
+      join(packageAssets, "chrome-theme"),
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test("the build copies the icon, home page and theme manifest", async () => {
@@ -100,7 +132,7 @@ test("the build copies the icon, home page and theme manifest", async () => {
   assert.match(home, /prefers-color-scheme: light/);
   assert.match(home, /location\.hash = "theme=" \+ choice/);
   assert.match(home, /history\.replaceState/);
-  assert.match(home, /Cairn 0\.2\.2/);
+  assert.match(home, /Cairn 0\.2\.3/);
 
   // The bundled icon must be the real Cairn mark, not a placeholder.
   const bundledIcon = await readFile(join(bundledAssets, "cairn.svg"), "utf8");

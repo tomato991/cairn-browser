@@ -100,19 +100,26 @@ export function parseColorScheme(output: string): ResolvedTheme | undefined {
 }
 
 /**
- * Resolve a mode to the shell that will actually load. `system` reads the
- * GNOME color-scheme; anything else (including a failed gsettings call) is
- * treated as dark, which matches the default Cairn palette.
+ * GNOME before 42 has no `color-scheme` key; the GTK theme name is then the
+ * signal Chrome itself uses for `prefers-color-scheme`.
  */
-export function resolveTheme(
-  mode: ThemeMode,
-  env: NodeJS.ProcessEnv = process.env,
-): ResolvedTheme {
-  if (mode === "light" || mode === "dark") return mode;
+export function themeFromGtkTheme(
+  output: string | undefined,
+): ResolvedTheme | undefined {
+  if (output === undefined) return undefined;
+  const name = output.trim().replace(/^['"]|['"]$/g, "");
+  if (!name) return undefined;
+  return /dark/i.test(name) ? "dark" : "light";
+}
+
+function gsettingsValue(
+  key: string,
+  env: NodeJS.ProcessEnv,
+): string | undefined {
   try {
-    const output = execFileSync(
+    return execFileSync(
       "gsettings",
-      ["get", "org.gnome.desktop.interface", "color-scheme"],
+      ["get", "org.gnome.desktop.interface", key],
       {
         encoding: "utf8",
         timeout: 2_000,
@@ -120,13 +127,31 @@ export function resolveTheme(
         env,
       },
     );
-    return parseColorScheme(output) ?? "dark";
   } catch {
-    return "dark";
+    return undefined;
   }
 }
 
-/** Stored preference with `CAIRN_THEME` taking precedence. */
+/**
+ * Resolve a mode to the shell that will actually load. `system` follows the
+ * GNOME color-scheme, then the GTK theme name (Ubuntu 20.04 and other GNOME
+ * releases without the key); when neither is readable it stays dark, which
+ * matches the default Cairn palette.
+ */
+export function resolveTheme(
+  mode: ThemeMode,
+  env: NodeJS.ProcessEnv = process.env,
+): ResolvedTheme {
+  if (mode === "light" || mode === "dark") return mode;
+  const scheme = parseColorScheme(gsettingsValue("color-scheme", env) ?? "");
+  if (scheme) return scheme;
+  return themeFromGtkTheme(gsettingsValue("gtk-theme", env)) ?? "dark";
+}
+
+/**
+ * Preference order: an explicit `CAIRN_THEME`/`EGO_THEME` value wins over the
+ * `theme.json` state file, which wins over the `system` default.
+ */
 export function preferredThemeMode(
   env: NodeJS.ProcessEnv = process.env,
 ): ThemeMode {
@@ -155,8 +180,23 @@ export function themeSwitchEnabled(env: NodeJS.ProcessEnv = process.env) {
 }
 
 /**
- * Read `theme=light|dark|system` from the fragment of the bundled home page.
- * Any other URL, host or fragment is ignored.
+ * True when switching to `mode` would load a different shell than the one
+ * Chrome is already using. Resolving first keeps `system` from restarting when
+ * the OS color-scheme already matches the running shell.
+ */
+export function themeRestartNeeded(
+  current: ResolvedTheme,
+  mode: ThemeMode,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return resolveTheme(mode, env) !== current;
+}
+
+/**
+ * Read `#theme=light|dark|system` from the bundled home page only. The URL must
+ * be the exact local `home.html` document (query allowed), and the fragment
+ * must be that single parameter: any other path, host, page or mixed fragment
+ * is ignored so ordinary in-page anchors never request a shell restart.
  */
 export function themeModeFromUrl(
   url: string,
@@ -166,12 +206,15 @@ export function themeModeFromUrl(
   try {
     const target = new URL(url);
     const base = new URL(home);
-    if (target.protocol !== base.protocol || target.pathname !== base.pathname)
+    if (target.protocol !== base.protocol || target.host !== base.host)
       return undefined;
-    if (target.host !== base.host) return undefined;
-    const params = new URLSearchParams(target.hash.replace(/^#/, ""));
-    const mode = params.get("theme");
-    return isThemeMode(mode) ? mode : undefined;
+    if (
+      target.pathname !== base.pathname ||
+      !base.pathname.endsWith("/home.html")
+    )
+      return undefined;
+    const match = /^#theme=(system|light|dark)$/.exec(target.hash);
+    return match ? (match[1] as ThemeMode) : undefined;
   } catch {
     return undefined;
   }

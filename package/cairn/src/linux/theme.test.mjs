@@ -18,6 +18,8 @@ import {
   preferredThemeMode,
   readThemePreference,
   resolveTheme,
+  themeFromGtkTheme,
+  themeRestartNeeded,
   themeDirectoryFor,
   themeModeFromUrl,
   themePreferencePath,
@@ -54,6 +56,11 @@ test("theme modes and color-scheme parsing", () => {
   assert.equal(parseColorScheme("garbage"), undefined);
   assert.equal(resolveTheme("light"), "light");
   assert.equal(resolveTheme("dark"), "dark");
+  assert.equal(themeFromGtkTheme("'Yaru'"), "light");
+  assert.equal(themeFromGtkTheme("'Yaru-dark'"), "dark");
+  assert.equal(themeFromGtkTheme("Adwaita-dark\n"), "dark");
+  assert.equal(themeFromGtkTheme(""), undefined);
+  assert.equal(themeFromGtkTheme(undefined), undefined);
 });
 
 test("the preference defaults to system and is stored atomically", async () => {
@@ -93,18 +100,28 @@ test("a malformed preference falls back to system", async () => {
   });
 });
 
-test("CAIRN_THEME overrides the stored preference", async () => {
+test("preference order is explicit env, then state, then system", async () => {
   await withState(async (directory) => {
-    const env = envFor(directory, { CAIRN_THEME: "light" });
-    await writeThemePreference("dark", env);
-    assert.equal(environmentTheme(env), "light");
-    assert.equal(preferredThemeMode(env), "light");
+    const stored = envFor(directory);
+    assert.equal(preferredThemeMode(stored), "system");
+    await writeThemePreference("dark", stored);
+    assert.equal(preferredThemeMode(stored), "dark");
+    const forced = envFor(directory, { CAIRN_THEME: "light" });
+    assert.equal(environmentTheme(forced), "light");
+    assert.equal(preferredThemeMode(forced), "light");
     assert.equal(environmentTheme({ CAIRN_THEME: "sepia" }), undefined);
     assert.equal(
       preferredThemeMode(envFor(directory, { CAIRN_THEME: "sepia" })),
       "dark",
     );
   });
+});
+
+test("a resolved shell that already matches does not restart", () => {
+  assert.equal(themeRestartNeeded("dark", "dark"), false);
+  assert.equal(themeRestartNeeded("light", "light"), false);
+  assert.equal(themeRestartNeeded("dark", "light"), true);
+  assert.equal(themeRestartNeeded("light", "dark"), true);
 });
 
 test("state directory mirrors the Linux state root", () => {
@@ -136,7 +153,22 @@ test("only the bundled home page fragment requests a theme", () => {
   assert.equal(themeModeFromUrl(`${home}#theme=sepia`, home), undefined);
   assert.equal(themeModeFromUrl(`${home}#tasks`, home), undefined);
   assert.equal(
+    themeModeFromUrl(`${home}#theme=light&view=tasks`, home),
+    undefined,
+  );
+  assert.equal(
+    themeModeFromUrl(`${home}#view=tasks&theme=light`, home),
+    undefined,
+  );
+  assert.equal(
     themeModeFromUrl("https://example.com/#theme=light", home),
+    undefined,
+  );
+  assert.equal(
+    themeModeFromUrl(
+      pathToFileURL(join(tmpdir(), "home.html")).href + "#theme=light",
+      home,
+    ),
     undefined,
   );
   assert.equal(themeModeFromUrl(`${home}#theme=light`, undefined), undefined);

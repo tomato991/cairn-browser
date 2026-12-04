@@ -133,6 +133,19 @@ test("open applies CAIRN_THEME to an already-running host", async () => {
   assert.deepEqual(calls[0].args, ["light"]);
 });
 
+test("CAIRN_THEME also seeds the home page so both shells agree", async () => {
+  const { calls, connect } = fixture([
+    { id: 7, name: "Cairn", ownership: "agent" },
+  ]);
+  await openLinuxWindow(undefined, connect, { CAIRN_THEME: "dark" });
+  assert.deepEqual(calls[0], {
+    method: "setTheme",
+    spaceId: null,
+    args: ["dark"],
+  });
+  assert.match(calls[2].args[0], /#theme=dark$/);
+});
+
 test("open keeps existing tabs when the space is reused", async () => {
   const { calls, connect } = fixture([
     { id: 7, name: "Cairn", ownership: "agent" },
