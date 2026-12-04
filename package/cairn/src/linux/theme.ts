@@ -205,16 +205,40 @@ export function themeModeFromUrl(
   if (!home) return undefined;
   try {
     const target = new URL(url);
-    const base = new URL(home);
-    if (target.protocol !== base.protocol || target.host !== base.host)
-      return undefined;
-    if (
-      target.pathname !== base.pathname ||
-      !base.pathname.endsWith("/home.html")
-    )
-      return undefined;
+    if (!isHomeDocument(target, new URL(home))) return undefined;
     const match = /^#theme=(system|light|dark)$/.exec(target.hash);
     return match ? (match[1] as ThemeMode) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function isHomeDocument(target: URL, base: URL): boolean {
+  return (
+    target.protocol === base.protocol &&
+    target.host === base.host &&
+    target.pathname === base.pathname &&
+    base.pathname.endsWith("/home.html")
+  );
+}
+
+/**
+ * Rewrite a bundled home URL so the query carries the resolved shell theme and
+ * the fragment is dropped. Other query values (telemetry, view state) survive.
+ * Non-home URLs, and any URL when `home` is unknown, return undefined.
+ */
+export function themeUrlWithResolved(
+  url: string,
+  resolved: ResolvedTheme,
+  home: string | undefined,
+): string | undefined {
+  if (!home) return undefined;
+  try {
+    const target = new URL(url);
+    if (!isHomeDocument(target, new URL(home))) return undefined;
+    target.searchParams.set("theme", resolved);
+    target.hash = "";
+    return target.href;
   } catch {
     return undefined;
   }

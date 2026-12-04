@@ -38,6 +38,7 @@ import {
   themeModeFromUrl,
   themeRestartNeeded,
   themeSwitchEnabled,
+  themeUrlWithResolved,
   writeThemePreference,
   type ThemeApplyResult,
   type ThemeMode,
@@ -376,6 +377,27 @@ export class LinuxHost {
   /** Installed by runLinuxHost; owns the controlled Chrome restart. */
   setThemeHandler(handler: (mode: ThemeMode) => Promise<ThemeApplyResult>) {
     this.themeHandler = handler;
+  }
+
+  /**
+   * Write the resolved shell into every home tab URL before a theme restart.
+   * A restored tab then loads `?theme=<resolved>` directly, so a fast restart
+   * cannot fall back to a localStorage write that never reached disk.
+   */
+  stageHomeTheme(resolved: ResolvedTheme): void {
+    const home = homeUrl();
+    if (!home) return;
+    let changed = false;
+    for (const tabs of this.spaceTabs.values()) {
+      for (const tab of tabs.values()) {
+        const next = themeUrlWithResolved(tab.url, resolved, home);
+        if (next && next !== tab.url) {
+          tab.url = next;
+          changed = true;
+        }
+      }
+    }
+    if (changed) this.persistSoon();
   }
 
   /** Persist a theme mode and restart Chrome into the matching shell. */
@@ -4221,6 +4243,9 @@ export async function runLinuxHost(directory: string) {
     const before = currentShell;
     await writeThemePreference(mode);
     const resolved = resolveTheme(mode);
+    // Stage before the restart snapshot so restored home tabs carry the
+    // resolved theme in their URL rather than relying on localStorage.
+    host?.stageHomeTheme(resolved);
     if (!themeRestartNeeded(before, mode))
       return { mode, resolved, restarted: false };
     if (stopping || recovering || crashTimer)

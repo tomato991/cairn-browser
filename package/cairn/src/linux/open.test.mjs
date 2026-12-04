@@ -112,7 +112,7 @@ test("open creates the task space and closes its placeholder tab", async () => {
   assert.match(calls[2].args[0], /^file:\/\/.*\/assets\/home\.html\?/);
   const home = new URL(calls[2].args[0]);
   assert.equal(home.searchParams.get("chrome"), "158.0.8127.36");
-  assert.equal(home.searchParams.has("theme"), false);
+  assert.match(home.searchParams.get("theme"), /^(light|dark)$/);
   assert.equal(home.searchParams.get("sessions"), "2");
   assert.match(home.searchParams.get("uptime"), /^\d{2}:\d{2}:\d{2}$/);
   assert.deepEqual(calls[1].args, ["Cairn"]);
@@ -143,7 +143,19 @@ test("CAIRN_THEME also seeds the home page so both shells agree", async () => {
     spaceId: null,
     args: ["dark"],
   });
-  assert.match(calls[2].args[0], /#theme=dark$/);
+  const home = new URL(calls[2].args[0]);
+  assert.equal(home.searchParams.get("theme"), "dark");
+  assert.equal(home.hash, "");
+});
+
+test("open seeds the resolved theme even without CAIRN_THEME", async () => {
+  const { calls, connect } = fixture([
+    { id: 7, name: "Cairn", ownership: "agent" },
+  ]);
+  await openLinuxWindow(undefined, connect, {});
+  const home = new URL(calls[1].args[0]);
+  assert.match(home.searchParams.get("theme"), /^(light|dark)$/);
+  assert.equal(home.hash, "");
 });
 
 test("open keeps existing tabs when the space is reused", async () => {

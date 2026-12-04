@@ -4,11 +4,23 @@
   <script>
     (function () {
       var choice = "system";
+      var fromQuery = null;
       try {
-        var stored = localStorage.getItem("cairn-theme");
-        if (stored === "light" || stored === "dark" || stored === "system")
-          choice = stored;
+        var requested = new URLSearchParams(location.search).get("theme");
+        if (requested === "light" || requested === "dark") fromQuery = requested;
       } catch (error) {}
+      if (fromQuery) {
+        choice = fromQuery;
+        try {
+          localStorage.setItem("cairn-theme", fromQuery);
+        } catch (error) {}
+      } else {
+        try {
+          var stored = localStorage.getItem("cairn-theme");
+          if (stored === "light" || stored === "dark" || stored === "system")
+            choice = stored;
+        } catch (error) {}
+      }
       var theme =
         choice === "system"
           ? window.matchMedia("(prefers-color-scheme: light)").matches
@@ -645,7 +657,7 @@
       </section>
 
       <footer class="statusbar">
-        <span>Cairn 0.2.4 &middot; Linux</span>
+        <span>Cairn 0.2.5 &middot; Linux</span>
         <span id="theme-status" class="theme-status" hidden></span>
         <span>MIT &middot; local-only</span>
       </footer>
@@ -670,10 +682,19 @@
       );
       var themeTimer;
       var themeStatusTimer;
+      var themeUrlTimer;
 
       function readThemeHash() {
         var match = /^#?theme=(system|light|dark)$/.exec(location.hash);
         return match ? match[1] : null;
+      }
+
+      function readThemeQuery() {
+        try {
+          var value = new URLSearchParams(location.search).get("theme");
+          if (value === "light" || value === "dark") return value;
+        } catch (error) {}
+        return null;
       }
 
       function showThemeStatus(text) {
@@ -729,21 +750,39 @@
         } catch (error) {}
       }
 
+      // The resolved theme belongs in the query so the URL itself is the
+      // durable source. It survives a fast Chrome restart that loses an
+      // unflushed file:// localStorage write.
+      function persistThemeInUrl(resolved) {
+        try {
+          var rest = new URLSearchParams(location.search);
+          rest.delete("theme");
+          var query = "theme=" + resolved;
+          var trailing = rest.toString();
+          if (trailing) query += "&" + trailing;
+          history.replaceState(null, "", location.pathname + "?" + query);
+        } catch (error) {}
+      }
+
       function setTheme(choice) {
+        var resolved = resolveTheme(choice);
         try {
           localStorage.setItem(THEME_KEY, choice);
         } catch (error) {}
         syncTheme(choice, true);
         // The host watches Page.navigatedWithinDocument for this fragment and
-        // restarts Chrome into the matching shell theme. Drop it right after so
-        // a reload or a later navigation never replays the same request.
+        // restarts Chrome into the matching shell theme. The query written
+        // below replaces it once the host has had time to see the fragment.
         if (location.hash !== "#theme=" + choice) {
           var scrollX = window.scrollX;
           var scrollY = window.scrollY;
           location.hash = "theme=" + choice;
           window.scrollTo(scrollX, scrollY);
         }
-        window.setTimeout(clearThemeHash, 120);
+        window.clearTimeout(themeUrlTimer);
+        themeUrlTimer = window.setTimeout(function () {
+          persistThemeInUrl(resolved);
+        }, 200);
         showThemeStatus("Applying browser theme\u2026");
       }
 
@@ -779,17 +818,20 @@
         if (storedTheme() === "system") syncTheme("system", true);
       });
 
-      syncTheme(storedTheme(), false);
-
-      // A restart keeps the requesting fragment in the restored URL. Apply it
-      // once, then drop it so the host does not see the same request again.
-      var initialTheme = readThemeHash();
+      // Priority: `?theme=` > localStorage > system. A valid query also seeds
+      // localStorage so the two sources agree on the next load.
+      var initialTheme = readThemeQuery() || readThemeHash();
       if (initialTheme) {
         try {
           localStorage.setItem(THEME_KEY, initialTheme);
         } catch (error) {}
         syncTheme(initialTheme, false);
-        clearThemeHash();
+        if (readThemeHash()) clearThemeHash();
+        // Older restarts restored a `#theme=` fragment; normalize it to the
+        // durable query form. A query is already the source of truth.
+        if (!readThemeQuery()) persistThemeInUrl(resolveTheme(initialTheme));
+      } else {
+        syncTheme(storedTheme(), false);
       }
 
       var views = ["home", "tasks", "network", "security"];
@@ -821,8 +863,9 @@
       });
       window.addEventListener("hashchange", function () {
         // `#theme=...` is a host request, not a view change.
-        if (readThemeHash()) {
-          window.setTimeout(clearThemeHash, 120);
+        var requested = readThemeHash();
+        if (requested) {
+          if (requested !== storedTheme()) setTheme(requested);
           return;
         }
         setView(location.hash.slice(1), false);

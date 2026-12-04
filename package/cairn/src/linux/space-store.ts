@@ -13,6 +13,7 @@ import {
   unlink,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { homeUrl } from "./assets.js";
 
 export const STATE_VERSION = 1;
 export const MAX_STATE_BYTES = 1024 * 1024;
@@ -66,9 +67,26 @@ export type PersistedState = {
   spaces: PersistedSpace[];
 };
 
-function safeUrl(value: unknown): string {
+function safeUrl(value: unknown, home?: string): string {
   const text = String(value ?? "").slice(0, 2048);
   if (text === "about:blank" || /^https?:\/\//i.test(text)) return text;
+  // The bundled home page is the only file: URL worth restoring; its query
+  // carries the telemetry and the resolved theme across a host restart.
+  if (home) {
+    try {
+      const target = new URL(text);
+      const base = new URL(home);
+      if (
+        target.protocol === "file:" &&
+        target.host === base.host &&
+        target.pathname === base.pathname &&
+        base.pathname.endsWith("/home.html")
+      ) {
+        target.hash = "";
+        return target.href;
+      }
+    } catch {}
+  }
   return "about:blank";
 }
 
@@ -93,6 +111,7 @@ export function validateState(
   value: unknown,
   now = Date.now(),
   ttlMs = DEFAULT_TTL_MS,
+  home = homeUrl(),
 ): PersistedState {
   const state = value as PersistedState;
   if (!state || typeof state !== "object")
@@ -112,7 +131,7 @@ export function validateState(
   for (const space of state.spaces) {
     if (!validSpace(space)) throw new Error("state contains an invalid space");
     if (space.tabs.length > 20) throw new Error("state contains too many tabs");
-    for (const tab of space.tabs) tab.url = safeUrl(tab.url);
+    for (const tab of space.tabs) tab.url = safeUrl(tab.url, home);
   }
   return state;
 }

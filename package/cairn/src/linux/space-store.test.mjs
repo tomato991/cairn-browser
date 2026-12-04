@@ -16,6 +16,7 @@ import {
   STATE_VERSION,
   validateState,
 } from "../../dist/src/linux/space-store.js";
+import { homeUrl } from "../../dist/src/linux/assets.js";
 
 function state(overrides = {}) {
   return {
@@ -109,6 +110,20 @@ test("state validation rejects TTL, version and unsafe URLs", async () => {
     });
     const loaded = await store.load();
     assert.equal(loaded.spaces[0].tabs[0].url, "about:blank");
+
+    const home = homeUrl();
+    assert.ok(home);
+    const themed = state();
+    themed.spaces[0].tabs[0].url = `${home}?theme=dark&chrome=1#tasks`;
+    await writeFile(join(dir, "spaces.json"), JSON.stringify(themed), {
+      mode: 0o600,
+    });
+    const restored = await store.load();
+    const url = new URL(restored.spaces[0].tabs[0].url);
+    assert.equal(url.pathname, new URL(home).pathname);
+    assert.equal(url.searchParams.get("theme"), "dark");
+    assert.equal(url.searchParams.get("chrome"), "1");
+    assert.equal(url.hash, "");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

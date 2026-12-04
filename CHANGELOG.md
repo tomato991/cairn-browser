@@ -7,6 +7,19 @@ Cairn releases use `0.2.N`. The harness API and the printed Skill guide keep
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
+## 0.2.5 - 2026-12-04
+
+- Persist the page theme across shell restarts: the bundled home page now
+  prefers `?theme=light|dark` over localStorage and system, rewrites the query
+  to the resolved value 200 ms after a click, and seeds localStorage from a
+  valid query. A fast Chrome restart therefore no longer falls back to the
+  system palette when the `file://` localStorage write has not reached disk.
+- `cairn open` adds `theme=<resolved>` to the home URL alongside the telemetry
+  parameters, the host stages that URL into every home tab before a theme
+  restart, and the crash-recovery store accepts the bundled `home.html` file
+  URL (with its query) while still rejecting other `file:` URLs.
+- Bump to 0.2.5.
+
 ## 0.2.4 - 2026-12-04
 
 - Fix theme switching when the host process environment carries a one-launch

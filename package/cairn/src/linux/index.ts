@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { invalid } from "./task-spaces.js";
 import {
   environmentTheme,
+  preferredThemeMode,
   resolveTheme,
   writeThemePreference,
   type ResolvedTheme,
@@ -45,6 +46,7 @@ function readChromeVersion(): Promise<string> {
 
 /** Live values the home page renders in its Runtime panel. */
 export type HomeTelemetry = {
+  theme?: ResolvedTheme;
   chrome?: string;
   sessions?: number;
   uptime?: string;
@@ -52,6 +54,7 @@ export type HomeTelemetry = {
 
 function homeQuery(telemetry: HomeTelemetry): string {
   const params = new URLSearchParams();
+  if (telemetry.theme) params.set("theme", telemetry.theme);
   const chrome = telemetry.chrome?.trim();
   if (chrome) params.set("chrome", chrome);
   if (telemetry.sessions !== undefined)
@@ -138,7 +141,15 @@ export async function openLinuxWindow(
     // `CAIRN_THEME=light cairn open` is the screenshot/CI entry point: make an
     // already-running host match the requested shell before opening the tab.
     const requested = environmentTheme(env);
-    if (requested) await client.call("setTheme", null, [requested]);
+    let resolved: ResolvedTheme = resolveTheme(
+      requested ?? preferredThemeMode(env),
+      env,
+    );
+    if (requested) {
+      const applied = await client.call("setTheme", null, [requested]);
+      if (applied?.resolved === "light" || applied?.resolved === "dark")
+        resolved = applied.resolved;
+    }
     const { taskSpaces = [] } = await client.call("listTaskSpaces");
     let space = taskSpaces.find(
       (item: any) => item.name === "Cairn" && item.ownership === "agent",
@@ -146,12 +157,11 @@ export async function openLinuxWindow(
     const created = !space;
     if (!space) space = await client.call("createTaskSpace", null, ["Cairn"]);
     let target: string;
-    let homeTarget = false;
     if (url?.trim()) target = openTargetUrl(url);
-    else if (homeUrl()) {
-      homeTarget = true;
+    else if (homeUrl(env)) {
       const version = client.chromeVersion || (await readChromeVersion());
-      target = openTargetUrl(undefined, process.env, {
+      target = openTargetUrl(undefined, env, {
+        theme: resolved,
         chrome: version && version !== "unknown" ? version : "Chrome/CDP",
         sessions: taskSpaces.length + (created ? 1 : 0),
         uptime: client.startedAt
@@ -159,9 +169,6 @@ export async function openLinuxWindow(
           : undefined,
       });
     } else target = "about:blank";
-    // `CAIRN_THEME` also seeds the page so the cockpit and the shell agree on
-    // the first frame; the page clears the fragment once it applies it.
-    if (homeTarget && requested) target += `#theme=${requested}`;
     const tab = await client.call("createTab", space.id, [target]);
     setWindowIcon(Boolean(client.headless));
     if (created) {

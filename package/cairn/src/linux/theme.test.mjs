@@ -22,6 +22,7 @@ import {
   themeRestartNeeded,
   themeDirectoryFor,
   themeModeFromUrl,
+  themeUrlWithResolved,
   themePreferencePath,
   themeStateDirectory,
   themeSwitchEnabled,
@@ -194,6 +195,42 @@ test("only the bundled home page fragment requests a theme", () => {
     undefined,
   );
   assert.equal(themeModeFromUrl(`${home}#theme=light`, undefined), undefined);
+});
+
+test("home URLs carry the resolved theme in the query", () => {
+  const home = pathToFileURL(join(pkgRoot, "assets", "home.html")).href;
+  const next = new URL(
+    themeUrlWithResolved(
+      `${home}?chrome=1&sessions=2#theme=dark`,
+      "light",
+      home,
+    ),
+  );
+  assert.equal(next.searchParams.get("theme"), "light");
+  assert.equal(next.searchParams.get("chrome"), "1");
+  assert.equal(next.searchParams.get("sessions"), "2");
+  assert.equal(next.hash, "");
+  assert.equal(next.pathname, new URL(home).pathname);
+  assert.equal(
+    themeUrlWithResolved(`${home}#tasks`, "dark", home).endsWith("#tasks"),
+    false,
+  );
+  assert.equal(
+    themeUrlWithResolved("https://example.com/", "dark", home),
+    undefined,
+  );
+  assert.equal(
+    themeUrlWithResolved(
+      pathToFileURL(join(tmpdir(), "home.html")).href,
+      "dark",
+      home,
+    ),
+    undefined,
+  );
+  assert.equal(
+    themeUrlWithResolved(`${home}?theme=dark`, "dark", undefined),
+    undefined,
+  );
 });
 
 test("CAIRN_THEME_SWITCH=0 disables automatic restarts", () => {
