@@ -1,0 +1,252 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 540" width="1200" height="540" role="img" aria-labelledby="themes-sec-title themes-sec-desc">
+  <title id="themes-sec-title">Cairn Studio Themes, Cinema Command Deck, and 3-Layer Defense-in-Depth</title>
+  <desc id="themes-sec-desc">Two-panel diagram displaying the 6 Cairn Studio Themes plus system auto and home.html Cinema Command Deck on the left, and the 3-layer defense-in-depth security model on the right.</desc>
+  <defs>
+    <radialGradient id="obs-bg" cx="0.28" cy="0.20" r="0.92">
+      <stop offset="0%" stop-color="#161D2D" />
+      <stop offset="52%" stop-color="#0B0F19" />
+      <stop offset="100%" stop-color="#06080E" />
+    </radialGradient>
+    <linearGradient id="bevel-stroke" x1="8" y1="8" x2="1192" y2="532" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34" />
+      <stop offset="32%" stop-color="#64D2FF" stop-opacity="0.48" />
+      <stop offset="68%" stop-color="#34D399" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.05" />
+    </linearGradient>
+    <linearGradient id="panel-bevel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22" />
+      <stop offset="45%" stop-color="#64D2FF" stop-opacity="0.26" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.05" />
+    </linearGradient>
+    <radialGradient id="ambient-glow" cx="0.5" cy="0.5" r="0.52">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.13" />
+      <stop offset="58%" stop-color="#34D399" stop-opacity="0.05" />
+      <stop offset="100%" stop-color="#06080E" stop-opacity="0" />
+    </radialGradient>
+    <pattern id="subtle-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#94A3B8" stroke-opacity="0.045" stroke-width="1" />
+    </pattern>
+    <clipPath id="frame-clip">
+      <rect x="8" y="8" width="1184" height="524" rx="22" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#frame-clip)" font-family="'IBM Plex Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif">
+    <rect x="8" y="8" width="1184" height="524" rx="22" fill="url(#obs-bg)" />
+    <rect x="8" y="8" width="1184" height="524" rx="22" fill="url(#subtle-grid)" />
+    <ellipse cx="600" cy="270" rx="520" ry="220" fill="url(#ambient-glow)" />
+
+    <!-- Header -->
+    <g transform="translate(28, 22)">
+      <rect x="0" y="2" width="38" height="38" rx="9" fill="#0B0F19" stroke="url(#bevel-stroke)" stroke-width="1.2" />
+      <g transform="translate(1, 1) scale(0.07)">
+        <polygon points="159,346 256,333 256,424 152,424" fill="#64748B" />
+        <polygon points="256,333 353,320 360,424 256,424" fill="#1E293B" />
+        <polygon points="159,327 353,301 352,310 160,336" fill="#64D2FF" />
+        <polygon points="196,199 256,191 256,303 162,316" fill="#E2E8F0" />
+        <polygon points="256,191 316,199 350,290 256,303" fill="#64748B" />
+        <polygon points="256,104 202,162 208,184 256,177" fill="#F8FAFC" />
+        <polygon points="256,104 310,162 304,184 256,177" fill="#94A3B8" />
+        <polygon points="256,59 261,70 272,75 261,80 256,91 251,80 240,75 251,70" fill="#E0F7FF" />
+      </g>
+      <text x="50" y="21" fill="#F4F6FA" font-size="18" font-weight="700">Cinema Command Deck, 6 Studio Themes &amp; Defense-in-Depth</text>
+      <text x="50" y="39" fill="#9AA9BE" font-size="12">Zero-distraction operator studio paired with 3-layer default-deny agent security boundaries</text>
+
+      <rect x="876" y="6" width="268" height="28" rx="14" fill="#0B221D" stroke="#34D399" stroke-opacity="0.52" />
+      <circle cx="892" cy="20" r="3.5" fill="#34D399" />
+      <text x="904" y="24" fill="#A7F3D0" font-size="11.5" font-weight="700">Default-Deny · 0 Plaintext Leaks</text>
+    </g>
+
+    <line x1="28" y1="74" x2="1172" y2="74" stroke="#FFFFFF" stroke-opacity="0.08" />
+
+    <!-- LEFT PANEL: 2x3 Studio Themes + Command Deck -->
+    <g transform="translate(28, 90)">
+      <rect x="0" y="0" width="558" height="422" rx="16" fill="#111827" fill-opacity="0.82" stroke="url(#panel-bevel)" stroke-width="1.3" />
+      <text x="20" y="27" fill="#64D2FF" font-size="11" font-weight="700" letter-spacing="1.0">6 STUDIO THEMES + SYSTEM AUTO</text>
+      <text x="414" y="27" fill="#9AA9BE" font-size="11" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">cairn theme &lt;id&gt;</text>
+      <line x1="20" y1="38" x2="538" y2="38" stroke="#FFFFFF" stroke-opacity="0.08" />
+
+      <!-- Row 1 of 2x3 Browser Previews (y=50..168) -->
+      <!-- 1. dark Obsidian -->
+      <g transform="translate(20, 50)">
+        <rect x="0" y="0" width="164" height="118" rx="10" fill="#0B0D12" stroke="#64D2FF" stroke-opacity="0.55" stroke-width="1.3" />
+        <rect x="0" y="0" width="164" height="22" rx="10" fill="#13161E" />
+        <rect x="0" y="14" width="164" height="8" fill="#13161E" />
+        <circle cx="12" cy="11" r="2.8" fill="#FB7185" />
+        <circle cx="21" cy="11" r="2.8" fill="#FBBF24" />
+        <circle cx="30" cy="11" r="2.8" fill="#34D399" />
+        <rect x="42" y="6" width="110" height="10" rx="5" fill="#1B202C" />
+        <rect x="12" y="32" width="140" height="32" rx="6" fill="#13161E" stroke="#64D2FF" stroke-opacity="0.28" />
+        <rect x="20" y="40" width="44" height="6" rx="3" fill="#64D2FF" />
+        <rect x="20" y="51" width="92" height="5" rx="2.5" fill="#9AA9BE" fill-opacity="0.45" />
+        <text x="12" y="86" fill="#F4F6FA" font-size="12" font-weight="700">dark · Obsidian</text>
+        <text x="12" y="104" fill="#64D2FF" font-size="10.5" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">#0B0D12 / #64D2FF</text>
+      </g>
+
+      <!-- 2. light Alabaster -->
+      <g transform="translate(197, 50)">
+        <rect x="0" y="0" width="164" height="118" rx="10" fill="#F2F4F8" stroke="#0284C7" stroke-opacity="0.7" stroke-width="1.3" />
+        <rect x="0" y="0" width="164" height="22" rx="10" fill="#FFFFFF" />
+        <rect x="0" y="14" width="164" height="8" fill="#FFFFFF" />
+        <circle cx="12" cy="11" r="2.8" fill="#DC2626" />
+        <circle cx="21" cy="11" r="2.8" fill="#D97706" />
+        <circle cx="30" cy="11" r="2.8" fill="#059669" />
+        <rect x="42" y="6" width="110" height="10" rx="5" fill="#E6EAF1" />
+        <rect x="12" y="32" width="140" height="32" rx="6" fill="#FFFFFF" stroke="#0284C7" stroke-opacity="0.3" />
+        <rect x="20" y="40" width="44" height="6" rx="3" fill="#0284C7" />
+        <rect x="20" y="51" width="92" height="5" rx="2.5" fill="#475569" fill-opacity="0.45" />
+        <text x="12" y="86" fill="#0F172A" font-size="12" font-weight="700">light · Alabaster</text>
+        <text x="12" y="104" fill="#0369A1" font-size="10.5" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">#F2F4F8 / #0284C7</text>
+      </g>
+
+      <!-- 3. aurora Aurora -->
+      <g transform="translate(374, 50)">
+        <rect x="0" y="0" width="164" height="118" rx="10" fill="#070D16" stroke="#2DD4BF" stroke-opacity="0.58" stroke-width="1.3" />
+        <rect x="0" y="0" width="164" height="22" rx="10" fill="#0D1826" />
+        <rect x="0" y="14" width="164" height="8" fill="#0D1826" />
+        <circle cx="12" cy="11" r="2.8" fill="#FB7185" />
+        <circle cx="21" cy="11" r="2.8" fill="#FBBF24" />
+        <circle cx="30" cy="11" r="2.8" fill="#34D399" />
+        <rect x="42" y="6" width="110" height="10" rx="5" fill="#132236" />
+        <rect x="12" y="32" width="140" height="32" rx="6" fill="#0D1826" stroke="#2DD4BF" stroke-opacity="0.32" />
+        <rect x="20" y="40" width="44" height="6" rx="3" fill="#2DD4BF" />
+        <rect x="20" y="51" width="92" height="5" rx="2.5" fill="#8EC5D6" fill-opacity="0.48" />
+        <text x="12" y="86" fill="#ECFEFF" font-size="12" font-weight="700">aurora · Aurora</text>
+        <text x="12" y="104" fill="#5EEAD4" font-size="10.5" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">#070D16 / #2DD4BF</text>
+      </g>
+
+      <!-- Row 2 of 2x3 Browser Previews (y=182..300) -->
+      <!-- 4. amber Noir Gold -->
+      <g transform="translate(20, 182)">
+        <rect x="0" y="0" width="164" height="118" rx="10" fill="#100D0B" stroke="#F5B041" stroke-opacity="0.58" stroke-width="1.3" />
+        <rect x="0" y="0" width="164" height="22" rx="10" fill="#1A1612" />
+        <rect x="0" y="14" width="164" height="8" fill="#1A1612" />
+        <circle cx="12" cy="11" r="2.8" fill="#FB7185" />
+        <circle cx="21" cy="11" r="2.8" fill="#FBBF24" />
+        <circle cx="30" cy="11" r="2.8" fill="#4ADE80" />
+        <rect x="42" y="6" width="110" height="10" rx="5" fill="#241F1A" />
+        <rect x="12" y="32" width="140" height="32" rx="6" fill="#1A1612" stroke="#F5B041" stroke-opacity="0.32" />
+        <rect x="20" y="40" width="44" height="6" rx="3" fill="#F5B041" />
+        <rect x="20" y="51" width="92" height="5" rx="2.5" fill="#B9AA98" fill-opacity="0.48" />
+        <text x="12" y="86" fill="#F9F4EC" font-size="12" font-weight="700">amber · Noir Gold</text>
+        <text x="12" y="104" fill="#F5B041" font-size="10.5" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">#100D0B / #F5B041</text>
+      </g>
+
+      <!-- 5. crimson Velvet Rose -->
+      <g transform="translate(197, 182)">
+        <rect x="0" y="0" width="164" height="118" rx="10" fill="#110A0E" stroke="#F472B6" stroke-opacity="0.58" stroke-width="1.3" />
+        <rect x="0" y="0" width="164" height="22" rx="10" fill="#1D1118" />
+        <rect x="0" y="14" width="164" height="8" fill="#1D1118" />
+        <circle cx="12" cy="11" r="2.8" fill="#FDA4AF" />
+        <circle cx="21" cy="11" r="2.8" fill="#FBBF24" />
+        <circle cx="30" cy="11" r="2.8" fill="#4ADE80" />
+        <rect x="42" y="6" width="110" height="10" rx="5" fill="#281822" />
+        <rect x="12" y="32" width="140" height="32" rx="6" fill="#1D1118" stroke="#F472B6" stroke-opacity="0.34" />
+        <rect x="20" y="40" width="44" height="6" rx="3" fill="#F472B6" />
+        <rect x="20" y="51" width="92" height="5" rx="2.5" fill="#CE9FB6" fill-opacity="0.48" />
+        <text x="12" y="86" fill="#FDF2F8" font-size="12" font-weight="700">crimson · Velvet Rose</text>
+        <text x="12" y="104" fill="#F472B6" font-size="10.5" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">#110A0E / #F472B6</text>
+      </g>
+
+      <!-- 6. paper Sandstone -->
+      <g transform="translate(374, 182)">
+        <rect x="0" y="0" width="164" height="118" rx="10" fill="#F1ECE4" stroke="#B45309" stroke-opacity="0.68" stroke-width="1.3" />
+        <rect x="0" y="0" width="164" height="22" rx="10" fill="#FCFAF6" />
+        <rect x="0" y="14" width="164" height="8" fill="#FCFAF6" />
+        <circle cx="12" cy="11" r="2.8" fill="#B91C1C" />
+        <circle cx="21" cy="11" r="2.8" fill="#B45309" />
+        <circle cx="30" cy="11" r="2.8" fill="#15803D" />
+        <rect x="42" y="6" width="110" height="10" rx="5" fill="#E5DED3" />
+        <rect x="12" y="32" width="140" height="32" rx="6" fill="#FCFAF6" stroke="#B45309" stroke-opacity="0.32" />
+        <rect x="20" y="40" width="44" height="6" rx="3" fill="#B45309" />
+        <rect x="20" y="51" width="92" height="5" rx="2.5" fill="#57534E" fill-opacity="0.45" />
+        <text x="12" y="86" fill="#1C1917" font-size="12" font-weight="700">paper · Sandstone</text>
+        <text x="12" y="104" fill="#9A3412" font-size="10.5" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">#F1ECE4 / #B45309</text>
+      </g>
+
+      <!-- Bottom Cinema Command Deck Bar -->
+      <g transform="translate(20, 316)">
+        <rect x="0" y="0" width="518" height="88" rx="11" fill="#0B1322" stroke="#64D2FF" stroke-opacity="0.38" />
+        <text x="16" y="24" fill="#F4F6FA" font-size="13.5" font-weight="700">home.html Cinema Command Deck + system Sync</text>
+        <text x="16" y="43" fill="#9AA9BE" font-size="11">Matches OS dark/light via system mode; live telemetry Neon HUD overlay</text>
+
+        <!-- Keycaps & Badges -->
+        <rect x="16" y="54" width="32" height="22" rx="5" fill="#1B2436" stroke="#64D2FF" stroke-opacity="0.6" />
+        <text x="32" y="69" text-anchor="middle" fill="#64D2FF" font-size="11.5" font-weight="800" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">M</text>
+        <text x="55" y="69" fill="#CBD5E1" font-size="11">Command Deck</text>
+
+        <rect x="150" y="54" width="82" height="22" rx="5" fill="#1B2436" stroke="#A78BFA" stroke-opacity="0.6" />
+        <text x="191" y="69" text-anchor="middle" fill="#DDD6FE" font-size="11" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">Cmd/Ctrl+K</text>
+        <text x="239" y="69" fill="#CBD5E1" font-size="11">Palette</text>
+
+        <rect x="292" y="54" width="84" height="22" rx="5" fill="#07271F" stroke="#34D399" stroke-opacity="0.6" />
+        <text x="334" y="69" text-anchor="middle" fill="#6EE7B7" font-size="11" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">Neon HUD</text>
+
+        <rect x="388" y="54" width="114" height="22" rx="5" fill="#1E293B" stroke="#94A3B8" stroke-opacity="0.4" />
+        <text x="445" y="69" text-anchor="middle" fill="#E2E8F0" font-size="10.5" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">system (OS)</text>
+      </g>
+    </g>
+
+    <!-- RIGHT PANEL: 3-Layer Defense-in-Depth -->
+    <g transform="translate(614, 90)">
+      <rect x="0" y="0" width="558" height="422" rx="16" fill="#111827" fill-opacity="0.82" stroke="url(#panel-bevel)" stroke-width="1.3" />
+      <text x="20" y="27" fill="#34D399" font-size="11" font-weight="700" letter-spacing="1.0">3-LAYER DEFENSE-IN-DEPTH SECURITY</text>
+      <text x="442" y="27" fill="#9AA9BE" font-size="11" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">SECURITY.md</text>
+      <line x1="20" y1="38" x2="538" y2="38" stroke="#FFFFFF" stroke-opacity="0.08" />
+
+      <!-- Layer 1 -->
+      <g transform="translate(20, 50)">
+        <rect x="0" y="0" width="518" height="106" rx="12" fill="#0B1322" stroke="#64D2FF" stroke-opacity="0.45" />
+        <rect x="14" y="12" width="128" height="20" rx="5" fill="#0D273B" stroke="#64D2FF" stroke-opacity="0.55" />
+        <text x="78" y="26" text-anchor="middle" fill="#64D2FF" font-size="10.5" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">LAYER 1 · DOM</text>
+        <text x="154" y="26" fill="#F4F6FA" font-size="13.5" font-weight="700">Prompt Injection &amp; Visual Occlusion Boundary</text>
+
+        <text x="16" y="51" fill="#7DD3FC" font-size="11" font-weight="700">TaintBit &amp; 2D Occlusion:</text>
+        <text x="168" y="51" fill="#CBD5E1" font-size="11">500 nodes p50 4.00ms · 20/20 Red-Team block (0 FP)</text>
+
+        <text x="16" y="71" fill="#7DD3FC" font-size="11" font-weight="700">Sandwich Shield:</text>
+        <text x="168" y="71" fill="#CBD5E1" font-size="11">Isolates untrusted page text from system directives</text>
+
+        <text x="16" y="91" fill="#7DD3FC" font-size="11" font-weight="700">Handoff Gate:</text>
+        <text x="168" y="91" fill="#CBD5E1" font-size="11">Deterministic human-in-the-loop pause (Auth / Captcha / Pay)</text>
+      </g>
+
+      <!-- Layer 2 -->
+      <g transform="translate(20, 174)">
+        <rect x="0" y="0" width="518" height="106" rx="12" fill="#0B1322" stroke="#F5B041" stroke-opacity="0.45" />
+        <rect x="14" y="12" width="154" height="20" rx="5" fill="#291E0D" stroke="#F5B041" stroke-opacity="0.55" />
+        <text x="91" y="26" text-anchor="middle" fill="#FCD34D" font-size="10.5" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">LAYER 2 · TRANSPORT</text>
+        <text x="180" y="26" fill="#F4F6FA" font-size="13.5" font-weight="700">Process, Pipe &amp; Network Isolation</text>
+
+        <text x="16" y="51" fill="#FDE68A" font-size="11" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">--remote-debugging-pipe:</text>
+        <text x="194" y="51" fill="#CBD5E1" font-size="11">FD pipe transport; no exposed localhost TCP port</text>
+
+        <text x="16" y="71" fill="#FDE68A" font-size="11" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">HostWriteBarrier:</text>
+        <text x="194" y="71" fill="#CBD5E1" font-size="11">Blocks unauthorized state/FS mutations in CoW workers</text>
+
+        <text x="16" y="91" fill="#FDE68A" font-size="11" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">SSRF Guard:</text>
+        <text x="194" y="91" fill="#CBD5E1" font-size="11">Blocks loopback, RFC1918 &amp; cloud metadata on redirects</text>
+      </g>
+
+      <!-- Layer 3 -->
+      <g transform="translate(20, 298)">
+        <rect x="0" y="0" width="518" height="106" rx="12" fill="#071F19" stroke="#34D399" stroke-opacity="0.52" />
+        <rect x="14" y="12" width="144" height="20" rx="5" fill="#063529" stroke="#34D399" stroke-opacity="0.6" />
+        <text x="86" y="26" text-anchor="middle" fill="#6EE7B7" font-size="10.5" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">LAYER 3 · VAULT</text>
+        <text x="170" y="26" fill="#F4F6FA" font-size="13.5" font-weight="700">Host Vault, Encryption &amp; Policy</text>
+
+        <text x="16" y="51" fill="#6EE7B7" font-size="11" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">{{cred:...}} Host Vault:</text>
+        <text x="194" y="51" fill="#D1FAE5" font-size="11">Injected at host boundary; 0 secret bytes in LLM ctx</text>
+
+        <text x="16" y="71" fill="#6EE7B7" font-size="11" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">0o700/0o600 AES-GCM:</text>
+        <text x="194" y="71" fill="#D1FAE5" font-size="11">Encrypted store &amp; PlaybookV2 zero-plaintext artifacts</text>
+
+        <text x="16" y="91" fill="#6EE7B7" font-size="11" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">Default-Deny Policy:</text>
+        <text x="194" y="91" fill="#D1FAE5" font-size="11">Explicit origin, file-path &amp; capability allowlists</text>
+      </g>
+    </g>
+
+    <!-- Outer Top-Lit Bevel Frame -->
+    <rect x="9" y="9" width="1182" height="522" rx="21" fill="none" stroke="url(#bevel-stroke)" stroke-width="2" />
+  </g>
+</svg>
