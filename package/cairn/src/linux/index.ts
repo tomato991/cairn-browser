@@ -38,14 +38,12 @@ function readChromeVersion(): Promise<string> {
 /** Live values the home page renders in its Runtime panel. */
 export type HomeTelemetry = {
   chrome?: string;
-  theme?: string;
   sessions?: number;
   uptime?: string;
 };
 
 function homeQuery(telemetry: HomeTelemetry): string {
   const params = new URLSearchParams();
-  params.set("theme", telemetry.theme?.trim() || "dark");
   const chrome = telemetry.chrome?.trim();
   if (chrome) params.set("chrome", chrome);
   if (telemetry.sessions !== undefined)
@@ -140,7 +138,6 @@ export async function openLinuxWindow(
       const version = client.chromeVersion || (await readChromeVersion());
       target = openTargetUrl(undefined, process.env, {
         chrome: version && version !== "unknown" ? version : "Chrome/CDP",
-        theme: "dark",
         sessions: taskSpaces.length + (created ? 1 : 0),
         uptime: client.startedAt
           ? formatUptime(Date.now() - client.startedAt)

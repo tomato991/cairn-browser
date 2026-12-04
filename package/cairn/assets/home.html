@@ -1,28 +1,52 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
 <head>
+  <script>
+    (function () {
+      var choice = "system";
+      try {
+        var stored = localStorage.getItem("cairn-theme");
+        if (stored === "light" || stored === "dark" || stored === "system")
+          choice = stored;
+      } catch (error) {}
+      var theme =
+        choice === "system"
+          ? window.matchMedia("(prefers-color-scheme: light)").matches
+            ? "light"
+            : "dark"
+          : choice;
+      document.documentElement.setAttribute("data-theme", theme);
+    })();
+  </script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cairn</title>
   <link rel="icon" type="image/svg+xml" href="./cairn.svg">
   <style>
     :root {
-      --bg: #0B1220;
-      --panel: #111A2B;
-      --raised: #16223A;
-      --text: #E8EDF7;
-      --muted: #94A3B8;
-      --border: #22314A;
-      --accent: #22C55E;
-      --ring: #22C55E;
-      --sidebar: #0E1626;
-      --divider: #1E2A40;
-      --grid: rgba(148, 163, 184, 0.04);
-      --card-hover: #16223A;
-      --card-hover-border: #2E4160;
+      --bg: #0A0A0C;
+      --panel: #141415;
+      --raised: #1C1C1E;
+      --text: #F5F5F7;
+      --muted: #A1A1AA;
+      --border: rgba(255, 255, 255, 0.08);
+      --accent: #0A84FF;
+      --success: #30D158;
+      --warn: #FF9F0A;
+      --danger: #FF453A;
+      --ring: var(--accent);
+      --sidebar: #0C0C0E;
+      --divider: rgba(255, 255, 255, 0.06);
+      --grid: rgba(255, 255, 255, 0.045);
+      --glow: #1C1C1E;
+      --card-hover: #1C1C1E;
+      --card-hover-border: rgba(255, 255, 255, 0.16);
+      --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 
       --glass-bg: color-mix(in srgb, var(--panel) 88%, transparent);
-      --glass-border: rgba(255, 255, 255, 0.07);
+      --glass-blur: blur(24px) saturate(180%);
+      --glass-border: rgba(255, 255, 255, 0.08);
       --glass-highlight: rgba(255, 255, 255, 0.06);
       --glass-focus: rgba(255, 255, 255, 0.1);
       --glass-shadow: 0 1px 2px rgba(0, 0, 0, 0.3),
@@ -30,25 +54,31 @@
       --ease: cubic-bezier(0.32, 0.72, 0, 1);
     }
     html[data-theme="light"] {
-      --bg: #F3F4F6;
+      --bg: #F5F5F7;
       --panel: #FFFFFF;
-      --raised: #E5E7EB;
-      --text: #111827;
-      --muted: #6B7280;
-      --border: #D1D5DB;
-      --accent: #16A34A;
-      --ring: #16A34A;
+      --raised: #E8E8ED;
+      --text: #1D1D1F;
+      --muted: #6E6E73;
+      --border: rgba(0, 0, 0, 0.08);
+      --accent: #007AFF;
+      --success: #34C759;
+      --warn: #FF9500;
+      --danger: #FF3B30;
+      --ring: var(--accent);
       --sidebar: #FFFFFF;
-      --divider: #D1D5DB;
-      --grid: transparent;
-      --card-hover: #E5E7EB;
-      --card-hover-border: #9CA3AF;
+      --divider: rgba(0, 0, 0, 0.06);
+      --grid: rgba(0, 0, 0, 0.04);
+      --glow: #FFFFFF;
+      --card-hover: #F0F0F4;
+      --card-hover-border: rgba(0, 0, 0, 0.16);
 
-      --glass-border: rgba(17, 24, 39, 0.08);
+      --glass-bg: color-mix(in srgb, var(--panel) 75%, transparent);
+      --glass-blur: blur(32px) saturate(200%);
+      --glass-border: rgba(0, 0, 0, 0.08);
       --glass-highlight: rgba(255, 255, 255, 0.9);
       --glass-focus: rgba(255, 255, 255, 0.95);
-      --glass-shadow: 0 1px 2px rgba(17, 24, 39, 0.06),
-        0 8px 24px -12px rgba(17, 24, 39, 0.18);
+      --glass-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.16),
+        0 2px 6px rgba(0, 0, 0, 0.06);
     }
     * { box-sizing: border-box; }
     html, body { height: 100%; }
@@ -62,14 +92,13 @@
       background:
         linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 40px 40px,
         linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 40px 40px,
-        radial-gradient(1200px 600px at 20% -10%, #16223A 0%, transparent 60%),
-        #0B1220;
+        radial-gradient(1200px 600px at 20% -10%, var(--glow) 0%, transparent 60%),
+        var(--bg);
       color: var(--text);
-      font: 400 13px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+      font: 400 13px/1.5 var(--font-ui);
       color-scheme: dark;
     }
     html[data-theme="light"] body {
-      background: var(--bg);
       color-scheme: light;
     }
     .visually-hidden {
@@ -81,7 +110,15 @@
       clip: rect(0 0 0 0);
       white-space: nowrap;
     }
-    :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    html.theme-transition,
+    html.theme-transition *,
+    html.theme-transition *::before,
+    html.theme-transition *::after {
+      transition: background-color 300ms var(--ease), color 300ms var(--ease),
+        border-color 300ms var(--ease), box-shadow 300ms var(--ease),
+        fill 300ms var(--ease), stroke 300ms var(--ease) !important;
+    }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { transition: none !important; animation: none !important; }
     }
@@ -90,7 +127,8 @@
     .glass {
       background: var(--panel);
       background: var(--glass-bg);
-      backdrop-filter: blur(20px) saturate(140%);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
       border: 1px solid var(--glass-border);
       box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
     }
@@ -149,7 +187,7 @@
       width: 3px;
       height: 20px;
       margin-top: -10px;
-      border-radius: 2px;
+      border-radius: 3px;
       background: var(--accent);
       opacity: 0;
       transform: scaleY(0.4);
@@ -165,10 +203,37 @@
       opacity: 1;
       transform: scaleY(1);
     }
+    .theme-toggle {
+      display: grid;
+      gap: 2px;
+      width: 48px;
+      margin-top: auto;
+      padding: 3px;
+      border: 1px solid var(--glass-border);
+      border-radius: 10px;
+      background: var(--raised);
+    }
+    .theme-choice {
+      padding: 5px 0;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--muted);
+      font: 500 8px/1 var(--font-ui);
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      transition: background-color 200ms var(--ease), color 200ms var(--ease);
+    }
+    .theme-choice:hover { color: var(--text); }
+    .theme-choice[aria-checked="true"] {
+      background: var(--panel);
+      color: var(--text);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    }
     .rail-status {
       display: grid;
       place-items: center;
-      margin-top: auto;
+      margin-top: 12px;
       width: 40px;
       height: 40px;
     }
@@ -177,7 +242,7 @@
       height: 8px;
       border-radius: 50%;
       background: var(--accent);
-      box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.16);
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent);
     }
 
     /* Main */
@@ -223,7 +288,7 @@
       border-radius: 8px;
       background: var(--raised);
       color: var(--muted);
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-family: var(--font-mono);
       font-size: 11px;
     }
     .state .dot { width: 6px; height: 6px; box-shadow: none; }
@@ -261,7 +326,7 @@
       border-radius: 10px;
       background: color-mix(in srgb, var(--bg) 70%, transparent);
       color: var(--text);
-      font: 400 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+      font: 400 13px/1.4 var(--font-ui);
       transition: border-color 200ms var(--ease);
     }
     .input-row input::placeholder { color: var(--muted); }
@@ -272,7 +337,7 @@
       border-radius: 10px;
       background: var(--raised);
       color: var(--text);
-      font: 600 12px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+      font: 600 12px/1 var(--font-ui);
       cursor: pointer;
       transition: color 200ms var(--ease), background-color 200ms var(--ease),
         border-color 200ms var(--ease);
@@ -300,12 +365,11 @@
       color: var(--text);
       text-decoration: none;
       transition: background-color 200ms var(--ease),
-        border-color 200ms var(--ease), transform 200ms var(--ease);
+        border-color 200ms var(--ease);
     }
     .card:hover {
       background: var(--card-hover);
       border-color: var(--card-hover-border);
-      transform: translateY(-1px);
     }
     .card strong { font-size: 13px; font-weight: 600; }
     .card span { font-size: 11px; font-weight: 500; color: var(--muted); }
@@ -324,7 +388,7 @@
       gap: 12px;
       padding: 8px 0;
       border-bottom: 1px solid var(--divider);
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-family: var(--font-mono);
       font-size: 11px;
     }
     .row:last-child { border-bottom: 0; padding-bottom: 0; }
@@ -344,7 +408,7 @@
     .empty-title { margin: 0; font-size: 15px; font-weight: 600; }
     .empty-meta {
       margin: 6px 0 0;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-family: var(--font-mono);
       font-size: 11px;
       color: var(--muted);
     }
@@ -355,7 +419,7 @@
       border-radius: 5px;
       background: var(--raised);
       color: var(--text);
-      font: 11px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+      font: 11px/1.6 var(--font-mono);
     }
     .caps { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
     .caps li {
@@ -408,7 +472,7 @@
       padding-top: 12px;
       border-top: 1px solid var(--divider);
       color: var(--muted);
-      font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+      font: 11px/1.5 var(--font-mono);
     }
     @media (max-width: 960px) {
       .workspace { grid-template-columns: 1fr; }
@@ -447,6 +511,11 @@
         </svg>
       </button>
     </nav>
+    <div class="theme-toggle" role="radiogroup" aria-label="Theme" aria-orientation="vertical">
+      <button class="theme-choice" type="button" role="radio" data-theme-choice="system" aria-checked="true">System</button>
+      <button class="theme-choice" type="button" role="radio" data-theme-choice="light" aria-checked="false" tabindex="-1">Light</button>
+      <button class="theme-choice" type="button" role="radio" data-theme-choice="dark" aria-checked="false" tabindex="-1">Dark</button>
+    </div>
     <div class="rail-status" title="Runtime online">
       <span class="dot"></span><span class="visually-hidden">Runtime online</span>
     </div>
@@ -571,7 +640,7 @@
       </section>
 
       <footer class="statusbar">
-        <span>Cairn 0.2.0 &middot; Linux</span>
+        <span>Cairn 0.2.1 &middot; Linux</span>
         <span>MIT &middot; local-only</span>
       </footer>
     </div>
@@ -580,14 +649,96 @@
   <script>
     (function () {
       var params = new URLSearchParams(location.search);
-      var theme = (params.get("theme") || "").trim();
-      if (theme === "light" || theme === "dark")
-        document.documentElement.setAttribute("data-theme", theme);
-      ["chrome", "theme", "sessions", "uptime"].forEach(function (key) {
+      ["chrome", "sessions", "uptime"].forEach(function (key) {
         var node = document.getElementById("t-" + key);
         if (!node) return;
         node.textContent = (params.get(key) || "").trim() || "\u2014";
       });
+
+      var root = document.documentElement;
+      var THEME_KEY = "cairn-theme";
+      var lightQuery = window.matchMedia("(prefers-color-scheme: light)");
+      var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+      var themeButtons = Array.prototype.slice.call(
+        document.querySelectorAll(".theme-toggle [data-theme-choice]"),
+      );
+      var themeTimer;
+
+      function storedTheme() {
+        try {
+          var value = localStorage.getItem(THEME_KEY);
+          if (value === "light" || value === "dark" || value === "system")
+            return value;
+        } catch (error) {}
+        return "system";
+      }
+
+      function resolveTheme(choice) {
+        if (choice === "light" || choice === "dark") return choice;
+        return lightQuery.matches ? "light" : "dark";
+      }
+
+      function syncTheme(choice, animate) {
+        var resolved = resolveTheme(choice);
+        root.setAttribute("data-theme", resolved);
+        themeButtons.forEach(function (button) {
+          var active = button.dataset.themeChoice === choice;
+          button.setAttribute("aria-checked", active ? "true" : "false");
+          button.tabIndex = active ? 0 : -1;
+        });
+        var value = document.getElementById("t-theme");
+        if (value)
+          value.textContent =
+            resolved.charAt(0).toUpperCase() + resolved.slice(1);
+        if (animate && !reduceMotion.matches) {
+          root.classList.add("theme-transition");
+          window.clearTimeout(themeTimer);
+          themeTimer = window.setTimeout(function () {
+            root.classList.remove("theme-transition");
+          }, 300);
+        }
+      }
+
+      function setTheme(choice) {
+        try {
+          localStorage.setItem(THEME_KEY, choice);
+        } catch (error) {}
+        syncTheme(choice, true);
+      }
+
+      themeButtons.forEach(function (button) {
+        button.addEventListener("click", function () {
+          setTheme(button.dataset.themeChoice);
+        });
+      });
+
+      var choices = themeButtons.map(function (button) {
+        return button.dataset.themeChoice;
+      });
+      document
+        .querySelector(".theme-toggle")
+        .addEventListener("keydown", function (event) {
+          var step =
+            event.key === "ArrowUp" || event.key === "ArrowLeft"
+              ? -1
+              : event.key === "ArrowDown" || event.key === "ArrowRight"
+                ? 1
+                : 0;
+          if (!step) return;
+          event.preventDefault();
+          var index = choices.indexOf(storedTheme());
+          if (index < 0) index = 0;
+          var next =
+            themeButtons[(index + step + choices.length) % choices.length];
+          next.focus();
+          setTheme(next.dataset.themeChoice);
+        });
+
+      lightQuery.addEventListener("change", function () {
+        if (storedTheme() === "system") syncTheme("system", true);
+      });
+
+      syncTheme(storedTheme(), false);
 
       var views = ["home", "tasks", "network", "security"];
       var sections = {};

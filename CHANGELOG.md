@@ -7,6 +7,18 @@ Cairn releases use `0.2.N`. The harness API and the printed Skill guide keep
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
+## 0.2.1 - 2026-12-04
+
+- Add a System/Light/Dark theme switch to the cockpit home page. The choice is
+  stored in `localStorage`, the first frame follows `prefers-color-scheme` with
+  no flash, System mode tracks OS changes live, and the rail segmented control
+  supports arrow keys and a 300 ms crossfade that respects reduced motion.
+- Restyle both palettes on the Neon token set (dark `#0A0A0C`, light
+  `#F5F5F7`), with glass blur, a 40 px grid, accent focus rings and monospace
+  telemetry; the bundled Chrome theme matches the new dark frame colours.
+- Drop the `?theme=` query override: the host no longer appends `theme=dark`
+  and the Runtime panel reports the resolved theme instead.
+
 ## 0.2.0 - 2026-12-04
 
 - Expand the MCP server to 12 browser tools, including the `auth_state` tool and

@@ -103,9 +103,9 @@ cairn doctor
 Build and install a self-contained `.deb` (bundles its own Node runtime):
 
 ```bash
-CAIRN_DEB_VERSION=0.2.0 sh skills/ego-browser/scripts/build-deb.sh
-sudo dpkg -i ~/Downloads/cairn_0.2.0_amd64.deb
-sudo dpkg -i ~/Downloads/cairn-ego-compat_0.2.0_amd64.deb   # optional ego-browser shim
+CAIRN_DEB_VERSION=0.2.1 sh skills/ego-browser/scripts/build-deb.sh
+sudo dpkg -i ~/Downloads/cairn_0.2.1_amd64.deb
+sudo dpkg -i ~/Downloads/cairn-ego-compat_0.2.1_amd64.deb   # optional ego-browser shim
 cairn doctor
 ```
 
@@ -281,7 +281,7 @@ the committed fixture benchmark):
 The numbers above are the only ones this project claims; rerun the benchmark on
 your machine rather than reusing them.
 
-## 0.2.0 stability
+## 0.2.1 stability
 
 Stable under semantic compatibility (changes would be a breaking release):
 

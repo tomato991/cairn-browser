@@ -4,15 +4,15 @@
   "version": "1.0.0",
   "theme": {
     "colors": {
-      "frame": [15, 23, 42],
-      "frame_inactive": [13, 20, 36],
-      "toolbar": [17, 26, 43],
-      "tab_text": [232, 237, 247],
-      "tab_background_text": [148, 163, 184],
-      "bookmark_text": [232, 237, 247],
-      "ntp_background": [11, 18, 32],
-      "ntp_text": [232, 237, 247],
-      "button_background": [34, 197, 94]
+      "frame": [10, 10, 12],
+      "frame_inactive": [16, 16, 18],
+      "toolbar": [20, 20, 21],
+      "tab_text": [245, 245, 247],
+      "tab_background_text": [161, 161, 170],
+      "bookmark_text": [245, 245, 247],
+      "ntp_background": [10, 10, 12],
+      "ntp_text": [245, 245, 247],
+      "button_background": [10, 132, 255]
     },
     "properties": {
       "ntp_logo_alternate": 1

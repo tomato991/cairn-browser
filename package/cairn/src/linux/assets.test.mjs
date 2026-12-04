@@ -54,10 +54,27 @@ test("the build copies the icon, home page and theme manifest", async () => {
     ),
   );
   assert.equal(themeManifest.manifest_version, 3);
-  assert.deepEqual(themeManifest.theme.colors.frame, [15, 23, 42]);
+  assert.deepEqual(themeManifest.theme.colors, {
+    frame: [10, 10, 12],
+    frame_inactive: [16, 16, 18],
+    toolbar: [20, 20, 21],
+    tab_text: [245, 245, 247],
+    tab_background_text: [161, 161, 170],
+    bookmark_text: [245, 245, 247],
+    ntp_background: [10, 10, 12],
+    ntp_text: [245, 245, 247],
+    button_background: [10, 132, 255],
+  });
 
   const home = await readFile(join(bundledAssets, "home.html"), "utf8");
   assert.match(home, /src="\.\/cairn\.svg"/);
+  assert.match(home, /data-theme-choice="system"/);
+  assert.match(home, /data-theme-choice="light"/);
+  assert.match(home, /data-theme-choice="dark"/);
+  assert.match(home, /role="radiogroup"/);
+  assert.match(home, /localStorage\.getItem\("cairn-theme"\)/);
+  assert.match(home, /prefers-color-scheme: light/);
+  assert.match(home, /Cairn 0\.2\.1/);
 
   // The bundled icon must be the real Cairn mark, not a placeholder.
   const bundledIcon = await readFile(join(bundledAssets, "cairn.svg"), "utf8");

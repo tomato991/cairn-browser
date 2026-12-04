@@ -49,19 +49,18 @@ test("home telemetry travels as query parameters", () => {
       {},
       {
         chrome: "158.0.8127.36",
-        theme: "dark",
         sessions: 3,
         uptime: "00:01:05",
       },
     ),
   );
   assert.equal(url.searchParams.get("chrome"), "158.0.8127.36");
-  assert.equal(url.searchParams.get("theme"), "dark");
+  assert.equal(url.searchParams.has("theme"), false);
   assert.equal(url.searchParams.get("sessions"), "3");
   assert.equal(url.searchParams.get("uptime"), "00:01:05");
   assert.equal(
-    new URL(openTargetUrl(undefined, {}, { theme: "dark" })).search,
-    "?theme=dark",
+    new URL(openTargetUrl(undefined, {}, { sessions: 1 })).search,
+    "?sessions=1",
   );
   assert.equal(
     openTargetUrl(undefined, { CAIRN_HOME: "0" }, { sessions: 1 }),
@@ -108,7 +107,7 @@ test("open creates the task space and closes its placeholder tab", async () => {
   assert.match(calls[2].args[0], /^file:\/\/.*\/assets\/home\.html\?/);
   const home = new URL(calls[2].args[0]);
   assert.equal(home.searchParams.get("chrome"), "158.0.8127.36");
-  assert.equal(home.searchParams.get("theme"), "dark");
+  assert.equal(home.searchParams.has("theme"), false);
   assert.equal(home.searchParams.get("sessions"), "2");
   assert.match(home.searchParams.get("uptime"), /^\d{2}:\d{2}:\d{2}$/);
   assert.deepEqual(calls[1].args, ["Cairn"]);
