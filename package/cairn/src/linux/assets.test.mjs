@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
+import { parse as parseJs } from "acorn";
 import {
   assetsDirectory,
   homeUrl,
@@ -192,4 +193,14 @@ test("home control center includes Agent-OS Super-Tools, tier profiles, and zero
     /<(?:script|link|img)[^>]+(?:src|href)=["']https?:\/\//i,
   );
   assert.doesNotMatch(home, /\p{Extended_Pictographic}/u);
+
+  // Inline scripts parse cleanly and define PROFILE_META once (no duplicated block).
+  const scripts = [...home.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(
+    (m) => m[1],
+  );
+  assert.equal(scripts.length, 2);
+  for (const code of scripts) {
+    parseJs(code, { ecmaVersion: "latest", sourceType: "script" });
+  }
+  assert.equal((home.match(/var PROFILE_META =/g) || []).length, 1);
 });
