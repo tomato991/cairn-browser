@@ -293,6 +293,126 @@ test("evaluateEscalationSignals detects WAF, SPA shell, Canvas/WebGL, rich edito
   );
 });
 
+test("evaluateEscalationSignals avoids false positives on prose/docs/links and detects expanded SPA mounts", () => {
+  // 1. just_a_moment in HTTP 200 blog prose must NOT escalate; title or 403/429/503/challenge markers DO
+  const blogJustAMoment = evaluateEscalationSignals({
+    url: "https://blog.example.test/post",
+    status: 200,
+    html: "<html><head><title>Deployment Guide</title></head><body><article><p>Wait just a moment while the server warms up and serves static content.</p></article></body></html>",
+  });
+  assert.equal(blogJustAMoment.shouldEscalate, false);
+
+  assert.equal(
+    evaluateEscalationSignals({
+      url: "https://protected.example.test",
+      status: 200,
+      html: "<html><head><title>Just a moment...</title></head><body><div>Checking...</div></body></html>",
+    }).reason,
+    "waf_challenge",
+  );
+  assert.equal(
+    evaluateEscalationSignals({
+      url: "https://protected.example.test",
+      status: 503,
+      html: "<html><head><title>Please wait</title></head><body><p>Just a moment</p></body></html>",
+    }).reason,
+    "waf_challenge",
+  );
+
+  // 2. app:figma matches URL hostname only, not HTML hyperlinks/prose/query params
+  const figmaLinkInDocs = evaluateEscalationSignals({
+    url: "https://docs.example.test/design?ref=figma.com",
+    status: 200,
+    html: '<html><head><title>Design Tokens</title></head><body><main><p>Export tokens from <a id="figma-link" href="https://www.figma.com/community">figma.com</a>.</p></main></body></html>',
+  });
+  assert.equal(figmaLinkInDocs.shouldEscalate, false);
+
+  const figmaHost = evaluateEscalationSignals({
+    url: "https://www.figma.com/file/abc123",
+    status: 200,
+    html: "<html><head><title>Figma</title></head><body><div>Loading</div></body></html>",
+  });
+  assert.equal(figmaHost.reason, "canvas_or_webgl");
+  assert.ok(figmaHost.signals.includes("app:figma"));
+
+  // 3. WebGLRenderingContext / three.js in docs prose or JSON script blocks must NOT escalate
+  const webglDocs = evaluateEscalationSignals({
+    url: "https://developer.mozilla.org/en-US/docs/Web/API/WebGLRenderingContext",
+    status: 200,
+    html: `<html><head><title>WebGLRenderingContext - Web APIs</title>
+      <script id="__NEXT_DATA__" type="application/json">{"title":"WebGLRenderingContext and three.min.js"}</script>
+      </head><body><article><h1>WebGLRenderingContext</h1><p>Use three.js or three.min.js with new THREE.Scene() for 3D.</p></article></body></html>`,
+  });
+  assert.equal(webglDocs.shouldEscalate, false);
+
+  const threeScriptSrc = evaluateEscalationSignals({
+    url: "https://demo.example.test/3d",
+    status: 200,
+    html: '<html><head><title>3D</title><script type="module" src="https://cdn.example.test/three.min.js"></script></head><body><main><p>Interactive 3D demo page with descriptive text.</p></main></body></html>',
+  });
+  assert.equal(threeScriptSrc.reason, "canvas_or_webgl");
+  assert.ok(threeScriptSrc.signals.includes("lib:threejs"));
+
+  const webglWithCanvas = evaluateEscalationSignals({
+    url: "https://demo.example.test/gl",
+    status: 200,
+    html: '<html><body><canvas id="gl"></canvas><script>const ctx = WebGL2RenderingContext;</script></body></html>',
+  });
+  assert.equal(webglWithCanvas.reason, "canvas_or_webgl");
+
+  // 4. Rich editors in article prose/href must NOT escalate; structural DOM or <script src> DOES
+  const editorProse = evaluateEscalationSignals({
+    url: "https://blog.example.test/editors",
+    status: 200,
+    html: '<html><head><title>Code Editors</title></head><body><article><h1>Comparing CodeMirror, monaco-editor, ProseMirror, and ql-editor</h1><p>Read more at <a href="https://codemirror.net">CodeMirror</a>.</p></article></body></html>',
+  });
+  assert.equal(editorProse.shouldEscalate, false);
+
+  assert.equal(
+    evaluateEscalationSignals({
+      url: "https://app.example.test/edit",
+      status: 200,
+      html: '<html><body><div class="cm-editor cm-focused"></div></body></html>',
+    }).reason,
+    "rich_editor",
+  );
+  assert.equal(
+    evaluateEscalationSignals({
+      url: "https://app.example.test/monaco",
+      status: 200,
+      html: '<html><head><script src="https://cdn.example.test/monaco-editor/min/vs/loader.js"></script></head><body><div id="container"></div></body></html>',
+    }).reason,
+    "rich_editor",
+  );
+
+  // 5. Expanded empty SPA mount containers
+  for (const spaHtml of [
+    '<html><body><div id="__nuxt"></div><script type="module" src="/_nuxt/entry.js"></script></body></html>',
+    '<html><body><div class="app-shell" id="svelte"><!--ssr--></div><script type="module" src="/app.js"></script></body></html>',
+    '<html><body><div id="___gatsby"><div style="outline:none" id="gatsby-focus-wrapper"></div></div><script src="/commons.js"></script></body></html>',
+    '<html><body><app-root></app-root><script type="module" src="/main.js"></script></body></html>',
+  ]) {
+    const res = evaluateEscalationSignals({
+      url: "https://spa.example.test/",
+      status: 200,
+      html: spaHtml,
+    });
+    assert.equal(
+      res.reason,
+      "js_hydration_required",
+      `Expected js_hydration_required for ${spaHtml}`,
+    );
+  }
+
+  // Non-empty SSR inside expanded mount containers must NOT escalate
+  const nonEmptyGatsby = evaluateEscalationSignals({
+    url: "https://docs.example.test/gatsby",
+    status: 200,
+    html: '<html><body><div id="___gatsby"><div id="gatsby-focus-wrapper"><h1>Documentation Home</h1><p>Complete server-rendered documentation content with plenty of readable text for Tier-0.</p></div></div><script src="/app.js"></script></body></html>',
+  });
+  assert.equal(nonEmptyGatsby.shouldEscalate, false);
+});
+
 test("FastHttpDomEngine navigates SSR docs, follows static links, and reports snapshot delta", async () => {
   const engine = new FastHttpDomEngine();
   const health = await engine.healthCheck();
