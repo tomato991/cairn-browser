@@ -1,6 +1,7 @@
 // Vendored from citrolabs/ego-lite PR #291 (MIT). See NOTICE.
 // Modified for the Linux port in this fork; see NOTICE.
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import type { CdpCall } from "./bridge.js";
 
 export function egoError(
@@ -129,6 +130,7 @@ export class LinuxTaskSpaces {
         );
     }
     const quota = normalizeQuota(options?.quota);
+    const bundleId = options?.bundleId || options?.cookieBundleId;
     const space: TaskSpace = {
       id: ++this.nextId,
       taskId: name,
@@ -141,7 +143,7 @@ export class LinuxTaskSpaces {
       createdAt: Date.now(),
       isolation,
       instanceId: randomUUID(),
-      ...(options?.bundleId ? { bundleId: String(options.bundleId) } : {}),
+      ...(bundleId ? { bundleId: String(bundleId) } : {}),
       ...(options?.chromeId ? { chromeId: String(options.chromeId) } : {}),
       quota,
       lockIds: [],
@@ -187,7 +189,94 @@ export class LinuxTaskSpaces {
     space.ownership = "agent";
     return `${id} taken over by agent.`;
   }
+  async reclaimIdleBackgroundTabs(
+    spaceId: number,
+    opts: ReclaimSpaceTabsOptions = {},
+  ): Promise<ReclaimTabsResult> {
+    const space = this.require(spaceId, false);
+    const memoryQuotaBytes = space.quota.memoryBytes;
+    const pssBytes = opts.pids
+      ? await readProcessTreePssBytes(opts.pids, opts.readProcFile)
+      : null;
+    const source: "pss" | "declared" = pssBytes !== null ? "pss" : "declared";
+    const declared = Number.isFinite(opts.declaredMemoryBytes)
+      ? (opts.declaredMemoryBytes as number)
+      : Number.isFinite(opts.memoryUsageBytes)
+        ? (opts.memoryUsageBytes as number)
+        : 0;
+    const memoryUsageBytes =
+      pssBytes !== null ? pssBytes : Math.max(0, declared);
+    const ratio =
+      memoryQuotaBytes > 0 ? memoryUsageBytes / memoryQuotaBytes : 0;
+    const nowMs = Number.isFinite(opts.nowMs)
+      ? (opts.nowMs as number)
+      : Date.now();
+    const selected = selectReclaimableBackgroundTabs(
+      opts.tabs ?? [],
+      memoryUsageBytes,
+      memoryQuotaBytes,
+      nowMs,
+      {
+        memoryRatio: opts.memoryRatio,
+        idleMs: opts.idleMs,
+        minTabs: opts.minTabs,
+      },
+    );
+    const reclaimedTabIds: string[] = [];
+    if (opts.closeTab) {
+      for (const tabId of selected) {
+        try {
+          await opts.closeTab(tabId);
+          reclaimedTabIds.push(tabId);
+        } catch {
+          // Ignore individual close failures so remaining idle tabs still reclaim.
+        }
+      }
+    } else {
+      reclaimedTabIds.push(...selected);
+    }
+    return {
+      reclaimedTabIds,
+      memoryUsageBytes,
+      memoryQuotaBytes,
+      ratio,
+      source,
+    };
+  }
 }
+
+export type ProcFileReader = (path: string) => Promise<string>;
+
+export type ReclaimableTab = {
+  tabId?: string;
+  id?: string;
+  active?: boolean;
+  lastUsedAt: number;
+};
+
+export type ReclaimTabOptions = {
+  memoryRatio?: number;
+  idleMs?: number;
+  minTabs?: number;
+};
+
+export type ReclaimSpaceTabsOptions = ReclaimTabOptions & {
+  tabs?: readonly ReclaimableTab[];
+  pids?: Iterable<number>;
+  declaredMemoryBytes?: number;
+  memoryUsageBytes?: number;
+  readProcFile?: ProcFileReader;
+  nowMs?: number;
+  closeTab?: (tabId: string) => Promise<unknown> | unknown;
+};
+
+export type ReclaimTabsResult = {
+  reclaimedTabIds: string[];
+  memoryUsageBytes: number;
+  memoryQuotaBytes: number;
+  ratio: number;
+  source: "pss" | "declared";
+};
 
 function positiveNumber(value: unknown): number | undefined {
   const number = Number(value);
@@ -203,15 +292,105 @@ export function normalizeQuota(input: any = {}) {
     taskMs: 30 * 60_000,
     idleMs: 10 * 60_000,
   };
-  const pick = (key: keyof typeof caps) => {
-    const value = positiveNumber(input?.[key]);
+  const pick = (key: keyof typeof caps, alias?: string) => {
+    const primary = positiveNumber(input?.[key]);
+    const fallback = alias ? positiveNumber(input?.[alias]) : undefined;
+    const value = primary ?? fallback;
     return value === undefined ? caps[key] : Math.min(value, caps[key]);
   };
   return {
-    tabs: Math.max(1, Math.floor(pick("tabs"))),
-    memoryBytes: pick("memoryBytes"),
-    downloadBytes: pick("downloadBytes"),
-    taskMs: pick("taskMs"),
+    tabs: Math.max(1, Math.floor(pick("tabs", "maxTabs"))),
+    memoryBytes: pick("memoryBytes", "maxMemoryBytes"),
+    downloadBytes: pick("downloadBytes", "maxDownloadBytes"),
+    taskMs: pick("taskMs", "maxDurationMs"),
     idleMs: pick("idleMs"),
   };
+}
+
+/** Read real Linux PSS memory (bytes) from `/proc/<pid>/smaps_rollup`; returns null on non-Linux or read error. */
+export async function readProcessPssBytes(
+  pid: number,
+  readProcFile?: ProcFileReader,
+): Promise<number | null> {
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  if (!readProcFile && process.platform !== "linux") return null;
+  const reader = readProcFile ?? ((path: string) => readFile(path, "utf8"));
+  try {
+    const content = await reader(`/proc/${pid}/smaps_rollup`);
+    if (typeof content !== "string") return null;
+    const match = /^Pss:\s+(\d+)\s+kB\b/m.exec(content);
+    if (!match) return null;
+    const kb = Number(match[1]);
+    return Number.isFinite(kb) && kb >= 0 ? kb * 1024 : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Sum PSS across unique valid PIDs; returns null if no PID yields a valid PSS reading. */
+export async function readProcessTreePssBytes(
+  pids: Iterable<number>,
+  readProcFile?: ProcFileReader,
+): Promise<number | null> {
+  const uniquePids = new Set<number>();
+  for (const pid of pids ?? []) {
+    if (Number.isInteger(pid) && pid > 0) uniquePids.add(pid);
+  }
+  if (uniquePids.size === 0) return null;
+  const readings = await Promise.all(
+    [...uniquePids].map((pid) => readProcessPssBytes(pid, readProcFile)),
+  );
+  let total = 0;
+  let count = 0;
+  for (const bytes of readings) {
+    if (bytes !== null) {
+      total += bytes;
+      count += 1;
+    }
+  }
+  return count > 0 ? total : null;
+}
+
+/** Select oldest idle background tab IDs when memory usage reaches the reclaim threshold (default 120% / 60s). */
+export function selectReclaimableBackgroundTabs(
+  tabs: readonly ReclaimableTab[],
+  memoryUsageBytes: number,
+  memoryQuotaBytes: number,
+  nowMs: number,
+  opts: ReclaimTabOptions = {},
+): string[] {
+  if (!Array.isArray(tabs) || tabs.length === 0) return [];
+  if (!Number.isFinite(memoryQuotaBytes) || memoryQuotaBytes <= 0) return [];
+  if (!Number.isFinite(memoryUsageBytes)) return [];
+  const memoryRatio =
+    Number.isFinite(opts.memoryRatio) && (opts.memoryRatio as number) > 0
+      ? (opts.memoryRatio as number)
+      : 1.2;
+  if (memoryUsageBytes < memoryQuotaBytes * memoryRatio) return [];
+  const idleMs =
+    Number.isFinite(opts.idleMs) && (opts.idleMs as number) >= 0
+      ? (opts.idleMs as number)
+      : 60_000;
+  const minTabs =
+    Number.isFinite(opts.minTabs) && (opts.minTabs as number) >= 0
+      ? Math.floor(opts.minTabs as number)
+      : 1;
+  const maxReclaim = Math.max(0, tabs.length - minTabs);
+  if (maxReclaim === 0) return [];
+  const candidates: Array<{ tabId: string; lastUsedAt: number }> = [];
+  for (const tab of tabs) {
+    if (!tab || tab.active) continue;
+    const tabId =
+      typeof tab.tabId === "string" && tab.tabId
+        ? tab.tabId
+        : typeof tab.id === "string" && tab.id
+          ? tab.id
+          : "";
+    if (!tabId) continue;
+    if (!Number.isFinite(tab.lastUsedAt)) continue;
+    if (nowMs - tab.lastUsedAt < idleMs) continue;
+    candidates.push({ tabId, lastUsedAt: tab.lastUsedAt });
+  }
+  candidates.sort((a, b) => a.lastUsedAt - b.lastUsedAt);
+  return candidates.slice(0, maxReclaim).map((c) => c.tabId);
 }
