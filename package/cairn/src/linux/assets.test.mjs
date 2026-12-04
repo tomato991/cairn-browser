@@ -10,6 +10,7 @@ import {
   themeArguments,
   themeDirectory,
 } from "../../dist/src/linux/assets.js";
+import { CAIRN_VERSION } from "../../dist/src/version.js";
 
 const pkgRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const packageAssets = join(pkgRoot, "assets");
@@ -135,7 +136,10 @@ test("the build copies the icon, home page and theme manifest", async () => {
   assert.match(home, /new URLSearchParams\(location\.search\)\.get\("theme"\)/);
   assert.match(home, /"theme=" \+ resolved/);
   assert.match(home, /persistThemeInUrl\(resolved\);\s*\}, 200\);/);
-  assert.match(home, /Cairn 0\.2\.6/);
+  assert.match(
+    home,
+    new RegExp(`Cairn ${CAIRN_VERSION.replaceAll(".", "\\.")}`),
+  );
 
   // The bundled icon must be the real Cairn mark, not a placeholder.
   const bundledIcon = await readFile(join(bundledAssets, "cairn.svg"), "utf8");

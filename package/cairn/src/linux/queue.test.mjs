@@ -35,6 +35,32 @@ test("per-space lanes run independently while one space is busy", async () => {
   assert.equal(await first, 1);
 });
 
+test("a waiting workspace lock does not block release on the control lane", async () => {
+  const instance = host();
+  let release;
+  instance.dispatch = async (_client, request) => {
+    if (request.id === 1) await new Promise((resolve) => (release = resolve));
+    return request.id;
+  };
+  const client = {};
+  const waiting = instance.enqueue(client, {
+    id: 1,
+    method: "workspaceLockAcquire",
+    spaceId: null,
+    args: ["dataset-build", { waitMs: 20_000 }],
+  });
+  while (!release) await new Promise((resolve) => setTimeout(resolve, 1));
+  const unlocked = instance.enqueue(client, {
+    id: 2,
+    method: "workspaceLockRelease",
+    spaceId: null,
+    args: ["lock-id"],
+  });
+  assert.equal(await unlocked, 2);
+  release();
+  assert.equal(await waiting, 1);
+});
+
 test("a queued request can be cancelled before it starts", async () => {
   const instance = host();
   let release;

@@ -54,6 +54,14 @@ the retained contract.
 | Encrypted auth-state import/export (cookies, localStorage, sessionStorage)                           | `page.exportStorageState()`, `page.importStorageState()`  |
 | Read-only Neon telemetry overlay (state/intent/progress + DOM highlight) and set-of-marks screenshots | `page.overlay()`, `screenshot({ marks: true })`           |
 | Chrome version policy and diagnostics                                                                | `cairn doctor [--json] [--strict]`                        |
+| Action receipts with DOM-delta diffs, popups and dialogs                                             | `page.click(...)` with `diff: true` / `CAIRN_ACTION_DIFF=1` |
+| Action pipelines in one call                                                                         | `page.batch([{ action, ... }, ...])`                      |
+| Snapshot token budget in kilobytes                                                                   | `page.snapshot({ budgetKb })`                             |
+| Network-first extraction: wait for a matching XHR/fetch response                                     | `page.waitForNetworkResponse(pattern, options)`           |
+| Page prewarm: viewport snapshot and settle before the first action                                   | `page.prewarm({ timeout, mode, maxTokens })`             |
+| Cross-process workspace locks with TTL, wait and fencing                                             | `workspaceLock()`, `workspaceRenew()`, `workspaceUnlock()` |
+| Parallel reads across task spaces                                                                    | documented in the Skill guide (`page.*` on independent spaces) |
+| Layered graphite theme with semantic borders                                                         | `cairn theme`, `assets/home.html`                         |
 
 ## Architecture
 
@@ -103,9 +111,9 @@ cairn doctor
 Build and install a self-contained `.deb` (bundles its own Node runtime):
 
 ```bash
-CAIRN_DEB_VERSION=0.2.6 sh skills/ego-browser/scripts/build-deb.sh
-sudo dpkg -i ~/Downloads/cairn_0.2.6_amd64.deb
-sudo dpkg -i ~/Downloads/cairn-ego-compat_0.2.6_amd64.deb   # optional ego-browser shim
+CAIRN_DEB_VERSION=0.3.0 sh skills/ego-browser/scripts/build-deb.sh
+sudo dpkg -i ~/Downloads/cairn_0.3.0_amd64.deb
+sudo dpkg -i ~/Downloads/cairn-ego-compat_0.3.0_amd64.deb   # optional ego-browser shim
 cairn doctor
 ```
 
@@ -287,7 +295,7 @@ the committed fixture benchmark):
 The numbers above are the only ones this project claims; rerun the benchmark on
 your machine rather than reusing them.
 
-## 0.2.3 stability
+## 0.3.0 stability
 
 Stable under semantic compatibility (changes would be a breaking release):
 
@@ -295,7 +303,7 @@ Stable under semantic compatibility (changes would be a breaking release):
 - the `role "name" [ref=N]` snapshot format and ref semantics,
 - the `cairn` CLI and its subcommands.
 
-Experimental (may change within 0.1.x, with release notes):
+Experimental (may change within 0.x, with release notes):
 
 - profile isolation modes (`EGO_PROFILE_ISOLATION`),
 - MCP tool names and JSON schemas,

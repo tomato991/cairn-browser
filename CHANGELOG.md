@@ -3,9 +3,38 @@
 Notable changes to Cairn, an independent Linux Chrome/CDP host derived from
 ego lite (MIT, © CitroLabs). Cairn was formerly published as `ego-lite-linux`.
 
-Cairn releases use `0.2.N`. The harness API and the printed Skill guide keep
+Cairn releases use `0.N.M`. The harness API and the printed Skill guide keep
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
+
+## 0.3.0 - 2026-12-04
+
+- Action receipts carry DOM-delta diffs: `diff:true` (or `CAIRN_ACTION_DIFF=1`)
+  attaches `{diff,diffText}` to high-level action receipts, so an agent can see
+  what an action changed (for example a captured `alert`) without a second
+  snapshot.
+- `page.batch(steps)` runs an ordered action pipeline in one call and returns
+  `{total,completed,results}`; a failing step stops the pipeline at that step.
+- `page.snapshot({budgetKb})` accepts a budget in kilobytes and maps it to a
+  token budget (KB × 250, clamped to 200–32000); an explicit `maxTokens` still
+  wins.
+- `page.waitForNetworkResponse(pattern, options?)` waits for a matching
+  XHR/fetch response and returns its metadata and body, for network-first
+  extraction of JSON APIs.
+- Parallel reads across task spaces: independent `Page` reads can run
+  concurrently; the Skill guide documents the pattern.
+- `page.prewarm()` warms a page before acting — a viewport snapshot plus a short
+  settle — and resolves `{warmed, ms, contentLength}` instead of throwing.
+- Cross-process workspace locks: `workspaceLock()`, `workspaceRenew()`,
+  `workspaceUnlock()` and `workspaceLocks()` provide name-keyed locks with TTL,
+  `waitMs` polling, stale-holder reclaim and a `fence` counter. A waiting
+  acquire runs on its own queue lane, so a peer's release or renew is not
+  blocked behind the wait. SDK-only, so the MCP surface stays at 12 tools.
+- This release line also ships the 0.2.6 layered graphite theme (dark
+  `#18181A/#222224/#2C2C2E`) with semantic borders, info color `#64D2FF` and
+  state chips.
+- Documentation: README, Skill guide, `docs/mcp.md` and `AGENTS.md` describe the
+  new APIs.
 
 ## 0.2.6 - 2026-12-04
 

@@ -12,6 +12,14 @@ Cairn 是独立开源项目（MIT），用真实 Chrome + CDP 实现 `globalThis
 - 隔离与配额：shared/ephemeral/每 profile 独立 Chrome，含队列、配额与账号锁。
 - 策略与凭据：宿主机侧默认拒绝的下载/上传/权限/弹窗策略，`{{cred:...}}` 凭据引用与污点升级。
 - 审计：JSONL 审计日志（`0600`；strict 模式带哈希链）。
+- 动作回执：`diff:true`（或 `CAIRN_ACTION_DIFF=1`）在回执上附带 DOM 增量 `{diff,diffText}`，并报告弹窗与对话框。
+- 动作管线：`page.batch(steps)` 按序执行一组动作，返回 `{total,completed,results}`。
+- 快照预算：`page.snapshot({budgetKb})` 以 KB 换算 token 预算（`maxTokens` 优先）。
+- 网络优先提取：`page.waitForNetworkResponse(pattern)` 等待匹配的 XHR/fetch 响应，直接读取 JSON。
+- 页面预热：`page.prewarm()` 在首个动作前抓取视口快照并短暂稳定，降低后续轮次成本。
+- 并行读取：不同 task space 的页面读取可并发进行。
+- 工作区锁：`workspaceLock()` 提供带 TTL、等待与 fencing 的跨进程命名锁（SDK-only）。
+- 分层石墨主题：深色分层底色与语义化边框 token，Chrome 外壳与页面主题同步。
 - Linux 原生：Linux x86_64 宿主，一个 profile 一个 Chrome，提供 `.deb`。
 
 ## 安装
@@ -26,9 +34,9 @@ sh skills/ego-browser/scripts/install-linux.sh
 或构建自包含 `.deb`（内置 Node 运行时）：
 
 ```bash
-CAIRN_DEB_VERSION=0.2.6 sh skills/ego-browser/scripts/build-deb.sh
-sudo dpkg -i ~/Downloads/cairn_0.2.6_amd64.deb
-sudo dpkg -i ~/Downloads/cairn-ego-compat_0.2.6_amd64.deb   # 可选：保留 ego-browser 命令名
+CAIRN_DEB_VERSION=0.3.0 sh skills/ego-browser/scripts/build-deb.sh
+sudo dpkg -i ~/Downloads/cairn_0.3.0_amd64.deb
+sudo dpkg -i ~/Downloads/cairn-ego-compat_0.3.0_amd64.deb   # 可选：保留 ego-browser 命令名
 cairn doctor
 ```
 

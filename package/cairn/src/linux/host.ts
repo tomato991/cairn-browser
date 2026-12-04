@@ -2843,13 +2843,20 @@ export class LinuxHost {
     if (request.method === "cancel") return this.cancelRequest(client, request);
     const spaceId =
       typeof request.spaceId === "number" ? request.spaceId : null;
+    // A workspace lock waiting on `waitMs` must not stall the control lane:
+    // the peer's release/renew would queue behind the wait and never unblock it.
+    // Acquires for one lock name share a lane; release and renew stay on control.
+    const lockLane =
+      request.method === "workspaceLockAcquire"
+        ? `workspace-lock:${String(request.args?.[0] ?? "")}`
+        : null;
     const control =
       process.env.EGO_QUEUE_MODE === "global" ||
-      spaceId === null ||
+      (spaceId === null && !lockLane) ||
       ["hello", "stop", "listTaskSpaces", "createTaskSpace"].includes(
         request.method,
       );
-    const laneKey = control ? "control" : `space:${spaceId}`;
+    const laneKey = control ? "control" : (lockLane ?? `space:${spaceId}`);
     const tail = control
       ? this.controlTail
       : (this.lanes.get(laneKey) ?? Promise.resolve());
