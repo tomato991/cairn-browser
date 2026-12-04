@@ -4202,6 +4202,15 @@ export async function runLinuxHost(directory: string) {
     }
   };
 
+  // A theme restart must load the shell that was just resolved, not one parsed
+  // back out of this process's environment. The clone drops the one-launch
+  // overrides so the child Chrome env cannot pin a later restart either.
+  const themeRestartEnv = () => {
+    const env = { ...process.env };
+    delete env.CAIRN_THEME;
+    delete env.EGO_THEME;
+    return env;
+  };
   /**
    * Write the preference, then restart Chrome only when the resolved shell
    * actually changes. The restart reuses the recovery path (host stays up and
@@ -4226,7 +4235,9 @@ export async function runLinuxHost(directory: string) {
         next: resolved,
       });
       await chrome?.close().catch(() => {});
-      const next = await launchChrome(directory);
+      const next = await launchChrome(directory, themeRestartEnv(), {
+        themeMode: resolved,
+      });
       watchChrome(next);
       chrome = next;
       if (!host) {

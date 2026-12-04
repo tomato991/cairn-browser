@@ -9,6 +9,7 @@ import { join, isAbsolute } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { LinuxBridge } from "./bridge.js";
 import { themeArguments } from "./assets.js";
+import type { ResolvedTheme } from "./theme.js";
 
 export type ChromeChannel = "cft" | "chromium" | "system" | "none";
 
@@ -305,10 +306,13 @@ export function chromeArguments(
   headless: boolean,
   env = process.env,
   detected?: string | null,
-  options: { theme?: boolean } = {},
+  options: { theme?: boolean; themeMode?: ResolvedTheme } = {},
 ): string[] {
   const antiDetect = env.EGO_CHROME_ANTI_DETECT !== "0";
-  const theme = options.theme === false ? [] : themeArguments(env);
+  const theme =
+    options.theme === false
+      ? []
+      : themeArguments(env, undefined, options.themeMode);
   return [
     "--remote-debugging-pipe",
     `--user-data-dir=${profile}`,
@@ -377,7 +381,11 @@ export async function clearStaleSingleton(profile: string): Promise<boolean> {
 export async function launchChrome(
   directory: string,
   env = process.env,
-  options: { id?: string; profileDir?: string } = {},
+  options: {
+    id?: string;
+    profileDir?: string;
+    themeMode?: ResolvedTheme;
+  } = {},
 ): Promise<ChromeInstance> {
   const executable = findChrome(env);
   if (!executable)
@@ -403,7 +411,9 @@ export async function launchChrome(
   }
   const child = spawn(
     executable,
-    chromeArguments(profile, headless, env, detected),
+    chromeArguments(profile, headless, env, detected, {
+      themeMode: options.themeMode,
+    }),
     {
       stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
     },

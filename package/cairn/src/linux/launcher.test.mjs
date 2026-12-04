@@ -404,6 +404,19 @@ test("chrome arguments load the bundled theme extension unless disabled", () => 
   assert.equal(disabled.at(-1), "about:blank");
 });
 
+test("chrome arguments honor an explicit theme mode over the env", () => {
+  const args = chromeArguments(
+    "/tmp/p",
+    false,
+    { DISPLAY: ":1", CAIRN_THEME: "dark" },
+    undefined,
+    { themeMode: "light" },
+  );
+  const load = args.find((arg) => arg.startsWith("--load-extension="));
+  assert.ok(load);
+  assert.ok(load.endsWith(join("assets", "chrome-theme-light")));
+});
+
 test("binary classification distinguishes CfT, Chromium and official Chrome", () => {
   assert.equal(classifyChromeBinary(undefined), "none");
   assert.equal(

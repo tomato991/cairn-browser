@@ -9,6 +9,7 @@ import {
   preferredThemeMode,
   resolveTheme,
   themeDirectoryFor,
+  type ResolvedTheme,
 } from "./theme.js";
 
 const maxAssetWalk = 6;
@@ -54,14 +55,17 @@ export function homeEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
 /**
  * The theme extension directory for the current preference. `CAIRN_THEME`
  * overrides the stored mode for one launch, which is what the screenshot and
- * smoke-test workflow uses.
+ * smoke-test workflow uses. An explicit `themeMode` wins over both: the host
+ * passes the shell it resolved for a restart so a stale process env can never
+ * pin Chrome to the old theme.
  */
 export function themeDirectory(
   env: NodeJS.ProcessEnv = process.env,
   assets = assetsDirectory(),
+  themeMode?: ResolvedTheme,
 ): string | undefined {
   if (!themeEnabled(env) || !assets) return undefined;
-  const resolved = resolveTheme(preferredThemeMode(env), env);
+  const resolved = themeMode ?? resolveTheme(preferredThemeMode(env), env);
   return themeDirectoryFor(resolved, assets);
 }
 
@@ -69,8 +73,9 @@ export function themeDirectory(
 export function themeArguments(
   env: NodeJS.ProcessEnv = process.env,
   assets = assetsDirectory(),
+  themeMode?: ResolvedTheme,
 ): string[] {
-  const directory = themeDirectory(env, assets);
+  const directory = themeDirectory(env, assets, themeMode);
   return directory
     ? [
         `--load-extension=${directory}`,

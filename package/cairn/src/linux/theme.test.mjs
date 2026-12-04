@@ -28,6 +28,7 @@ import {
   writeThemePreference,
 } from "../../dist/src/linux/theme.js";
 import { stateRoot } from "../../dist/src/linux/client.js";
+import { themeArguments, themeDirectory } from "../../dist/src/linux/assets.js";
 
 const pkgRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 
@@ -143,6 +144,27 @@ test("theme directories follow the resolved shell", () => {
   );
   assert.equal(themeDirectoryFor("light", undefined), undefined);
   assert.equal(themeDirectoryFor("dark", "/nonexistent"), undefined);
+});
+
+test("an explicit theme mode wins over a dark process env", () => {
+  const assets = join(pkgRoot, "assets");
+  const pinned = { CAIRN_THEME: "dark", EGO_THEME: "dark" };
+  assert.equal(
+    themeDirectory(pinned, assets, "light"),
+    join(assets, "chrome-theme-light"),
+  );
+  assert.equal(
+    themeDirectory(pinned, assets, "dark"),
+    join(assets, "chrome-theme"),
+  );
+  assert.deepEqual(themeArguments(pinned, assets, "light"), [
+    `--load-extension=${join(assets, "chrome-theme-light")}`,
+    `--disable-extensions-except=${join(assets, "chrome-theme-light")}`,
+  ]);
+  assert.equal(
+    themeDirectory({ ...pinned, CAIRN_CHROME_THEME: "0" }, assets, "light"),
+    undefined,
+  );
 });
 
 test("only the bundled home page fragment requests a theme", () => {

@@ -1,6 +1,6 @@
 {
   "name": "cairn-browser",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
   "description": "Cairn: a Linux Chrome/CDP host compatible with the ego-browser harness.",
   "type": "module",

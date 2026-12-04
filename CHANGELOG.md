@@ -7,6 +7,15 @@ Cairn releases use `0.2.N`. The harness API and the printed Skill guide keep
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
+## 0.2.4 - 2026-12-04
+
+- Fix theme switching when the host process environment carries a one-launch
+  override: a restart now loads the shell the host just resolved instead of
+  re-parsing `CAIRN_THEME`/`EGO_THEME` from the process env, so clicking Light
+  no longer relaunches the dark extension. The restart child env drops both
+  variables, and `currentShell` only advances after a successful restart.
+- Bump to 0.2.4.
+
 ## 0.2.3 - 2026-12-04
 
 - Fix shell theme switching: the preference order is now explicit (`CAIRN_THEME`
