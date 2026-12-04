@@ -42,6 +42,7 @@ test("the public API schema contains the v2 entry points and object methods", ()
     "Page.focus",
     "Page.press",
     "Page.type",
+    "Page.batch",
     "Page.selectOption",
     "Page.keyboard.press",
     "Page.keyboard.paste",
@@ -85,6 +86,10 @@ test("schema-driven option validation rejects unknown and invalid fields", () =>
     root: "@21",
   });
   validatePublicApiOptions("Page.click", { diff: true });
+  validatePublicApiOptions("Page.batch", {
+    stopOnError: false,
+    finalSettle: true,
+  });
   validatePublicApiOptions("Page.network", {
     since: "last",
     filter: { urlIncludes: "/api", status: "ok", currentDocument: true },
@@ -136,6 +141,10 @@ test("schema-driven option validation rejects unknown and invalid fields", () =>
   assert.throws(
     () => validatePublicApiOptions("Page.snapshot", { root: 21 }),
     /root must be a non-empty string/,
+  );
+  assert.throws(
+    () => validatePublicApiOptions("Page.batch", { stopOnError: "no" }),
+    /stopOnError must be boolean/,
   );
   assert.throws(
     () => validatePublicApiOptions("Page.waitForFunction", { polling: 0 }),

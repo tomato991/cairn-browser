@@ -217,10 +217,49 @@ export const TOOLS: McpTool[] = [
           description:
             "Attach a DOM-delta diff (added/removed/changed, diffText) to the receipt.",
         },
+        stopOnError: {
+          type: "boolean",
+          description: "For steps: stop at the first failing step.",
+        },
+        finalSettle: {
+          type: "boolean",
+          description: "For steps: settle the page after the last step.",
+        },
+        steps: {
+          type: "array",
+          maxItems: 50,
+          description:
+            "Run a batch pipeline instead of one action; each step goes through normal actionability.",
+          items: {
+            type: "object",
+            properties: {
+              kind: {
+                type: "string",
+                enum: [
+                  "click",
+                  "dblclick",
+                  "fill",
+                  "select",
+                  "press",
+                  "type",
+                  "hover",
+                  "scroll",
+                ],
+              },
+              target: { type: "string" },
+              value: { type: ["string", "number"] },
+              key: { type: "string" },
+              button: { type: "string", enum: ["left", "middle", "right"] },
+              diff: { type: "boolean" },
+            },
+            required: ["kind", "target"],
+            additionalProperties: false,
+          },
+        },
         page: locator.page,
         space: locator.space,
       },
-      required: ["kind", "target"],
+      anyOf: [{ required: ["kind", "target"] }, { required: ["steps"] }],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: true },

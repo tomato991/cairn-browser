@@ -605,6 +605,25 @@ export class McpRuntime {
   }
 
   private async act(page: any, args: Record<string, unknown>) {
+    if (Array.isArray(args.steps)) {
+      if (typeof page.batch !== "function")
+        return failure(
+          "EGO_UNSUPPORTED",
+          "this Page does not support batch actions",
+        );
+      const result = await page.batch(args.steps, {
+        ...(args.stopOnError !== undefined
+          ? { stopOnError: args.stopOnError }
+          : {}),
+        ...(args.finalSettle !== undefined
+          ? { finalSettle: args.finalSettle }
+          : {}),
+      });
+      return {
+        ...text(result),
+        ...(result?.error ? { isError: true } : {}),
+      };
+    }
     const kind = String(args.kind);
     const target = String(args.target ?? "");
     const value = args.value;

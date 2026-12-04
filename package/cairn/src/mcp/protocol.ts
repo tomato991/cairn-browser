@@ -180,10 +180,11 @@ export function validateSchema(
         .join(", ")}`;
   }
   if (Array.isArray(schema.anyOf)) {
-    const valid = schema.anyOf.some(
-      (item: unknown) => validateSchema(item, value, path) === null,
+    const errors = schema.anyOf.map((item: unknown) =>
+      validateSchema(item, value, path),
     );
-    if (!valid) return `${path} does not match any allowed shape`;
+    if (errors.every((error) => error !== null))
+      return `${path} does not match any allowed shape (${errors[0]})`;
   }
   if (schema.type !== undefined) {
     const types = Array.isArray(schema.type) ? schema.type : [schema.type];

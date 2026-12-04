@@ -32,6 +32,14 @@ function fakePage(calls) {
       calls.push(["type", target, text, options]);
       return {};
     },
+    async batch(actions, options) {
+      calls.push(["batch", actions, options]);
+      return {
+        total: actions.length,
+        completed: actions.length,
+        results: actions.map(() => ({})),
+      };
+    },
   };
 }
 
@@ -216,4 +224,26 @@ test("act forwards diff to a single action receipt", async () => {
   assert.equal(result.isError, undefined);
   assert.deepEqual(JSON.parse(result.text).diff.added[0].role, "alert");
   assert.deepEqual(calls, [["click", "#go", { diff: true }]]);
+});
+
+test("act routes a steps array through Page.batch", async () => {
+  const { runtime, calls } = runtimeWithPage();
+  const steps = [
+    { kind: "fill", target: "#name", value: "Ada" },
+    { kind: "click", target: "#go" },
+  ];
+  const result = await runtime.call(
+    "act",
+    { steps, stopOnError: false, finalSettle: true },
+    {},
+  );
+  assert.equal(result.isError, undefined);
+  assert.deepEqual(JSON.parse(result.text), {
+    total: 2,
+    completed: 2,
+    results: [{}, {}],
+  });
+  assert.deepEqual(calls, [
+    ["batch", steps, { stopOnError: false, finalSettle: true }],
+  ]);
 });

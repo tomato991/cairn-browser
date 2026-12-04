@@ -8386,3 +8386,45 @@ test("EGO_ACTION_DIFF=1 enables action diff receipts by default", async () => {
     }
   });
 });
+
+test("Page.batch runs fill, select and click in order", async () => {
+  await withFixture(async (fixture) => {
+    const task = taskForRound(fixture, "round-a");
+    const page = await openTestPage(task, "https://example.test/form");
+    fixture.configureFill({ kind: "input", initialText: "" });
+
+    const result = await page.batch([
+      { kind: "fill", target: "#name", value: "Ada" },
+      { kind: "select", target: "#country", value: "nl" },
+      { kind: "click", target: "#submit" },
+    ]);
+
+    assert.equal(result.total, 3);
+    assert.equal(result.completed, 3);
+    assert.equal(result.error, undefined);
+    assert.equal(result.results.length, 3);
+    assert.deepEqual(result.results[1], { selected: ["nl"] });
+    assert.equal(fixture.fillText(), "Ada");
+    assert.deepEqual(fixture.selectedValues(), ["nl"]);
+  });
+});
+
+test("Page.batch stops at the first failure by default", async () => {
+  await withFixture(async (fixture) => {
+    const task = taskForRound(fixture, "round-a");
+    const page = await openTestPage(task, "https://example.test/form");
+    fixture.configureFill({ kind: "input", initialText: "" });
+
+    const result = await page.batch([
+      { kind: "fill", target: "#name", value: "Ada" },
+      { kind: "click", target: "@999" },
+      { kind: "click", target: "#submit" },
+    ]);
+
+    assert.equal(result.total, 3);
+    assert.equal(result.completed, 1);
+    assert.equal(result.results.length, 2);
+    assert.match(result.error, /Unknown ref: 999/);
+    assert.match(result.results[1].error, /Unknown ref: 999/);
+  });
+});

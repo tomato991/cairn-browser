@@ -422,6 +422,37 @@ type PageTypeOptions = {
   diff?: boolean;
 };
 
+export type PageBatchActionKind =
+  | "click"
+  | "dblclick"
+  | "fill"
+  | "select"
+  | "press"
+  | "type"
+  | "hover"
+  | "scroll";
+
+export type PageBatchAction = {
+  kind: PageBatchActionKind;
+  target: string;
+  value?: string | number | PageSelectOption | PageSelectOption[];
+  key?: string;
+  button?: "left" | "middle" | "right";
+  diff?: boolean;
+};
+
+export type PageBatchOptions = {
+  stopOnError?: boolean;
+  finalSettle?: boolean;
+};
+
+export type PageBatchResult = {
+  total: number;
+  completed: number;
+  results: Array<PageActionReceipt | Record<string, unknown>>;
+  error?: string;
+};
+
 type WaitForControlOptions = {
   interval?: number;
   timeout?: number;
@@ -3598,6 +3629,108 @@ class Page {
     );
   }
 
+  /**
+   * Run a pipeline of element actions in order. Each step goes through the
+   * normal actionability path; the batch itself holds no outer gate. Steps
+   * default to settle:false so only the last one can wait for quiet.
+   */
+  async batch(
+    actions: PageBatchAction[],
+    options: PageBatchOptions = {},
+  ): Promise<PageBatchResult> {
+    validatePublicApiOptions("Page.batch", options);
+    if (!Array.isArray(actions))
+      throw new TypeError("page.batch actions must be an array");
+    const total = actions.length;
+    const results: PageBatchResult["results"] = [];
+    let completed = 0;
+    for (let index = 0; index < actions.length; index += 1) {
+      const action = actions[index];
+      const final = index === actions.length - 1;
+      const settle = options.finalSettle === true && final ? true : false;
+      try {
+        assertBatchAction(action, index);
+        const result = await this.#runBatchAction(action, settle);
+        results.push(result);
+        completed += 1;
+      } catch (error) {
+        results.push({ error: actionErrorMessage(error) });
+        if (options.stopOnError !== false)
+          return {
+            total,
+            completed,
+            results,
+            error: actionErrorMessage(error),
+          };
+      }
+    }
+    return { total, completed, results };
+  }
+
+  async #runBatchAction(
+    action: PageBatchAction,
+    settle: boolean,
+  ): Promise<PageActionReceipt | Record<string, unknown>> {
+    const target = action.target;
+    const value = action.value;
+    switch (action.kind) {
+      case "click":
+        return this.click(target, {
+          ...(settle ? { settle: true } : {}),
+          ...(action.button ? { button: action.button } : {}),
+          ...(action.diff !== undefined ? { diff: action.diff } : {}),
+        });
+      case "dblclick":
+        return this.dblclick(target, {
+          ...(settle ? { settle: true } : {}),
+          ...(action.button ? { button: action.button } : {}),
+          ...(action.diff !== undefined ? { diff: action.diff } : {}),
+        });
+      case "fill":
+        return this.fill(target, String(value ?? ""), {
+          ...(settle ? { settle: true } : {}),
+          ...(action.diff !== undefined ? { diff: action.diff } : {}),
+        });
+      case "select": {
+        const selected = await this.selectOption(
+          target,
+          value as PageSelectOption | PageSelectOption[],
+          {
+            ...(settle ? { settle: true } : {}),
+            ...(action.diff !== undefined ? { diff: action.diff } : {}),
+          },
+        );
+        return Array.isArray(selected) ? { selected } : selected;
+      }
+      case "press":
+        return this.press(target, String(action.key ?? value ?? "Enter"), {
+          ...(settle ? { settle: true } : {}),
+          ...(action.diff !== undefined ? { diff: action.diff } : {}),
+        });
+      case "type":
+        return this.type(target, String(value ?? ""), {
+          ...(settle ? { settle: true } : {}),
+          ...(action.diff !== undefined ? { diff: action.diff } : {}),
+        });
+      case "hover": {
+        const receipt = await this.hover(target, {
+          ...(action.diff !== undefined ? { diff: action.diff } : {}),
+        });
+        if (settle) await this.settle();
+        return receipt;
+      }
+      case "scroll": {
+        await this.hover(target);
+        const delta = Number(value ?? 500);
+        await this.mouse.wheel(0, Number.isFinite(delta) ? delta : 500);
+        if (settle) await this.settle();
+        return { scrolled: Number.isFinite(delta) ? delta : 500 };
+      }
+      default:
+        throw new TypeError(`page.batch unsupported kind: ${action.kind}`);
+    }
+  }
+
   async setInputFiles(
     selector: string,
     path: string | string[],
@@ -4858,6 +4991,35 @@ export function viewportOverflowHint(metrics: unknown): string {
   if (!above && !below) return "";
   const where = above && below ? "above and below" : above ? "above" : "below";
   return `[more content ${where} the viewport: scrollY=${top}, viewport ${viewport} / page ${page} px; scroll or use snapshot({ scope: "full_page" })]`;
+}
+
+const BATCH_ACTION_KINDS = new Set<PageBatchActionKind>([
+  "click",
+  "dblclick",
+  "fill",
+  "select",
+  "press",
+  "type",
+  "hover",
+  "scroll",
+]);
+
+function assertBatchAction(action: PageBatchAction, index: number): void {
+  if (!action || typeof action !== "object")
+    throw new TypeError(`page.batch action ${index} must be an object`);
+  if (!BATCH_ACTION_KINDS.has(action.kind))
+    throw new TypeError(
+      `page.batch action ${index} has unsupported kind: ${action.kind}`,
+    );
+  if (typeof action.target !== "string" || action.target.length === 0)
+    throw new TypeError(`page.batch action ${index} requires a target`);
+}
+
+function actionErrorMessage(error: unknown): string {
+  return String((error as { message?: unknown })?.message ?? error).slice(
+    0,
+    400,
+  );
 }
 
 function actionDiffEnabled(option: boolean | undefined): boolean {

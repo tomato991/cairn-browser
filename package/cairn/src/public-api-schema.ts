@@ -801,6 +801,22 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
     options: { delay, timeout: actionTimeout, settle, heal, diff },
   },
   {
+    name: "Page.batch",
+    signature: "await page.batch(actions, { stopOnError?, finalSettle? })",
+    summary:
+      "Run click, dblclick, fill, select, press, type, hover or scroll steps in order and return { total, completed, results }. Steps default to settle:false; finalSettle settles the last step.",
+    options: {
+      stopOnError: option(
+        "boolean",
+        "Stop at the first failing step; defaults to true.",
+      ),
+      finalSettle: option(
+        "boolean",
+        "Settle the page after the last step; defaults to false.",
+      ),
+    },
+  },
+  {
     name: "Page.setInputFiles",
     signature: "await page.setInputFiles(selector, pathOrPaths)",
     summary:
