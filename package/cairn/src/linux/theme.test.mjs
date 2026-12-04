@@ -12,7 +12,11 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
 import {
+  RESOLVED_THEMES,
+  THEME_CATALOG,
+  THEME_MODES,
   environmentTheme,
+  isResolvedTheme,
   isThemeMode,
   parseColorScheme,
   preferredThemeMode,
@@ -29,7 +33,11 @@ import {
   writeThemePreference,
 } from "../../dist/src/linux/theme.js";
 import { stateRoot } from "../../dist/src/linux/client.js";
-import { themeArguments, themeDirectory } from "../../dist/src/linux/assets.js";
+import {
+  themeArguments,
+  themeAssetDirectories,
+  themeDirectory,
+} from "../../dist/src/linux/assets.js";
 
 const pkgRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 
@@ -47,17 +55,37 @@ async function withState(run) {
   }
 }
 
-test("theme modes and color-scheme parsing", () => {
-  assert.equal(isThemeMode("system"), true);
-  assert.equal(isThemeMode("light"), true);
-  assert.equal(isThemeMode("dark"), true);
+test("theme modes, catalog, and color-scheme parsing", () => {
+  assert.deepEqual(RESOLVED_THEMES, [
+    "dark",
+    "light",
+    "aurora",
+    "amber",
+    "crimson",
+    "paper",
+  ]);
+  assert.deepEqual(THEME_MODES, [
+    "system",
+    "dark",
+    "light",
+    "aurora",
+    "amber",
+    "crimson",
+    "paper",
+  ]);
+  assert.equal(THEME_CATALOG.length, 6);
+  for (const mode of THEME_MODES) assert.equal(isThemeMode(mode), true);
+  for (const theme of RESOLVED_THEMES) {
+    assert.equal(isResolvedTheme(theme), true);
+    assert.equal(resolveTheme(theme), theme);
+  }
+  assert.equal(isResolvedTheme("system"), false);
   assert.equal(isThemeMode("auto"), false);
+  assert.equal(isThemeMode("sepia"), false);
   assert.equal(parseColorScheme("'prefer-dark'\n"), "dark");
   assert.equal(parseColorScheme("'prefer-light'"), "light");
   assert.equal(parseColorScheme("'default'"), undefined);
   assert.equal(parseColorScheme("garbage"), undefined);
-  assert.equal(resolveTheme("light"), "light");
-  assert.equal(resolveTheme("dark"), "dark");
   assert.equal(themeFromGtkTheme("'Yaru'"), "light");
   assert.equal(themeFromGtkTheme("'Yaru-dark'"), "dark");
   assert.equal(themeFromGtkTheme("Adwaita-dark\n"), "dark");
@@ -122,8 +150,11 @@ test("preference order is explicit env, then state, then system", async () => {
 test("a resolved shell that already matches does not restart", () => {
   assert.equal(themeRestartNeeded("dark", "dark"), false);
   assert.equal(themeRestartNeeded("light", "light"), false);
+  assert.equal(themeRestartNeeded("aurora", "aurora"), false);
   assert.equal(themeRestartNeeded("dark", "light"), true);
   assert.equal(themeRestartNeeded("light", "dark"), true);
+  assert.equal(themeRestartNeeded("dark", "amber"), true);
+  assert.equal(themeRestartNeeded("paper", "crimson"), true);
 });
 
 test("state directory mirrors the Linux state root", () => {
@@ -136,13 +167,33 @@ test("state directory mirrors the Linux state root", () => {
   }
 });
 
-test("theme directories follow the resolved shell", () => {
+test("theme directories follow the resolved shell across all 6 themes", () => {
   const assets = join(pkgRoot, "assets");
   assert.equal(themeDirectoryFor("dark", assets), join(assets, "chrome-theme"));
   assert.equal(
     themeDirectoryFor("light", assets),
     join(assets, "chrome-theme-light"),
   );
+  assert.equal(
+    themeDirectoryFor("aurora", assets),
+    join(assets, "chrome-theme-aurora"),
+  );
+  assert.equal(
+    themeDirectoryFor("amber", assets),
+    join(assets, "chrome-theme-amber"),
+  );
+  assert.equal(
+    themeDirectoryFor("crimson", assets),
+    join(assets, "chrome-theme-crimson"),
+  );
+  assert.equal(
+    themeDirectoryFor("paper", assets),
+    join(assets, "chrome-theme-paper"),
+  );
+  const allDirs = themeAssetDirectories(assets);
+  for (const entry of THEME_CATALOG) {
+    assert.equal(allDirs[entry.id], join(assets, entry.dir));
+  }
   assert.equal(themeDirectoryFor("light", undefined), undefined);
   assert.equal(themeDirectoryFor("dark", "/nonexistent"), undefined);
 });
@@ -173,6 +224,10 @@ test("only the bundled home page fragment requests a theme", () => {
   assert.equal(themeModeFromUrl(`${home}#theme=light`, home), "light");
   assert.equal(themeModeFromUrl(`${home}?x=1#theme=dark`, home), "dark");
   assert.equal(themeModeFromUrl(`${home}#theme=system`, home), "system");
+  assert.equal(themeModeFromUrl(`${home}#theme=aurora`, home), "aurora");
+  assert.equal(themeModeFromUrl(`${home}#theme=amber`, home), "amber");
+  assert.equal(themeModeFromUrl(`${home}#theme=crimson`, home), "crimson");
+  assert.equal(themeModeFromUrl(`${home}#theme=paper`, home), "paper");
   assert.equal(themeModeFromUrl(`${home}#theme=sepia`, home), undefined);
   assert.equal(themeModeFromUrl(`${home}#tasks`, home), undefined);
   assert.equal(

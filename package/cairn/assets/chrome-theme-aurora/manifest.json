@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Cairn Aurora",
+  "version": "2.0.0",
+  "theme": {
+    "colors": {
+      "frame": [7, 13, 22],
+      "frame_inactive": [11, 20, 34],
+      "toolbar": [13, 24, 38],
+      "tab_text": [236, 254, 255],
+      "tab_background_text": [125, 173, 189],
+      "bookmark_text": [236, 254, 255],
+      "ntp_background": [7, 13, 22],
+      "ntp_text": [236, 254, 255],
+      "button_background": [45, 212, 191]
+    },
+    "properties": {
+      "ntp_logo_alternate": 1
+    }
+  }
+}

@@ -21,7 +21,7 @@ Cairn 是独立开源项目（MIT），用真实 Chrome + CDP 实现 `globalThis
 - 页面预热：`page.prewarm()` 在首个动作前抓取视口快照并短暂稳定，降低后续轮次成本。
 - 并行读取：不同 task space 的页面读取可并发进行。
 - 工作区锁：`workspaceLock()` 提供带 TTL、等待与 fencing 的跨进程命名锁（SDK-only）。
-- 分层石墨主题：深色分层底色与语义化边框 token，Chrome 外壳与页面主题同步。
+- 电影级品牌视觉与 6 套工作室主题（0.5.0）：全新三维雕刻风 **Luminous Obsidian Waystone** 品牌 Logo（`cairn.svg` + `128/256/512` 透明圆角 PNG 窗口与桌面图标）、零外链毛玻璃 **Command Deck** 控制台首页（含实时缩略窗口预览的 `#themes` 主题工坊、`#agent-os` 7 工具交互台与 `Cmd/Ctrl+K` 键盘命令面板）、6 套 WCAG `>= 4.5:1` 精选主题（`dark` 曜黑、`light` 瓷白、`aurora` 极光、`amber` 鎏金、`crimson` 绛紫、`paper` 砂岩）+ `system` 自动跟随，Chrome 外壳与页面及页内遥测浮层全链路同步。
 - Linux 原生：Linux x86_64 宿主，一个 profile 一个 Chrome，提供 `.deb`。
 
 ## 安装
@@ -37,9 +37,9 @@ sh skills/ego-browser/scripts/install-linux.sh
 或构建自包含 `.deb`（内置 Node 运行时）：
 
 ```bash
-CAIRN_DEB_VERSION=0.4.0 sh skills/ego-browser/scripts/build-deb.sh
-sudo dpkg -i ~/Downloads/cairn_0.4.0_amd64.deb
-sudo dpkg -i ~/Downloads/cairn-ego-compat_0.4.0_amd64.deb   # 可选：保留 ego-browser 命令名
+CAIRN_DEB_VERSION=0.5.0 sh skills/ego-browser/scripts/build-deb.sh
+sudo dpkg -i ~/Downloads/cairn_0.5.0_amd64.deb
+sudo dpkg -i ~/Downloads/cairn-ego-compat_0.5.0_amd64.deb   # 可选：保留 ego-browser 命令名
 cairn doctor
 ```
 
@@ -62,6 +62,15 @@ JS
 cairn mcp
 ```
 
+## 主题切换（0.5.0 6 套工作室主题）
+
+支持 `system` 及 6 套与 Chrome MV3 外壳同步的高对比度主题（`dark` 曜黑、`light` 瓷白、`aurora` 极光、`amber` 鎏金、`crimson` 绛紫、`paper` 砂岩）：
+
+```bash
+cairn theme aurora                    # 持久化切换主题并同步 Chrome 外壳
+CAIRN_THEME=amber cairn open          # 单次启动临时指定主题
+```
+
 ## 环境变量
 
 `CAIRN_*` 为主前缀，读取配置前会映射到兼容的 `EGO_*`；只设 `EGO_*` 仍可用，但会在 stderr 打一次弃用警告。
@@ -82,7 +91,7 @@ cairn mcp
 
 ## 限制
 
-同进程 iframe 内容尚未纳入快照（仅 OOPIF 递归）；profile 模板复制与 PSS 配额延后，配额只计标签页与声明预算；队列为 FIFO，优先级与自动回收未实现；MCP 未暴露 `isolation`、`cookieBundle`、`quota`、`authState` 参数。
+profile 模板复制与 PSS 内存配额延后，配额目前统计标签页与声明预算；官方 Chrome 158 忽略 `--load-extension`，主题外壳需 Chrome for Testing 152。
 
 ## 基准与端到端验证
 

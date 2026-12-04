@@ -1,18 +1,18 @@
 {
   "manifest_version": 3,
-  "name": "Cairn",
-  "version": "1.0.0",
+  "name": "Cairn Obsidian",
+  "version": "2.0.0",
   "theme": {
     "colors": {
-      "frame": [24, 24, 26],
-      "frame_inactive": [34, 34, 36],
-      "toolbar": [34, 34, 36],
-      "tab_text": [245, 245, 247],
-      "tab_background_text": [142, 142, 147],
-      "bookmark_text": [245, 245, 247],
-      "ntp_background": [24, 24, 26],
-      "ntp_text": [245, 245, 247],
-      "button_background": [10, 132, 255]
+      "frame": [11, 13, 18],
+      "frame_inactive": [17, 20, 28],
+      "toolbar": [19, 22, 30],
+      "tab_text": [244, 246, 250],
+      "tab_background_text": [148, 163, 184],
+      "bookmark_text": [244, 246, 250],
+      "ntp_background": [11, 13, 18],
+      "ntp_text": [244, 246, 250],
+      "button_background": [100, 210, 255]
     },
     "properties": {
       "ntp_logo_alternate": 1
