@@ -51,6 +51,7 @@ import {
 } from "./launcher.js";
 import { BrowserWatchdog, RestartPolicy, SupervisorLog } from "./supervisor.js";
 import { AccountLocks, accountKey } from "./locks.js";
+import { WorkspaceLocks } from "./workspace-lock.js";
 import { InstanceSupervisor } from "./instance-supervisor.js";
 import {
   DEFAULT_PROFILE,
@@ -178,6 +179,7 @@ export class LinuxHost {
     testedRange: string;
   };
   private locks?: AccountLocks;
+  private workspaceLocks?: WorkspaceLocks;
   private generation = 0;
   private recovering?: Promise<void>;
   private recoveryDone?: () => void;
@@ -316,6 +318,7 @@ export class LinuxHost {
       this.cookieStore = new CookieBundleStore(stateDir);
       this.storageBundles = new StorageStateBundleStore(stateDir);
       this.locks = new AccountLocks(stateDir);
+      this.workspaceLocks = new WorkspaceLocks(stateDir, this.instanceId);
       this.downloadRoot = joinPath(stateDir, "downloads");
       if (this.policy.audit.enabled)
         this.audit = new AuditLog({
@@ -3479,6 +3482,34 @@ export class LinuxHost {
         return (
           this.locks?.release(String(args[0] ?? "")) ?? { released: false }
         );
+      case "workspaceLockAcquire": {
+        if (!this.workspaceLocks)
+          throw egoError("EGO_OPERATION_FAILED", "workspace locks unavailable");
+        const payload = args[1] ?? {};
+        return this.workspaceLocks.acquire(String(args[0] ?? ""), {
+          ...(typeof payload.ttlMs === "number"
+            ? { ttlMs: Number(payload.ttlMs) }
+            : {}),
+          ...(typeof payload.waitMs === "number"
+            ? { waitMs: Number(payload.waitMs) }
+            : {}),
+        });
+      }
+      case "workspaceLockRenew":
+        if (!this.workspaceLocks)
+          throw egoError("EGO_OPERATION_FAILED", "workspace locks unavailable");
+        return this.workspaceLocks.renew(
+          String(args[0] ?? ""),
+          typeof args[1] === "number" ? args[1] : undefined,
+        );
+      case "workspaceLockRelease":
+        return (
+          this.workspaceLocks?.release(String(args[0] ?? "")) ?? {
+            released: false,
+          }
+        );
+      case "workspaceLockList":
+        return { locks: (await this.workspaceLocks?.list()) ?? [] };
       case "actionGate": {
         const action = String(args[0] ?? "");
         await this.requireAction(

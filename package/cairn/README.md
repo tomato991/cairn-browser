@@ -187,6 +187,30 @@ Options are `{timeout = 5000, mode = "interactive", maxTokens = 200}`. Prefer a
 needs stable refs; a subsequent `snapshot()` reuses the warmed session and only
 pays for the DOM read.
 
+## Workspace locks
+
+`workspaceLock(name, {ttlMs = 120000, waitMs = 0})` takes a cross-process lock
+under the Linux host state directory, keyed by an arbitrary name (a file set, a
+profile, a build directory) rather than an origin. A second process gets
+`EGO_WORKSPACE_LOCKED` with `{holder, retryAfter}`; pass `waitMs` to poll
+instead. An expired TTL or a holder pid that no longer exists is reclaimed, and
+`fence` increases on every acquisition so a recovered holder is distinguishable
+from the old one.
+
+```js
+const lock = await workspaceLock("dataset-build", { ttlMs: 60000 });
+try {
+  await workspaceRenew(lock.lockId, 60000);
+  console.log(await workspaceLocks());
+} finally {
+  await workspaceUnlock(lock.lockId); // {released:true}
+}
+```
+
+The locks are SDK-only: the MCP server keeps its 12-tool surface, so scripts
+that need them run through `cairn nodejs` (or the embedded SDK). Non-Linux
+runtimes return `EGO_UNSUPPORTED`.
+
 ## Parallel reads
 
 A task space serializes its browser operations: two calls on Pages in the same
@@ -227,6 +251,7 @@ src/
   http.ts                serverFetch, browserFetch
   cdp-eval.ts            cdp() and js() raw eval
   learning/              site-learnings discovery and manifest validation
+  linux/workspace-lock.ts  name-keyed cross-process workspace locks (SDK-only)
 scripts/
   build.mjs              esbuild bundling
 ```

@@ -534,6 +534,83 @@ export async function takeOverTaskSpace(nameOrId?: string | number) {
 }
 
 /**
+ * Acquire a cross-process workspace lock keyed by an arbitrary name.
+ * The lock lives in the Linux host state directory and is reclaimed when its
+ * TTL expires or its holder process is gone. A held lock fails with
+ * EGO_WORKSPACE_LOCKED (details: holder, retryAfter) unless waitMs is set.
+ * @param {string} name Workspace name (file set, profile, build directory).
+ * @param {{ttlMs?: number, waitMs?: number}} [options] TTL (default 120000) and optional wait budget (default 0) in milliseconds.
+ * @returns {Promise<{lockId: string, name: string, pid: number, hostInstanceId: string, expiresAt: number, fence: number, createdAt: number}>}
+ */
+export async function workspaceLock(name, options = {}) {
+  if (typeof name !== "string" || name.trim() === "") {
+    throw new TypeError("workspaceLock expects a non-empty workspace name");
+  }
+  const ego: any = (globalThis as any).ego;
+  if (typeof ego?.workspaceLockAcquire !== "function")
+    throw workspaceLocksUnsupported();
+  return invokeEgo("workspaceLock", () =>
+    ego.workspaceLockAcquire(name, options),
+  );
+}
+
+/**
+ * Extend the TTL of a workspace lock this process holds.
+ * @param {string} lockId Lock id returned by workspaceLock().
+ * @param {number} [ttlMs] New TTL in milliseconds; defaults to 120000.
+ * @returns {Promise<{lockId: string, pid: number, hostInstanceId: string, expiresAt: number, fence: number, createdAt: number}>}
+ */
+export async function workspaceRenew(lockId, ttlMs = undefined) {
+  if (typeof lockId !== "string" || lockId.trim() === "") {
+    throw new TypeError("workspaceRenew expects a non-empty lock id");
+  }
+  const ego: any = (globalThis as any).ego;
+  if (typeof ego?.workspaceLockRenew !== "function")
+    throw workspaceLocksUnsupported();
+  return invokeEgo("workspaceRenew", () =>
+    ttlMs === undefined
+      ? ego.workspaceLockRenew(lockId)
+      : ego.workspaceLockRenew(lockId, ttlMs),
+  );
+}
+
+/**
+ * Release a workspace lock. Releasing an unknown or expired lock resolves
+ * {released:false} instead of throwing.
+ * @param {string} lockId Lock id returned by workspaceLock().
+ * @returns {Promise<{released: boolean}>}
+ */
+export async function workspaceUnlock(lockId) {
+  if (typeof lockId !== "string" || lockId.trim() === "") {
+    throw new TypeError("workspaceUnlock expects a non-empty lock id");
+  }
+  const ego: any = (globalThis as any).ego;
+  if (typeof ego?.workspaceLockRelease !== "function")
+    throw workspaceLocksUnsupported();
+  return invokeEgo("workspaceUnlock", () => ego.workspaceLockRelease(lockId));
+}
+
+/**
+ * List live workspace locks held by any process on this host.
+ * @returns {Promise<Array<{lockId: string, pid: number, hostInstanceId: string, expiresAt: number, fence: number, createdAt: number}>>}
+ */
+export async function workspaceLocks() {
+  const ego: any = (globalThis as any).ego;
+  if (typeof ego?.workspaceLockList !== "function")
+    throw workspaceLocksUnsupported();
+  const result = await invokeEgo("workspaceLocks", () =>
+    ego.workspaceLockList(),
+  );
+  return result?.locks ?? [];
+}
+
+function workspaceLocksUnsupported() {
+  return Object.assign(new Error("workspace locks require the Linux host"), {
+    error_code: "EGO_UNSUPPORTED",
+  });
+}
+
+/**
  * Probe whether the agent currently holds control of the active task space.
  * Module-private; used by waitForAgentControl. Uses ego.snapshot, which
  * rejects under user-control (per ego-bindings spec) — a reliable
@@ -751,6 +828,10 @@ export function helperContext(
     handOffTaskSpace,
     takeOverTaskSpace,
     waitForAgentControl,
+    workspaceLock,
+    workspaceRenew,
+    workspaceUnlock,
+    workspaceLocks,
     ...extra,
   };
   return {

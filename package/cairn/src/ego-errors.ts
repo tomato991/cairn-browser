@@ -54,6 +54,7 @@ export const EGO_ERROR_CODES = [
   "EGO_TASK_SPACE_UNAVAILABLE",
   "EGO_TASK_SPACE_USER_IN_CONTROL",
   "EGO_WEB_CONTENTS_UNAVAILABLE",
+  "EGO_WORKSPACE_LOCKED",
 ] as const;
 
 export type EgoErrorCode = (typeof EGO_ERROR_CODES)[number];
@@ -122,6 +123,8 @@ const EGO_ERROR_MESSAGES: Partial<Record<EgoErrorCode, string>> = {
     "",
     `Offer the user choices like "Continue" or "Finish task" if your harness supports it; otherwise tell them: "You now control this task space. Reply 'continue' when ready and I will resume."`,
   ].join("\n"),
+  EGO_WORKSPACE_LOCKED:
+    "Another process holds this workspace lock; wait for retryAfter milliseconds or release it before retrying.",
 };
 
 const USER_CONTROL_GUIDANCE =
