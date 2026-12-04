@@ -150,3 +150,46 @@ test("the build copies the icon, home page and theme manifest", async () => {
   assert.equal(bundledIcon, sourceIcon);
   assert.match(bundledIcon, /viewBox="0 0 512 512"/);
 });
+
+test("home control center includes Agent-OS Super-Tools, tier profiles, and zero CDNs/emojis", async () => {
+  const home = await readFile(join(bundledAssets, "home.html"), "utf8");
+
+  // All 4 legacy views remain alongside the Agent-OS view.
+  for (const view of ["home", "tasks", "network", "security", "agent-os"]) {
+    assert.match(home, new RegExp(`id="view-${view}"`));
+    assert.match(home, new RegExp(`data-view="${view}"`));
+  }
+
+  // All 7 Cairn 0.4.0 Agent-OS super-tools are surfaced cleanly.
+  assert.match(home, /Agent-OS Super-Tools/);
+  for (const tool of [
+    "sense",
+    "extract",
+    "smart_fill",
+    "playbook",
+    "parallel",
+    "diagnose",
+    "api_discover",
+  ]) {
+    assert.match(home, new RegExp(`data-tool="${tool}"`), tool);
+  }
+
+  // Tier profiles (Lite / Balanced / Pro) and keyboard-accessible radiogroup.
+  for (const profile of ["lite", "balanced", "pro"]) {
+    assert.match(home, new RegExp(`data-profile-choice="${profile}"`), profile);
+  }
+  assert.match(home, /params\.get\("profile"\)/);
+  assert.match(home, /params\.get\("policy"\)/);
+  assert.match(home, /params\.get\("host"\)/);
+  assert.match(home, /id="badge-host"/);
+  assert.match(home, /id="badge-agentos"/);
+  assert.match(home, /id="badge-profile"/);
+  assert.match(home, /id="badge-policy"/);
+
+  // Zero external CDNs (script/link/font) and zero Unicode emojis.
+  assert.doesNotMatch(
+    home,
+    /<(?:script|link|img)[^>]+(?:src|href)=["']https?:\/\//i,
+  );
+  assert.doesNotMatch(home, /\p{Extended_Pictographic}/u);
+});
