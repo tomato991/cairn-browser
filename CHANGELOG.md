@@ -7,6 +7,19 @@ Cairn releases use `0.N.M`. The harness API and the printed Skill guide keep
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
+## 0.5.0 - 2026-12-04
+
+- **Flagship Brand Logo ("Luminous Obsidian Waystone")**:
+  - Redesigned `package/cairn/assets/cairn.svg` and `docs/assets/cairn.svg` (byte-identical) as a sculpted 3-tier faceted obsidian-titanium monolith with optical rangefinder aura, luminous cyan-emerald plasma bridge, and zenith beacon diamond (`viewBox="0 0 512 512"`, zero external assets).
+  - Generated 2x Lanczos supersampled transparent-corner RGBA icons (`cairn-128.png`, `cairn-256.png`, `cairn-512.png`) and updated `skills/ego-browser/scripts/build-deb.sh` to install full hicolor PNG + scalable SVG desktop/window icons.
+- **6 Curated Studio Themes + Chrome MV3 Shell Sync (`src/linux/theme.ts`, `assets/chrome-theme*`, `src/run.ts`)**:
+  - Expanded theme support from 2 basic modes to **6 curated WCAG >= 4.5:1 themes** (`dark` Obsidian, `light` Alabaster, `aurora` Aurora, `amber` Noir Gold, `crimson` Velvet Rose, `paper` Sandstone) plus `system` auto-follow.
+  - Added 4 new bundled Chrome MV3 theme extensions (`chrome-theme-aurora`, `chrome-theme-amber`, `chrome-theme-crimson`, `chrome-theme-paper`) and upgraded `chrome-theme` + `chrome-theme-light` (`manifest version 2.0.0`) so tab strips, toolbars, and new-tab chrome stay synchronized with page themes via `cairn theme <mode>` or `#theme=<mode>`.
+- **Cinema Command Deck Home UI/UX (`package/cairn/assets/home.html`)**:
+  - Full visual and UX redesign guided by `ui-ux-pro-max`: volumetric atmospheric canvas, sculpted left navigation rail (`>=44px` hit targets, uniform `1.6px` stroke SVGs), Bento overview hero with live telemetry HUD and copyable CLI snippets, interactive 7-tool `#agent-os` Studio with animated `Lite / Balanced / Pro` cognitive budget gauge, dedicated `#themes` Studio featuring 7 live miniature Chrome-window preview cards, Zero-CDN SVG `#architecture` pipeline, `#security` policy matrix, `Cmd/Ctrl+K` Command Palette (`<dialog>` focus trap + `Escape` focus restore), and complete `prefers-reduced-motion` + WCAG `>= 4.5:1` (`>= 4.78:1` minimum across all 6 themes) compliance.
+- **Glassmorphic Agent Telemetry HUD (`src/overlay-design.ts`)**:
+  - Upgraded the in-page read-only telemetry pill and DOM highlight with frosted obsidian glass (`backdrop-filter: blur(14px) saturate(140%)`), semantic 4-state luminous indicators (`#64D2FF` planning, `#34D399` acting, `#F5B041` blocked), light-mode porcelain glass inversion, and reduced-motion support without polluting host `:root` variables.
+
 ## 0.4.0 - 2026-12-04
 
 - **Agent-OS Cognitive Super-Browser (`package/cairn/src/agent-os/`)**:
