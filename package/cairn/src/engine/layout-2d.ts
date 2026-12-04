@@ -224,6 +224,24 @@ const NAMED_COLORS: Record<string, RgbaColor> = {
 
 const DEFAULT_CANVAS_BG: RgbaColor = { r: 255, g: 255, b: 255, a: 1 };
 const DEFAULT_TEXT_COLOR: RgbaColor = { r: 0, g: 0, b: 0, a: 1 };
+const ZERO_BOX_SIDES: BoxSides = Object.freeze({
+  top: 0,
+  right: 0,
+  bottom: 0,
+  left: 0,
+});
+const ZERO_MARGIN_SIDES: MarginSides = Object.freeze({
+  top: 0,
+  right: 0,
+  bottom: 0,
+  left: 0,
+  autoLeft: false,
+  autoRight: false,
+});
+const NO_BORDER_INFO: { sides: BoxSides; visible: boolean } = Object.freeze({
+  sides: ZERO_BOX_SIDES,
+  visible: false,
+});
 
 const paintOrderCache = new WeakMap<
   LayoutComputationResult,
@@ -320,12 +338,12 @@ export function estimateTextMetrics(
     if (!para) continue;
 
     // Tokenize into whitespace, individual CJK/emoji breakable chars, or Latin word runs
-    let wordChars: Array<{ w: number }> = [];
+    const wordWidths: number[] = [];
     let wordWidth = 0;
     let pendingSpace = false;
 
     const flushWord = () => {
-      if (wordChars.length === 0) return;
+      if (wordWidths.length === 0) return;
       const neededSpace = pendingSpace && curLineWidth > 0 ? spaceW : 0;
       if (
         curLineWidth > 0 &&
@@ -344,8 +362,8 @@ export function estimateTextMetrics(
         curLineWidth += wordWidth;
       } else {
         // Word exceeds maxWidthPx; break character-by-character
-        for (let i = 0; i < wordChars.length; i++) {
-          const cw = wordChars[i].w;
+        for (let i = 0; i < wordWidths.length; i++) {
+          const cw = wordWidths[i];
           if (curLineWidth > 0 && curLineWidth + cw > wrapLimit) {
             if (curLineWidth > maxLineWidth) maxLineWidth = curLineWidth;
             curLineWidth = cw;
@@ -355,7 +373,7 @@ export function estimateTextMetrics(
           }
         }
       }
-      wordChars = [];
+      wordWidths.length = 0;
       wordWidth = 0;
     };
 
@@ -416,7 +434,7 @@ export function estimateTextMetrics(
       } else {
         charW = 0.56 * fs;
       }
-      wordChars.push({ w: charW });
+      wordWidths.push(charW);
       wordWidth += charW;
     }
     flushWord();
@@ -719,12 +737,26 @@ function parsePaddingSides(
   vh: number,
   defaultSides: BoxSides,
 ): BoxSides {
+  const shorthand = style.padding;
+  const sTop = style.paddingTop ?? style["padding-top"];
+  const sRight = style.paddingRight ?? style["padding-right"];
+  const sBottom = style.paddingBottom ?? style["padding-bottom"];
+  const sLeft = style.paddingLeft ?? style["padding-left"];
+  if (
+    shorthand === undefined &&
+    sTop === undefined &&
+    sRight === undefined &&
+    sBottom === undefined &&
+    sLeft === undefined
+  ) {
+    return defaultSides;
+  }
+
   let top = defaultSides.top;
   let right = defaultSides.right;
   let bottom = defaultSides.bottom;
   let left = defaultSides.left;
 
-  const shorthand = getStyleProp(style, "padding", "padding");
   if (shorthand) {
     const toks = splitBoxTokens(shorthand);
     const vals = toks.map(
@@ -796,6 +828,21 @@ function parseMarginSides(
   vw: number,
   vh: number,
 ): MarginSides {
+  const shorthand = style.margin;
+  const mTopRaw = style.marginTop ?? style["margin-top"];
+  const mRightRaw = style.marginRight ?? style["margin-right"];
+  const mBottomRaw = style.marginBottom ?? style["margin-bottom"];
+  const mLeftRaw = style.marginLeft ?? style["margin-left"];
+  if (
+    shorthand === undefined &&
+    mTopRaw === undefined &&
+    mRightRaw === undefined &&
+    mBottomRaw === undefined &&
+    mLeftRaw === undefined
+  ) {
+    return ZERO_MARGIN_SIDES;
+  }
+
   let top = 0;
   let right = 0;
   let bottom = 0;
@@ -803,7 +850,6 @@ function parseMarginSides(
   let autoLeft = false;
   let autoRight = false;
 
-  const shorthand = getStyleProp(style, "margin", "margin");
   if (shorthand) {
     const toks = splitBoxTokens(shorthand);
     const parseTok = (t: string): { v: number; auto: boolean } => {
@@ -836,17 +882,12 @@ function parseMarginSides(
     }
   }
 
-  const mTopRaw = getStyleProp(style, "marginTop", "margin-top");
-  const mRightRaw = getStyleProp(style, "marginRight", "margin-right");
-  const mBottomRaw = getStyleProp(style, "marginBottom", "margin-bottom");
-  const mLeftRaw = getStyleProp(style, "marginLeft", "margin-left");
-
   if (mTopRaw !== undefined) {
     top =
       parseSingleLength(mTopRaw, percentBase, emBase, remBase, vw, vh) ?? top;
   }
   if (mRightRaw !== undefined) {
-    if (mRightRaw.toLowerCase() === "auto") {
+    if (mRightRaw.trim().toLowerCase() === "auto") {
       right = 0;
       autoRight = true;
     } else {
@@ -862,7 +903,7 @@ function parseMarginSides(
       bottom;
   }
   if (mLeftRaw !== undefined) {
-    if (mLeftRaw.toLowerCase() === "auto") {
+    if (mLeftRaw.trim().toLowerCase() === "auto") {
       left = 0;
       autoLeft = true;
     } else {
@@ -883,6 +924,35 @@ function parseBorderInfo(
   vw: number,
   vh: number,
 ): { sides: BoxSides; visible: boolean } {
+  const bAll = style.border;
+  const bw = style.borderWidth ?? style["border-width"];
+  const bs = style.borderStyle ?? style["border-style"];
+  const bc = style.borderColor ?? style["border-color"];
+  const bTop = style.borderTop ?? style["border-top"];
+  const bTopW = style.borderTopWidth ?? style["border-top-width"];
+  const bRight = style.borderRight ?? style["border-right"];
+  const bRightW = style.borderRightWidth ?? style["border-right-width"];
+  const bBottom = style.borderBottom ?? style["border-bottom"];
+  const bBottomW = style.borderBottomWidth ?? style["border-bottom-width"];
+  const bLeft = style.borderLeft ?? style["border-left"];
+  const bLeftW = style.borderLeftWidth ?? style["border-left-width"];
+  if (
+    bAll === undefined &&
+    bw === undefined &&
+    bs === undefined &&
+    bc === undefined &&
+    bTop === undefined &&
+    bTopW === undefined &&
+    bRight === undefined &&
+    bRightW === undefined &&
+    bBottom === undefined &&
+    bBottomW === undefined &&
+    bLeft === undefined &&
+    bLeftW === undefined
+  ) {
+    return NO_BORDER_INFO;
+  }
+
   let top = 0;
   let right = 0;
   let bottom = 0;
@@ -931,14 +1001,12 @@ function parseBorderInfo(
     return { w, visible: vis && w > 0 };
   };
 
-  const bAll = getStyleProp(style, "border", "border");
   if (bAll) {
     const parsed = parseBorderShorthand(bAll);
     top = right = bottom = left = parsed.w;
     hasBorderStyle = parsed.visible;
   }
 
-  const bw = getStyleProp(style, "borderWidth", "border-width");
   if (bw) {
     const toks = splitBoxTokens(bw);
     const vals = toks.map((t) =>
@@ -960,64 +1028,51 @@ function parseBorderInfo(
     }
   }
 
-  const bs = getStyleProp(style, "borderStyle", "border-style");
   if (bs) {
-    const lower = bs.toLowerCase();
+    const lower = bs.trim().toLowerCase();
     if (lower !== "none" && lower !== "hidden") hasBorderStyle = true;
     else hasBorderStyle = false;
   }
-  const bc = getStyleProp(style, "borderColor", "border-color");
   if (bc) {
     const col = parseRgbaColor(bc);
     if (col && col.a <= 0) borderColorVisible = false;
   }
 
-  const sides: Array<[string, string, string, string, (w: number) => void]> = [
-    [
-      "borderTop",
-      "border-top",
-      "borderTopWidth",
-      "border-top-width",
-      (w) => (top = w),
-    ],
-    [
-      "borderRight",
-      "border-right",
-      "borderRightWidth",
-      "border-right-width",
-      (w) => (right = w),
-    ],
-    [
-      "borderBottom",
-      "border-bottom",
-      "borderBottomWidth",
-      "border-bottom-width",
-      (w) => (bottom = w),
-    ],
-    [
-      "borderLeft",
-      "border-left",
-      "borderLeftWidth",
-      "border-left-width",
-      (w) => (left = w),
-    ],
-  ];
-  for (const [sc, sk, wc, wk, set] of sides) {
-    const sideShorthand = getStyleProp(style, sc, sk);
-    if (sideShorthand) {
-      const p = parseBorderShorthand(sideShorthand);
-      set(p.w);
-      if (p.visible) hasBorderStyle = true;
-    }
-    const sideW = parseSingleLength(
-      getStyleProp(style, wc, wk),
-      0,
-      emBase,
-      remBase,
-      vw,
-      vh,
-    );
-    if (sideW !== undefined) set(Math.max(0, sideW));
+  if (bTop) {
+    const p = parseBorderShorthand(bTop);
+    top = p.w;
+    if (p.visible) hasBorderStyle = true;
+  }
+  if (bTopW !== undefined) {
+    const sideW = parseSingleLength(bTopW, 0, emBase, remBase, vw, vh);
+    if (sideW !== undefined) top = Math.max(0, sideW);
+  }
+  if (bRight) {
+    const p = parseBorderShorthand(bRight);
+    right = p.w;
+    if (p.visible) hasBorderStyle = true;
+  }
+  if (bRightW !== undefined) {
+    const sideW = parseSingleLength(bRightW, 0, emBase, remBase, vw, vh);
+    if (sideW !== undefined) right = Math.max(0, sideW);
+  }
+  if (bBottom) {
+    const p = parseBorderShorthand(bBottom);
+    bottom = p.w;
+    if (p.visible) hasBorderStyle = true;
+  }
+  if (bBottomW !== undefined) {
+    const sideW = parseSingleLength(bBottomW, 0, emBase, remBase, vw, vh);
+    if (sideW !== undefined) bottom = Math.max(0, sideW);
+  }
+  if (bLeft) {
+    const p = parseBorderShorthand(bLeft);
+    left = p.w;
+    if (p.visible) hasBorderStyle = true;
+  }
+  if (bLeftW !== undefined) {
+    const sideW = parseSingleLength(bLeftW, 0, emBase, remBase, vw, vh);
+    if (sideW !== undefined) left = Math.max(0, sideW);
   }
 
   const hasWidth = top > 0 || right > 0 || bottom > 0 || left > 0;
@@ -2805,7 +2860,7 @@ export function computeLayout2d(
     }
 
     // Place items into grid cells (row-major auto placement)
-    const occupied = new Set<string>();
+    const occupied = new Set<number>();
     const placements: Array<{
       node: InternalNode;
       col: number;
@@ -2819,12 +2874,10 @@ export function computeLayout2d(
     let maxRowCount = 0;
 
     for (const ch of items) {
-      const colPlace = parseGridPlacement(
-        getStyleProp(ch.style, "gridColumn", "grid-column"),
-      );
-      const rowPlace = parseGridPlacement(
-        getStyleProp(ch.style, "gridRow", "grid-row"),
-      );
+      const gcRaw = ch.style.gridColumn ?? ch.style["grid-column"];
+      const grRaw = ch.style.gridRow ?? ch.style["grid-row"];
+      const colPlace = gcRaw ? parseGridPlacement(gcRaw) : { span: 1 };
+      const rowPlace = grRaw ? parseGridPlacement(grRaw) : { span: 1 };
 
       const colSpan = Math.min(numCols, Math.max(1, colPlace.span));
       const rowSpan = Math.max(1, rowPlace.span);
@@ -2843,8 +2896,9 @@ export function computeLayout2d(
         while (true) {
           let fits = true;
           for (let dr = 0; dr < rowSpan && fits; dr++) {
+            const rowBase = (r + dr) * 1024 + placedCol;
             for (let dc = 0; dc < colSpan; dc++) {
-              if (occupied.has(`${r + dr}:${placedCol + dc}`)) {
+              if (occupied.has(rowBase + dc)) {
                 fits = false;
                 break;
               }
@@ -2868,8 +2922,9 @@ export function computeLayout2d(
           }
           let fits = true;
           for (let dr = 0; dr < rowSpan && fits; dr++) {
+            const rowBase = (r + dr) * 1024 + c;
             for (let dc = 0; dc < colSpan; dc++) {
-              if (occupied.has(`${r + dr}:${c + dc}`)) {
+              if (occupied.has(rowBase + dc)) {
                 fits = false;
                 break;
               }
@@ -2887,8 +2942,9 @@ export function computeLayout2d(
       }
 
       for (let dr = 0; dr < rowSpan; dr++) {
+        const rowBase = (placedRow + dr) * 1024 + placedCol;
         for (let dc = 0; dc < colSpan; dc++) {
-          occupied.add(`${placedRow + dr}:${placedCol + dc}`);
+          occupied.add(rowBase + dc);
         }
       }
       if (placedRow + rowSpan > maxRowCount) maxRowCount = placedRow + rowSpan;
@@ -3219,6 +3275,7 @@ export function computeLayout2d(
   const paintOrder: InternalNode[] = [];
 
   function collectPaintOrder(scRoot: InternalNode): void {
+    if (scRoot.children.length === 0) return;
     const negContexts: InternalNode[] = [];
     const flowNormal: InternalNode[] = [];
     const posAutoOrZero: InternalNode[] = [];
