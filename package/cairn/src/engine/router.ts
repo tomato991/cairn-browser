@@ -37,6 +37,24 @@ export const DEFAULT_HEAVY_JS_DOMAINS: readonly string[] = [
 ];
 
 const DEFAULT_SAVED_MEMORY_PER_TIER0_PAGE_MB = 180;
+const DEFAULT_SAVED_MEMORY_PER_TIER1_PAGE_MB = 135;
+const MAX_ESCALATION_HOPS = 2;
+
+export const HARD_BOUNDARY_ESCALATION_REASONS: ReadonlySet<EscalationReason> =
+  new Set<EscalationReason>([
+    "waf_challenge",
+    "canvas_or_webgl",
+    "rich_editor",
+    "human_gate",
+    "unsupported_api",
+    "explicit",
+  ]);
+
+export const JS_SOLVABLE_ESCALATION_REASONS: ReadonlySet<EscalationReason> =
+  new Set<EscalationReason>([
+    "js_hydration_required",
+    "empty_interactive_tree",
+  ]);
 
 export class EscalationUnavailableError extends Error {
   readonly code = "CAIRN_ESCALATION_TARGET_UNAVAILABLE";
@@ -60,20 +78,31 @@ export class EscalationUnavailableError extends Error {
 export interface EngineRouteOptions {
   heavyJsDomains?: readonly (string | RegExp)[];
   fastHttpDomains?: readonly (string | RegExp)[];
+  spaDomains?: readonly (string | RegExp)[];
+  externalProcDomains?: readonly (string | RegExp)[];
 }
 
 export interface HybridEngineRouterOptions {
   engines?: Partial<Record<EngineKind, CairnEngine>>;
   fastHttp?: CairnEngine;
+  workerSpa?: CairnEngine;
   chromeCdp?: CairnEngine;
+  externalProc?: CairnEngine;
   defaultPreference?: EnginePreference;
   heavyJsDomains?: readonly (string | RegExp)[];
   fastHttpDomains?: readonly (string | RegExp)[];
+  spaDomains?: readonly (string | RegExp)[];
+  externalProcDomains?: readonly (string | RegExp)[];
   savedMemoryPerTier0Mb?: number;
+  savedMemoryPerTier1Mb?: number;
 }
 
 export interface RouterTelemetrySnapshot {
   tier0Count: number;
+  tier1Count: number;
+  tier0ToTier1Count: number;
+  tier1ToTier2Count: number;
+  externalProcCount: number;
   escalatedCount: number;
   directChromeCount: number;
   totalEscalationMs: number;
@@ -147,6 +176,24 @@ export function decideEngineRoute(
     };
   }
 
+  const externalProcPatterns = options.externalProcDomains ?? [];
+  if (externalProcPatterns.some((p) => matchesDomainPattern(parsed, p))) {
+    return {
+      selected: "external-proc",
+      reason: `pre-flight external-proc domain match (${parsed.hostname})`,
+      preFlight: true,
+    };
+  }
+
+  const spaPatterns = options.spaDomains ?? [];
+  if (spaPatterns.some((p) => matchesDomainPattern(parsed, p))) {
+    return {
+      selected: "worker-spa",
+      reason: `pre-flight worker-spa domain match (${parsed.hostname})`,
+      preFlight: true,
+    };
+  }
+
   const heavyPatterns = options.heavyJsDomains ?? DEFAULT_HEAVY_JS_DOMAINS;
   if (heavyPatterns.some((p) => matchesDomainPattern(parsed, p))) {
     return {
@@ -163,25 +210,166 @@ export function decideEngineRoute(
   };
 }
 
+export type EngineAvailability =
+  | { hasEngine(kind: EngineKind): boolean }
+  | ReadonlySet<EngineKind>
+  | ((kind: EngineKind) => boolean);
+
+function checkEngineAvailable(
+  availability: EngineAvailability | undefined,
+  kind: EngineKind,
+): boolean {
+  if (!availability) {
+    return kind === "chrome-cdp";
+  }
+  if (typeof availability === "function") {
+    return availability(kind);
+  }
+  if (availability instanceof Set) {
+    return availability.has(kind);
+  }
+  return (availability as { hasEngine(k: EngineKind): boolean }).hasEngine(
+    kind,
+  );
+}
+
+/**
+ * Resolve the next escalation target engine for tri-tier progressive routing:
+ * - `fast-http` + JS-solvable signals (`js_hydration_required` / `empty_interactive_tree`)
+ *   escalate to `worker-spa` when mounted (falling back to `chrome-cdp` or `external-proc`).
+ * - Hard boundaries (`waf_challenge`, `canvas_or_webgl`, `rich_editor`, `human_gate`,
+ *   `unsupported_api`, `explicit`) or escalations originating from `worker-spa` route
+ *   directly to `chrome-cdp` (falling back to `external-proc` if `chrome-cdp` is absent).
+ */
+export function resolveEscalationTarget(
+  fromKind: EngineKind,
+  hint: EscalationSentinelResult,
+  availability?: EngineAvailability,
+): EngineKind {
+  const has = (kind: EngineKind) => checkEngineAvailable(availability, kind);
+  const reason = hint.reason;
+  const recommended = hint.recommendedTarget;
+
+  if (recommended === fromKind) {
+    return fromKind;
+  }
+
+  if (
+    recommended === "external-proc" &&
+    fromKind !== "external-proc" &&
+    has("external-proc")
+  ) {
+    return "external-proc";
+  }
+
+  if (
+    fromKind === "fast-http" &&
+    reason !== undefined &&
+    JS_SOLVABLE_ESCALATION_REASONS.has(reason)
+  ) {
+    if (has("worker-spa")) {
+      return "worker-spa";
+    }
+    if (has("chrome-cdp")) {
+      return "chrome-cdp";
+    }
+    if (has("external-proc")) {
+      return "external-proc";
+    }
+    return "chrome-cdp";
+  }
+
+  if (
+    (reason !== undefined && HARD_BOUNDARY_ESCALATION_REASONS.has(reason)) ||
+    fromKind === "worker-spa"
+  ) {
+    if (
+      recommended &&
+      recommended !== fromKind &&
+      recommended !== "worker-spa" &&
+      recommended !== "fast-http" &&
+      has(recommended)
+    ) {
+      return recommended;
+    }
+    if (has("chrome-cdp")) {
+      return "chrome-cdp";
+    }
+    if (fromKind !== "external-proc" && has("external-proc")) {
+      return "external-proc";
+    }
+    return "chrome-cdp";
+  }
+
+  if (recommended && recommended !== fromKind) {
+    if (recommended === "worker-spa" && !has("worker-spa")) {
+      if (has("chrome-cdp")) return "chrome-cdp";
+      if (fromKind !== "external-proc" && has("external-proc")) {
+        return "external-proc";
+      }
+      return "chrome-cdp";
+    }
+    if (
+      recommended === "chrome-cdp" &&
+      !has("chrome-cdp") &&
+      fromKind !== "external-proc" &&
+      has("external-proc")
+    ) {
+      return "external-proc";
+    }
+    return recommended;
+  }
+
+  if (has("chrome-cdp")) return "chrome-cdp";
+  if (fromKind !== "external-proc" && has("external-proc")) {
+    return "external-proc";
+  }
+  return "chrome-cdp";
+}
+
 class RouterTelemetryRecorder {
   tier0Count = 0;
+  tier1Count = 0;
+  tier0ToTier1Count = 0;
+  tier1ToTier2Count = 0;
+  externalProcCount = 0;
   tier0PageCount = 0;
+  tier1PageCount = 0;
+  tier0EscalatedOutCount = 0;
+  tier1EscalatedOutCount = 0;
   escalatedCount = 0;
   directChromeCount = 0;
   totalEscalationMs = 0;
   readonly savedMemoryPerTier0Mb: number;
+  readonly savedMemoryPerTier1Mb: number;
   readonly escalationHistory: EscalationEvent[] = [];
 
-  constructor(savedMemoryPerTier0Mb = DEFAULT_SAVED_MEMORY_PER_TIER0_PAGE_MB) {
+  constructor(
+    savedMemoryPerTier0Mb = DEFAULT_SAVED_MEMORY_PER_TIER0_PAGE_MB,
+    savedMemoryPerTier1Mb = DEFAULT_SAVED_MEMORY_PER_TIER1_PAGE_MB,
+  ) {
     this.savedMemoryPerTier0Mb = savedMemoryPerTier0Mb;
+    this.savedMemoryPerTier1Mb = savedMemoryPerTier1Mb;
   }
 
   recordTier0Page(): void {
     this.tier0PageCount += 1;
   }
 
+  recordTier1Page(): void {
+    this.tier1PageCount += 1;
+  }
+
   recordTier0(): void {
     this.tier0Count += 1;
+  }
+
+  recordTier1(): void {
+    this.tier1Count += 1;
+  }
+
+  recordExternalProc(): void {
+    this.externalProcCount += 1;
   }
 
   recordDirectChrome(): void {
@@ -192,6 +380,25 @@ class RouterTelemetryRecorder {
     this.escalatedCount += 1;
     this.totalEscalationMs += event.elapsedMs;
     this.escalationHistory.push(event);
+
+    if (event.fromEngine === "fast-http") {
+      this.tier0EscalatedOutCount += 1;
+      if (event.toEngine === "worker-spa") {
+        this.tier0ToTier1Count += 1;
+        this.tier1PageCount += 1;
+        this.tier1Count += 1;
+      } else if (event.toEngine === "external-proc") {
+        this.externalProcCount += 1;
+      }
+    } else if (event.fromEngine === "worker-spa") {
+      this.tier1EscalatedOutCount += 1;
+      this.tier1ToTier2Count += 1;
+      if (event.toEngine === "external-proc") {
+        this.externalProcCount += 1;
+      }
+    } else if (event.toEngine === "external-proc") {
+      this.externalProcCount += 1;
+    }
   }
 
   snapshot(): RouterTelemetrySnapshot {
@@ -201,15 +408,25 @@ class RouterTelemetryRecorder {
         : 0;
     const netTier0Saved = Math.max(
       0,
-      this.tier0PageCount - this.escalatedCount,
+      this.tier0PageCount - this.tier0EscalatedOutCount,
+    );
+    const netTier1Saved = Math.max(
+      0,
+      this.tier1PageCount - this.tier1EscalatedOutCount,
     );
     return {
       tier0Count: this.tier0Count,
+      tier1Count: this.tier1Count,
+      tier0ToTier1Count: this.tier0ToTier1Count,
+      tier1ToTier2Count: this.tier1ToTier2Count,
+      externalProcCount: this.externalProcCount,
       escalatedCount: this.escalatedCount,
       directChromeCount: this.directChromeCount,
       totalEscalationMs: this.totalEscalationMs,
       avgEscalationMs,
-      savedMemoryMbEst: netTier0Saved * this.savedMemoryPerTier0Mb,
+      savedMemoryMbEst:
+        netTier0Saved * this.savedMemoryPerTier0Mb +
+        netTier1Saved * this.savedMemoryPerTier1Mb,
       escalationHistory: [...this.escalationHistory],
     };
   }
@@ -315,11 +532,16 @@ export class RoutedEnginePage implements CairnEnginePage {
     opts?: EngineNavigateOpts,
   ): Promise<EngineNavigateResult> {
     const preFlight = this.#router.decideRoute(url, this.#preference);
-    if (
-      this.#delegate.engineKind === "fast-http" &&
-      preFlight.selected !== "fast-http" &&
-      this.#router.hasEngine(preFlight.selected)
-    ) {
+    const shouldPreFlightSwitch =
+      preFlight.selected !== this.#delegate.engineKind &&
+      this.#router.hasEngine(preFlight.selected) &&
+      (this.#preference !== "auto" ||
+        this.#delegate.engineKind === "fast-http" ||
+        (this.#delegate.engineKind === "worker-spa" &&
+          (preFlight.selected === "chrome-cdp" ||
+            preFlight.selected === "external-proc")));
+
+    if (shouldPreFlightSwitch) {
       const currentUrl = await this.#delegate.url().catch(() => "about:blank");
       if (!currentUrl || currentUrl === "about:blank") {
         await this.#switchBlankDelegate(
@@ -336,42 +558,68 @@ export class RoutedEnginePage implements CairnEnginePage {
       }
     }
 
-    const navResult = await this.#delegate.navigate(url, opts);
+    let navResult = await this.#delegate.navigate(url, opts);
     if (this.#delegate.engineKind === "fast-http") {
       this.#telemetry.recordTier0();
+    } else if (this.#delegate.engineKind === "worker-spa") {
+      this.#telemetry.recordTier1();
+    } else if (this.#delegate.engineKind === "external-proc") {
+      this.#telemetry.recordExternalProc();
     } else if (preFlight.selected === this.#delegate.engineKind) {
       this.#telemetry.recordDirectChrome();
     }
 
-    let hint = navResult.escalation;
-    if (
-      !hint &&
-      this.#delegate.engineKind === "fast-http" &&
-      typeof this.#delegate.inspectEscalation === "function"
-    ) {
-      hint = await this.#delegate.inspectEscalation();
+    const visited = new Set<EngineKind>([this.#delegate.engineKind]);
+    let hops = 0;
+    let lastHint: EscalationSentinelResult | undefined;
+    let accumulatedElapsedMs = navResult.elapsedMs ?? 0;
+
+    while (hops < MAX_ESCALATION_HOPS) {
+      let hint = navResult.escalation;
+      if (!hint && typeof this.#delegate.inspectEscalation === "function") {
+        hint = await this.#delegate.inspectEscalation();
+      }
+      if (!hint?.shouldEscalate) {
+        break;
+      }
+
+      const targetKind = this.#router.resolveEscalationTarget(
+        this.#delegate.engineKind,
+        hint,
+      );
+      if (targetKind === this.#delegate.engineKind || visited.has(targetKind)) {
+        break;
+      }
+
+      const escRes = await this.#escalateToTarget(
+        targetKind,
+        hint.reason ?? "js_hydration_required",
+        hint.detail,
+      );
+      visited.add(targetKind);
+      hops += 1;
+      lastHint = hint;
+      accumulatedElapsedMs += escRes.event.elapsedMs;
+
+      const landedUrl = await this.#delegate.url().catch(() => navResult.url);
+      const landedTitle = await this.#delegate
+        .title()
+        .catch(() => navResult.title);
+      navResult = {
+        ...navResult,
+        engine: this.#delegate.engineKind,
+        url: landedUrl,
+        title: landedTitle,
+        elapsedMs: accumulatedElapsedMs,
+        escalation: undefined,
+      };
     }
 
-    if (hint?.shouldEscalate) {
-      const targetKind: EngineKind = hint.recommendedTarget || "chrome-cdp";
-      if (targetKind !== this.#delegate.engineKind) {
-        await this.#escalateToTarget(
-          targetKind,
-          hint.reason ?? "js_hydration_required",
-          hint.detail,
-        );
-        const landedUrl = await this.#delegate.url().catch(() => navResult.url);
-        const landedTitle = await this.#delegate
-          .title()
-          .catch(() => navResult.title);
-        return {
-          ...navResult,
-          engine: this.#delegate.engineKind,
-          url: landedUrl,
-          title: landedTitle,
-          escalation: hint,
-        };
-      }
+    if (lastHint) {
+      return {
+        ...navResult,
+        escalation: lastHint,
+      };
     }
 
     return navResult;
@@ -382,46 +630,67 @@ export class RoutedEnginePage implements CairnEnginePage {
   }
 
   async act(cmd: SemanticActionCommand): Promise<EngineActionOutcome> {
-    const outcome = await this.#delegate.act(cmd);
-    let hint = outcome.requiresEscalation;
-    if (
-      !hint &&
-      !outcome.ok &&
-      this.#delegate.engineKind === "fast-http" &&
-      typeof this.#delegate.inspectEscalation === "function"
-    ) {
-      hint = await this.#delegate.inspectEscalation();
-    }
+    let outcome = await this.#delegate.act(cmd);
+    const visited = new Set<EngineKind>([this.#delegate.engineKind]);
+    let hops = 0;
+    let lastHint: EscalationSentinelResult | undefined;
+    let accumulatedElapsedMs = outcome.elapsedMs ?? 0;
 
-    if (hint?.shouldEscalate) {
-      const targetKind: EngineKind = hint.recommendedTarget || "chrome-cdp";
-      if (targetKind !== this.#delegate.engineKind) {
-        await this.#escalateToTarget(
-          targetKind,
-          hint.reason ?? "unsupported_api",
-          hint.detail,
-        );
-        if (!outcome.ok && !cmd.target.startsWith("@")) {
-          const replayed = await this.#delegate.act(cmd);
-          return {
-            ...replayed,
-            engine: this.#delegate.engineKind,
-          };
-        }
-        const currentUrl = await this.#delegate.url().catch(() => outcome.url);
-        return {
-          ...outcome,
-          engine: this.#delegate.engineKind,
-          url: currentUrl,
-          requiresEscalation: hint,
-          ...(outcome.ok
-            ? {}
-            : {
-                detail:
-                  "Escalated to chrome-cdp; re-snapshot before reusing @ref targets",
-              }),
-        };
+    while (hops < MAX_ESCALATION_HOPS) {
+      let hint = outcome.requiresEscalation;
+      if (
+        !hint &&
+        typeof this.#delegate.inspectEscalation === "function" &&
+        (!outcome.ok || this.#delegate.engineKind === "worker-spa")
+      ) {
+        hint = await this.#delegate.inspectEscalation();
       }
+      if (!hint?.shouldEscalate) {
+        break;
+      }
+
+      const targetKind = this.#router.resolveEscalationTarget(
+        this.#delegate.engineKind,
+        hint,
+      );
+      if (targetKind === this.#delegate.engineKind || visited.has(targetKind)) {
+        break;
+      }
+
+      const escRes = await this.#escalateToTarget(
+        targetKind,
+        hint.reason ?? "unsupported_api",
+        hint.detail,
+      );
+      visited.add(targetKind);
+      hops += 1;
+      lastHint = hint;
+      accumulatedElapsedMs += escRes.event.elapsedMs;
+
+      if (!outcome.ok && !cmd.target.startsWith("@")) {
+        const replayed = await this.#delegate.act(cmd);
+        accumulatedElapsedMs += replayed.elapsedMs ?? 0;
+        outcome = {
+          ...replayed,
+          engine: this.#delegate.engineKind,
+          elapsedMs: accumulatedElapsedMs,
+        };
+        continue;
+      }
+
+      const currentUrl = await this.#delegate.url().catch(() => outcome.url);
+      return {
+        ...outcome,
+        engine: this.#delegate.engineKind,
+        url: currentUrl,
+        elapsedMs: accumulatedElapsedMs,
+        requiresEscalation: lastHint,
+        ...(outcome.ok
+          ? {}
+          : {
+              detail: `Escalated to ${this.#delegate.engineKind}; re-snapshot before reusing @ref targets`,
+            }),
+      };
     }
 
     return outcome;
@@ -526,6 +795,7 @@ export class RoutedEngineContext implements CairnEngineContext {
       return this.#preference;
     }
     if (this.#router.hasEngine("fast-http")) return "fast-http";
+    if (this.#router.hasEngine("worker-spa")) return "worker-spa";
     if (this.#router.hasEngine("chrome-cdp")) return "chrome-cdp";
     return this.#router.registeredKinds()[0] ?? "fast-http";
   }
@@ -579,17 +849,31 @@ export class RoutedEngineContext implements CairnEngineContext {
     const decision = this.#router.decideRoute(url ?? "", preference);
     let selectedKind = decision.selected;
     if (!this.#router.hasEngine(selectedKind)) {
-      const available = this.#router.registeredKinds();
-      if (available.length === 0) {
-        throw new Error("HybridEngineRouter has no registered engines");
+      if (
+        selectedKind === "worker-spa" &&
+        this.#router.hasEngine("chrome-cdp")
+      ) {
+        selectedKind = "chrome-cdp";
+      } else if (
+        selectedKind === "chrome-cdp" &&
+        this.#router.hasEngine("external-proc")
+      ) {
+        selectedKind = "external-proc";
+      } else {
+        const available = this.#router.registeredKinds();
+        if (available.length === 0) {
+          throw new Error("HybridEngineRouter has no registered engines");
+        }
+        selectedKind = available[0];
       }
-      selectedKind = available[0];
     }
 
     const engineCtx = await this._getOrCreateEngineContext(selectedKind);
     const delegate = await engineCtx.newPage();
     if (delegate.engineKind === "fast-http") {
       this.#telemetry.recordTier0Page();
+    } else if (delegate.engineKind === "worker-spa") {
+      this.#telemetry.recordTier1Page();
     }
     const routed = this._wrapExistingPage(delegate, preference);
 
@@ -618,7 +902,9 @@ export class RoutedEngineContext implements CairnEngineContext {
   async importBundle(bundle: PortableSessionBundle): Promise<RoutedEnginePage> {
     const targetKind: EngineKind = this.#router.hasEngine("chrome-cdp")
       ? "chrome-cdp"
-      : this.engineKind;
+      : this.#router.hasEngine("worker-spa")
+        ? "worker-spa"
+        : this.engineKind;
     const engineCtx = await this._getOrCreateEngineContext(targetKind);
     const delegate = await engineCtx.importBundle(bundle);
     return this._wrapExistingPage(delegate, this.#preference);
@@ -653,9 +939,14 @@ export class HybridEngineRouter {
       ...(options.fastHttpDomains
         ? { fastHttpDomains: options.fastHttpDomains }
         : {}),
+      ...(options.spaDomains ? { spaDomains: options.spaDomains } : {}),
+      ...(options.externalProcDomains
+        ? { externalProcDomains: options.externalProcDomains }
+        : {}),
     };
     this.#telemetry = new RouterTelemetryRecorder(
       options.savedMemoryPerTier0Mb,
+      options.savedMemoryPerTier1Mb,
     );
 
     if (options.engines) {
@@ -664,7 +955,9 @@ export class HybridEngineRouter {
       }
     }
     if (options.fastHttp) this.registerEngine(options.fastHttp);
+    if (options.workerSpa) this.registerEngine(options.workerSpa);
     if (options.chromeCdp) this.registerEngine(options.chromeCdp);
+    if (options.externalProc) this.registerEngine(options.externalProc);
   }
 
   registerEngine(engine: CairnEngine): void {
@@ -688,6 +981,13 @@ export class HybridEngineRouter {
     preference: EnginePreference = this.defaultPreference,
   ): EngineRouteDecision {
     return decideEngineRoute(url, preference, this.#routeOptions);
+  }
+
+  resolveEscalationTarget(
+    fromKind: EngineKind,
+    hint: EscalationSentinelResult,
+  ): EngineKind {
+    return resolveEscalationTarget(fromKind, hint, this);
   }
 
   async createContext(

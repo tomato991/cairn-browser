@@ -34,6 +34,7 @@
     "action-policy:e2e": "node scripts/action-policy-e2e.mjs",
     "agent-os:e2e": "node scripts/agent-os-e2e.mjs",
     "engine:e2e": "node scripts/engine-escalation-e2e.mjs",
+    "worker-spa:e2e": "node scripts/worker-spa-e2e.mjs",
     "prepare": "if [ \"$CI\" = \"true\" ]; then exit 0; fi; cd ../.. && lefthook install",
     "style:check": "prettier --check \"src/**/*.{ts,mjs,js}\" \"scripts/**/*.{ts,mjs,js}\" package.json README.md",
     "typecheck": "tsc --noEmit",
@@ -42,6 +43,7 @@
     "bench": "npm run build && node scripts/bench/run.mjs",
     "bench:agent": "npm run build && node scripts/bench/agent-bench.mjs",
     "bench:engine": "npm run build && node scripts/bench/engine-bench.mjs",
+    "bench:spa": "npm run build && node scripts/bench/spa-bench.mjs",
     "bench:tokens": "npm run build && node scripts/bench/run.mjs --only tokens",
     "bench:check": "npm run build && node scripts/bench/run.mjs --quick --out scripts/bench/artifacts/latest.json && node scripts/bench/compare.mjs scripts/bench/artifacts/latest.json scripts/bench/baseline.json",
     "bench:update": "npm run build && node scripts/bench/run.mjs --update-baseline"
