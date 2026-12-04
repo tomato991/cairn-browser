@@ -1040,15 +1040,20 @@
 
     #view-agent-os { gap: 16px; }
     #view-agent-os .panel { padding: 14px 18px; }
-    #view-agent-os .policy-list {
+    #view-agent-os .tool-table {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 0 24px;
+      gap: 0 26px;
     }
-    @media (max-width: 900px) {
-      #view-agent-os .policy-list { grid-template-columns: 1fr; }
+    @media (max-width: 1080px) {
+      #view-agent-os .tool-table { grid-template-columns: 1fr; }
     }
-    #view-agent-os .policy-row { padding: 7px 0; }
+    #view-agent-os .tool-row {
+      padding: 7px 0;
+      grid-template-columns: 98px 86px 1fr;
+      gap: 10px;
+      align-items: baseline;
+    }
     .tool-grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
