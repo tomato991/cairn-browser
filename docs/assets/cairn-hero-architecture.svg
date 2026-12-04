@@ -1,0 +1,288 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 580" width="1200" height="580" role="img" aria-labelledby="hero-title hero-desc">
+  <title id="hero-title">Cairn v1.1.0 Tri-Tier Adaptive Architecture</title>
+  <desc id="hero-desc">Architecture diagram of Cairn v1.1.0 showing agent callers, HybridEngineRouter across TIER-0 FastHttpDomEngine, TIER-1 WorkerSpaEngine with CoW fork, TIER-2 full browsers, PortableSessionBundle escalation arcs, security guardrails, and the CausalApiTap plus CausalPlaybookStoreV2 emerald express conduit.</desc>
+  <defs>
+    <radialGradient id="obs-bg" cx="0.30" cy="0.20" r="0.92">
+      <stop offset="0%" stop-color="#161D2D" />
+      <stop offset="52%" stop-color="#0B0F19" />
+      <stop offset="100%" stop-color="#06080E" />
+    </radialGradient>
+    <linearGradient id="bevel-stroke" x1="8" y1="8" x2="1192" y2="572" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34" />
+      <stop offset="32%" stop-color="#64D2FF" stop-opacity="0.48" />
+      <stop offset="68%" stop-color="#34D399" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.05" />
+    </linearGradient>
+    <linearGradient id="card-bevel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.24" />
+      <stop offset="40%" stop-color="#64D2FF" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.05" />
+    </linearGradient>
+    <linearGradient id="amber-bevel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F5B041" stop-opacity="0.72" />
+      <stop offset="55%" stop-color="#FBBF24" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.08" />
+    </linearGradient>
+    <linearGradient id="emerald-bevel" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#34D399" stop-opacity="0.78" />
+      <stop offset="50%" stop-color="#64D2FF" stop-opacity="0.56" />
+      <stop offset="100%" stop-color="#34D399" stop-opacity="0.78" />
+    </linearGradient>
+    <linearGradient id="plasma-conduit" x1="60" y1="0" x2="1140" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="45%" stop-color="#34D399" />
+      <stop offset="100%" stop-color="#10B981" />
+    </linearGradient>
+    <linearGradient id="amber-arc" x1="340" y1="0" x2="920" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F5B041" />
+      <stop offset="50%" stop-color="#FBBF24" />
+      <stop offset="100%" stop-color="#F472B6" />
+    </linearGradient>
+    <radialGradient id="ambient-cyan" cx="0.52" cy="0.44" r="0.5">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.16" />
+      <stop offset="55%" stop-color="#34D399" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#06080E" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="mini-stone-left" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F8FAFC" />
+      <stop offset="100%" stop-color="#CBD5E1" />
+    </linearGradient>
+    <linearGradient id="mini-stone-right" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#94A3B8" />
+      <stop offset="100%" stop-color="#334155" />
+    </linearGradient>
+    <linearGradient id="mini-plasma" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="50%" stop-color="#64D2FF" />
+      <stop offset="100%" stop-color="#34D399" />
+    </linearGradient>
+    <filter id="glow-soft" x="-15%" y="-40%" width="130%" height="180%">
+      <feGaussianBlur stdDeviation="4" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+    <pattern id="subtle-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#94A3B8" stroke-opacity="0.045" stroke-width="1" />
+    </pattern>
+    <clipPath id="frame-clip">
+      <rect x="8" y="8" width="1184" height="564" rx="22" />
+    </clipPath>
+    <marker id="arrow-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#64D2FF" />
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#F5B041" />
+    </marker>
+    <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#34D399" />
+    </marker>
+  </defs>
+
+  <g clip-path="url(#frame-clip)" font-family="'IBM Plex Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif">
+    <!-- Obsidian background -->
+    <rect x="8" y="8" width="1184" height="564" rx="22" fill="url(#obs-bg)" />
+    <rect x="8" y="8" width="1184" height="564" rx="22" fill="url(#subtle-grid)" />
+    <ellipse cx="620" cy="270" rx="520" ry="230" fill="url(#ambient-cyan)" />
+
+    <!-- Header bar -->
+    <g transform="translate(28, 22)">
+      <!-- Embedded Obsidian Waystone Mark (scaled to 54x54) -->
+      <rect x="0" y="0" width="54" height="54" rx="13" fill="#0B0F19" stroke="url(#bevel-stroke)" stroke-width="1.4" />
+      <g transform="translate(2, 2) scale(0.098)">
+        <polygon points="159,346 256,333 256,424 152,424 143,412" fill="#64748B" />
+        <polygon points="256,333 353,320 369,412 360,424 256,424" fill="#1E293B" />
+        <polygon points="159,327 353,301 352,310 160,336" fill="url(#mini-plasma)" />
+        <polygon points="196,199 256,191 256,303 162,316 184,214" fill="url(#mini-stone-left)" />
+        <polygon points="256,191 316,199 328,214 350,290 256,303" fill="url(#mini-stone-right)" />
+        <polygon points="256,104 202,162 208,184 256,177" fill="url(#mini-stone-left)" />
+        <polygon points="256,104 310,162 304,184 256,177" fill="url(#mini-stone-right)" />
+        <polygon points="256,59 261,70 272,75 261,80 256,91 251,80 240,75 251,70" fill="#E0F7FF" />
+      </g>
+
+      <text x="68" y="25" fill="#F4F6FA" font-size="22" font-weight="700" letter-spacing="0.8">CAIRN</text>
+      <rect x="148" y="7" width="66" height="22" rx="6" fill="#0E2235" stroke="#64D2FF" stroke-opacity="0.55" />
+      <text x="181" y="22" text-anchor="middle" fill="#64D2FF" font-size="11.5" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">v1.1.0</text>
+      <text x="68" y="46" fill="#9AA9BE" font-size="12.5" font-weight="500">Tri-Tier Adaptive Agentic Browser Engine &amp; Self-Healing Causal Runtime</text>
+
+      <!-- Telemetry pills -->
+      <g transform="translate(658, 12)">
+        <rect x="0" y="0" width="122" height="28" rx="14" fill="#111827" fill-opacity="0.9" stroke="#64D2FF" stroke-opacity="0.45" />
+        <circle cx="15" cy="14" r="3.5" fill="#64D2FF" />
+        <text x="26" y="18" fill="#E2E8F0" font-size="11.5" font-weight="600">17 MCP Tools</text>
+
+        <rect x="132" y="0" width="184" height="28" rx="14" fill="#0B221D" fill-opacity="0.9" stroke="#34D399" stroke-opacity="0.52" />
+        <circle cx="147" cy="14" r="3.5" fill="#34D399" />
+        <text x="158" y="18" fill="#A7F3D0" font-size="11.5" font-weight="600">1,265/1,265 Tests PASS</text>
+
+        <rect x="326" y="0" width="160" height="28" rx="14" fill="#111827" fill-opacity="0.9" stroke="#94A3B8" stroke-opacity="0.32" />
+        <text x="406" y="18" text-anchor="middle" fill="#CBD5E1" font-size="11.5" font-weight="600">MIT · Linux x86_64</text>
+      </g>
+    </g>
+
+    <line x1="28" y1="88" x2="1172" y2="88" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1" />
+
+    <!-- Left Caller Column -->
+    <g transform="translate(28, 104)">
+      <text x="4" y="13" fill="#64D2FF" font-size="10.5" font-weight="700" letter-spacing="1.2">AGENT &amp; CLIENT CALLERS</text>
+
+      <!-- Card 1: MCP Stdio Server -->
+      <rect x="0" y="24" width="214" height="82" rx="12" fill="#111827" fill-opacity="0.84" stroke="url(#card-bevel)" stroke-width="1.2" />
+      <rect x="12" y="36" width="6" height="58" rx="3" fill="#64D2FF" />
+      <text x="28" y="50" fill="#F4F6FA" font-size="13.5" font-weight="700">MCP Stdio Server</text>
+      <text x="28" y="69" fill="#64D2FF" font-size="11" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">cairn mcp · JSON-RPC 2.0</text>
+      <text x="28" y="88" fill="#9AA9BE" font-size="11">17 cognitive &amp; DOM super-tools</text>
+
+      <!-- Card 2: JS Harness & CLI -->
+      <rect x="0" y="118" width="214" height="82" rx="12" fill="#111827" fill-opacity="0.84" stroke="url(#card-bevel)" stroke-width="1.2" />
+      <rect x="12" y="130" width="6" height="58" rx="3" fill="#A78BFA" />
+      <text x="28" y="144" fill="#F4F6FA" font-size="13.5" font-weight="700">JS Harness &amp; CLI</text>
+      <text x="28" y="163" fill="#C4B5FD" font-size="11" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">cairn nodejs · daemon RPC</text>
+      <text x="28" y="182" fill="#9AA9BE" font-size="11">54 ms warm / 365 ms cold start</text>
+
+      <!-- Card 3: Cinema Command Deck -->
+      <rect x="0" y="212" width="214" height="82" rx="12" fill="#111827" fill-opacity="0.84" stroke="url(#card-bevel)" stroke-width="1.2" />
+      <rect x="12" y="224" width="6" height="58" rx="3" fill="#34D399" />
+      <text x="28" y="238" fill="#F4F6FA" font-size="13.5" font-weight="700">Cinema Command Deck</text>
+      <text x="28" y="257" fill="#6EE7B7" font-size="11" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">home.html · M · Cmd/Ctrl+K</text>
+      <text x="28" y="276" fill="#9AA9BE" font-size="11">6 Studio Themes &amp; Neon HUD</text>
+
+      <!-- Caller bus to HybridEngineRouter -->
+      <path d="M 214 65 L 234 65 L 234 253 L 214 253" fill="none" stroke="#64D2FF" stroke-opacity="0.45" stroke-width="1.5" />
+      <line x1="214" y1="159" x2="254" y2="159" stroke="#64D2FF" stroke-width="2" marker-end="url(#arrow-cyan)" />
+    </g>
+
+    <!-- Center HybridEngineRouter Container -->
+    <g transform="translate(284, 104)">
+      <rect x="0" y="0" width="688" height="316" rx="16" fill="#0D1422" fill-opacity="0.78" stroke="url(#card-bevel)" stroke-width="1.4" />
+
+      <!-- Router Header -->
+      <rect x="14" y="12" width="660" height="34" rx="9" fill="#111827" fill-opacity="0.92" stroke="#64D2FF" stroke-opacity="0.24" />
+      <circle cx="30" cy="29" r="4.5" fill="#64D2FF" />
+      <text x="44" y="34" fill="#F4F6FA" font-size="14" font-weight="700">HybridEngineRouter</text>
+      <text x="214" y="33" fill="#9AA9BE" font-size="11">Adaptive Tier Selection &amp; Escalation</text>
+      <rect x="514" y="18" width="150" height="22" rx="11" fill="#291E0D" stroke="#F5B041" stroke-opacity="0.58" />
+      <text x="589" y="33" text-anchor="middle" fill="#FCD34D" font-size="10.5" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">PortableSessionBundle</text>
+
+      <!-- TIER-0 Card -->
+      <g transform="translate(14, 58)">
+        <rect x="0" y="0" width="208" height="202" rx="12" fill="#111827" fill-opacity="0.88" stroke="#64D2FF" stroke-opacity="0.45" stroke-width="1.3" />
+        <rect x="12" y="12" width="108" height="20" rx="5" fill="#0D273B" stroke="#64D2FF" stroke-opacity="0.5" />
+        <text x="66" y="26" text-anchor="middle" fill="#64D2FF" font-size="10.5" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">TIER-0 · HTTP</text>
+        <text x="12" y="54" fill="#F4F6FA" font-size="15" font-weight="700">FastHttpDomEngine</text>
+        <line x1="12" y1="64" x2="196" y2="64" stroke="#FFFFFF" stroke-opacity="0.08" />
+
+        <text x="12" y="84" fill="#64D2FF" font-size="12" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">1.17–3.62 ms mean</text>
+        <text x="12" y="104" fill="#34D399" font-size="12" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">276–852 pages/s</text>
+        <text x="12" y="126" fill="#CBD5E1" font-size="11">Zero JS / Zero browser overhead</text>
+        <text x="12" y="145" fill="#CBD5E1" font-size="11">In-memory DOM &amp; token trim</text>
+        <text x="12" y="164" fill="#9AA9BE" font-size="11">SSRF &amp; redirect-hop guard</text>
+
+        <rect x="12" y="175" width="184" height="18" rx="4" fill="#0B192C" />
+        <text x="104" y="188" text-anchor="middle" fill="#7DD3FC" font-size="10" font-weight="600">Static, SSR &amp; Read-Only Pages</text>
+      </g>
+
+      <!-- TIER-1 Card -->
+      <g transform="translate(240, 58)">
+        <rect x="0" y="0" width="208" height="202" rx="12" fill="#111827" fill-opacity="0.88" stroke="#A78BFA" stroke-opacity="0.52" stroke-width="1.3" />
+        <rect x="12" y="12" width="124" height="20" rx="5" fill="#21183B" stroke="#A78BFA" stroke-opacity="0.55" />
+        <text x="74" y="26" text-anchor="middle" fill="#C4B5FD" font-size="10.5" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">TIER-1 · WORKER</text>
+        <text x="12" y="54" fill="#F4F6FA" font-size="15" font-weight="700">WorkerSpaEngine</text>
+        <line x1="12" y1="64" x2="196" y2="64" stroke="#FFFFFF" stroke-opacity="0.08" />
+
+        <text x="12" y="84" fill="#C4B5FD" font-size="11.5" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CoW fork() p50 = 1.26 ms</text>
+        <text x="12" y="104" fill="#64D2FF" font-size="11.5" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">300 ctx · ~73 KB/ctx</text>
+        <text x="12" y="126" fill="#CBD5E1" font-size="11.5">15/15 Quiescence settle</text>
+        <text x="12" y="145" fill="#34D399" font-size="11.5" font-weight="600">2D Taint: 20/20 block</text>
+        <text x="12" y="164" fill="#9AA9BE" font-size="11">HostWriteBarrier isolation</text>
+
+        <rect x="12" y="175" width="184" height="18" rx="4" fill="#1B1530" />
+        <text x="104" y="188" text-anchor="middle" fill="#DDD6FE" font-size="10" font-weight="600">Speculative Branch &amp; SPA Runtime</text>
+      </g>
+
+      <!-- TIER-2 Card -->
+      <g transform="translate(466, 58)">
+        <rect x="0" y="0" width="208" height="202" rx="12" fill="#111827" fill-opacity="0.88" stroke="#F472B6" stroke-opacity="0.48" stroke-width="1.3" />
+        <rect x="12" y="12" width="128" height="20" rx="5" fill="#2E1324" stroke="#F472B6" stroke-opacity="0.55" />
+        <text x="76" y="26" text-anchor="middle" fill="#F9A8D4" font-size="10.5" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">TIER-2 · BROWSER</text>
+        <text x="12" y="54" fill="#F4F6FA" font-size="15" font-weight="700">Full Engine Backends</text>
+        <line x1="12" y1="64" x2="196" y2="64" stroke="#FFFFFF" stroke-opacity="0.08" />
+
+        <text x="12" y="84" fill="#F9A8D4" font-size="11.5" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">ChromeCdp (--pipe)</text>
+        <text x="12" y="104" fill="#CBD5E1" font-size="11.5" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">RemoteCdp (WebSocket)</text>
+        <text x="12" y="124" fill="#CBD5E1" font-size="11.5" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">Firefox 136.0 BiDi</text>
+        <text x="12" y="144" fill="#FCD34D" font-size="11.5" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">ExternalProc cairn-ext-v1</text>
+        <text x="12" y="164" fill="#9AA9BE" font-size="11">WebGL, OAuth &amp; human handoff</text>
+
+        <rect x="12" y="175" width="184" height="18" rx="4" fill="#2A1220" />
+        <text x="104" y="188" text-anchor="middle" fill="#FBCFE8" font-size="10" font-weight="600">High-Fidelity Render &amp; Fallback</text>
+      </g>
+
+      <!-- Glowing Amber Escalation Arcs -->
+      <path d="M 118 260 Q 231 286 344 263" fill="none" stroke="url(#amber-arc)" stroke-width="2.2" filter="url(#glow-soft)" marker-end="url(#arrow-amber)" />
+      <path d="M 344 260 Q 457 286 570 263" fill="none" stroke="url(#amber-arc)" stroke-width="2.2" filter="url(#glow-soft)" marker-end="url(#arrow-amber)" />
+      <rect x="190" y="286" width="308" height="22" rx="11" fill="#23190B" stroke="#F5B041" stroke-opacity="0.6" />
+      <text x="344" y="301" text-anchor="middle" fill="#FDE68A" font-size="10.5" font-weight="600">Escalate via PortableSessionBundle (State + Cookies)</text>
+    </g>
+
+    <!-- Right Security & Resilience Column -->
+    <g transform="translate(988, 104)">
+      <rect x="0" y="0" width="184" height="316" rx="16" fill="#111827" fill-opacity="0.84" stroke="url(#card-bevel)" stroke-width="1.3" />
+      <text x="14" y="25" fill="#34D399" font-size="10.5" font-weight="700" letter-spacing="1.1">ISOLATION &amp; SAFETY</text>
+      <line x1="14" y1="35" x2="170" y2="35" stroke="#FFFFFF" stroke-opacity="0.08" />
+
+      <rect x="12" y="48" width="160" height="56" rx="9" fill="#0B1322" stroke="#64D2FF" stroke-opacity="0.3" />
+      <text x="22" y="68" fill="#F4F6FA" font-size="12" font-weight="700">TaintBit + Layout2D</text>
+      <text x="22" y="86" fill="#7DD3FC" font-size="10.5" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">500 nodes p50 4.00ms</text>
+      <text x="22" y="99" fill="#9AA9BE" font-size="10">0 false positives / 100</text>
+
+      <rect x="12" y="114" width="160" height="56" rx="9" fill="#0B1322" stroke="#34D399" stroke-opacity="0.32" />
+      <text x="22" y="134" fill="#F4F6FA" font-size="12" font-weight="700">{{cred:...}} Vault</text>
+      <text x="22" y="152" fill="#6EE7B7" font-size="10.5" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">AES-GCM 0o700/0o600</text>
+      <text x="22" y="165" fill="#9AA9BE" font-size="10">0 plaintext in LLM ctx</text>
+
+      <rect x="12" y="180" width="160" height="56" rx="9" fill="#0B1322" stroke="#A78BFA" stroke-opacity="0.32" />
+      <text x="22" y="200" fill="#F4F6FA" font-size="12" font-weight="700">Default-Deny Policy</text>
+      <text x="22" y="218" fill="#DDD6FE" font-size="10.5" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">SSRF + HostBarrier</text>
+      <text x="22" y="231" fill="#9AA9BE" font-size="10">Origin &amp; pipe isolation</text>
+
+      <rect x="12" y="246" width="160" height="56" rx="9" fill="#0B1322" stroke="#F5B041" stroke-opacity="0.32" />
+      <text x="22" y="266" fill="#F4F6FA" font-size="12" font-weight="700">Crash Auto-Heal</text>
+      <text x="22" y="284" fill="#FDE68A" font-size="10.5" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">~611ms Chrome kill-9</text>
+      <text x="22" y="297" fill="#9AA9BE" font-size="10">~780ms host recovery</text>
+    </g>
+
+    <!-- Bottom Luminous Emerald Plasma Express Conduit -->
+    <g transform="translate(28, 434)">
+      <!-- Express Bypass Line from Callers -->
+      <path d="M 107 -36 L 107 18 L 1126 18" fill="none" stroke="url(#plasma-conduit)" stroke-width="3.2" filter="url(#glow-soft)" marker-end="url(#arrow-emerald)" />
+      <path d="M 107 -36 L 107 18 L 1126 18" fill="none" stroke="#A7F3D0" stroke-width="1.2" stroke-opacity="0.85" />
+
+      <rect x="0" y="26" width="1144" height="90" rx="14" fill="#091D1A" fill-opacity="0.92" stroke="url(#emerald-bevel)" stroke-width="1.4" />
+      <rect x="14" y="38" width="186" height="22" rx="6" fill="#063529" stroke="#34D399" stroke-opacity="0.6" />
+      <text x="107" y="53" text-anchor="middle" fill="#6EE7B7" font-size="10.5" font-weight="700" letter-spacing="0.6">EMERALD EXPRESS CONDUIT</text>
+
+      <text x="14" y="82" fill="#F4F6FA" font-size="16" font-weight="700">CausalApiTap + CausalPlaybookStoreV2</text>
+      <text x="14" y="102" fill="#A7F3D0" font-size="11.5">Bypasses browser DOM after first trace: Observe XHR/Fetch -&gt; Distill Parameterized Trace -&gt; Direct API Replay (0 tabs)</text>
+
+      <!-- KPI Pills on right of express conduit -->
+      <g transform="translate(756, 40)">
+        <rect x="0" y="0" width="112" height="58" rx="10" fill="#07271F" stroke="#34D399" stroke-opacity="0.55" />
+        <text x="56" y="26" text-anchor="middle" fill="#34D399" font-size="18" font-weight="800">&gt;=20x</text>
+        <text x="56" y="44" text-anchor="middle" fill="#D1FAE5" font-size="10.5" font-weight="600">Replay SLA</text>
+
+        <rect x="122" y="0" width="122" height="58" rx="10" fill="#07271F" stroke="#64D2FF" stroke-opacity="0.55" />
+        <text x="183" y="26" text-anchor="middle" fill="#64D2FF" font-size="18" font-weight="800">67.47x</text>
+        <text x="183" y="44" text-anchor="middle" fill="#E0F2FE" font-size="10.5" font-weight="600">Corpus Replay</text>
+
+        <rect x="254" y="0" width="122" height="58" rx="10" fill="#07271F" stroke="#34D399" stroke-opacity="0.55" />
+        <text x="315" y="26" text-anchor="middle" fill="#A7F3D0" font-size="16" font-weight="800" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">0o600</text>
+        <text x="315" y="44" text-anchor="middle" fill="#D1FAE5" font-size="10.5" font-weight="600">Zero-Plaintext</text>
+      </g>
+    </g>
+
+    <!-- Outer Top-Lit Bevel Frame -->
+    <rect x="9" y="9" width="1182" height="562" rx="21" fill="none" stroke="url(#bevel-stroke)" stroke-width="2" />
+  </g>
+</svg>

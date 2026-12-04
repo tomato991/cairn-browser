@@ -1,0 +1,242 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" width="1200" height="660" role="img" aria-labelledby="bench-title bench-desc">
+  <title id="bench-title">Cairn v1.1.0 Verified Benchmark Suite Infographic</title>
+  <desc id="bench-desc">Bento grid infographic presenting verified Cairn v1.1.0 benchmarks across snapshot token compression, 6-scenario Agent-OS efficiency, tri-tier latency and crash recovery, and 300-context concurrency plus security corpus testing.</desc>
+  <defs>
+    <radialGradient id="obs-bg" cx="0.28" cy="0.18" r="0.95">
+      <stop offset="0%" stop-color="#161D2D" />
+      <stop offset="52%" stop-color="#0B0F19" />
+      <stop offset="100%" stop-color="#06080E" />
+    </radialGradient>
+    <linearGradient id="bevel-stroke" x1="8" y1="8" x2="1192" y2="652" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34" />
+      <stop offset="32%" stop-color="#64D2FF" stop-opacity="0.48" />
+      <stop offset="68%" stop-color="#34D399" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.05" />
+    </linearGradient>
+    <linearGradient id="card-bevel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22" />
+      <stop offset="45%" stop-color="#64D2FF" stop-opacity="0.25" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.05" />
+    </linearGradient>
+    <linearGradient id="bar-cyan" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#64D2FF" />
+    </linearGradient>
+    <linearGradient id="bar-emerald" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#10B981" />
+      <stop offset="100%" stop-color="#34D399" />
+    </linearGradient>
+    <linearGradient id="bar-amber" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#D97706" />
+      <stop offset="100%" stop-color="#F5B041" />
+    </linearGradient>
+    <radialGradient id="ambient-glow" cx="0.5" cy="0.46" r="0.54">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.13" />
+      <stop offset="60%" stop-color="#34D399" stop-opacity="0.05" />
+      <stop offset="100%" stop-color="#06080E" stop-opacity="0" />
+    </radialGradient>
+    <pattern id="subtle-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#94A3B8" stroke-opacity="0.045" stroke-width="1" />
+    </pattern>
+    <clipPath id="frame-clip">
+      <rect x="8" y="8" width="1184" height="644" rx="22" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#frame-clip)" font-family="'IBM Plex Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif">
+    <rect x="8" y="8" width="1184" height="644" rx="22" fill="url(#obs-bg)" />
+    <rect x="8" y="8" width="1184" height="644" rx="22" fill="url(#subtle-grid)" />
+    <ellipse cx="600" cy="310" rx="540" ry="260" fill="url(#ambient-glow)" />
+
+    <!-- Header -->
+    <g transform="translate(28, 20)">
+      <rect x="0" y="2" width="36" height="36" rx="9" fill="#0B0F19" stroke="url(#bevel-stroke)" stroke-width="1.2" />
+      <g transform="translate(1, 1) scale(0.066)">
+        <polygon points="159,346 256,333 256,424 152,424" fill="#64748B" />
+        <polygon points="256,333 353,320 360,424 256,424" fill="#1E293B" />
+        <polygon points="159,327 353,301 352,310 160,336" fill="#64D2FF" />
+        <polygon points="196,199 256,191 256,303 162,316" fill="#E2E8F0" />
+        <polygon points="256,191 316,199 350,290 256,303" fill="#64748B" />
+        <polygon points="256,104 202,162 208,184 256,177" fill="#F8FAFC" />
+        <polygon points="256,104 310,162 304,184 256,177" fill="#94A3B8" />
+        <polygon points="256,59 261,70 272,75 261,80 256,91 251,80 240,75 251,70" fill="#E0F7FF" />
+      </g>
+      <text x="48" y="20" fill="#F4F6FA" font-size="18" font-weight="700">Cairn v1.1.0 Verified Benchmark Suite</text>
+      <text x="48" y="38" fill="#9AA9BE" font-size="11.5">Real measured artifacts: latest.json (1.1.0+host.4) &amp; agent-bench-latest.json (tokens_v1)</text>
+
+      <rect x="868" y="6" width="276" height="28" rx="14" fill="#111827" stroke="#64D2FF" stroke-opacity="0.45" />
+      <circle cx="884" cy="20" r="3.5" fill="#64D2FF" />
+      <text x="896" y="24" fill="#E2E8F0" font-size="11.5" font-weight="600">tokens_v1 · Zero-Synthetics Policy</text>
+    </g>
+
+    <!-- Top 5 KPI Tiles (y=74..156) -->
+    <g transform="translate(28, 74)">
+      <!-- KPI 1 -->
+      <rect x="0" y="0" width="218" height="82" rx="12" fill="#111827" fill-opacity="0.88" stroke="#64D2FF" stroke-opacity="0.45" />
+      <text x="16" y="24" fill="#9AA9BE" font-size="10.5" font-weight="700" letter-spacing="0.8">SNAPSHOT TOKENS</text>
+      <text x="16" y="53" fill="#64D2FF" font-size="23" font-weight="800">-84% to -98%</text>
+      <text x="16" y="71" fill="#CBD5E1" font-size="11">interactive mode (tokens_v1)</text>
+
+      <!-- KPI 2 -->
+      <rect x="231" y="0" width="218" height="82" rx="12" fill="#111827" fill-opacity="0.88" stroke="#34D399" stroke-opacity="0.48" />
+      <text x="247" y="24" fill="#9AA9BE" font-size="10.5" font-weight="700" letter-spacing="0.8">AGENT-OS INDEX</text>
+      <text x="247" y="53" fill="#34D399" font-size="25" font-weight="800">36.85x</text>
+      <text x="247" y="71" fill="#CBD5E1" font-size="11">Composite efficiency vs legacy</text>
+
+      <!-- KPI 3 -->
+      <rect x="462" y="0" width="218" height="82" rx="12" fill="#111827" fill-opacity="0.88" stroke="#A78BFA" stroke-opacity="0.48" />
+      <text x="478" y="24" fill="#9AA9BE" font-size="10.5" font-weight="700" letter-spacing="0.8">CORPUS REPLAY</text>
+      <text x="478" y="53" fill="#C4B5FD" font-size="25" font-weight="800">67.47x</text>
+      <text x="478" y="71" fill="#CBD5E1" font-size="11">&gt;=20x Self-Heal SLA verified</text>
+
+      <!-- KPI 4 -->
+      <rect x="693" y="0" width="218" height="82" rx="12" fill="#111827" fill-opacity="0.88" stroke="#F5B041" stroke-opacity="0.48" />
+      <text x="709" y="24" fill="#9AA9BE" font-size="10.5" font-weight="700" letter-spacing="0.8">COW FORK() P50</text>
+      <text x="709" y="53" fill="#FCD34D" font-size="25" font-weight="800">1.26 ms</text>
+      <text x="709" y="71" fill="#CBD5E1" font-size="11">p95 = 3.098 ms (WorkerSpa)</text>
+
+      <!-- KPI 5 -->
+      <rect x="924" y="0" width="220" height="82" rx="12" fill="#111827" fill-opacity="0.88" stroke="#F472B6" stroke-opacity="0.48" />
+      <text x="940" y="24" fill="#9AA9BE" font-size="10.5" font-weight="700" letter-spacing="0.8">300 CONTEXTS RSS</text>
+      <text x="940" y="53" fill="#F9A8D4" font-size="23" font-weight="800">73.15 KB/ctx</text>
+      <text x="940" y="71" fill="#CBD5E1" font-size="11">+21.43 MB delta (56.2 MB base)</text>
+    </g>
+
+    <!-- Bento Row 1: Card A (Left) & Card B (Right) -->
+    <!-- Card A: Snapshot Token Compression -->
+    <g transform="translate(28, 172)">
+      <rect x="0" y="0" width="562" height="222" rx="14" fill="#111827" fill-opacity="0.84" stroke="url(#card-bevel)" stroke-width="1.2" />
+      <text x="18" y="25" fill="#64D2FF" font-size="11.5" font-weight="700" letter-spacing="0.6">CARD A · SNAPSHOT TOKEN COMPRESSION</text>
+      <text x="410" y="25" fill="#9AA9BE" font-size="10.5" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">latest.json · tokens_v1</text>
+      <line x1="18" y1="35" x2="544" y2="35" stroke="#FFFFFF" stroke-opacity="0.08" />
+
+      <!-- Row 1: long -->
+      <text x="18" y="56" fill="#F4F6FA" font-size="12" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">long</text>
+      <text x="80" y="56" fill="#CBD5E1" font-size="11" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">293,102 -&gt; 165,875 (full) -&gt; 4,884 (interactive, -98.3%)</text>
+      <rect x="18" y="64" width="526" height="9" rx="4.5" fill="#1E293B" />
+      <rect x="18" y="64" width="298" height="9" rx="4.5" fill="#38BDF8" fill-opacity="0.38" />
+      <rect x="18" y="64" width="12" height="9" rx="4.5" fill="url(#bar-emerald)" />
+
+      <!-- Row 2: table -->
+      <text x="18" y="96" fill="#F4F6FA" font-size="12" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">table</text>
+      <text x="80" y="96" fill="#CBD5E1" font-size="11" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">34,727 -&gt; 14,108 (full) -&gt; 1,581 (interactive, -95.4%)</text>
+      <rect x="18" y="104" width="526" height="9" rx="4.5" fill="#1E293B" />
+      <rect x="18" y="104" width="214" height="9" rx="4.5" fill="#38BDF8" fill-opacity="0.45" />
+      <rect x="18" y="104" width="24" height="9" rx="4.5" fill="url(#bar-emerald)" />
+
+      <!-- Row 3: list -->
+      <text x="18" y="136" fill="#F4F6FA" font-size="12" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">list</text>
+      <text x="80" y="136" fill="#CBD5E1" font-size="11" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">24,826 -&gt; 10,481 (full) -&gt; 3,909 (interactive, -84.3%, 878 vp)</text>
+      <rect x="18" y="144" width="526" height="9" rx="4.5" fill="#1E293B" />
+      <rect x="18" y="144" width="222" height="9" rx="4.5" fill="#38BDF8" fill-opacity="0.45" />
+      <rect x="18" y="144" width="83" height="9" rx="4.5" fill="url(#bar-emerald)" />
+
+      <!-- Legend & Bottom Telemetry Strip -->
+      <rect x="18" y="168" width="526" height="40" rx="8" fill="#0B1322" stroke="#64D2FF" stroke-opacity="0.28" />
+      <text x="30" y="185" fill="#6EE7B7" font-size="11" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">100-req XHR: 793 tokens</text>
+      <text x="208" y="185" fill="#7DD3FC" font-size="11" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CLI cold 365ms / warm 54ms</text>
+      <text x="412" y="185" fill="#CBD5E1" font-size="11" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">diff 5.72-6.47ms</text>
+      <text x="30" y="201" fill="#9AA9BE" font-size="10">Bars show legacy baseline (track) vs full snapshot (blue) vs interactive mode (emerald)</text>
+    </g>
+
+    <!-- Card B: 6-Scenario Agent-OS -->
+    <g transform="translate(610, 172)">
+      <rect x="0" y="0" width="562" height="222" rx="14" fill="#111827" fill-opacity="0.84" stroke="url(#card-bevel)" stroke-width="1.2" />
+      <text x="18" y="25" fill="#34D399" font-size="11.5" font-weight="700" letter-spacing="0.6">CARD B · 6-SCENARIO AGENT-OS BENCH</text>
+      <text x="372" y="25" fill="#9AA9BE" font-size="10.5" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">agent-bench-latest.json</text>
+      <line x1="18" y1="35" x2="544" y2="35" stroke="#FFFFFF" stroke-opacity="0.08" />
+
+      <!-- Row 1: ego_lite_legacy -->
+      <text x="18" y="57" fill="#CBD5E1" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">ego_lite_legacy</text>
+      <rect x="150" y="47" width="150" height="11" rx="5.5" fill="#475569" />
+      <text x="310" y="57" fill="#CBD5E1" font-size="10.5" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">33 turns · 110,045 tok · 80.4% acc</text>
+
+      <!-- Row 2: cairn_030 -->
+      <text x="18" y="87" fill="#CBD5E1" font-size="11" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">cairn_030</text>
+      <rect x="150" y="77" width="109" height="11" rx="5.5" fill="#38BDF8" fill-opacity="0.72" />
+      <text x="269" y="87" fill="#CBD5E1" font-size="10.5" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">24 turns · 18,735 tok · 80.0% acc</text>
+
+      <!-- Row 3: cairn_040_agent_os -->
+      <rect x="12" y="102" width="538" height="36" rx="8" fill="#07221B" stroke="#34D399" stroke-opacity="0.52" />
+      <text x="18" y="124" fill="#6EE7B7" font-size="11" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">cairn_040_agent_os</text>
+      <rect x="150" y="114" width="41" height="12" rx="6" fill="url(#bar-emerald)" />
+      <text x="201" y="124" fill="#D1FAE5" font-size="10.5" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">9 turns · 10,965 tok · 100.0% acc · 3/3</text>
+
+      <!-- Scenario Highlights -->
+      <text x="18" y="156" fill="#9AA9BE" font-size="10.5" font-weight="700" letter-spacing="0.6">KEY SCENARIO SPEEDUPS &amp; SAFETY</text>
+      <rect x="18" y="166" width="168" height="42" rx="8" fill="#0B1322" stroke="#64D2FF" stroke-opacity="0.35" />
+      <text x="30" y="184" fill="#64D2FF" font-size="12" font-weight="800" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S3: 11 -&gt; 1 turn</text>
+      <text x="30" y="200" fill="#CBD5E1" font-size="10.5">188.76x efficiency gain</text>
+
+      <rect x="197" y="166" width="168" height="42" rx="8" fill="#0B1322" stroke="#A78BFA" stroke-opacity="0.35" />
+      <text x="209" y="184" fill="#C4B5FD" font-size="12" font-weight="800" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S5: 4 -&gt; 1 turn</text>
+      <text x="209" y="200" fill="#CBD5E1" font-size="10.5">234.32x efficiency gain</text>
+
+      <rect x="376" y="166" width="168" height="42" rx="8" fill="#0B1322" stroke="#34D399" stroke-opacity="0.4" />
+      <text x="388" y="184" fill="#34D399" font-size="12" font-weight="800" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S6: 3/3 Safety</text>
+      <text x="388" y="200" fill="#CBD5E1" font-size="10.5">100.0% acc (vs 0/3 legacy)</text>
+    </g>
+
+    <!-- Bento Row 2: Card C (Left) & Card D (Right) -->
+    <!-- Card C: Tri-Tier & Recovery Latency -->
+    <g transform="translate(28, 410)">
+      <rect x="0" y="0" width="562" height="196" rx="14" fill="#111827" fill-opacity="0.84" stroke="url(#card-bevel)" stroke-width="1.2" />
+      <text x="18" y="25" fill="#F5B041" font-size="11.5" font-weight="700" letter-spacing="0.6">CARD C · TRI-TIER &amp; RECOVERY LATENCY</text>
+      <text x="418" y="25" fill="#9AA9BE" font-size="10.5" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">Measured percentiles</text>
+      <line x1="18" y1="35" x2="544" y2="35" stroke="#FFFFFF" stroke-opacity="0.08" />
+
+      <!-- 5 clean rows -->
+      <text x="18" y="58" fill="#F4F6FA" font-size="11.5" font-weight="600">FastHttp (Tier-0)</text>
+      <rect x="176" y="48" width="22" height="11" rx="5.5" fill="url(#bar-cyan)" />
+      <text x="208" y="58" fill="#64D2FF" font-size="11" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">1.17-3.62 ms mean (276-852 pages/s)</text>
+
+      <text x="18" y="88" fill="#F4F6FA" font-size="11.5" font-weight="600">CoW fork() (Tier-1)</text>
+      <rect x="176" y="78" width="18" height="11" rx="5.5" fill="url(#bar-emerald)" />
+      <text x="208" y="88" fill="#34D399" font-size="11" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">p50 = 1.26 ms / p95 = 3.098 ms</text>
+
+      <text x="18" y="118" fill="#F4F6FA" font-size="11.5" font-weight="600">Layout2D (500 nodes)</text>
+      <rect x="176" y="108" width="36" height="11" rx="5.5" fill="#A78BFA" />
+      <text x="222" y="118" fill="#DDD6FE" font-size="11" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">p50 = 4.00 ms / p95 = 8.71 ms</text>
+
+      <text x="18" y="148" fill="#F4F6FA" font-size="11.5" font-weight="600">WorkerSpa delayed SPA</text>
+      <rect x="176" y="138" width="88" height="11" rx="5.5" fill="url(#bar-amber)" />
+      <text x="274" y="148" fill="#FDE68A" font-size="11" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">p50 = 82.07 ms (15/15 settle)</text>
+
+      <text x="18" y="178" fill="#F4F6FA" font-size="11.5" font-weight="600">Crash Auto-Recovery</text>
+      <rect x="176" y="168" width="132" height="11" rx="5.5" fill="#F472B6" />
+      <text x="318" y="178" fill="#FBCFE8" font-size="11" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">Chrome ~611ms / Host ~780ms</text>
+    </g>
+
+    <!-- Card D: Concurrency & Corpus -->
+    <g transform="translate(610, 410)">
+      <rect x="0" y="0" width="562" height="196" rx="14" fill="#111827" fill-opacity="0.84" stroke="url(#card-bevel)" stroke-width="1.2" />
+      <text x="18" y="25" fill="#F472B6" font-size="11.5" font-weight="700" letter-spacing="0.6">CARD D · CONCURRENCY, SECURITY &amp; CORPUS</text>
+      <text x="418" y="25" fill="#9AA9BE" font-size="10.5" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">Scale &amp; robustness</text>
+      <line x1="18" y1="35" x2="544" y2="35" stroke="#FFFFFF" stroke-opacity="0.08" />
+
+      <rect x="18" y="46" width="526" height="42" rx="8" fill="#0B1322" stroke="#64D2FF" stroke-opacity="0.32" />
+      <text x="32" y="65" fill="#64D2FF" font-size="12.5" font-weight="800" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">300 / 300</text>
+      <text x="122" y="65" fill="#F4F6FA" font-size="12" font-weight="700">Isolated Contexts</text>
+      <text x="32" y="81" fill="#CBD5E1" font-size="11">+21.43 MB delta RSS · 73.15 KB/ctx · 56.2 MB baseline RSS</text>
+
+      <rect x="18" y="96" width="526" height="42" rx="8" fill="#0B1322" stroke="#34D399" stroke-opacity="0.35" />
+      <text x="32" y="115" fill="#34D399" font-size="12.5" font-weight="800" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">100 / 100</text>
+      <text x="122" y="115" fill="#F4F6FA" font-size="12" font-weight="700">Multi-Archetype Corpus</text>
+      <text x="32" y="131" fill="#CBD5E1" font-size="11">20/20 Red-Team Taint block · 0 false positives · 67.47x CausalApiTap replay</text>
+
+      <rect x="18" y="146" width="526" height="40" rx="8" fill="#0B1322" stroke="#A78BFA" stroke-opacity="0.35" />
+      <text x="32" y="164" fill="#C4B5FD" font-size="12.5" font-weight="800" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">32-Site</text>
+      <text x="122" y="164" fill="#F4F6FA" font-size="12" font-weight="700">Live-Web Bench v2</text>
+      <text x="32" y="179" fill="#CBD5E1" font-size="11">6 categories (live network + offline deterministic fallback corpus)</text>
+    </g>
+
+    <!-- Footer Strip -->
+    <g transform="translate(28, 616)">
+      <rect x="0" y="0" width="1144" height="26" rx="8" fill="#0D1422" stroke="#FFFFFF" stroke-opacity="0.09" />
+      <text x="572" y="17" text-anchor="middle" fill="#9AA9BE" font-size="11" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">Intel i9-10900 (20T, 63GB) · Linux 5.15 · Node v22.23.5 · CfT 152.0.7977.75 / Firefox 136.0 · tokens_v1</text>
+    </g>
+
+    <!-- Outer Top-Lit Bevel Frame -->
+    <rect x="9" y="9" width="1182" height="642" rx="21" fill="none" stroke="url(#bevel-stroke)" stroke-width="2" />
+  </g>
+</svg>
