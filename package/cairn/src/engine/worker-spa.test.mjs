@@ -384,9 +384,13 @@ test("WorkerSpaEngine pre-warms pool, reuses workers on close, strips env secret
     assert.equal(engine.capabilities.webgl, false);
     assert.deepEqual(engine.capabilities, WORKER_SPA_CAPABILITIES);
 
-    // Wait briefly for pool pre-warming
-    await new Promise((r) => setTimeout(r, 150));
-    const warmStats = engine.pool.getStats();
+    // Wait for pool pre-warming (bounded poll up to 2000ms handles parallel `npm test` CPU contention)
+    const warmDeadline = Date.now() + 2000;
+    let warmStats = engine.pool.getStats();
+    while (warmStats.warmCount < 1 && Date.now() < warmDeadline) {
+      await new Promise((r) => setTimeout(r, 25));
+      warmStats = engine.pool.getStats();
+    }
     assert.ok(
       warmStats.warmCount >= 1,
       `expected warm workers >= 1, got ${warmStats.warmCount}`,
