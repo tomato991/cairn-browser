@@ -2295,7 +2295,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>
       </svg>
-      <input id="cmdk-input" class="cmdk-input" type="text" placeholder="Jump to view, switch theme, set profile, or copy CLI..." autocomplete="off" spellcheck="false">
+      <input id="cmdk-input" class="cmdk-input" type="text" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="cmdk-list" placeholder="Jump to view, switch theme, set profile, or copy CLI..." autocomplete="off" spellcheck="false">
       <button class="cmdk-close" type="button" id="cmdk-close">Esc</button>
     </div>
     <div class="cmdk-list" id="cmdk-list" role="listbox" aria-label="Commands"></div>
@@ -2392,10 +2392,13 @@
         var resolved = resolveTheme(choice);
         root.setAttribute("data-theme", resolved);
 
-        railThemeButtons.forEach(function (button) {
+        var railHasActive = railThemeButtons.some(function (button) {
+          return button.dataset.themeChoice === choice;
+        });
+        railThemeButtons.forEach(function (button, idx) {
           var active = button.dataset.themeChoice === choice;
           button.setAttribute("aria-checked", active ? "true" : "false");
-          button.tabIndex = active ? 0 : -1;
+          button.tabIndex = active || (!railHasActive && idx === 0) ? 0 : -1;
         });
 
         allThemeButtons.forEach(function (button) {
@@ -2923,11 +2926,39 @@
         });
       }
 
+      function updateCommandSelection() {
+        if (!cmdkList) return;
+        var buttons = Array.prototype.slice.call(
+          cmdkList.querySelectorAll(".cmdk-item"),
+        );
+        if (buttons.length === 0) {
+          if (cmdkInput) cmdkInput.removeAttribute("aria-activedescendant");
+          return;
+        }
+        if (cmdkSelected >= buttons.length) cmdkSelected = 0;
+        if (cmdkSelected < 0) cmdkSelected = buttons.length - 1;
+        var activeBtn = null;
+        buttons.forEach(function (btn, index) {
+          var selected = index === cmdkSelected;
+          btn.setAttribute("aria-selected", selected ? "true" : "false");
+          if (selected) activeBtn = btn;
+        });
+        if (activeBtn) {
+          if (cmdkInput && activeBtn.id) {
+            cmdkInput.setAttribute("aria-activedescendant", activeBtn.id);
+          }
+          if (typeof activeBtn.scrollIntoView === "function") {
+            activeBtn.scrollIntoView({ block: "nearest" });
+          }
+        }
+      }
+
       function renderCommands() {
         if (!cmdkList) return;
         var items = filteredCommands();
         cmdkList.textContent = "";
         if (items.length === 0) {
+          if (cmdkInput) cmdkInput.removeAttribute("aria-activedescendant");
           var empty = document.createElement("div");
           empty.className = "cmdk-empty";
           empty.textContent = "No matching commands";
@@ -2940,6 +2971,7 @@
         items.forEach(function (item, index) {
           var btn = document.createElement("button");
           btn.type = "button";
+          btn.id = "cmdk-option-" + index;
           btn.className = "cmdk-item";
           btn.setAttribute("role", "option");
           btn.setAttribute("aria-selected", index === cmdkSelected ? "true" : "false");
@@ -2958,6 +2990,7 @@
           });
           cmdkList.appendChild(btn);
         });
+        updateCommandSelection();
       }
 
       function isCmdkOpen() {
@@ -3042,11 +3075,11 @@
           if (event.key === "ArrowDown" && items.length > 0) {
             event.preventDefault();
             cmdkSelected = (cmdkSelected + 1) % items.length;
-            renderCommands();
+            updateCommandSelection();
           } else if (event.key === "ArrowUp" && items.length > 0) {
             event.preventDefault();
             cmdkSelected = (cmdkSelected - 1 + items.length) % items.length;
-            renderCommands();
+            updateCommandSelection();
           } else if (event.key === "Enter" && items.length > 0) {
             if (document.activeElement === cmdkClose) return;
             event.preventDefault();
@@ -3081,9 +3114,14 @@
           var input = document.getElementById("url-input");
           var value = input ? input.value.trim() : "";
           if (!value) return;
-          location.href = /^[a-z][a-z0-9+.-]*:\/\//i.test(value)
-            ? value
-            : "https://" + value;
+          if (/^https?:\/\//i.test(value)) {
+            location.href = value;
+            return;
+          }
+          if (/^[a-z][a-z0-9+.-]*:/i.test(value)) {
+            return;
+          }
+          location.href = "https://" + value;
         });
       }
     })();

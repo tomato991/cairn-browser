@@ -113,7 +113,7 @@ export const OVERLAY_STYLE = `.cairn-overlay,.cairn-highlight{--cairn-surface:rg
 .cairn-ref,.cairn-label{position:absolute;padding:2px 6px;background:var(--cairn-chip);-webkit-backdrop-filter:blur(10px) saturate(130%);backdrop-filter:blur(10px) saturate(130%);border:1px solid var(--cairn-border);border-radius:4px;font-size:11px;line-height:14px;white-space:nowrap;font-family:"JetBrains Mono","SF Mono",ui-monospace,monospace;color:var(--cairn-fg);box-shadow:0 4px 12px rgba(0,0,0,0.28)}
 .cairn-ref{top:-24px;right:-2px}
 .cairn-label{bottom:-24px;left:-2px;color:var(--cairn-secondary)}
-@media (prefers-reduced-motion:reduce){.cairn-overlay,.cairn-dot,.cairn-highlight{animation:none;transition:none}}`;
+@media (prefers-reduced-motion:reduce){.cairn-overlay,.cairn-overlay.is-planning,.cairn-overlay.is-planning .cairn-dot,.cairn-overlay.is-blocked,.cairn-dot,.cairn-highlight,.cairn-highlight.is-blocked{animation:none!important;transition:none!important}}`;
 
 export function escapeText(s: string): string {
   return s.replace(
