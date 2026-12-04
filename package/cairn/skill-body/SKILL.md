@@ -198,6 +198,16 @@ Page API:
 or Node.js modules from the surrounding script. Define browser-side helpers
 inside the callback or pass one JSON-serializable value as its second argument.
 
+## Agent-OS Super-Tools (v0.4.0)
+
+Prefer Agent-OS tools over manual `snapshot()` + `click()`/`fill()` loops:
+
+- `page.sense({ profile?, autoDismiss? })`: single-pass perception returning archetype, obstacles, forms, APIs, safety warnings (prompt injection, human gates), and a bounded digest (`lite` ~450, `balanced` ~1200, `pro` ~3000 tokens).
+- `page.extract({ mode?, fields?, paginate? })`: API-first, JSON-LD, table, card, or clean article extraction with pagination and deduplication.
+- `page.discoverApis()` / `page.queryApi({ pattern, pick?, where?, limit? })`: rank and slice SPA JSON responses without analytics noise.
+- `page.smartFill({ data, submit?, autoDismiss?, verify? })` and `page.act({ intent, autoDismiss?, verify? })`: clear safe overlays, fuzzy-match fields, and verify post-conditions.
+- `page.runPlaybook({ id, params? })`, `task.parallel({ urls, mode? })`, and `page.diagnose()`: replay compiled flows, run bounded parallel URL reads, and catch stuck loops or human gates (`handoff`).
+
 ### Network-first extraction
 
 Read the JSON the page fetched instead of scraping the DOM. Arm the wait
@@ -220,67 +230,31 @@ wait one bounded period, then fail with `EGO_PAGE_UNRESPONSIVE` and stop it;
 the error names the document shown and how to load the pending one. `evaluate()`
 reports `EGO_PAGE_EVALUATION_TIMED_OUT` with `stopped` set.
 
-Work efficiently:
-
-- Collect only the page state needed to choose the next action. Use a snapshot
-  for semantic or locator ground truth, a screenshot for visual confirmation;
-  do not request both by default.
-- If an action does not produce the expected result, inspect the current page
-  before deciding whether to retry. Do not blindly repeat it or immediately
-  fall back to coordinates or raw CDP.
-- Once the page clearly shows the requested result, stop; do not confirm the
-  same result through multiple surfaces.
+Collect only the state needed for the next action: use a snapshot for DOM/locators, a screenshot for visual confirmation (not both by default). Inspect before retrying a failed action, and stop once the requested result is visible.
 
 ### Semantic pages: snapshot and selectors
 
-Prefer snapshots and semantic selectors for ordinary DOM pages. Use screenshots
-and coordinates only when useful DOM semantics are unavailable.
+Prefer snapshots and semantic selectors on ordinary DOM pages; use screenshots and coordinates only when DOM semantics are missing.
 
-Before choosing an unfamiliar target, take a snapshot. When the current state
-can plan several actions, complete them in one script invocation, then observe
-once; observe between actions only when an intermediate result changes the
-plan. Keep the action sequence, its final wait, and the next snapshot in the
-same invocation, with the snapshot printed last so the next round can act
-immediately instead of spending a browser call observing.
+Take a snapshot before choosing an unfamiliar target. Batch consecutive actions in one script invocation, then wait and print one final snapshot so the next round can act immediately.
 
-Wait for the expected result: use `waitForURL()` for navigation,
-`waitForSelector()` for element state, or `waitForFunction()` for application
-state. Avoid fixed delays when an observable condition exists. Actions stop
-waiting for a missing target once the page is idle, so `waitForSelector()`
-first when an element is expected later. After entering a Page, call
-`page.prewarm()` before the first action: it snapshots the viewport and
-settles, warming the next snapshot; it never throws.
-`page.snapshot()` captures the current viewport. For content outside it, use
-`page.snapshot({ scope: "full_page" })`. When the document scrolls past the
-viewport, the snapshot ends with a `[more content below the viewport: ...]`
-line: nodes are omitted, not absent. If the result may be below the fold,
-scroll or use `full_page`.
-
-Viewport snapshots include visible iframe content. To focus on a frame's subtree, reuse the ref printed on its `iframe`
-line:
+Use `waitForURL()`, `waitForSelector()`, or `waitForFunction()` instead of fixed sleeps. Call `page.prewarm()` before the first action on a new Page to warm the accessibility tree and diff baseline without throwing.
+`page.snapshot()` covers the viewport; use `{ scope: "full_page" }` or scroll when `[more content below the viewport: ...]` appears. Reuse an iframe ref for subtree snapshots:
 
 ```js
 console.log(await page.snapshot({ scope: "subtree", root: "@12" }));
 ```
 
-Use subtree refs inside that iframe; later locator actions still prefer the
-top document before searching frames.
+`diff:true` (or `EGO_ACTION_DIFF=1`) attaches `{diff,diffText}` to receipts; `batch(steps)` runs ordered steps; `snapshot({budgetKb})` maps KB to tokens unless `maxTokens` is set.
 
-`diff:true` (or `EGO_ACTION_DIFF=1`) attaches `{diff,diffText}` to action
-receipts; `batch(steps)` runs actions in order and returns
-`{total,completed,results}`; `snapshot({budgetKb})` maps KB to tokens unless
-`maxTokens` is set.
-
-`waitForLoadState()` defaults to `load`. `waitForFunction()` takes Playwright's
-args (`undefined` before options if no arg) but returns `true`, not the
-predicate's value:
+`waitForLoadState()` defaults to `load`. `waitForFunction()` takes `(fn, arg, opts)` and returns `true`:
 
 ```js
 await page.waitForFunction(() => window.ready, undefined, { timeout: 5000 });
 ```
 
 ```js
-// Next round: act using the previous output, verify, then prepare the next round.
+// Act using prior refs, verify, and snapshot once at the end.
 const page = task.page("p1");
 await page.fill("@21", "user@example.com");
 await page.click("loc=role:button[name='Sign in']");
@@ -310,17 +284,9 @@ When a selector identifies a wrapper, `focus()` and `press()` may use its
 interactive ancestor or unique editable descendant; `fill()` and
 `setInputFiles()` only continue to a unique compatible control.
 
-`click()`, `fill()`, `hover()`, and `dragAndDrop()` automatically bring their
-target into view with browser wheel input, falling back to a programmatic
-scroll when the wheel does not move the target. Do not pre-scroll solely to
-make a DOM target actionable.
+`click()`, `fill()`, `hover()`, and `dragAndDrop()` auto-scroll their target into view; do not pre-scroll solely to make a DOM target actionable.
 
-Snapshot node names are accessibility roles. Use a ref now or `loc=...` to find
-the element again. After the page changes, take a new snapshot. When a useful
-node has no ref, construct a selector from its role, text, or surrounding
-context. CSS searches nested open shadow roots. Actions use an actionable match
-in the top document first, then search frames when the top document has none.
-Multiple actionable matches in the selected document or frame are ambiguous.
+Snapshot node names are accessibility roles; after DOM changes, take a new snapshot. CSS searches nested open shadow roots, and actions prefer the top document before frames; multiple actionable matches are ambiguous.
 
 Select options by value, visible label, or zero-based index. A string matches
 either value or label; pass an array for a multiple select:
