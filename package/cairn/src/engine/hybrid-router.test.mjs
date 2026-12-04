@@ -1680,3 +1680,326 @@ test("HybridEngineRouter routes remote-cdp/firefox-bidi and forwards fork() + wr
 
   await ctx.close();
 });
+
+test("HybridEngineRouter healthCheck() aggregates status across all 6 mounted engine kinds", async () => {
+  const fastHttp = createMockFastHttpEngine();
+  const workerSpa = createMockPluggableEngine("worker-spa");
+  const chrome = createFakeChromeHarness();
+  const remoteCdp = createMockPluggableEngine("remote-cdp");
+  const firefoxBiDi = createMockPluggableEngine("firefox-bidi");
+  const baseExt = createMockPluggableEngine("external-proc");
+  const externalProc = {
+    ...baseExt,
+    async healthCheck() {
+      return { ok: false, detail: "pool saturated", estimatedMemoryMb: 48 };
+    },
+  };
+
+  const router = createHybridEngineRouter({
+    fastHttp,
+    workerSpa,
+    chromeCdp: chrome.engine,
+    remoteCdp,
+    firefoxBiDi,
+    externalProc,
+  });
+
+  const health = await router.healthCheck();
+  assert.deepEqual(Object.keys(health).sort(), [
+    "chrome-cdp",
+    "external-proc",
+    "fast-http",
+    "firefox-bidi",
+    "remote-cdp",
+    "worker-spa",
+  ]);
+  assert.equal(health["fast-http"].ok, true);
+  assert.equal(health["worker-spa"].ok, true);
+  assert.equal(health["chrome-cdp"].ok, true);
+  assert.equal(health["remote-cdp"].ok, true);
+  assert.equal(health["firefox-bidi"].ok, true);
+  assert.equal(health["external-proc"].ok, false);
+  assert.equal(health["external-proc"].detail, "pool saturated");
+});
+
+test("HybridEngineRouter dispose() cleans up all mounted engines with dispose() idempotently", async () => {
+  const fastHttp = createMockFastHttpEngine();
+  let remoteDisposeCount = 0;
+  let bidiDisposeCount = 0;
+
+  const remoteCdp = {
+    ...createMockPluggableEngine("remote-cdp"),
+    async dispose() {
+      remoteDisposeCount += 1;
+    },
+  };
+  const firefoxBiDi = {
+    ...createMockPluggableEngine("firefox-bidi"),
+    async dispose() {
+      bidiDisposeCount += 1;
+    },
+  };
+
+  const router = createHybridEngineRouter({
+    fastHttp,
+    remoteCdp,
+    firefoxBiDi,
+  });
+
+  await router.dispose();
+  await router.dispose();
+  assert.equal(remoteDisposeCount, 2);
+  assert.equal(bidiDisposeCount, 2);
+});
+
+test("HybridEngineRouter falls back sequentially to firefox-bidi -> external-proc when chrome-cdp and remote-cdp are absent", async () => {
+  const fastHttp = createMockFastHttpEngine({
+    onNavigateEscalation: (url) =>
+      url.includes("/waf")
+        ? {
+            shouldEscalate: true,
+            reason: "waf_challenge",
+            confidence: 0.96,
+            detail: "WAF gate",
+            signals: ["waf"],
+            recommendedTarget: "chrome-cdp",
+          }
+        : undefined,
+  });
+  const firefoxBiDi = createMockPluggableEngine("firefox-bidi", {
+    onInspectEscalation: (url) =>
+      url.includes("/needs-ext")
+        ? {
+            shouldEscalate: true,
+            reason: "unsupported_api",
+            confidence: 0.91,
+            detail: "Requires external engine",
+            signals: ["unsupported"],
+            recommendedTarget: "chrome-cdp",
+          }
+        : undefined,
+  });
+  const externalProc = createMockPluggableEngine("external-proc");
+
+  // 1. With firefoxBiDi + externalProc (no chrome-cdp, no remote-cdp):
+  //    fast-http -> firefox-bidi -> external-proc
+  const router1 = createHybridEngineRouter({
+    fastHttp,
+    firefoxBiDi,
+    externalProc,
+  });
+  const ctx1 = await router1.createContext("fallback-bidi-ext");
+  const p1 = await ctx1.newPage();
+  const nav1 = await p1.navigate("https://app.example.test/waf-only");
+  assert.equal(p1.engineKind, "firefox-bidi");
+  assert.equal(nav1.engine, "firefox-bidi");
+
+  const p2 = await ctx1.newPage();
+  const nav2 = await p2.navigate("https://app.example.test/waf/needs-ext");
+  assert.equal(p2.engineKind, "external-proc");
+  assert.equal(nav2.engine, "external-proc");
+  assert.deepEqual(
+    p2.escalationHistory.map((e) => [e.fromEngine, e.toEngine]),
+    [
+      ["fast-http", "firefox-bidi"],
+      ["firefox-bidi", "external-proc"],
+    ],
+  );
+  await ctx1.close();
+
+  // 2. With only externalProc as Tier-2: fast-http -> external-proc directly
+  const router2 = createHybridEngineRouter({
+    fastHttp,
+    externalProc,
+  });
+  const ctx2 = await router2.createContext("fallback-ext-only");
+  const p3 = await ctx2.newPage();
+  await p3.navigate("https://app.example.test/waf");
+  assert.equal(p3.engineKind, "external-proc");
+  await ctx2.close();
+});
+
+test("HybridEngineRouter accumulates telemetry.forkCount and avgForkMs across multiple fork() calls", async () => {
+  const baseWorkerSpa = createMockPluggableEngine("worker-spa");
+  const workerSpa = {
+    ...baseWorkerSpa,
+    async createContext(name, ctxOpts) {
+      const ctx = await baseWorkerSpa.createContext(name, ctxOpts);
+      const origNewPage = ctx.newPage.bind(ctx);
+      ctx.newPage = async (url) => {
+        const page = await origNewPage(url);
+        page.fork = async () => {
+          await new Promise((r) => setTimeout(r, 8));
+          return origNewPage(await page.url());
+        };
+        return page;
+      };
+      return ctx;
+    },
+  };
+
+  const router = createHybridEngineRouter({
+    workerSpa,
+    spaDomains: ["spa-fork.test"],
+  });
+  const ctx = await router.createContext("fork-telemetry");
+  const parent = await ctx.newPage("https://spa-fork.test/app");
+
+  const children = [];
+  for (let i = 0; i < 4; i += 1) {
+    const child = await parent.fork({ speculativeBranchId: `b-${i}` });
+    assert.notEqual(child.id, parent.id);
+    children.push(child);
+  }
+
+  const telemetry = router.getTelemetry();
+  assert.equal(telemetry.forkCount, 4);
+  assert.ok(
+    telemetry.avgForkMs >= 4,
+    `Expected avgForkMs >= 4ms for 8ms simulated forks, got ${telemetry.avgForkMs}`,
+  );
+  assert.equal((await ctx.listPages()).length, 5);
+
+  for (const child of children) {
+    await child.close();
+  }
+  assert.equal((await ctx.listPages()).length, 1);
+  await ctx.close();
+});
+
+test("RoutedEnginePage.fork() falls back to dehydrate()+importBundle() and rejects unsupported write-barrier calls", async () => {
+  const fastHttp = createMockFastHttpEngine({
+    cookies: [
+      {
+        name: "sid",
+        value: "fallback_fork_cookie",
+        domain: "app.example.com",
+        path: "/",
+        httpOnly: true,
+      },
+    ],
+  });
+  const remoteCdp = createMockPluggableEngine("remote-cdp");
+
+  const router = createHybridEngineRouter({
+    fastHttp,
+    remoteCdp,
+  });
+  const ctx = await router.createContext("fork-fallback");
+  const page = await ctx.newPage("https://app.example.com/profile");
+  assert.equal(page.engineKind, "fast-http");
+
+  const forked = await page.fork();
+  assert.notEqual(forked.id, page.id);
+  assert.equal(forked.engineKind, "remote-cdp");
+  const dehydrated = await forked.dehydrate();
+  assert.equal(dehydrated.cookies[0].value, "fallback_fork_cookie");
+  assert.equal(router.getTelemetry().forkCount, 1);
+
+  await assert.rejects(
+    () => page.commitWriteBarrierMutations(),
+    /does not support commitWriteBarrierMutations/,
+  );
+  await assert.rejects(
+    () => page.discardFork(),
+    /does not support discardFork/,
+  );
+
+  await ctx.close();
+});
+
+test("resolveEscalationTarget respects preferredTarget and RoutedEnginePage blocks cyclic escalation via visited set", async () => {
+  const all = new Set([
+    "fast-http",
+    "worker-spa",
+    "remote-cdp",
+    "firefox-bidi",
+    "external-proc",
+  ]);
+
+  // preferredTarget === fromKind returns self (no-op)
+  assert.equal(
+    resolveEscalationTarget(
+      "remote-cdp",
+      {
+        shouldEscalate: true,
+        reason: "explicit",
+        confidence: 1,
+        detail: "already on remote-cdp",
+        signals: [],
+        recommendedTarget: "remote-cdp",
+      },
+      all,
+    ),
+    "remote-cdp",
+  );
+
+  // preferredTarget remote-cdp wins over worker-spa on fast-http JS signal when available
+  assert.equal(
+    resolveEscalationTarget(
+      "fast-http",
+      {
+        shouldEscalate: true,
+        reason: "js_hydration_required",
+        confidence: 0.9,
+        detail: "Prefer remote-cdp",
+        signals: [],
+        recommendedTarget: "remote-cdp",
+      },
+      all,
+    ),
+    "remote-cdp",
+  );
+
+  // Cyclic escalation: fast-http -> remote-cdp -> firefox-bidi -> remote-cdp (blocked by visited set)
+  const fastHttp = createMockFastHttpEngine({
+    onNavigateEscalation: () => ({
+      shouldEscalate: true,
+      reason: "waf_challenge",
+      confidence: 0.95,
+      detail: "Prefer remote-cdp",
+      signals: ["waf"],
+      recommendedTarget: "remote-cdp",
+    }),
+  });
+  const remoteCdp = createMockPluggableEngine("remote-cdp", {
+    onInspectEscalation: () => ({
+      shouldEscalate: true,
+      reason: "unsupported_api",
+      confidence: 0.92,
+      detail: "Escalate to firefox-bidi",
+      signals: ["api"],
+      recommendedTarget: "firefox-bidi",
+    }),
+  });
+  const firefoxBiDi = createMockPluggableEngine("firefox-bidi", {
+    onInspectEscalation: () => ({
+      shouldEscalate: true,
+      reason: "policy_override",
+      confidence: 0.9,
+      detail: "Cycle back to remote-cdp",
+      signals: ["cycle"],
+      recommendedTarget: "remote-cdp",
+    }),
+  });
+
+  const router = createHybridEngineRouter({
+    fastHttp,
+    remoteCdp,
+    firefoxBiDi,
+  });
+  const ctx = await router.createContext("cycle-guard");
+  const page = await ctx.newPage();
+  const nav = await page.navigate("https://cycle.example.test/start");
+  assert.equal(page.engineKind, "firefox-bidi");
+  assert.equal(nav.engine, "firefox-bidi");
+  assert.deepEqual(
+    page.escalationHistory.map((e) => [e.fromEngine, e.toEngine]),
+    [
+      ["fast-http", "remote-cdp"],
+      ["remote-cdp", "firefox-bidi"],
+    ],
+  );
+
+  await ctx.close();
+});
