@@ -1,7 +1,13 @@
-import { WorkerSpaDomSession, type HostFetchFn } from "./worker-spa-dom.js";
+import {
+  prewarmVmContextPool,
+  WorkerSpaDomSession,
+  type HostFetchFn,
+} from "./worker-spa-dom.js";
 import type {
   HostToWorkerMessage,
   WorkerCommandMessage,
+  WorkerDropSlotPayload,
+  WorkerForkSlotPayload,
   WorkerHostFetchResponse,
   WorkerInitOptions,
   WorkerNavigatePayload,
@@ -10,6 +16,8 @@ import type {
   WorkerToHostMessage,
 } from "./worker-spa-protocol.js";
 import type { EngineSnapshotOptions, SemanticActionCommand } from "./types.js";
+
+const DEFAULT_SLOT_ID = "main";
 
 const DEFAULT_INIT_OPTIONS: WorkerInitOptions = {
   scriptTimeoutMs: 1500,
@@ -24,11 +32,12 @@ const DEFAULT_INIT_OPTIONS: WorkerInitOptions = {
 };
 
 let initOpts: WorkerInitOptions = { ...DEFAULT_INIT_OPTIONS };
-let session: WorkerSpaDomSession | null = null;
+const sessions = new Map<string, WorkerSpaDomSession>();
 let nextFetchReqId = 1;
 const pendingHostFetches = new Map<
   number,
   {
+    slotId: string;
     resolve: (res: WorkerHostFetchResponse) => void;
     reject: (err: Error) => void;
   }
@@ -48,28 +57,44 @@ function sendToHost(msg: WorkerToHostMessage): void {
   }
 }
 
-const hostFetch: HostFetchFn = (req) => {
-  return new Promise<WorkerHostFetchResponse>((resolve, reject) => {
-    const reqId = nextFetchReqId++;
-    pendingHostFetches.set(reqId, { resolve, reject });
-    sendToHost({
-      type: "host_fetch",
-      reqId,
-      url: req.url,
-      method: req.method,
-      headers: req.headers,
-      ...(req.body !== undefined ? { body: req.body } : {}),
-      ...(req.isScript !== undefined ? { isScript: req.isScript } : {}),
-      ...(req.referrer !== undefined ? { referrer: req.referrer } : {}),
+function makeHostFetch(slotId: string): HostFetchFn {
+  return (req) => {
+    return new Promise<WorkerHostFetchResponse>((resolve, reject) => {
+      const reqId = nextFetchReqId++;
+      pendingHostFetches.set(reqId, { slotId, resolve, reject });
+      sendToHost({
+        type: "host_fetch",
+        reqId,
+        slotId,
+        url: req.url,
+        method: req.method,
+        headers: req.headers,
+        ...(req.body !== undefined ? { body: req.body } : {}),
+        ...(req.isScript !== undefined ? { isScript: req.isScript } : {}),
+        ...(req.referrer !== undefined ? { referrer: req.referrer } : {}),
+      });
     });
-  });
-};
+  };
+}
 
-function ensureSession(): WorkerSpaDomSession {
-  if (!session) {
-    session = new WorkerSpaDomSession(initOpts);
+function getSlotId(cmd: WorkerCommandMessage): string {
+  return cmd.slotId || DEFAULT_SLOT_ID;
+}
+
+function ensureSession(slotId: string): WorkerSpaDomSession {
+  let s = sessions.get(slotId);
+  if (!s) {
+    s = new WorkerSpaDomSession(initOpts);
+    sessions.set(slotId, s);
   }
-  return session;
+  return s;
+}
+
+function disposeAllSessions(): void {
+  for (const s of sessions.values()) {
+    s.dispose();
+  }
+  sessions.clear();
 }
 
 function rejectAllPendingFetches(reason: string): void {
@@ -79,77 +104,153 @@ function rejectAllPendingFetches(reason: string): void {
   pendingHostFetches.clear();
 }
 
+function rejectSlotPendingFetches(slotId: string, reason: string): void {
+  for (const [reqId, waiter] of pendingHostFetches) {
+    if (waiter.slotId === slotId) {
+      pendingHostFetches.delete(reqId);
+      waiter.reject(new Error(reason));
+    }
+  }
+}
+
 async function handleCommand(cmd: WorkerCommandMessage): Promise<void> {
   try {
     let result: unknown;
+    const slotId = getSlotId(cmd);
+
     switch (cmd.method) {
       case "init": {
+        rejectAllPendingFetches("Worker re-initialized");
         initOpts = {
           ...DEFAULT_INIT_OPTIONS,
           ...((cmd.params as Partial<WorkerInitOptions>) ?? {}),
         };
-        if (session) {
-          session.dispose();
-          session = null;
-        }
-        session = new WorkerSpaDomSession(initOpts);
+        disposeAllSessions();
+        prewarmVmContextPool(initOpts.scriptTimeoutMs);
+        sessions.set(DEFAULT_SLOT_ID, new WorkerSpaDomSession(initOpts));
         result = { ok: true };
         break;
       }
 
       case "reset": {
-        rejectAllPendingFetches("Worker session reset");
-        if (session) {
-          session.reset();
+        if (cmd.slotId) {
+          rejectSlotPendingFetches(cmd.slotId, "Worker slot reset");
+          const existing = sessions.get(cmd.slotId);
+          if (existing) {
+            existing.reset();
+          } else {
+            sessions.set(cmd.slotId, new WorkerSpaDomSession(initOpts));
+          }
         } else {
-          session = new WorkerSpaDomSession(initOpts);
+          rejectAllPendingFetches("Worker session reset");
+          for (const [sid, s] of [...sessions.entries()]) {
+            if (sid !== DEFAULT_SLOT_ID) {
+              s.dispose();
+              sessions.delete(sid);
+            }
+          }
+          const main = sessions.get(DEFAULT_SLOT_ID);
+          if (main) {
+            main.reset();
+          } else {
+            sessions.set(DEFAULT_SLOT_ID, new WorkerSpaDomSession(initOpts));
+          }
         }
         result = { ok: true };
         break;
       }
 
+      case "forkSlot": {
+        const p = (cmd.params as WorkerForkSlotPayload | undefined) ?? {
+          toSlotId: "",
+        };
+        const fromSlotId = p.fromSlotId || slotId;
+        const toSlotId = p.toSlotId;
+        if (!toSlotId) {
+          throw new Error("forkSlot requires toSlotId");
+        }
+        if (sessions.has(toSlotId)) {
+          throw new Error(`Fork target slot "${toSlotId}" already exists`);
+        }
+        const source = sessions.get(fromSlotId);
+        if (!source) {
+          throw new Error(`Fork source slot "${fromSlotId}" not found`);
+        }
+        const snap = source.exportForkSnapshot();
+        const forked = new WorkerSpaDomSession(initOpts);
+        forked.restoreForkSnapshot(snap);
+        sessions.set(toSlotId, forked);
+        result = {
+          ok: true,
+          slotId: toSlotId,
+          epoch: forked.getEpoch(),
+        };
+        break;
+      }
+
+      case "dropSlot": {
+        const p = cmd.params as WorkerDropSlotPayload | undefined;
+        const targetSlotId = p?.slotId || cmd.slotId;
+        if (!targetSlotId) {
+          throw new Error("dropSlot requires slotId");
+        }
+        rejectSlotPendingFetches(
+          targetSlotId,
+          `Slot "${targetSlotId}" dropped`,
+        );
+        const target = sessions.get(targetSlotId);
+        if (target) {
+          target.dispose();
+          sessions.delete(targetSlotId);
+        }
+        result = { ok: true, slotId: targetSlotId };
+        break;
+      }
+
       case "preHydrate": {
-        await ensureSession().preHydrate(cmd.params as WorkerPreHydratePayload);
+        await ensureSession(slotId).preHydrate(
+          cmd.params as WorkerPreHydratePayload,
+        );
         result = { ok: true };
         break;
       }
 
       case "navigate": {
-        result = await ensureSession().navigate(
+        result = await ensureSession(slotId).navigate(
           cmd.params as WorkerNavigatePayload,
-          hostFetch,
+          makeHostFetch(slotId),
         );
         break;
       }
 
       case "snapshot": {
-        result = ensureSession().snapshot(
+        result = ensureSession(slotId).snapshot(
           (cmd.params as EngineSnapshotOptions) ?? {},
         );
         break;
       }
 
       case "act": {
-        result = await ensureSession().act(
+        result = await ensureSession(slotId).act(
           cmd.params as SemanticActionCommand,
-          hostFetch,
+          makeHostFetch(slotId),
         );
         break;
       }
 
       case "evaluate": {
         const p = cmd.params as { expression: string; arg?: unknown };
-        result = ensureSession().evaluate(p.expression, p.arg);
+        result = ensureSession(slotId).evaluate(p.expression, p.arg);
         break;
       }
 
       case "dehydrate": {
-        result = ensureSession().dehydrate();
+        result = ensureSession(slotId).dehydrate();
         break;
       }
 
       case "replayDraft": {
-        const epoch = ensureSession().replayDraft(
+        const epoch = ensureSession(slotId).replayDraft(
           cmd.params as WorkerReplayDraftPayload,
         );
         result = { epoch };
@@ -157,24 +258,23 @@ async function handleCommand(cmd: WorkerCommandMessage): Promise<void> {
       }
 
       case "inspectEscalation": {
-        result = ensureSession().inspectEscalation();
+        result = ensureSession(slotId).inspectEscalation();
         break;
       }
 
       case "url": {
-        result = ensureSession().url();
+        result = ensureSession(slotId).url();
         break;
       }
 
       case "title": {
-        result = ensureSession().title();
+        result = ensureSession(slotId).title();
         break;
       }
 
       case "shutdown": {
         rejectAllPendingFetches("Worker shutting down");
-        session?.dispose();
-        session = null;
+        disposeAllSessions();
         sendToHost({
           type: "res",
           id: cmd.id,
@@ -228,7 +328,7 @@ process.on("message", (msg: HostToWorkerMessage) => {
 
 process.on("disconnect", () => {
   rejectAllPendingFetches("IPC disconnected");
-  session?.dispose();
+  disposeAllSessions();
   process.exit(0);
 });
 
