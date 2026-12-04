@@ -185,7 +185,17 @@ before(async () => {
 
     if (pathname === "/api/auth/login" && req.method === "POST") {
       const apiKey = req.headers["x-api-key"];
-      const body = JSON.parse(rawBody || "{}");
+      const contentType = String(req.headers["content-type"] || "");
+      let body;
+      if (contentType.includes("application/x-www-form-urlencoded")) {
+        const params = new URLSearchParams(rawBody);
+        body = {
+          username: params.get("username") || "",
+          password: params.get("password") || "",
+        };
+      } else {
+        body = JSON.parse(rawBody || "{}");
+      }
       if (
         apiKey !== "sk-super-secret-api-key-999" ||
         body.password !== "hunter2-secret-pw"
@@ -850,4 +860,278 @@ test("executeDistilledPlaybook enforces Fail-Closed on missing inputs/credential
   assert.equal(okRedir.ok, true);
   assert.equal(okRedir.stepResults[0].status, 200);
   assert.equal(okRedir.stepResults[0].json?.[0]?.name, "redirected");
+});
+
+test("inferJsonSchema handles deeply nested objects, empty arrays, and depth capping", () => {
+  assert.deepEqual(inferJsonSchema(null), { type: "null" });
+  assert.deepEqual(inferJsonSchema([]), {
+    type: "array",
+    length: 0,
+    itemSchema: { type: "unknown" },
+  });
+
+  const deep = {
+    level1: {
+      items: [
+        {
+          id: "n-1",
+          nested: {
+            tags: ["a", "b"],
+            leaf: { deepKey: 42 },
+          },
+        },
+      ],
+    },
+  };
+  const schema = inferJsonSchema(deep, 3);
+  assert.equal(schema.type, "object");
+  assert.deepEqual(schema.keys, ["level1"]);
+  assert.equal(schema.properties.level1.properties.items.type, "array");
+  assert.equal(schema.properties.level1.properties.items.length, 1);
+  assert.deepEqual(schema.properties.level1.properties.items.items.keys, [
+    "id",
+    "nested",
+  ]);
+  // At maxDepth=0 inside array item, object collapses to { type: "object", keys }
+  assert.deepEqual(
+    schema.properties.level1.properties.items.items.properties,
+    undefined,
+  );
+});
+
+test("normalizeRestUrlPattern parameterizes numeric, UUID, hex, prefixed IDs, and sorts query keys", () => {
+  assert.equal(
+    normalizeRestUrlPattern(
+      "https://shop.example.com/api/orgs/ord_9988ab/items/9001/docs/abcdef0123456789abcdef01?page=2&filter=active&filter=recent",
+    ),
+    "https://shop.example.com/api/orgs/:id/items/:id/docs/:hex?filter=&page=",
+  );
+  assert.equal(
+    normalizeRestUrlPattern(
+      "https://shop.example.com/tenants/123e4567-e89b-12d3-a456-426614174000",
+    ),
+    "https://shop.example.com/tenants/:uuid",
+  );
+  assert.equal(normalizeRestUrlPattern("not-a-valid-url"), "not-a-valid-url");
+});
+
+test("detectGraphqlOperation handles GET query params, anonymous queries, subscriptions, and non-GraphQL paths", () => {
+  const getGql = detectGraphqlOperation(
+    "https://api.example.com/graphql?operationName=ListItems&query=query%20ListItems%20%7B%20items%20%7B%20id%20%7D%20%7D",
+  );
+  assert.deepEqual(getGql, {
+    isGraphql: true,
+    operationName: "ListItems",
+    isMutation: false,
+  });
+
+  const anonGql = detectGraphqlOperation(
+    "https://api.example.com/v2/graphql",
+    JSON.stringify({ query: "{ viewer { email } }" }),
+  );
+  assert.deepEqual(anonGql, {
+    isGraphql: true,
+    isMutation: false,
+  });
+
+  const subGql = detectGraphqlOperation(
+    "https://api.example.com/api",
+    JSON.stringify({
+      query: "subscription OnOrderUpdated { orderUpdated { id } }",
+    }),
+  );
+  assert.deepEqual(subGql, {
+    isGraphql: true,
+    operationName: "OnOrderUpdated",
+    isMutation: false,
+  });
+
+  assert.deepEqual(
+    detectGraphqlOperation("https://api.example.com/rest/orders", "{}"),
+    { isGraphql: false },
+  );
+});
+
+test("isNoiseRequest filters static assets, telemetry hosts/paths, and OPTIONS while retaining API endpoints", () => {
+  const noisy = [
+    { method: "OPTIONS", url: "https://api.example.com/orders" },
+    {
+      method: "GET",
+      url: "https://cdn.example.com/app.js",
+      mime: "application/javascript",
+    },
+    { method: "GET", url: "https://cdn.example.com/hero.webp" },
+    { method: "GET", url: "https://cdn.example.com/font.ttf" },
+    { method: "POST", url: "https://api.segment.io/v1/t" },
+    { method: "POST", url: "https://app.example.com/telemetry/events" },
+    { method: "GET", url: "data:text/plain,hello" },
+  ];
+  for (const evt of noisy) {
+    assert.equal(isNoiseRequest(evt), true, `Expected noise: ${evt.url}`);
+  }
+
+  const causal = [
+    {
+      method: "GET",
+      url: "https://app.example.com/api/orders/123",
+      mime: "application/json",
+    },
+    {
+      method: "POST",
+      url: "https://app.example.com/graphql",
+      mime: "application/json",
+    },
+    { method: "DELETE", url: "https://app.example.com/api/sessions/abc" },
+  ];
+  for (const evt of causal) {
+    assert.equal(isNoiseRequest(evt), false, `Expected causal: ${evt.url}`);
+  }
+});
+
+test("evaluateJsonPath resolves dot, bracket, quoted-key, and handles out-of-bounds cleanly", () => {
+  const doc = {
+    data: {
+      "order-meta": {
+        tokens: [{ value: "tok-a" }, { value: "tok-b" }],
+      },
+    },
+  };
+  assert.equal(
+    evaluateJsonPath(doc, `$.data["order-meta"].tokens[1].value`),
+    "tok-b",
+  );
+  assert.equal(evaluateJsonPath(doc, "$"), doc);
+  assert.equal(
+    evaluateJsonPath(doc, "$.data['order-meta'].tokens[5]"),
+    undefined,
+  );
+  assert.equal(evaluateJsonPath(doc, "$.missing.field"), undefined);
+  assert.equal(evaluateJsonPath(null, "$.data"), undefined);
+});
+
+test("distillApiPlaybook redacts sensitive query/form fields, chains multi-step extractors, and halts Fail-Closed on HTTP error", async () => {
+  const recorder = new CausalApiTapRecorder({ serviceName: "chained_api" });
+  recorder.recordTrace({
+    stepIndex: 0,
+    action: { kind: "fill", target: "#username", value: "carol" },
+    pageUrlBefore: `${baseUrl}/`,
+    pageUrlAfter: `${baseUrl}/`,
+    startedAtMs: 1000,
+    endedAtMs: 1030,
+    elapsedMs: 30,
+    outcomeOk: true,
+    triggeredRequests: [],
+    inferredInputValues: { username: "carol" },
+  });
+  recorder.recordTrace({
+    stepIndex: 1,
+    action: { kind: "click", target: "#login" },
+    pageUrlBefore: `${baseUrl}/`,
+    pageUrlAfter: `${baseUrl}/`,
+    startedAtMs: 1030,
+    endedAtMs: 1130,
+    elapsedMs: 100,
+    outcomeOk: true,
+    triggeredRequests: [
+      {
+        id: "c1",
+        stepIndex: 1,
+        method: "POST",
+        url: `${baseUrl}/api/auth/login?api_key=query-secret-99`,
+        normalizedUrlPattern: `${baseUrl}/api/auth/login?api_key=`,
+        status: 200,
+        mime: "application/json",
+        startedAtMs: 1035,
+        latencyMs: 15,
+        requestHeaders: {
+          "content-type": "application/x-www-form-urlencoded",
+          "x-api-key": "sk-super-secret-api-key-999",
+        },
+        requestBody: "username=carol&password=form-secret-pw",
+        responseBodyPreview: JSON.stringify({
+          token: "tok_chain_111",
+          user: { id: "usr_chain_222" },
+        }),
+        isMutation: true,
+      },
+    ],
+  });
+  recorder.recordTrace({
+    stepIndex: 2,
+    action: { kind: "click", target: "#lookup" },
+    pageUrlBefore: `${baseUrl}/`,
+    pageUrlAfter: `${baseUrl}/`,
+    startedAtMs: 1130,
+    endedAtMs: 1230,
+    elapsedMs: 100,
+    outcomeOk: true,
+    triggeredRequests: [
+      {
+        id: "c2",
+        stepIndex: 2,
+        method: "GET",
+        url: `${baseUrl}/api/users/usr_chain_222/orders?auth=tok_chain_111`,
+        normalizedUrlPattern: `${baseUrl}/api/users/:id/orders?auth=`,
+        status: 200,
+        mime: "application/json",
+        startedAtMs: 1135,
+        latencyMs: 12,
+        requestHeaders: {
+          authorization: "Bearer tok_chain_111",
+          cookie: "cairn_session=raw_cookie_leak",
+        },
+        responseBodyPreview: JSON.stringify({ orderId: "ord_chain_333" }),
+        isMutation: false,
+      },
+    ],
+  });
+
+  const playbook = recorder.distill();
+  const serialized = JSON.stringify(playbook);
+
+  assert.ok(!serialized.includes("query-secret-99"));
+  assert.ok(!serialized.includes("form-secret-pw"));
+  assert.ok(!serialized.includes("raw_cookie_leak"));
+  assert.ok(!serialized.includes("tok_chain_111"));
+  assert.ok(!serialized.includes("usr_chain_222"));
+
+  assert.ok(
+    playbook.steps[0].urlTemplate.includes("{{cred:chained_api.api_key}}"),
+  );
+  assert.ok(
+    playbook.steps[0].bodyTemplate?.includes("username={{input:username}}"),
+  );
+  assert.ok(
+    playbook.steps[0].bodyTemplate?.includes(
+      "password={{cred:chained_api.password}}",
+    ),
+  );
+  assert.ok(playbook.steps[1].urlTemplate.includes("{{extract:step_1."));
+  assert.ok(
+    playbook.steps[1].headersTemplate.authorization?.includes(
+      "Bearer {{extract:step_1.",
+    ),
+  );
+
+  // Fail-Closed check: when step 1 returns HTTP 401, step 2 is NOT executed
+  serverRequests.length = 0;
+  const failOutcome = await executeDistilledPlaybook(
+    playbook,
+    { username: "carol" },
+    {
+      allowLoopback: true,
+      credentials: {
+        chained_api: {
+          api_key: "query-secret-99",
+          x_api_key: "wrong-key",
+          password: "wrong-password",
+        },
+      },
+    },
+  );
+  assert.equal(failOutcome.ok, false);
+  assert.equal(failOutcome.stepsExecuted, 1);
+  assert.equal(failOutcome.stepResults[0].status, 401);
+  assert.match(failOutcome.error || "", /HTTP status 401/);
+  assert.equal(serverRequests.length, 1);
 });
