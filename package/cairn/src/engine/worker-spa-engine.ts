@@ -31,6 +31,7 @@ import type {
   EngineSnapshotResult,
   EscalationSentinelResult,
   PortableSessionBundle,
+  QuiescenceMetrics,
   SemanticActionCommand,
   WorkerSpaOptions,
 } from "./types.js";
@@ -915,6 +916,7 @@ export class WorkerSpaPage implements CairnEnginePage {
   private networkEntries: EngineNetworkEntry[] = [];
   private responseBodies = new Map<string, StoredResponseBody>();
   private lastHardEscalation?: EscalationSentinelResult;
+  private lastQuiescence?: QuiescenceMetrics;
   private lastHtml = "";
   private lastStatus = 200;
   private lastHeaders: Record<string, string> = {};
@@ -1257,6 +1259,10 @@ export class WorkerSpaPage implements CairnEnginePage {
     };
   }
 
+  getLastQuiescence(): QuiescenceMetrics | undefined {
+    return this.lastQuiescence;
+  }
+
   async navigate(
     targetUrl: string,
     opts?: EngineNavigateOpts,
@@ -1264,6 +1270,7 @@ export class WorkerSpaPage implements CairnEnginePage {
     this.assertOpen();
     const start = performance.now();
     this.lastHardEscalation = undefined;
+    this.lastQuiescence = undefined;
 
     const fetched = await this.fetchWithHostPolicy(targetUrl, {
       method: "GET",
@@ -1303,6 +1310,14 @@ export class WorkerSpaPage implements CairnEnginePage {
       this.epoch += 1;
       this.lastHardEscalation = preSignal;
       this.historyStack.push({ url: fetched.url, title: parsed.title });
+      const gateQuiescence: QuiescenceMetrics = {
+        waitedMs: 0,
+        pendingFetchesAtSettle: 0,
+        mutationsSettled: true,
+        softNavigated: false,
+        reason: "not_applicable",
+      };
+      this.lastQuiescence = gateQuiescence;
       return {
         engine: "worker-spa",
         url: fetched.url,
@@ -1312,13 +1327,7 @@ export class WorkerSpaPage implements CairnEnginePage {
         elapsedMs: Math.round((performance.now() - start) * 100) / 100,
         headers: fetched.headers,
         escalation: preSignal,
-        quiescence: {
-          waitedMs: 0,
-          pendingFetchesAtSettle: 0,
-          mutationsSettled: true,
-          softNavigated: false,
-          reason: "not_applicable",
-        },
+        quiescence: gateQuiescence,
       };
     }
 
@@ -1351,6 +1360,7 @@ export class WorkerSpaPage implements CairnEnginePage {
       this.currentUrl = res.url;
       this.currentTitle = res.title;
       this.epoch = res.epoch;
+      this.lastQuiescence = res.quiescence;
       this.historyStack.push({ url: res.url, title: res.title });
 
       if (res.nonHttpOnlyCookieUpdates) {
@@ -1380,6 +1390,14 @@ export class WorkerSpaPage implements CairnEnginePage {
         const escalation = this.crashToEscalation(err);
         this.lastHardEscalation = escalation;
         this.epoch += 1;
+        const abortQuiescence: QuiescenceMetrics = {
+          waitedMs: Math.round(performance.now() - start),
+          pendingFetchesAtSettle: 0,
+          mutationsSettled: false,
+          softNavigated: false,
+          reason: "aborted",
+        };
+        this.lastQuiescence = abortQuiescence;
         return {
           engine: "worker-spa",
           url: this.currentUrl,
@@ -1389,13 +1407,7 @@ export class WorkerSpaPage implements CairnEnginePage {
           elapsedMs: Math.round((performance.now() - start) * 100) / 100,
           headers: fetched.headers,
           escalation,
-          quiescence: {
-            waitedMs: Math.round(performance.now() - start),
-            pendingFetchesAtSettle: 0,
-            mutationsSettled: false,
-            softNavigated: false,
-            reason: "aborted",
-          },
+          quiescence: abortQuiescence,
         };
       }
       throw err;
