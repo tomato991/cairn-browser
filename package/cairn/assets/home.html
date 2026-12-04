@@ -184,11 +184,11 @@
       --success: #4ADE80;
       --warn: #FBBF24;
       --danger: #FB7185;
-      --info: #F5B041;
+      --info: #38BDF8;
       --chip-success-text: #4ADE80;
       --chip-warn-text: #FBBF24;
       --chip-danger-text: #FB7185;
-      --chip-info-text: #F5B041;
+      --chip-info-text: #7DD3FC;
       --glow-a: rgba(245, 176, 65, 0.15);
       --glow-b: rgba(180, 83, 9, 0.1);
       --card-hover: #2C2620;
@@ -501,9 +501,10 @@
     }
     .theme-choice:hover { color: var(--text); }
     .theme-choice[aria-checked="true"] {
-      background: var(--panel);
+      background: color-mix(in srgb, var(--accent) 18%, var(--panel));
+      border: 1px solid color-mix(in srgb, var(--accent) 52%, transparent);
       color: var(--text);
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+      box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 20%, transparent);
     }
 
     .rail-status {
@@ -1037,18 +1038,24 @@
       transition: transform 280ms var(--ease);
     }
 
+    #view-agent-os { gap: 18px; }
+    #view-agent-os .panel { padding: 16px 20px; }
+    #view-agent-os .policy-row { padding: 7px 0; }
     .tool-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
-      gap: 12px;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 1024px) {
+      .tool-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     .tool-card {
       display: flex;
       flex-direction: column;
       align-items: flex-start;
-      gap: 8px;
-      min-height: 108px;
-      padding: 15px;
+      gap: 6px;
+      min-height: 82px;
+      padding: 11px 13px;
       border: 1px solid var(--glass-border);
       border-radius: 13px;
       background: color-mix(in srgb, var(--panel) 74%, transparent);
@@ -1309,14 +1316,16 @@
     }
     .theme-card-foot {
       display: flex;
-      align-items: center;
+      align-items: flex-end;
       justify-content: space-between;
       gap: 8px;
+      margin-top: auto;
     }
     .theme-card-title {
       display: flex;
       flex-direction: column;
       gap: 2px;
+      min-height: 36px;
     }
     .theme-card-title strong {
       font-size: 15px;
@@ -1711,9 +1720,12 @@
               <span class="chip chip-success">Verified</span>
             </div>
             <div class="bento-value accent">234x</div>
-            <svg class="bento-spark" viewBox="0 0 220 30" aria-hidden="true">
-              <path d="M4 25 C40 24, 72 19, 108 14 C144 9, 178 4, 216 3" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/>
-              <circle cx="216" cy="3" r="3" fill="var(--success)"/>
+            <svg class="bento-spark" viewBox="0 0 220 32" aria-hidden="true">
+              <path d="M4 28 C36 27, 62 24, 94 20 C128 15, 162 8, 214 4 L214 30 L4 30 Z" fill="color-mix(in srgb, var(--accent) 16%, transparent)"/>
+              <path d="M4 28 C36 27, 62 24, 94 20 C128 15, 162 8, 214 4" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/>
+              <circle cx="94" cy="20" r="2" fill="var(--accent)"/>
+              <circle cx="154" cy="11" r="2.2" fill="var(--accent)"/>
+              <circle cx="214" cy="4" r="3.2" fill="var(--success)"/>
             </svg>
             <div class="bento-foot">234.32x turns &times; tokens reduction on deterministic multi-step workflows</div>
           </article>
@@ -1724,11 +1736,11 @@
               <span class="chip chip-info">Semantic</span>
             </div>
             <div class="bento-value">189x</div>
-            <svg class="bento-spark" viewBox="0 0 220 30" aria-hidden="true">
-              <rect x="4" y="16" width="28" height="10" rx="3" fill="var(--raised)"/>
-              <rect x="38" y="12" width="38" height="14" rx="3" fill="var(--raised)"/>
-              <rect x="82" y="8" width="54" height="18" rx="3" fill="color-mix(in srgb, var(--accent) 45%, transparent)"/>
-              <rect x="142" y="4" width="74" height="22" rx="3" fill="var(--accent)"/>
+            <svg class="bento-spark" viewBox="0 0 220 32" aria-hidden="true">
+              <rect x="4" y="18" width="28" height="10" rx="3" fill="color-mix(in srgb, var(--accent) 26%, var(--raised))"/>
+              <rect x="38" y="14" width="38" height="14" rx="3" fill="color-mix(in srgb, var(--accent) 44%, var(--raised))"/>
+              <rect x="82" y="9" width="54" height="19" rx="3" fill="color-mix(in srgb, var(--accent) 68%, transparent)"/>
+              <rect x="142" y="4" width="74" height="24" rx="3" fill="var(--accent)"/>
             </svg>
             <div class="bento-foot">188.76x composite gain via single-call semantic mapping &amp; validation</div>
           </article>
@@ -1739,12 +1751,13 @@
               <span class="chip chip-info">S1&ndash;S6</span>
             </div>
             <div class="bento-value">36.85x</div>
-            <svg class="bento-spark" viewBox="0 0 220 30" aria-hidden="true">
-              <path d="M4 24 L44 21 L88 18 L132 13 L176 7 L216 5" fill="none" stroke="var(--success)" stroke-width="2" stroke-linecap="round"/>
-              <circle cx="44" cy="21" r="2.2" fill="var(--accent)"/>
+            <svg class="bento-spark" viewBox="0 0 220 32" aria-hidden="true">
+              <path d="M4 26 L44 22 L88 18 L132 13 L176 7 L214 5" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/>
+              <circle cx="44" cy="22" r="2.2" fill="var(--accent)"/>
               <circle cx="88" cy="18" r="2.2" fill="var(--accent)"/>
               <circle cx="132" cy="13" r="2.2" fill="var(--accent)"/>
               <circle cx="176" cy="7" r="2.2" fill="var(--accent)"/>
+              <circle cx="214" cy="5" r="3" fill="var(--success)"/>
             </svg>
             <div class="bento-foot">Measured end-to-end across Sense, Extract, Smart-Fill, Playbook &amp; Parallel</div>
           </article>
@@ -1866,7 +1879,7 @@
             <button class="tool-card" type="button" data-tool="parallel" aria-pressed="false">
               <div class="tool-card-top">
                 <span class="tool-name">parallel</span>
-                <span class="chip chip-success">Scale</span>
+                <span class="chip chip-success">Concurrency</span>
               </div>
               <span class="tool-desc">Bounded concurrent multi-URL sensing and extraction inside a task space.</span>
             </button>

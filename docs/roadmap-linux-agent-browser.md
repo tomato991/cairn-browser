@@ -5,10 +5,10 @@
 > `tomato991/ego-lite-linux`), with `cairn` as the primary command and
 > `ego-browser` as a compatible alias.
 
-**Status:** DESIGN_READY / UNVERIFIED (Phase 5 — Cairn 0.5.0 Cinema Brand & Multi-Theme Visual System) | 2026-12-04
+**Status:** VERIFIED (Phase 5 — Cairn 0.5.0 Cinema Brand & Multi-Theme Visual System) | 2026-12-04
 **Branch:** `feat/cairn-cinema-design-v050` (derived from `feat/linux-host` @ `b4e0ba5`, `v0.4.0`)
 **Phase 1–4:** complete & verified (`v0.4.0` Agent-OS).
-**Phase 5 (Cairn 0.5.0 Cinema Design & Multi-Theme Studio):** DESIGN_READY / UNVERIFIED — Flagship sculpted Obsidian Waystone logo, 6-theme MV3 Chrome shell + page + HUD palette system (`dark`, `light`, `aurora`, `amber`, `crimson`, `paper` + `system`), cinema Command Deck `home.html` with live Theme Studio & keyboard command palette, and full `README`/`CHANGELOG` synchronization.
+**Phase 5 (Cairn 0.5.0 Cinema Design & Multi-Theme Studio):** VERIFIED — Sculpted Obsidian Waystone logo (`cairn.svg` + `128/256/512` transparent-corner PNGs), 6 MV3 Chrome themes (`dark`, `light`, `aurora`, `amber`, `crimson`, `paper` + `system`), cinema Command Deck `home.html` with live `#themes` Studio & `Cmd/Ctrl+K` combobox palette, glassmorphic telemetry HUD, global min WCAG contrast `>= 4.78:1`, 4 Web Gemini blind-audit + 5 visual QA polish items resolved, `README`/`CHANGELOG` synced, and `0.5.0` `.deb` verified.
 **Scope:** Our Linux port (`feat/linux-host` / `feat/cairn-cinema-design-v050`), not upstream ego-lite.
 **Related:** [`skills/ego-browser/references/install-linux.md`](../skills/ego-browser/references/install-linux.md)
 
