@@ -30,24 +30,32 @@ import type {
   EngineSnapshotOptions,
   EngineSnapshotResult,
   EscalationSentinelResult,
+  ForkOptions,
+  ForkWriteBarrierReport,
   PortableSessionBundle,
   QuiescenceMetrics,
   SemanticActionCommand,
   WorkerSpaOptions,
+  WriteBarrierCommitResult,
 } from "./types.js";
 import {
   WORKER_SPA_CAPABILITIES,
   type WorkerCommandMethod,
   type WorkerCookieMirrorItem,
   type WorkerDehydrateData,
+  type WorkerForkSlotResult,
   type WorkerHostFetchRequest,
   type WorkerHostFetchResponse,
   type WorkerInitOptions,
   type WorkerNavigateResultInternal,
   type WorkerToHostMessage,
 } from "./worker-spa-protocol.js";
+import {
+  HostWriteBarrier,
+  type StoredBarrierMutation,
+} from "./write-barrier.js";
 
-export { WORKER_SPA_CAPABILITIES };
+export { HostWriteBarrier, WORKER_SPA_CAPABILITIES };
 
 const DEFAULT_POOL_SIZE = 2;
 const DEFAULT_MAX_WORKERS = 8;
@@ -262,6 +270,17 @@ class WorkerCookieJar {
       this.cookies.set(cookieKey(rec), { record: rec, hostOnly });
     }
   }
+
+  clone(): WorkerCookieJar {
+    const copy = new WorkerCookieJar();
+    for (const [key, entry] of this.cookies) {
+      copy.cookies.set(key, {
+        record: { ...entry.record },
+        hostOnly: entry.hostOnly,
+      });
+    }
+    return copy;
+  }
 }
 
 class WorkerOriginStorage {
@@ -353,6 +372,17 @@ class WorkerOriginStorage {
       }
     }
   }
+
+  clone(): WorkerOriginStorage {
+    const copy = new WorkerOriginStorage();
+    for (const [origin, bucket] of this.origins) {
+      copy.origins.set(origin, {
+        local: new Map(bucket.local),
+        session: new Map(bucket.session),
+      });
+    }
+    return copy;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -377,6 +407,19 @@ interface InFlightRpc {
   ) => Promise<WorkerHostFetchResponse>;
 }
 
+interface QueuedRpc {
+  id: number;
+  method: WorkerCommandMethod;
+  params: unknown;
+  slotId?: string;
+  wallClockTimeoutMs: number;
+  onHostFetch?: (
+    req: WorkerHostFetchRequest,
+  ) => Promise<WorkerHostFetchResponse>;
+  resolve: (value: unknown) => void;
+  reject: (err: Error) => void;
+}
+
 class PooledWorker {
   readonly child: ChildProcess;
   readonly pid: number;
@@ -389,6 +432,8 @@ class PooledWorker {
 
   private nextCmdId = 1;
   private currentRpc: InFlightRpc | null = null;
+  private readonly rpcQueue: QueuedRpc[] = [];
+  private readonly activeSlots = new Set<string>();
   private readyResolve?: () => void;
   private readyReject?: (err: Error) => void;
   readonly readyPromise: Promise<void>;
@@ -465,6 +510,7 @@ class PooledWorker {
           }
           rpc.reject(err);
         }
+        this.pumpQueue();
       }
     });
 
@@ -488,6 +534,7 @@ class PooledWorker {
         clearTimeout(rpc.timer);
         rpc.reject(err);
       }
+      this.rejectQueuedRpcs(err);
     });
 
     child.on("error", (err) => {
@@ -496,7 +543,71 @@ class PooledWorker {
       if (!this.ready) {
         this.readyReject?.(err);
       }
+      this.rejectQueuedRpcs(err);
     });
+  }
+
+  retainSlot(slotId: string): void {
+    this.activeSlots.add(slotId);
+  }
+
+  releaseSlot(slotId: string): number {
+    this.activeSlots.delete(slotId);
+    return this.activeSlots.size;
+  }
+
+  get slotCount(): number {
+    return this.activeSlots.size;
+  }
+
+  private rejectQueuedRpcs(err: Error): void {
+    for (const q of this.rpcQueue.splice(0, this.rpcQueue.length)) {
+      q.reject(err);
+    }
+  }
+
+  private startRpc(item: QueuedRpc): void {
+    if (!this.alive) {
+      item.reject(
+        new WorkerTerminatedError(`Worker pid=${this.pid} is not alive`),
+      );
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (this.currentRpc?.timer === timer) {
+        this.currentRpc = null;
+      }
+      const err = new WorkerTerminatedError(
+        `Worker pid=${this.pid} timed out on "${item.method}" after ${item.wallClockTimeoutMs}ms`,
+        "WORKER_WALL_CLOCK_TIMEOUT",
+      );
+      this.kill("SIGKILL");
+      item.reject(err);
+      this.rejectQueuedRpcs(err);
+    }, item.wallClockTimeoutMs);
+    timer.unref();
+
+    this.currentRpc = {
+      resolve: item.resolve,
+      reject: item.reject,
+      timer,
+      onHostFetch: item.onHostFetch,
+    };
+    this.send({
+      type: "cmd",
+      id: item.id,
+      ...(item.slotId ? { slotId: item.slotId } : {}),
+      method: item.method,
+      params: item.params,
+    });
+  }
+
+  private pumpQueue(): void {
+    if (this.currentRpc || !this.alive) return;
+    const next = this.rpcQueue.shift();
+    if (next) {
+      this.startRpc(next);
+    }
   }
 
   private send(msg: unknown): void {
@@ -515,44 +626,36 @@ class PooledWorker {
     onHostFetch?: (
       req: WorkerHostFetchRequest,
     ) => Promise<WorkerHostFetchResponse>,
+    slotId?: string,
   ): Promise<T> {
     if (!this.alive) {
       return Promise.reject(
         new WorkerTerminatedError(`Worker pid=${this.pid} is not alive`),
       );
     }
-    if (this.currentRpc) {
-      return Promise.reject(
-        new Error(`Worker pid=${this.pid} already has an in-flight RPC`),
-      );
-    }
     const id = this.nextCmdId++;
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        if (this.currentRpc?.timer === timer) {
-          this.currentRpc = null;
-        }
-        const err = new WorkerTerminatedError(
-          `Worker pid=${this.pid} timed out on "${method}" after ${wallClockTimeoutMs}ms`,
-          "WORKER_WALL_CLOCK_TIMEOUT",
-        );
-        this.kill("SIGKILL");
-        reject(err);
-      }, wallClockTimeoutMs);
-      timer.unref();
-
-      this.currentRpc = {
+      const item: QueuedRpc = {
+        id,
+        method,
+        params,
+        slotId,
+        wallClockTimeoutMs,
+        onHostFetch,
         resolve: resolve as (v: unknown) => void,
         reject,
-        timer,
-        onHostFetch,
       };
-      this.send({ type: "cmd", id, method, params });
+      if (!this.currentRpc) {
+        this.startRpc(item);
+      } else {
+        this.rpcQueue.push(item);
+      }
     });
   }
 
   kill(signal: NodeJS.Signals = "SIGKILL"): void {
     this.alive = false;
+    this.activeSlots.clear();
     if (this.idleTimer) {
       clearTimeout(this.idleTimer);
       this.idleTimer = undefined;
@@ -563,6 +666,12 @@ class PooledWorker {
       // ignore
     }
     activeChildren.delete(this.child);
+    this.rejectQueuedRpcs(
+      new WorkerTerminatedError(
+        `Worker pid=${this.pid} killed`,
+        "WORKER_KILLED",
+      ),
+    );
   }
 }
 
@@ -892,6 +1001,24 @@ interface StoredResponseBody {
   truncated: boolean;
 }
 
+interface WorkerSpaForkInit {
+  slotId: string;
+  worker: PooledWorker | null;
+  writeBarrier: HostWriteBarrier;
+  branchId: string;
+  parentPageId: string;
+  currentUrl: string;
+  currentTitle: string;
+  referrer?: string;
+  epoch: number;
+  historyStack: Array<{ url: string; title: string; stateJson?: string }>;
+  lastHtml: string;
+  lastStatus: number;
+  lastHeaders: Record<string, string>;
+  lastHardEscalation?: EscalationSentinelResult;
+  lastQuiescence?: QuiescenceMetrics;
+}
+
 export class WorkerSpaPage implements CairnEnginePage {
   readonly id: string;
   readonly engineKind: EngineKind = "worker-spa";
@@ -902,8 +1029,12 @@ export class WorkerSpaPage implements CairnEnginePage {
   private readonly cookieJar: WorkerCookieJar;
   private readonly storage: WorkerOriginStorage;
   private readonly opts: ResolvedWorkerSpaOpts;
+  private readonly writeBarrier?: HostWriteBarrier;
+  private readonly branchId?: string;
+  private readonly parentPageId?: string;
 
   private worker: PooledWorker | null = null;
+  private slotId = "main";
   private currentUrl = "about:blank";
   private currentTitle = "";
   private referrer?: string;
@@ -921,6 +1052,7 @@ export class WorkerSpaPage implements CairnEnginePage {
   private lastStatus = 200;
   private lastHeaders: Record<string, string> = {};
   private closed = false;
+  private forkDiscarded = false;
 
   constructor(
     context: WorkerSpaContext,
@@ -928,6 +1060,7 @@ export class WorkerSpaPage implements CairnEnginePage {
     cookieJar: WorkerCookieJar,
     storage: WorkerOriginStorage,
     opts: ResolvedWorkerSpaOpts,
+    forkInit?: WorkerSpaForkInit,
   ) {
     this.id = `wspa-${randomUUID().slice(0, 8)}`;
     this.context = context;
@@ -935,22 +1068,73 @@ export class WorkerSpaPage implements CairnEnginePage {
     this.cookieJar = cookieJar;
     this.storage = storage;
     this.opts = opts;
+    if (forkInit) {
+      this.slotId = forkInit.slotId;
+      this.worker = forkInit.worker;
+      this.writeBarrier = forkInit.writeBarrier;
+      this.branchId = forkInit.branchId;
+      this.parentPageId = forkInit.parentPageId;
+      this.currentUrl = forkInit.currentUrl;
+      this.currentTitle = forkInit.currentTitle;
+      this.referrer = forkInit.referrer;
+      this.epoch = forkInit.epoch;
+      this.historyStack = forkInit.historyStack.map((h) => ({ ...h }));
+      this.lastHtml = forkInit.lastHtml;
+      this.lastStatus = forkInit.lastStatus;
+      this.lastHeaders = { ...forkInit.lastHeaders };
+      this.lastHardEscalation = forkInit.lastHardEscalation;
+      this.lastQuiescence = forkInit.lastQuiescence;
+    }
   }
 
   private assertOpen(): void {
     if (this.closed) {
       throw new Error(`WorkerSpaPage ${this.id} is closed`);
     }
+    if (this.forkDiscarded) {
+      throw new Error(
+        `WorkerSpaPage ${this.id} (branch=${this.branchId ?? "fork"}) has been discarded`,
+      );
+    }
   }
 
   private async ensureWorker(): Promise<PooledWorker> {
     if (this.worker && this.worker.alive) return this.worker;
     if (this.worker && !this.worker.alive) {
-      this.pool.destroyWorker(this.worker);
+      this.worker.releaseSlot(this.slotId);
+      if (this.worker.slotCount === 0) {
+        this.pool.destroyWorker(this.worker);
+      }
       this.worker = null;
     }
-    this.worker = await this.pool.acquire();
-    return this.worker;
+    this.slotId = "main";
+    const w = await this.pool.acquire();
+    w.retainSlot(this.slotId);
+    this.worker = w;
+    return w;
+  }
+
+  private async releaseWorkerSlot(): Promise<void> {
+    const w = this.worker;
+    const sid = this.slotId;
+    this.worker = null;
+    if (!w) return;
+    const remaining = w.releaseSlot(sid);
+    if (w.alive) {
+      if (remaining === 0) {
+        await this.pool.release(w);
+      } else {
+        await w
+          .rpc(
+            "dropSlot",
+            { slotId: sid },
+            Math.min(2000, this.opts.wallClockTimeoutMs),
+          )
+          .catch(() => {});
+      }
+    } else if (remaining === 0) {
+      this.pool.destroyWorker(w);
+    }
   }
 
   async url(): Promise<string> {
@@ -961,6 +1145,8 @@ export class WorkerSpaPage implements CairnEnginePage {
           "url",
           null,
           this.opts.wallClockTimeoutMs,
+          undefined,
+          this.slotId,
         );
       } catch {
         // fallback to host cached url
@@ -977,6 +1163,8 @@ export class WorkerSpaPage implements CairnEnginePage {
           "title",
           null,
           this.opts.wallClockTimeoutMs,
+          undefined,
+          this.slotId,
         );
       } catch {
         // fallback
@@ -1042,6 +1230,7 @@ export class WorkerSpaPage implements CairnEnginePage {
       timeoutMs?: number;
       resourceType?: "document" | "script" | "fetch";
       documentOrigin?: string;
+      bypassWriteBarrier?: boolean;
     } = {},
   ): Promise<{
     url: string;
@@ -1104,6 +1293,53 @@ export class WorkerSpaPage implements CairnEnginePage {
       }
       if (cookieHeader && !reqHeaders.cookie) {
         reqHeaders.cookie = cookieHeader;
+      }
+
+      if (
+        !opts.bypassWriteBarrier &&
+        this.writeBarrier &&
+        (this.writeBarrier.mode === "block" || redirects === 0)
+      ) {
+        const decision = this.writeBarrier.evaluate({
+          method,
+          url: current.toString(),
+          headers: reqHeaders,
+          body: reqBody,
+        });
+        if (decision.action === "block") {
+          const byteLength = Buffer.byteLength(
+            decision.syntheticBodyJson,
+            "utf8",
+          );
+          const netId = `wreq-${this.networkEntries.length + 1}`;
+          const mime = "application/json";
+          this.networkEntries.push({
+            id: netId,
+            method,
+            url: current.toString(),
+            status: decision.syntheticStatus,
+            mime,
+            type: opts.resourceType ?? "fetch",
+            size: byteLength,
+            finished: true,
+          });
+          this.responseBodies.set(netId, {
+            id: netId,
+            mime,
+            status: decision.syntheticStatus,
+            body: decision.syntheticBodyJson,
+            bytes: byteLength,
+            truncated: false,
+          });
+          return {
+            url: current.toString(),
+            status: decision.syntheticStatus,
+            headers: decision.syntheticHeaders,
+            bodyText: decision.syntheticBodyJson,
+            byteLength,
+            truncated: false,
+          };
+        }
       }
 
       const response = await this.opts.fetchImpl(current.toString(), {
@@ -1355,6 +1591,7 @@ export class WorkerSpaPage implements CairnEnginePage {
         },
         this.opts.wallClockTimeoutMs,
         this.buildHostFetchHandler(origin),
+        this.slotId,
       );
 
       this.currentUrl = res.url;
@@ -1438,6 +1675,8 @@ export class WorkerSpaPage implements CairnEnginePage {
         "snapshot",
         opts,
         this.opts.wallClockTimeoutMs,
+        undefined,
+        this.slotId,
       );
     } catch (err: unknown) {
       if (err instanceof WorkerTerminatedError) {
@@ -1490,6 +1729,7 @@ export class WorkerSpaPage implements CairnEnginePage {
         cmd,
         this.opts.wallClockTimeoutMs,
         this.buildHostFetchHandler(origin),
+        this.slotId,
       );
 
       if (outcome.followUpUrl) {
@@ -1546,7 +1786,13 @@ export class WorkerSpaPage implements CairnEnginePage {
             arg: undefined,
           }
         : { expression, arg };
-    return worker.rpc<T>("evaluate", serialized, this.opts.wallClockTimeoutMs);
+    return worker.rpc<T>(
+      "evaluate",
+      serialized,
+      this.opts.wallClockTimeoutMs,
+      undefined,
+      this.slotId,
+    );
   }
 
   async network(opts?: {
@@ -1611,6 +1857,8 @@ export class WorkerSpaPage implements CairnEnginePage {
           "inspectEscalation",
           null,
           this.opts.wallClockTimeoutMs,
+          undefined,
+          this.slotId,
         );
       } catch (err: unknown) {
         if (err instanceof WorkerTerminatedError) {
@@ -1637,6 +1885,8 @@ export class WorkerSpaPage implements CairnEnginePage {
         "dehydrate",
         null,
         this.opts.wallClockTimeoutMs,
+        undefined,
+        this.slotId,
       );
       if (data.originStorage) {
         this.storage.setOrigin(data.originStorage);
@@ -1738,6 +1988,8 @@ export class WorkerSpaPage implements CairnEnginePage {
           },
         },
         this.opts.wallClockTimeoutMs,
+        undefined,
+        this.slotId,
       );
 
       await this.navigate(bundle.currentUrl, { waitUntil: "quiescent" });
@@ -1757,19 +2009,182 @@ export class WorkerSpaPage implements CairnEnginePage {
           taintManifest: bundle.taintManifest,
         },
         this.opts.wallClockTimeoutMs,
+        undefined,
+        this.slotId,
       );
       if (res?.epoch) this.epoch = res.epoch;
     }
   }
 
+  async fork(opts: ForkOptions = {}): Promise<WorkerSpaPage> {
+    this.assertOpen();
+    const branchId =
+      opts.speculativeBranchId ?? `fork-${randomUUID().slice(0, 8)}`;
+    const mode = opts.writeBarrier ?? opts.writeBarrierPolicy?.mode ?? "block";
+    const writeBarrier = new HostWriteBarrier({
+      branchId,
+      parentPageId: this.id,
+      mode,
+      policy: opts.writeBarrierPolicy,
+    });
+    const clonedCookies = this.cookieJar.clone();
+    const clonedStorage = this.storage.clone();
+
+    let childSlotId = "main";
+    let childWorker: PooledWorker | null = null;
+    let childEpoch = this.epoch;
+
+    if (this.worker && this.worker.alive) {
+      childSlotId = `slot-${randomUUID().slice(0, 8)}`;
+      const res = await this.worker.rpc<WorkerForkSlotResult>(
+        "forkSlot",
+        { fromSlotId: this.slotId, toSlotId: childSlotId },
+        this.opts.wallClockTimeoutMs,
+        undefined,
+        this.slotId,
+      );
+      this.worker.retainSlot(childSlotId);
+      childWorker = this.worker;
+      childEpoch = res.epoch;
+    }
+
+    const childPage = new WorkerSpaPage(
+      this.context,
+      this.pool,
+      clonedCookies,
+      clonedStorage,
+      { ...this.opts },
+      {
+        slotId: childSlotId,
+        worker: childWorker,
+        writeBarrier,
+        branchId,
+        parentPageId: this.id,
+        currentUrl: this.currentUrl,
+        currentTitle: this.currentTitle,
+        referrer: this.referrer,
+        epoch: childEpoch,
+        historyStack: this.historyStack,
+        lastHtml: this.lastHtml,
+        lastStatus: this.lastStatus,
+        lastHeaders: this.lastHeaders,
+        lastHardEscalation: this.lastHardEscalation,
+        lastQuiescence: this.lastQuiescence,
+      },
+    );
+    this.context.registerPage(childPage);
+    return childPage;
+  }
+
+  async inspectWriteBarrier(): Promise<ForkWriteBarrierReport> {
+    if (this.closed && !this.forkDiscarded) {
+      throw new Error(`WorkerSpaPage ${this.id} is closed`);
+    }
+    if (this.writeBarrier) {
+      return this.writeBarrier.getReport();
+    }
+    return {
+      branchId: this.id,
+      policy: "allow",
+      active: false,
+      discarded: false,
+      blockedCount: 0,
+      recordedCount: 0,
+      committedCount: 0,
+      mutations: [],
+    };
+  }
+
+  async commitWriteBarrierMutations(opts?: {
+    ids?: string[];
+    discardAfterCommit?: boolean;
+  }): Promise<WriteBarrierCommitResult> {
+    this.assertOpen();
+    if (!this.writeBarrier) {
+      return {
+        branchId: this.id,
+        committed: 0,
+        failed: 0,
+        outcomes: [],
+      };
+    }
+    const candidates: StoredBarrierMutation[] =
+      this.writeBarrier.getCommitCandidates(opts?.ids);
+    const outcomes: WriteBarrierCommitResult["outcomes"] = [];
+    let committed = 0;
+    let failed = 0;
+
+    for (const entry of candidates) {
+      try {
+        const fetched = await this.fetchWithHostPolicy(entry.rawUrl, {
+          method: entry.record.method,
+          headers: entry.replayHeaders,
+          body: entry.replayBody,
+          resourceType: "fetch",
+          bypassWriteBarrier: true,
+        });
+        if (fetched.status >= 200 && fetched.status < 300) {
+          this.writeBarrier.markCommitted(entry.record.id);
+          committed += 1;
+          outcomes.push({
+            id: entry.record.id,
+            method: entry.record.method,
+            url: entry.record.url,
+            ok: true,
+            status: fetched.status,
+          });
+        } else {
+          failed += 1;
+          outcomes.push({
+            id: entry.record.id,
+            method: entry.record.method,
+            url: entry.record.url,
+            ok: false,
+            status: fetched.status,
+            error: `HTTP ${fetched.status}`,
+          });
+        }
+      } catch (err: unknown) {
+        failed += 1;
+        outcomes.push({
+          id: entry.record.id,
+          method: entry.record.method,
+          url: entry.record.url,
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+
+    if (opts?.discardAfterCommit) {
+      await this.discardFork();
+    }
+
+    return {
+      branchId: this.writeBarrier.branchId,
+      committed,
+      failed,
+      outcomes,
+    };
+  }
+
+  async discardFork(): Promise<ForkWriteBarrierReport> {
+    if (this.closed && !this.forkDiscarded) {
+      throw new Error(`WorkerSpaPage ${this.id} is closed`);
+    }
+    if (!this.forkDiscarded) {
+      this.forkDiscarded = true;
+      this.writeBarrier?.markDiscarded();
+      await this.releaseWorkerSlot();
+      this.context.unregisterPage(this.id);
+    }
+    return this.inspectWriteBarrier();
+  }
+
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
-    const w = this.worker;
-    this.worker = null;
-    if (w) {
-      await this.pool.release(w);
-    }
+    await this.releaseWorkerSlot();
     this.context.unregisterPage(this.id);
   }
 }
@@ -1824,6 +2239,10 @@ export class WorkerSpaContext implements CairnEngineContext {
       await page.navigate(url);
     }
     return page;
+  }
+
+  registerPage(page: WorkerSpaPage): void {
+    this.pages.set(page.id, page);
   }
 
   unregisterPage(pageId: string): void {

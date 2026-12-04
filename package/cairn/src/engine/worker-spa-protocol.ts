@@ -18,7 +18,7 @@ export const WORKER_SPA_CAPABILITIES: EngineCapabilities = Object.freeze({
   webgl: false,
   authInteractive: false,
   softNavigation: true,
-  cowFork: false,
+  cowFork: true,
   nativeTaint: true,
   zeroCopyDelta: true,
   layout2d: true,
@@ -98,11 +98,29 @@ export type WorkerCommandMethod =
   | "inspectEscalation"
   | "url"
   | "title"
+  | "forkSlot"
+  | "dropSlot"
   | "shutdown";
+
+export interface WorkerForkSlotPayload {
+  fromSlotId?: string;
+  toSlotId: string;
+}
+
+export interface WorkerDropSlotPayload {
+  slotId: string;
+}
+
+export interface WorkerForkSlotResult {
+  ok: boolean;
+  slotId: string;
+  epoch: number;
+}
 
 export interface WorkerHostFetchRequest {
   type: "host_fetch";
   reqId: number;
+  slotId?: string;
   url: string;
   method: string;
   headers: Record<string, string>;
@@ -128,6 +146,7 @@ export interface WorkerHostFetchResponse {
 export interface WorkerCommandMessage {
   type: "cmd";
   id: number;
+  slotId?: string;
   method: WorkerCommandMethod;
   params: unknown;
 }
