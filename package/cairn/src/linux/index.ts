@@ -487,11 +487,18 @@ export async function stopLinuxHost() {
 export async function linuxHostStatus(): Promise<{
   running: boolean;
   instanceId?: string;
+  hostVersion?: string;
+  chromeVersion?: string;
 }> {
   let client: LinuxClient | undefined;
   try {
     client = await connectHost(false);
-    return { running: true, instanceId: client.instanceId };
+    return {
+      running: true,
+      instanceId: client.instanceId,
+      ...(client.hostVersion ? { hostVersion: client.hostVersion } : {}),
+      ...(client.chromeVersion ? { chromeVersion: client.chromeVersion } : {}),
+    };
   } catch {
     return { running: false };
   } finally {
