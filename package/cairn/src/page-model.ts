@@ -179,6 +179,45 @@ import {
 } from "./public-api-schema.js";
 import { parseRef, type RefMap } from "./ref-map.js";
 import { state } from "./state.js";
+import {
+  actWithIntent,
+  compilePlaybook,
+  createPageBridge,
+  diagnosePage,
+  discoverApis,
+  dismissObstacles,
+  extractStructured,
+  getActionHistory,
+  getDefaultPlaybookStore,
+  queryApi,
+  runParallelPages,
+  runPlaybook,
+  sensePage,
+  smartFill,
+  toPlaybookSummary,
+  type ApiDiscoverOptions,
+  type ApiDiscoverResult,
+  type ApiQueryOptions,
+  type ApiQueryResult,
+  type DiagnoseResult,
+  type DismissObstaclesOptions,
+  type DismissObstaclesResult,
+  type ExtractOptions,
+  type ExtractResult,
+  type IntentActOptions,
+  type IntentActResult,
+  type PageSenseOptions,
+  type PageSenseResult,
+  type ParallelOptions,
+  type ParallelResult,
+  type PlaybookCompileInput,
+  type PlaybookDefinition,
+  type PlaybookRunOptions,
+  type PlaybookRunResult,
+  type PlaybookSummary,
+  type SmartFillOptions,
+  type SmartFillResult,
+} from "./agent-os/index.js";
 
 type TaskSpaceDescriptor = {
   taskId?: string | number;
@@ -1878,6 +1917,135 @@ class TaskSpace {
     });
   }
 
+  /**
+   * Manage and execute deterministic Playbooks: list, compile, inspect,
+   * delete, or run against a Page in this TaskSpace. Also accepts a direct
+   * PlaybookCompileInput object as shorthand for `{ action: "compile", input }`.
+   */
+  async playbook(
+    options:
+      | {
+          action: "list" | "compile" | "inspect" | "delete" | "run";
+          id?: string;
+          input?: PlaybookCompileInput;
+          params?: Record<string, string | number | boolean>;
+          page?: string;
+          stopOnError?: boolean;
+          autoHeal?: boolean;
+        }
+      | PlaybookCompileInput,
+  ): Promise<
+    | PlaybookSummary[]
+    | PlaybookDefinition
+    | PlaybookRunResult
+    | { deleted: boolean; id: string }
+    | undefined
+  > {
+    const raw = options as Record<string, unknown>;
+    let normalized: Record<string, unknown>;
+    if (
+      raw &&
+      typeof raw === "object" &&
+      !("action" in raw) &&
+      "steps" in raw &&
+      "name" in raw
+    ) {
+      normalized = { action: "compile", input: raw };
+    } else if (
+      raw &&
+      typeof raw === "object" &&
+      raw.action === "compile" &&
+      !raw.input &&
+      "steps" in raw &&
+      "name" in raw
+    ) {
+      normalized = {
+        action: "compile",
+        input: {
+          ...(raw.id !== undefined ? { id: raw.id } : {}),
+          name: raw.name,
+          ...(raw.description !== undefined
+            ? { description: raw.description }
+            : {}),
+          domainPattern: raw.domainPattern,
+          ...(raw.params !== undefined ? { params: raw.params } : {}),
+          steps: raw.steps,
+        },
+      };
+    } else {
+      normalized = raw;
+    }
+    validatePublicApiOptions("TaskSpace.playbook", normalized);
+    const action = String(normalized.action ?? "");
+    const store = getDefaultPlaybookStore();
+    if (action === "list") {
+      return store.list().map(toPlaybookSummary);
+    }
+    if (action === "inspect") {
+      const id = String(normalized.id ?? "");
+      if (!id) throw new TypeError("task.playbook inspect requires id");
+      return store.get(id);
+    }
+    if (action === "delete") {
+      const id = String(normalized.id ?? "");
+      if (!id) throw new TypeError("task.playbook delete requires id");
+      return { deleted: store.delete(id), id };
+    }
+    if (action === "compile") {
+      const input = normalized.input as PlaybookCompileInput | undefined;
+      if (!input || typeof input !== "object") {
+        throw new TypeError("task.playbook compile requires input");
+      }
+      const compiled = compilePlaybook(input);
+      return store.save(compiled);
+    }
+    if (action === "run") {
+      const id = String(normalized.id ?? "");
+      if (!id) throw new TypeError("task.playbook run requires id");
+      const targetPage =
+        typeof normalized.page === "string" && normalized.page
+          ? this.page(normalized.page)
+          : ((await this.pages())[0] ?? this.page("p1"));
+      return targetPage.runPlaybook({
+        id,
+        ...(normalized.params
+          ? {
+              params: normalized.params as Record<
+                string,
+                string | number | boolean
+              >,
+            }
+          : {}),
+        ...(normalized.stopOnError !== undefined
+          ? { stopOnError: Boolean(normalized.stopOnError) }
+          : {}),
+        ...(normalized.autoHeal !== undefined
+          ? { autoHeal: Boolean(normalized.autoHeal) }
+          : {}),
+      });
+    }
+    throw new TypeError(`task.playbook unsupported action: ${action}`);
+  }
+
+  /**
+   * Process up to 10 http/https URLs concurrently in bounded temporary tabs,
+   * closing every temporary tab in finally blocks regardless of errors/timeouts.
+   */
+  async parallel(options: ParallelOptions): Promise<ParallelResult> {
+    validatePublicApiOptions("TaskSpace.parallel", options);
+    return runParallelPages(options, {
+      openPage: async () => {
+        const page = await this.newPage();
+        return {
+          bridge: createPageBridge(page),
+          close: () => page.close(),
+        };
+      },
+      runExtract: extractStructured,
+      runSense: sensePage,
+    });
+  }
+
   async #reconcilePages(): Promise<{
     ledger: PageLedger;
     tabs: RuntimeTab[];
@@ -2183,6 +2351,8 @@ class Page {
   #pendingDownload?: PendingDownload;
   #activeDownload?: Promise<void>;
   #networkConsumedSeq = 0;
+  #lastUrl = "";
+  #suppressHistoryDepth = 0;
 
   constructor(
     task: TaskSpace,
@@ -2322,23 +2492,31 @@ class Page {
       process.env,
       timeoutMs,
     );
-    const { receipt } = await this.#runActionBoundary(
-      page,
-      async (sessionId) => {
-        if (settleSettings)
-          await armSettle(this.#services, sessionId).catch(() => {});
-        await navigateInPage(this.#services, sessionId, url, {
-          referer: options.referer,
-          timeoutMs,
-          waitUntil,
-          deadline,
-        });
-      },
-      { inputAction: false, sessionTimeoutMs: timeoutMs },
-    );
-    if (settleSettings)
-      receipt.settle = await this.#settleWith(page, settleSettings);
-    return receipt;
+    this.#lastUrl = url;
+    const startedAt = this.#services.now();
+    try {
+      const { receipt } = await this.#runActionBoundary(
+        page,
+        async (sessionId) => {
+          if (settleSettings)
+            await armSettle(this.#services, sessionId).catch(() => {});
+          await navigateInPage(this.#services, sessionId, url, {
+            referer: options.referer,
+            timeoutMs,
+            waitUntil,
+            deadline,
+          });
+        },
+        { inputAction: false, sessionTimeoutMs: timeoutMs },
+      );
+      if (settleSettings)
+        receipt.settle = await this.#settleWith(page, settleSettings);
+      this.#recordHistory("goto", url, true, startedAt);
+      return receipt;
+    } catch (error) {
+      this.#recordHistory("goto", url, false, startedAt, error);
+      throw error;
+    }
   }
 
   async reload(options: PageReloadOptions = {}): Promise<PageActionReceipt> {
@@ -3018,7 +3196,11 @@ class Page {
   }
 
   async url(): Promise<string> {
-    return this.#readRetry(() => this.#evaluate("location.href", false));
+    const current = await this.#readRetry(() =>
+      this.#evaluate<string>("location.href", false),
+    );
+    if (typeof current === "string" && current) this.#lastUrl = current;
+    return current;
   }
 
   async waitForURL(
@@ -3556,30 +3738,38 @@ class Page {
     options: PageClickOptions = {},
   ): Promise<PageActionReceipt> {
     validatePublicApiOptions("Page.click", options);
-    return this.#runAction(
-      selector,
-      (sessionId, refMap, iframeSessions, services) =>
-        clickInPage(
-          services,
-          sessionId,
-          refMap,
-          selector,
-          options,
-          this.keyboard.modifierMask(),
-          iframeSessions,
-        ),
-      {
-        actionName: "page.click",
-        guardFileChooser: true,
-        timeout: options.timeout,
-        settle: options.settle,
-        heal: options.heal,
-        diff: options.diff,
-        ...(options.action === "submit"
-          ? { actionClass: "submit" as const }
-          : {}),
-      },
-    );
+    const startedAt = this.#services.now();
+    try {
+      const receipt = await this.#runAction(
+        selector,
+        (sessionId, refMap, iframeSessions, services) =>
+          clickInPage(
+            services,
+            sessionId,
+            refMap,
+            selector,
+            options,
+            this.keyboard.modifierMask(),
+            iframeSessions,
+          ),
+        {
+          actionName: "page.click",
+          guardFileChooser: true,
+          timeout: options.timeout,
+          settle: options.settle,
+          heal: options.heal,
+          diff: options.diff,
+          ...(options.action === "submit"
+            ? { actionClass: "submit" as const }
+            : {}),
+        },
+      );
+      this.#recordHistory("click", selector, true, startedAt);
+      return receipt;
+    } catch (error) {
+      this.#recordHistory("click", selector, false, startedAt, error);
+      throw error;
+    }
   }
 
   async dblclick(
@@ -3665,26 +3855,34 @@ class Page {
   ): Promise<PageActionReceipt> {
     validatePublicApiOptions("Page.fill", options);
     value = await resolveCredentialInput(value);
-    return this.#runAction(
-      selector,
-      (sessionId, refMap, iframeSessions, services) =>
-        fillInPage(
-          services,
-          sessionId,
-          refMap,
-          selector,
-          value,
-          options,
-          iframeSessions,
-        ),
-      {
-        actionName: "page.fill",
-        timeout: options.timeout,
-        settle: options.settle,
-        heal: options.heal,
-        diff: options.diff,
-      },
-    );
+    const startedAt = this.#services.now();
+    try {
+      const receipt = await this.#runAction(
+        selector,
+        (sessionId, refMap, iframeSessions, services) =>
+          fillInPage(
+            services,
+            sessionId,
+            refMap,
+            selector,
+            value,
+            options,
+            iframeSessions,
+          ),
+        {
+          actionName: "page.fill",
+          timeout: options.timeout,
+          settle: options.settle,
+          heal: options.heal,
+          diff: options.diff,
+        },
+      );
+      this.#recordHistory("fill", selector, true, startedAt);
+      return receipt;
+    } catch (error) {
+      this.#recordHistory("fill", selector, false, startedAt, error);
+      throw error;
+    }
   }
 
   async selectOption(
@@ -3968,6 +4166,202 @@ class Page {
         }
       }
     })();
+  }
+
+  /** Sense archetype, obstacles, gates, injections, forms, APIs, and playbooks. */
+  async sense(options: PageSenseOptions = {}): Promise<PageSenseResult> {
+    validatePublicApiOptions("Page.sense", options);
+    const url =
+      options.includePlaybooks === false
+        ? ""
+        : await this.url().catch(() => this.#lastUrl);
+    const availablePlaybooks =
+      options.includePlaybooks === false
+        ? []
+        : getDefaultPlaybookStore().matchUrl(url);
+    const result = await sensePage(createPageBridge(this), {
+      ...options,
+      availablePlaybooks,
+      dismissFn: dismissObstacles,
+    });
+    if (result.url) this.#lastUrl = result.url;
+    return result;
+  }
+
+  /** Extract structured data (API-first, JSON-LD, table, cards, article, links, forms). */
+  async extract(options: ExtractOptions = {}): Promise<ExtractResult> {
+    validatePublicApiOptions("Page.extract", options);
+    const result = await extractStructured(createPageBridge(this), options);
+    if (result.url) this.#lastUrl = result.url;
+    return result;
+  }
+
+  /** Discover structured JSON and GraphQL API endpoints from observed traffic. */
+  async discoverApis(
+    options: ApiDiscoverOptions = {},
+  ): Promise<ApiDiscoverResult> {
+    validatePublicApiOptions("Page.discoverApis", options);
+    return discoverApis(createPageBridge(this), options);
+  }
+
+  /** Filter, slice, and project records from a captured API response body. */
+  async queryApi(options: ApiQueryOptions): Promise<ApiQueryResult> {
+    validatePublicApiOptions("Page.queryApi", options);
+    return queryApi(createPageBridge(this), options);
+  }
+
+  /** Act on an element via selector, @ref, or semantic intent with verification. */
+  async actIntent(options: IntentActOptions): Promise<IntentActResult> {
+    validatePublicApiOptions("Page.actIntent", options);
+    const startedAt = this.#services.now();
+    this.#suppressHistoryDepth += 1;
+    let result: IntentActResult;
+    try {
+      result = await actWithIntent(createPageBridge(this), options);
+    } finally {
+      this.#suppressHistoryDepth -= 1;
+    }
+    const intentLabel =
+      typeof options.intent === "string"
+        ? options.intent
+        : options.intent?.intent;
+    const target = result.resolvedTarget ?? options.target ?? intentLabel;
+    const currentUrl = await this.url().catch(() => this.#lastUrl);
+    try {
+      getActionHistory().record(this.#historyKey(), {
+        ts: Date.now(),
+        action: options.kind,
+        ...(target ? { target } : {}),
+        url: currentUrl,
+        ok: result.ok,
+        ...(result.errorCode ? { errorCode: result.errorCode } : {}),
+        ...(result.error ? { error: result.error } : {}),
+        durationMs: Math.max(0, Math.round(this.#services.now() - startedAt)),
+      });
+    } catch {
+      // Ignore action history failures.
+    }
+    return result;
+  }
+
+  /** Fuzzy-match and fill a form record with optional submit and verification. */
+  async smartFill(options: SmartFillOptions): Promise<SmartFillResult> {
+    validatePublicApiOptions("Page.smartFill", options);
+    const startedAt = this.#services.now();
+    this.#suppressHistoryDepth += 1;
+    let result: SmartFillResult;
+    try {
+      result = await smartFill(createPageBridge(this), options);
+    } finally {
+      this.#suppressHistoryDepth -= 1;
+    }
+    if (result.url) this.#lastUrl = result.url;
+    try {
+      getActionHistory().record(this.#historyKey(), {
+        ts: Date.now(),
+        action: "smartFill",
+        target: Object.keys(options.data ?? {})
+          .slice(0, 3)
+          .join(","),
+        url: result.url || this.#lastUrl,
+        ok: result.ok,
+        ...(result.validationErrors?.[0]
+          ? { error: result.validationErrors[0] }
+          : {}),
+        durationMs: Math.max(0, Math.round(this.#services.now() - startedAt)),
+      });
+    } catch {
+      // Ignore action history failures.
+    }
+    return result;
+  }
+
+  /** Safely dismiss detected cookie banners, promo modals, and backdrop overlays. */
+  async dismissObstacles(
+    options: DismissObstaclesOptions = {},
+  ): Promise<DismissObstaclesResult> {
+    validatePublicApiOptions("Page.dismissObstacles", options);
+    return dismissObstacles(createPageBridge(this), options);
+  }
+
+  /** Diagnose stuck loops, human gates, obstacles, validation errors, and network failures. */
+  async diagnose(): Promise<DiagnoseResult> {
+    validatePublicApiOptions("Page.diagnose", {});
+    const result = await diagnosePage(createPageBridge(this), {
+      spaceKey: this.#historyKey(),
+      history: getActionHistory(),
+    });
+    if (result.url) this.#lastUrl = result.url;
+    return result;
+  }
+
+  /** Execute a stored or built-in Playbook against this Page. */
+  async runPlaybook(options: PlaybookRunOptions): Promise<PlaybookRunResult> {
+    validatePublicApiOptions("Page.runPlaybook", options);
+    const store = getDefaultPlaybookStore();
+    const playbook = store.get(options.id);
+    if (!playbook) {
+      return {
+        ok: false,
+        playbookId: options.id,
+        stepsRun: 0,
+        totalSteps: 0,
+        durationMs: 0,
+        receipts: [],
+        outputs: {},
+        error: `Playbook not found: ${options.id}`,
+        recoveryHint:
+          'Call task.playbook({ action: "list" }) to inspect available playbooks.',
+      };
+    }
+    const result = await runPlaybook(createPageBridge(this), playbook, {
+      params: options.params,
+      stopOnError: options.stopOnError,
+      autoHeal: options.autoHeal,
+      extractFn: extractStructured,
+      senseFn: sensePage,
+    });
+    store.recordRun(playbook.id, result.ok, result.durationMs);
+    return result;
+  }
+
+  #historyKey(): string {
+    return `${this.spaceId}:${this.label}`;
+  }
+
+  #recordHistory(
+    action: string,
+    target: string | undefined,
+    ok: boolean,
+    startedAt: number,
+    error?: unknown,
+  ): void {
+    if (this.#suppressHistoryDepth > 0) return;
+    try {
+      const errObj = error as any;
+      const errorCode =
+        typeof errObj?.error_code === "string"
+          ? errObj.error_code
+          : typeof errObj?.code === "string"
+            ? errObj.code
+            : undefined;
+      const errorMsg =
+        error !== undefined
+          ? String(errObj?.message ?? error).slice(0, 300)
+          : undefined;
+      getActionHistory().record(this.#historyKey(), {
+        ts: Date.now(),
+        action,
+        ...(target ? { target } : {}),
+        url: this.#lastUrl,
+        ok,
+        ...(errorCode ? { errorCode } : {}),
+        ...(errorMsg ? { error: errorMsg } : {}),
+        durationMs: Math.max(0, Math.round(this.#services.now() - startedAt)),
+      });
+    } catch {
+      // Action history recording must never break page operations.
+    }
   }
 
   async close(): Promise<void> {

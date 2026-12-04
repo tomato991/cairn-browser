@@ -18,7 +18,10 @@ export type PublicApiOptionKind =
   | "stringArray"
   | "stringRecord"
   | "point"
-  | "refTarget";
+  | "refTarget"
+  | "plainObject"
+  | "booleanOrString"
+  | "stringOrObject";
 
 export type PublicApiOption = {
   description: string;
@@ -212,6 +215,66 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
     signature: "await task.cdp(method, params?, { timeout? })",
     summary: "Send a Target or Browser domain CDP command.",
     options: { timeout },
+  },
+  {
+    name: "TaskSpace.playbook",
+    signature:
+      "await task.playbook({ action, id?, input?, params?, page?, stopOnError?, autoHeal? })",
+    summary:
+      "Manage and run deterministic parameterized Playbooks (list, compile, inspect, delete, run).",
+    options: {
+      action: option("string", "Playbook action.", [
+        "list",
+        "compile",
+        "inspect",
+        "delete",
+        "run",
+      ]),
+      id: option("nonEmptyString", "Playbook identifier."),
+      input: option("plainObject", "PlaybookCompileInput for compile."),
+      params: option("plainObject", "Runtime parameter values for run."),
+      page: option("nonEmptyString", "Target Page label for run."),
+      stopOnError: option(
+        "boolean",
+        "Stop execution on the first failed step.",
+      ),
+      autoHeal: option(
+        "boolean",
+        "Auto-dismiss obstacles and heal refs during run.",
+      ),
+    },
+  },
+  {
+    name: "TaskSpace.parallel",
+    signature:
+      "await task.parallel({ urls, mode?, extract?, sense?, maxConcurrency?, maxTokens?, timeoutMs? })",
+    summary:
+      "Concurrently inspect or extract up to 10 URLs in bounded temporary tabs with automatic cleanup.",
+    options: {
+      urls: option("stringArray", "Http/https URLs to process concurrently."),
+      mode: option("string", "Per-URL processing mode; defaults to extract.", [
+        "extract",
+        "sense",
+        "text",
+      ]),
+      extract: option(
+        "plainObject",
+        "ExtractOptions forwarded in extract mode.",
+      ),
+      sense: option("plainObject", "PageSenseOptions forwarded in sense mode."),
+      maxConcurrency: option(
+        "positiveInteger",
+        "Concurrent tab limit (1-5; defaults to 3).",
+      ),
+      maxTokens: option(
+        "positiveInteger",
+        "Approximate aggregate token budget across all items.",
+      ),
+      timeoutMs: option(
+        "positiveMilliseconds",
+        "Per-URL timeout in milliseconds.",
+      ),
+    },
   },
   {
     name: "Page.label",
@@ -904,6 +967,178 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
     summary: "Close this Page after confirming its tab disappeared.",
   },
   {
+    name: "Page.sense",
+    signature:
+      "await page.sense({ profile?, autoDismiss?, maxTokens?, includeApis?, includeForms?, includePlaybooks? })",
+    summary:
+      "Sense page archetype, obstacles, human gates, prompt-injection warnings, semantic affordances, forms, APIs, and matching playbooks in one compact pass.",
+    options: {
+      profile: option("string", "Token budget profile; defaults to balanced.", [
+        "lite",
+        "balanced",
+        "pro",
+      ]),
+      autoDismiss: option(
+        "boolean",
+        "Automatically dismiss safe cookie/promo obstacles during sensing.",
+      ),
+      maxTokens: option("positiveInteger", "Maximum digest token budget."),
+      includeApis: option("boolean", "Include discovered JSON/GraphQL APIs."),
+      includeForms: option("boolean", "Include semantic form schemas."),
+      includePlaybooks: option("boolean", "Include URL-matched playbooks."),
+    },
+  },
+  {
+    name: "Page.extract",
+    signature:
+      "await page.extract({ mode?, fields?, query?, maxItems?, maxTokens?, paginate?, dedupeBy?, includeUrls? })",
+    summary:
+      "Extract structured records, tables, cards, articles, links, or forms with API-first priority, fuzzy field mapping, and multi-page pagination.",
+    options: {
+      mode: option("string", "Extraction strategy; defaults to auto.", [
+        "auto",
+        "api_json",
+        "table",
+        "cards",
+        "article",
+        "links",
+        "forms",
+      ]),
+      fields: option("stringArray", "Desired output field names."),
+      query: option("string", "Optional filter query."),
+      maxItems: option("positiveInteger", "Maximum extracted items."),
+      maxTokens: option("positiveInteger", "Approximate output token budget."),
+      paginate: option(
+        "plainObject",
+        "Pagination options: maxPages, maxItems, nextTarget, scroll, settleMs.",
+      ),
+      dedupeBy: option("nonEmptyString", "Field key for item deduplication."),
+      includeUrls: option("boolean", "Include source item URLs when present."),
+    },
+  },
+  {
+    name: "Page.discoverApis",
+    signature:
+      "await page.discoverApis({ since?, maxEndpoints?, includeNoise?, minScore? })",
+    summary:
+      "Discover structured JSON and GraphQL API endpoints from observed network traffic.",
+    options: {
+      since: option("networkSince", "Network sequence cursor."),
+      maxEndpoints: option(
+        "positiveInteger",
+        "Maximum scored endpoints to return.",
+      ),
+      includeNoise: option(
+        "boolean",
+        "Include analytics/telemetry network entries.",
+      ),
+      minScore: option(
+        "nonNegativeNumber",
+        "Minimum endpoint relevance score.",
+      ),
+    },
+  },
+  {
+    name: "Page.queryApi",
+    signature:
+      "await page.queryApi({ requestId?, pattern?, arrayPath?, pick?, where?, limit?, offset?, maxBytes? })",
+    summary:
+      "Filter, slice, and project records directly from a captured API response body.",
+    options: {
+      requestId: option("nonEmptyString", "Observed network entry id."),
+      pattern: option("nonEmptyString", "URL substring or glob pattern."),
+      arrayPath: option("nonEmptyString", "Dot path to target record array."),
+      pick: option("stringArray", "Field names to project from each record."),
+      where: option("plainObject", "Exact equality filter predicate map."),
+      limit: option("positiveInteger", "Maximum records to return."),
+      offset: option("nonNegativeNumber", "Zero-based slice offset."),
+      maxBytes: option("positiveInteger", "Maximum response bytes to read."),
+    },
+  },
+  {
+    name: "Page.actIntent",
+    signature:
+      "await page.actIntent({ kind, target?, intent?, value?, key?, button?, action?, autoDismiss?, heal?, settle?, verify? })",
+    summary:
+      "Act on an element by selector, @ref, or semantic intent with optional overlay dismissal, ref healing, and post-condition verification.",
+    options: {
+      kind: option("string", "Action kind.", [
+        "click",
+        "dblclick",
+        "hover",
+        "fill",
+        "select",
+        "press",
+        "focus",
+        "type",
+        "scroll",
+      ]),
+      target: option("nonEmptyString", "Explicit selector, loc=, or @ref."),
+      intent: option("stringOrObject", "Semantic intent query or target spec."),
+      value: option("string", "Input text, option value, or scroll delta."),
+      key: option("nonEmptyString", "Key chord for press."),
+      button,
+      action: option("string", "Mark click as submit.", ["submit"]),
+      autoDismiss: option(
+        "boolean",
+        "Dismiss safe obstacles before acting or retrying.",
+      ),
+      heal,
+      settle: option("boolean", "Settle page after acting."),
+      verify: option("plainObject", "VerifyPredicate post-condition checks."),
+    },
+  },
+  {
+    name: "Page.smartFill",
+    signature:
+      "await page.smartFill({ data, submit?, autoDismiss?, verify?, settle? })",
+    summary:
+      "Fuzzy-match a key-value record against visible form controls, fill/select/toggle fields, optionally submit, and check validation errors.",
+    options: {
+      data: option("plainObject", "Field values keyed by semantic name/label."),
+      submit: option(
+        "booleanOrString",
+        "true to click detected submit button, or explicit submit selector.",
+      ),
+      autoDismiss: option("boolean", "Dismiss safe obstacles before filling."),
+      verify: option("plainObject", "VerifyPredicate post-condition checks."),
+      settle: option("boolean", "Settle page after filling."),
+    },
+  },
+  {
+    name: "Page.dismissObstacles",
+    signature: "await page.dismissObstacles({ maxDismiss?, settleMs? })",
+    summary:
+      "Safely dismiss detected cookie banners, newsletter/promo modals, and backdrop overlays while refusing dangerous dialogs.",
+    options: {
+      maxDismiss: option("positiveInteger", "Maximum overlays to dismiss."),
+      settleMs: option("nonNegativeNumber", "Settle wait after dismissing."),
+    },
+  },
+  {
+    name: "Page.diagnose",
+    signature: "await page.diagnose()",
+    summary:
+      "Diagnose stuck loops, human verification gates, blocking overlays, form validation errors, and network failures.",
+    options: {},
+  },
+  {
+    name: "Page.runPlaybook",
+    signature:
+      "await page.runPlaybook({ id, params?, stopOnError?, autoHeal? })",
+    summary:
+      "Execute a stored or built-in Playbook against this Page and record run statistics.",
+    options: {
+      id: option("nonEmptyString", "Playbook identifier."),
+      params: option("plainObject", "Runtime parameter values."),
+      stopOnError: option(
+        "boolean",
+        "Stop execution on the first failed step.",
+      ),
+      autoHeal: option("boolean", "Auto-dismiss obstacles and heal refs."),
+    },
+  },
+  {
     name: "Page.mouse.click",
     signature:
       "await page.mouse.click(x, y, { button?, clickCount?, delay?, label? })",
@@ -1216,6 +1451,16 @@ function validateOptionValue(
       valid =
         typeof value === "string" ||
         (typeof value === "number" && Number.isFinite(value));
+      break;
+    case "plainObject":
+      valid = isPlainObject(value);
+      break;
+    case "booleanOrString":
+      valid = typeof value === "boolean" || typeof value === "string";
+      break;
+    case "stringOrObject":
+      valid =
+        (typeof value === "string" && value.length > 0) || isPlainObject(value);
       break;
   }
   if (!valid) {
