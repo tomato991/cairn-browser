@@ -331,6 +331,35 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
     },
   },
   {
+    name: "Page.waitForNetworkResponse",
+    signature:
+      "await page.waitForNetworkResponse(pattern, { timeout?, since?, method?, extract?, maxBytes? })",
+    summary:
+      "Arm a wait for the first observed XHR/fetch request whose URL contains pattern, then read its body once it finishes. Returns {entry, text, json?}; JSON MIME bodies are parsed into json when extract is true. Throws EGO_NETWORK_TIMEOUT when no matching request finishes in time. Arm it before the action that triggers the request.",
+    options: {
+      timeout: option(
+        "positiveMilliseconds",
+        "Maximum wait for a matching finished request in milliseconds; defaults to 15000.",
+      ),
+      since: option(
+        "networkSince",
+        'Start after this sequence number; "last" skips requests already observed by an earlier network call. Requests consumed by an earlier wait are skipped.',
+      ),
+      method: option(
+        "string",
+        "Match only this HTTP method (case-insensitive).",
+      ),
+      extract: option(
+        "boolean",
+        "Parse JSON MIME bodies into json; defaults to true.",
+      ),
+      maxBytes: option(
+        "positiveInteger",
+        "Truncate the returned text to this many bytes; defaults to 262144 and is capped at 1MB.",
+      ),
+    },
+  },
+  {
     name: "Page.exportStorageState",
     signature: "await page.exportStorageState({ origins? })",
     summary:

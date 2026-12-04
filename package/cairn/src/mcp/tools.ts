@@ -301,20 +301,40 @@ export const TOOLS: McpTool[] = [
   },
   {
     name: "wait",
-    description: `Wait for settling, a URL, a selector, load, a preset predicate or a timeout. ${CANCEL_NOTE}`,
+    description: `Wait for settling, a URL, a selector, load, a preset predicate, a matching XHR/fetch response or a timeout. ${CANCEL_NOTE}`,
     inputSchema: {
       type: "object",
       properties: {
         for: {
           type: "string",
-          enum: ["settle", "url", "selector", "load", "function", "timeout"],
+          enum: [
+            "settle",
+            "url",
+            "selector",
+            "load",
+            "function",
+            "network",
+            "timeout",
+          ],
         },
         value: {
           type: "string",
           description:
-            "URL, selector, preset predicate (document-ready, title-nonempty, body-nonempty, url-http) or milliseconds for timeout.",
+            "URL, selector, preset predicate (document-ready, title-nonempty, body-nonempty, url-http), URL substring for network, or milliseconds for timeout.",
         },
         timeout: { type: "integer", minimum: 1, maximum: 30000 },
+        since: {
+          anyOf: [
+            { type: "number", minimum: 0 },
+            { type: "string", enum: ["last"] },
+          ],
+          description:
+            "Network cursor; requests consumed by an earlier network wait are skipped.",
+        },
+        extract: {
+          type: "boolean",
+          description: "Parse JSON MIME response bodies into json.",
+        },
         page: locator.page,
         space: locator.space,
       },

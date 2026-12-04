@@ -38,6 +38,7 @@ export const EGO_ERROR_CODES = [
   "EGO_NETWORK_NOT_FOUND",
   "EGO_NETWORK_PENDING",
   "EGO_NETWORK_POLICY_DENIED",
+  "EGO_NETWORK_TIMEOUT",
   "EGO_SPACE_DEGRADED",
   "EGO_TAB_OWNED_BY_OTHER",
   "EGO_SUPERVISOR_GIVEUP",
@@ -100,6 +101,8 @@ const EGO_ERROR_MESSAGES: Partial<Record<EgoErrorCode, string>> = {
     "The response body is not ready until the request finishes loading.",
   EGO_NETWORK_POLICY_DENIED:
     "Network observation or response bodies are denied by the security policy; strict mode does not allow Network.* CDP.",
+  EGO_NETWORK_TIMEOUT:
+    "No observed request matching the pattern finished before the timeout; arm the wait before the action that triggers it or raise the timeout.",
   // The native code does not say who ended the task or moved control: the
   // agent's own task.finish() / task.handOff() produce the same codes as user
   // actions in the browser. Keep this wording neutral about the cause.

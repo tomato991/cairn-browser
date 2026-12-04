@@ -181,7 +181,7 @@ Page API:
 - State and observation: `label`, `spaceId`, `openedBy`, `targetId`, `url()`,
   `title()`, `info()`, `snapshot()`, `screenshot({marks?})`,
   `overlay({text?,state?,actions?,progress?})`, `clearOverlay()`, `network()`,
-  `responseBody()`
+  `responseBody()`, `waitForNetworkResponse(pattern, options?)`
 - Navigation and waits: `goto()`, `reload()`, `waitForURL()`,
   `waitForEvent()`, `waitForSelector()`, `waitForLoadState()`,
   `waitForFunction()`, `waitForTimeout()`
@@ -199,20 +199,33 @@ Page API:
 or Node.js modules from the surrounding script. Define browser-side helpers
 inside the callback or pass one JSON-serializable value as its second argument.
 
+### Network-first extraction
+
+Read the JSON the page fetched instead of scraping the DOM. Arm the wait
+before the triggering action; it polls XHR/fetch every 100ms, returning
+`{entry, text, json?}`:
+
+```js
+const pending = page.waitForNetworkResponse("/api/items");
+await page.click("button[type=submit]");
+const { json } = await pending;
+```
+
+`extract` (default true) parses JSON bodies; otherwise only untrusted
+`text`. A miss throws `EGO_NETWORK_TIMEOUT`.
+
 `goto()` and `reload()` stop a navigation that has not committed by their
-timeout, so the Page stays usable on its previous document; retry with a longer
-timeout. Any other call on a Page whose navigation is pending (after a link
-click, for example) waits one bounded period, then fails with
-`EGO_PAGE_UNRESPONSIVE` and stops that navigation; the error says which
-document the Page shows now and how to load the pending one. `evaluate()`
-reports the same outcome as `EGO_PAGE_EVALUATION_TIMED_OUT` with `stopped`
-set.
+timeout, keeping the Page usable on its previous document; retry with a longer
+timeout. Other calls on a Page with a pending navigation (after a link click)
+wait one bounded period, then fail with `EGO_PAGE_UNRESPONSIVE` and stop it;
+the error names the document shown and how to load the pending one. `evaluate()`
+reports `EGO_PAGE_EVALUATION_TIMED_OUT` with `stopped` set.
 
 Work efficiently:
 
-- Each time you observe, collect only the cheapest page state sufficient to
-  choose the next action. Use a snapshot for semantic or locator ground truth
-  and a screenshot for visual confirmation; do not request both by default.
+- Collect only the page state needed to choose the next action. Use a snapshot
+  for semantic or locator ground truth, a screenshot for visual confirmation;
+  do not request both by default.
 - If an action does not produce the expected result, inspect the current page
   before deciding whether to retry. Do not blindly repeat it or immediately
   fall back to coordinates or raw CDP.
@@ -225,14 +238,11 @@ Prefer snapshots and semantic selectors for ordinary DOM pages. Use screenshots
 and coordinates only when useful DOM semantics are unavailable.
 
 Before choosing an unfamiliar target, take a snapshot. When the current state
-is sufficient to plan several actions on the same Page, complete them in one
-script invocation, then observe the result once. Observe between actions only when an
-intermediate result changes what should happen next. Keep the action sequence,
-the wait for its final expected state, and the next snapshot in the same
-script invocation. Print the snapshot last so the next round can act on it directly.
-The final snapshot is the next round's starting view of the changed page;
-without it, that round usually has to spend a separate browser call observing
-before it can choose the next target, which wastes compute.
+can plan several actions, complete them in one script invocation, then observe
+once; observe between actions only when an intermediate result changes the
+plan. Keep the action sequence, its final wait, and the next snapshot in the
+same invocation, with the snapshot printed last so the next round can act
+immediately instead of spending a browser call observing.
 
 Wait for the expected result: use `waitForURL()` for navigation,
 `waitForSelector()` for element state, or `waitForFunction()` for application

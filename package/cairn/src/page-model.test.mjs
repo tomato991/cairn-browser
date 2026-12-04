@@ -25,6 +25,7 @@ import {
   initializeTaskSpaceHandle,
 } from "../dist/src/page-model.js";
 import { PageRefRegistry } from "../dist/src/page-ref-registry.js";
+import { NetworkLog, queryNetworkLog } from "../dist/src/network-log.js";
 import {
   consumeUnhandledPageNotices,
   resetPageNotices,
@@ -88,6 +89,8 @@ function createFixture(rootDir) {
   const networkSessions = new Set();
   const networkRequests = new Map();
   const networkLastActivityAt = new Map();
+  const networkLog = new NetworkLog();
+  const networkBodies = new Map();
   const sessionOverrides = new Map();
   const sessionTargets = new Map();
   const snapshotOptions = [];
@@ -176,6 +179,11 @@ function createFixture(rootDir) {
         return { frameId: "frame-1" };
       }
       if (method === "Runtime.evaluate") {
+        if (/^\d+$/.test(params.expression)) {
+          return {
+            result: { type: "number", value: Number(params.expression) },
+          };
+        }
         if (params.expression.includes("__egoBrowserFileInputProbe")) {
           const reading = params.expression.includes("probe.seen === true");
           calls.push([
@@ -832,6 +840,37 @@ function createFixture(rootDir) {
       }
       return { tracking, inflight, lastActivityAt };
     },
+    networkQuery(_targetId, options) {
+      return queryNetworkLog(networkLog, options);
+    },
+    networkEntry(_targetId, id) {
+      const entry = networkLog.find(id);
+      const failure = entry
+        ? entry.finished
+          ? null
+          : ["EGO_NETWORK_PENDING", "response body is not ready"]
+        : ["EGO_NETWORK_NOT_FOUND", "network request not found"];
+      if (failure) {
+        const [, message] = failure;
+        const error = new Error(`${message}: ${id}`);
+        error.code = failure[0];
+        error.error_code = failure[0];
+        throw error;
+      }
+      return entry;
+    },
+    async networkResponseBody(_targetId, id) {
+      const entry = networkLog.find(id);
+      return {
+        entry,
+        result: {
+          base64Encoded: true,
+          body: Buffer.from(networkBodies.get(id) ?? "", "utf8").toString(
+            "base64",
+          ),
+        },
+      };
+    },
     ensureSession: ensureTargetSession,
     async ensureFrameSessions() {
       return new Map();
@@ -1003,6 +1042,12 @@ function createFixture(rootDir) {
     },
     selectedValues() {
       return [...selectedValues];
+    },
+    recordNetwork(event, { targetId = "target-1", navEpoch = 0 } = {}) {
+      networkLog.record(event, { targetId, navEpoch, now: nowMs });
+    },
+    setNetworkBody(id, body) {
+      networkBodies.set(id, body);
     },
     emitPageEvent(targetId, method, params = {}) {
       const sessionId = `session:${targetId}`;
@@ -5773,6 +5818,107 @@ test("Page network-idle sees an earlier request without consuming events", async
       ["preserve this event"],
       "network-idle must not consume unrelated Page events",
     );
+  });
+});
+
+test("Page.waitForNetworkResponse returns parsed JSON once the matching request finishes", async () => {
+  await withFixture(async (fixture) => {
+    let armed = false;
+    let responded = false;
+    const task = taskForRound(fixture, "round-a", {
+      async sleep(ms) {
+        await fixture.services.sleep(ms);
+        if (!armed || responded) return;
+        responded = true;
+        fixture.recordNetwork({
+          method: "Network.responseReceived",
+          params: {
+            requestId: "request-items",
+            type: "Fetch",
+            response: { status: 200, mimeType: "application/json" },
+          },
+        });
+        fixture.recordNetwork({
+          method: "Network.loadingFinished",
+          params: { requestId: "request-items", encodedDataLength: 23 },
+        });
+      },
+    });
+    const page = await openTestPage(task, "https://example.test/network-first");
+    fixture.setNetworkBody(
+      "request-items",
+      JSON.stringify({ items: [7, 8, 9] }),
+    );
+    fixture.recordNetwork({
+      method: "Network.requestWillBeSent",
+      params: {
+        requestId: "request-items",
+        type: "Fetch",
+        request: { url: "https://example.test/api/items", method: "GET" },
+      },
+    });
+    armed = true;
+
+    const result = await page.waitForNetworkResponse("/api/items");
+
+    assert.equal(responded, true, "the pending request must be re-observed");
+    assert.deepEqual(result.json, { items: [7, 8, 9] });
+    assert.equal(result.entry.status, 200);
+    assert.equal(result.entry.mime, "application/json");
+    assert.match(result.text, /^\[untrusted response body\]/);
+  });
+});
+
+test("Page.waitForNetworkResponse times out when no matching request finishes", async () => {
+  await withFixture(async (fixture) => {
+    const task = taskForRound(fixture, "round-a");
+    const page = await openTestPage(
+      task,
+      "https://example.test/network-timeout",
+    );
+
+    await assert.rejects(
+      () => page.waitForNetworkResponse("/api/never", { timeout: 250 }),
+      (error) => {
+        assert.equal(error.error_code, "EGO_NETWORK_TIMEOUT");
+        assert.match(error.message, /timed out after 250ms/);
+        return true;
+      },
+    );
+  });
+});
+
+test("Page.waitForNetworkResponse returns text for a non-JSON body", async () => {
+  await withFixture(async (fixture) => {
+    const task = taskForRound(fixture, "round-a");
+    const page = await openTestPage(task, "https://example.test/network-text");
+    fixture.setNetworkBody("request-text", "server text fixture");
+    fixture.recordNetwork({
+      method: "Network.requestWillBeSent",
+      params: {
+        requestId: "request-text",
+        type: "Fetch",
+        request: { url: "https://example.test/api/text", method: "GET" },
+      },
+    });
+    fixture.recordNetwork({
+      method: "Network.responseReceived",
+      params: {
+        requestId: "request-text",
+        type: "Fetch",
+        response: { status: 200, mimeType: "text/plain" },
+      },
+    });
+    fixture.recordNetwork({
+      method: "Network.loadingFinished",
+      params: { requestId: "request-text", encodedDataLength: 20 },
+    });
+
+    const result = await page.waitForNetworkResponse("/api/text");
+
+    assert.equal(result.json, undefined);
+    assert.match(result.text, /server text fixture/);
+    assert.equal(result.entry.mime, "text/plain");
   });
 });
 

@@ -145,6 +145,32 @@ Site learnings under `agentWorkspace()/learnings/<site>/` are always active and 
 npm run validate:site-skills
 ```
 
+## Network-first extraction
+
+Many pages render data that they already fetched as JSON. Reading that response
+is cheaper and more stable than parsing the DOM, and it does not depend on
+markup or timing. Arm the wait before the action that triggers the request:
+
+```js
+const pending = page.waitForNetworkResponse("/api/items");
+await page.click("button[type=submit]");
+const { entry, text, json } = await pending;
+console.log(entry.status, json.items.length);
+```
+
+`waitForNetworkResponse(pattern, {timeout = 15000, since = 0, method?, extract = true, maxBytes = 262144})`
+polls `page.network()` every 100ms for the first request whose URL contains
+`pattern` and whose response has finished (a status, or a failure). It then
+reads that body with `page.responseBody()`. When `extract` is true and the MIME
+type is JSON, the parsed value is returned as `json` (token keys redacted);
+otherwise only the untrusted `text` is returned. A wait that sees no matching
+finished request throws `EGO_NETWORK_TIMEOUT`. Requests consumed by an earlier
+wait are skipped, so a later wait for the same pattern resolves the next
+response rather than replaying the first.
+
+Use `page.network()`/`page.responseBody()` directly when the request already
+finished before you could arm the wait.
+
 ## Source layout
 
 ```

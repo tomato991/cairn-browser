@@ -54,6 +54,18 @@ export async function startFixtureServer(taskName) {
       res.end("server text fixture");
       return;
     }
+    if (url.pathname === "/network-first") {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(`<!doctype html><button id="load-json" type="button">Load JSON</button>
+<script>
+document.getElementById("load-json").onclick = () => {
+  fetch("/api/json").then((response) => response.json()).then((data) => {
+    window.__networkFirstData = data;
+  });
+};
+</script>`);
+      return;
+    }
     if (url.pathname === "/api/download") {
       const requestedSpace = url.searchParams.get("space");
       const space =

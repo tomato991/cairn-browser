@@ -2,6 +2,7 @@ import { environmentCase } from "./environment.mjs";
 import { helperSurfaceCase } from "./helper-surface.mjs";
 import { crossSpaceV2Case, taskSpaceCase } from "./task-space.mjs";
 import { profileSelectionCase } from "./profile-selection.mjs";
+import { networkFirstResponseCase } from "./network-first.mjs";
 import { navigationCase } from "./navigation.mjs";
 import { observationCase } from "./observation.mjs";
 import { pointerCase } from "./pointer.mjs";
@@ -108,6 +109,7 @@ export const e2eCases = [
   { name: "task spaces and control", body: taskSpaceCase },
   { name: "TaskSpace profile selection", body: profileSelectionCase },
   { name: "v2 cross-space routing", body: crossSpaceV2Case },
+  { name: "page network-first extraction", body: networkFirstResponseCase },
   { name: "navigation helpers", body: navigationCase },
   { name: "observation helpers", body: observationCase },
   { name: "pointer and scroll helpers", body: pointerCase },

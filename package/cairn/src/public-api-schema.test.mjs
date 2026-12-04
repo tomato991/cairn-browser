@@ -23,6 +23,7 @@ test("the public API schema contains the v2 entry points and object methods", ()
     "Page.snapshot",
     "Page.network",
     "Page.responseBody",
+    "Page.waitForNetworkResponse",
     "Page.reload",
     "Page.targetId",
     "Page.waitForEvent",
@@ -104,6 +105,13 @@ test("schema-driven option validation rejects unknown and invalid fields", () =>
     detail: true,
   });
   validatePublicApiOptions("Page.responseBody", { maxBytes: 1024 });
+  validatePublicApiOptions("Page.waitForNetworkResponse", {
+    timeout: 5_000,
+    since: "last",
+    method: "POST",
+    extract: false,
+    maxBytes: 4096,
+  });
   validatePublicApiOptions("TaskSpace.finish", { keep: [] });
   validatePublicApiOptions("TaskSpace.finish", { keep: ["p2"] });
   validatePublicApiOptions("TaskSpace.finish", { keep: "all" });

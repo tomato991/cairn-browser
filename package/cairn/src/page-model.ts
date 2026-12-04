@@ -46,6 +46,7 @@ import {
   bodyMimeAllowed,
   redactJsonTokens,
   UNTRUSTED_BODY_PREFIX,
+  type NetworkListEntry,
   type NetworkQueryOptions,
   type NetworkQueryResult,
 } from "./network-log.js";
@@ -710,6 +711,18 @@ export type PageResponseBodyResult = {
   mime: string;
   bytes: number;
   truncated: boolean;
+  text: string;
+  json?: unknown;
+};
+export type PageWaitForNetworkResponseOptions = {
+  timeout?: number;
+  since?: number | "last";
+  method?: string;
+  extract?: boolean;
+  maxBytes?: number;
+};
+export type PageWaitForNetworkResponseResult = {
+  entry: NetworkListEntry;
   text: string;
   json?: unknown;
 };
@@ -2159,6 +2172,7 @@ class Page {
   #pendingFileChooser?: PendingFileChooser;
   #pendingDownload?: PendingDownload;
   #activeDownload?: Promise<void>;
+  #networkConsumedSeq = 0;
 
   constructor(
     task: TaskSpace,
@@ -2426,6 +2440,99 @@ class Page {
         };
       }),
     );
+  }
+
+  /**
+   * Wait for the first observed XHR/fetch request whose URL contains `pattern`
+   * to finish, then read its body. Polls the network list every 100ms, so arm
+   * the waiter before the action that triggers the request:
+   *
+   *   const pending = page.waitForNetworkResponse("/api/items");
+   *   await page.click("@12");
+   *   const { json } = await pending;
+   *
+   * JSON MIME bodies are parsed into `json` when `extract` is true; otherwise
+   * only the (untrusted) text is returned. Entries consumed by an earlier wait
+   * are skipped, and `since` advances with the list cursor so a pending request
+   * is still seen when it finishes.
+   */
+  async waitForNetworkResponse(
+    pattern: string,
+    options: PageWaitForNetworkResponseOptions = {},
+  ): Promise<PageWaitForNetworkResponseResult> {
+    validatePublicApiOptions("Page.waitForNetworkResponse", options);
+    if (typeof pattern !== "string" || pattern.length === 0)
+      throw new TypeError(
+        "page.waitForNetworkResponse pattern must be a non-empty string",
+      );
+    const timeoutMs = options.timeout ?? 15_000;
+    const extract = options.extract ?? true;
+    const maxBytes = Math.min(
+      1024 * 1024,
+      Math.max(1, options.maxBytes ?? 262144),
+    );
+    const filter = {
+      urlIncludes: pattern,
+      ...(options.method ? { method: options.method } : {}),
+    };
+    const requestedSince = options.since ?? 0;
+    let since: number;
+    if (requestedSince === "last") {
+      // "last" means entries observed since the previous network call; a wait
+      // starts after what is already on the list, so resolve the cursor once.
+      const baseline = await this.network({
+        since: "last",
+        filter,
+        maxEntries: 50,
+        detail: true,
+      });
+      since = Math.max(baseline.nextSince, this.#networkConsumedSeq);
+    } else {
+      since = Math.max(requestedSince, this.#networkConsumedSeq);
+    }
+    const deadline = this.#services.now() + timeoutMs;
+    for (;;) {
+      const result = await this.network({
+        since,
+        filter,
+        maxEntries: 50,
+        detail: true,
+      });
+      let earliestPending: number | undefined;
+      for (const entry of result.entries) {
+        if (Number(entry.status) > 0 || entry.failed) {
+          const body = await this.responseBody(entry.id, { maxBytes });
+          this.#networkConsumedSeq = Math.max(
+            this.#networkConsumedSeq,
+            Number(entry.seq ?? 0),
+          );
+          const json = extract ? body.json : undefined;
+          return {
+            entry,
+            text: body.text,
+            ...(json !== undefined ? { json } : {}),
+          };
+        }
+        const seq = Number(entry.seq);
+        earliestPending =
+          Number.isFinite(seq) && seq > 0
+            ? Math.min(earliestPending ?? seq, seq)
+            : earliestPending;
+      }
+      // Keep a pending request inside the next query window; without one the
+      // cursor advances past everything that has already finished.
+      since =
+        earliestPending === undefined
+          ? result.nextSince
+          : Math.max(since, earliestPending - 1);
+      if (this.#services.now() >= deadline)
+        throw networkClientError(
+          "EGO_NETWORK_TIMEOUT",
+          `page.waitForNetworkResponse timed out after ${timeoutMs}ms waiting for ${pattern}`,
+        );
+      const remaining = deadline - this.#services.now();
+      await this.#services.sleep(Math.min(100, Math.max(1, remaining)));
+    }
   }
 
   /**

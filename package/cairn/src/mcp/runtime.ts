@@ -726,6 +726,29 @@ export class McpRuntime {
       await page.waitForLoadState("load", { timeout });
       return text({ loaded: true });
     }
+    if (kind === "network") {
+      let result: any;
+      try {
+        result = await page.waitForNetworkResponse(value, {
+          timeout,
+          ...(args.since !== undefined ? { since: args.since } : {}),
+          ...(args.extract !== undefined
+            ? { extract: Boolean(args.extract) }
+            : {}),
+        });
+      } catch (error: any) {
+        const code = error?.error_code ?? error?.code;
+        if (code === "EGO_NETWORK_TIMEOUT")
+          return failure(code, error?.message ?? String(error));
+        throw error;
+      }
+      const meta = `\n[mime=${result?.entry?.mime ?? "-"} status=${result?.entry?.status ?? 0} id=${result?.entry?.id ?? "-"}]`;
+      const json =
+        result?.json === undefined
+          ? ""
+          : `\njson: ${JSON.stringify(result.json)}`;
+      return { text: `${result?.text ?? ""}${meta}${json}` };
+    }
     if (kind === "timeout") {
       const ms = Math.min(Number(value || args.timeout || 1000), 30_000);
       await page.waitForTimeout(ms);

@@ -28,7 +28,7 @@ and space.
 | `snapshot` | capture DOM/visual | `mode?: full\|interactive\|text`, `scope?: only_within_viewport\|full_page\|subtree`, `root?` (`@12`), `maxTokens?` (100–20000), `diff?`, `page?`, `space?` |
 | `act` | click/dblclick/hover/fill/select/press/focus/type/scroll/drag | `kind` (required), `target` (required), `value?`, `key?`, `button?: left\|middle\|right`, `action?: submit`, `heal?`, `settle?`, `page?`, `space?` |
 | `fill_form` | fill up to 30 fields + optional submit | `fields[{target,value,kind?: text\|select}]` (required), `submit?: {target}`, `page?`, `space?` |
-| `wait` | settle/url/selector/load/preset predicate/timeout | `for` (required), `value?`, `timeout?` (1–30000 ms), `page?`, `space?` |
+| `wait` | settle/url/selector/load/preset predicate/network/timeout | `for` (required), `value?`, `timeout?` (1–30000 ms), `since?: <ms>\|last`, `extract?`, `page?`, `space?` |
 | `network` | list entries / read a response body | `op: list\|body` (required), `since?: <ms>\|last`, `filter?: {urlIncludes,method,type,status,mime,id,includeNoise,currentDocument}`, `maxEntries?` (1–500), `id?`, `maxBytes?` (1–1048576), `page?`, `space?` |
 | `auth_state` | export/import encrypted storage state (cookies, localStorage) | `action: export\|import` (required), `bundleId?` (required for import), `origins?`, `merge?`, `page?`, `space?`. Export returns `{bundleId,origins,keys,bytes}`; import returns `{origins,cookies,keys,skipped}`. |
 | `screenshot` | viewport/fullPage capture | `fullPage?`, `clip?: {x,y,width,height}`, `inline?` (≤1 MB), `page?`, `space?` |
@@ -37,6 +37,23 @@ and space.
 `wait.value` holds the URL/selector, one of the preset predicates
 (`document-ready`, `title-nonempty`, `body-nonempty`, `url-http`) or the
 milliseconds for `timeout`.
+
+### Network-first extraction
+
+`wait` with `for: "network"` treats `value` as a URL substring, polls the
+observed XHR/fetch list every 100ms for the first matching request that
+finished, and returns its body with `[mime=… status=… id=…]` metadata. With
+`extract: true` (the default) a JSON MIME body also appears as a `json:` line.
+Read the JSON instead of parsing the DOM:
+
+```json
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"wait","arguments":{"for":"network","value":"/api/items","timeout":5000}}}
+```
+
+A wait with no matching finished request returns `EGO_NETWORK_TIMEOUT`.
+`since` (a sequence number or `"last"`) skips requests already consumed by an
+earlier network wait. Arm the wait before the action that triggers the request;
+use the `network` tool when the response already finished.
 
 ## Errors
 
