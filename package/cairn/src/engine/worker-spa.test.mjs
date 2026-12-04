@@ -830,6 +830,20 @@ test("Wall-clock timeout SIGKILLs stalled worker, recycles after maxNavigationsP
 
     assert.equal(await p1.evaluate("window.__resized >= 1"), true);
     assert.equal(await p1.evaluate("window.__intersected"), true);
+    assert.equal(
+      await p1.evaluate(() => document.title),
+      "Observers & Controls",
+    );
+    assert.deepEqual(
+      await p1.evaluate(
+        (payload) => ({
+          title: document.title,
+          sum: payload.a + payload.b,
+        }),
+        { a: 17, b: 25 },
+      ),
+      { title: "Observers & Controls", sum: 42 },
+    );
 
     await p1.act({ kind: "select", target: "#plan-sel", value: "pro" });
     await p1.act({ kind: "check", target: "#agree-cb", value: true });

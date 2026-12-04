@@ -1530,14 +1530,23 @@ export class WorkerSpaPage implements CairnEnginePage {
     }
   }
 
-  async evaluate<T = unknown>(expression: string, arg?: unknown): Promise<T> {
+  async evaluate<T = unknown>(
+    expression: string | ((arg: any) => T),
+    arg?: unknown,
+  ): Promise<T> {
     this.assertOpen();
     const worker = await this.ensureWorker();
-    return worker.rpc<T>(
-      "evaluate",
-      { expression, arg },
-      this.opts.wallClockTimeoutMs,
-    );
+    const serialized =
+      typeof expression === "function"
+        ? {
+            expression:
+              arg === undefined
+                ? `(${expression.toString()})()`
+                : `(${expression.toString()})(${JSON.stringify(arg)})`,
+            arg: undefined,
+          }
+        : { expression, arg };
+    return worker.rpc<T>("evaluate", serialized, this.opts.wallClockTimeoutMs);
   }
 
   async network(opts?: {
