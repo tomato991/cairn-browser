@@ -1,5 +1,10 @@
 import type { CdpNavigateOptions, EngineNavigateOpts } from "./spi-helpers.js";
 import type {
+  BlockedMutationRecord,
+  CausalApiTapEvent,
+  CausalStepTrace,
+  DistilledApiPlaybook,
+  DistilledApiStep,
   EngineActionOutcome,
   EngineCapabilities,
   EngineKind,
@@ -11,17 +16,40 @@ import type {
   EscalationSentinelResult,
   ExternalProcOptions,
   ExternalProcTransport,
+  FirefoxBiDiOptions,
+  ForkOptions,
+  ForkWriteBarrierReport,
+  InterceptedMutation,
   PortableSessionBundle,
+  RemoteCdpOptions,
+  ReplayPlaybookOutcome,
   SemanticActionCommand,
   WorkerSpaOptions,
+  WriteBarrierCommitResult,
+  WriteBarrierMode,
+  WriteBarrierPolicy,
 } from "./types.js";
 
 export type {
+  BlockedMutationRecord,
+  CausalApiTapEvent,
+  CausalStepTrace,
   CdpNavigateOptions,
+  DistilledApiPlaybook,
+  DistilledApiStep,
   EngineNavigateOpts,
   ExternalProcOptions,
   ExternalProcTransport,
+  FirefoxBiDiOptions,
+  ForkOptions,
+  ForkWriteBarrierReport,
+  InterceptedMutation,
+  RemoteCdpOptions,
+  ReplayPlaybookOutcome,
   WorkerSpaOptions,
+  WriteBarrierCommitResult,
+  WriteBarrierMode,
+  WriteBarrierPolicy,
 };
 
 /**
@@ -73,7 +101,13 @@ export interface CairnEnginePage {
   dehydrate(): Promise<PortableSessionBundle>;
   hydrate(bundle: PortableSessionBundle): Promise<void>;
 
-  fork?(): Promise<CairnEnginePage>;
+  fork?(opts?: ForkOptions): Promise<CairnEnginePage>;
+  inspectWriteBarrier?(): Promise<ForkWriteBarrierReport>;
+  commitWriteBarrierMutations?(opts?: {
+    ids?: string[];
+    discardAfterCommit?: boolean;
+  }): Promise<WriteBarrierCommitResult>;
+  discardFork?(): Promise<ForkWriteBarrierReport>;
   close(): Promise<void>;
 }
 
