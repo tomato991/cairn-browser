@@ -27,6 +27,14 @@ import {
   getDefaultPlaybookStore,
   toPlaybookSummary,
 } from "../agent-os/index.js";
+import {
+  getDefaultCausalPlaybookStore,
+  runDistilledOrHeal,
+  type CausalPlaybookStoreV2Like,
+  type EnginePreference,
+  type ForkOptions,
+  type WriteBarrierMode,
+} from "../engine/index.js";
 import type { McpCallContext, McpToolCallResult } from "./server.js";
 
 const APPROVAL_TIMEOUT_MS = 120_000;
@@ -72,7 +80,30 @@ const TASK_SPACE_ACTIONS = new Set([
   "takeover",
   "wait_control",
 ]);
-const TAB_ACTIONS = new Set(["list", "new", "close", "select"]);
+const TAB_ACTIONS = new Set([
+  "list",
+  "new",
+  "close",
+  "select",
+  "fork",
+  "fork_inspect",
+  "fork_commit",
+  "fork_discard",
+]);
+const ENGINE_PREFERENCES = new Set<EnginePreference>([
+  "auto",
+  "fast-http",
+  "worker-spa",
+  "chrome-cdp",
+  "firefox-bidi",
+  "remote-cdp",
+  "external-proc",
+]);
+const WRITE_BARRIER_MODES = new Set<WriteBarrierMode>([
+  "block",
+  "record",
+  "allow",
+]);
 
 /** Build taskSpace() creation options from MCP arguments. */
 export function creationOptions(args: Record<string, unknown>): {
@@ -80,12 +111,14 @@ export function creationOptions(args: Record<string, unknown>): {
   isolation?: string;
   cookieBundleId?: string;
   quota?: Record<string, number>;
+  enginePreference?: EnginePreference;
 } {
   const options: {
     profileId?: string;
     isolation?: string;
     cookieBundleId?: string;
     quota?: Record<string, number>;
+    enginePreference?: EnginePreference;
   } = {};
   if (typeof args.profileId === "string" && args.profileId)
     options.profileId = args.profileId;
@@ -99,6 +132,11 @@ export function creationOptions(args: Record<string, unknown>): {
     !Array.isArray(args.quota)
   )
     options.quota = args.quota as Record<string, number>;
+  if (
+    typeof args.enginePreference === "string" &&
+    ENGINE_PREFERENCES.has(args.enginePreference as EnginePreference)
+  )
+    options.enginePreference = args.enginePreference as EnginePreference;
   return options;
 }
 
@@ -143,25 +181,99 @@ function pngSize(buffer: Buffer) {
   return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
 }
 
+export interface McpRuntimeCredentialContext {
+  playbookId: string;
+  origin: string;
+  credentialRefs: string[];
+}
+
+export type McpCredentialProvider = (
+  ctx: McpRuntimeCredentialContext,
+) =>
+  | Promise<Record<string, unknown> | undefined>
+  | Record<string, unknown>
+  | undefined;
+
+export interface McpRuntimeOptions {
+  env?: NodeJS.ProcessEnv;
+  stderr?: { write(chunk: string): unknown };
+  causalPlaybookStore?: CausalPlaybookStoreV2Like;
+  causalHealRunner?: typeof runDistilledOrHeal;
+  credentialProvider?: McpCredentialProvider;
+}
+
+interface ForkedPageEntry {
+  spaceId: string | number;
+  label: string;
+  page: any;
+  branchId?: string;
+  parentLabel?: string;
+}
+
 export class McpRuntime {
   private readonly env: NodeJS.ProcessEnv;
   private readonly stderr?: { write(chunk: string): unknown };
+  private causalPlaybookStore?: CausalPlaybookStoreV2Like;
+  private readonly causalHealRunner: typeof runDistilledOrHeal;
+  private readonly credentialProvider?: McpCredentialProvider;
   private ready = false;
   private hostClient: any;
   private space: any;
   private pageLabel?: string;
   private lastOrigin?: string;
+  private forkSeq = 0;
   private readonly queues = new Map<string, Promise<unknown>>();
+  private readonly forkedPages = new Map<string, ForkedPageEntry>();
+  private readonly spaceEnginePreferences = new Map<
+    string | number,
+    EnginePreference
+  >();
 
-  constructor(options: {
-    env?: NodeJS.ProcessEnv;
-    stderr?: { write(chunk: string): unknown };
-  }) {
+  constructor(options: McpRuntimeOptions) {
     this.env = options.env ?? process.env;
     this.stderr = options.stderr;
+    this.causalPlaybookStore = options.causalPlaybookStore;
+    this.causalHealRunner = options.causalHealRunner ?? runDistilledOrHeal;
+    this.credentialProvider = options.credentialProvider;
+  }
+
+  private getCausalStore(): CausalPlaybookStoreV2Like {
+    this.causalPlaybookStore ??= getDefaultCausalPlaybookStore({
+      env: this.env,
+    });
+    return this.causalPlaybookStore;
+  }
+
+  private forkKey(spaceId: unknown, label: string): string {
+    return `${String(spaceId ?? "default")}:${label}`;
+  }
+
+  private async cleanupForkedPages(spaceId?: unknown): Promise<void> {
+    const targets = Array.from(this.forkedPages.entries()).filter(
+      ([, entry]) =>
+        spaceId === undefined || String(entry.spaceId) === String(spaceId),
+    );
+    for (const [key, entry] of targets) {
+      this.forkedPages.delete(key);
+      if (this.pageLabel === entry.label) {
+        this.pageLabel = entry.parentLabel;
+      }
+      try {
+        if (typeof entry.page?.discardFork === "function") {
+          await entry.page.discardFork();
+        }
+      } catch {}
+      try {
+        if (typeof entry.page?.close === "function") {
+          await entry.page.close();
+        }
+      } catch {}
+    }
   }
 
   async dispose(): Promise<void> {
+    await this.cleanupForkedPages();
+    this.spaceEnginePreferences.clear();
     try {
       this.hostClient?.close?.();
     } catch {}
@@ -260,6 +372,7 @@ export class McpRuntime {
       isolation?: string;
       cookieBundleId?: string;
       quota?: Record<string, number>;
+      enginePreference?: EnginePreference;
     } = {},
   ): Promise<any> {
     const target = locator ?? this.space;
@@ -268,13 +381,22 @@ export class McpRuntime {
         new Error("no task space selected; call task_space use first"),
         { code: "EGO_TASK_SPACE_NOT_SELECTED" },
       );
+    const { enginePreference, ...taskSpaceOptions } = options;
     const task =
       typeof target === "object" && target?.spaceId
         ? target
         : await taskSpace(
             typeof target === "number" ? target : String(target),
-            options,
+            taskSpaceOptions,
           );
+    if (enginePreference) {
+      if (task?.spaceId !== undefined) {
+        this.spaceEnginePreferences.set(task.spaceId, enginePreference);
+      }
+      if (typeof task?.setEnginePreference === "function") {
+        await task.setEnginePreference(enginePreference);
+      }
+    }
     this.space = task;
     try {
       const pages = await task.pages();
@@ -314,6 +436,11 @@ export class McpRuntime {
         new Error("no managed Page in this space; create one with tabs new"),
         { code: "EGO_MCP_NO_PAGE" },
       );
+    const forked = this.forkedPages.get(this.forkKey(task.spaceId, label));
+    if (forked) {
+      this.pageLabel = label;
+      return { task, page: forked.page, label };
+    }
     const page = task.page(label);
     this.pageLabel = label;
     return { task, page, label };
@@ -366,6 +493,8 @@ export class McpRuntime {
       });
     }
     if (action === "close") {
+      await this.cleanupForkedPages();
+      this.spaceEnginePreferences.clear();
       await stopLinuxHost();
       this.space = undefined;
       this.pageLabel = undefined;
@@ -446,17 +575,33 @@ export class McpRuntime {
       );
     }
     if (action === "use") {
+      if (
+        args.enginePreference !== undefined &&
+        (typeof args.enginePreference !== "string" ||
+          !ENGINE_PREFERENCES.has(args.enginePreference as EnginePreference))
+      ) {
+        return failure(
+          "EGO_INVALID_ARGUMENT",
+          `unknown enginePreference: ${String(args.enginePreference)}`,
+        );
+      }
       const locator = args.space ?? args.name;
-      const task = await this.useSpace(locator, creationOptions(args));
+      const opts = creationOptions(args);
+      const task = await this.useSpace(locator, opts);
       return text({
         space: { id: task.spaceId, name: task.name },
         page: this.pageLabel ?? null,
+        ...(opts.enginePreference !== undefined
+          ? { enginePreference: opts.enginePreference }
+          : {}),
       });
     }
     const task = await this.resolveTask(args);
     const key = `space:${task.spaceId}`;
     return this.withSpace(key, async () => {
       if (action === "finish") {
+        await this.cleanupForkedPages(task.spaceId);
+        this.spaceEnginePreferences.delete(task.spaceId);
         const receipt = await task.finish({ keep: [] });
         if (this.space === task) {
           this.space = undefined;
@@ -501,16 +646,37 @@ export class McpRuntime {
     return this.withSpace(`space:${task.spaceId}`, async () => {
       if (action === "list") {
         const tabs = await task.tabs();
-        return text(
-          tabs.map((item: any) => ({
-            label: item.label,
-            title: item.title,
-            url: item.url,
-            active: item.active,
-            managed: Boolean(item.page),
-            targetId: item.targetId,
-          })),
-        );
+        const items = tabs.map((item: any) => ({
+          label: item.label,
+          title: item.title,
+          url: item.url,
+          active: item.active,
+          managed: Boolean(item.page),
+          targetId: item.targetId,
+        }));
+        const seen = new Set(items.map((item: any) => item.label));
+        for (const entry of this.forkedPages.values()) {
+          if (String(entry.spaceId) !== String(task.spaceId)) continue;
+          if (seen.has(entry.label)) continue;
+          const url =
+            typeof entry.page?.url === "function"
+              ? await entry.page.url().catch(() => "")
+              : "";
+          const title =
+            typeof entry.page?.title === "function"
+              ? await entry.page.title().catch(() => "")
+              : "";
+          items.push({
+            label: entry.label,
+            title,
+            url,
+            active: entry.label === this.pageLabel,
+            managed: true,
+            forked: true,
+            branchId: entry.branchId,
+          });
+        }
+        return text(items);
       }
       if (action === "new") {
         const page = await task.newPage();
@@ -524,20 +690,149 @@ export class McpRuntime {
         });
       }
       const { page, label } = await this.resolvePage(args);
+      const currentLabel = label ?? "p1";
+      const forkEntry = this.forkedPages.get(
+        this.forkKey(task.spaceId, currentLabel),
+      );
+      if (action === "fork") {
+        if (typeof page.fork !== "function") {
+          return failure(
+            "EGO_UNSUPPORTED",
+            "this Page does not support fork\nhint: fork requires a kernel supporting speculative branching.",
+          );
+        }
+        if (
+          args.writeBarrier !== undefined &&
+          (typeof args.writeBarrier !== "string" ||
+            !WRITE_BARRIER_MODES.has(args.writeBarrier as WriteBarrierMode))
+        ) {
+          return failure(
+            "EGO_INVALID_ARGUMENT",
+            `unknown writeBarrier mode: ${String(args.writeBarrier)}`,
+          );
+        }
+        const forkOpts: ForkOptions = {};
+        if (typeof args.writeBarrier === "string") {
+          forkOpts.writeBarrier = args.writeBarrier as WriteBarrierMode;
+        }
+        if (
+          typeof args.speculativeBranchId === "string" &&
+          args.speculativeBranchId
+        ) {
+          forkOpts.speculativeBranchId = args.speculativeBranchId;
+        }
+        const forked = await page.fork(forkOpts);
+        let forkLabel =
+          (typeof forked?.label === "string" && forked.label) ||
+          (typeof forked?.id === "string" && forked.id) ||
+          (forkOpts.speculativeBranchId
+            ? `fork:${forkOpts.speculativeBranchId}`
+            : `fork-${++this.forkSeq}`);
+        if (this.forkedPages.has(this.forkKey(task.spaceId, forkLabel))) {
+          forkLabel = `${forkLabel}-${++this.forkSeq}`;
+        }
+        const branchId =
+          forkOpts.speculativeBranchId ?? forked?.branchId ?? forkLabel;
+        this.forkedPages.set(this.forkKey(task.spaceId, forkLabel), {
+          spaceId: task.spaceId,
+          label: forkLabel,
+          page: forked,
+          branchId,
+          parentLabel: currentLabel,
+        });
+        this.space = task;
+        this.pageLabel = forkLabel;
+        const url =
+          typeof forked?.url === "function"
+            ? await forked.url().catch(() => "")
+            : "";
+        return text({
+          page: forkLabel,
+          parentPage: currentLabel,
+          branchId,
+          writeBarrier: forkOpts.writeBarrier ?? "block",
+          url,
+        });
+      }
+      if (action === "fork_inspect") {
+        if (typeof page.inspectWriteBarrier !== "function") {
+          return failure(
+            "EGO_UNSUPPORTED",
+            "this Page does not support inspectWriteBarrier",
+          );
+        }
+        const report = await page.inspectWriteBarrier();
+        return text({ page: currentLabel, ...report });
+      }
+      if (action === "fork_commit") {
+        if (typeof page.commitWriteBarrierMutations !== "function") {
+          return failure(
+            "EGO_UNSUPPORTED",
+            "this Page does not support commitWriteBarrierMutations",
+          );
+        }
+        if (
+          args.mutationIds !== undefined &&
+          !Array.isArray(args.mutationIds)
+        ) {
+          return failure(
+            "EGO_INVALID_ARGUMENT",
+            "fork_commit mutationIds must be an array of strings",
+          );
+        }
+        const discardAfterCommit =
+          args.discardAfterCommit !== undefined
+            ? Boolean(args.discardAfterCommit)
+            : undefined;
+        const result = await page.commitWriteBarrierMutations({
+          ...(Array.isArray(args.mutationIds)
+            ? { ids: args.mutationIds.map(String) }
+            : {}),
+          ...(discardAfterCommit !== undefined ? { discardAfterCommit } : {}),
+        });
+        if (discardAfterCommit) {
+          this.forkedPages.delete(this.forkKey(task.spaceId, currentLabel));
+          if (this.pageLabel === currentLabel) {
+            this.pageLabel = forkEntry?.parentLabel;
+          }
+        }
+        return text({ page: currentLabel, ...result });
+      }
+      if (action === "fork_discard") {
+        if (typeof page.discardFork !== "function") {
+          return failure(
+            "EGO_UNSUPPORTED",
+            "this Page does not support discardFork",
+          );
+        }
+        const report = await page.discardFork();
+        this.forkedPages.delete(this.forkKey(task.spaceId, currentLabel));
+        if (this.pageLabel === currentLabel) {
+          this.pageLabel = forkEntry?.parentLabel;
+        }
+        return text({ page: currentLabel, discarded: true, ...report });
+      }
       if (action === "close") {
         await page.close();
-        if (this.pageLabel === label) this.pageLabel = undefined;
-        return text({ closed: label });
+        if (forkEntry) {
+          this.forkedPages.delete(this.forkKey(task.spaceId, currentLabel));
+        }
+        if (this.pageLabel === currentLabel) {
+          this.pageLabel = forkEntry?.parentLabel;
+        }
+        return text({ closed: currentLabel });
       }
       const tabs = await task.tabs();
-      const exists = tabs.some((item: any) => item.label === label);
+      const exists =
+        Boolean(forkEntry) ||
+        tabs.some((item: any) => item.label === currentLabel);
       if (!exists)
-        throw Object.assign(new Error(`Page not found: ${label}`), {
+        throw Object.assign(new Error(`Page not found: ${currentLabel}`), {
           code: "EGO_MCP_NO_PAGE",
         });
       this.space = task;
-      this.pageLabel = label;
-      return text({ selected: label });
+      this.pageLabel = currentLabel;
+      return text({ selected: currentLabel });
     });
   }
 
@@ -547,6 +842,23 @@ export class McpRuntime {
   ): Promise<McpToolCallResult> {
     const { page } = await this.resolvePage(args);
     if (name === "navigate") {
+      if (
+        args.enginePreference !== undefined &&
+        (typeof args.enginePreference !== "string" ||
+          !ENGINE_PREFERENCES.has(args.enginePreference as EnginePreference))
+      ) {
+        return failure(
+          "EGO_INVALID_ARGUMENT",
+          `unknown enginePreference: ${String(args.enginePreference)}`,
+        );
+      }
+      const pref =
+        typeof args.enginePreference === "string"
+          ? (args.enginePreference as EnginePreference)
+          : undefined;
+      if (pref && typeof page.setEnginePreference === "function") {
+        await page.setEnginePreference(pref);
+      }
       const timeout = Number(args.timeout ?? 30_000);
       const options: any = {
         ...(args.waitUntil ? { waitUntil: args.waitUntil } : {}),
@@ -556,7 +868,11 @@ export class McpRuntime {
       if (args.action === "reload") await page.reload(options);
       else await page.goto(String(args.url ?? ""), options);
       this.lastOrigin = await page.url().catch(() => this.lastOrigin);
-      return text({ url: this.lastOrigin ?? "", page: this.pageLabel });
+      return text({
+        url: this.lastOrigin ?? "",
+        page: this.pageLabel,
+        ...(pref !== undefined ? { enginePreference: pref } : {}),
+      });
     }
     if (name === "snapshot") {
       const options: any = {
@@ -1035,6 +1351,78 @@ export class McpRuntime {
     args: Record<string, unknown>,
   ): Promise<McpToolCallResult> {
     const action = String(args.action ?? "");
+    if (
+      action === "api_list" ||
+      action === "api_inspect" ||
+      action === "api_delete" ||
+      action === "api_run"
+    ) {
+      const causalStore = this.getCausalStore();
+      if (action === "api_list") {
+        const origin =
+          typeof args.origin === "string" && args.origin
+            ? args.origin
+            : undefined;
+        const playbooks = await causalStore.list(
+          origin ? { origin } : undefined,
+        );
+        return text({ playbooks });
+      }
+      const id = typeof args.id === "string" ? args.id : "";
+      if (!id)
+        return failure(
+          "EGO_INVALID_ARGUMENT",
+          `playbook ${action} requires id`,
+        );
+      if (action === "api_inspect") {
+        const record = await causalStore.get(id);
+        if (!record)
+          return failure(
+            "EGO_INVALID_ARGUMENT",
+            `API playbook not found: ${id}`,
+          );
+        return text(record);
+      }
+      if (action === "api_delete") {
+        const deleted = await causalStore.delete(id);
+        return text({ deleted, id });
+      }
+      const existing = await causalStore.get(id);
+      const inputs =
+        args.runParams &&
+        typeof args.runParams === "object" &&
+        !Array.isArray(args.runParams)
+          ? (args.runParams as Record<string, unknown>)
+          : undefined;
+      let credentials: Record<string, unknown> | undefined;
+      if (this.credentialProvider) {
+        credentials = await this.credentialProvider({
+          playbookId: id,
+          origin:
+            existing?.origin ??
+            (typeof args.origin === "string" ? args.origin : ""),
+          credentialRefs: existing?.playbook?.credentialRefs ?? [],
+        });
+      }
+      const outcome = await this.causalHealRunner({
+        store: causalStore,
+        playbookId: id,
+        ...(inputs ? { inputs } : {}),
+        ...(args.autoHeal !== undefined
+          ? { autoHeal: Boolean(args.autoHeal) }
+          : {}),
+        replayOpts: {
+          allowLoopback: false,
+          allowPrivateNetwork: false,
+          ...(credentials ? { credentials } : {}),
+        },
+      });
+      return {
+        ...text(outcome),
+        ...(outcome?.ok === false ? { isError: true } : {}),
+      };
+    }
+
     const store = getDefaultPlaybookStore(this.env);
     if (action === "list") {
       return text({ playbooks: store.list().map(toPlaybookSummary) });
@@ -1227,11 +1615,6 @@ export class McpRuntime {
   }
 }
 
-export function createRuntime(
-  options: {
-    env?: NodeJS.ProcessEnv;
-    stderr?: { write(chunk: string): unknown };
-  } = {},
-): McpRuntime {
+export function createRuntime(options: McpRuntimeOptions = {}): McpRuntime {
   return new McpRuntime(options);
 }
