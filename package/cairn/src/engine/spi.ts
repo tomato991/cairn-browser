@@ -9,11 +9,20 @@ import type {
   EngineSnapshotResult,
   EscalationReason,
   EscalationSentinelResult,
+  ExternalProcOptions,
+  ExternalProcTransport,
   PortableSessionBundle,
   SemanticActionCommand,
+  WorkerSpaOptions,
 } from "./types.js";
 
-export type { CdpNavigateOptions, EngineNavigateOpts };
+export type {
+  CdpNavigateOptions,
+  EngineNavigateOpts,
+  ExternalProcOptions,
+  ExternalProcTransport,
+  WorkerSpaOptions,
+};
 
 /**
  * High-level semantic page contract implemented by every Cairn browser kernel

@@ -12,6 +12,7 @@ import type { StorageState } from "../security/storage-state.js";
  */
 export type EngineKind =
   | "fast-http"
+  | "worker-spa"
   | "chrome-cdp"
   | "firefox-bidi"
   | "remote-cdp"
@@ -28,6 +29,9 @@ export interface EngineCapabilities {
   cowFork: boolean;
   nativeTaint: boolean;
   zeroCopyDelta: boolean;
+  layout2d?: boolean;
+  quiescence?: boolean;
+  processIsolated?: boolean;
 }
 
 export type EscalationReason =
@@ -118,6 +122,29 @@ export interface EngineRouteDecision {
   preFlight: boolean;
 }
 
+export interface BoundingBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export type QuiescenceReason =
+  | "settled"
+  | "timeout"
+  | "aborted"
+  | "not_applicable";
+
+export interface QuiescenceMetrics {
+  waitedMs: number;
+  pendingFetchesAtSettle: number;
+  mutationsSettled: boolean;
+  softNavigated: boolean;
+  reason: QuiescenceReason;
+  timersDrained?: number;
+  quietWindowMs?: number;
+}
+
 export interface SemanticNode {
   ref: number;
   role: string;
@@ -134,6 +161,10 @@ export interface SemanticNode {
   hidden?: boolean;
   tainted?: boolean;
   cssPath: string;
+  boundingBox?: BoundingBox;
+  occluded?: boolean;
+  occludedBy?: string;
+  taintSources?: TaintSource[];
 }
 
 export interface EngineSnapshotOptions {
@@ -142,6 +173,7 @@ export interface EngineSnapshotOptions {
   budgetKb?: number;
   sinceEpoch?: number;
   includeTaint?: boolean;
+  includeLayout?: boolean;
 }
 
 export interface EngineSnapshotResult {
@@ -189,6 +221,8 @@ export interface EngineActionOutcome {
   requiresEscalation?: EscalationSentinelResult;
   detail?: string;
   elapsedMs: number;
+  quiescence?: QuiescenceMetrics;
+  occludedBy?: string;
 }
 
 export interface EngineNavigateResult {
@@ -200,6 +234,7 @@ export interface EngineNavigateResult {
   elapsedMs: number;
   headers?: Record<string, string>;
   escalation?: EscalationSentinelResult;
+  quiescence?: QuiescenceMetrics;
 }
 
 export interface EngineNetworkEntry {
@@ -212,4 +247,110 @@ export interface EngineNetworkEntry {
   size?: number;
   finished?: boolean;
   error?: string;
+}
+
+export interface LayoutTreeNode {
+  uid: string;
+  tag: string;
+  role?: string;
+  cssPath?: string;
+  ref?: number;
+  text?: string;
+  style: Record<string, string>;
+  attrs?: Record<string, string>;
+  children: LayoutTreeNode[];
+}
+
+export interface LayoutViewport {
+  width: number;
+  height: number;
+  scrollX?: number;
+  scrollY?: number;
+}
+
+export interface LayoutNodeMetrics {
+  uid: string;
+  box: BoundingBox;
+  documentBox: BoundingBox;
+  contentBox: BoundingBox;
+  offsetWidth: number;
+  offsetHeight: number;
+  offsetTop: number;
+  offsetLeft: number;
+  visible: boolean;
+  effectiveOpacity: number;
+  fontSizePx: number;
+  zIndex: number;
+  stackingContextId: string;
+  pointerEventsNone: boolean;
+  occluded: boolean;
+  occludedBy?: string;
+  hiddenTaintReasons: string[];
+}
+
+export interface HiddenTextTaintHit {
+  uid: string;
+  cssPath: string;
+  text: string;
+  reasons: string[];
+  taintSource: "dom-hidden";
+}
+
+export interface LayoutComputationResult {
+  nodes: Map<string, LayoutNodeMetrics>;
+  occludedIds: string[];
+  hiddenTaints: HiddenTextTaintHit[];
+  contentWidth: number;
+  contentHeight: number;
+}
+
+export interface WorkerSpaOptions {
+  poolSize?: number;
+  maxWorkers?: number;
+  maxOldSpaceMb?: number;
+  scriptTimeoutMs?: number;
+  wallClockTimeoutMs?: number;
+  quiescenceWindowMs?: number;
+  quiescenceTimeoutMs?: number;
+  shortTimerThresholdMs?: number;
+  maxScripts?: number;
+  maxBytes?: number;
+  maxRedirects?: number;
+  allowPrivateNetwork?: boolean;
+  allowLoopback?: boolean;
+  fetchImpl?: typeof fetch;
+  userAgent?: string;
+  viewport?: { width: number; height: number; deviceScaleFactor?: number };
+  blockOccludedClicks?: boolean;
+  workerScriptPath?: string;
+  maxNavigationsPerWorker?: number;
+  recycleRssMb?: number;
+  idleWorkerTtlMs?: number;
+}
+
+export type ExternalProcTransport =
+  | {
+      mode: "stdio";
+      command: string;
+      args?: string[];
+      cwd?: string;
+      env?: Record<string, string>;
+    }
+  | {
+      mode: "unix";
+      socketPath: string;
+      command?: string;
+      args?: string[];
+      cwd?: string;
+      env?: Record<string, string>;
+    };
+
+export interface ExternalProcOptions {
+  displayName?: string;
+  transport: ExternalProcTransport;
+  rpcTimeoutMs?: number;
+  startupTimeoutMs?: number;
+  maxLineBytes?: number;
+  maxRestarts?: number;
+  capabilities?: Partial<EngineCapabilities>;
 }

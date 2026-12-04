@@ -124,6 +124,14 @@ try {
     absWorkingDir: root,
   });
 
+  await build({
+    ...common,
+    entryPoints: ["src/engine/worker-spa-runtime.ts"],
+    outfile: "dist/out/worker-spa-runtime.js",
+    bundle: true,
+    absWorkingDir: root,
+  });
+
   // `SKILL.md` keeps every platform's passages, for launchers that do not
   // pick a platform guide; `SKILL.<platform>.md` drops the others'.
   await mkdir(bundledGuideDir, { recursive: true });
