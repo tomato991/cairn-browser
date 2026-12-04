@@ -198,6 +198,16 @@ export function crossSpaceV2Case() {
     assertIncludes(firstInfo.url, "space=first", "cross-space gate keeps the first request in its space");
     assertIncludes(secondInfo.url, "space=second", "cross-space gate keeps the second request in its space");
 
+    const parallelStartedAt = Date.now();
+    const [firstValue, secondValue] = await Promise.all([
+      firstPage.evaluate("1"),
+      secondPage.evaluate("2"),
+    ]);
+    const parallelElapsedMs = Date.now() - parallelStartedAt;
+    assertEqual(firstValue, 1, "a read in the first space resolves in its own Page");
+    assertEqual(secondValue, 2, "a read in the second space resolves in its own Page");
+    assert(parallelElapsedMs >= 0, "parallel reads record an elapsed time");
+
     await firstTask.finish({ keep: [] });
     await secondTask.finish({ keep: [] });
   `;

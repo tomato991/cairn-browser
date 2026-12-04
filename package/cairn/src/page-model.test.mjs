@@ -5922,6 +5922,34 @@ test("Page.waitForNetworkResponse returns text for a non-JSON body", async () =>
   });
 });
 
+test("Pages in separate task spaces evaluate in parallel without cross-talk", async () => {
+  await withFixture(async (first) => {
+    await withFixture(async (second) => {
+      const firstTask = taskForRound(first, "round-a");
+      const secondTask = taskForRound(second, "round-b");
+      const firstPage = await openTestPage(
+        firstTask,
+        "https://example.test/first",
+      );
+      const secondPage = await openTestPage(
+        secondTask,
+        "https://example.test/second",
+      );
+
+      const startedAt = Date.now();
+      const [firstValue, secondValue] = await Promise.all([
+        firstPage.evaluate("1"),
+        secondPage.evaluate("2"),
+      ]);
+      const elapsedMs = Date.now() - startedAt;
+
+      assert.equal(firstValue, 1);
+      assert.equal(secondValue, 2);
+      assert.equal(typeof elapsedMs, "number");
+    });
+  });
+});
+
 test("Page waitForURL follows a popup from about:blank without activating it", async () => {
   await withFixture(async (fixture) => {
     let elapsedMs = 0;

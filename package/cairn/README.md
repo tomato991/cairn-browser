@@ -171,6 +171,25 @@ response rather than replaying the first.
 Use `page.network()`/`page.responseBody()` directly when the request already
 finished before you could arm the wait.
 
+## Parallel reads
+
+A task space serializes its browser operations: two calls on Pages in the same
+space run one after another, in call order. Different task spaces have
+independent lanes, so read-only work across spaces can run concurrently with
+`Promise.all`:
+
+```js
+const [first, second] = await Promise.all([
+  firstPage.evaluate("document.title"),
+  secondPage.evaluate("document.title"),
+]);
+```
+
+Keep writes (navigation, clicks, form fills) serialized per space even when the
+Pages are in different spaces: interleaving them makes failures and receipts
+harder to attribute. Prefer `Promise.all` for independent reads, and await
+mutations in the order they must happen.
+
 ## Source layout
 
 ```
