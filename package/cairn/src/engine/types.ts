@@ -474,6 +474,117 @@ export interface DistilledApiPlaybook {
   recordedBrowserElapsedMs: number;
 }
 
+export interface SchemaDriftViolation {
+  stepId: string;
+  path: string;
+  expectedType: string;
+  actualType: string;
+  message: string;
+}
+
+export type HealTriggerReason =
+  | "cache_miss"
+  | "http_auth_401"
+  | "http_forbidden_403"
+  | "http_gone_410"
+  | "http_status_mismatch"
+  | "schema_drift"
+  | "missing_extractor"
+  | "replay_error";
+
+export interface CausalPlaybookStats {
+  runs: number;
+  fastHits: number;
+  heals: number;
+  failures: number;
+  lastSpeedupRatio?: number;
+}
+
+export interface CausalPlaybookRecordV2 {
+  schemaVersion: "2.0";
+  id: string;
+  name: string;
+  origin: string;
+  version: number;
+  createdAtMs: number;
+  updatedAtMs: number;
+  healCount: number;
+  lastHealedAtMs?: number;
+  lastRunAtMs?: number;
+  lastStatus?: "ok" | "healed" | "failed";
+  stats: CausalPlaybookStats;
+  playbook: DistilledApiPlaybook;
+}
+
+export interface CausalPlaybookSummaryV2 {
+  id: string;
+  name: string;
+  origin: string;
+  version: number;
+  stepCount: number;
+  healCount: number;
+  updatedAtMs: number;
+  lastRunAtMs?: number;
+  lastStatus?: "ok" | "healed" | "failed";
+  inputParams: string[];
+  credentialRefs: string[];
+}
+
+export interface CausalPlaybookStoreV2Like {
+  readonly baseDir: string;
+  list(filter?: { origin?: string }): Promise<CausalPlaybookSummaryV2[]>;
+  get(id: string): Promise<CausalPlaybookRecordV2 | undefined>;
+  save(
+    playbook: DistilledApiPlaybook,
+    opts?: { id?: string; healed?: boolean },
+  ): Promise<CausalPlaybookRecordV2>;
+  delete(id: string): Promise<boolean>;
+}
+
+export interface RunDistilledOrHealOptions {
+  store: CausalPlaybookStoreV2Like;
+  playbookId: string;
+  inputs?: Record<string, unknown>;
+  replayOpts?: {
+    cookies?: CookieRecord[];
+    credentials?: Record<string, unknown>;
+    fetchImpl?: typeof fetch;
+    allowLoopback?: boolean;
+    allowPrivateNetwork?: boolean;
+    timeoutMs?: number;
+  };
+  autoHeal?: boolean;
+  healStatuses?: readonly number[];
+  validateResponseSchema?: boolean;
+  reRecord?: (ctx: {
+    playbookId: string;
+    reason: HealTriggerReason;
+    previousRecord?: CausalPlaybookRecordV2;
+  }) => Promise<
+    | {
+        traces: CausalStepTrace[];
+        distillOpts?: { id?: string; name?: string; origin?: string };
+      }
+    | DistilledApiPlaybook
+  >;
+}
+
+export interface RunDistilledOrHealOutcome {
+  ok: boolean;
+  mode: "fast_replay" | "healed_replay" | "recorded_fresh" | "failed";
+  playbookId: string;
+  playbookVersion: number;
+  healed: boolean;
+  healReason?: HealTriggerReason;
+  schemaDrift?: SchemaDriftViolation[];
+  elapsedMs: number;
+  recordedBrowserElapsedMs: number;
+  speedupRatio: number;
+  replay?: ReplayPlaybookOutcome;
+  healedPlaybook?: CausalPlaybookRecordV2;
+  error?: string;
+}
+
 export interface ReplayPlaybookOutcome {
   ok: boolean;
   playbookId: string;
@@ -494,6 +605,7 @@ export interface ReplayPlaybookOutcome {
     error?: string;
   }>;
   extractedValues: Record<string, unknown>;
+  schemaDrift?: SchemaDriftViolation[];
   error?: string;
 }
 
