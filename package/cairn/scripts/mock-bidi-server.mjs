@@ -178,14 +178,35 @@ function createMockDomEnvironment(contextState, userContextState) {
       this.bubbles = Boolean(init.bubbles);
       this.cancelable = Boolean(init.cancelable);
       this.defaultPrevented = false;
+      this.key = init.key !== undefined ? String(init.key) : undefined;
     }
     preventDefault() {
       if (this.cancelable) this.defaultPrevented = true;
     }
   }
+  class MockMouseEvent extends MockEvent {}
+  class MockKeyboardEvent extends MockEvent {}
+  class MockInputEvent extends MockEvent {}
+
+  function parseInlineStyle(rawStyle) {
+    const out = {};
+    if (!rawStyle) return out;
+    for (const decl of String(rawStyle).split(";")) {
+      const colon = decl.indexOf(":");
+      if (colon < 0) continue;
+      const prop = decl.slice(0, colon).trim().toLowerCase();
+      const val = decl.slice(colon + 1).trim();
+      if (!prop) continue;
+      out[prop] = val;
+      const camel = prop.replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+      out[camel] = val;
+    }
+    return out;
+  }
 
   class MockElement {
     constructor(tag, attrs = {}) {
+      this.nodeType = 1;
       this.tagName = tag.toUpperCase();
       this._attrs = { ...attrs };
       this.id = attrs.id || "";
@@ -194,14 +215,16 @@ function createMockDomEnvironment(contextState, userContextState) {
       this.href = attrs.href || "";
       this.placeholder = attrs.placeholder || "";
       this.className = attrs.class || "";
-      this.style = {};
+      this.style = parseInlineStyle(attrs.style);
       this.children = [];
       this.parentNode = null;
       this._textContent = "";
       this._innerHTML = "";
       this._value = attrs.value ?? "";
+      this.defaultValue = this._value;
       this._listeners = new Map();
       this._checked = "checked" in attrs;
+      this.defaultChecked = this._checked;
       this._disabled = "disabled" in attrs;
       this._tracked = this._value;
       const self = this;
@@ -215,6 +238,11 @@ function createMockDomEnvironment(contextState, userContextState) {
       };
     }
 
+    get parentElement() {
+      return this.parentNode && this.parentNode.nodeType === 1
+        ? this.parentNode
+        : null;
+    }
     get value() {
       return this._value;
     }
@@ -235,12 +263,15 @@ function createMockDomEnvironment(contextState, userContextState) {
     }
     get textContent() {
       if (this.children.length === 0) return this._textContent;
-      return (
-        this.children
-          .map((c) => c.textContent)
-          .join(" ")
-          .trim() || this._textContent
-      );
+      const childText = this.children
+        .map((c) => c.textContent)
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+      if (this._textContent && childText) {
+        return `${this._textContent} ${childText}`.trim();
+      }
+      return childText || this._textContent;
     }
     set textContent(v) {
       this._textContent = String(v ?? "");
@@ -269,6 +300,7 @@ function createMockDomEnvironment(contextState, userContextState) {
       if (lower === "type") return this.type || null;
       if (lower === "href") return this.href || null;
       if (lower === "placeholder") return this.placeholder || null;
+      if (lower === "class") return this.className || null;
       return lower in this._attrs ? this._attrs[lower] : null;
     }
     setAttribute(k, v) {
@@ -281,6 +313,17 @@ function createMockDomEnvironment(contextState, userContextState) {
       if (lower === "href") this.href = str;
       if (lower === "placeholder") this.placeholder = str;
       if (lower === "class") this.className = str;
+      if (lower === "style") Object.assign(this.style, parseInlineStyle(str));
+    }
+    removeAttribute(k) {
+      const lower = String(k).toLowerCase();
+      delete this._attrs[lower];
+      if (lower === "id") this.id = "";
+      if (lower === "name") this.name = "";
+      if (lower === "type") this.type = "";
+      if (lower === "href") this.href = "";
+      if (lower === "placeholder") this.placeholder = "";
+      if (lower === "class") this.className = "";
     }
     hasAttribute(k) {
       return String(k).toLowerCase() in this._attrs;
@@ -300,6 +343,34 @@ function createMockDomEnvironment(contextState, userContextState) {
         this.parentNode = null;
       }
     }
+    querySelector(selector) {
+      const parts = String(selector).split(",");
+      const descendants = collectAllElements(this);
+      for (const part of parts) {
+        const found = descendants.find((el) => matchesSelector(el, part));
+        if (found) return found;
+      }
+      return null;
+    }
+    querySelectorAll(selector) {
+      const parts = String(selector).split(",");
+      const descendants = collectAllElements(this);
+      return descendants.filter((el) =>
+        parts.some((part) => matchesSelector(el, part)),
+      );
+    }
+    closest(selector) {
+      const parts = String(selector).split(",");
+      let cur = this;
+      while (cur && cur.nodeType === 1) {
+        if (parts.some((part) => matchesSelector(cur, part))) {
+          return cur;
+        }
+        cur = cur.parentElement;
+      }
+      return null;
+    }
+    scrollIntoView() {}
     addEventListener(type, fn) {
       const list = this._listeners.get(type) ?? [];
       list.push(fn);
@@ -325,29 +396,84 @@ function createMockDomEnvironment(contextState, userContextState) {
     }
     click() {
       this.dispatchEvent(
-        new MockEvent("click", { bubbles: true, cancelable: true }),
+        new MockMouseEvent("click", { bubbles: true, cancelable: true }),
       );
     }
     focus() {
       contextState.focusedElement = this;
     }
+    blur() {
+      if (contextState.focusedElement === this) {
+        contextState.focusedElement = null;
+      }
+    }
     getBoundingClientRect() {
+      if (this.style?.display === "none" || this.hasAttribute("hidden")) {
+        return {
+          x: 0,
+          y: 0,
+          top: 0,
+          left: 0,
+          width: 0,
+          height: 0,
+          right: 0,
+          bottom: 0,
+        };
+      }
+      const all = collectAllElements(documentElement);
+      const idx = Math.max(0, all.indexOf(this));
+      const top = 10 + idx * 40;
+      const left = 10;
+      const width = 120;
+      const height = 32;
       return {
-        x: 10,
-        y: 10,
-        top: 10,
-        left: 10,
-        width: 120,
-        height: 32,
-        right: 130,
-        bottom: 42,
+        x: left,
+        y: top,
+        top,
+        left,
+        width,
+        height,
+        right: left + width,
+        bottom: top + height,
       };
     }
   }
 
   class MockHTMLInputElement extends MockElement {}
   class MockHTMLTextAreaElement extends MockElement {}
-  class MockHTMLSelectElement extends MockElement {}
+  class MockHTMLSelectElement extends MockElement {
+    constructor(tag, attrs = {}) {
+      super(tag, attrs);
+      this.multiple = "multiple" in attrs;
+    }
+    get options() {
+      return this.querySelectorAll("option");
+    }
+    get selectedOptions() {
+      return this.options.filter((opt) => opt.selected);
+    }
+    get selectedIndex() {
+      const opts = this.options;
+      const idx = opts.findIndex((opt) => opt.selected);
+      if (idx >= 0) return idx;
+      return opts.length > 0 ? 0 : -1;
+    }
+  }
+  class MockHTMLOptionElement extends MockElement {
+    constructor(tag, attrs = {}) {
+      super(tag, attrs);
+      this.selected = "selected" in attrs;
+      this.defaultSelected = this.selected;
+    }
+    get value() {
+      return this._attrs.value !== undefined
+        ? this._attrs.value
+        : this.textContent;
+    }
+    set value(v) {
+      this._attrs.value = String(v ?? "");
+    }
+  }
 
   const VOID_TAGS = new Set([
     "area",
@@ -371,14 +497,19 @@ function createMockDomEnvironment(contextState, userContextState) {
     if (lower === "input") return new MockHTMLInputElement(lower, attrs);
     if (lower === "textarea") return new MockHTMLTextAreaElement(lower, attrs);
     if (lower === "select") return new MockHTMLSelectElement(lower, attrs);
+    if (lower === "option") return new MockHTMLOptionElement(lower, attrs);
     return new MockElement(lower, attrs);
   }
 
   function populateChildrenFromHtml(rootEl, html) {
+    const sanitized = String(html).replace(
+      /<(script|style)\b([^>]*)>[\s\S]*?<\/\1>/gi,
+      "<$1$2></$1>",
+    );
     const stack = [rootEl];
     const tokenRe = /<(\/?)([a-zA-Z0-9_-]+)([^>]*)>|([^<]+)/g;
     let match;
-    while ((match = tokenRe.exec(html)) !== null) {
+    while ((match = tokenRe.exec(sanitized)) !== null) {
       if (match[4] !== undefined) {
         const txt = decodeEntities(match[4]).replace(/\s+/g, " ");
         if (txt.trim()) {
@@ -401,7 +532,6 @@ function createMockDomEnvironment(contextState, userContextState) {
         }
         continue;
       }
-      if (tag === "script" || tag === "style") continue;
       const attrs = parseTagAttrs(attrRaw);
       const el = makeElement(tag, attrs);
       stack[stack.length - 1].appendChild(el);
@@ -420,32 +550,129 @@ function createMockDomEnvironment(contextState, userContextState) {
     return out;
   }
 
+  function matchesCompoundSelector(el, compound) {
+    let rest = compound.trim();
+    if (!rest) return false;
+    if (rest === "*") return true;
+
+    const tagMatch = /^(\*|[a-zA-Z][a-zA-Z0-9_-]*)/.exec(rest);
+    if (tagMatch) {
+      if (
+        tagMatch[1] !== "*" &&
+        el.tagName.toLowerCase() !== tagMatch[1].toLowerCase()
+      ) {
+        return false;
+      }
+      rest = rest.slice(tagMatch[0].length);
+    }
+
+    while (rest.length > 0) {
+      if (rest.startsWith("#")) {
+        const m = /^#([a-zA-Z0-9_-]+)/.exec(rest);
+        if (!m || el.id !== m[1]) return false;
+        rest = rest.slice(m[0].length);
+      } else if (rest.startsWith(".")) {
+        const m = /^\.([a-zA-Z0-9_-]+)/.exec(rest);
+        if (!m) return false;
+        const classes = (el.className || "").split(/\s+/).filter(Boolean);
+        if (!classes.includes(m[1])) return false;
+        rest = rest.slice(m[0].length);
+      } else if (rest.startsWith("[")) {
+        const m =
+          /^\[([a-zA-Z0-9_:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/.exec(
+            rest,
+          );
+        if (!m) return false;
+        const attrName = m[1].toLowerCase();
+        const expected = m[2] ?? m[3] ?? m[4];
+        if (expected === undefined) {
+          if (!el.hasAttribute(attrName)) return false;
+        } else {
+          const actual = el.getAttribute(attrName);
+          if (actual !== expected) return false;
+        }
+        rest = rest.slice(m[0].length);
+      } else if (rest.startsWith(":nth-of-type(")) {
+        const m = /^:nth-of-type\((\d+)\)/.exec(rest);
+        if (!m) return false;
+        const n = Number(m[1]);
+        const parent = el.parentElement;
+        if (!parent) {
+          if (n !== 1) return false;
+        } else {
+          const siblings = parent.children.filter(
+            (c) => c.tagName === el.tagName,
+          );
+          if (siblings.indexOf(el) + 1 !== n) return false;
+        }
+        rest = rest.slice(m[0].length);
+      } else {
+        return false;
+      }
+    }
+    return true;
+  }
+
   function matchesSelector(el, sel) {
-    const s = sel.trim();
-    if (!s) return false;
-    if (s.startsWith("#")) return el.id === s.slice(1);
-    if (s.startsWith(".")) {
-      const cls = s.slice(1);
-      return (el.className || "").split(/\s+/).includes(cls);
+    const trimmed = String(sel).trim();
+    if (!trimmed) return false;
+    // Split on child/descendant combinators while keeping quoted attribute values intact
+    const tokens = [];
+    let current = "";
+    let quote = null;
+    for (let i = 0; i < trimmed.length; i += 1) {
+      const ch = trimmed[i];
+      if (quote) {
+        current += ch;
+        if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+        current += ch;
+      } else if (ch === ">") {
+        if (current.trim()) tokens.push(current.trim());
+        tokens.push(">");
+        current = "";
+      } else if (/\s/.test(ch)) {
+        if (current.trim()) {
+          tokens.push(current.trim());
+          current = "";
+        }
+      } else {
+        current += ch;
+      }
     }
-    const nameMatch = /^\[name=["']?([^"'\]]+)["']?\]$/i.exec(s);
-    if (nameMatch) return el.name === nameMatch[1];
-    const tagAttrMatch = /^([a-z0-9_-]+)#([a-z0-9_-]+)$/i.exec(s);
-    if (tagAttrMatch) {
-      return (
-        el.tagName.toLowerCase() === tagAttrMatch[1].toLowerCase() &&
-        el.id === tagAttrMatch[2]
-      );
+    if (current.trim()) tokens.push(current.trim());
+    if (tokens.length === 0) return false;
+
+    const lastToken = tokens[tokens.length - 1];
+    if (!matchesCompoundSelector(el, lastToken)) return false;
+    if (tokens.length === 1) return true;
+
+    let cursorEl = el;
+    for (let i = tokens.length - 2; i >= 0; i -= 1) {
+      const tok = tokens[i];
+      if (tok === ">") {
+        const parentToken = tokens[i - 1];
+        i -= 1;
+        cursorEl = cursorEl.parentElement;
+        if (!cursorEl || !matchesCompoundSelector(cursorEl, parentToken)) {
+          return false;
+        }
+      } else {
+        let anc = cursorEl.parentElement;
+        let matched = false;
+        while (anc) {
+          if (matchesCompoundSelector(anc, tok)) {
+            cursorEl = anc;
+            matched = true;
+            break;
+          }
+          anc = anc.parentElement;
+        }
+        if (!matched) return false;
+      }
     }
-    const tagNameAttrMatch =
-      /^([a-z0-9_-]+)\[name=["']?([^"'\]]+)["']?\]$/i.exec(s);
-    if (tagNameAttrMatch) {
-      return (
-        el.tagName.toLowerCase() === tagNameAttrMatch[1].toLowerCase() &&
-        el.name === tagNameAttrMatch[2]
-      );
-    }
-    return el.tagName.toLowerCase() === s.toLowerCase();
+    return true;
   }
 
   const getOriginStorage = (type) => {
@@ -525,6 +752,10 @@ function createMockDomEnvironment(contextState, userContextState) {
   const documentObj = {
     body,
     documentElement,
+    referrer: "",
+    get activeElement() {
+      return contextState.focusedElement ?? body;
+    },
     get title() {
       return contextState.title;
     },
@@ -571,10 +802,23 @@ function createMockDomEnvironment(contextState, userContextState) {
     clearTimeout,
     URL,
     URLSearchParams,
+    innerWidth: 1280,
+    innerHeight: 720,
+    devicePixelRatio: 1,
+    navigator: {
+      userAgent:
+        "Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0",
+    },
     Event: MockEvent,
+    MouseEvent: MockMouseEvent,
+    KeyboardEvent: MockKeyboardEvent,
+    InputEvent: MockInputEvent,
+    Element: MockElement,
+    HTMLElement: MockElement,
     HTMLInputElement: MockHTMLInputElement,
     HTMLTextAreaElement: MockHTMLTextAreaElement,
     HTMLSelectElement: MockHTMLSelectElement,
+    HTMLOptionElement: MockHTMLOptionElement,
     Storage: MockStorage,
     localStorage: new MockStorage("local"),
     sessionStorage: new MockStorage("session"),
@@ -600,8 +844,26 @@ function createMockDomEnvironment(contextState, userContextState) {
         }
       },
     },
+    getComputedStyle(el) {
+      const s = el?.style ?? {};
+      return {
+        display: s.display || "block",
+        visibility: s.visibility || "visible",
+        opacity: s.opacity ?? "1",
+        fontSize: s.fontSize || s["font-size"] || "16px",
+        color: s.color || "rgb(0, 0, 0)",
+        backgroundColor:
+          s.backgroundColor || s["background-color"] || "transparent",
+      };
+    },
     scrollTo(x, y) {
       contextState.scrollPosition = { x: Number(x) || 0, y: Number(y) || 0 };
+    },
+    scrollBy(dx, dy) {
+      contextState.scrollPosition = {
+        x: contextState.scrollPosition.x + (Number(dx) || 0),
+        y: contextState.scrollPosition.y + (Number(dy) || 0),
+      };
     },
     get scrollX() {
       return contextState.scrollPosition.x;
@@ -620,6 +882,7 @@ function createMockDomEnvironment(contextState, userContextState) {
   contextState.body = body;
   contextState.document = documentObj;
   contextState.MockEvent = MockEvent;
+  contextState.collectAllElements = () => collectAllElements(documentElement);
 }
 
 class BiDiUserContext {
@@ -1138,8 +1401,32 @@ export async function startMockBiDiServer(options = {}) {
 
       case "input.performActions": {
         const ctx = getBrowsingContext(params.context);
+        let pointerPos = { x: 0, y: 0 };
         for (const source of params.actions ?? []) {
-          if (source.type === "key") {
+          if (source.type === "pointer") {
+            for (const item of source.actions ?? []) {
+              if (item.type === "pointerMove") {
+                pointerPos = { x: Number(item.x) || 0, y: Number(item.y) || 0 };
+              } else if (item.type === "pointerUp") {
+                const all = ctx.collectAllElements?.() ?? [];
+                const hit = all.find((el) => {
+                  const r = el.getBoundingClientRect();
+                  return (
+                    r.width > 0 &&
+                    r.height > 0 &&
+                    pointerPos.x >= r.left &&
+                    pointerPos.x <= r.right &&
+                    pointerPos.y >= r.top &&
+                    pointerPos.y <= r.bottom
+                  );
+                });
+                if (hit) {
+                  hit.focus();
+                  hit.click();
+                }
+              }
+            }
+          } else if (source.type === "key") {
             const target = ctx.focusedElement;
             if (!target) continue;
             let changed = false;
@@ -1169,7 +1456,11 @@ export async function startMockBiDiServer(options = {}) {
       }
 
       case "storage.getCookies": {
-        const ucId = params.partition?.userContext || "default";
+        const ctxUserContext = params.partition?.context
+          ? browsingContexts.get(params.partition.context)?.userContext
+          : undefined;
+        const ucId =
+          params.partition?.userContext || ctxUserContext || "default";
         const uc = getUserContext(ucId);
         let filter = { ...(params.filter ?? {}) };
         if (!filter.domain && params.partition?.sourceOrigin) {
@@ -1186,7 +1477,11 @@ export async function startMockBiDiServer(options = {}) {
       }
 
       case "storage.setCookie": {
-        const ucId = params.partition?.userContext || "default";
+        const ctxUserContext = params.partition?.context
+          ? browsingContexts.get(params.partition.context)?.userContext
+          : undefined;
+        const ucId =
+          params.partition?.userContext || ctxUserContext || "default";
         const uc = getUserContext(ucId);
         const cookie = params.cookie ?? {};
         let domain = cookie.domain;

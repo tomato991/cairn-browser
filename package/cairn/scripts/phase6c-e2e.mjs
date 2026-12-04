@@ -166,13 +166,13 @@ function startE2eHttpServer() {
           const root = document.getElementById("root");
           root.innerHTML =
             '<h1>Causal Flow</h1>' +
-            '<input id="api-item" name="item" type="text" />' +
+            '<input id="item" name="item" type="text" />' +
             '<button id="api-create" type="button">Create</button>' +
             '<button id="api-lookup" type="button">Lookup</button>' +
             '<div id="api-out"></div>';
           let lastId = "e2e-1";
           document.getElementById("api-create").addEventListener("click", async function () {
-            const item = document.getElementById("api-item").value;
+            const item = document.getElementById("item").value;
             const r = await fetch("/api/e2e/orders", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -466,12 +466,14 @@ export async function runPhase6cE2e() {
       taintManifest: [],
     });
 
-    const rcdpProof = await rcdpPage.evaluate(() => ({
-      earlyJwt: window.__EARLY_JWT__,
-      serverSawCookie: window.__SERVER_SAW_COOKIE__,
-      inputVal: document.getElementById("rcdp-name")?.value || null,
-      echoText: document.getElementById("rcdp-echo")?.textContent || null,
-    }));
+    const rcdpProof = await rcdpPage.evaluate(
+      `(() => ({
+        earlyJwt: window.__EARLY_JWT__,
+        serverSawCookie: window.__SERVER_SAW_COOKIE__,
+        inputVal: document.getElementById("rcdp-name")?.value || null,
+        echoText: document.getElementById("rcdp-echo")?.textContent || null,
+      }))()`,
+    );
     assert.equal(
       rcdpProof.serverSawCookie,
       true,
@@ -571,12 +573,14 @@ export async function runPhase6cE2e() {
       },
       taintManifest: [],
     });
-    const bidiProof = await bidiPage.evaluate(() => ({
-      earlyJwt: window.__EARLY_JWT__,
-      serverSawCookie: window.__SERVER_SAW_COOKIE__,
-      inputVal: document.getElementById("rcdp-name")?.value || null,
-      echoText: document.getElementById("rcdp-echo")?.textContent || null,
-    }));
+    const bidiProof = await bidiPage.evaluate(
+      `(() => ({
+        earlyJwt: window.__EARLY_JWT__,
+        serverSawCookie: window.__SERVER_SAW_COOKIE__,
+        inputVal: document.getElementById("rcdp-name")?.value || null,
+        echoText: document.getElementById("rcdp-echo")?.textContent || null,
+      }))()`,
+    );
     assert.equal(
       bidiProof.serverSawCookie,
       true,
@@ -696,8 +700,11 @@ export async function runPhase6cE2e() {
       postsBefore + 1,
       "Committed fork must emit exactly 1 real POST",
     );
+    const serverSawHttpOnlyOnCommit = srv.stats.lastOrderCookie.includes(
+      "tot_sid=tot_secret_cookie",
+    );
     assert.ok(
-      srv.stats.lastOrderCookie.includes("tot_sid=tot_secret_cookie"),
+      serverSawHttpOnlyOnCommit,
       "Host commit must carry HttpOnly cookie",
     );
     assert.ok(srv.stats.lastOrderBody.includes("FORK-B-COMMIT"));
@@ -714,7 +721,7 @@ export async function runPhase6cE2e() {
     });
     await tappedPage.act({
       kind: "fill",
-      target: "#api-item",
+      target: "#item",
       value: "Sensor-Alpha",
     });
     await tappedPage.act({ kind: "click", target: "#api-create" });
@@ -816,9 +823,7 @@ export async function runPhase6cE2e() {
         forkALatencyMs,
         discardedMisfires: 0,
         committedCount: commitRes.committed,
-        serverSawHttpOnlyOnCommit: srv.stats.lastOrderCookie.includes(
-          "tot_sid=tot_secret_cookie",
-        ),
+        serverSawHttpOnlyOnCommit,
       },
       causalApiTap: {
         distilledSteps: playbook.steps.length,
