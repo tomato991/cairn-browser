@@ -7,6 +7,18 @@ Cairn releases use `0.N.M`. The harness API and the printed Skill guide keep
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
+## 0.5.1 - 2026-12-04
+
+- **Fix Chrome 152 Native Three-Dot (`⋮`) Menu Crash (`src/linux/index.ts`, `src/linux/open.test.mjs`)**:
+  - Root cause: `openLinuxWindow()` previously opened the primary `"Cairn"` window in an `ephemeral` off-the-record CDP `BrowserContext` under `--no-startup-window`, which triggered a deterministic `SIGSEGV` (`cr2=0x58`) in Chrome for Testing 152 when opening the native AppMenu, causing Cairn's crash supervisor to restart Chrome immediately.
+  - `openLinuxWindow()` now opens `"Cairn"` in Chrome's default persistent `{ isolation: "shared" }` context (automatically migrating empty/home-only legacy ephemeral `"Cairn"` spaces and falling back cleanly when `EGO_POLICY_DENIED` disables shared isolation in `strict` mode), and propagates all 6 resolved themes (`isResolvedTheme`) instead of only `dark`/`light`.
+- **Redesigned Cinema Top-Right Cairn Control Menu (`package/cairn/assets/home.html`, `src/linux/assets.test.mjs`)**:
+  - Added a persistent top-right three-dot control trigger (`#app-menu-btn`, shortcut `M`) and glassmorphic popover (`#app-menu-popover`, `role="menu"`) across all 5 Command Deck views, housing the 7-mode Studio Theme orb strip, 3-tier Cognitive Budget switcher (`Lite 450` / `Balanced 1200` / `Pro 3000`), Workspace View switcher (`1`–`5`), Power Actions (`Command Palette`, copy MCP JSON, `cairn doctor`, active theme CLI), full keyboard roving focus (`ArrowDown`/`ArrowUp`/`Home`/`End`/`Escape`), and WCAG `>= 4.5:1` contrast across all 6 themes.
+- **Desktop & Runtime Window Icon Refresh (`skills/ego-browser/scripts/install-linux.sh`, `skills/ego-browser/scripts/build-deb.sh`, `package/cairn/assets/set-window-icon.py`)**:
+  - `install-linux.sh` now installs all hicolor sizes (`scalable/apps/cairn.svg` + `128x128`, `256x256`, `512x512` PNGs) and refreshes `gtk-update-icon-cache` + `update-desktop-database` so user-level icons never shadow system icons with stale releases.
+  - `build-deb.sh` now ships `DEBIAN/postinst` and `DEBIAN/postrm` maintainer scripts to refresh system hicolor icon and desktop caches automatically on install/upgrade/remove.
+  - `set-window-icon.py` clamps `_NET_WM_ICON` payloads within X11's 16-bit 65,535-word (`262,140`-byte) request length cap (`cairn-128.png`) so runtime X11 window icons never fail silently.
+
 ## 0.5.0 - 2026-12-04
 
 - **Flagship Brand Logo ("Luminous Obsidian Waystone")**:
@@ -93,14 +105,14 @@ Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
 - Fix shell theme switching: the preference order is now explicit (`CAIRN_THEME`
   > `theme.json` > system), only the exact local `home.html#theme=...` fragment
-  can request a restart, and a request that resolves to the running shell does
-  not restart Chrome. Requests made during recovery are replayed instead of
-  being dropped, and the home page clears the fragment after the host sees it
-  so reloads and later navigations cannot replay the switch. `CAIRN_THEME`
-  launches also seed the home page, so a forced dark/light screenshot shows a
-  matching cockpit instead of the system choice. `system` now falls back to the
-  GTK theme name when GNOME has no `color-scheme` key, so the shell matches the
-  light/dark value Chrome reports to the page.
+  > can request a restart, and a request that resolves to the running shell does
+  > not restart Chrome. Requests made during recovery are replayed instead of
+  > being dropped, and the home page clears the fragment after the host sees it
+  > so reloads and later navigations cannot replay the switch. `CAIRN_THEME`
+  > launches also seed the home page, so a forced dark/light screenshot shows a
+  > matching cockpit instead of the system choice. `system` now falls back to the
+  > GTK theme name when GNOME has no `color-scheme` key, so the shell matches the
+  > light/dark value Chrome reports to the page.
 - Enlarge the cockpit typography: 15 px body text at 1.55 line-height, 34 px
   titles, 16 px card titles, 20 px section titles, 13 px telemetry, 12 px
   labels and 44 px command input, with 36 px theme buttons for easier clicking.

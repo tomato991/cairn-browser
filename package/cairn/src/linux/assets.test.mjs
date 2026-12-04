@@ -211,12 +211,10 @@ test("the build copies the icon, home page and theme manifest", async () => {
   assert.match(home, /"theme=" \+ resolved/);
   assert.match(home, /persistThemeInUrl\(resolved\);\s*\}, 200\);/);
   assert.match(home, /Cairn 0\.5\.1/);
-  if (CAIRN_VERSION !== "0.4.0" && CAIRN_VERSION !== "0.5.0") {
-    assert.match(
-      home,
-      new RegExp(`Cairn ${CAIRN_VERSION.replaceAll(".", "\\.")}`),
-    );
-  }
+  assert.match(
+    home,
+    new RegExp(`Cairn ${CAIRN_VERSION.replaceAll(".", "\\.")}`),
+  );
 
   // The bundled icon must be the real Cairn mark, not a placeholder.
   const bundledIcon = await readFile(join(bundledAssets, "cairn.svg"), "utf8");
