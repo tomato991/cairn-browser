@@ -9,7 +9,6 @@ import {
   type LinuxClient,
 } from "./client.js";
 import { execFile, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { invalid } from "./task-spaces.js";
 import {
@@ -110,10 +109,10 @@ function setWindowIcon(
   if (env.CAIRN_WINDOW_ICON === "0") return;
   const assets = assetsDirectory();
   if (!assets) return;
-  const icon256 = join(assets, "cairn-256.png");
-  const iconPath = existsSync(icon256)
-    ? icon256
-    : join(assets, "cairn-128.png");
+  // X11's 16-bit request length cap is 65,535 32-bit words (262,140 bytes);
+  // 256x256 RGBA is 65,538 words and overflows python-xlib without BIG-REQUESTS,
+  // while 128x128 is 16,386 words and fits every X11 server reliably.
+  const iconPath = join(assets, "cairn-128.png");
   try {
     const child = spawn(
       "python3",
