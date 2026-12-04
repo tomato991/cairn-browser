@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
@@ -8,10 +8,12 @@ import { fileURLToPath } from "node:url";
 
 import {
   DEFAULT_LIVE_URLS,
+  DEFAULT_PREFLIGHT_URLS,
   classifyErrorOutcome,
   detectPublicNetwork,
   isWafOrChallengeResponse,
   loadCairnVersion,
+  loadUrlFileTargets,
   parseLiveBenchArgs,
   runLiveWebBench,
 } from "./live-web-bench.mjs";
@@ -201,11 +203,28 @@ test("parseLiveBenchArgs parses defaults and flags accurately", () => {
   const defaults = parseLiveBenchArgs([]);
   assert.equal(defaults.timeoutMs, 5000);
   assert.equal(defaults.maxUrls, DEFAULT_LIVE_URLS.length);
-  assert.ok(DEFAULT_LIVE_URLS.length >= 12 && DEFAULT_LIVE_URLS.length <= 16);
+  assert.ok(DEFAULT_LIVE_URLS.length >= 30);
+  assert.equal(DEFAULT_PREFLIGHT_URLS.length, 2);
+  assert.equal(defaults.urlFile, null);
+  assert.equal(defaults.category, null);
+  assert.equal(defaults.compareEngines, false);
   assert.equal(defaults.noChrome, false);
   assert.equal(defaults.offlineFallback, false);
   assert.equal(defaults.requireNetwork, false);
   assert.equal(defaults.proxy, null);
+
+  const catCounts = {};
+  for (const entry of DEFAULT_LIVE_URLS) {
+    catCounts[entry.category] = (catCounts[entry.category] ?? 0) + 1;
+  }
+  assert.deepEqual(catCounts, {
+    "static-ssr": 5,
+    docs: 7,
+    "dev-platform": 5,
+    registry: 5,
+    spa: 6,
+    "status-page": 4,
+  });
 
   const parsed = parseLiveBenchArgs([
     "--out",
@@ -214,6 +233,11 @@ test("parseLiveBenchArgs parses defaults and flags accurately", () => {
     "3500",
     "--max-urls",
     "8",
+    "--url-file",
+    "targets.json",
+    "--category",
+    "docs,spa",
+    "--compare-engines",
     "--no-chrome",
     "--offline-fallback",
     "--require-network",
@@ -224,6 +248,9 @@ test("parseLiveBenchArgs parses defaults and flags accurately", () => {
   assert.ok(parsed.out.endsWith("artifacts/live.json"));
   assert.equal(parsed.timeoutMs, 3500);
   assert.equal(parsed.maxUrls, 8);
+  assert.ok(parsed.urlFile.endsWith("targets.json"));
+  assert.deepEqual(parsed.category, ["docs", "spa"]);
+  assert.equal(parsed.compareEngines, true);
   assert.equal(parsed.noChrome, true);
   assert.equal(parsed.offlineFallback, true);
   assert.equal(parsed.requireNetwork, true);
@@ -481,4 +508,158 @@ test("CLI --offline-fallback runs isolated local fixtures cleanly with zero leak
   } finally {
     await rm(workDir, { recursive: true, force: true });
   }
+});
+
+test("--url-file supports JSON/TXT with SSRF validation before probing, and --category filters + populates byCategory", async () => {
+  const workDir = await mkdtemp(join(tmpdir(), "cairn-live-bench-v2-"));
+  try {
+    const jsonFile = join(workDir, "targets.json");
+    await writeFile(
+      jsonFile,
+      JSON.stringify([
+        { id: "doc-1", category: "docs", url: "https://mock-docs.example/a" },
+        { id: "spa-1", category: "spa", url: "https://mock-spa.example/b" },
+        {
+          id: "ssr-1",
+          category: "static-ssr",
+          url: "https://mock-ssr.example/c",
+        },
+      ]),
+      "utf8",
+    );
+
+    const txtFile = join(workDir, "targets.txt");
+    await writeFile(
+      txtFile,
+      [
+        "# comment line",
+        "https://mock-ssr.example/c",
+        "docs https://mock-docs.example/a",
+        "custom-spa spa https://mock-spa.example/b",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const parsedJson = await loadUrlFileTargets(jsonFile);
+    assert.equal(parsedJson.length, 3);
+    const parsedTxt = await loadUrlFileTargets(txtFile);
+    assert.equal(parsedTxt.length, 3);
+    assert.equal(parsedTxt[2].id, "custom-spa");
+    assert.equal(parsedTxt[2].category, "spa");
+
+    // SSRF URLs in --url-file must fail BEFORE any preflight or target fetch
+    let probeCalled = false;
+    for (const badUrl of [
+      "http://127.0.0.1:8080/internal",
+      "http://169.254.169.254/latest/meta-data/",
+      "http://10.0.0.5/admin",
+      "file:///etc/passwd",
+    ]) {
+      const badFile = join(workDir, "bad.txt");
+      await writeFile(badFile, `${badUrl}\n`, "utf8");
+      await assert.rejects(
+        () =>
+          runLiveWebBench({
+            urlFile: badFile,
+            noChrome: true,
+            preflightFetchImpl: async () => {
+              probeCalled = true;
+              throw new Error("should not probe");
+            },
+          }),
+        /Blocked/,
+      );
+    }
+    assert.equal(probeCalled, false);
+
+    const mockFetch = async (url) => {
+      if (url.includes("/b")) {
+        return new Response(
+          `<!doctype html><html><head><title>SPA</title></head><body><div id="__nuxt"></div><script>document.getElementById("__nuxt").innerHTML = "<h1>Nuxt App</h1><button>Go</button>";</script></body></html>`,
+          { status: 200, headers: { "content-type": "text/html" } },
+        );
+      }
+      return new Response(
+        `<!doctype html><html><head><title>Doc</title></head><body><main><h1>Static Docs</h1><p>Content</p></main></body></html>`,
+        { status: 200, headers: { "content-type": "text/html" } },
+      );
+    };
+
+    const report = await runLiveWebBench({
+      urlFile: jsonFile,
+      category: "docs,spa",
+      noChrome: true,
+      timeoutMs: 2000,
+      preflightResult: {
+        checked: true,
+        reachable: true,
+        simulated: true,
+        probes: [],
+      },
+      fetchImpl: mockFetch,
+    });
+
+    assert.equal(report.counts.total, 2);
+    assert.equal(report.counts.ok, 1);
+    assert.equal(report.counts.escalated_ok, 1);
+    assert.ok(report.byCategory.docs);
+    assert.ok(report.byCategory.spa);
+    assert.equal(report.byCategory["static-ssr"], undefined);
+    assert.equal(report.byCategory.docs.total, 1);
+    assert.equal(report.byCategory.docs.ok, 1);
+    assert.equal(report.byCategory.docs.successRate, 1);
+    assert.equal(report.byCategory.spa.total, 1);
+    assert.equal(report.byCategory.spa.escalated_ok, 1);
+    assert.equal(report.byCategory.spa.routing.tier1Final, 1);
+  } finally {
+    await rm(workDir, { recursive: true, force: true });
+  }
+});
+
+test("--compare-engines evaluates fast-http vs worker-spa vs adaptive router in offline-fallback without fabricating liveNetworkVerified", async () => {
+  const mockTier2 = createMockTier2Engine();
+  const report = await runLiveWebBench({
+    simulateOffline: true,
+    offlineFallback: true,
+    compareEngines: true,
+    injectedTier2Engine: mockTier2,
+    timeoutMs: 4000,
+  });
+
+  assert.equal(report.mode, "offline-fallback");
+  assert.equal(report.networkUnavailable, true);
+  assert.equal(report.liveNetworkVerified, false);
+  assert.ok(report.byCategory["static-ssr"]);
+  assert.ok(report.byCategory.spa);
+
+  assert.ok(report.engineComparison);
+  assert.deepEqual(report.engineComparison.engines, [
+    "fast-http",
+    "worker-spa",
+    "adaptive",
+  ]);
+  assert.equal(report.engineComparison.tier2Available, true);
+  assert.equal(report.engineComparison.tier2Engine, "remote-cdp");
+
+  const fastSummary = report.engineComparison.summary["fast-http"];
+  const workerSummary = report.engineComparison.summary["worker-spa"];
+  const adaptiveSummary = report.engineComparison.summary.adaptive;
+
+  assert.equal(fastSummary.total, 7);
+  assert.equal(fastSummary.ok, 3);
+  assert.equal(fastSummary.escalation_required, 3);
+  assert.equal(fastSummary.waf_or_challenge, 1);
+
+  assert.equal(workerSummary.total, 7);
+  assert.equal(workerSummary.ok, 5);
+  assert.equal(workerSummary.escalation_required, 1);
+  assert.equal(workerSummary.waf_or_challenge, 1);
+
+  assert.equal(adaptiveSummary.total, 7);
+  assert.equal(adaptiveSummary.succeeded, 6);
+  assert.equal(adaptiveSummary.tier0Final, 3);
+  assert.equal(adaptiveSummary.tier1Final, 2);
+  assert.equal(adaptiveSummary.tier2Final, 2);
+  assert.equal(report.engineComparison.perTarget.length, 7);
+  assert.equal(mockTier2.stats.disposed, true);
 });

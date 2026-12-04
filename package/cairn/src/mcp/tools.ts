@@ -31,6 +31,20 @@ const statusSchema = {
   ],
   description: "Exact status, ok (2xx) or error (4xx/5xx/failed).",
 };
+const ENGINE_PREFERENCE_ENUM = [
+  "auto",
+  "fast-http",
+  "worker-spa",
+  "chrome-cdp",
+  "firefox-bidi",
+  "remote-cdp",
+  "external-proc",
+] as const;
+const enginePreferenceSchema = {
+  type: "string",
+  enum: [...ENGINE_PREFERENCE_ENUM],
+  description: "Preferred browser kernel.",
+};
 const verifySchema = {
   type: "object",
   properties: {
@@ -107,6 +121,10 @@ export const TOOLS: McpTool[] = [
           enum: ["shared", "ephemeral", "profile"],
           description: "Isolation tier for a new space.",
         },
+        enginePreference: {
+          ...enginePreferenceSchema,
+          description: "Preferred browser kernel for this space.",
+        },
         cookieBundleId: {
           type: "string",
           description: "Encrypted bundle ID for storage state import/export.",
@@ -130,15 +148,42 @@ export const TOOLS: McpTool[] = [
   },
   {
     name: "tabs",
-    description: `List, create, select or close managed tabs in the current space. ${CANCEL_NOTE}`,
+    description: `List, create, select, close, or speculatively fork managed tabs with write-barrier control in the current space. ${CANCEL_NOTE}`,
     inputSchema: {
       type: "object",
       properties: {
         action: {
           type: "string",
-          enum: ["list", "new", "close", "select"],
+          enum: [
+            "list",
+            "new",
+            "close",
+            "select",
+            "fork",
+            "fork_inspect",
+            "fork_commit",
+            "fork_discard",
+          ],
         },
         url: { type: "string", description: "URL for a new tab." },
+        writeBarrier: {
+          type: "string",
+          enum: ["block", "record", "allow"],
+          description: "Write-barrier policy for a speculative forked tab.",
+        },
+        speculativeBranchId: {
+          type: "string",
+          description: "Optional speculative branch identifier for fork.",
+        },
+        mutationIds: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional recorded mutation IDs to commit.",
+        },
+        discardAfterCommit: {
+          type: "boolean",
+          description: "Discard the forked branch after committing mutations.",
+        },
         page: locator.page,
         space: locator.space,
       },
@@ -161,6 +206,10 @@ export const TOOLS: McpTool[] = [
         },
         timeout: { type: "integer", minimum: 1, maximum: 30000 },
         settle: { type: "boolean", description: "Wait for quiet afterwards." },
+        enginePreference: {
+          ...enginePreferenceSchema,
+          description: "Preferred browser kernel for this navigation.",
+        },
         page: locator.page,
         space: locator.space,
       },
@@ -639,15 +688,29 @@ export const TOOLS: McpTool[] = [
   },
   {
     name: "playbook",
-    description: `List, compile, inspect, delete, or run deterministic parameterized Playbooks. ${CANCEL_NOTE}`,
+    description: `List, compile, inspect, delete, or run deterministic UI or distilled API Playbooks. ${CANCEL_NOTE}`,
     inputSchema: {
       type: "object",
       properties: {
         action: {
           type: "string",
-          enum: ["list", "compile", "run", "inspect", "delete"],
+          enum: [
+            "list",
+            "compile",
+            "run",
+            "inspect",
+            "delete",
+            "api_list",
+            "api_inspect",
+            "api_delete",
+            "api_run",
+          ],
         },
         id: { type: "string", description: "Playbook identifier." },
+        origin: {
+          type: "string",
+          description: "Optional origin filter for distilled API Playbooks.",
+        },
         name: {
           type: "string",
           description: "Human-readable name for compile.",

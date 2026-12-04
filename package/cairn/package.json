@@ -1,6 +1,6 @@
 {
   "name": "cairn-browser",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Cairn: a Linux Chrome/CDP host compatible with the ego-browser harness.",
   "type": "module",
@@ -35,6 +35,8 @@
     "agent-os:e2e": "node scripts/agent-os-e2e.mjs",
     "engine:e2e": "node scripts/engine-escalation-e2e.mjs",
     "worker-spa:e2e": "node scripts/worker-spa-e2e.mjs",
+    "firefox-bidi:e2e": "npm run build && node scripts/firefox-bidi-e2e.mjs",
+    "external-proc:check": "npm run build && node scripts/external-proc-selfcheck.mjs",
     "prepare": "if [ \"$CI\" = \"true\" ]; then exit 0; fi; cd ../.. && lefthook install",
     "style:check": "prettier --check \"src/**/*.{ts,mjs,js}\" \"scripts/**/*.{ts,mjs,js}\" package.json README.md",
     "typecheck": "tsc --noEmit",

@@ -91,20 +91,32 @@ and each page hash is recorded in the report.
 
 `live-web-bench.mjs` exercises Cairn's progressive three-tier router
 (`FastHttpDomEngine` Tier-0 → `WorkerSpaEngine` Tier-1 → optional headless
-Chrome `RemoteCdpEngine` Tier-2 with `--remote-debugging-port=0`) across 14
-login-free public URLs (static SSR, docs, news, package registries, developer
-platforms, and modern SPAs) over a direct connection by default (ignoring broken
-local proxy environment variables unless `--proxy <url>` is passed).
+Chrome `RemoteCdpEngine` Tier-2 with `--remote-debugging-port=0`) across 32
+login-free public URLs in 6 categories (`static-ssr`, `docs`, `dev-platform`,
+`registry`, `spa`, and `status-page`) over a direct connection by default
+(ignoring broken local proxy environment variables unless `--proxy <url>` is
+passed).
 
 ```sh
 npm run bench:live -- --out artifacts/live.json
 node scripts/bench/live-web-bench.mjs --max-urls 6 --no-chrome
-node scripts/bench/live-web-bench.mjs --simulate-offline --offline-fallback
+node scripts/bench/live-web-bench.mjs --category static-ssr,docs --no-chrome
+node scripts/bench/live-web-bench.mjs --url-file custom-urls.json --compare-engines
+node scripts/bench/live-web-bench.mjs --simulate-offline --offline-fallback --compare-engines
 ```
 
-Options: `--out <path>`, `--timeout-ms <ms>`, `--max-urls <n>`, `--no-chrome`,
+Options: `--out <path>`, `--timeout-ms <ms>`, `--max-urls <n>`,
+`--url-file <path>`, `--category <csv>`, `--compare-engines`, `--no-chrome`,
 `--offline-fallback`, `--require-network`, `--simulate-offline`, `--proxy <url>`.
 
+- **Custom URLs & category filtering**: `--url-file <json|txt>` loads custom
+  benchmark targets (validating every URL with `assertValidHttpUrl` before any
+  probe); `--category <csv>` filters targets by category; reports always include
+  a `byCategory` summary breakdown alongside `counts`, `routing`, and
+  `latencyMs`.
+- **Cross-engine comparison (`--compare-engines`)**: evaluates `fast-http`,
+  `worker-spa`, and the adaptive `HybridEngineRouter` (with optional Tier-2
+  availability) side-by-side and emits `engineComparison` in the JSON report.
 - **Honest preflight & fallback**: performs 2 lightweight connectivity probes at
   startup. If public network is unreachable:
   - default exits `0` with `mode: "live"`, `networkUnavailable: true`,
@@ -116,5 +128,5 @@ Options: `--out <path>`, `--timeout-ms <ms>`, `--max-urls <n>`, `--no-chrome`,
     `liveNetworkVerified: false`.
 - **No challenge bypass**: HTTP 401/403/429/451, Cloudflare Turnstile, and
   CAPTCHA pages are classified as `waf_or_challenge` and skipped without bypass.
-- **SSRF guard**: live runs enforce `allowLoopback: false` and
-  `allowPrivateNetwork: false`.
+- **SSRF guard**: live runs (and `--url-file` inputs) enforce
+  `allowLoopback: false` and `allowPrivateNetwork: false`.

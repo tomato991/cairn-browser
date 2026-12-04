@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { McpRuntime, creationOptions } from "../../dist/src/mcp/runtime.js";
+import {
+  TOOLS,
+  assertSafeToolSurface,
+  selectTools,
+} from "../../dist/src/mcp/tools.js";
 
 function fakePage(calls) {
   return {
@@ -273,4 +278,418 @@ test("snapshot explicit maxTokens wins over budgetKb", async () => {
   assert.deepEqual(calls, [
     ["snapshot", { mode: "interactive", budgetKb: 4, maxTokens: 777 }],
   ]);
+});
+
+test("assertSafeToolSurface preserves 17 tools, readonly subset, and closed schemas", () => {
+  assert.equal(TOOLS.length, 17);
+  assert.doesNotThrow(() => assertSafeToolSurface());
+  for (const tool of TOOLS) {
+    assert.equal(tool.inputSchema.additionalProperties, false, tool.name);
+  }
+  const readonly = selectTools({ EGO_MCP_READONLY: "1" }).map((t) => t.name);
+  assert.deepEqual(readonly, [
+    "snapshot",
+    "wait",
+    "network",
+    "screenshot",
+    "sense",
+    "extract",
+    "parallel",
+    "diagnose",
+  ]);
+  const playbookTool = TOOLS.find((t) => t.name === "playbook");
+  assert.ok(playbookTool);
+  for (const secretKey of [
+    "credentials",
+    "password",
+    "secret",
+    "token",
+    "apiKey",
+  ]) {
+    assert.equal(
+      secretKey in playbookTool.inputSchema.properties,
+      false,
+      `playbook must not accept ${secretKey}`,
+    );
+  }
+});
+
+test("enginePreference flows through creationOptions, task_space use, and navigate only when supplied", async () => {
+  assert.deepEqual(creationOptions({ enginePreference: "firefox-bidi" }), {
+    enginePreference: "firefox-bidi",
+  });
+  assert.deepEqual(creationOptions({ enginePreference: "bogus" }), {});
+
+  const gotoCalls = [];
+  const prefCalls = [];
+  const page = {
+    async setEnginePreference(pref) {
+      prefCalls.push(pref);
+    },
+    async goto(url, options) {
+      gotoCalls.push([url, options]);
+      return {};
+    },
+    async url() {
+      return "https://example.test/page";
+    },
+  };
+  const task = {
+    spaceId: 7,
+    name: "pref-space",
+    page: () => page,
+    pages: async () => [{ label: "p1" }],
+  };
+  const runtime = new McpRuntime({});
+  runtime.ready = true;
+  runtime.useSpace = async (_locator, opts) => {
+    assert.equal(opts.enginePreference, "worker-spa");
+    return task;
+  };
+  runtime.space = task;
+  runtime.pageLabel = "p1";
+
+  const useRes = await runtime.call(
+    "task_space",
+    { action: "use", name: "pref-space", enginePreference: "worker-spa" },
+    {},
+  );
+  assert.equal(useRes.isError, undefined);
+  assert.deepEqual(JSON.parse(useRes.text), {
+    space: { id: 7, name: "pref-space" },
+    page: "p1",
+    enginePreference: "worker-spa",
+  });
+
+  const navWithPref = await runtime.call(
+    "navigate",
+    { url: "https://example.test/page", enginePreference: "firefox-bidi" },
+    {},
+  );
+  assert.equal(navWithPref.isError, undefined);
+  assert.deepEqual(prefCalls, ["firefox-bidi"]);
+  assert.equal(gotoCalls[0][1].enginePreference, undefined);
+  assert.deepEqual(JSON.parse(navWithPref.text), {
+    url: "https://example.test/page",
+    page: "p1",
+    enginePreference: "firefox-bidi",
+  });
+
+  const navPlain = await runtime.call(
+    "navigate",
+    { url: "https://example.test/page" },
+    {},
+  );
+  assert.equal("enginePreference" in JSON.parse(navPlain.text), false);
+
+  const badNav = await runtime.call(
+    "navigate",
+    { url: "https://example.test/page", enginePreference: "unknown-kernel" },
+    {},
+  );
+  assert.equal(badNav.isError, true);
+  assert.match(badNav.text, /^\[EGO_INVALID_ARGUMENT\]/);
+});
+
+test("tabs fork lifecycle tracks forkedPages, resolves page, cleans up on dispose, and reports EGO_UNSUPPORTED", async () => {
+  // 1) Page without fork -> EGO_UNSUPPORTED
+  const { runtime: basicRuntime } = runtimeWithPage();
+  for (const action of [
+    "fork",
+    "fork_inspect",
+    "fork_commit",
+    "fork_discard",
+  ]) {
+    const unsupported = await basicRuntime.call("tabs", { action }, {});
+    assert.equal(unsupported.isError, true, action);
+    assert.match(unsupported.text, /^\[EGO_UNSUPPORTED\]/, action);
+  }
+
+  // 2) Page with full fork + write-barrier lifecycle
+  const events = [];
+  const makeForkedPage = (branchId) => ({
+    id: `fork-${branchId}`,
+    branchId,
+    async url() {
+      return "https://fork.test/cart";
+    },
+    async title() {
+      return "Forked Cart";
+    },
+    async snapshot(opts) {
+      events.push(["fork_snapshot", branchId, opts]);
+      return `fork-snap:${branchId}`;
+    },
+    async inspectWriteBarrier() {
+      events.push(["fork_inspect", branchId]);
+      return {
+        branchId,
+        policy: "block",
+        active: true,
+        discarded: false,
+        blockedCount: 1,
+        recordedCount: 1,
+        committedCount: 0,
+        mutations: [
+          { id: "mut-1", method: "POST", url: "https://fork.test/buy" },
+        ],
+      };
+    },
+    async commitWriteBarrierMutations(opts) {
+      events.push(["fork_commit", branchId, opts]);
+      return {
+        branchId,
+        committed: 1,
+        failed: 0,
+        outcomes: [
+          {
+            id: "mut-1",
+            method: "POST",
+            url: "https://fork.test/buy",
+            ok: true,
+            status: 200,
+          },
+        ],
+      };
+    },
+    async discardFork() {
+      events.push(["fork_discard", branchId]);
+      return {
+        branchId,
+        policy: "block",
+        active: false,
+        discarded: true,
+        blockedCount: 1,
+        recordedCount: 0,
+        committedCount: 1,
+        mutations: [],
+      };
+    },
+    async close() {
+      events.push(["fork_close", branchId]);
+    },
+  });
+
+  const mainPage = {
+    async fork(opts) {
+      events.push(["fork", opts]);
+      return makeForkedPage(opts.speculativeBranchId ?? "br-1");
+    },
+    async snapshot() {
+      return "main-snap";
+    },
+  };
+  const task = {
+    spaceId: 9,
+    name: "fork-space",
+    page(label) {
+      assert.equal(label, "p1");
+      return mainPage;
+    },
+    pages: async () => [{ label: "p1" }],
+    tabs: async () => [
+      {
+        label: "p1",
+        title: "Main",
+        url: "https://fork.test",
+        active: true,
+        page: mainPage,
+      },
+    ],
+  };
+
+  const runtime = new McpRuntime({});
+  runtime.ready = true;
+  runtime.space = task;
+  runtime.pageLabel = "p1";
+
+  const forkRes = await runtime.call(
+    "tabs",
+    { action: "fork", writeBarrier: "record", speculativeBranchId: "br-alpha" },
+    {},
+  );
+  assert.equal(forkRes.isError, undefined);
+  const forkInfo = JSON.parse(forkRes.text);
+  assert.equal(forkInfo.branchId, "br-alpha");
+  assert.equal(forkInfo.parentPage, "p1");
+
+  // Active page now resolves to the forked page
+  const snapRes = await runtime.call("snapshot", { mode: "text" }, {});
+  assert.match(snapRes.text, /fork-snap:br-alpha/);
+
+  const listRes = await runtime.call("tabs", { action: "list" }, {});
+  const listed = JSON.parse(listRes.text);
+  assert.equal(listed.length, 2);
+  assert.equal(listed[1].forked, true);
+
+  const inspectRes = await runtime.call("tabs", { action: "fork_inspect" }, {});
+  assert.equal(JSON.parse(inspectRes.text).blockedCount, 1);
+
+  const commitRes = await runtime.call(
+    "tabs",
+    { action: "fork_commit", mutationIds: ["mut-1"], discardAfterCommit: true },
+    {},
+  );
+  assert.equal(JSON.parse(commitRes.text).committed, 1);
+
+  // Fork another branch and verify dispose() cleans it up
+  await runtime.call(
+    "tabs",
+    { action: "fork", writeBarrier: "block", speculativeBranchId: "br-beta" },
+    {},
+  );
+  await runtime.dispose();
+  assert.ok(events.some((e) => e[0] === "fork_discard" && e[1] === "br-beta"));
+  assert.ok(events.some((e) => e[0] === "fork_close" && e[1] === "br-beta"));
+});
+
+test("playbook api_* actions support list, inspect, delete, and api_run with credentialProvider and SSRF defaults", async () => {
+  const sampleRecord = {
+    schemaVersion: "2.0",
+    id: "pb-api-1",
+    name: "Fetch Orders",
+    origin: "https://api.example.test",
+    version: 1,
+    createdAtMs: 1000,
+    updatedAtMs: 1000,
+    healCount: 0,
+    stats: { runs: 0, fastHits: 0, heals: 0, failures: 0 },
+    playbook: {
+      schemaVersion: "1.0",
+      id: "pb-api-1",
+      name: "Fetch Orders",
+      origin: "https://api.example.test",
+      createdAtMs: 1000,
+      sourceEngine: "fast-http",
+      inputParams: ["orderId"],
+      credentialRefs: ["cred:bearer:orders"],
+      steps: [],
+      sourceTraceCount: 1,
+      recordedBrowserElapsedMs: 1200,
+    },
+  };
+  const deletedIds = [];
+  const healCalls = [];
+  const credContexts = [];
+  const fakeStore = {
+    baseDir: "/tmp/unused",
+    async list(filter) {
+      if (filter?.origin && filter.origin !== sampleRecord.origin) return [];
+      return [
+        {
+          id: sampleRecord.id,
+          name: sampleRecord.name,
+          origin: sampleRecord.origin,
+          version: 1,
+          stepCount: 0,
+          healCount: 0,
+          updatedAtMs: 1000,
+          inputParams: ["orderId"],
+          credentialRefs: ["cred:bearer:orders"],
+        },
+      ];
+    },
+    async get(id) {
+      return id === sampleRecord.id ? sampleRecord : undefined;
+    },
+    async save() {
+      return sampleRecord;
+    },
+    async delete(id) {
+      deletedIds.push(id);
+      return id === sampleRecord.id;
+    },
+  };
+  const fakeHealRunner = async (opts) => {
+    healCalls.push(opts);
+    return {
+      ok: true,
+      mode: "fast_replay",
+      playbookId: opts.playbookId,
+      playbookVersion: 1,
+      healed: false,
+      elapsedMs: 12,
+      recordedBrowserElapsedMs: 1200,
+      speedupRatio: 100,
+    };
+  };
+
+  const runtime = new McpRuntime({
+    causalPlaybookStore: fakeStore,
+    causalHealRunner: fakeHealRunner,
+    credentialProvider: async (ctx) => {
+      credContexts.push(ctx);
+      return { "cred:bearer:orders": "host-injected-secret" };
+    },
+  });
+  runtime.ready = true;
+
+  const listAll = JSON.parse(
+    (await runtime.call("playbook", { action: "api_list" }, {})).text,
+  );
+  assert.equal(listAll.playbooks.length, 1);
+
+  const listFiltered = JSON.parse(
+    (
+      await runtime.call(
+        "playbook",
+        { action: "api_list", origin: "https://other.test" },
+        {},
+      )
+    ).text,
+  );
+  assert.equal(listFiltered.playbooks.length, 0);
+
+  const inspected = JSON.parse(
+    (
+      await runtime.call(
+        "playbook",
+        { action: "api_inspect", id: "pb-api-1" },
+        {},
+      )
+    ).text,
+  );
+  assert.equal(inspected.id, "pb-api-1");
+
+  const runRes = await runtime.call(
+    "playbook",
+    {
+      action: "api_run",
+      id: "pb-api-1",
+      runParams: { orderId: "ord-42" },
+      autoHeal: true,
+    },
+    {},
+  );
+  assert.equal(runRes.isError, undefined);
+  assert.equal(JSON.parse(runRes.text).mode, "fast_replay");
+  assert.equal(credContexts.length, 1);
+  assert.deepEqual(credContexts[0].credentialRefs, ["cred:bearer:orders"]);
+  assert.equal(healCalls[0].replayOpts.allowLoopback, false);
+  assert.equal(healCalls[0].replayOpts.allowPrivateNetwork, false);
+  assert.deepEqual(healCalls[0].replayOpts.credentials, {
+    "cred:bearer:orders": "host-injected-secret",
+  });
+  assert.deepEqual(healCalls[0].inputs, { orderId: "ord-42" });
+  assert.equal(healCalls[0].autoHeal, true);
+
+  const delRes = JSON.parse(
+    (
+      await runtime.call(
+        "playbook",
+        { action: "api_delete", id: "pb-api-1" },
+        {},
+      )
+    ).text,
+  );
+  assert.equal(delRes.deleted, true);
+  assert.deepEqual(deletedIds, ["pb-api-1"]);
+
+  const missingId = await runtime.call(
+    "playbook",
+    { action: "api_inspect" },
+    {},
+  );
+  assert.equal(missingId.isError, true);
+  assert.match(missingId.text, /^\[EGO_INVALID_ARGUMENT\]/);
 });

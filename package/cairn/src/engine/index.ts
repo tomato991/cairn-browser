@@ -86,6 +86,15 @@ export {
   type ReplayPlaybookOptions,
 } from "./causal-api-tap.js";
 export {
+  CAUSAL_PLAYBOOK_SCHEMA_VERSION,
+  CausalPlaybookStoreV2,
+  assertZeroPlaintextPlaybook,
+  getDefaultCausalPlaybookStore,
+  resolveCausalPlaybookDir,
+  runDistilledOrHeal,
+  validateResponseAgainstSchema,
+} from "./causal-playbook-store.js";
+export {
   WsLiteClient,
   connectWebSocket,
   discoverJsonEndpoint,
