@@ -93,3 +93,36 @@ Options: `--out <path>`, `--timeout-ms <ms>`, `--max-urls <n>`, `--url-file <pat
   - Treat any report with `liveNetworkVerified: false` as an offline/sandbox fallback sanity run rather than live internet proof; genuine public-web claims require an online run with `--require-network` yielding `liveNetworkVerified: true`.
 - **No challenge bypass**: HTTP `401`/`403`/`429`/`451`, Cloudflare Turnstile, and CAPTCHA pages are classified as `waf_or_challenge` and skipped without bypass.
 - **SSRF guard**: live runs (and `--url-file` inputs) enforce `allowLoopback: false` and `allowPrivateNetwork: false`.
+
+### Verified 32-Site Online Baseline (`scripts/bench/artifacts/live-web-latest.json`)
+
+- **Timestamp & Environment**: `2026-12-04T23:29:48.685Z`, Node `v22.23.5` (`NODE_USE_ENV_PROXY=1`), Tier-2 headless Chrome `remote-cdp` via `--proxy http://127.0.0.1:7890`, `--require-network --timeout-ms 12000`, `liveNetworkVerified: true`.
+- **Command**:
+  ```sh
+  env http_proxy=http://127.0.0.1:7890 https_proxy=http://127.0.0.1:7890 all_proxy=socks5h://127.0.0.1:7890 \
+      HTTP_PROXY=http://127.0.0.1:7890 HTTPS_PROXY=http://127.0.0.1:7890 ALL_PROXY=socks5h://127.0.0.1:7890 \
+      NODE_USE_ENV_PROXY=1 npm run bench:live -- --require-network --timeout-ms 12000 \
+      --proxy http://127.0.0.1:7890 --out scripts/bench/artifacts/live-web-latest.json
+  ```
+- **Overall Results (`counts.total = 32`)**:
+  - **Succeeded**: `27 / 32` (`84.4%` — `26` `ok` on Tier-0 `fast-http`, `1` `escalated_ok` on Tier-1 `worker-spa`)
+  - **WAF / Challenge**: `5 / 32` (`waf_or_challenge`, all escalated to Tier-2 `remote-cdp` and skipped without bypass)
+  - **Network Error / Timeout**: `0` `network_error`, `0` `timeout`
+  - **Escalations**: `6 / 32` (`18.75%`: `1` Tier-0 -> Tier-1, `5` Tier-0 -> Tier-2)
+  - **Latency (all 32)**: mean `1121.20 ms`, median (`p50`) `632.35 ms`, `p95` `4855.24 ms`, min `81.18 ms`, max `5402.80 ms`
+  - **Latency (succeeded 27)**: mean `601.15 ms`, median (`p50`) `595.68 ms`, `p95` `1200.22 ms`, min `81.18 ms`, max `1435.19 ms`
+  - **Estimated Memory Saved vs. Unconditional Chrome**: `4815 MB`
+
+| Category       | Total | Succeeded |  Ok | Escalated Ok | WAF / Challenge | Timeout | Final Tiers (`T0 / T1 / T2`) | Overall `p50` / `p95` (ms) | Succeeded `p50` / `p95` (ms) |
+| -------------- | ----: | --------: | --: | -----------: | --------------: | ------: | ---------------------------- | -------------------------: | ---------------------------: |
+| `static-ssr`   |     5 |         5 |   5 |            0 |               0 |       0 | `5 / 0 / 0`                  |            851.52 / 872.89 |              851.52 / 872.89 |
+| `docs`         |     7 |         7 |   7 |            0 |               0 |       0 | `7 / 0 / 0`                  |            324.88 / 616.54 |              324.88 / 616.54 |
+| `dev-platform` |     5 |         4 |   4 |            0 |               1 |       0 | `4 / 0 / 1`                  |          1200.22 / 2189.21 |            1001.79 / 1435.19 |
+| `registry`     |     5 |         4 |   3 |            1 |               1 |       0 | `3 / 1 / 1`                  |           739.36 / 2927.88 |              660.34 / 762.62 |
+| `spa`          |     6 |         6 |   6 |            0 |               0 |       0 | `6 / 0 / 0`                  |            340.51 / 424.52 |              340.51 / 424.52 |
+| `status-page`  |     4 |         1 |   1 |            0 |               3 |       0 | `1 / 0 / 3`                  |          4271.99 / 5402.80 |            1065.95 / 1065.95 |
+
+- **Honest Failure & Interstitial Notes**:
+  - `waf_or_challenge` (`5`): `gitlab-explore` (`human_gate` reCAPTCHA, `2189.21 ms`), `npm-acorn` (`http_status_403` Cloudflare `Just a moment...`, `2927.88 ms`), `github-status` (`human_gate` reCAPTCHA/sitekey, `5402.80 ms`), `npm-status` (`human_gate` reCAPTCHA/sitekey, `4271.99 ms`), and `python-status` (`human_gate` reCAPTCHA/sitekey, `4855.24 ms`).
+  - `escalated_ok` (`1`): `crates-serde` (`https://crates.io/crates/serde`) escalated Tier-0 -> Tier-1 `worker-spa` (`empty_interactive_tree`, `739.36 ms`, `httpStatus: 200`, `nodeCount: 0`).
+  - JS bot-check HTTP 200 interstitials: `codeberg-explore` (`"Cookie monster!"`, `nodeCount: 1`, `1001.79 ms`) and `kernel-git` (`"Making sure you're not a bot!"`, `nodeCount: 9`, `503.05 ms`) returned HTTP 200 interstitial pages that passed `fast-http` without triggering `waf_or_challenge` classification.

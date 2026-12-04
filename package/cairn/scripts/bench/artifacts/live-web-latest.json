@@ -1,0 +1,1076 @@
+{
+  "schemaVersion": "1.0",
+  "cairnVersion": "1.1.0",
+  "timestamp": "2026-12-04T23:29:48.685Z",
+  "mode": "live",
+  "status": "ok",
+  "liveNetworkVerified": true,
+  "networkUnavailable": false,
+  "tier2Available": true,
+  "tier2Engine": "remote-cdp",
+  "config": {
+    "maxUrls": 32,
+    "timeoutMs": 12000,
+    "urlFile": null,
+    "category": null,
+    "compareEngines": false,
+    "noChrome": false,
+    "offlineFallback": false,
+    "requireNetwork": true,
+    "allowLoopback": false,
+    "allowPrivateNetwork": false,
+    "proxy": "http://127.0.0.1:7890"
+  },
+  "preflight": {
+    "checked": true,
+    "reachable": true,
+    "simulated": false,
+    "probes": [
+      {
+        "url": "https://example.com/",
+        "ok": true,
+        "status": 200,
+        "elapsedMs": 369,
+        "error": null
+      },
+      {
+        "url": "https://www.iana.org/domains/reserved",
+        "ok": true,
+        "status": 200,
+        "elapsedMs": 364.06,
+        "error": null
+      }
+    ]
+  },
+  "counts": {
+    "total": 32,
+    "succeeded": 27,
+    "ok": 26,
+    "escalated_ok": 1,
+    "waf_or_challenge": 5,
+    "network_error": 0,
+    "timeout": 0
+  },
+  "routing": {
+    "tier0Final": 26,
+    "tier1Final": 1,
+    "tier2Final": 5,
+    "byFinalEngine": {
+      "fast-http": 26,
+      "remote-cdp": 5,
+      "worker-spa": 1
+    },
+    "escalatedCount": 6,
+    "escalationRate": 0.1875
+  },
+  "latencyMs": {
+    "overall": {
+      "samples": 32,
+      "meanMs": 1121.196,
+      "p50Ms": 632.35,
+      "p95Ms": 4855.24,
+      "minMs": 81.18,
+      "maxMs": 5402.8
+    },
+    "succeededOnly": {
+      "samples": 27,
+      "meanMs": 601.154,
+      "p50Ms": 595.68,
+      "p95Ms": 1200.22,
+      "minMs": 81.18,
+      "maxMs": 1435.19
+    },
+    "byFinalEngine": {
+      "fast-http": {
+        "samples": 26,
+        "meanMs": 595.838,
+        "p50Ms": 594.47,
+        "p95Ms": 1200.22,
+        "minMs": 81.18,
+        "maxMs": 1435.19
+      },
+      "remote-cdp": {
+        "samples": 5,
+        "meanMs": 3929.424,
+        "p50Ms": 4271.99,
+        "p95Ms": 5402.8,
+        "minMs": 2189.21,
+        "maxMs": 5402.8
+      },
+      "worker-spa": {
+        "samples": 1,
+        "meanMs": 739.36,
+        "p50Ms": 739.36,
+        "p95Ms": 739.36,
+        "minMs": 739.36,
+        "maxMs": 739.36
+      }
+    }
+  },
+  "byCategory": {
+    "static-ssr": {
+      "total": 5,
+      "succeeded": 5,
+      "ok": 5,
+      "escalated_ok": 0,
+      "waf_or_challenge": 0,
+      "network_error": 0,
+      "timeout": 0,
+      "successRate": 1,
+      "routing": {
+        "tier0Final": 5,
+        "tier1Final": 0,
+        "tier2Final": 0,
+        "byFinalEngine": {
+          "fast-http": 5
+        },
+        "escalatedCount": 0,
+        "escalationRate": 0
+      },
+      "latencyMs": {
+        "overall": {
+          "samples": 5,
+          "meanMs": 661.77,
+          "p50Ms": 851.52,
+          "p95Ms": 872.89,
+          "minMs": 92.19,
+          "maxMs": 872.89
+        },
+        "succeededOnly": {
+          "samples": 5,
+          "meanMs": 661.77,
+          "p50Ms": 851.52,
+          "p95Ms": 872.89,
+          "minMs": 92.19,
+          "maxMs": 872.89
+        }
+      }
+    },
+    "docs": {
+      "total": 7,
+      "succeeded": 7,
+      "ok": 7,
+      "escalated_ok": 0,
+      "waf_or_challenge": 0,
+      "network_error": 0,
+      "timeout": 0,
+      "successRate": 1,
+      "routing": {
+        "tier0Final": 7,
+        "tier1Final": 0,
+        "tier2Final": 0,
+        "byFinalEngine": {
+          "fast-http": 7
+        },
+        "escalatedCount": 0,
+        "escalationRate": 0
+      },
+      "latencyMs": {
+        "overall": {
+          "samples": 7,
+          "meanMs": 405.267,
+          "p50Ms": 324.88,
+          "p95Ms": 616.54,
+          "minMs": 81.18,
+          "maxMs": 616.54
+        },
+        "succeededOnly": {
+          "samples": 7,
+          "meanMs": 405.267,
+          "p50Ms": 324.88,
+          "p95Ms": 616.54,
+          "minMs": 81.18,
+          "maxMs": 616.54
+        }
+      }
+    },
+    "dev-platform": {
+      "total": 5,
+      "succeeded": 4,
+      "ok": 4,
+      "escalated_ok": 0,
+      "waf_or_challenge": 1,
+      "network_error": 0,
+      "timeout": 0,
+      "successRate": 0.8,
+      "routing": {
+        "tier0Final": 4,
+        "tier1Final": 0,
+        "tier2Final": 1,
+        "byFinalEngine": {
+          "fast-http": 4,
+          "remote-cdp": 1
+        },
+        "escalatedCount": 1,
+        "escalationRate": 0.2
+      },
+      "latencyMs": {
+        "overall": {
+          "samples": 5,
+          "meanMs": 1265.892,
+          "p50Ms": 1200.22,
+          "p95Ms": 2189.21,
+          "minMs": 503.05,
+          "maxMs": 2189.21
+        },
+        "succeededOnly": {
+          "samples": 4,
+          "meanMs": 1035.063,
+          "p50Ms": 1001.79,
+          "p95Ms": 1435.19,
+          "minMs": 503.05,
+          "maxMs": 1435.19
+        }
+      }
+    },
+    "registry": {
+      "total": 5,
+      "succeeded": 4,
+      "ok": 3,
+      "escalated_ok": 1,
+      "waf_or_challenge": 1,
+      "network_error": 0,
+      "timeout": 0,
+      "successRate": 0.8,
+      "routing": {
+        "tier0Final": 3,
+        "tier1Final": 1,
+        "tier2Final": 1,
+        "byFinalEngine": {
+          "fast-http": 3,
+          "remote-cdp": 1,
+          "worker-spa": 1
+        },
+        "escalatedCount": 2,
+        "escalationRate": 0.4
+      },
+      "latencyMs": {
+        "overall": {
+          "samples": 5,
+          "meanMs": 1145.112,
+          "p50Ms": 739.36,
+          "p95Ms": 2927.88,
+          "minMs": 635.36,
+          "maxMs": 2927.88
+        },
+        "succeededOnly": {
+          "samples": 4,
+          "meanMs": 699.42,
+          "p50Ms": 660.34,
+          "p95Ms": 762.62,
+          "minMs": 635.36,
+          "maxMs": 762.62
+        }
+      }
+    },
+    "spa": {
+      "total": 6,
+      "succeeded": 6,
+      "ok": 6,
+      "escalated_ok": 0,
+      "waf_or_challenge": 0,
+      "network_error": 0,
+      "timeout": 0,
+      "successRate": 1,
+      "routing": {
+        "tier0Final": 6,
+        "tier1Final": 0,
+        "tier2Final": 0,
+        "byFinalEngine": {
+          "fast-http": 6
+        },
+        "escalatedCount": 0,
+        "escalationRate": 0
+      },
+      "latencyMs": {
+        "overall": {
+          "samples": 6,
+          "meanMs": 346.927,
+          "p50Ms": 340.51,
+          "p95Ms": 424.52,
+          "minMs": 309.65,
+          "maxMs": 424.52
+        },
+        "succeededOnly": {
+          "samples": 6,
+          "meanMs": 346.927,
+          "p50Ms": 340.51,
+          "p95Ms": 424.52,
+          "minMs": 309.65,
+          "maxMs": 424.52
+        }
+      }
+    },
+    "status-page": {
+      "total": 4,
+      "succeeded": 1,
+      "ok": 1,
+      "escalated_ok": 0,
+      "waf_or_challenge": 3,
+      "network_error": 0,
+      "timeout": 0,
+      "successRate": 0.25,
+      "routing": {
+        "tier0Final": 1,
+        "tier1Final": 0,
+        "tier2Final": 3,
+        "byFinalEngine": {
+          "remote-cdp": 3,
+          "fast-http": 1
+        },
+        "escalatedCount": 3,
+        "escalationRate": 0.75
+      },
+      "latencyMs": {
+        "overall": {
+          "samples": 4,
+          "meanMs": 3898.995,
+          "p50Ms": 4271.99,
+          "p95Ms": 5402.8,
+          "minMs": 1065.95,
+          "maxMs": 5402.8
+        },
+        "succeededOnly": {
+          "samples": 1,
+          "meanMs": 1065.95,
+          "p50Ms": 1065.95,
+          "p95Ms": 1065.95,
+          "minMs": 1065.95,
+          "maxMs": 1065.95
+        }
+      }
+    }
+  },
+  "routerTelemetry": {
+    "tier0Count": 32,
+    "tier1Count": 1,
+    "tier0ToTier1Count": 1,
+    "tier1ToTier2Count": 0,
+    "remoteCdpCount": 5,
+    "firefoxBiDiCount": 0,
+    "externalProcCount": 0,
+    "escalatedCount": 6,
+    "directChromeCount": 0,
+    "forkCount": 0,
+    "avgForkMs": 0,
+    "totalEscalationMs": 16923,
+    "avgEscalationMs": 2820.5,
+    "savedMemoryMbEst": 4815,
+    "escalationHistory": [
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "remote-cdp",
+        "reason": "human_gate",
+        "detail": "Human verification / CAPTCHA gate detected (captcha:recaptcha)",
+        "url": "https://gitlab.com/explore/projects/active",
+        "elapsedMs": 1506,
+        "cookiesTransferred": 11,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "remote-cdp",
+        "reason": "waf_challenge",
+        "detail": "WAF / bot challenge detected (header:cf-mitigated, cloudflare:challenge_platform, cloudflare:just_a_moment)",
+        "url": "https://www.npmjs.com/package/acorn",
+        "elapsedMs": 2603,
+        "cookiesTransferred": 13,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "empty_interactive_tree",
+        "detail": "Empty interactive tree with <noscript> fallback",
+        "url": "https://crates.io/crates/serde",
+        "elapsedMs": 285,
+        "cookiesTransferred": 13,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "remote-cdp",
+        "reason": "human_gate",
+        "detail": "Human verification / CAPTCHA gate detected (captcha:recaptcha, captcha:sitekey)",
+        "url": "https://www.githubstatus.com/",
+        "elapsedMs": 4880,
+        "cookiesTransferred": 13,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "remote-cdp",
+        "reason": "human_gate",
+        "detail": "Human verification / CAPTCHA gate detected (captcha:recaptcha, captcha:sitekey)",
+        "url": "https://status.npmjs.org/",
+        "elapsedMs": 3741,
+        "cookiesTransferred": 13,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "remote-cdp",
+        "reason": "human_gate",
+        "detail": "Human verification / CAPTCHA gate detected (captcha:recaptcha, captcha:sitekey)",
+        "url": "https://status.python.org/",
+        "elapsedMs": 3908,
+        "cookiesTransferred": 13,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      }
+    ]
+  },
+  "results": [
+    {
+      "id": "example",
+      "category": "static-ssr",
+      "url": "https://example.com/",
+      "finalUrl": "https://example.com/",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "Example Domain",
+      "elapsedMs": 92.19,
+      "nodeCount": 1,
+      "estimatedTokens": 74,
+      "error": null
+    },
+    {
+      "id": "wikipedia-web-browser",
+      "category": "static-ssr",
+      "url": "https://en.wikipedia.org/wiki/Web_browser",
+      "finalUrl": "https://en.wikipedia.org/wiki/Web_browser",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "Web browser - Wikipedia",
+      "elapsedMs": 859.9,
+      "nodeCount": 1533,
+      "estimatedTokens": 32325,
+      "error": null
+    },
+    {
+      "id": "hacker-news",
+      "category": "static-ssr",
+      "url": "https://news.ycombinator.com/",
+      "finalUrl": "https://news.ycombinator.com/",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "Hacker News",
+      "elapsedMs": 632.35,
+      "nodeCount": 299,
+      "estimatedTokens": 6659,
+      "error": null
+    },
+    {
+      "id": "lobsters",
+      "category": "static-ssr",
+      "url": "https://lobste.rs/",
+      "finalUrl": "https://lobste.rs/",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "Lobsters",
+      "elapsedMs": 851.52,
+      "nodeCount": 285,
+      "estimatedTokens": 4807,
+      "error": null
+    },
+    {
+      "id": "rfc-editor-9110",
+      "category": "static-ssr",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+      "finalUrl": "https://www.rfc-editor.org/rfc/rfc9110.html",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "RFC 9110: HTTP Semantics",
+      "elapsedMs": 872.89,
+      "nodeCount": 6490,
+      "estimatedTokens": 120359,
+      "error": null
+    },
+    {
+      "id": "iana-reserved",
+      "category": "docs",
+      "url": "https://www.iana.org/domains/reserved",
+      "finalUrl": "https://www.iana.org/domains/reserved",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "IANA-managed Reserved Domains",
+      "elapsedMs": 81.18,
+      "nodeCount": 125,
+      "estimatedTokens": 2199,
+      "error": null
+    },
+    {
+      "id": "mdn-html",
+      "category": "docs",
+      "url": "https://developer.mozilla.org/en-US/docs/Web/HTML",
+      "finalUrl": "https://developer.mozilla.org/en-US/docs/Web/HTML",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "HTML: HyperText Markup Language | MDN",
+      "elapsedMs": 324.88,
+      "nodeCount": 547,
+      "estimatedTokens": 10448,
+      "error": null
+    },
+    {
+      "id": "nodejs",
+      "category": "docs",
+      "url": "https://nodejs.org/en",
+      "finalUrl": "https://nodejs.org/en",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "Node.js — Run JavaScript Everywhere",
+      "elapsedMs": 594.47,
+      "nodeCount": 131,
+      "estimatedTokens": 2097,
+      "error": null
+    },
+    {
+      "id": "github-docs",
+      "category": "docs",
+      "url": "https://docs.github.com/en",
+      "finalUrl": "https://docs.github.com/en",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "GitHub Docs",
+      "elapsedMs": 320.49,
+      "nodeCount": 95,
+      "estimatedTokens": 1621,
+      "error": null
+    },
+    {
+      "id": "python-docs",
+      "category": "docs",
+      "url": "https://docs.python.org/3/",
+      "finalUrl": "https://docs.python.org/3/",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "Python 3.15.2 documentation",
+      "elapsedMs": 303.63,
+      "nodeCount": 127,
+      "estimatedTokens": 2328,
+      "error": null
+    },
+    {
+      "id": "rust-lang",
+      "category": "docs",
+      "url": "https://www.rust-lang.org/",
+      "finalUrl": "https://rust-lang.org/",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "Rust Programming Language",
+      "elapsedMs": 616.54,
+      "nodeCount": 76,
+      "estimatedTokens": 1972,
+      "error": null
+    },
+    {
+      "id": "go-dev-doc",
+      "category": "docs",
+      "url": "https://go.dev/doc/",
+      "finalUrl": "https://go.dev/doc/",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "Documentation - The Go Programming Language",
+      "elapsedMs": 595.68,
+      "nodeCount": 339,
+      "estimatedTokens": 8343,
+      "error": null
+    },
+    {
+      "id": "github-explore",
+      "category": "dev-platform",
+      "url": "https://github.com/explore",
+      "finalUrl": "https://github.com/explore",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "Explore GitHub · GitHub",
+      "elapsedMs": 1435.19,
+      "nodeCount": 378,
+      "estimatedTokens": 7535,
+      "error": null
+    },
+    {
+      "id": "github-trending",
+      "category": "dev-platform",
+      "url": "https://github.com/trending",
+      "finalUrl": "https://github.com/trending",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "Trending repositories on GitHub today · GitHub",
+      "elapsedMs": 1200.22,
+      "nodeCount": 1302,
+      "estimatedTokens": 19568,
+      "error": null
+    },
+    {
+      "id": "gitlab-explore",
+      "category": "dev-platform",
+      "url": "https://gitlab.com/explore",
+      "finalUrl": "https://gitlab.com/explore/projects/active",
+      "initialEngine": "fast-http",
+      "finalEngine": "remote-cdp",
+      "escalated": true,
+      "escalationPath": [
+        "fast-http",
+        "remote-cdp"
+      ],
+      "escalationReason": "human_gate",
+      "outcome": "waf_or_challenge",
+      "httpStatus": 200,
+      "title": "Explore projects · GitLab",
+      "elapsedMs": 2189.21,
+      "nodeCount": 0,
+      "estimatedTokens": 0,
+      "error": "Challenge/block detected (human_gate); skipped without bypass"
+    },
+    {
+      "id": "codeberg-explore",
+      "category": "dev-platform",
+      "url": "https://codeberg.org/explore/repos",
+      "finalUrl": "https://codeberg.org/explore/repos",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "Cookie monster!",
+      "elapsedMs": 1001.79,
+      "nodeCount": 1,
+      "estimatedTokens": 13,
+      "error": null
+    },
+    {
+      "id": "kernel-git",
+      "category": "dev-platform",
+      "url": "https://git.kernel.org/",
+      "finalUrl": "https://git.kernel.org/",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "Making sure you're not a bot!",
+      "elapsedMs": 503.05,
+      "nodeCount": 9,
+      "estimatedTokens": 220,
+      "error": null
+    },
+    {
+      "id": "pypi-requests",
+      "category": "registry",
+      "url": "https://pypi.org/project/requests/",
+      "finalUrl": "https://pypi.org/project/requests/",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "requests · PyPI",
+      "elapsedMs": 660.34,
+      "nodeCount": 1026,
+      "estimatedTokens": 18886,
+      "error": null
+    },
+    {
+      "id": "npm-acorn",
+      "category": "registry",
+      "url": "https://www.npmjs.com/package/acorn",
+      "finalUrl": "https://www.npmjs.com/package/acorn",
+      "initialEngine": "fast-http",
+      "finalEngine": "remote-cdp",
+      "escalated": true,
+      "escalationPath": [
+        "fast-http",
+        "remote-cdp"
+      ],
+      "escalationReason": "waf_challenge",
+      "outcome": "waf_or_challenge",
+      "httpStatus": 403,
+      "title": "Just a moment...",
+      "elapsedMs": 2927.88,
+      "nodeCount": 0,
+      "estimatedTokens": 0,
+      "error": "Challenge/block detected (http_status_403); skipped without bypass"
+    },
+    {
+      "id": "crates-serde",
+      "category": "registry",
+      "url": "https://crates.io/crates/serde",
+      "finalUrl": "https://crates.io/crates/serde",
+      "initialEngine": "fast-http",
+      "finalEngine": "worker-spa",
+      "escalated": true,
+      "escalationPath": [
+        "fast-http",
+        "worker-spa"
+      ],
+      "escalationReason": "empty_interactive_tree",
+      "outcome": "escalated_ok",
+      "httpStatus": 200,
+      "title": "crates.io: Rust Package Registry",
+      "elapsedMs": 739.36,
+      "nodeCount": 0,
+      "estimatedTokens": 0,
+      "error": null
+    },
+    {
+      "id": "pkg-go-dev",
+      "category": "registry",
+      "url": "https://pkg.go.dev/net/http",
+      "finalUrl": "https://pkg.go.dev/net/http",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "http package - net/http - Go Packages",
+      "elapsedMs": 762.62,
+      "nodeCount": 2648,
+      "estimatedTokens": 58283,
+      "error": null
+    },
+    {
+      "id": "rubygems-rails",
+      "category": "registry",
+      "url": "https://rubygems.org/gems/rails",
+      "finalUrl": "https://rubygems.org/gems/rails",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "rails | RubyGems.org | your community gem host",
+      "elapsedMs": 635.36,
+      "nodeCount": 157,
+      "estimatedTokens": 2717,
+      "error": null
+    },
+    {
+      "id": "react-dev",
+      "category": "spa",
+      "url": "https://react.dev/",
+      "finalUrl": "https://react.dev/",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "React",
+      "elapsedMs": 354.62,
+      "nodeCount": 211,
+      "estimatedTokens": 4832,
+      "error": null
+    },
+    {
+      "id": "vuejs-org",
+      "category": "spa",
+      "url": "https://vuejs.org/",
+      "finalUrl": "https://vuejs.org/",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "Vue.js - The Progressive JavaScript Framework | Vue.js",
+      "elapsedMs": 309.65,
+      "nodeCount": 154,
+      "estimatedTokens": 2510,
+      "error": null
+    },
+    {
+      "id": "svelte-dev",
+      "category": "spa",
+      "url": "https://svelte.dev/",
+      "finalUrl": "https://svelte.dev/",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "Svelte • Web development for the rest of us",
+      "elapsedMs": 310.09,
+      "nodeCount": 142,
+      "estimatedTokens": 2252,
+      "error": null
+    },
+    {
+      "id": "vite-dev",
+      "category": "spa",
+      "url": "https://vite.dev/",
+      "finalUrl": "https://vite.dev/",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "Vite | Next Generation Frontend Tooling",
+      "elapsedMs": 424.52,
+      "nodeCount": 138,
+      "estimatedTokens": 2901,
+      "error": null
+    },
+    {
+      "id": "angular-dev",
+      "category": "spa",
+      "url": "https://angular.dev/",
+      "finalUrl": "https://angular.dev/",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "Home • Angular",
+      "elapsedMs": 340.51,
+      "nodeCount": 76,
+      "estimatedTokens": 2007,
+      "error": null
+    },
+    {
+      "id": "nuxt-com",
+      "category": "spa",
+      "url": "https://nuxt.com/",
+      "finalUrl": "https://nuxt.com/",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "Nuxt: The Full-Stack Vue Framework",
+      "elapsedMs": 342.17,
+      "nodeCount": 178,
+      "estimatedTokens": 3428,
+      "error": null
+    },
+    {
+      "id": "github-status",
+      "category": "status-page",
+      "url": "https://www.githubstatus.com/",
+      "finalUrl": "https://www.githubstatus.com/",
+      "initialEngine": "fast-http",
+      "finalEngine": "remote-cdp",
+      "escalated": true,
+      "escalationPath": [
+        "fast-http",
+        "remote-cdp"
+      ],
+      "escalationReason": "human_gate",
+      "outcome": "waf_or_challenge",
+      "httpStatus": 200,
+      "title": "GitHub Status",
+      "elapsedMs": 5402.8,
+      "nodeCount": 0,
+      "estimatedTokens": 0,
+      "error": "Challenge/block detected (human_gate); skipped without bypass"
+    },
+    {
+      "id": "cloudflare-status",
+      "category": "status-page",
+      "url": "https://www.cloudflarestatus.com/",
+      "finalUrl": "https://www.cloudflarestatus.com/",
+      "initialEngine": "fast-http",
+      "finalEngine": "fast-http",
+      "escalated": false,
+      "escalationPath": [
+        "fast-http"
+      ],
+      "escalationReason": null,
+      "outcome": "ok",
+      "httpStatus": 200,
+      "title": "Cloudflare Status",
+      "elapsedMs": 1065.95,
+      "nodeCount": 41,
+      "estimatedTokens": 865,
+      "error": null
+    },
+    {
+      "id": "npm-status",
+      "category": "status-page",
+      "url": "https://status.npmjs.org/",
+      "finalUrl": "https://status.npmjs.org/",
+      "initialEngine": "fast-http",
+      "finalEngine": "remote-cdp",
+      "escalated": true,
+      "escalationPath": [
+        "fast-http",
+        "remote-cdp"
+      ],
+      "escalationReason": "human_gate",
+      "outcome": "waf_or_challenge",
+      "httpStatus": 200,
+      "title": "npm Status",
+      "elapsedMs": 4271.99,
+      "nodeCount": 0,
+      "estimatedTokens": 0,
+      "error": "Challenge/block detected (human_gate); skipped without bypass"
+    },
+    {
+      "id": "python-status",
+      "category": "status-page",
+      "url": "https://status.python.org/",
+      "finalUrl": "https://status.python.org/",
+      "initialEngine": "fast-http",
+      "finalEngine": "remote-cdp",
+      "escalated": true,
+      "escalationPath": [
+        "fast-http",
+        "remote-cdp"
+      ],
+      "escalationReason": "human_gate",
+      "outcome": "waf_or_challenge",
+      "httpStatus": 200,
+      "title": "Python Infrastructure Status",
+      "elapsedMs": 4855.24,
+      "nodeCount": 0,
+      "estimatedTokens": 0,
+      "error": "Challenge/block detected (human_gate); skipped without bypass"
+    }
+  ]
+}
