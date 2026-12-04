@@ -2095,3 +2095,234 @@ test("RemoteCdpEngine & FirefoxBiDiEngine: immediate RPC rejection on unexpected
     await new Promise((resolve) => bidiServer.close(resolve));
   }
 });
+
+test("FirefoxBiDiEngine: Firefox 136 cookie sameSite=none normalization, userContext scoping, responseBody degradation & -profile flags", async () => {
+  const seenGetCookies = [];
+  const seenSetCookies = [];
+  const bidiServer = http.createServer((_req, res) => {
+    res.writeHead(404);
+    res.end();
+  });
+  const bidiHub = attachWsServer(bidiServer, ({ send, handlers }) => {
+    handlers.onMessage = (raw) => {
+      const msg = JSON.parse(raw);
+      const reply = (result) =>
+        send(JSON.stringify({ type: "success", id: msg.id, result }));
+      const replyErr = (code, message) =>
+        send(
+          JSON.stringify({ type: "error", id: msg.id, error: code, message }),
+        );
+      switch (msg.method) {
+        case "session.new":
+          return reply({ sessionId: "s-ff136" });
+        case "session.subscribe":
+          return reply({});
+        case "network.addDataCollector":
+          return replyErr(
+            "unknown command",
+            "unknown command: network.addDataCollector",
+          );
+        case "network.getData":
+          return replyErr(
+            "unknown command",
+            "unknown command: network.getData",
+          );
+        case "browser.createUserContext":
+          return reply({ userContext: "uc-136" });
+        case "browser.removeUserContext":
+          return reply({});
+        case "browsingContext.create":
+          return reply({ context: "bc-136" });
+        case "browsingContext.close":
+          return reply({});
+        case "browsingContext.navigate":
+          return reply({ navigation: "n1", url: msg.params.url });
+        case "script.addPreloadScript":
+          return reply({ script: "p1" });
+        case "script.removePreloadScript":
+          return reply({});
+        case "script.evaluate":
+          return reply({
+            type: "success",
+            result: {
+              type: "object",
+              value: [
+                ["url", { type: "string", value: "https://example.test/app" }],
+                ["title", { type: "string", value: "FF136" }],
+              ],
+            },
+          });
+        case "script.callFunction":
+          return reply({
+            type: "success",
+            result: {
+              type: "object",
+              value: [
+                ["url", { type: "string", value: "https://example.test/app" }],
+                ["title", { type: "string", value: "FF136" }],
+                ["origin", { type: "string", value: "https://example.test" }],
+                ["localStorage", { type: "array", value: [] }],
+                ["sessionStorage", { type: "array", value: [] }],
+                ["documentCookie", { type: "string", value: "" }],
+              ],
+            },
+          });
+        case "storage.getCookies": {
+          seenGetCookies.push(msg.params);
+          if (msg.params?.partition?.type === "context") {
+            return replyErr(
+              "unsupported operation",
+              "context partition unsupported",
+            );
+          }
+          return reply({
+            cookies: [
+              {
+                name: "http_only_unset_ss",
+                value: { type: "string", value: "tok1" },
+                domain: "example.test",
+                path: "/",
+                httpOnly: true,
+                secure: false,
+                sameSite: "none",
+              },
+              {
+                name: "https_samesite_none",
+                value: { type: "string", value: "tok2" },
+                domain: "example.test",
+                path: "/",
+                httpOnly: false,
+                secure: true,
+                sameSite: "none",
+              },
+            ],
+          });
+        }
+        case "storage.setCookie":
+          seenSetCookies.push(msg.params);
+          return reply({ partitionKey: {} });
+        case "session.end":
+          return reply({});
+        default:
+          return replyErr("unknown command", `Unsupported: ${msg.method}`);
+      }
+    };
+  });
+  await new Promise((resolve) => bidiServer.listen(0, "127.0.0.1", resolve));
+  const bidiPort = bidiServer.address().port;
+
+  const engine = new FirefoxBiDiEngine({
+    wsEndpoint: `ws://127.0.0.1:${bidiPort}/session`,
+    timeoutMs: 3000,
+  });
+  try {
+    const ctx = await engine.createContext("ff136-ctx");
+    const page = await ctx.newPage("https://example.test/app");
+    const body = await page.responseBody("missing-req");
+    assert.equal(body.id, "missing-req");
+    assert.equal(body.bytes, 0);
+    assert.equal(body.truncated, false);
+
+    const bundle = await page.dehydrate();
+    // Fallback scoped to userContext, never empty {}
+    assert.equal(seenGetCookies.length, 2);
+    assert.deepEqual(seenGetCookies[1].partition, {
+      type: "storageKey",
+      userContext: "uc-136",
+    });
+    // Both unset-SameSite HTTP/HttpOnly cookie and Secure SameSite=None cookie survive
+    const httpOnlyCookie = bundle.cookies.find(
+      (c) => c.name === "http_only_unset_ss",
+    );
+    const secureNoneCookie = bundle.cookies.find(
+      (c) => c.name === "https_samesite_none",
+    );
+    assert.ok(httpOnlyCookie);
+    assert.equal(httpOnlyCookie.httpOnly, true);
+    assert.equal(httpOnlyCookie.sameSite, undefined);
+    assert.ok(secureNoneCookie);
+    assert.equal(secureNoneCookie.secure, true);
+    assert.equal(secureNoneCookie.sameSite, "None");
+
+    await page.hydrate(bundle);
+    assert.ok(
+      seenSetCookies.every(
+        (p) =>
+          p.partition?.type === "storageKey" &&
+          p.partition?.userContext === "uc-136",
+      ),
+    );
+    await ctx.close();
+  } finally {
+    await engine.dispose();
+    bidiHub.closeAll();
+    bidiServer.closeAllConnections?.();
+    await new Promise((resolve) => bidiServer.close(resolve));
+  }
+
+  // Verify binaryPath with -profile preserves --headless, --remote-debugging-port=0, --no-remote
+  const { chmod } = await import("node:fs/promises");
+  const spawnDir = await mkdtemp(join(tmpdir(), "cairn-ff-args-"));
+  const fakeFirefox = join(spawnDir, "firefox");
+  const argsFile = join(spawnDir, "argv.json");
+  await writeFile(
+    fakeFirefox,
+    `#!${process.execPath}
+const { writeFileSync } = require("node:fs");
+const http = require("node:http");
+const { createHash } = require("node:crypto");
+writeFileSync(${JSON.stringify(argsFile)}, JSON.stringify(process.argv.slice(2)));
+const server = http.createServer((_req, res) => { res.writeHead(404); res.end(); });
+server.on("upgrade", (req, socket) => {
+  const key = req.headers["sec-websocket-key"];
+  const accept = createHash("sha1").update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+  socket.write("HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: " + accept + "\\r\\n\\r\\n");
+  let rx = Buffer.alloc(0);
+  socket.on("data", (c) => {
+    rx = Buffer.concat([rx, c]);
+    while (rx.length >= 2) {
+      let len = rx[1] & 0x7f;
+      let off = 2;
+      if (len === 126) { if (rx.length < 4) return; len = rx.readUInt16BE(2); off = 4; }
+      if (rx.length < off + 4 + len) return;
+      const mask = rx.subarray(off, off + 4);
+      const data = Buffer.allocUnsafe(len);
+      for (let i = 0; i < len; i++) data[i] = rx[off + 4 + i] ^ mask[i & 3];
+      rx = rx.subarray(off + 4 + len);
+      const msg = JSON.parse(data.toString("utf8"));
+      const resp = JSON.stringify({ type: "success", id: msg.id, result: { ready: true } });
+      const buf = Buffer.from(resp, "utf8");
+      socket.write(Buffer.concat([Buffer.from([0x81, buf.length]), buf]));
+    }
+  });
+});
+server.listen(0, "127.0.0.1", () => {
+  console.log("WebDriver BiDi listening on ws://127.0.0.1:" + server.address().port);
+});
+setInterval(() => {}, 1000);
+`,
+    "utf8",
+  );
+  await chmod(fakeFirefox, 0o755);
+  const customProfile = join(spawnDir, "custom-prof");
+  const spawnEngine = new FirefoxBiDiEngine({
+    binaryPath: fakeFirefox,
+    args: ["-profile", customProfile],
+    timeoutMs: 3000,
+  });
+  try {
+    const h = await spawnEngine.healthCheck();
+    assert.equal(h.ok, true);
+    const { readFile } = await import("node:fs/promises");
+    const spawnedArgs = JSON.parse(await readFile(argsFile, "utf8"));
+    assert.ok(spawnedArgs.includes("--headless"));
+    assert.ok(spawnedArgs.includes("--remote-debugging-port=0"));
+    assert.ok(spawnedArgs.includes("--no-remote"));
+    assert.ok(spawnedArgs.includes("-profile"));
+    assert.ok(spawnedArgs.includes(customProfile));
+  } finally {
+    await spawnEngine.dispose();
+    await rm(spawnDir, { recursive: true, force: true });
+  }
+  assert.equal(getTrackedBiDiProcessCount(), 0);
+});

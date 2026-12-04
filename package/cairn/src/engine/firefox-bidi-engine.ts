@@ -910,7 +910,13 @@ export class FirefoxBiDiPage implements CairnEnginePage {
 
     const rawBytes = dataRes?.bytes;
     if (!rawBytes || typeof rawBytes.value !== "string") {
-      return { id, mime: entry?.mime, status: entry?.status };
+      return {
+        id,
+        mime: entry?.mime,
+        status: entry?.status,
+        bytes: 0,
+        truncated: false,
+      };
     }
 
     let buf =
@@ -981,7 +987,12 @@ export class FirefoxBiDiPage implements CairnEnginePage {
           partition: { type: "context", context: this.#browsingContextId },
         })
         .catch(() =>
-          this.#transport.call<{ cookies?: any[] }>("storage.getCookies", {}),
+          this.#transport.call<{ cookies?: any[] }>("storage.getCookies", {
+            partition: {
+              type: "storageKey",
+              userContext: this.#userContextId,
+            },
+          }),
         );
 
       if (Array.isArray(res?.cookies)) {
@@ -1001,13 +1012,16 @@ export class FirefoxBiDiPage implements CairnEnginePage {
               : typeof c?.expires === "number"
                 ? c.expires
                 : undefined;
-          const sameSite = normalizeCookieSameSiteFromBiDi(c?.sameSite);
+          const isSecure = c?.secure === true;
+          const rawSameSite = normalizeCookieSameSiteFromBiDi(c?.sameSite);
+          const sameSite =
+            rawSameSite === "None" && !isSecure ? undefined : rawSameSite;
           return {
             name: String(c?.name ?? ""),
             value: val,
             domain: String(c?.domain ?? ""),
             path: String(c?.path ?? "/"),
-            ...(c?.secure === true ? { secure: true } : {}),
+            ...(isSecure ? { secure: true } : {}),
             ...(c?.httpOnly === true ? { httpOnly: true } : {}),
             ...(sameSite ? { sameSite } : {}),
             ...(expiry !== undefined && expiry > 0 ? { expires: expiry } : {}),
@@ -1111,10 +1125,33 @@ export class FirefoxBiDiPage implements CairnEnginePage {
           ? { expiry: Math.floor(cookie.expires) }
           : {}),
       };
-      await this.#transport.call("storage.setCookie", {
-        cookie: bidiCookie,
-        partition: { type: "context", context: this.#browsingContextId },
-      });
+      try {
+        await this.#transport.call("storage.setCookie", {
+          cookie: bidiCookie,
+          partition: {
+            type: "storageKey",
+            userContext: this.#userContextId,
+          },
+        });
+      } catch {
+        try {
+          await this.#transport.call("storage.setCookie", {
+            cookie: bidiCookie,
+            partition: { type: "context", context: this.#browsingContextId },
+          });
+        } catch {
+          await this.#transport.call("storage.setCookie", {
+            cookie: bidiCookie,
+            partition: {
+              type: "storageKey",
+              userContext: this.#userContextId,
+              ...(parsedUrl.origin && parsedUrl.origin !== "null"
+                ? { sourceOrigin: parsedUrl.origin }
+                : {}),
+            },
+          });
+        }
+      }
     }
 
     const { script } = buildStorageInjectorScript(
@@ -1372,22 +1409,35 @@ export class FirefoxBiDiEngine implements CairnEngine {
     let args = [...(this.#options.args ?? [])];
 
     if (!this.#options.command && baseName.includes("firefox")) {
+      const hasHeadless = args.some(
+        (a) => a === "--headless" || a === "-headless",
+      );
+      const hasRemoteDebugPort = args.some((a) =>
+        a.startsWith("--remote-debugging-port"),
+      );
+      const hasNoRemote = args.some(
+        (a) => a === "--no-remote" || a === "-no-remote",
+      );
       const hasProfile = args.some(
         (a) => a === "-profile" || a === "--profile",
       );
+      const prefixArgs: string[] = [];
+      if (this.#options.headless !== false && !hasHeadless) {
+        prefixArgs.push("--headless");
+      }
+      if (!hasRemoteDebugPort) {
+        prefixArgs.push("--remote-debugging-port=0");
+      }
+      if (!hasNoRemote) {
+        prefixArgs.push("--no-remote");
+      }
       if (!hasProfile) {
         this.#tempProfileDir = await mkdtemp(
           join(tmpdir(), "cairn-bidi-profile-"),
         );
-        args = [
-          ...(this.#options.headless !== false ? ["--headless"] : []),
-          "--remote-debugging-port=0",
-          "--no-remote",
-          "-profile",
-          this.#tempProfileDir,
-          ...args,
-        ];
+        prefixArgs.push("-profile", this.#tempProfileDir);
       }
+      args = [...prefixArgs, ...args];
     } else if (
       !this.#options.command &&
       baseName.includes("geckodriver") &&
@@ -1532,7 +1582,7 @@ export class FirefoxBiDiEngine implements CairnEngine {
               }
             } catch {}
             finish();
-          }, 500);
+          }, 1500);
           killTimer.unref?.();
         });
       }
@@ -1540,7 +1590,12 @@ export class FirefoxBiDiEngine implements CairnEngine {
     if (this.#tempProfileDir) {
       const dir = this.#tempProfileDir;
       this.#tempProfileDir = null;
-      await rm(dir, { recursive: true, force: true }).catch(() => {});
+      await rm(dir, {
+        recursive: true,
+        force: true,
+        maxRetries: 6,
+        retryDelay: 100,
+      }).catch(() => {});
     }
   }
 
@@ -1600,6 +1655,13 @@ export class FirefoxBiDiEngine implements CairnEngine {
               "browsingContext.load",
               "browsingContext.domContentLoaded",
             ],
+          })
+          .catch(() => {});
+
+        await transport
+          .call("network.addDataCollector", {
+            dataTypes: ["response"],
+            maxEncodedDataSize: 4 * 1024 * 1024,
           })
           .catch(() => {});
 
