@@ -104,34 +104,59 @@ const WRITE_BARRIER_MODES = new Set<WriteBarrierMode>([
   "record",
   "allow",
 ]);
+const ISOLATION_TIERS = new Set(["shared", "ephemeral", "profile"]);
 
-/** Build taskSpace() creation options from MCP arguments. */
-export function creationOptions(args: Record<string, unknown>): {
+export type IsolationTier = "shared" | "ephemeral" | "profile";
+
+export interface TaskSpaceCreationOptions {
   profileId?: string;
-  isolation?: string;
+  isolation?: IsolationTier;
   cookieBundleId?: string;
+  bundleId?: string;
   quota?: Record<string, number>;
   enginePreference?: EnginePreference;
-} {
-  const options: {
-    profileId?: string;
-    isolation?: string;
-    cookieBundleId?: string;
-    quota?: Record<string, number>;
-    enginePreference?: EnginePreference;
-  } = {};
-  if (typeof args.profileId === "string" && args.profileId)
+}
+
+const QUOTA_KEY_MAP: ReadonlyArray<readonly [string, string]> = [
+  ["maxTabs", "tabs"],
+  ["tabs", "tabs"],
+  ["maxMemoryBytes", "memoryBytes"],
+  ["memoryBytes", "memoryBytes"],
+  ["maxDownloadBytes", "downloadBytes"],
+  ["downloadBytes", "downloadBytes"],
+  ["maxDurationMs", "taskMs"],
+  ["taskMs", "taskMs"],
+  ["idleMs", "idleMs"],
+];
+
+function normalizeQuotaArgs(raw: unknown): Record<string, number> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const input = raw as Record<string, unknown>;
+  const normalized: Record<string, number> = {};
+  for (const [sourceKey, targetKey] of QUOTA_KEY_MAP) {
+    const value = input[sourceKey];
+    if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+      normalized[targetKey] = value;
+    }
+  }
+  return Object.keys(normalized).length > 0 ? normalized : undefined;
+}
+
+/** Build taskSpace() creation options from MCP arguments. */
+export function creationOptions(
+  args: Record<string, unknown>,
+): TaskSpaceCreationOptions {
+  const options: TaskSpaceCreationOptions = {};
+  if (typeof args.profileId === "string" && args.profileId.trim())
     options.profileId = args.profileId;
-  if (typeof args.isolation === "string" && args.isolation)
-    options.isolation = args.isolation;
-  if (typeof args.cookieBundleId === "string" && args.cookieBundleId)
+  if (typeof args.isolation === "string" && ISOLATION_TIERS.has(args.isolation))
+    options.isolation = args.isolation as IsolationTier;
+  if (typeof args.cookieBundleId === "string" && args.cookieBundleId.trim()) {
     options.cookieBundleId = args.cookieBundleId;
-  if (
-    args.quota &&
-    typeof args.quota === "object" &&
-    !Array.isArray(args.quota)
-  )
-    options.quota = args.quota as Record<string, number>;
+    options.bundleId = args.cookieBundleId;
+  }
+  const quota = normalizeQuotaArgs(args.quota);
+  if (quota) options.quota = quota;
   if (
     typeof args.enginePreference === "string" &&
     ENGINE_PREFERENCES.has(args.enginePreference as EnginePreference)
@@ -367,13 +392,7 @@ export class McpRuntime {
 
   private async useSpace(
     locator: unknown,
-    options: {
-      profileId?: string;
-      isolation?: string;
-      cookieBundleId?: string;
-      quota?: Record<string, number>;
-      enginePreference?: EnginePreference;
-    } = {},
+    options: TaskSpaceCreationOptions = {},
   ): Promise<any> {
     const target = locator ?? this.space;
     if (target === undefined)
@@ -381,7 +400,11 @@ export class McpRuntime {
         new Error("no task space selected; call task_space use first"),
         { code: "EGO_TASK_SPACE_NOT_SELECTED" },
       );
-    const { enginePreference, ...taskSpaceOptions } = options;
+    const {
+      enginePreference,
+      bundleId: _bundleId,
+      ...taskSpaceOptions
+    } = options;
     const task =
       typeof target === "object" && target?.spaceId
         ? target
@@ -575,6 +598,16 @@ export class McpRuntime {
       );
     }
     if (action === "use") {
+      if (
+        args.isolation !== undefined &&
+        (typeof args.isolation !== "string" ||
+          !ISOLATION_TIERS.has(args.isolation))
+      ) {
+        return failure(
+          "EGO_INVALID_ARGUMENT",
+          `unknown isolation: ${String(args.isolation)}`,
+        );
+      }
       if (
         args.enginePreference !== undefined &&
         (typeof args.enginePreference !== "string" ||
@@ -900,10 +933,34 @@ export class McpRuntime {
 
   private async authState(page: any, args: Record<string, unknown>) {
     const action = String(args.action);
-    const origins = Array.isArray(args.origins)
-      ? args.origins.map((origin) => String(origin))
-      : undefined;
+    if (action !== "export" && action !== "import") {
+      return failure(
+        "EGO_INVALID_ARGUMENT",
+        `unknown auth_state action: ${action}`,
+      );
+    }
+    let origins: string[] | undefined;
+    if (args.origins !== undefined) {
+      if (
+        !Array.isArray(args.origins) ||
+        !args.origins.every(
+          (origin) => typeof origin === "string" && origin.trim().length > 0,
+        )
+      ) {
+        return failure(
+          "EGO_INVALID_ARGUMENT",
+          "auth_state origins must be an array of non-empty origin strings",
+        );
+      }
+      origins = args.origins.map((origin) => origin.trim());
+    }
     if (action === "export") {
+      if (typeof page.exportStorageState !== "function") {
+        return failure(
+          "EGO_UNSUPPORTED",
+          "this Page does not support exportStorageState",
+        );
+      }
       const result = await page.exportStorageState(origins ? { origins } : {});
       return text({
         bundleId: result?.bundleId,
@@ -912,28 +969,35 @@ export class McpRuntime {
         bytes: result?.bytes ?? 0,
       });
     }
-    if (action === "import") {
-      const bundleId = typeof args.bundleId === "string" ? args.bundleId : "";
-      if (!bundleId)
-        return failure(
-          "EGO_INVALID_ARGUMENT",
-          "auth_state import requires bundleId",
-        );
-      const options: { origins?: string[]; merge?: boolean } = {};
-      if (origins) options.origins = origins;
-      if (args.merge !== undefined) options.merge = Boolean(args.merge);
-      const result = await page.importStorageState(bundleId, options);
-      return text({
-        origins: result?.origins ?? 0,
-        cookies: result?.cookies ?? 0,
-        keys: result?.keys ?? 0,
-        skipped: Array.isArray(result?.skipped) ? result.skipped : [],
-      });
+    if (typeof page.importStorageState !== "function") {
+      return failure(
+        "EGO_UNSUPPORTED",
+        "this Page does not support importStorageState",
+      );
     }
-    return failure(
-      "EGO_INVALID_ARGUMENT",
-      `unknown auth_state action: ${action}`,
-    );
+    const bundleId =
+      typeof args.bundleId === "string" ? args.bundleId.trim() : "";
+    if (!bundleId)
+      return failure(
+        "EGO_INVALID_ARGUMENT",
+        "auth_state import requires bundleId",
+      );
+    if (args.merge !== undefined && typeof args.merge !== "boolean") {
+      return failure(
+        "EGO_INVALID_ARGUMENT",
+        "auth_state merge must be a boolean",
+      );
+    }
+    const options: { origins?: string[]; merge?: boolean } = {};
+    if (origins) options.origins = origins;
+    if (typeof args.merge === "boolean") options.merge = args.merge;
+    const result = await page.importStorageState(bundleId, options);
+    return text({
+      origins: result?.origins ?? 0,
+      cookies: result?.cookies ?? 0,
+      keys: result?.keys ?? 0,
+      skipped: Array.isArray(result?.skipped) ? result.skipped : [],
+    });
   }
 
   private async act(page: any, args: Record<string, unknown>) {
