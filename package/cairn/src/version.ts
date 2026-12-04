@@ -1,1 +1,1 @@
-export const CAIRN_VERSION = "0.5.1";
+export const CAIRN_VERSION = "1.0.0";

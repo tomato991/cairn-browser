@@ -8,6 +8,7 @@ import {
   type StorageOrigin,
   type StorageState,
 } from "../security/storage-state.js";
+import { CAIRN_VERSION } from "../version.js";
 import {
   assertValidHttpUrl,
   evaluateEscalationSignals,
@@ -72,8 +73,7 @@ const DEFAULT_MAX_REDIRECTS = 5;
 const DEFAULT_MAX_NAVIGATIONS_PER_WORKER = 100;
 const DEFAULT_RECYCLE_RSS_MB = 140;
 const DEFAULT_IDLE_WORKER_TTL_MS = 60_000;
-const DEFAULT_USER_AGENT =
-  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Cairn/0.7.0 WorkerSpa/1.0";
+const DEFAULT_USER_AGENT = `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Cairn/${CAIRN_VERSION} WorkerSpa/1.0`;
 
 // Module-level child tracking so exit never leaks zombie workers
 const activeChildren = new Set<ChildProcess>();

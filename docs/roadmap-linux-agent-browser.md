@@ -5,11 +5,11 @@
 > `tomato991/ego-lite-linux`), with `cairn` as the primary command and
 > `ego-browser` as a compatible alias.
 
-**Status:** Phase 1–5 VERIFIED (`v0.5.1`, `fix/cairn-v051-dock-icon-and-menu`) | Phase 6A (`CairnEngine` SPI + Tier-0 `FastHttpDomEngine` + `ChromeCdpAdapter` + Stateful Escalation) VERIFIED on `feat/cairn-v060-engine-spi` (`0.6.0-dev`, awaiting Phase 6B & `v0.6.0` release lockstep) | 2026-12-04
-**Branch:** `feat/cairn-v060-engine-spi` (derived from `fix/cairn-v051-dock-icon-and-menu` @ `3f3c650`, `v0.5.1`)
+**Status:** Phase 1–5 VERIFIED (`v0.5.1`, `fix/cairn-v051-dock-icon-and-menu`) | Phase 6A–6C VERIFIED (`v1.0.0` release lockstep on `feat/linux-host`) | 2026-12-04
+**Branch:** `feat/linux-host` (Phase 6A–6C integrated, `v1.0.0` release lockstep)
 **Phase 1–4:** complete & verified (`v0.4.0` Agent-OS).
 **Phase 5 (Cairn 0.5.0–0.5.1 Cinema Brand, Control Menu & Stability):** VERIFIED — Sculpted Obsidian Waystone logo (`cairn.svg` + `128/256/512` transparent-corner PNGs), 6 MV3 Chrome themes (`dark`, `light`, `aurora`, `amber`, `crimson`, `paper` + `system`), cinema Command Deck `home.html` with live `#themes` Studio & `Cmd/Ctrl+K` combobox palette, glassmorphic telemetry HUD, global min WCAG contrast `>= 4.78:1`, `0.5.1` shared-context fix for Chrome 152 native 3-dot crash (`openLinuxWindow`), redesigned top-right Cairn Control Menu (`#app-menu-btn`, shortcut `M`), X11 128px `_NET_WM_ICON` cap + hicolor `postinst`/`postrm` icon cache refresh, and `0.5.1` `.deb` verified.
-**Phase 6 (Cairn 0.6.0 -> 1.0.0 Pluggable Browser Engine SPI & AI-Native Kernel):** **Phase 6A VERIFIED** (`npm test` 1163/1163, `npm run bench:engine` mean `0.97–2.99 ms` / `334–1,032 pages/s`, `npm run engine:e2e` real Chrome 152 stateful escalation avg `190.5 ms` with `HttpOnly` cookie + pre-JS `localStorage` + React `_valueTracker` replay + privileged host `sessionStateHydrate`); **Phase 6B–6C** (`v0.7.0 -> v1.0.0`) planned.
+**Phase 6 (Cairn 0.6.0 -> 1.0.0 Pluggable Browser Engine SPI & AI-Native Kernel):** **Phase 6A–6C VERIFIED** (`1,232/1,232` unit tests, `npm run bench:engine`, `npm run engine:e2e`, `npm run bench:spa`, `npm run worker-spa:e2e`, `npm run bench:corpus`, `npm run phase6c:e2e`, and `npm run bench:live` script lockstep for `v1.0.0`).
 **Scope:** Our Linux port (`feat/linux-host` -> `feat/cairn-v060-engine-spi`), not upstream ego-lite.
 **Related:** [`skills/ego-browser/references/install-linux.md`](../skills/ego-browser/references/install-linux.md)
 

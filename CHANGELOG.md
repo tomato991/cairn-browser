@@ -3,9 +3,24 @@
 Notable changes to Cairn, an independent Linux Chrome/CDP host derived from
 ego lite (MIT, © CitroLabs). Cairn was formerly published as `ego-lite-linux`.
 
-Cairn releases use `0.N.M`. The harness API and the printed Skill guide keep
+Cairn releases follow SemVer (`1.0.0+`; previously `0.N.M`). The harness API and the printed Skill guide keep
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
+
+## 1.0.0 - 2026-12-04
+
+- **Phase 6A — Pluggable `CairnEngine` SPI, Tier-0 `FastHttpDomEngine`, and Stateful Chrome Escalation (`src/engine/spi.ts`, `fast-http-engine.ts`, `chrome-cdp-engine.ts`, `escalation.ts`, `router.ts`)**:
+  - Added the high-level `CairnEngine` SPI (`navigate`, `snapshot`, `act`, `network`, `dehydrate`, `hydrate`, `fork`, `inspectEscalation`) alongside `ChromeCdpEngine` (`sessionStateHydrate`) and Tier-0 zero-Chrome `FastHttpDomEngine` (streaming HTML/DOM, CSS visibility, inline JSON/RSC extraction, native `TaintBit` v1, monotonic `epoch` DOM-delta).
+  - Implemented Pre-Flight routing, escalation sentinels, and the `PortableSessionBundle` hydration pipeline (`HttpOnly` cookies, pre-JS `localStorage`/`sessionStorage`, and native input draft replay) verified by `npm run bench:engine` and `npm run engine:e2e`.
+- **Phase 6B — Process-Isolated `WorkerSpaEngine`, 2D Layout/Occlusion, and Out-of-Process `ExternalProcEngine` (`src/engine/worker-spa-engine.ts`, `worker-spa-runtime.ts`, `worker-spa-dom.ts`, `layout-2d.ts`, `external-proc-engine.ts`)**:
+  - Built Tier-1 process-isolated `WorkerSpaEngine` (`child_process.fork` + `--max-old-space-size` + stripped env + `node:vm` realm + host SSRF/CookieJar proxy + deterministic `Quiescence`).
+  - Added pure-TS 2D box/Stacking-Context AABB layout (`layout-2d.ts`: Flex/Grid/`getBoundingClientRect`, Latin/CJK char-width table, modal occlusion, hidden-text taint) and out-of-process NDJSON `ExternalProcEngine` (`cairn-ext-v1` over `stdio` & `unix` socket), verified by `npm run bench:spa` and `npm run worker-spa:e2e`.
+- **Phase 6C — Speculative CoW `fork()`, `HostWriteBarrier`, `CausalApiTap`, and `RemoteCdpEngine` / `FirefoxBiDiEngine` (`src/engine/write-barrier.ts`, `causal-api-tap.ts`, `remote-cdp-engine.ts`, `firefox-bidi-engine.ts`, `ws-lite.ts`)**:
+  - Added sub-5 ms pooled VM `WorkerSpaPage.fork()` paired with non-idempotent network `HostWriteBarrier` (`POST`/`PUT`/`PATCH`/`DELETE` capture, `discardFork` isolation, and `HttpOnly`-aware `commitWriteBarrierMutations` replay).
+  - Added kernel-side `CausalApiTapRecorder` and SSRF-guarded browserless `distillApiPlaybook` / `executeDistilledPlaybook`, zero-dependency RFC 6455 `RemoteCdpEngine` (`/json/version` WS), W3C WebDriver BiDi `FirefoxBiDiEngine`, and `createQuadEngineRouter`, verified by `npm run bench:corpus` and `npm run phase6c:e2e`.
+- **Milestone 1 Full-Stack `1.0.0` Release Lockstep (`src/version.ts`, `package.json`, `package-lock.json`, `cairn-compat/package.json`, `assets/home.html`, `skills/ego-browser/scripts/build-deb.sh`)**:
+  - Synchronized `CAIRN_VERSION`, package manifests (`cairn` & `cairn-ego-compat`), `home.html`, and engine `User-Agent` strings (`FastHttp`, `WorkerSpa`, `ExternalProc`) to `1.0.0` with automated lockstep assertions in `src/linux/assets.test.mjs`.
+  - Added `npm run bench:live` script in `package/cairn/package.json` and hardened `skills/ego-browser/scripts/build-deb.sh` with `dist/out/host.js` and `dist/out/worker-spa-runtime.js` build assertions.
 
 ## 0.5.1 - 2026-12-04
 

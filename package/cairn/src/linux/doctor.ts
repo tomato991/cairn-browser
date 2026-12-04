@@ -3,11 +3,13 @@
 // host or opens a network connection beyond local TCP probes.
 
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtemp, rm, stat, statfs } from "node:fs/promises";
+import { accessSync, constants as fsConstants, statSync } from "node:fs";
+import { access, mkdtemp, rm, stat, statfs } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
+import { fileURLToPath } from "node:url";
 import { LinuxBridge } from "./bridge.js";
 import {
   chromeArguments,
@@ -17,9 +19,20 @@ import {
 } from "./launcher.js";
 import { themeDirectory, themeEnabled } from "./assets.js";
 import { hostDirectory } from "./client.js";
+import { HOST_VERSION } from "./host-version.js";
 import { linuxHostStatus } from "./index.js";
 import { runMcpServer } from "../mcp/server.js";
-import { describeChromeSupport, parseChromeVersion } from "./chrome-version.js";
+import { CAIRN_VERSION } from "../version.js";
+import { RemoteCdpEngine } from "../engine/remote-cdp-engine.js";
+import { discoverJsonEndpoint } from "../engine/ws-lite.js";
+import { EXTERNAL_PROC_PROTOCOL } from "../engine/external-proc-engine.js";
+import {
+  compareChromeVersion,
+  describeChromeSupport,
+  formatChromeVersion,
+  parseChromeVersion,
+  type ChromeVersion,
+} from "./chrome-version.js";
 
 export type DoctorStatus = "ok" | "warn" | "fail";
 export type DoctorCheck = {
@@ -27,7 +40,26 @@ export type DoctorCheck = {
   status: DoctorStatus;
   detail: string;
 };
-export type DoctorReport = { status: DoctorStatus; checks: DoctorCheck[] };
+export type DoctorSummary = {
+  ok: number;
+  warn: number;
+  fail: number;
+};
+export type DoctorReport = {
+  version: string;
+  hostProtocol: string;
+  status: DoctorStatus;
+  strict: boolean;
+  summary: DoctorSummary;
+  checks: DoctorCheck[];
+};
+
+export type HostStatusResult = {
+  running: boolean;
+  instanceId?: string;
+  hostVersion?: string;
+  chromeVersion?: string;
+};
 
 export type DoctorDependencies = {
   env: NodeJS.ProcessEnv;
@@ -36,14 +68,75 @@ export type DoctorDependencies = {
   chromeVersionText: (binary: string) => string | null;
   themeDir: () => string | undefined;
   probePipe: (binary: string) => Promise<{ ok: boolean; detail: string }>;
-  hostStatus: () => Promise<{ running: boolean; instanceId?: string }>;
+  hostStatus: () => Promise<HostStatusResult>;
   stateDir: string;
   mcpAvailable: () => boolean;
   diskFree: () => Promise<number | null>;
   proxyProbe: (targets: string[]) => Promise<string | null>;
+  workerSpaBundlePaths: () => string[];
+  binaryVersionText: (binary: string) => string | null;
 };
 
 type WriteSink = { write(chunk: string): unknown };
+
+const ENGINE_PROBE_TIMEOUT_MS = 1_500;
+
+export function defaultWorkerSpaBundleCandidates(
+  moduleUrl: string | URL = import.meta.url,
+): string[] {
+  return [
+    fileURLToPath(new URL("./worker-spa-runtime.js", moduleUrl)),
+    fileURLToPath(new URL("../../out/worker-spa-runtime.js", moduleUrl)),
+  ];
+}
+
+function readEnvFirst(
+  env: NodeJS.ProcessEnv,
+  keys: readonly string[],
+): string | undefined {
+  for (const key of keys) {
+    const value = env[key]?.trim();
+    if (value) return value;
+  }
+  return undefined;
+}
+
+function isExecutableFile(file: string): boolean {
+  try {
+    accessSync(file, fsConstants.X_OK);
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function resolveCommandExecutable(
+  commandOrPath: string,
+  env: NodeJS.ProcessEnv,
+): string | undefined {
+  const value = commandOrPath.trim();
+  if (!value) return undefined;
+  if (isAbsolute(value) || value.includes("/")) {
+    return isExecutableFile(value) ? value : undefined;
+  }
+  const pathDirs = (env.PATH ?? "").split(":").filter(Boolean);
+  for (const dir of pathDirs) {
+    const candidate = join(dir, value);
+    if (isExecutableFile(candidate)) return candidate;
+  }
+  return undefined;
+}
+
+function parseCommandToken(commandLine: string): string {
+  const trimmed = commandLine.trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith('"') || trimmed.startsWith("'")) {
+    const quote = trimmed[0];
+    const end = trimmed.indexOf(quote, 1);
+    return end > 1 ? trimmed.slice(1, end) : trimmed.slice(1);
+  }
+  return trimmed.split(/\s+/)[0] ?? "";
+}
 
 function nodeMajor(version: string): number {
   const match = /^v?(\d+)/.exec(version.trim());
@@ -74,6 +167,26 @@ function canConnect(
   return new Promise((resolve) => {
     let settled = false;
     const socket = createConnection({ host, port });
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(false), timeout);
+    socket.once("connect", () => finish(true));
+    socket.once("error", () => finish(false));
+  });
+}
+
+function canConnectUnix(
+  socketPath: string,
+  timeout = ENGINE_PROBE_TIMEOUT_MS,
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const socket = createConnection({ path: socketPath });
     const finish = (ok: boolean) => {
       if (settled) return;
       settled = true;
@@ -178,7 +291,415 @@ function defaultDependencies(env: NodeJS.ProcessEnv): DoctorDependencies {
       return null;
     },
     proxyProbe: (targets) => firstReachable(targets),
+    workerSpaBundlePaths: () => defaultWorkerSpaBundleCandidates(),
+    binaryVersionText: (binary) => {
+      try {
+        return execFileSync(binary, ["--version"], {
+          encoding: "utf8",
+          timeout: 2_000,
+          stdio: ["ignore", "pipe", "ignore"],
+        }).trim();
+      } catch {
+        return null;
+      }
+    },
   };
+}
+
+function checkCairnVersion(
+  host: HostStatusResult,
+  localChrome: ChromeVersion | null,
+  env: NodeJS.ProcessEnv,
+): DoctorCheck {
+  const base = `Cairn ${CAIRN_VERSION} (host protocol v${HOST_VERSION})`;
+  if (!host.running) {
+    return {
+      name: "cairn-version",
+      status: "ok",
+      detail: `${base}; host not running`,
+    };
+  }
+
+  const hostChromeParsed = host.chromeVersion
+    ? parseChromeVersion(host.chromeVersion)
+    : null;
+  if (hostChromeParsed) {
+    const hostChromeSupport = describeChromeSupport(hostChromeParsed, {}, env);
+    if (!hostChromeSupport.supported) {
+      return {
+        name: "cairn-version",
+        status: "fail",
+        detail: `${base}: running host Chrome ${host.chromeVersion} unsupported (${hostChromeSupport.reason}); run cairn stop`,
+      };
+    }
+  }
+
+  const mismatches: string[] = [];
+  if (host.hostVersion && host.hostVersion !== HOST_VERSION) {
+    mismatches.push(
+      `host protocol mismatch (running v${host.hostVersion}, expected v${HOST_VERSION})`,
+    );
+  }
+  if (host.chromeVersion && host.chromeVersion !== "unknown") {
+    if (!hostChromeParsed) {
+      mismatches.push(`running host Chrome "${host.chromeVersion}" unreadable`);
+    } else if (!localChrome) {
+      mismatches.push(
+        `running host Chrome ${formatChromeVersion(hostChromeParsed)} has no matching local Chrome`,
+      );
+    } else if (compareChromeVersion(hostChromeParsed, localChrome) !== 0) {
+      mismatches.push(
+        `running host Chrome ${formatChromeVersion(hostChromeParsed)} differs from local ${formatChromeVersion(localChrome)}`,
+      );
+    }
+  }
+
+  if (mismatches.length > 0) {
+    return {
+      name: "cairn-version",
+      status: "warn",
+      detail: `${base}: ${mismatches.join("; ")}; run cairn stop`,
+    };
+  }
+
+  const chromeNote = host.chromeVersion
+    ? `, host Chrome ${host.chromeVersion}`
+    : "";
+  return {
+    name: "cairn-version",
+    status: "ok",
+    detail: `${base}${chromeNote}`,
+  };
+}
+
+async function checkWorkerSpaBundle(
+  candidates: string[],
+): Promise<DoctorCheck> {
+  const errors: string[] = [];
+  for (const candidate of candidates) {
+    try {
+      await access(candidate, fsConstants.R_OK);
+      const info = await stat(candidate);
+      if (info.isFile() && info.size > 0) {
+        return {
+          name: "worker-spa-bundle",
+          status: "ok",
+          detail: `${candidate} (${info.size} bytes)`,
+        };
+      }
+      errors.push(`${candidate}: empty (${info.size} bytes)`);
+    } catch (error: any) {
+      errors.push(
+        `${candidate}: ${error?.code ?? error?.message ?? "unreadable"}`,
+      );
+    }
+  }
+  return {
+    name: "worker-spa-bundle",
+    status: "fail",
+    detail: `worker-spa-runtime.js missing or unreadable (${errors.join("; ")})`,
+  };
+}
+
+async function checkRemoteCdp(env: NodeJS.ProcessEnv): Promise<DoctorCheck> {
+  const endpoint = readEnvFirst(env, [
+    "CAIRN_REMOTE_CDP_URL",
+    "CAIRN_REMOTE_CDP_ENDPOINT",
+    "EGO_REMOTE_CDP_URL",
+    "EGO_REMOTE_CDP_ENDPOINT",
+  ]);
+  if (!endpoint) {
+    const builtIn = typeof RemoteCdpEngine === "function";
+    return {
+      name: "remote-cdp",
+      status: builtIn ? "ok" : "fail",
+      detail: builtIn
+        ? "optional; not configured (RemoteCdpEngine built-in)"
+        : "RemoteCdpEngine unavailable",
+    };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(endpoint);
+  } catch {
+    return {
+      name: "remote-cdp",
+      status: "fail",
+      detail: `invalid remote CDP URL: ${endpoint}`,
+    };
+  }
+
+  if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+    const versionUrl = parsed.pathname.endsWith("/json/version")
+      ? parsed.toString()
+      : new URL("/json/version", parsed).toString();
+    try {
+      const payload = await discoverJsonEndpoint<Record<string, unknown>>(
+        versionUrl,
+        ENGINE_PROBE_TIMEOUT_MS,
+      );
+      const browser =
+        typeof payload?.Browser === "string" ? ` (${payload.Browser})` : "";
+      return {
+        name: "remote-cdp",
+        status: "ok",
+        detail: `reachable ${versionUrl}${browser}`,
+      };
+    } catch (error: any) {
+      return {
+        name: "remote-cdp",
+        status: "warn",
+        detail: `configured endpoint unreachable (${versionUrl}): ${error?.message ?? error}`,
+      };
+    }
+  }
+
+  if (parsed.protocol === "ws:" || parsed.protocol === "wss:") {
+    const host = parsed.hostname.replace(/^\[|\]$/g, "");
+    const port = parsed.port
+      ? Number(parsed.port)
+      : parsed.protocol === "wss:"
+        ? 443
+        : 80;
+    if (!host || !Number.isInteger(port) || port <= 0 || port > 65535) {
+      return {
+        name: "remote-cdp",
+        status: "fail",
+        detail: `invalid remote CDP URL: ${endpoint}`,
+      };
+    }
+    const reachable = await canConnect(host, port, ENGINE_PROBE_TIMEOUT_MS);
+    return reachable
+      ? {
+          name: "remote-cdp",
+          status: "ok",
+          detail: `TCP reachable ${host}:${port} (${endpoint})`,
+        }
+      : {
+          name: "remote-cdp",
+          status: "warn",
+          detail: `configured endpoint unreachable (${endpoint})`,
+        };
+  }
+
+  return {
+    name: "remote-cdp",
+    status: "fail",
+    detail: `unsupported remote CDP scheme "${parsed.protocol}" (expected http/https/ws/wss)`,
+  };
+}
+
+async function checkFirefoxBiDi(
+  env: NodeJS.ProcessEnv,
+  readVersion: (binary: string) => string | null,
+): Promise<DoctorCheck> {
+  const endpoint = readEnvFirst(env, [
+    "CAIRN_BIDI_ENDPOINT",
+    "EGO_BIDI_ENDPOINT",
+  ]);
+  if (endpoint) {
+    let parsed: URL;
+    try {
+      parsed = new URL(endpoint);
+    } catch {
+      return {
+        name: "firefox-bidi",
+        status: "warn",
+        detail: `invalid BiDi endpoint URL: ${endpoint}`,
+      };
+    }
+    if (!["http:", "https:", "ws:", "wss:"].includes(parsed.protocol)) {
+      return {
+        name: "firefox-bidi",
+        status: "warn",
+        detail: `unsupported BiDi endpoint scheme "${parsed.protocol}": ${endpoint}`,
+      };
+    }
+    const host = parsed.hostname.replace(/^\[|\]$/g, "");
+    const port = parsed.port
+      ? Number(parsed.port)
+      : parsed.protocol === "wss:" || parsed.protocol === "https:"
+        ? 443
+        : 80;
+    if (!host || !Number.isInteger(port) || port <= 0 || port > 65535) {
+      return {
+        name: "firefox-bidi",
+        status: "warn",
+        detail: `invalid BiDi endpoint host/port: ${endpoint}`,
+      };
+    }
+    const reachable = await canConnect(host, port, ENGINE_PROBE_TIMEOUT_MS);
+    return reachable
+      ? {
+          name: "firefox-bidi",
+          status: "ok",
+          detail: `BiDi endpoint reachable (${endpoint})`,
+        }
+      : {
+          name: "firefox-bidi",
+          status: "warn",
+          detail: `configured BiDi endpoint unreachable (${endpoint})`,
+        };
+  }
+
+  const explicitBin = readEnvFirst(env, [
+    "CAIRN_FIREFOX_BIN",
+    "EGO_FIREFOX_BIN",
+  ]);
+  if (explicitBin) {
+    const resolved = resolveCommandExecutable(explicitBin, env);
+    if (!resolved) {
+      return {
+        name: "firefox-bidi",
+        status: "warn",
+        detail: `configured Firefox binary not found or not executable: ${explicitBin}`,
+      };
+    }
+    const version = readVersion(resolved);
+    if (!version) {
+      return {
+        name: "firefox-bidi",
+        status: "warn",
+        detail: `configured Firefox binary failed --version: ${resolved}`,
+      };
+    }
+    return {
+      name: "firefox-bidi",
+      status: "ok",
+      detail: `${resolved} (${version})`,
+    };
+  }
+
+  const detected: string[] = [];
+  for (const name of ["firefox", "geckodriver"]) {
+    const resolved = resolveCommandExecutable(name, env);
+    if (!resolved) continue;
+    const version = readVersion(resolved);
+    detected.push(
+      version ? `${resolved} (${version})` : `${resolved} (version unknown)`,
+    );
+  }
+  if (detected.length > 0) {
+    return {
+      name: "firefox-bidi",
+      status: "ok",
+      detail: `optional; detected ${detected.join(", ")}`,
+    };
+  }
+  return {
+    name: "firefox-bidi",
+    status: "ok",
+    detail: "optional; not configured (no firefox/geckodriver on PATH)",
+  };
+}
+
+async function checkExternalProc(env: NodeJS.ProcessEnv): Promise<DoctorCheck> {
+  const cmd = readEnvFirst(env, [
+    "CAIRN_EXTERNAL_PROC_CMD",
+    "EGO_EXTERNAL_PROC_CMD",
+  ]);
+  const socketPath = readEnvFirst(env, [
+    "CAIRN_EXTERNAL_PROC_SOCKET",
+    "EGO_EXTERNAL_PROC_SOCKET",
+  ]);
+
+  if (!cmd && !socketPath) {
+    const builtIn =
+      typeof EXTERNAL_PROC_PROTOCOL === "string" &&
+      EXTERNAL_PROC_PROTOCOL.length > 0;
+    return {
+      name: "external-proc",
+      status: builtIn ? "ok" : "fail",
+      detail: builtIn
+        ? `optional; not configured (protocol ${EXTERNAL_PROC_PROTOCOL} built-in)`
+        : "EXTERNAL_PROC_PROTOCOL unavailable",
+    };
+  }
+
+  if (cmd) {
+    const token = parseCommandToken(cmd);
+    const resolved =
+      resolveCommandExecutable(cmd, env) ??
+      (token ? resolveCommandExecutable(token, env) : undefined);
+    if (!resolved) {
+      return {
+        name: "external-proc",
+        status: "warn",
+        detail: `configured external-proc command not found or not executable: ${cmd}`,
+      };
+    }
+    if (socketPath) {
+      try {
+        const info = await stat(socketPath);
+        if (!info.isSocket()) {
+          return {
+            name: "external-proc",
+            status: "warn",
+            detail: `configured external-proc path is not a socket: ${socketPath}`,
+          };
+        }
+        const reachable = await canConnectUnix(
+          socketPath,
+          ENGINE_PROBE_TIMEOUT_MS,
+        );
+        if (!reachable) {
+          return {
+            name: "external-proc",
+            status: "warn",
+            detail: `configured external-proc socket unreachable (${socketPath})`,
+          };
+        }
+      } catch (error: any) {
+        if (error?.code !== "ENOENT") {
+          return {
+            name: "external-proc",
+            status: "warn",
+            detail: `cannot inspect external-proc socket (${socketPath}): ${error?.message ?? error}`,
+          };
+        }
+      }
+      return {
+        name: "external-proc",
+        status: "ok",
+        detail: `external-proc command available (${resolved}, socket ${socketPath}, protocol ${EXTERNAL_PROC_PROTOCOL})`,
+      };
+    }
+    return {
+      name: "external-proc",
+      status: "ok",
+      detail: `external-proc command available (${resolved}, protocol ${EXTERNAL_PROC_PROTOCOL})`,
+    };
+  }
+
+  try {
+    const info = await stat(socketPath!);
+    if (!info.isSocket()) {
+      return {
+        name: "external-proc",
+        status: "warn",
+        detail: `configured external-proc path is not a socket: ${socketPath}`,
+      };
+    }
+  } catch (error: any) {
+    return {
+      name: "external-proc",
+      status: "warn",
+      detail: `configured external-proc socket missing (${socketPath}): ${error?.code ?? error?.message ?? error}`,
+    };
+  }
+  const reachable = await canConnectUnix(socketPath!, ENGINE_PROBE_TIMEOUT_MS);
+  return reachable
+    ? {
+        name: "external-proc",
+        status: "ok",
+        detail: `external-proc socket reachable (${socketPath}, protocol ${EXTERNAL_PROC_PROTOCOL})`,
+      }
+    : {
+        name: "external-proc",
+        status: "warn",
+        detail: `configured external-proc socket unreachable (${socketPath})`,
+      };
 }
 
 export async function collectDoctorChecks(
@@ -317,11 +838,11 @@ export async function collectDoctorChecks(
     );
   }
 
-  const host = await deps
-    .hostStatus()
-    .catch((): { running: boolean; instanceId?: string } => ({
+  const host = await deps.hostStatus().catch(
+    (): HostStatusResult => ({
       running: false,
-    }));
+    }),
+  );
   push(
     "host",
     host.running ? "ok" : "warn",
@@ -352,6 +873,12 @@ export async function collectDoctorChecks(
     push("disk", "warn", `${(free / 1024 ** 2).toFixed(0)} MiB free (<1 GiB)`);
   else push("disk", "ok", `${(free / 1024 ** 3).toFixed(1)} GiB free`);
 
+  checks.push(checkCairnVersion(host, parsed, deps.env));
+  checks.push(await checkWorkerSpaBundle(deps.workerSpaBundlePaths()));
+  checks.push(await checkRemoteCdp(deps.env));
+  checks.push(await checkFirefoxBiDi(deps.env, deps.binaryVersionText));
+  checks.push(await checkExternalProc(deps.env));
+
   return checks;
 }
 
@@ -364,25 +891,30 @@ export function summarizeDoctor(
       ? { ...check, status: "fail" as const }
       : check,
   );
-  const status = effective.some((check) => check.status === "fail")
-    ? "fail"
-    : effective.some((check) => check.status === "warn")
-      ? "warn"
-      : "ok";
-  return { status, checks: effective };
+  const summary: DoctorSummary = {
+    ok: effective.filter((check) => check.status === "ok").length,
+    warn: effective.filter((check) => check.status === "warn").length,
+    fail: effective.filter((check) => check.status === "fail").length,
+  };
+  const status: DoctorStatus =
+    summary.fail > 0 ? "fail" : summary.warn > 0 ? "warn" : "ok";
+  return {
+    version: CAIRN_VERSION,
+    hostProtocol: HOST_VERSION,
+    status,
+    strict,
+    summary,
+    checks: effective,
+  };
 }
 
 export function formatDoctorText(report: DoctorReport): string {
   const lines = report.checks.map(
     (check) => `[${check.status}] ${check.name}: ${check.detail}`,
   );
-  const counts = {
-    ok: report.checks.filter((check) => check.status === "ok").length,
-    warn: report.checks.filter((check) => check.status === "warn").length,
-    fail: report.checks.filter((check) => check.status === "fail").length,
-  };
+  const { ok, warn, fail } = report.summary;
   lines.push(
-    `doctor: ${report.status} (${counts.ok} ok, ${counts.warn} warn, ${counts.fail} fail)`,
+    `doctor: ${report.status} (${ok} ok, ${warn} warn, ${fail} fail) — cairn ${report.version}, host protocol v${report.hostProtocol}`,
   );
   return `${lines.join("\n")}\n`;
 }
@@ -420,4 +952,9 @@ export const DOCTOR_CHECK_NAMES = [
   "profile-isolation",
   "mcp",
   "disk",
+  "cairn-version",
+  "worker-spa-bundle",
+  "remote-cdp",
+  "firefox-bidi",
+  "external-proc",
 ] as const;

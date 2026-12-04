@@ -34,13 +34,24 @@ EOF
 
 ## Diagnostics
 
-`cairn doctor` checks Node 22+, the Chrome binary and version policy
-(default major range 140-170, override with `EGO_CHROME_MIN_VERSION` /
-`EGO_CHROME_MAX_VERSION`), `--remote-debugging-pipe` with a short headless
-probe, the display, local proxy reachability (TCP connect only), state-dir
-permissions, host status, profile isolation, MCP availability and disk space.
-`--json` prints only JSON on stdout and diagnostics on stderr; any `fail` exits
-1, and `--strict` turns warnings into failures.
+`cairn doctor` runs 17 read-only checks covering Node 22+, the Chrome binary and
+version policy (default major range 140-170, override with
+`EGO_CHROME_MIN_VERSION` / `EGO_CHROME_MAX_VERSION`), `--remote-debugging-pipe`
+with a short headless probe, the display, local proxy reachability (TCP connect
+only), state-dir permissions, host status, profile isolation, MCP availability,
+disk space, `cairn-version` (Cairn CLI version and host protocol alignment),
+`worker-spa-bundle` (`worker-spa-runtime.js` readability and non-zero size),
+`remote-cdp` (`CAIRN_REMOTE_CDP_URL` / `CAIRN_REMOTE_CDP_ENDPOINT`),
+`firefox-bidi` (`CAIRN_BIDI_ENDPOINT` / `CAIRN_FIREFOX_BIN` or passive `PATH`
+version probe), and `external-proc` (`CAIRN_EXTERNAL_PROC_CMD` /
+`CAIRN_EXTERNAL_PROC_SOCKET`, `EGO_*` aliases also supported). Unconfigured
+optional remote engines report `ok` so `cairn doctor --strict` passes out of
+the box. `--json` prints a structured `DoctorReport` (`version`, `hostProtocol`,
+`status`, `strict`, `summary`, `checks`) on stdout and diagnostics on stderr;
+any `fail` exits 1, and `--strict` turns warnings into failures.
+`node scripts/doctor-linux.mjs [--strict]` prints the full JSON diagnostics
+summary including `cairnVersion`, `hostProtocol`, `workerSpaBundle`, `engines`,
+and all 17 checks.
 
 ## MCP server
 

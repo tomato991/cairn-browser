@@ -6,6 +6,7 @@ seven deterministic fixtures.
 
 ```sh
 npm run bench                     # build + full run, writes artifacts/latest.json
+npm run bench:live                # build + live public web routing benchmark (direct, no proxy)
 npm run bench -- --only tokens    # token measurement only
 npm run bench -- --quick          # 5 samples, 1 warmup, for CI smoke
 npm run bench:update              # full run, also rewrites baseline.json
@@ -85,3 +86,35 @@ header over a button), `stale-removed` (removable/restorable button) and
 with mulberry32 from a fixed seed; no `Math.random`, no current time, no
 external assets. Every response is `Cache-Control: no-store`, favicon is 204,
 and each page hash is recorded in the report.
+
+## Live public web routing (`bench:live`)
+
+`live-web-bench.mjs` exercises Cairn's progressive three-tier router
+(`FastHttpDomEngine` Tier-0 → `WorkerSpaEngine` Tier-1 → optional headless
+Chrome `RemoteCdpEngine` Tier-2 with `--remote-debugging-port=0`) across 14
+login-free public URLs (static SSR, docs, news, package registries, developer
+platforms, and modern SPAs) over a direct connection by default (ignoring broken
+local proxy environment variables unless `--proxy <url>` is passed).
+
+```sh
+npm run bench:live -- --out artifacts/live.json
+node scripts/bench/live-web-bench.mjs --max-urls 6 --no-chrome
+node scripts/bench/live-web-bench.mjs --simulate-offline --offline-fallback
+```
+
+Options: `--out <path>`, `--timeout-ms <ms>`, `--max-urls <n>`, `--no-chrome`,
+`--offline-fallback`, `--require-network`, `--simulate-offline`, `--proxy <url>`.
+
+- **Honest preflight & fallback**: performs 2 lightweight connectivity probes at
+  startup. If public network is unreachable:
+  - default exits `0` with `mode: "live"`, `networkUnavailable: true`,
+    `liveNetworkVerified: false`, `status: "network_unavailable"` (or exits `2`
+    with `--require-network`).
+  - `--offline-fallback` runs a built-in local `node:http` multi-archetype
+    fixture server (with `allowLoopback: true`) and reports
+    `mode: "offline-fallback"`, `networkUnavailable: true`,
+    `liveNetworkVerified: false`.
+- **No challenge bypass**: HTTP 401/403/429/451, Cloudflare Turnstile, and
+  CAPTCHA pages are classified as `waf_or_challenge` and skipped without bypass.
+- **SSRF guard**: live runs enforce `allowLoopback: false` and
+  `allowPrivateNetwork: false`.
