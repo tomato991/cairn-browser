@@ -474,6 +474,7 @@
       color: var(--muted);
       font: 11px/1.5 var(--font-mono);
     }
+    .statusbar .theme-status { color: var(--accent); }
     @media (max-width: 960px) {
       .workspace { grid-template-columns: 1fr; }
     }
@@ -640,7 +641,8 @@
       </section>
 
       <footer class="statusbar">
-        <span>Cairn 0.2.1 &middot; Linux</span>
+        <span>Cairn 0.2.2 &middot; Linux</span>
+        <span id="theme-status" class="theme-status" hidden></span>
         <span>MIT &middot; local-only</span>
       </footer>
     </div>
@@ -663,6 +665,25 @@
         document.querySelectorAll(".theme-toggle [data-theme-choice]"),
       );
       var themeTimer;
+      var themeStatusTimer;
+
+      function readThemeHash() {
+        var match = /(?:^|&)theme=(system|light|dark)(?:&|$)/.exec(
+          location.hash.replace(/^#/, ""),
+        );
+        return match ? match[1] : null;
+      }
+
+      function showThemeStatus(text) {
+        var node = document.getElementById("theme-status");
+        if (!node) return;
+        node.textContent = text;
+        node.hidden = false;
+        window.clearTimeout(themeStatusTimer);
+        themeStatusTimer = window.setTimeout(function () {
+          node.hidden = true;
+        }, 2000);
+      }
 
       function storedTheme() {
         try {
@@ -704,6 +725,15 @@
           localStorage.setItem(THEME_KEY, choice);
         } catch (error) {}
         syncTheme(choice, true);
+        // The host watches Page.navigatedWithinDocument for this fragment and
+        // restarts Chrome into the matching shell theme.
+        if (location.hash !== "#theme=" + choice) {
+          var scrollX = window.scrollX;
+          var scrollY = window.scrollY;
+          location.hash = "theme=" + choice;
+          window.scrollTo(scrollX, scrollY);
+        }
+        showThemeStatus("Applying browser theme\u2026");
       }
 
       themeButtons.forEach(function (button) {
@@ -740,6 +770,19 @@
 
       syncTheme(storedTheme(), false);
 
+      // A restart keeps the requesting fragment in the restored URL. Apply it
+      // once, then drop it so the host does not see the same request again.
+      var initialTheme = readThemeHash();
+      if (initialTheme) {
+        try {
+          localStorage.setItem(THEME_KEY, initialTheme);
+        } catch (error) {}
+        syncTheme(initialTheme, false);
+        try {
+          history.replaceState(null, "", location.pathname + location.search);
+        } catch (error) {}
+      }
+
       var views = ["home", "tasks", "network", "security"];
       var sections = {};
       views.forEach(function (name) {
@@ -768,6 +811,8 @@
         });
       });
       window.addEventListener("hashchange", function () {
+        // `#theme=...` is a host request, not a view change.
+        if (readThemeHash()) return;
         setView(location.hash.slice(1), false);
       });
       setView(location.hash.slice(1), false);

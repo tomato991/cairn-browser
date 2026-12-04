@@ -23,8 +23,12 @@ test("assets resolve next to the bundle and in the source tree", () => {
     bundledAssets,
   );
   assert.equal(
-    themeDirectory({}, packageAssets),
+    themeDirectory({ CAIRN_THEME: "dark" }, packageAssets),
     join(packageAssets, "chrome-theme"),
+  );
+  assert.equal(
+    themeDirectory({ CAIRN_THEME: "light" }, packageAssets),
+    join(packageAssets, "chrome-theme-light"),
   );
   assert.equal(
     homeUrl({}, packageAssets),
@@ -43,6 +47,7 @@ test("the build copies the icon, home page and theme manifest", async () => {
     "home.html",
     "cairn.svg",
     join("chrome-theme", "manifest.json"),
+    join("chrome-theme-light", "manifest.json"),
   ]) {
     assert.ok((await stat(join(bundledAssets, file))).isFile(), file);
   }
@@ -66,6 +71,25 @@ test("the build copies the icon, home page and theme manifest", async () => {
     button_background: [10, 132, 255],
   });
 
+  const lightManifest = JSON.parse(
+    await readFile(
+      join(bundledAssets, "chrome-theme-light", "manifest.json"),
+      "utf8",
+    ),
+  );
+  assert.equal(lightManifest.manifest_version, 3);
+  assert.deepEqual(lightManifest.theme.colors, {
+    frame: [245, 245, 247],
+    frame_inactive: [232, 232, 237],
+    toolbar: [255, 255, 255],
+    tab_text: [29, 29, 31],
+    tab_background_text: [110, 110, 115],
+    bookmark_text: [29, 29, 31],
+    ntp_background: [245, 245, 247],
+    ntp_text: [29, 29, 31],
+    button_background: [0, 122, 255],
+  });
+
   const home = await readFile(join(bundledAssets, "home.html"), "utf8");
   assert.match(home, /src="\.\/cairn\.svg"/);
   assert.match(home, /data-theme-choice="system"/);
@@ -74,7 +98,9 @@ test("the build copies the icon, home page and theme manifest", async () => {
   assert.match(home, /role="radiogroup"/);
   assert.match(home, /localStorage\.getItem\("cairn-theme"\)/);
   assert.match(home, /prefers-color-scheme: light/);
-  assert.match(home, /Cairn 0\.2\.1/);
+  assert.match(home, /location\.hash = "theme=" \+ choice/);
+  assert.match(home, /history\.replaceState/);
+  assert.match(home, /Cairn 0\.2\.2/);
 
   // The bundled icon must be the real Cairn mark, not a placeholder.
   const bundledIcon = await readFile(join(bundledAssets, "cairn.svg"), "utf8");

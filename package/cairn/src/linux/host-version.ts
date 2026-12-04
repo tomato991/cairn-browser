@@ -1,2 +1,2 @@
 /** Bumped whenever the host wire protocol or its dependencies change. */
-export const HOST_VERSION = "3";
+export const HOST_VERSION = "4";

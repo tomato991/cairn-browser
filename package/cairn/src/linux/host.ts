@@ -28,6 +28,19 @@ import {
   type PolicyRule,
 } from "../security/action-policy.js";
 import { join } from "node:path";
+import { homeUrl } from "./assets.js";
+import {
+  environmentTheme,
+  isThemeMode,
+  preferredThemeMode,
+  resolveTheme,
+  type ResolvedTheme,
+  themeModeFromUrl,
+  themeSwitchEnabled,
+  writeThemePreference,
+  type ThemeApplyResult,
+  type ThemeMode,
+} from "./theme.js";
 import {
   classifyChromeBinary,
   clearStaleSingleton,
@@ -210,6 +223,7 @@ export class LinuxHost {
   private downloadDenied = 0;
   private identity: Promise<{ ua: string; version: string } | null> | undefined;
   private prewarm = process.env.EGO_AX_PREWARM !== "0";
+  private themeHandler?: (mode: ThemeMode) => Promise<ThemeApplyResult>;
   private lanes = new Map<string, Promise<unknown>>();
   private controlTail: Promise<unknown> = Promise.resolve();
   private inflight = new Map<
@@ -358,6 +372,21 @@ export class LinuxHost {
   get isRecovering(): boolean {
     return Boolean(this.recovering);
   }
+  /** Installed by runLinuxHost; owns the controlled Chrome restart. */
+  setThemeHandler(handler: (mode: ThemeMode) => Promise<ThemeApplyResult>) {
+    this.themeHandler = handler;
+  }
+
+  /** Persist a theme mode and restart Chrome into the matching shell. */
+  async applyTheme(mode: ThemeMode): Promise<ThemeApplyResult> {
+    if (!this.themeHandler)
+      throw egoError(
+        "EGO_OPERATION_FAILED",
+        "theme switching is unavailable in this host",
+      );
+    return this.themeHandler(mode);
+  }
+
   beginRecovery(): void {
     if (this.recovering) return;
     this.recovering = new Promise<void>((resolve) => {
@@ -1202,6 +1231,14 @@ export class LinuxHost {
         await this.chrome.bridge
           .call("Accessibility.enable", {}, sessionId)
           .catch(() => {});
+        // Page events carry the theme fragment from the bundled home page.
+        // The session is host-owned, so these events stay internal.
+        if (!this.pageEnabled.has(sessionId)) {
+          await this.chrome.bridge
+            .call("Page.enable", {}, sessionId)
+            .catch(() => {});
+          this.pageEnabled.add(sessionId);
+        }
         return sessionId;
       } finally {
         this.axAttaching.delete(targetId);
@@ -1318,6 +1355,13 @@ export class LinuxHost {
       const targetId = this.axTargets.get(event.sessionId);
       if (targetId)
         this.spaEpoch.set(targetId, (this.spaEpoch.get(targetId) ?? 0) + 1);
+      if (themeSwitchEnabled()) {
+        const mode = themeModeFromUrl(
+          String(event.params?.url ?? ""),
+          homeUrl(),
+        );
+        if (mode) void this.applyTheme(mode).catch(() => {});
+      }
     }
     if (event.method === "Target.targetDestroyed") {
       this.targets.delete(event.params.targetId);
@@ -3105,6 +3149,11 @@ export class LinuxHost {
           ),
           ...(this.chromeVersion ? { chromeVersion: this.chromeVersion } : {}),
         };
+      case "setTheme": {
+        const mode = args[0];
+        if (!isThemeMode(mode)) invalid("Theme must be system, light or dark");
+        return await this.applyTheme(mode);
+      }
       case "dialogs":
         return { dialogs: this.dialogHistory.slice(-20) };
       case "downloadStats":
@@ -3912,6 +3961,20 @@ function diffOptionsKey(options: any): string {
 }
 
 export async function runLinuxHost(directory: string) {
+  // `CAIRN_THEME` is a one-launch override: persist it, then drop it so later
+  // restarts in this host follow the stored preference instead of the value
+  // the process happened to inherit.
+  const requestedTheme = environmentTheme(process.env);
+  if (requestedTheme) {
+    await writeThemePreference(requestedTheme);
+    delete process.env.CAIRN_THEME;
+    delete process.env.EGO_THEME;
+  }
+  // The shell the running Chrome was launched with. Preference writes happen
+  // before the restart request, so the file cannot be the comparison baseline.
+  let currentShell: ResolvedTheme = resolveTheme(
+    preferredThemeMode(process.env),
+  );
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const stat = await lstat(directory);
   if (!stat.isDirectory() || stat.uid !== process.getuid() || stat.mode & 0o077)
@@ -4054,14 +4117,21 @@ export async function runLinuxHost(directory: string) {
   process.once("SIGINT", signal);
 
   const watchChrome = (instance: ChromeInstance) => {
-    instance.bridge.onClose = (error) =>
+    // A deliberate theme restart replaces `chrome` before the old process
+    // exits; ignore late close/exit events from a superseded instance so they
+    // never count as a crash.
+    const current = () => instance === chrome;
+    instance.bridge.onClose = (error) => {
+      if (!current()) return;
       onCrash(
         /Invalid CDP/i.test(String(error?.message ?? "")) ? "corrupt" : "pipe",
         error ?? new Error("Chrome pipe closed"),
       );
-    instance.process.once("exit", () =>
-      onCrash("exit", new Error("Chrome exited")),
-    );
+    };
+    instance.process.once("exit", () => {
+      if (!current()) return;
+      onCrash("exit", new Error("Chrome exited"));
+    });
   };
   const onCrash = (reason: string, error?: Error) => {
     if (stopping || recovering || crashTimer) return;
@@ -4096,11 +4166,13 @@ export async function runLinuxHost(directory: string) {
     try {
       if (decision.delayMs) await sleep(decision.delayMs);
       const next = await launchChrome(directory);
+      currentShell = resolveTheme(preferredThemeMode(process.env));
       watchChrome(next);
       const previousChrome = chrome;
       chrome = next;
       if (!host) {
         host = new LinuxHost(next, directory);
+        host.setThemeHandler(applyTheme);
         await next.bridge.call("Target.setDiscoverTargets", { discover: true });
         await host.loadChromeVersionPolicy();
         await host.bootstrap(undefined);
@@ -4129,11 +4201,69 @@ export async function runLinuxHost(directory: string) {
     }
   };
 
+  /**
+   * Write the preference, then restart Chrome only when the resolved shell
+   * actually changes. The restart reuses the recovery path (host stays up and
+   * spaces are recreated) but never touches the crash counter or circuit
+   * breaker.
+   */
+  const applyTheme = async (mode: ThemeMode): Promise<ThemeApplyResult> => {
+    const before = currentShell;
+    await writeThemePreference(mode);
+    const resolved = resolveTheme(mode);
+    if (resolved === before) return { mode, resolved, restarted: false };
+    if (stopping || recovering || crashTimer)
+      return { mode, resolved, restarted: false, deferred: true };
+    recovering = true;
+    host?.beginRecovery();
+    try {
+      await supervisorLog.append({
+        event: "restart",
+        reason: "theme",
+        previous: before,
+        next: resolved,
+      });
+      await chrome?.close().catch(() => {});
+      const next = await launchChrome(directory);
+      watchChrome(next);
+      chrome = next;
+      if (!host) {
+        host = new LinuxHost(next, directory);
+        host.setThemeHandler(applyTheme);
+        await next.bridge.call("Target.setDiscoverTargets", { discover: true });
+        await host.loadChromeVersionPolicy();
+        await host.bootstrap(undefined);
+      } else {
+        await host.restartChrome(next, "theme");
+        await host.loadChromeVersionPolicy();
+      }
+      currentShell = resolved;
+      await supervisorLog.append({
+        event: "restart",
+        generation: host.hostGeneration,
+        reason: "theme",
+        mode,
+      });
+      return { mode, resolved, restarted: true };
+    } catch (restartError: any) {
+      await supervisorLog.append({
+        event: "giveup",
+        reason: "theme_restart_failed",
+        error: String(restartError?.message ?? restartError).slice(0, 400),
+      });
+      throw restartError;
+    } finally {
+      recovering = false;
+      host?.endRecovery();
+    }
+  };
+
   void (async () => {
     try {
       chrome = await launchChrome(directory);
       watchChrome(chrome);
       host = new LinuxHost(chrome, directory);
+      host.setThemeHandler(applyTheme);
       await host.loadChromeVersionPolicy();
       await host.loadLocks();
       if (saved) policy.restore(saved.restartTimestamps ?? []);

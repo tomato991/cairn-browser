@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Cairn Light",
+  "version": "1.0.0",
+  "theme": {
+    "colors": {
+      "frame": [245, 245, 247],
+      "frame_inactive": [232, 232, 237],
+      "toolbar": [255, 255, 255],
+      "tab_text": [29, 29, 31],
+      "tab_background_text": [110, 110, 115],
+      "bookmark_text": [29, 29, 31],
+      "ntp_background": [245, 245, 247],
+      "ntp_text": [29, 29, 31],
+      "button_background": [0, 122, 255]
+    },
+    "properties": {
+      "ntp_logo_alternate": 0
+    }
+  }
+}

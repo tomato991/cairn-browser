@@ -1,9 +1,9 @@
 # Release and installation
 
 ## Artifacts
-- `cairn_0.2.1_amd64.deb` — main package; installs `/usr/bin/cairn`, `/opt/cairn` (bundled Node 22 runtime and harness build), the `Cairn` desktop entry and icon.
-- `cairn-ego-compat_0.2.1_amd64.deb` — optional shim; installs `/usr/bin/ego-browser` and depends on `cairn (= 0.2.1)`.
-- Both are built by `skills/ego-browser/scripts/build-deb.sh`. No checksums or signatures are published for 0.2.1; record the SHA256 of each artifact when you build it and verify downloads with `sha256sum`.
+- `cairn_0.2.2_amd64.deb` — main package; installs `/usr/bin/cairn`, `/opt/cairn` (bundled Node 22 runtime and harness build), the `Cairn` desktop entry and icon.
+- `cairn-ego-compat_0.2.2_amd64.deb` — optional shim; installs `/usr/bin/ego-browser` and depends on `cairn (= 0.2.2)`.
+- Both are built by `skills/ego-browser/scripts/build-deb.sh`. No checksums or signatures are published for 0.2.2; record the SHA256 of each artifact when you build it and verify downloads with `sha256sum`.
 
 ## Requirements
 - Linux x86_64. The `.deb` bundles its own Node 22 runtime, so no system Node is required; installing from a checkout needs Node.js 22+.
@@ -12,8 +12,8 @@
 
 ## Install
 ```bash
-sudo dpkg -i cairn_0.2.1_amd64.deb
-sudo dpkg -i cairn-ego-compat_0.2.1_amd64.deb   # optional ego-browser alias
+sudo dpkg -i cairn_0.2.2_amd64.deb
+sudo dpkg -i cairn-ego-compat_0.2.2_amd64.deb   # optional ego-browser alias
 cairn doctor
 ```
 If dependencies are missing: `sudo apt-get -f install`.
@@ -35,10 +35,10 @@ sudo dpkg -r cairn
 
 ## Rollback
 - Keep the previous `.deb`; reinstall it with `dpkg -i`.
-- Compatibility contract: `globalThis.ego`, 16 methods, snapshot format and `ego-browser` alias are stable across 0.x; experimental features are listed under "0.2.1 stability" in the README.
+- Compatibility contract: `globalThis.ego`, 16 methods, snapshot format and `ego-browser` alias are stable across 0.x; experimental features are listed under "0.2.2 stability" in the README.
 
 ## Signing and repositories
-- 0.2.1 artifacts are plain `.deb` files and are **not signed**; there is no apt repository for Cairn yet.
+- 0.2.2 artifacts are plain `.deb` files and are **not signed**; there is no apt repository for Cairn yet.
 - Before publishing one, sign `Release` with a project key (e.g. `gpg --detach-sign`) and publish `Release.gpg`/`InRelease`; document the key fingerprint.
 - Do not enable third-party repositories without verifying the fingerprint.
 

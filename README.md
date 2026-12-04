@@ -103,15 +103,21 @@ cairn doctor
 Build and install a self-contained `.deb` (bundles its own Node runtime):
 
 ```bash
-CAIRN_DEB_VERSION=0.2.1 sh skills/ego-browser/scripts/build-deb.sh
-sudo dpkg -i ~/Downloads/cairn_0.2.1_amd64.deb
-sudo dpkg -i ~/Downloads/cairn-ego-compat_0.2.1_amd64.deb   # optional ego-browser shim
+CAIRN_DEB_VERSION=0.2.2 sh skills/ego-browser/scripts/build-deb.sh
+sudo dpkg -i ~/Downloads/cairn_0.2.2_amd64.deb
+sudo dpkg -i ~/Downloads/cairn-ego-compat_0.2.2_amd64.deb   # optional ego-browser shim
 cairn doctor
 ```
 
 `doctor` checks Node, the Chrome version range, the headless probe, the display,
 proxy reachability, state-dir permissions, host status, profile isolation, MCP
 availability and disk space. `--strict` turns warnings into a non-zero exit.
+
+The tab strip and toolbar follow the page's System/Light/Dark switch:
+`cairn theme light|dark|system` sets the preference, and toggling on the home
+page restarts Chrome into the matching shell. `CAIRN_THEME=light cairn open`
+overrides the stored mode for one launch, and `CAIRN_THEME_SWITCH=0` keeps the
+page toggle page-only.
 
 Packaging, upgrade, rollback and signing details: [Release and installation](docs/release.md).
 
@@ -281,7 +287,7 @@ the committed fixture benchmark):
 The numbers above are the only ones this project claims; rerun the benchmark on
 your machine rather than reusing them.
 
-## 0.2.1 stability
+## 0.2.2 stability
 
 Stable under semantic compatibility (changes would be a breaking release):
 

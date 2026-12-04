@@ -2,8 +2,14 @@ import { readFile } from "node:fs/promises";
 import {
   linuxHostStatus,
   openLinuxWindow,
+  setThemeMode,
   stopLinuxHost,
 } from "./linux/index.js";
+import {
+  isThemeMode,
+  readThemePreference,
+  resolveTheme,
+} from "./linux/theme.js";
 import {
   stdin as processStdin,
   stdout as processStdout,
@@ -69,6 +75,8 @@ Commands:
                    host, MCP and disk; --strict treats warnings as errors
   cairn status     report whether the shared Linux host is running
   cairn stop       stop the shared Linux host
+  cairn theme [system|light|dark]
+                   print or set the browser shell theme
   cairn open [URL] open URL (default: the Cairn home page) in a Chrome window
 
 ego-browser remains an alias for every command above.
@@ -85,6 +93,7 @@ export const USAGE = `Usage:
   JS
 
   cairn open [URL]
+  cairn theme [system|light|dark]
   cairn doctor [--json] [--strict]
 `;
 
@@ -130,6 +139,35 @@ export async function runMain(options: RunMainOptions = {}) {
       stderr,
       env: process.env,
     });
+  }
+  if (argv[0] === "theme") {
+    if (argv.length > 2) {
+      write(stderr, USAGE);
+      return 2;
+    }
+    const requested = argv[1];
+    if (!requested) {
+      const mode = readThemePreference();
+      write(stdout, `theme: ${mode} (resolved ${resolveTheme(mode)})\n`);
+      return 0;
+    }
+    if (!isThemeMode(requested)) {
+      write(stderr, "cairn: theme must be system, light or dark\n");
+      return 2;
+    }
+    const result = await setThemeMode(requested);
+    write(
+      stdout,
+      `theme: ${result.mode} (resolved ${result.resolved}${
+        result.restarted ? ", restarted" : ""
+      })\n`,
+    );
+    if (!result.hostRunning)
+      write(
+        stdout,
+        "Linux host is not running; the next cairn open uses this theme.\n",
+      );
+    return 0;
   }
   if (argv[0] === "open") {
     if (argv.length > 2) {

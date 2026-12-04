@@ -1,0 +1,178 @@
+// Theme preference and shell-theme selection for the Linux host.
+//
+// The Chrome window chrome is a pair of MV3 theme extensions: `chrome-theme`
+// (dark) and `chrome-theme-light`. A JSON preference under the Linux state
+// directory decides which one launchChrome loads, so a page-side Light/Dark
+// switch can restart Chrome into the matching shell.
+
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { mkdir, open, rename } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+
+export type ThemeMode = "system" | "light" | "dark";
+export type ResolvedTheme = "light" | "dark";
+export type ThemeApplyResult = {
+  mode: ThemeMode;
+  resolved: ResolvedTheme;
+  restarted: boolean;
+  deferred?: boolean;
+};
+
+export const THEME_MODES: readonly ThemeMode[] = ["system", "light", "dark"];
+
+export function isThemeMode(value: unknown): value is ThemeMode {
+  return value === "system" || value === "light" || value === "dark";
+}
+
+/**
+ * State directory that holds `theme.json`. Mirrors the Linux state root so one
+ * preference covers headed and headless hosts.
+ */
+export function themeStateDirectory(env: NodeJS.ProcessEnv = process.env) {
+  const explicit = env.EGO_LINUX_STATE_DIR?.trim();
+  if (explicit) return resolve(explicit);
+  return resolve(
+    env.XDG_CACHE_HOME ?? join(homedir(), ".cache"),
+    "ego-lite",
+    "linux",
+  );
+}
+
+export function themePreferencePath(env: NodeJS.ProcessEnv = process.env) {
+  return join(themeStateDirectory(env), "theme.json");
+}
+
+/**
+ * `CAIRN_THEME` (or the `EGO_THEME` alias) forces a mode for this launch and
+ * takes precedence over the stored preference. It is used for screenshots and
+ * one-off launches, not as persistent configuration.
+ */
+export function environmentTheme(
+  env: NodeJS.ProcessEnv = process.env,
+): ThemeMode | undefined {
+  for (const name of ["CAIRN_THEME", "EGO_THEME"]) {
+    const value = env[name]?.trim();
+    if (isThemeMode(value)) return value;
+  }
+  return undefined;
+}
+
+/** Stored preference; a missing or malformed file means `system`. */
+export function readThemePreference(
+  env: NodeJS.ProcessEnv = process.env,
+): ThemeMode {
+  try {
+    const parsed = JSON.parse(readFileSync(themePreferencePath(env), "utf8"));
+    return isThemeMode(parsed?.mode) ? parsed.mode : "system";
+  } catch {
+    return "system";
+  }
+}
+
+/** Atomic write: temp file in the same directory, fsync, then rename. */
+export async function writeThemePreference(
+  mode: ThemeMode,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  if (!isThemeMode(mode)) throw new Error(`invalid theme mode: ${mode}`);
+  const directory = themeStateDirectory(env);
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const target = themePreferencePath(env);
+  const temporary = `${target}.${process.pid}.${Date.now()}.tmp`;
+  const handle = await open(temporary, "w", 0o600);
+  try {
+    await handle.writeFile(`${JSON.stringify({ mode })}\n`, "utf8");
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  await rename(temporary, target);
+}
+
+/** Parse `gsettings get ... color-scheme` output. */
+export function parseColorScheme(output: string): ResolvedTheme | undefined {
+  const value = output.trim().replace(/^['"]|['"]$/g, "");
+  if (value === "prefer-dark") return "dark";
+  if (value === "prefer-light") return "light";
+  return undefined;
+}
+
+/**
+ * Resolve a mode to the shell that will actually load. `system` reads the
+ * GNOME color-scheme; anything else (including a failed gsettings call) is
+ * treated as dark, which matches the default Cairn palette.
+ */
+export function resolveTheme(
+  mode: ThemeMode,
+  env: NodeJS.ProcessEnv = process.env,
+): ResolvedTheme {
+  if (mode === "light" || mode === "dark") return mode;
+  try {
+    const output = execFileSync(
+      "gsettings",
+      ["get", "org.gnome.desktop.interface", "color-scheme"],
+      {
+        encoding: "utf8",
+        timeout: 2_000,
+        stdio: ["ignore", "pipe", "ignore"],
+        env,
+      },
+    );
+    return parseColorScheme(output) ?? "dark";
+  } catch {
+    return "dark";
+  }
+}
+
+/** Stored preference with `CAIRN_THEME` taking precedence. */
+export function preferredThemeMode(
+  env: NodeJS.ProcessEnv = process.env,
+): ThemeMode {
+  return environmentTheme(env) ?? readThemePreference(env);
+}
+
+/**
+ * Asset directory for a resolved shell theme. Returns undefined when the
+ * manifest is missing so a half-built tree cannot load a broken extension.
+ */
+export function themeDirectoryFor(
+  resolved: ResolvedTheme,
+  assets: string | undefined,
+): string | undefined {
+  if (!assets) return undefined;
+  const directory = join(
+    assets,
+    resolved === "light" ? "chrome-theme-light" : "chrome-theme",
+  );
+  return existsSync(join(directory, "manifest.json")) ? directory : undefined;
+}
+
+/** CAIRN_THEME_SWITCH=0 keeps the page-only toggle without restarting Chrome. */
+export function themeSwitchEnabled(env: NodeJS.ProcessEnv = process.env) {
+  return (env.CAIRN_THEME_SWITCH ?? env.EGO_THEME_SWITCH ?? "1") !== "0";
+}
+
+/**
+ * Read `theme=light|dark|system` from the fragment of the bundled home page.
+ * Any other URL, host or fragment is ignored.
+ */
+export function themeModeFromUrl(
+  url: string,
+  home: string | undefined,
+): ThemeMode | undefined {
+  if (!home) return undefined;
+  try {
+    const target = new URL(url);
+    const base = new URL(home);
+    if (target.protocol !== base.protocol || target.pathname !== base.pathname)
+      return undefined;
+    if (target.host !== base.host) return undefined;
+    const params = new URLSearchParams(target.hash.replace(/^#/, ""));
+    const mode = params.get("theme");
+    return isThemeMode(mode) ? mode : undefined;
+  } catch {
+    return undefined;
+  }
+}

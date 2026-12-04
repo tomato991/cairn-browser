@@ -11,6 +11,14 @@ import {
 import { execFile, spawn } from "node:child_process";
 import { join } from "node:path";
 import { invalid } from "./task-spaces.js";
+import {
+  environmentTheme,
+  resolveTheme,
+  writeThemePreference,
+  type ResolvedTheme,
+  type ThemeApplyResult,
+  type ThemeMode,
+} from "./theme.js";
 
 let installed = false;
 let connection: Promise<LinuxClient> | undefined;
@@ -123,9 +131,14 @@ function setWindowIcon(
 export async function openLinuxWindow(
   url?: string,
   connect: () => Promise<LinuxClient> = connectHost,
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<{ url: string; headless: boolean }> {
   const client = await connect();
   try {
+    // `CAIRN_THEME=light cairn open` is the screenshot/CI entry point: make an
+    // already-running host match the requested shell before opening the tab.
+    const requested = environmentTheme(env);
+    if (requested) await client.call("setTheme", null, [requested]);
     const { taskSpaces = [] } = await client.call("listTaskSpaces");
     let space = taskSpaces.find(
       (item: any) => item.name === "Cairn" && item.ownership === "agent",
@@ -164,6 +177,52 @@ export async function openLinuxWindow(
             .catch(() => {});
     }
     return { url: target, headless: client.headless };
+  } finally {
+    client.close();
+  }
+}
+
+export type ThemeModeResult = {
+  mode: ThemeMode;
+  resolved: ResolvedTheme;
+  restarted: boolean;
+  deferred?: boolean;
+  hostRunning: boolean;
+};
+
+/**
+ * Persist a theme mode and, when a host is up, ask it to restart into that
+ * shell. With no host the preference is simply ready for the next launch.
+ */
+export async function setThemeMode(
+  mode: ThemeMode,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<ThemeModeResult> {
+  await writeThemePreference(mode, env);
+  let client: LinuxClient | undefined;
+  try {
+    client = await connectHost(false);
+  } catch {
+    client = undefined;
+  }
+  if (!client)
+    return {
+      mode,
+      resolved: resolveTheme(mode, env),
+      restarted: false,
+      hostRunning: false,
+    };
+  try {
+    const result: ThemeApplyResult = await client.call("setTheme", null, [
+      mode,
+    ]);
+    return {
+      mode,
+      resolved: result?.resolved ?? resolveTheme(mode, env),
+      restarted: Boolean(result?.restarted),
+      ...(result?.deferred ? { deferred: true } : {}),
+      hostRunning: true,
+    };
   } finally {
     client.close();
   }

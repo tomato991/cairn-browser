@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { openLinuxWindow, openTargetUrl } from "../../dist/src/linux/index.js";
 import { runMain } from "../../dist/src/run.js";
@@ -11,6 +14,8 @@ function fixture(spaces = []) {
     startedAt: Date.now() - 65_000,
     async call(method, spaceId, args) {
       calls.push({ method, spaceId, args });
+      if (method === "setTheme")
+        return { mode: args[0], resolved: args[0], restarted: false };
       if (method === "listTaskSpaces") return { taskSpaces: spaces };
       if (method === "createTaskSpace")
         return { id: 42, name: "Cairn", ownership: "agent" };
@@ -116,12 +121,58 @@ test("open creates the task space and closes its placeholder tab", async () => {
   ]);
 });
 
+test("open applies CAIRN_THEME to an already-running host", async () => {
+  const { calls, connect } = fixture([
+    { id: 7, name: "Cairn", ownership: "agent" },
+  ]);
+  await openLinuxWindow("example.com", connect, { CAIRN_THEME: "light" });
+  assert.deepEqual(
+    calls.map((call) => call.method),
+    ["setTheme", "listTaskSpaces", "createTab", "close"],
+  );
+  assert.deepEqual(calls[0].args, ["light"]);
+});
+
 test("open keeps existing tabs when the space is reused", async () => {
   const { calls, connect } = fixture([
     { id: 7, name: "Cairn", ownership: "agent" },
   ]);
   await openLinuxWindow("about:blank", connect);
   assert.ok(!calls.some((call) => call.method === "listTabs"));
+});
+
+test("theme prints the stored mode and rejects unknown modes", async () => {
+  const previous = process.env.EGO_LINUX_STATE_DIR;
+  const directory = await mkdtemp(join(tmpdir(), "cairn-theme-cli-"));
+  process.env.EGO_LINUX_STATE_DIR = directory;
+  try {
+    let stdout = "";
+    let stderr = "";
+    const sink = {
+      stdout: {
+        write(chunk) {
+          stdout += chunk;
+        },
+      },
+      stderr: {
+        write(chunk) {
+          stderr += chunk;
+        },
+      },
+    };
+    assert.equal(await runMain({ argv: ["theme"], ...sink, stdinText: "" }), 0);
+    assert.match(stdout, /^theme: system \(resolved (light|dark)\)\n$/);
+
+    assert.equal(
+      await runMain({ argv: ["theme", "sepia"], ...sink, stdinText: "" }),
+      2,
+    );
+    assert.match(stderr, /theme must be system, light or dark/);
+  } finally {
+    if (previous === undefined) delete process.env.EGO_LINUX_STATE_DIR;
+    else process.env.EGO_LINUX_STATE_DIR = previous;
+    await rm(directory, { recursive: true, force: true }).catch(() => {});
+  }
 });
 
 test("open rejects extra arguments before starting a host", async () => {

@@ -5,6 +5,11 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+  preferredThemeMode,
+  resolveTheme,
+  themeDirectoryFor,
+} from "./theme.js";
 
 const maxAssetWalk = 6;
 
@@ -46,14 +51,18 @@ export function homeEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return envFlag(env, "HOME", "1") !== "0";
 }
 
-/** The theme extension directory when its manifest is present. */
+/**
+ * The theme extension directory for the current preference. `CAIRN_THEME`
+ * overrides the stored mode for one launch, which is what the screenshot and
+ * smoke-test workflow uses.
+ */
 export function themeDirectory(
   env: NodeJS.ProcessEnv = process.env,
   assets = assetsDirectory(),
 ): string | undefined {
   if (!themeEnabled(env) || !assets) return undefined;
-  const directory = join(assets, "chrome-theme");
-  return existsSync(join(directory, "manifest.json")) ? directory : undefined;
+  const resolved = resolveTheme(preferredThemeMode(env), env);
+  return themeDirectoryFor(resolved, assets);
 }
 
 /** Chrome flags that load only the bundled theme extension. */

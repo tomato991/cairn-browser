@@ -113,7 +113,7 @@ behavior, run it before pushing.
 ## Versions
 
 Packaged builds use `0.1.N` (the Debian version); the first Cairn release is
-`0.2.1`. The npm package version tracks the distribution, while the usage guide
+`0.2.2`. The npm package version tracks the distribution, while the usage guide
 keeps `2.2.1` so it keeps matching the upstream harness API that Cairn
 implements. Record user-visible changes in [CHANGELOG.md](CHANGELOG.md).
 

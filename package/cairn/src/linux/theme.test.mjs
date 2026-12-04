@@ -1,0 +1,150 @@
+import assert from "node:assert/strict";
+import {
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { test } from "node:test";
+import {
+  environmentTheme,
+  isThemeMode,
+  parseColorScheme,
+  preferredThemeMode,
+  readThemePreference,
+  resolveTheme,
+  themeDirectoryFor,
+  themeModeFromUrl,
+  themePreferencePath,
+  themeStateDirectory,
+  themeSwitchEnabled,
+  writeThemePreference,
+} from "../../dist/src/linux/theme.js";
+import { stateRoot } from "../../dist/src/linux/client.js";
+
+const pkgRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
+
+const envFor = (directory, extra = {}) => ({
+  EGO_LINUX_STATE_DIR: directory,
+  ...extra,
+});
+
+async function withState(run) {
+  const directory = await mkdtemp(join(tmpdir(), "cairn-theme-"));
+  try {
+    return await run(directory);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+test("theme modes and color-scheme parsing", () => {
+  assert.equal(isThemeMode("system"), true);
+  assert.equal(isThemeMode("light"), true);
+  assert.equal(isThemeMode("dark"), true);
+  assert.equal(isThemeMode("auto"), false);
+  assert.equal(parseColorScheme("'prefer-dark'\n"), "dark");
+  assert.equal(parseColorScheme("'prefer-light'"), "light");
+  assert.equal(parseColorScheme("'default'"), undefined);
+  assert.equal(parseColorScheme("garbage"), undefined);
+  assert.equal(resolveTheme("light"), "light");
+  assert.equal(resolveTheme("dark"), "dark");
+});
+
+test("the preference defaults to system and is stored atomically", async () => {
+  await withState(async (directory) => {
+    const env = envFor(directory);
+    assert.equal(readThemePreference(env), "system");
+    assert.equal(themePreferencePath(env), join(directory, "theme.json"));
+
+    await writeThemePreference("light", env);
+    assert.equal(readThemePreference(env), "light");
+    const file = await stat(themePreferencePath(env));
+    assert.equal(file.mode & 0o777, 0o600);
+    assert.deepEqual(await readdir(directory), ["theme.json"]);
+
+    await writeThemePreference("dark", env);
+    assert.equal(readThemePreference(env), "dark");
+    assert.deepEqual(
+      JSON.parse(await readFile(themePreferencePath(env), "utf8")),
+      {
+        mode: "dark",
+      },
+    );
+  });
+});
+
+test("a malformed preference falls back to system", async () => {
+  await withState(async (directory) => {
+    const env = envFor(directory);
+    await writeFile(themePreferencePath(env), "{not json", "utf8");
+    assert.equal(readThemePreference(env), "system");
+    await writeFile(
+      themePreferencePath(env),
+      JSON.stringify({ mode: "sepia" }),
+      "utf8",
+    );
+    assert.equal(readThemePreference(env), "system");
+  });
+});
+
+test("CAIRN_THEME overrides the stored preference", async () => {
+  await withState(async (directory) => {
+    const env = envFor(directory, { CAIRN_THEME: "light" });
+    await writeThemePreference("dark", env);
+    assert.equal(environmentTheme(env), "light");
+    assert.equal(preferredThemeMode(env), "light");
+    assert.equal(environmentTheme({ CAIRN_THEME: "sepia" }), undefined);
+    assert.equal(
+      preferredThemeMode(envFor(directory, { CAIRN_THEME: "sepia" })),
+      "dark",
+    );
+  });
+});
+
+test("state directory mirrors the Linux state root", () => {
+  for (const env of [
+    {},
+    { XDG_CACHE_HOME: "/tmp/xdg-cache" },
+    { EGO_LINUX_STATE_DIR: "/tmp/ego-state" },
+  ]) {
+    assert.equal(themeStateDirectory(env), resolve(stateRoot(env)));
+  }
+});
+
+test("theme directories follow the resolved shell", () => {
+  const assets = join(pkgRoot, "assets");
+  assert.equal(themeDirectoryFor("dark", assets), join(assets, "chrome-theme"));
+  assert.equal(
+    themeDirectoryFor("light", assets),
+    join(assets, "chrome-theme-light"),
+  );
+  assert.equal(themeDirectoryFor("light", undefined), undefined);
+  assert.equal(themeDirectoryFor("dark", "/nonexistent"), undefined);
+});
+
+test("only the bundled home page fragment requests a theme", () => {
+  const home = pathToFileURL(join(pkgRoot, "assets", "home.html")).href;
+  assert.equal(themeModeFromUrl(`${home}#theme=light`, home), "light");
+  assert.equal(themeModeFromUrl(`${home}?x=1#theme=dark`, home), "dark");
+  assert.equal(themeModeFromUrl(`${home}#theme=system`, home), "system");
+  assert.equal(themeModeFromUrl(`${home}#theme=sepia`, home), undefined);
+  assert.equal(themeModeFromUrl(`${home}#tasks`, home), undefined);
+  assert.equal(
+    themeModeFromUrl("https://example.com/#theme=light", home),
+    undefined,
+  );
+  assert.equal(themeModeFromUrl(`${home}#theme=light`, undefined), undefined);
+});
+
+test("CAIRN_THEME_SWITCH=0 disables automatic restarts", () => {
+  assert.equal(themeSwitchEnabled({}), true);
+  assert.equal(themeSwitchEnabled({ CAIRN_THEME_SWITCH: "1" }), true);
+  assert.equal(themeSwitchEnabled({ CAIRN_THEME_SWITCH: "0" }), false);
+  assert.equal(themeSwitchEnabled({ EGO_THEME_SWITCH: "0" }), false);
+});

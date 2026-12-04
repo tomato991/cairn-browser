@@ -7,6 +7,19 @@ Cairn releases use `0.2.N`. The harness API and the printed Skill guide keep
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
+## 0.2.2 - 2026-12-04
+
+- Sync the Chrome tab strip and toolbar with the page theme: a bundled light
+  MV3 theme (`chrome-theme-light`) joins the dark one, and the host picks the
+  directory from `theme.json` (`system` follows the GNOME color-scheme and
+  defaults to dark).
+- Clicking System/Light/Dark on the home page writes the preference and
+  restarts Chrome into the matching shell through the recovery path, so the
+  host and spaces stay alive without touching the crash counter or the
+  restart circuit breaker. `CAIRN_THEME_SWITCH=0` keeps the switch page-only.
+- Add `cairn theme [system|light|dark]`; `CAIRN_THEME` overrides the stored
+  mode for one launch so screenshots can capture both shells.
+
 ## 0.2.1 - 2026-12-04
 
 - Add a System/Light/Dark theme switch to the cockpit home page. The choice is
