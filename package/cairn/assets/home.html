@@ -20,6 +20,14 @@
       --grid: rgba(148, 163, 184, 0.04);
       --card-hover: #16223A;
       --card-hover-border: #2E4160;
+
+      --glass-bg: color-mix(in srgb, var(--panel) 88%, transparent);
+      --glass-border: rgba(255, 255, 255, 0.07);
+      --glass-highlight: rgba(255, 255, 255, 0.06);
+      --glass-focus: rgba(255, 255, 255, 0.1);
+      --glass-shadow: 0 1px 2px rgba(0, 0, 0, 0.3),
+        0 8px 24px -8px rgba(0, 0, 0, 0.45);
+      --ease: cubic-bezier(0.32, 0.72, 0, 1);
     }
     html[data-theme="light"] {
       --bg: #F3F4F6;
@@ -35,9 +43,16 @@
       --grid: transparent;
       --card-hover: #E5E7EB;
       --card-hover-border: #9CA3AF;
+
+      --glass-border: rgba(17, 24, 39, 0.08);
+      --glass-highlight: rgba(255, 255, 255, 0.9);
+      --glass-focus: rgba(255, 255, 255, 0.95);
+      --glass-shadow: 0 1px 2px rgba(17, 24, 39, 0.06),
+        0 8px 24px -12px rgba(17, 24, 39, 0.18);
     }
     * { box-sizing: border-box; }
     html, body { height: 100%; }
+    [hidden] { display: none !important; }
     body {
       display: grid;
       grid-template-columns: 64px 1fr;
@@ -50,7 +65,7 @@
         radial-gradient(1200px 600px at 20% -10%, #16223A 0%, transparent 60%),
         #0B1220;
       color: var(--text);
-      font: 13px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+      font: 400 13px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
       color-scheme: dark;
     }
     html[data-theme="light"] body {
@@ -71,6 +86,15 @@
       *, *::before, *::after { transition: none !important; animation: none !important; }
     }
 
+    /* Two elevations: the backdrop, and raised glass panels. */
+    .glass {
+      background: var(--panel);
+      background: var(--glass-bg);
+      backdrop-filter: blur(20px) saturate(140%);
+      border: 1px solid var(--glass-border);
+      box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
+    }
+
     /* Rail */
     .rail {
       display: flex;
@@ -87,31 +111,59 @@
       place-items: center;
       width: 40px;
       height: 40px;
-      border-radius: 8px;
-      transition: background-color 120ms ease-out;
+      border-radius: 10px;
+      transition: background-color 200ms var(--ease);
     }
     .brand:hover { background: var(--raised); }
     .brand img { display: block; border-radius: 8px; }
     .nav { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+    .nav-item svg {
+      width: 20px;
+      height: 20px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
     .nav-item {
+      position: relative;
       display: grid;
       place-items: center;
       width: 40px;
       height: 40px;
       padding: 0;
       border: 1px solid transparent;
-      border-radius: 8px;
+      border-radius: 10px;
       background: transparent;
       color: var(--muted);
       cursor: pointer;
-      transition: color 120ms ease-out, background-color 120ms ease-out,
-        border-color 120ms ease-out;
+      transition: color 200ms var(--ease), background-color 200ms var(--ease),
+        border-color 200ms var(--ease);
+    }
+    .nav-item::before {
+      content: "";
+      position: absolute;
+      left: -9px;
+      top: 50%;
+      width: 3px;
+      height: 20px;
+      margin-top: -10px;
+      border-radius: 2px;
+      background: var(--accent);
+      opacity: 0;
+      transform: scaleY(0.4);
+      transition: opacity 200ms var(--ease), transform 200ms var(--ease);
     }
     .nav-item:hover { color: var(--text); background: var(--raised); }
     .nav-item[aria-current="page"] {
-      color: var(--accent);
+      color: var(--text);
       background: var(--raised);
-      border-color: var(--border);
+      border-color: var(--glass-border);
+    }
+    .nav-item[aria-current="page"]::before {
+      opacity: 1;
+      transform: scaleY(1);
     }
     .rail-status {
       display: grid;
@@ -134,17 +186,19 @@
       flex-direction: column;
       min-width: 0;
       overflow: auto;
-      padding: 24px 32px;
+      padding: 32px;
     }
     .content {
       display: flex;
       flex-direction: column;
       flex: 1;
-      gap: 24px;
+      gap: 36px;
       width: 100%;
       max-width: 1280px;
+      min-height: 100%;
       margin: 0 auto;
     }
+    .view { display: flex; flex-direction: column; gap: 32px; }
     .top {
       display: flex;
       align-items: flex-start;
@@ -152,43 +206,49 @@
       gap: 16px;
       flex-wrap: wrap;
     }
-    .top h1 {
+    h1, .page-title {
       margin: 0;
-      font-size: 30px;
+      font-size: 32px;
       line-height: 1.15;
       font-weight: 600;
       letter-spacing: -0.02em;
     }
-    .tagline { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+    .tagline { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
     .state {
       display: flex;
       align-items: center;
       gap: 8px;
       padding: 6px 12px;
-      border: 1px solid var(--border);
+      border: 1px solid var(--glass-border);
       border-radius: 8px;
-      background: var(--panel);
+      background: var(--raised);
       color: var(--muted);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 11px;
     }
     .state .dot { width: 6px; height: 6px; box-shadow: none; }
 
-    /* Command */
+    /* Command — the focus surface */
     .command {
       width: 100%;
       max-width: 760px;
-      padding: 16px;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      background: var(--panel);
+      padding: 18px;
+      border-radius: 18px;
+      box-shadow: inset 0 1px 0 var(--glass-focus), var(--glass-shadow);
+      transition: border-color 200ms var(--ease), box-shadow 200ms var(--ease);
+    }
+    .command:focus-within {
+      border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+      box-shadow: inset 0 1px 0 var(--glass-focus),
+        0 0 0 3px color-mix(in srgb, var(--ring) 22%, transparent),
+        var(--glass-shadow);
     }
     .command label {
       display: block;
       margin-bottom: 8px;
       font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 0.08em;
+      font-weight: 500;
+      letter-spacing: 0.06em;
       text-transform: uppercase;
       color: var(--muted);
     }
@@ -197,25 +257,25 @@
       flex: 1;
       min-width: 0;
       padding: 10px 12px;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      background: var(--bg);
+      border: 1px solid var(--glass-border);
+      border-radius: 10px;
+      background: color-mix(in srgb, var(--bg) 70%, transparent);
       color: var(--text);
-      font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
-      transition: border-color 120ms ease-out;
+      font: 400 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+      transition: border-color 200ms var(--ease);
     }
     .input-row input::placeholder { color: var(--muted); }
     .input-row input:hover { border-color: var(--muted); }
     .btn {
       padding: 10px 16px;
-      border: 1px solid var(--border);
-      border-radius: 8px;
+      border: 1px solid var(--glass-border);
+      border-radius: 10px;
       background: var(--raised);
       color: var(--text);
       font: 600 12px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
       cursor: pointer;
-      transition: color 120ms ease-out, background-color 120ms ease-out,
-        border-color 120ms ease-out;
+      transition: color 200ms var(--ease), background-color 200ms var(--ease),
+        border-color 200ms var(--ease);
     }
     .btn:hover { color: var(--accent); border-color: var(--accent); }
 
@@ -236,33 +296,26 @@
       flex-direction: column;
       gap: 4px;
       padding: 16px;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      background: var(--panel);
+      border-radius: 14px;
       color: var(--text);
       text-decoration: none;
-      transition: background-color 120ms ease-out, border-color 120ms ease-out;
+      transition: background-color 200ms var(--ease),
+        border-color 200ms var(--ease), transform 200ms var(--ease);
     }
     .card:hover {
       background: var(--card-hover);
       border-color: var(--card-hover-border);
+      transform: translateY(-1px);
     }
     .card strong { font-size: 13px; font-weight: 600; }
-    .card span { font-size: 11px; color: var(--muted); }
+    .card span { font-size: 11px; font-weight: 500; color: var(--muted); }
 
-    .telemetry {
-      padding: 16px;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      background: var(--panel);
-    }
-    .telemetry h2 {
+    .panel { padding: 20px; border-radius: 18px; }
+    .section-title, .telemetry h2 {
       margin: 0 0 12px;
-      font-size: 11px;
+      font-size: 15px;
       font-weight: 600;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--muted);
+      letter-spacing: -0.01em;
     }
     .telemetry dl { margin: 0; }
     .row {
@@ -270,7 +323,7 @@
       justify-content: space-between;
       gap: 12px;
       padding: 8px 0;
-      border-bottom: 1px solid var(--border);
+      border-bottom: 1px solid var(--divider);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 11px;
     }
@@ -286,6 +339,66 @@
       text-align: right;
     }
 
+    /* Secondary views */
+    .empty { max-width: 760px; }
+    .empty-title { margin: 0; font-size: 15px; font-weight: 600; }
+    .empty-meta {
+      margin: 6px 0 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .body-copy { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+    .body-copy code, .caps code, .policy code {
+      padding: 1px 5px;
+      border: 1px solid var(--glass-border);
+      border-radius: 5px;
+      background: var(--raised);
+      color: var(--text);
+      font: 11px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .caps { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+    .caps li {
+      display: grid;
+      gap: 2px;
+      padding-top: 12px;
+      border-top: 1px solid var(--divider);
+    }
+    .caps li:first-child { padding-top: 0; border-top: 0; }
+    .caps strong { font-size: 13px; font-weight: 600; }
+    .caps span { font-size: 13px; color: var(--muted); }
+    .policy { display: grid; gap: 0; margin: 0; }
+    .policy-row {
+      display: grid;
+      grid-template-columns: 180px minmax(0, 1fr);
+      gap: 16px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--divider);
+    }
+    .policy-row:last-child { border-bottom: 0; padding-bottom: 0; }
+    .policy-row dt {
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+      padding-top: 2px;
+    }
+    .policy-row dd { margin: 0; font-size: 13px; }
+    .doc-link {
+      display: inline-block;
+      margin-top: 16px;
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 500;
+      text-decoration: none;
+      border-bottom: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+      transition: border-color 200ms var(--ease);
+    }
+    .doc-link:hover { border-bottom-color: var(--accent); }
+    .inline-link { color: var(--accent); text-decoration: none; }
+    .inline-link:hover { text-decoration: underline; }
+
     .statusbar {
       display: flex;
       justify-content: space-between;
@@ -293,13 +406,17 @@
       flex-wrap: wrap;
       margin-top: auto;
       padding-top: 12px;
-      border-top: 1px solid var(--border);
+      border-top: 1px solid var(--divider);
       color: var(--muted);
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 11px;
+      font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
     }
     @media (max-width: 960px) {
       .workspace { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 640px) {
+      .main { padding: 24px; }
+      .cards { grid-template-columns: 1fr; }
+      .policy-row { grid-template-columns: 1fr; gap: 4px; }
     }
   </style>
 </head>
@@ -309,23 +426,23 @@
       <img src="./cairn.svg" width="32" height="32" alt="Cairn">
     </a>
     <nav class="nav" aria-label="Sections">
-      <button class="nav-item" type="button" aria-label="Home" aria-current="page">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <button class="nav-item" type="button" data-view="home" aria-controls="view-home" aria-label="Home" aria-current="page">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/>
         </svg>
       </button>
-      <button class="nav-item" type="button" aria-label="Tasks">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <button class="nav-item" type="button" data-view="tasks" aria-controls="view-tasks" aria-label="Tasks">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
           <rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/>
         </svg>
       </button>
-      <button class="nav-item" type="button" aria-label="Network">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <button class="nav-item" type="button" data-view="network" aria-controls="view-network" aria-label="Network">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18"/>
         </svg>
       </button>
-      <button class="nav-item" type="button" aria-label="Security">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <button class="nav-item" type="button" data-view="security" aria-controls="view-security" aria-label="Security">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6z"/><path d="m9 12 2 2 4-4"/>
         </svg>
       </button>
@@ -337,49 +454,120 @@
 
   <main class="main">
     <div class="content">
-      <header class="top">
-        <div>
-          <h1>Cairn</h1>
-          <p class="tagline">Local browser cockpit</p>
-        </div>
-        <div class="state"><span class="dot"></span><span>Host ready</span></div>
-      </header>
-
-      <section class="command" aria-label="Open a URL">
-        <form id="open-form">
-          <label for="url-input">Open URL or run a task</label>
-          <div class="input-row">
-            <input id="url-input" type="text" placeholder="https://example.com or run task..." autocomplete="off" spellcheck="false">
-            <button class="btn" type="submit">Open</button>
+      <section class="view" id="view-home" data-view="home">
+        <header class="top">
+          <div>
+            <h1>Cairn</h1>
+            <p class="tagline">Local browser cockpit</p>
           </div>
-        </form>
+          <div class="state"><span class="dot"></span><span>Host ready</span></div>
+        </header>
+
+        <section class="command glass" aria-label="Open a URL">
+          <form id="open-form">
+            <label for="url-input">Open URL or run a task</label>
+            <div class="input-row">
+              <input id="url-input" type="text" placeholder="https://example.com or run task..." autocomplete="off" spellcheck="false">
+              <button class="btn" type="submit">Open</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="workspace">
+          <nav class="cards" aria-label="Quick actions">
+            <a class="card glass" href="https://github.com/tomato991/cairn-browser">
+              <strong>Open URL</strong><span>Enter a web address</span>
+            </a>
+            <a class="card glass" href="https://github.com/tomato991/cairn-browser/blob/main/README.md">
+              <strong>Run task</strong><span>Execute an agent workflow</span>
+            </a>
+            <a class="card glass" href="https://github.com/tomato991/cairn-browser/blob/main/docs/mcp.md">
+              <strong>Inspect</strong><span>Network and MCP tooling</span>
+            </a>
+            <a class="card glass" href="https://github.com/tomato991/cairn-browser/blob/main/SECURITY.md">
+              <strong>Docs</strong><span>Read documentation</span>
+            </a>
+          </nav>
+
+          <aside class="telemetry panel glass" aria-label="Runtime telemetry">
+            <h2>Runtime</h2>
+            <dl>
+              <div class="row"><dt>Chrome/CDP</dt><dd id="t-chrome">&mdash;</dd></div>
+              <div class="row"><dt>Theme</dt><dd id="t-theme">&mdash;</dd></div>
+              <div class="row"><dt>Sessions</dt><dd id="t-sessions">&mdash;</dd></div>
+              <div class="row"><dt>Uptime</dt><dd id="t-uptime">&mdash;</dd></div>
+            </dl>
+          </aside>
+        </section>
       </section>
 
-      <section class="workspace">
-        <nav class="cards" aria-label="Quick actions">
-          <a class="card" href="https://github.com/tomato991/cairn-browser">
-            <strong>Open URL</strong><span>Enter a web address</span>
-          </a>
-          <a class="card" href="https://github.com/tomato991/cairn-browser/blob/main/README.md">
-            <strong>Run task</strong><span>Execute an agent workflow</span>
-          </a>
-          <a class="card" href="https://github.com/tomato991/cairn-browser/blob/main/docs/mcp.md">
-            <strong>Inspect</strong><span>Network and MCP tooling</span>
-          </a>
-          <a class="card" href="https://github.com/tomato991/cairn-browser/blob/main/SECURITY.md">
-            <strong>Docs</strong><span>Read documentation</span>
-          </a>
-        </nav>
+      <section class="view" id="view-tasks" data-view="tasks" hidden>
+        <header>
+          <h2 class="page-title">Tasks</h2>
+          <p class="tagline">Agent workflows running in this task space.</p>
+        </header>
+        <div class="panel glass empty">
+          <p class="empty-title">No active tasks</p>
+          <p class="empty-meta" id="task-sessions">No sessions tracked</p>
+          <p class="body-copy">Tasks are driven by scripts. Start one from the <a class="inline-link" href="https://github.com/tomato991/cairn-browser/blob/main/README.md">README</a> or the CLI.</p>
+        </div>
+      </section>
 
-        <aside class="telemetry" aria-label="Runtime telemetry">
-          <h2>Runtime</h2>
-          <dl>
-            <div class="row"><dt>Chrome/CDP</dt><dd id="t-chrome">&mdash;</dd></div>
-            <div class="row"><dt>Theme</dt><dd id="t-theme">&mdash;</dd></div>
-            <div class="row"><dt>Sessions</dt><dd id="t-sessions">&mdash;</dd></div>
-            <div class="row"><dt>Uptime</dt><dd id="t-uptime">&mdash;</dd></div>
+      <section class="view" id="view-network" data-view="network" hidden>
+        <header>
+          <h2 class="page-title">Network</h2>
+          <p class="tagline">Observed in this task space.</p>
+        </header>
+        <div class="panel glass">
+          <h3 class="section-title">Capabilities</h3>
+          <ul class="caps">
+            <li>
+              <strong>XHR / fetch list</strong>
+              <span><code>page.network()</code> lists method, URL, type, status and timing.</span>
+            </li>
+            <li>
+              <strong>Response bodies</strong>
+              <span><code>page.responseBody(id)</code> reads text and JSON within the size cap.</span>
+            </li>
+            <li>
+              <strong>Redaction</strong>
+              <span>Tokens, cookies and signed query values are scrubbed in-host.</span>
+            </li>
+          </ul>
+          <a class="doc-link" href="https://github.com/tomato991/cairn-browser/blob/main/docs/mcp.md">MCP network tools &rarr;</a>
+        </div>
+      </section>
+
+      <section class="view" id="view-security" data-view="security" hidden>
+        <header>
+          <h2 class="page-title">Security</h2>
+          <p class="tagline">Policy applied before any action reaches Chrome.</p>
+        </header>
+        <div class="panel glass">
+          <dl class="policy">
+            <div class="policy-row">
+              <dt>Default policy</dt>
+              <dd><code>balanced</code> &mdash; an unknown action class fails closed to deny.</dd>
+            </div>
+            <div class="policy-row">
+              <dt>Downloads</dt>
+              <dd>Private per-task directory at 0600; executable and script extensions denied.</dd>
+            </div>
+            <div class="policy-row">
+              <dt>Uploads</dt>
+              <dd>Realpath allowlist: workspace, temp, download roots. <code>~/.ssh</code> and peers blocked.</dd>
+            </div>
+            <div class="policy-row">
+              <dt>Permissions</dt>
+              <dd>Deny by default; agents get no switch to enable a class.</dd>
+            </div>
+            <div class="policy-row">
+              <dt>Credentials</dt>
+              <dd>Agents use <code>{{cred:service.field}}</code> references; raw secrets are denied.</dd>
+            </div>
           </dl>
-        </aside>
+          <a class="doc-link" href="https://github.com/tomato991/cairn-browser/blob/main/SECURITY.md">Read SECURITY.md &rarr;</a>
+        </div>
       </section>
 
       <footer class="statusbar">
@@ -400,6 +588,45 @@
         if (!node) return;
         node.textContent = (params.get(key) || "").trim() || "\u2014";
       });
+
+      var views = ["home", "tasks", "network", "security"];
+      var sections = {};
+      views.forEach(function (name) {
+        sections[name] = document.getElementById("view-" + name);
+      });
+      var buttons = Array.prototype.slice.call(
+        document.querySelectorAll(".nav-item[data-view]"),
+      );
+
+      function setView(name, updateHash) {
+        if (views.indexOf(name) < 0) name = "home";
+        views.forEach(function (view) {
+          if (sections[view]) sections[view].hidden = view !== name;
+        });
+        buttons.forEach(function (button) {
+          if (button.dataset.view === name)
+            button.setAttribute("aria-current", "page");
+          else button.removeAttribute("aria-current");
+        });
+        if (updateHash && location.hash.slice(1) !== name) location.hash = name;
+      }
+
+      buttons.forEach(function (button) {
+        button.addEventListener("click", function () {
+          setView(button.dataset.view, true);
+        });
+      });
+      window.addEventListener("hashchange", function () {
+        setView(location.hash.slice(1), false);
+      });
+      setView(location.hash.slice(1), false);
+
+      var count = parseInt((params.get("sessions") || "").trim(), 10);
+      if (isFinite(count) && count > 0) {
+        document.getElementById("task-sessions").textContent =
+          count + (count === 1 ? " session in this space" : " sessions in this space");
+      }
+
       document.getElementById("open-form").addEventListener("submit", function (event) {
         event.preventDefault();
         var input = document.getElementById("url-input");
