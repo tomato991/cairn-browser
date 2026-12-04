@@ -288,8 +288,8 @@ export class SpaceScheduler {
     lane.queue.push(waiter);
     this.pump(laneKey);
     await acquired;
-    options.onStart?.();
     try {
+      options.onStart?.();
       return await task();
     } finally {
       this.release(laneKey, options.kind);

@@ -399,3 +399,28 @@ test("LinuxHost.enqueue runs multiple space reads concurrently while EGO_QUEUE_M
     else process.env.EGO_QUEUE_MODE = saved;
   }
 });
+
+test("SpaceScheduler releases lane lock even if onStart hook throws", async () => {
+  const scheduler = new SpaceScheduler({ readConcurrency: 2 });
+  await assert.rejects(
+    () =>
+      scheduler.schedule(
+        "space:onstart-err",
+        {
+          kind: "write",
+          onStart: () => {
+            throw new Error("boom in onStart");
+          },
+        },
+        async () => "never",
+      ),
+    /boom in onStart/,
+  );
+  // Subsequent write must acquire cleanly without deadlock.
+  const out = await scheduler.schedule(
+    "space:onstart-err",
+    { kind: "write" },
+    async () => "ok",
+  );
+  assert.equal(out, "ok");
+});

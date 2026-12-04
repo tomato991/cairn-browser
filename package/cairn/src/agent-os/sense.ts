@@ -549,6 +549,13 @@ function buildDigestLines(
   return lines;
 }
 
+function sanitizeBoundaryTags(text: string): string {
+  return text.replace(
+    /<\s*\/?\s*untrusted_page_content\b[^>]*>/gi,
+    "[redacted_boundary_tag]",
+  );
+}
+
 /**
  * Format a compact, tier-adaptive cognitive digest wrapped with untrusted-content
  * boundary tags and strictly bounded by `maxTokens`.
@@ -565,7 +572,7 @@ export function formatSenseDigest(
   const openTag = "<untrusted_page_content>";
   const closeTag = "</untrusted_page_content>";
 
-  const lines = buildDigestLines(result, profile);
+  const lines = buildDigestLines(result, profile).map(sanitizeBoundaryTags);
   let body = lines.join("\n");
   let wrapped = `${openTag}\n${body}\n${closeTag}`;
   let tokens = estimateTokens(wrapped);
