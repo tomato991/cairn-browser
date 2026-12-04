@@ -166,6 +166,7 @@ export const TOOLS: McpTool[] = [
         },
         root: { type: "string", description: "Snapshot ref such as @12." },
         maxTokens: { type: "integer", minimum: 100, maximum: 20000 },
+        budgetKb: { type: "number", minimum: 0.1, maximum: 128 },
         diff: { type: "boolean" },
         page: locator.page,
         space: locator.space,

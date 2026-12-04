@@ -549,13 +549,16 @@ export class McpRuntime {
       return text({ url: this.lastOrigin ?? "", page: this.pageLabel });
     }
     if (name === "snapshot") {
-      const value = await page.snapshot({
+      const options: any = {
         mode: args.mode ?? "interactive",
-        maxTokens: args.maxTokens ?? 4000,
         ...(args.scope ? { scope: args.scope } : {}),
         ...(args.root ? { root: args.root } : {}),
         ...(args.diff !== undefined ? { diff: args.diff } : {}),
-      });
+      };
+      if (args.budgetKb !== undefined) options.budgetKb = args.budgetKb;
+      if (args.maxTokens !== undefined) options.maxTokens = args.maxTokens;
+      else if (args.budgetKb === undefined) options.maxTokens = 4000;
+      const value = await page.snapshot(options);
       return untrusted("snapshot:", String(value));
     }
     if (name === "act") return this.act(page, args);

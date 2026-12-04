@@ -6,6 +6,7 @@ export type PublicApiOptionKind =
   | "nonEmptyString"
   | "pageRetention"
   | "positiveInteger"
+  | "positiveNumber"
   | "settle"
   | "positiveMilliseconds"
   | "networkSince"
@@ -407,7 +408,7 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
   {
     name: "Page.snapshot",
     signature:
-      "await page.snapshot({ scope?, root?, includeActionMarks?, includeStableLocator?, mode?, maxTokens? })",
+      "await page.snapshot({ scope?, root?, includeActionMarks?, includeStableLocator?, mode?, maxTokens?, budgetKb? })",
     summary:
       "Return a semantic snapshot of the current viewport, full Page, or one snapshot-ref subtree with Page provenance.",
     options: {
@@ -431,6 +432,10 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
         "positiveInteger",
         "Approximate token budget for the content; requires mode. Dropped content is reported with a truncated note line.",
       ),
+      budgetKb: option(
+        "positiveNumber",
+        "Budget in KB; when maxTokens is omitted it maps to clamp(floor(budgetKb*250),200,32000) tokens and assumes mode interactive if mode is omitted. Explicit maxTokens wins.",
+      ),
       diff: option(
         "boolean",
         "Include a diff against the previous successful diff snapshot of the same target, options and document.",
@@ -441,7 +446,7 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
   {
     name: "Page.snapshotDiff",
     signature:
-      "await page.snapshotDiff({ scope?, root?, mode?, maxTokens?, includeActionMarks?, includeStableLocator? })",
+      "await page.snapshotDiff({ scope?, root?, mode?, maxTokens?, budgetKb?, includeActionMarks?, includeStableLocator? })",
     summary:
       "Return { text, diff } where text is the diff-formatted snapshot and diff is the structured change set.",
     options: {
@@ -464,6 +469,10 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
       maxTokens: option(
         "positiveInteger",
         "Approximate token budget; requires mode.",
+      ),
+      budgetKb: option(
+        "positiveNumber",
+        "Budget in KB; maps to clamp(floor(budgetKb*250),200,32000) tokens unless maxTokens is set.",
       ),
     },
   },
@@ -1114,6 +1123,9 @@ function validateOptionValue(
     case "positiveInteger":
       valid = Number.isInteger(value) && (value as number) > 0;
       break;
+    case "positiveNumber":
+      valid = typeof value === "number" && Number.isFinite(value) && value > 0;
+      break;
     case "positiveMilliseconds":
       valid = typeof value === "number" && Number.isFinite(value) && value > 0;
       break;
@@ -1179,6 +1191,9 @@ function validateOptionValue(
       throw new TypeError(
         `${apiName} ${optionName} must be a positive integer`,
       );
+    }
+    if (specification.kind === "positiveNumber") {
+      throw new TypeError(`${apiName} ${optionName} must be a positive number`);
     }
     if (specification.kind === "pageRetention") {
       throw new TypeError(

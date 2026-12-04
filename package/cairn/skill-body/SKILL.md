@@ -96,12 +96,9 @@ Node.js APIs belong in the script; Page globals such as `window`, `document`,
 `location`, and DOM APIs do not. Put browser-side JavaScript inside
 `page.evaluate()`. Do not import Playwright or launch another browser.
 
-The Node.js runtime uses ESM. When a script needs local files, load built-ins
-with dynamic imports such as `await import("node:fs/promises")`. The script
-does not run in your shell's working directory, so use absolute paths for every
-file it reads or writes. It also does not inherit your shell's environment
-variables: `process.env` will not contain values you set before running
-`ego-browser`, so write every input directly into the script.
+The Node.js runtime uses ESM; load local files with dynamic imports such as
+`await import("node:fs/promises")`. Use absolute paths. The script does not
+inherit your shell environment, so write every input into the script.
 
 Ego-browser exposes a small custom API. It is not Playwright, even where names
 and options look similar. Use only the TaskSpace, Page, FileChooser, mouse, and
@@ -189,8 +186,8 @@ Page API:
   `waitForEvent()`, `waitForSelector()`, `waitForLoadState()`,
   `waitForFunction()`, `waitForTimeout()`
 - Elements: `click()`, `dblclick()`, `hover()`, `dragAndDrop()`, `fill()`,
-  `selectOption()`, `focus()`, `press()`, `setInputFiles()`,
-  `waitForFileChooser()`, `close()`
+  `selectOption()`, `focus()`, `press()`, `type()`, `batch()`,
+  `setInputFiles()`, `waitForFileChooser()`, `close()`
 - Dialogs: `acceptDialog(promptText?)`, `dismissDialog()`
 - Pointer: `mouse.click()`, `move()`, `down()`, `up()`, `wheel()`
 - Keyboard: `keyboard.down()`, `up()`, `press()`, `type()`, `insertText()`,
@@ -246,20 +243,23 @@ moment; it does not wait for the page to become stable.
 `page.snapshot()` captures the current viewport. For content outside it, use
 `page.snapshot({ scope: "full_page" })`. When the document scrolls past the
 viewport, the snapshot ends with a `[more content below the viewport: ...]`
-line: nodes are omitted, not absent. If the expected result may land below
-the fold, scroll or use `full_page` before concluding it did not appear.
+line: nodes are omitted, not absent. If the result may be below the fold,
+scroll or use `full_page`.
 
-The default viewport snapshot includes visible iframe content returned by the
-browser. To focus on a frame's subtree, reuse the ref printed on its `iframe`
+Viewport snapshots include visible iframe content. To focus on a frame's subtree, reuse the ref printed on its `iframe`
 line:
 
 ```js
 console.log(await page.snapshot({ scope: "subtree", root: "@12" }));
 ```
 
-Use the refs returned by the subtree for actions inside the iframe. A subtree
-snapshot does not scope later locator actions; they still prefer actionable
-matches in the top document before searching frames.
+Use subtree refs inside that iframe; later locator actions still prefer the
+top document before searching frames.
+
+`diff:true` (or `EGO_ACTION_DIFF=1`) attaches `{diff,diffText}` to action
+receipts; `batch(steps)` runs actions in order and returns
+`{total,completed,results}`; `snapshot({budgetKb})` maps KB to tokens unless
+`maxTokens` is set.
 
 `waitForLoadState()` defaults to `load`. `waitForFunction()` takes Playwright's
 args (`undefined` before options if no arg) but returns `true`, not the

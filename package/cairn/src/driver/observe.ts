@@ -29,6 +29,7 @@ export type SnapshotOptions = {
   includeStableLocator?: boolean;
   mode?: "full" | "interactive" | "text" | "legacy";
   maxTokens?: number;
+  budgetKb?: number;
   diff?: boolean;
   settle?: boolean | { quietMs?: number; maxMs?: number };
 };
@@ -43,7 +44,7 @@ function isLinuxHost() {
 
 function stripPruningOptions(options: SnapshotOptions): SnapshotOptions {
   if (isLinuxHost()) return options;
-  const { mode, maxTokens, diff, ...rest } = options;
+  const { mode, maxTokens, budgetKb, diff, ...rest } = options;
   return rest;
 }
 

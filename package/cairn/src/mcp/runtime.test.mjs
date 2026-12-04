@@ -40,6 +40,10 @@ function fakePage(calls) {
         results: actions.map(() => ({})),
       };
     },
+    async snapshot(options) {
+      calls.push(["snapshot", options]);
+      return "snapshot:text";
+    },
   };
 }
 
@@ -245,5 +249,28 @@ test("act routes a steps array through Page.batch", async () => {
   });
   assert.deepEqual(calls, [
     ["batch", steps, { stopOnError: false, finalSettle: true }],
+  ]);
+});
+
+test("snapshot budgetKb replaces the default maxTokens", async () => {
+  const { runtime, calls } = runtimeWithPage();
+  const result = await runtime.call(
+    "snapshot",
+    { mode: "interactive", budgetKb: 4 },
+    {},
+  );
+  assert.equal(result.isError, undefined);
+  assert.deepEqual(calls, [["snapshot", { mode: "interactive", budgetKb: 4 }]]);
+});
+
+test("snapshot explicit maxTokens wins over budgetKb", async () => {
+  const { runtime, calls } = runtimeWithPage();
+  await runtime.call(
+    "snapshot",
+    { mode: "interactive", budgetKb: 4, maxTokens: 777 },
+    {},
+  );
+  assert.deepEqual(calls, [
+    ["snapshot", { mode: "interactive", budgetKb: 4, maxTokens: 777 }],
   ]);
 });

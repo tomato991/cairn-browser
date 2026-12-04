@@ -2674,13 +2674,25 @@ class Page {
             : {}),
         };
       }
-      const { root: _root, settle: _settle, ...snapshotOptions } = options;
+      const {
+        root: _root,
+        settle: _settle,
+        budgetKb,
+        ...snapshotOptions
+      } = options;
+      // budgetKb is a budget alias only: it never carries into the native
+      // snapshot. An explicit maxTokens always wins.
+      if (budgetKb !== undefined && snapshotOptions.maxTokens === undefined) {
+        snapshotOptions.maxTokens = clampBudgetKbToTokens(budgetKb);
+        if (snapshotOptions.mode === undefined)
+          snapshotOptions.mode = "interactive";
+      }
       const snapshotScope = options.scope ?? "only_within_viewport";
       const pruningMode =
         typeof (globalThis as { ego?: { linuxInstanceId?: unknown } }).ego
           ?.linuxInstanceId === "string" &&
-        options.mode !== undefined &&
-        options.mode !== "legacy" &&
+        snapshotOptions.mode !== undefined &&
+        snapshotOptions.mode !== "legacy" &&
         process.env.EGO_SNAPSHOT_PRUNE !== "0";
       const capture = async () => {
         const result = await this.#services.snapshot({
@@ -4991,6 +5003,10 @@ export function viewportOverflowHint(metrics: unknown): string {
   if (!above && !below) return "";
   const where = above && below ? "above and below" : above ? "above" : "below";
   return `[more content ${where} the viewport: scrollY=${top}, viewport ${viewport} / page ${page} px; scroll or use snapshot({ scope: "full_page" })]`;
+}
+
+function clampBudgetKbToTokens(budgetKb: number): number {
+  return Math.min(32000, Math.max(200, Math.floor(budgetKb * 250)));
 }
 
 const BATCH_ACTION_KINDS = new Set<PageBatchActionKind>([

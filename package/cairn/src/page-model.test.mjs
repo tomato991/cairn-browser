@@ -8428,3 +8428,30 @@ test("Page.batch stops at the first failure by default", async () => {
     assert.match(result.results[1].error, /Unknown ref: 999/);
   });
 });
+
+test("Page.snapshot budgetKb maps to a token budget and maxTokens wins", async () => {
+  await withFixture(async (fixture) => {
+    const task = taskForRound(fixture, "round-a");
+    const page = await openTestPage(task, "https://example.test/budget");
+
+    await page.snapshot({ mode: "interactive", budgetKb: 4 });
+    assert.equal(fixture.snapshotOptions.at(-1).maxTokens, 1000);
+    assert.equal(fixture.snapshotOptions.at(-1).mode, "interactive");
+    assert.equal(fixture.snapshotOptions.at(-1).budgetKb, undefined);
+
+    await page.snapshot({ mode: "interactive", budgetKb: 4, maxTokens: 777 });
+    assert.equal(fixture.snapshotOptions.at(-1).maxTokens, 777);
+
+    await page.snapshot({ budgetKb: 0.1 });
+    assert.equal(fixture.snapshotOptions.at(-1).maxTokens, 200);
+    assert.equal(fixture.snapshotOptions.at(-1).mode, "interactive");
+
+    await page.snapshot({ budgetKb: 400 });
+    assert.equal(fixture.snapshotOptions.at(-1).maxTokens, 32000);
+
+    await assert.rejects(
+      () => page.snapshot({ budgetKb: 0 }),
+      /budgetKb must be a positive number/,
+    );
+  });
+});

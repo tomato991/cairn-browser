@@ -85,6 +85,11 @@ test("schema-driven option validation rejects unknown and invalid fields", () =>
     scope: "subtree",
     root: "@21",
   });
+  validatePublicApiOptions("Page.snapshot", {
+    mode: "interactive",
+    budgetKb: 4,
+    diff: true,
+  });
   validatePublicApiOptions("Page.click", { diff: true });
   validatePublicApiOptions("Page.batch", {
     stopOnError: false,
@@ -141,6 +146,14 @@ test("schema-driven option validation rejects unknown and invalid fields", () =>
   assert.throws(
     () => validatePublicApiOptions("Page.snapshot", { root: 21 }),
     /root must be a non-empty string/,
+  );
+  assert.throws(
+    () => validatePublicApiOptions("Page.snapshot", { budgetKb: 0 }),
+    /budgetKb must be a positive number/,
+  );
+  assert.throws(
+    () => validatePublicApiOptions("Page.snapshot", { budgetKb: "4" }),
+    /budgetKb must be a positive number/,
   );
   assert.throws(
     () => validatePublicApiOptions("Page.batch", { stopOnError: "no" }),
