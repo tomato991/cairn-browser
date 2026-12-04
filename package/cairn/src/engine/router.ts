@@ -19,9 +19,12 @@ import type {
   EngineSnapshotResult,
   EscalationReason,
   EscalationSentinelResult,
+  ForkOptions,
+  ForkWriteBarrierReport,
   PortableSessionBundle,
   QuiescenceMetrics,
   SemanticActionCommand,
+  WriteBarrierCommitResult,
 } from "./types.js";
 
 export const DEFAULT_HEAVY_JS_DOMAINS: readonly string[] = [
@@ -80,6 +83,8 @@ export interface EngineRouteOptions {
   heavyJsDomains?: readonly (string | RegExp)[];
   fastHttpDomains?: readonly (string | RegExp)[];
   spaDomains?: readonly (string | RegExp)[];
+  remoteCdpDomains?: readonly (string | RegExp)[];
+  firefoxBiDiDomains?: readonly (string | RegExp)[];
   externalProcDomains?: readonly (string | RegExp)[];
 }
 
@@ -88,11 +93,15 @@ export interface HybridEngineRouterOptions {
   fastHttp?: CairnEngine;
   workerSpa?: CairnEngine;
   chromeCdp?: CairnEngine;
+  remoteCdp?: CairnEngine;
+  firefoxBiDi?: CairnEngine;
   externalProc?: CairnEngine;
   defaultPreference?: EnginePreference;
   heavyJsDomains?: readonly (string | RegExp)[];
   fastHttpDomains?: readonly (string | RegExp)[];
   spaDomains?: readonly (string | RegExp)[];
+  remoteCdpDomains?: readonly (string | RegExp)[];
+  firefoxBiDiDomains?: readonly (string | RegExp)[];
   externalProcDomains?: readonly (string | RegExp)[];
   savedMemoryPerTier0Mb?: number;
   savedMemoryPerTier1Mb?: number;
@@ -103,9 +112,13 @@ export interface RouterTelemetrySnapshot {
   tier1Count: number;
   tier0ToTier1Count: number;
   tier1ToTier2Count: number;
+  remoteCdpCount: number;
+  firefoxBiDiCount: number;
   externalProcCount: number;
   escalatedCount: number;
   directChromeCount: number;
+  forkCount: number;
+  avgForkMs: number;
   totalEscalationMs: number;
   avgEscalationMs: number;
   savedMemoryMbEst: number;
@@ -186,6 +199,24 @@ export function decideEngineRoute(
     };
   }
 
+  const remoteCdpPatterns = options.remoteCdpDomains ?? [];
+  if (remoteCdpPatterns.some((p) => matchesDomainPattern(parsed, p))) {
+    return {
+      selected: "remote-cdp",
+      reason: `pre-flight remote-cdp domain match (${parsed.hostname})`,
+      preFlight: true,
+    };
+  }
+
+  const firefoxBiDiPatterns = options.firefoxBiDiDomains ?? [];
+  if (firefoxBiDiPatterns.some((p) => matchesDomainPattern(parsed, p))) {
+    return {
+      selected: "firefox-bidi",
+      reason: `pre-flight firefox-bidi domain match (${parsed.hostname})`,
+      preFlight: true,
+    };
+  }
+
   const spaPatterns = options.spaDomains ?? [];
   if (spaPatterns.some((p) => matchesDomainPattern(parsed, p))) {
     return {
@@ -234,13 +265,53 @@ function checkEngineAvailable(
   );
 }
 
+const TIER2_FALLBACK_ORDER: readonly EngineKind[] = [
+  "chrome-cdp",
+  "remote-cdp",
+  "firefox-bidi",
+  "external-proc",
+];
+
+function pickTier2Target(
+  has: (kind: EngineKind) => boolean,
+  fromKind: EngineKind,
+  preferredTarget?: EngineKind,
+): EngineKind {
+  if (
+    preferredTarget &&
+    preferredTarget !== fromKind &&
+    preferredTarget !== "worker-spa" &&
+    preferredTarget !== "fast-http" &&
+    has(preferredTarget)
+  ) {
+    return preferredTarget;
+  }
+  for (const candidate of TIER2_FALLBACK_ORDER) {
+    if (candidate !== fromKind && has(candidate)) {
+      return candidate;
+    }
+  }
+  if (
+    preferredTarget &&
+    preferredTarget !== fromKind &&
+    preferredTarget !== "worker-spa" &&
+    preferredTarget !== "fast-http"
+  ) {
+    return preferredTarget;
+  }
+  return "chrome-cdp";
+}
+
 /**
- * Resolve the next escalation target engine for tri-tier progressive routing:
+ * Resolve the next escalation target engine for quad-tier progressive routing:
  * - `fast-http` + JS-solvable signals (`js_hydration_required` / `empty_interactive_tree`)
- *   escalate to `worker-spa` when mounted (falling back to `chrome-cdp` or `external-proc`).
+ *   escalate to `worker-spa` when mounted (falling back through Tier-2:
+ *   `chrome-cdp -> remote-cdp -> firefox-bidi -> external-proc`), unless a specific
+ *   remote/BiDi/external preferredTarget is explicitly requested and available.
  * - Hard boundaries (`waf_challenge`, `canvas_or_webgl`, `rich_editor`, `human_gate`,
  *   `unsupported_api`, `explicit`) or escalations originating from `worker-spa` route
- *   directly to `chrome-cdp` (falling back to `external-proc` if `chrome-cdp` is absent).
+ *   to `preferredTarget` if available, else fall back in order:
+ *   `chrome-cdp -> remote-cdp -> firefox-bidi -> external-proc`.
  */
 export function resolveEscalationTarget(
   fromKind: EngineKind,
@@ -249,14 +320,14 @@ export function resolveEscalationTarget(
 ): EngineKind {
   const has = (kind: EngineKind) => checkEngineAvailable(availability, kind);
   const reason = hint.reason;
-  const recommended = hint.recommendedTarget;
+  const preferredTarget = hint.recommendedTarget;
 
-  if (recommended === fromKind) {
+  if (preferredTarget === fromKind) {
     return fromKind;
   }
 
   if (
-    recommended === "external-proc" &&
+    preferredTarget === "external-proc" &&
     fromKind !== "external-proc" &&
     has("external-proc")
   ) {
@@ -268,64 +339,35 @@ export function resolveEscalationTarget(
     reason !== undefined &&
     JS_SOLVABLE_ESCALATION_REASONS.has(reason)
   ) {
+    if (
+      (preferredTarget === "remote-cdp" ||
+        preferredTarget === "firefox-bidi") &&
+      has(preferredTarget)
+    ) {
+      return preferredTarget;
+    }
     if (has("worker-spa")) {
       return "worker-spa";
     }
-    if (has("chrome-cdp")) {
-      return "chrome-cdp";
-    }
-    if (has("external-proc")) {
-      return "external-proc";
-    }
-    return "chrome-cdp";
+    return pickTier2Target(has, fromKind, preferredTarget);
   }
 
   if (
     (reason !== undefined && HARD_BOUNDARY_ESCALATION_REASONS.has(reason)) ||
     fromKind === "worker-spa"
   ) {
-    if (
-      recommended &&
-      recommended !== fromKind &&
-      recommended !== "worker-spa" &&
-      recommended !== "fast-http" &&
-      has(recommended)
-    ) {
-      return recommended;
-    }
-    if (has("chrome-cdp")) {
-      return "chrome-cdp";
-    }
-    if (fromKind !== "external-proc" && has("external-proc")) {
-      return "external-proc";
-    }
-    return "chrome-cdp";
+    return pickTier2Target(has, fromKind, preferredTarget);
   }
 
-  if (recommended && recommended !== fromKind) {
-    if (recommended === "worker-spa" && !has("worker-spa")) {
-      if (has("chrome-cdp")) return "chrome-cdp";
-      if (fromKind !== "external-proc" && has("external-proc")) {
-        return "external-proc";
-      }
-      return "chrome-cdp";
+  if (preferredTarget && preferredTarget !== fromKind) {
+    if (preferredTarget === "worker-spa") {
+      if (has("worker-spa")) return "worker-spa";
+      return pickTier2Target(has, fromKind);
     }
-    if (
-      recommended === "chrome-cdp" &&
-      !has("chrome-cdp") &&
-      fromKind !== "external-proc" &&
-      has("external-proc")
-    ) {
-      return "external-proc";
-    }
-    return recommended;
+    return pickTier2Target(has, fromKind, preferredTarget);
   }
 
-  if (has("chrome-cdp")) return "chrome-cdp";
-  if (fromKind !== "external-proc" && has("external-proc")) {
-    return "external-proc";
-  }
-  return "chrome-cdp";
+  return pickTier2Target(has, fromKind);
 }
 
 class RouterTelemetryRecorder {
@@ -333,6 +375,8 @@ class RouterTelemetryRecorder {
   tier1Count = 0;
   tier0ToTier1Count = 0;
   tier1ToTier2Count = 0;
+  remoteCdpCount = 0;
+  firefoxBiDiCount = 0;
   externalProcCount = 0;
   tier0PageCount = 0;
   tier1PageCount = 0;
@@ -340,6 +384,8 @@ class RouterTelemetryRecorder {
   tier1EscalatedOutCount = 0;
   escalatedCount = 0;
   directChromeCount = 0;
+  forkCount = 0;
+  totalForkMs = 0;
   totalEscalationMs = 0;
   readonly savedMemoryPerTier0Mb: number;
   readonly savedMemoryPerTier1Mb: number;
@@ -369,12 +415,25 @@ class RouterTelemetryRecorder {
     this.tier1Count += 1;
   }
 
+  recordRemoteCdp(): void {
+    this.remoteCdpCount += 1;
+  }
+
+  recordFirefoxBiDi(): void {
+    this.firefoxBiDiCount += 1;
+  }
+
   recordExternalProc(): void {
     this.externalProcCount += 1;
   }
 
   recordDirectChrome(): void {
     this.directChromeCount += 1;
+  }
+
+  recordFork(elapsedMs: number): void {
+    this.forkCount += 1;
+    this.totalForkMs += elapsedMs;
   }
 
   recordEscalation(event: EscalationEvent): void {
@@ -388,15 +447,27 @@ class RouterTelemetryRecorder {
         this.tier0ToTier1Count += 1;
         this.tier1PageCount += 1;
         this.tier1Count += 1;
+      } else if (event.toEngine === "remote-cdp") {
+        this.remoteCdpCount += 1;
+      } else if (event.toEngine === "firefox-bidi") {
+        this.firefoxBiDiCount += 1;
       } else if (event.toEngine === "external-proc") {
         this.externalProcCount += 1;
       }
     } else if (event.fromEngine === "worker-spa") {
       this.tier1EscalatedOutCount += 1;
       this.tier1ToTier2Count += 1;
-      if (event.toEngine === "external-proc") {
+      if (event.toEngine === "remote-cdp") {
+        this.remoteCdpCount += 1;
+      } else if (event.toEngine === "firefox-bidi") {
+        this.firefoxBiDiCount += 1;
+      } else if (event.toEngine === "external-proc") {
         this.externalProcCount += 1;
       }
+    } else if (event.toEngine === "remote-cdp") {
+      this.remoteCdpCount += 1;
+    } else if (event.toEngine === "firefox-bidi") {
+      this.firefoxBiDiCount += 1;
     } else if (event.toEngine === "external-proc") {
       this.externalProcCount += 1;
     }
@@ -406,6 +477,10 @@ class RouterTelemetryRecorder {
     const avgEscalationMs =
       this.escalatedCount > 0
         ? Math.round((this.totalEscalationMs / this.escalatedCount) * 100) / 100
+        : 0;
+    const avgForkMs =
+      this.forkCount > 0
+        ? Math.round((this.totalForkMs / this.forkCount) * 100) / 100
         : 0;
     const netTier0Saved = Math.max(
       0,
@@ -420,9 +495,13 @@ class RouterTelemetryRecorder {
       tier1Count: this.tier1Count,
       tier0ToTier1Count: this.tier0ToTier1Count,
       tier1ToTier2Count: this.tier1ToTier2Count,
+      remoteCdpCount: this.remoteCdpCount,
+      firefoxBiDiCount: this.firefoxBiDiCount,
       externalProcCount: this.externalProcCount,
       escalatedCount: this.escalatedCount,
       directChromeCount: this.directChromeCount,
+      forkCount: this.forkCount,
+      avgForkMs,
       totalEscalationMs: this.totalEscalationMs,
       avgEscalationMs,
       savedMemoryMbEst:
@@ -540,6 +619,8 @@ export class RoutedEnginePage implements CairnEnginePage {
         this.#delegate.engineKind === "fast-http" ||
         (this.#delegate.engineKind === "worker-spa" &&
           (preFlight.selected === "chrome-cdp" ||
+            preFlight.selected === "remote-cdp" ||
+            preFlight.selected === "firefox-bidi" ||
             preFlight.selected === "external-proc")));
 
     if (shouldPreFlightSwitch) {
@@ -564,6 +645,10 @@ export class RoutedEnginePage implements CairnEnginePage {
       this.#telemetry.recordTier0();
     } else if (this.#delegate.engineKind === "worker-spa") {
       this.#telemetry.recordTier1();
+    } else if (this.#delegate.engineKind === "remote-cdp") {
+      this.#telemetry.recordRemoteCdp();
+    } else if (this.#delegate.engineKind === "firefox-bidi") {
+      this.#telemetry.recordFirefoxBiDi();
     } else if (this.#delegate.engineKind === "external-proc") {
       this.#telemetry.recordExternalProc();
     } else if (preFlight.selected === this.#delegate.engineKind) {
@@ -751,13 +836,51 @@ export class RoutedEnginePage implements CairnEnginePage {
     return this.#delegate.hydrate(bundle);
   }
 
-  async fork(): Promise<CairnEnginePage> {
+  async fork(opts?: ForkOptions): Promise<RoutedEnginePage> {
+    const startedAt = performance.now();
+    let forked: RoutedEnginePage;
     if (typeof this.#delegate.fork === "function") {
-      const forkedDelegate = await this.#delegate.fork();
-      return this.#context._wrapExistingPage(forkedDelegate, this.#preference);
+      const forkedDelegate = await this.#delegate.fork(opts);
+      forked = this.#context._wrapExistingPage(
+        forkedDelegate,
+        this.#preference,
+      );
+    } else {
+      const bundle = await this.#delegate.dehydrate();
+      forked = await this.#context.importBundle(bundle);
     }
-    const bundle = await this.#delegate.dehydrate();
-    return this.#context.importBundle(bundle);
+    this.#telemetry.recordFork(Math.max(0, performance.now() - startedAt));
+    return forked;
+  }
+
+  async inspectWriteBarrier(): Promise<ForkWriteBarrierReport> {
+    if (typeof this.#delegate.inspectWriteBarrier !== "function") {
+      throw new Error(
+        `Engine ${this.#delegate.engineKind} does not support inspectWriteBarrier()`,
+      );
+    }
+    return this.#delegate.inspectWriteBarrier();
+  }
+
+  async commitWriteBarrierMutations(opts?: {
+    ids?: string[];
+    discardAfterCommit?: boolean;
+  }): Promise<WriteBarrierCommitResult> {
+    if (typeof this.#delegate.commitWriteBarrierMutations !== "function") {
+      throw new Error(
+        `Engine ${this.#delegate.engineKind} does not support commitWriteBarrierMutations()`,
+      );
+    }
+    return this.#delegate.commitWriteBarrierMutations(opts);
+  }
+
+  async discardFork(): Promise<ForkWriteBarrierReport> {
+    if (typeof this.#delegate.discardFork !== "function") {
+      throw new Error(
+        `Engine ${this.#delegate.engineKind} does not support discardFork()`,
+      );
+    }
+    return this.#delegate.discardFork();
   }
 
   async close(): Promise<void> {
@@ -806,6 +929,8 @@ export class RoutedEngineContext implements CairnEngineContext {
     if (this.#router.hasEngine("fast-http")) return "fast-http";
     if (this.#router.hasEngine("worker-spa")) return "worker-spa";
     if (this.#router.hasEngine("chrome-cdp")) return "chrome-cdp";
+    if (this.#router.hasEngine("remote-cdp")) return "remote-cdp";
+    if (this.#router.hasEngine("firefox-bidi")) return "firefox-bidi";
     return this.#router.registeredKinds()[0] ?? "fast-http";
   }
 
@@ -858,16 +983,19 @@ export class RoutedEngineContext implements CairnEngineContext {
     const decision = this.#router.decideRoute(url ?? "", preference);
     let selectedKind = decision.selected;
     if (!this.#router.hasEngine(selectedKind)) {
-      if (
-        selectedKind === "worker-spa" &&
-        this.#router.hasEngine("chrome-cdp")
-      ) {
-        selectedKind = "chrome-cdp";
-      } else if (
-        selectedKind === "chrome-cdp" &&
-        this.#router.hasEngine("external-proc")
-      ) {
-        selectedKind = "external-proc";
+      const fallbackOrder: readonly EngineKind[] =
+        selectedKind === "worker-spa"
+          ? [
+              "chrome-cdp",
+              "remote-cdp",
+              "firefox-bidi",
+              "external-proc",
+              "fast-http",
+            ]
+          : ["chrome-cdp", "remote-cdp", "firefox-bidi", "external-proc"];
+      const matched = fallbackOrder.find((k) => this.#router.hasEngine(k));
+      if (matched) {
+        selectedKind = matched;
       } else {
         const available = this.#router.registeredKinds();
         if (available.length === 0) {
@@ -911,9 +1039,13 @@ export class RoutedEngineContext implements CairnEngineContext {
   async importBundle(bundle: PortableSessionBundle): Promise<RoutedEnginePage> {
     const targetKind: EngineKind = this.#router.hasEngine("chrome-cdp")
       ? "chrome-cdp"
-      : this.#router.hasEngine("worker-spa")
-        ? "worker-spa"
-        : this.engineKind;
+      : this.#router.hasEngine("remote-cdp")
+        ? "remote-cdp"
+        : this.#router.hasEngine("firefox-bidi")
+          ? "firefox-bidi"
+          : this.#router.hasEngine("worker-spa")
+            ? "worker-spa"
+            : this.engineKind;
     const engineCtx = await this._getOrCreateEngineContext(targetKind);
     const delegate = await engineCtx.importBundle(bundle);
     return this._wrapExistingPage(delegate, this.#preference);
@@ -949,6 +1081,12 @@ export class HybridEngineRouter {
         ? { fastHttpDomains: options.fastHttpDomains }
         : {}),
       ...(options.spaDomains ? { spaDomains: options.spaDomains } : {}),
+      ...(options.remoteCdpDomains
+        ? { remoteCdpDomains: options.remoteCdpDomains }
+        : {}),
+      ...(options.firefoxBiDiDomains
+        ? { firefoxBiDiDomains: options.firefoxBiDiDomains }
+        : {}),
       ...(options.externalProcDomains
         ? { externalProcDomains: options.externalProcDomains }
         : {}),
@@ -966,6 +1104,8 @@ export class HybridEngineRouter {
     if (options.fastHttp) this.registerEngine(options.fastHttp);
     if (options.workerSpa) this.registerEngine(options.workerSpa);
     if (options.chromeCdp) this.registerEngine(options.chromeCdp);
+    if (options.remoteCdp) this.registerEngine(options.remoteCdp);
+    if (options.firefoxBiDi) this.registerEngine(options.firefoxBiDi);
     if (options.externalProc) this.registerEngine(options.externalProc);
   }
 
