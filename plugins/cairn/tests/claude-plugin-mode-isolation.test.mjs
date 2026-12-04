@@ -164,7 +164,7 @@ test("versioned guide restores v2 Pages across script rounds", () => {
     /Every invocation starts a new Node\.js process[\s\S]*Page labels\s+persist; JavaScript variables do not/i,
   );
   assert.match(skill, /await taskSpace\(SPACE_ID\);[\s\S]*task\.adopt\(/);
-  assert.match(skill, /After the page changes, take a new snapshot/);
+  assert.match(skill, /after DOM changes, take a new snapshot/);
   assert.doesNotMatch(
     skill,
     /switchTaskSpace|completeTaskSpace|closeTaskSpace/,
