@@ -1641,12 +1641,29 @@ export class RemoteCdpPage implements CairnEnginePage {
     };
   }
 
-  async evaluate<T = unknown>(expression: string, arg?: unknown): Promise<T> {
+  async evaluate<T = unknown>(
+    expression: string | ((arg?: any) => T | Promise<T>),
+    arg?: unknown,
+  ): Promise<T> {
     this.#assertOpen();
     if (arg === undefined) {
-      return this.#evalRaw<T>(expression);
+      const expr =
+        typeof expression === "function"
+          ? `(${expression.toString()})()`
+          : expression;
+      return this.#evalRaw<T>(expr);
     }
     const serialized = JSON.stringify(arg);
+    if (serialized === undefined) {
+      throw new TypeError(
+        "RemoteCdpPage.evaluate argument is not JSON-serializable",
+      );
+    }
+    if (typeof expression === "function") {
+      return this.#evalRaw<T>(
+        `(${expression.toString()})(JSON.parse(${JSON.stringify(serialized)}))`,
+      );
+    }
     return this.#evalRaw<T>(
       `(() => { const __fn = (${expression}); return typeof __fn === "function" ? __fn(JSON.parse(${JSON.stringify(serialized)})) : __fn; })()`,
     );

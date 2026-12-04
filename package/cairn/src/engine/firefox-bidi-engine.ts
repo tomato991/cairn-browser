@@ -867,8 +867,17 @@ export class FirefoxBiDiPage implements CairnEnginePage {
     };
   }
 
-  async evaluate<T = unknown>(expression: string, arg?: unknown): Promise<T> {
+  async evaluate<T = unknown>(
+    expression: string | ((arg?: any) => T | Promise<T>),
+    arg?: unknown,
+  ): Promise<T> {
     this.#assertOpen();
+    if (typeof expression === "function") {
+      return this.#callFunction<T>(
+        expression.toString(),
+        arg === undefined ? [] : [arg],
+      );
+    }
     if (arg === undefined) {
       return this.#evalScript<T>(expression);
     }

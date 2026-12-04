@@ -1494,6 +1494,24 @@ test("RemoteCdpEngine: discovery, SSRF guard, snapshot/delta, act, network, Port
     assert.equal(preJsCheck.agreeChecked, true);
     assert.equal(mockCdp.getPreloadCount(), 0);
 
+    // Verify function-form evaluate() (both 0-arg and with arg)
+    const fnNoArgCdp = await page2.evaluate(() => ({
+      title: document.title,
+      email: document.getElementById("email-box").value,
+    }));
+    assert.deepEqual(fnNoArgCdp, {
+      title: "Cairn Test App",
+      email: "agent@cairn.dev",
+    });
+    const fnWithArgCdp = await page2.evaluate(
+      (input) => ({
+        sum: input.a + input.b,
+        boot: window.__preJsBootToken,
+      }),
+      { a: 19, b: 23 },
+    );
+    assert.deepEqual(fnWithArgCdp, { sum: 42, boot: "boot_xyz_777" });
+
     // Re-dehydrate from page2 to prove HttpOnly cookie survived round-trip
     const bundle2 = await page2.dehydrate();
     assert.ok(
@@ -1643,6 +1661,24 @@ test("FirefoxBiDiEngine: RemoteValue decoding, BiDi actions, network tap, Portab
     assert.equal(check.sess, "bidi_tab");
     assert.equal(check.emailVal, "bidi@cairn.dev");
     assert.equal(mockBiDi.getPreloadCount(), 0);
+
+    // Verify function-form evaluate() (both 0-arg and with arg)
+    const fnNoArgBiDi = await page2.evaluate(() => ({
+      title: document.title,
+      email: document.getElementById("email-box").value,
+    }));
+    assert.deepEqual(fnNoArgBiDi, {
+      title: "Cairn Test App",
+      email: "bidi@cairn.dev",
+    });
+    const fnWithArgBiDi = await page2.evaluate(
+      (input) => ({
+        sum: input.a + input.b,
+        boot: window.__preJsBootToken,
+      }),
+      { a: 10, b: 32 },
+    );
+    assert.deepEqual(fnWithArgBiDi, { sum: 42, boot: "bidi_prejs_123" });
 
     await ctx1.close();
     await ctx2.close();
