@@ -1395,3 +1395,288 @@ test("HybridEngineRouter preserves target getLastQuiescence() metrics on fast-ht
 
   await ctx.close();
 });
+
+test("decideEngineRoute supports remoteCdpDomains and firefoxBiDiDomains pre-flight rules", () => {
+  const remoteRoute = decideEngineRoute(
+    "https://vdi.remote-pool.test/session/42",
+    "auto",
+    {
+      remoteCdpDomains: ["remote-pool.test"],
+      firefoxBiDiDomains: ["bidi-only.test"],
+    },
+  );
+  assert.equal(remoteRoute.selected, "remote-cdp");
+  assert.equal(remoteRoute.preFlight, true);
+
+  const bidiRoute = decideEngineRoute(
+    "https://app.bidi-only.test/form",
+    "auto",
+    {
+      remoteCdpDomains: ["remote-pool.test"],
+      firefoxBiDiDomains: [/bidi-only\.test$/],
+    },
+  );
+  assert.equal(bidiRoute.selected, "firefox-bidi");
+  assert.equal(bidiRoute.preFlight, true);
+});
+
+test("resolveEscalationTarget follows preferredTarget and Tier-2 fallback chain chrome-cdp -> remote-cdp -> firefox-bidi -> external-proc", () => {
+  const allTier2 = new Set([
+    "fast-http",
+    "worker-spa",
+    "chrome-cdp",
+    "remote-cdp",
+    "firefox-bidi",
+    "external-proc",
+  ]);
+  const noLocalChrome = new Set([
+    "fast-http",
+    "worker-spa",
+    "remote-cdp",
+    "firefox-bidi",
+    "external-proc",
+  ]);
+  const onlyBidiAndExt = new Set([
+    "fast-http",
+    "worker-spa",
+    "firefox-bidi",
+    "external-proc",
+  ]);
+
+  // preferredTarget available -> takes precedence
+  assert.equal(
+    resolveEscalationTarget(
+      "fast-http",
+      {
+        shouldEscalate: true,
+        reason: "waf_challenge",
+        confidence: 0.95,
+        detail: "Prefer BiDi",
+        signals: ["waf"],
+        recommendedTarget: "firefox-bidi",
+      },
+      allTier2,
+    ),
+    "firefox-bidi",
+  );
+
+  // chrome-cdp absent -> falls back to remote-cdp
+  assert.equal(
+    resolveEscalationTarget(
+      "worker-spa",
+      {
+        shouldEscalate: true,
+        reason: "canvas_or_webgl",
+        confidence: 0.95,
+        detail: "WebGL requested",
+        signals: ["webgl"],
+        recommendedTarget: "chrome-cdp",
+      },
+      noLocalChrome,
+    ),
+    "remote-cdp",
+  );
+
+  // chrome-cdp and remote-cdp absent -> falls back to firefox-bidi
+  assert.equal(
+    resolveEscalationTarget(
+      "worker-spa",
+      {
+        shouldEscalate: true,
+        reason: "rich_editor",
+        confidence: 0.92,
+        detail: "Monaco editor",
+        signals: ["editor:monaco"],
+        recommendedTarget: "chrome-cdp",
+      },
+      onlyBidiAndExt,
+    ),
+    "firefox-bidi",
+  );
+
+  // Escalating out of remote-cdp skips remote-cdp and chooses firefox-bidi
+  assert.equal(
+    resolveEscalationTarget(
+      "remote-cdp",
+      {
+        shouldEscalate: true,
+        reason: "unsupported_api",
+        confidence: 0.9,
+        detail: "Fallback from remote-cdp",
+        signals: ["unsupported"],
+        recommendedTarget: "chrome-cdp",
+      },
+      noLocalChrome,
+    ),
+    "firefox-bidi",
+  );
+});
+
+test("HybridEngineRouter routes remote-cdp/firefox-bidi and forwards fork() + write-barrier telemetry", async () => {
+  const fastHttp = createMockFastHttpEngine({
+    onNavigateEscalation: (url) =>
+      url.includes("/needs-tier2")
+        ? {
+            shouldEscalate: true,
+            reason: "waf_challenge",
+            confidence: 0.96,
+            detail: "WAF gate",
+            signals: ["waf"],
+            recommendedTarget: "chrome-cdp",
+          }
+        : undefined,
+  });
+
+  const remoteCdp = createMockPluggableEngine("remote-cdp");
+  const firefoxBiDi = createMockPluggableEngine("firefox-bidi");
+
+  const forkCalls = [];
+  const barrierReports = new Map();
+  const baseWorkerSpa = createMockPluggableEngine("worker-spa");
+  const workerSpa = {
+    ...baseWorkerSpa,
+    async createContext(name, ctxOpts) {
+      const ctx = await baseWorkerSpa.createContext(name, ctxOpts);
+      const origNewPage = ctx.newPage.bind(ctx);
+      ctx.newPage = async (url) => {
+        const page = await origNewPage(url);
+        const attachForkSupport = (targetPage) => {
+          targetPage.fork = async (opts = {}) => {
+            forkCalls.push(opts);
+            const branchId =
+              opts.speculativeBranchId ?? `branch-${forkCalls.length}`;
+            const child = await origNewPage(await targetPage.url());
+            const report = {
+              branchId,
+              parentPageId: targetPage.id,
+              policy: opts.writeBarrier ?? "block",
+              active: true,
+              discarded: false,
+              blockedCount: 1,
+              recordedCount: 0,
+              committedCount: 0,
+              mutations: [
+                {
+                  id: "mut-1",
+                  method: "POST",
+                  url: "https://spa.example.test/api/order",
+                  timestampMs: Date.now(),
+                  reason: "write-barrier:block",
+                  bodyBytes: 32,
+                  status: "blocked",
+                  syntheticStatus: 202,
+                  branchId,
+                },
+              ],
+            };
+            barrierReports.set(child.id, report);
+            child.inspectWriteBarrier = async () => structuredClone(report);
+            child.commitWriteBarrierMutations = async (commitOpts = {}) => {
+              report.committedCount = 1;
+              report.mutations[0].status = "committed";
+              if (commitOpts.discardAfterCommit) {
+                report.active = false;
+                report.discarded = true;
+              }
+              return {
+                branchId,
+                committed: 1,
+                failed: 0,
+                outcomes: [
+                  {
+                    id: "mut-1",
+                    method: "POST",
+                    url: "https://spa.example.test/api/order",
+                    ok: true,
+                    status: 200,
+                  },
+                ],
+              };
+            };
+            child.discardFork = async () => {
+              report.active = false;
+              report.discarded = true;
+              report.mutations[0].status = "discarded";
+              return structuredClone(report);
+            };
+            attachForkSupport(child);
+            return child;
+          };
+        };
+        attachForkSupport(page);
+        return page;
+      };
+      return ctx;
+    },
+  };
+
+  const router = createHybridEngineRouter({
+    fastHttp,
+    workerSpa,
+    remoteCdp,
+    firefoxBiDi,
+    spaDomains: ["spa.example.test"],
+    remoteCdpDomains: ["remote.example.test"],
+    firefoxBiDiDomains: ["bidi.example.test"],
+  });
+
+  const ctx = await router.createContext("quad-routing");
+
+  // 1. Pre-flight remote-cdp and firefox-bidi
+  const remotePage = await ctx.newPage("https://remote.example.test/home");
+  assert.equal(remotePage.engineKind, "remote-cdp");
+
+  const bidiPage = await ctx.newPage("https://bidi.example.test/home");
+  assert.equal(bidiPage.engineKind, "firefox-bidi");
+
+  // 2. Hard-boundary escalation from fast-http when chrome-cdp is absent -> falls back to remote-cdp
+  const escPage = await ctx.newPage("https://plain.example.test/start");
+  assert.equal(escPage.engineKind, "fast-http");
+  await escPage.navigate("https://plain.example.test/needs-tier2");
+  assert.equal(escPage.engineKind, "remote-cdp");
+
+  // 3. fork(opts) + inspectWriteBarrier() + commitWriteBarrierMutations() + discardFork()
+  const spaPage = await ctx.newPage("https://spa.example.test/checkout");
+  assert.equal(spaPage.engineKind, "worker-spa");
+
+  const forkA = await spaPage.fork({
+    writeBarrier: "block",
+    speculativeBranchId: "tot-a",
+  });
+  assert.equal(forkA.engineKind, "worker-spa");
+  assert.notEqual(forkA.id, spaPage.id);
+  const reportA = await forkA.inspectWriteBarrier();
+  assert.equal(reportA.branchId, "tot-a");
+  assert.equal(reportA.blockedCount, 1);
+  const discardedA = await forkA.discardFork();
+  assert.equal(discardedA.discarded, true);
+  assert.equal(discardedA.mutations[0].status, "discarded");
+
+  const forkB = await spaPage.fork({
+    writeBarrier: "block",
+    speculativeBranchId: "tot-b",
+  });
+  const commitRes = await forkB.commitWriteBarrierMutations({
+    ids: ["mut-1"],
+    discardAfterCommit: true,
+  });
+  assert.equal(commitRes.committed, 1);
+  assert.equal(commitRes.failed, 0);
+  const reportB = await forkB.inspectWriteBarrier();
+  assert.equal(reportB.committedCount, 1);
+  assert.equal(reportB.discarded, true);
+
+  // Unsupported page throws clear error on inspectWriteBarrier
+  await assert.rejects(
+    () => remotePage.inspectWriteBarrier(),
+    /does not support inspectWriteBarrier/,
+  );
+
+  const telemetry = router.getTelemetry();
+  assert.equal(telemetry.remoteCdpCount, 2);
+  assert.equal(telemetry.firefoxBiDiCount, 1);
+  assert.equal(telemetry.forkCount, 2);
+  assert.ok(telemetry.avgForkMs >= 0);
+
+  await ctx.close();
+});
