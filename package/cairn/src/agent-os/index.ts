@@ -217,7 +217,7 @@ export function createPageBridge(page: BridgeablePage): AgentPageBridge {
       }
       const serialized = JSON.stringify(arg);
       return page.evaluate<T>(
-        `(${expression})(JSON.parse(${JSON.stringify(serialized)}))`,
+        `(() => { const __v = (${expression}); return typeof __v === "function" ? __v(JSON.parse(${JSON.stringify(serialized)})) : __v; })()`,
       );
     },
 

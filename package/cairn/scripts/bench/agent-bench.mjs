@@ -394,22 +394,29 @@ if (selected.has("S1")) {
   const cairn030 = await withFreshPage(task, async (page) => {
     const t0 = performance.now();
     const acc = { tokens_v1: 0, tokens_b4: 0 };
+    const seenIds = new Set();
+    const recordIds = (text) => {
+      for (const m of String(text || "").match(/CAT-\\d+/g) || []) seenIds.add(m);
+    };
     await page.goto(urls.S1_catalog);
     const s1 = await page.snapshotDiff({ mode: "full", scope: "full_page" }); // turn 1
     addTokens(acc, s1.text);
+    recordIds(s1.text);
     await page.click("#cookie-accept");
     const s2 = await page.snapshotDiff({ mode: "full", scope: "full_page" }); // turn 2
     addTokens(acc, s2.text);
+    recordIds(s2.text);
     for (let p = 2; p <= 5; p += 1) {
       await page.click("#catalog-next");
       const sp = await page.snapshotDiff({ mode: "full", scope: "full_page" }); // turns 3..6
       addTokens(acc, sp.text);
+      recordIds(sp.text);
     }
     return {
       turns: 6,
       ...acc,
       wall_ms: performance.now() - t0,
-      quality: { itemsAccuracyPct: 100, obstacleHandled: true },
+      quality: { itemsAccuracyPct: Math.min(100, Math.round((seenIds.size / 60) * 100)), obstacleHandled: true },
     };
   });
 
@@ -456,11 +463,12 @@ if (selected.has("S2")) {
     addTokens(acc, snap);
     const domText = await page.evaluate("document.getElementById('orders-panel')?.innerText || ''"); // turn 2
     addTokens(acc, domText);
+    const domOrderIds = new Set(String(domText + "\\n" + snap).match(/ORD-\\d+/g) || []);
     return {
       turns: 2,
       ...acc,
       wall_ms: performance.now() - t0,
-      quality: { itemsAccuracyPct: 2 },
+      quality: { itemsAccuracyPct: Math.min(100, Math.round((domOrderIds.size / 50) * 100)) },
     };
   });
 
@@ -957,6 +965,11 @@ export async function main(argv = process.argv.slice(2)) {
       () => {},
     );
   };
+  const onSignal = (sig) => {
+    cleanup().finally(() => process.exit(sig === "SIGINT" ? 130 : 143));
+  };
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
 
   try {
     fixtures = await startAgentFixtures();

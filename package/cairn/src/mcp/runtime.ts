@@ -960,7 +960,9 @@ export class McpRuntime {
     if (
       readOnly &&
       paginate &&
-      (paginate.nextTarget || Number(paginate.maxPages ?? 1) > 1)
+      (paginate.nextTarget ||
+        Boolean(paginate.scroll) ||
+        Number(paginate.maxPages ?? 1) > 1)
     )
       return failure(
         "EGO_POLICY_DENIED",
