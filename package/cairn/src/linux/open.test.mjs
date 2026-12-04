@@ -148,6 +148,21 @@ test("CAIRN_THEME also seeds the home page so both shells agree", async () => {
   assert.equal(home.hash, "");
 });
 
+test("CAIRN_THEME supports curated themes like aurora end-to-end", async () => {
+  const { calls, connect } = fixture([
+    { id: 7, name: "Cairn", ownership: "agent" },
+  ]);
+  await openLinuxWindow(undefined, connect, { CAIRN_THEME: "aurora" });
+  assert.deepEqual(calls[0], {
+    method: "setTheme",
+    spaceId: null,
+    args: ["aurora"],
+  });
+  const home = new URL(calls[2].args[0]);
+  assert.equal(home.searchParams.get("theme"), "aurora");
+  assert.equal(home.hash, "");
+});
+
 test("open seeds the resolved theme even without CAIRN_THEME", async () => {
   const { calls, connect } = fixture([
     { id: 7, name: "Cairn", ownership: "agent" },
@@ -189,10 +204,19 @@ test("theme prints the stored mode and rejects unknown modes", async () => {
     assert.match(stdout, /^theme: system \(resolved (light|dark)\)\n$/);
 
     assert.equal(
+      await runMain({ argv: ["theme", "aurora"], ...sink, stdinText: "" }),
+      0,
+    );
+    assert.match(stdout, /theme: aurora \(resolved aurora\)/);
+
+    assert.equal(
       await runMain({ argv: ["theme", "sepia"], ...sink, stdinText: "" }),
       2,
     );
-    assert.match(stderr, /theme must be system, light or dark/);
+    assert.match(
+      stderr,
+      /theme must be one of system, dark, light, aurora, amber, crimson, paper/,
+    );
   } finally {
     if (previous === undefined) delete process.env.EGO_LINUX_STATE_DIR;
     else process.env.EGO_LINUX_STATE_DIR = previous;

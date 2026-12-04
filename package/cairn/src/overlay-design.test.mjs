@@ -167,22 +167,26 @@ test("highlightHtml：2px 标记、@N 标签与微动作 label", () => {
   ok(long.includes("z".repeat(24) + "…"));
 });
 
-test("CSS 含 Neon tokens、浅色主题、reduced-motion 且不污染 :root", () => {
-  ok(OVERLAY_STYLE.includes("--cairn-surface:#111315"));
-  ok(OVERLAY_STYLE.includes("--cairn-fg:#E8E6E1"));
-  ok(OVERLAY_STYLE.includes("--cairn-secondary:#D6D2C9"));
-  ok(OVERLAY_STYLE.includes("--cairn-border:#C2BCAF"));
+test("CSS 含 Obsidian 磨砂玻璃 tokens、浅色反色、语义状态点、reduced-motion 且不污染 :root", () => {
+  ok(OVERLAY_STYLE.includes("--cairn-surface:rgba(13,16,23,0.84)"));
+  ok(OVERLAY_STYLE.includes("--cairn-fg:#F4F6FA"));
+  ok(OVERLAY_STYLE.includes("--cairn-secondary:#94A3B8"));
+  ok(OVERLAY_STYLE.includes("--cairn-border:rgba(255,255,255,0.14)"));
+  ok(OVERLAY_STYLE.includes("backdrop-filter:blur(14px) saturate(140%)"));
+  ok(OVERLAY_STYLE.includes("#64D2FF"));
+  ok(OVERLAY_STYLE.includes("#34D399"));
+  ok(OVERLAY_STYLE.includes("#F5B041"));
   ok(
     OVERLAY_STYLE.includes(
-      "@media (prefers-color-scheme:light){.cairn-overlay,.cairn-highlight{--cairn-surface:#E8E6E1;--cairn-fg:#111315;--cairn-secondary:#4B5563;--cairn-border:#C2BCAF}}",
+      "@media (prefers-color-scheme:light){.cairn-overlay,.cairn-highlight{--cairn-surface:rgba(255,255,255,0.86);",
     ),
   );
   ok(OVERLAY_STYLE.includes("@media (prefers-reduced-motion:reduce)"));
-  ok(OVERLAY_STYLE.includes("cubic-bezier(0.2,0,0,1)"));
+  ok(OVERLAY_STYLE.includes("cubic-bezier(0.22,1,0.36,1)"));
   ok(OVERLAY_STYLE.includes("pointer-events:none"));
-  ok(OVERLAY_STYLE.includes("border:2px solid var(--cairn-fg)"));
-  ok(OVERLAY_STYLE.includes("border-radius:6px"));
-  ok(OVERLAY_STYLE.includes("border-radius:2px"));
+  ok(OVERLAY_STYLE.includes("border:2px solid var(--cairn-accent)"));
+  ok(OVERLAY_STYLE.includes("border-radius:10px"));
+  ok(OVERLAY_STYLE.includes("border-radius:4px"));
   ok(OVERLAY_STYLE.includes("font-family:Inter"));
   ok(OVERLAY_STYLE.includes("JetBrains Mono"));
   ok(!OVERLAY_STYLE.includes(":root{"));

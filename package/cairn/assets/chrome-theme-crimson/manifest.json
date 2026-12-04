@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Cairn Velvet Rose",
+  "version": "2.0.0",
+  "theme": {
+    "colors": {
+      "frame": [17, 10, 14],
+      "frame_inactive": [26, 15, 21],
+      "toolbar": [29, 17, 24],
+      "tab_text": [253, 242, 248],
+      "tab_background_text": [186, 145, 165],
+      "bookmark_text": [253, 242, 248],
+      "ntp_background": [17, 10, 14],
+      "ntp_text": [253, 242, 248],
+      "button_background": [244, 114, 182]
+    },
+    "properties": {
+      "ntp_logo_alternate": 1
+    }
+  }
+}

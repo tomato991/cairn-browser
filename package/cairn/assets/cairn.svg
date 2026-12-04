@@ -1,9 +1,132 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Cairn">
   <title>Cairn</title>
-  <rect width="512" height="512" rx="112" fill="#0F172A" />
-  <g transform="translate(256 268.8) scale(1.28) translate(-256 -256)">
-    <polygon points="161,101 351,61 351,179 161,293" fill="#E2E8F0" />
-    <polygon points="161,329 351,215 351,233 161,347" fill="#22C55E" />
-    <polygon points="161,347 351,233 351,431 161,431" fill="#94A3B8" />
+  <defs>
+    <radialGradient id="obs-bg" cx="0.32" cy="0.22" r="0.88">
+      <stop offset="0%" stop-color="#161D2D" />
+      <stop offset="52%" stop-color="#0B0F19" />
+      <stop offset="100%" stop-color="#06080E" />
+    </radialGradient>
+    <linearGradient id="bevel-stroke" x1="16" y1="16" x2="496" y2="496" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34" />
+      <stop offset="32%" stop-color="#64D2FF" stop-opacity="0.48" />
+      <stop offset="68%" stop-color="#34D399" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.05" />
+    </linearGradient>
+    <radialGradient id="ambient-aura" cx="0.5" cy="0.55" r="0.46">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.25" />
+      <stop offset="48%" stop-color="#34D399" stop-opacity="0.11" />
+      <stop offset="100%" stop-color="#06080E" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="floor-glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.34" />
+      <stop offset="55%" stop-color="#34D399" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#06080E" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="beacon-glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#E0F7FF" stop-opacity="0.62" />
+      <stop offset="45%" stop-color="#64D2FF" stop-opacity="0.26" />
+      <stop offset="100%" stop-color="#64D2FF" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="plasma-grad" x1="154" y1="336" x2="358" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="48%" stop-color="#64D2FF" />
+      <stop offset="100%" stop-color="#34D399" />
+    </linearGradient>
+    <linearGradient id="plasma-core" x1="166" y1="332" x2="346" y2="304" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#BAE6FD" />
+      <stop offset="50%" stop-color="#E8FCFF" />
+      <stop offset="100%" stop-color="#A7F3D0" />
+    </linearGradient>
+    <linearGradient id="stone-lit-left" x1="172" y1="104" x2="256" y2="316" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F8FAFC" />
+      <stop offset="55%" stop-color="#E2E8F0" />
+      <stop offset="100%" stop-color="#CBD5E1" />
+    </linearGradient>
+    <linearGradient id="stone-shade-right" x1="256" y1="104" x2="350" y2="316" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#94A3B8" />
+      <stop offset="45%" stop-color="#64748B" />
+      <stop offset="100%" stop-color="#334155" />
+    </linearGradient>
+    <linearGradient id="base-lit-left" x1="146" y1="340" x2="256" y2="424" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#CBD5E1" />
+      <stop offset="52%" stop-color="#64748B" />
+      <stop offset="100%" stop-color="#334155" />
+    </linearGradient>
+    <linearGradient id="base-shade-right" x1="256" y1="320" x2="366" y2="424" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#475569" />
+      <stop offset="58%" stop-color="#1E293B" />
+      <stop offset="100%" stop-color="#0F172A" />
+    </linearGradient>
+    <linearGradient id="beacon-grad" x1="242" y1="60" x2="270" y2="90" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="45%" stop-color="#E0F7FF" />
+      <stop offset="100%" stop-color="#64D2FF" />
+    </linearGradient>
+    <filter id="plasma-glow" x="-35%" y="-140%" width="170%" height="380%">
+      <feGaussianBlur stdDeviation="11" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+    <filter id="beacon-soft" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="4" />
+    </filter>
+    <clipPath id="squircle-clip">
+      <rect x="16" y="16" width="480" height="480" rx="112" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#squircle-clip)">
+    <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#obs-bg)" />
+    <circle cx="256" cy="274" r="196" fill="url(#ambient-aura)" />
+
+    <!-- Concentric optical lens rings & 4 cardinal tick marks -->
+    <circle cx="256" cy="256" r="186" fill="none" stroke="#64D2FF" stroke-width="1.25" stroke-opacity="0.09" />
+    <circle cx="256" cy="256" r="142" fill="none" stroke="#E2E8F0" stroke-width="1" stroke-opacity="0.05" />
+    <g stroke="#64D2FF" stroke-opacity="0.22" stroke-width="1.5" stroke-linecap="round">
+      <line x1="256" y1="64" x2="256" y2="76" />
+      <line x1="436" y1="256" x2="448" y2="256" />
+      <line x1="256" y1="436" x2="256" y2="448" />
+      <line x1="64" y1="256" x2="76" y2="256" />
+    </g>
+
+    <ellipse cx="256" cy="428" rx="118" ry="18" fill="url(#floor-glow)" />
+
+    <!-- Tier 1: Base Anchor Monolith (y=318..424) -->
+    <polygon points="159,346 256,333 256,424 152,424 143,412" fill="url(#base-lit-left)" />
+    <polygon points="256,333 353,320 369,412 360,424 256,424" fill="url(#base-shade-right)" />
+    <polygon points="159,346 256,333 353,320 354,325 256,338 158,351" fill="url(#plasma-grad)" fill-opacity="0.52" />
+    <line x1="256" y1="334" x2="256" y2="424" stroke="#94A3B8" stroke-opacity="0.36" stroke-width="1.5" />
+    <line x1="152" y1="423" x2="360" y2="423" stroke="#020617" stroke-opacity="0.72" stroke-width="2" />
+
+    <!-- Luminous Plasma Seam (y=298..338) -->
+    <polygon points="152,327 360,299 359,311 153,339" fill="url(#plasma-grad)" fill-opacity="0.78" filter="url(#plasma-glow)" />
+    <polygon points="159,327 353,301 352,310 160,336" fill="url(#plasma-grad)" />
+    <polygon points="169,330 343,306 343,309 169,333" fill="url(#plasma-core)" />
+
+    <!-- Tier 2: Middle Waystone Prism (y=192..316) -->
+    <polygon points="196,199 256,191 256,303 162,316 184,214" fill="url(#stone-lit-left)" />
+    <polygon points="256,191 316,199 328,214 350,290 256,303" fill="url(#stone-shade-right)" />
+    <polygon points="196,199 256,191 256,197 198,205" fill="#FFFFFF" fill-opacity="0.86" />
+    <polygon points="256,191 316,199 314,205 256,197" fill="#CBD5E1" fill-opacity="0.46" />
+    <line x1="256" y1="192" x2="256" y2="302" stroke="#FFFFFF" stroke-opacity="0.56" stroke-width="1.5" />
+    <line x1="163" y1="315" x2="349" y2="289" stroke="#64D2FF" stroke-opacity="0.58" stroke-width="2" />
+
+    <!-- Tier 3: Zenith Capstone (y=104..184) -->
+    <polygon points="256,104 202,162 208,184 256,177" fill="url(#stone-lit-left)" />
+    <polygon points="256,104 310,162 304,184 256,177" fill="url(#stone-shade-right)" />
+    <line x1="256" y1="104" x2="202" y2="162" stroke="#FFFFFF" stroke-opacity="0.92" stroke-width="1.8" stroke-linecap="round" />
+    <line x1="256" y1="105" x2="256" y2="176" stroke="#FFFFFF" stroke-opacity="0.68" stroke-width="1.5" />
+    <line x1="208" y1="184" x2="256" y2="177" stroke="#64D2FF" stroke-opacity="0.38" stroke-width="1.5" />
+
+    <!-- Apex 4-Point Diamond Beacon (y=60..90) -->
+    <circle cx="256" cy="75" r="24" fill="url(#beacon-glow)" />
+    <polygon points="256,57 262,70 274,75 262,80 256,93 250,80 238,75 250,70" fill="#64D2FF" fill-opacity="0.58" filter="url(#beacon-soft)" />
+    <polygon points="256,59 261,70 272,75 261,80 256,91 251,80 240,75 251,70" fill="url(#beacon-grad)" />
+    <polygon points="256,65 260,75 256,85 252,75" fill="#FFFFFF" fill-opacity="0.96" />
+
+    <!-- Crisp top-lit metallic hairline inner bevel inside clip -->
+    <rect x="17" y="17" width="478" height="478" rx="111" fill="none" stroke="url(#bevel-stroke)" stroke-width="2" />
   </g>
 </svg>

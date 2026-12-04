@@ -9,6 +9,7 @@ import {
   stopLinuxHost,
 } from "./linux/index.js";
 import {
+  THEME_MODES,
   isThemeMode,
   readThemePreference,
   resolveTheme,
@@ -81,7 +82,7 @@ Commands:
                    host, MCP and disk; --strict treats warnings as errors
   cairn status     report whether the shared Linux host is running
   cairn stop       stop the shared Linux host
-  cairn theme [system|light|dark]
+  cairn theme [system|dark|light|aurora|amber|crimson|paper]
                    print or set the browser shell theme
   cairn open [URL] open URL (default: the Cairn home page) in a Chrome window
 
@@ -100,7 +101,7 @@ export const USAGE = `Usage:
 
   cairn nodejs [--sdk-path <path>] [-e <code>]
   cairn open [URL]
-  cairn theme [system|light|dark]
+  cairn theme [system|dark|light|aurora|amber|crimson|paper]
   cairn doctor [--json] [--strict]
 `;
 
@@ -159,7 +160,7 @@ export async function runMain(options: RunMainOptions = {}) {
       return 0;
     }
     if (!isThemeMode(requested)) {
-      write(stderr, "cairn: theme must be system, light or dark\n");
+      write(stderr, `cairn: theme must be one of ${THEME_MODES.join(", ")}\n`);
       return 2;
     }
     const result = await setThemeMode(requested);

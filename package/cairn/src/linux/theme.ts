@@ -1,9 +1,10 @@
 // Theme preference and shell-theme selection for the Linux host.
 //
-// The Chrome window chrome is a pair of MV3 theme extensions: `chrome-theme`
-// (dark) and `chrome-theme-light`. A JSON preference under the Linux state
-// directory decides which one launchChrome loads, so a page-side Light/Dark
-// switch can restart Chrome into the matching shell.
+// The Chrome window chrome is bundled as six MV3 theme extensions
+// (`chrome-theme`, `chrome-theme-light`, `chrome-theme-aurora`,
+// `chrome-theme-amber`, `chrome-theme-crimson`, `chrome-theme-paper`). A JSON
+// preference under the Linux state directory decides which one launchChrome
+// loads, so a page-side or CLI switch can restart Chrome into the matching shell.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -11,8 +12,14 @@ import { mkdir, open, rename } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-export type ThemeMode = "system" | "light" | "dark";
-export type ResolvedTheme = "light" | "dark";
+export type ResolvedTheme =
+  | "dark"
+  | "light"
+  | "aurora"
+  | "amber"
+  | "crimson"
+  | "paper";
+export type ThemeMode = "system" | ResolvedTheme;
 export type ThemeApplyResult = {
   mode: ThemeMode;
   resolved: ResolvedTheme;
@@ -20,10 +27,97 @@ export type ThemeApplyResult = {
   deferred?: boolean;
 };
 
-export const THEME_MODES: readonly ThemeMode[] = ["system", "light", "dark"];
+export type ThemeCatalogEntry = {
+  id: ResolvedTheme;
+  label: string;
+  tone: "dark" | "light";
+  dir: string;
+  accentHex: string;
+  surfaceHex: string;
+  description: string;
+};
+
+export const RESOLVED_THEMES: readonly ResolvedTheme[] = [
+  "dark",
+  "light",
+  "aurora",
+  "amber",
+  "crimson",
+  "paper",
+];
+
+export const THEME_MODES: readonly ThemeMode[] = ["system", ...RESOLVED_THEMES];
+
+export const THEME_CATALOG: readonly ThemeCatalogEntry[] = [
+  {
+    id: "dark",
+    label: "Obsidian",
+    tone: "dark",
+    dir: "chrome-theme",
+    accentHex: "#64D2FF",
+    surfaceHex: "#0B0D12",
+    description: "Deep obsidian studio chrome with precision cyan accents.",
+  },
+  {
+    id: "light",
+    label: "Alabaster",
+    tone: "light",
+    dir: "chrome-theme-light",
+    accentHex: "#0284C7",
+    surfaceHex: "#F2F4F8",
+    description: "Gallery porcelain chrome with crisp sapphire ink.",
+  },
+  {
+    id: "aurora",
+    label: "Aurora",
+    tone: "dark",
+    dir: "chrome-theme-aurora",
+    accentHex: "#2DD4BF",
+    surfaceHex: "#070D16",
+    description: "Nordic midnight fjord with bioluminescent teal glow.",
+  },
+  {
+    id: "amber",
+    label: "Noir Gold",
+    tone: "dark",
+    dir: "chrome-theme-amber",
+    accentHex: "#F5B041",
+    surfaceHex: "#100D0B",
+    description: "Analog cinema charcoal with champagne gold highlights.",
+  },
+  {
+    id: "crimson",
+    label: "Velvet Rose",
+    tone: "dark",
+    dir: "chrome-theme-crimson",
+    accentHex: "#F472B6",
+    surfaceHex: "#110A0E",
+    description: "Darkroom plum velvet with rose quartz accents.",
+  },
+  {
+    id: "paper",
+    label: "Sandstone",
+    tone: "light",
+    dir: "chrome-theme-paper",
+    accentHex: "#B45309",
+    surfaceHex: "#F1ECE4",
+    description: "Architectural limestone with burnished terracotta ink.",
+  },
+];
+
+const THEME_DIR_BY_ID: Record<ResolvedTheme, string> = Object.fromEntries(
+  THEME_CATALOG.map((entry) => [entry.id, entry.dir]),
+) as Record<ResolvedTheme, string>;
+
+export function isResolvedTheme(value: unknown): value is ResolvedTheme {
+  return (
+    typeof value === "string" &&
+    (RESOLVED_THEMES as readonly string[]).includes(value)
+  );
+}
 
 export function isThemeMode(value: unknown): value is ThemeMode {
-  return value === "system" || value === "light" || value === "dark";
+  return value === "system" || isResolvedTheme(value);
 }
 
 /**
@@ -142,7 +236,7 @@ export function resolveTheme(
   mode: ThemeMode,
   env: NodeJS.ProcessEnv = process.env,
 ): ResolvedTheme {
-  if (mode === "light" || mode === "dark") return mode;
+  if (mode !== "system" && isResolvedTheme(mode)) return mode;
   const scheme = parseColorScheme(gsettingsValue("color-scheme", env) ?? "");
   if (scheme) return scheme;
   return themeFromGtkTheme(gsettingsValue("gtk-theme", env)) ?? "dark";
@@ -167,10 +261,9 @@ export function themeDirectoryFor(
   assets: string | undefined,
 ): string | undefined {
   if (!assets) return undefined;
-  const directory = join(
-    assets,
-    resolved === "light" ? "chrome-theme-light" : "chrome-theme",
-  );
+  const dirName = THEME_DIR_BY_ID[resolved];
+  if (!dirName) return undefined;
+  const directory = join(assets, dirName);
   return existsSync(join(directory, "manifest.json")) ? directory : undefined;
 }
 
@@ -193,10 +286,10 @@ export function themeRestartNeeded(
 }
 
 /**
- * Read `#theme=light|dark|system` from the bundled home page only. The URL must
- * be the exact local `home.html` document (query allowed), and the fragment
- * must be that single parameter: any other path, host, page or mixed fragment
- * is ignored so ordinary in-page anchors never request a shell restart.
+ * Read `#theme=<mode>` from the bundled home page only. The URL must be the
+ * exact local `home.html` document (query allowed), and the fragment must be
+ * that single parameter: any other path, host, page or mixed fragment is
+ * ignored so ordinary in-page anchors never request a shell restart.
  */
 export function themeModeFromUrl(
   url: string,
@@ -206,7 +299,10 @@ export function themeModeFromUrl(
   try {
     const target = new URL(url);
     if (!isHomeDocument(target, new URL(home))) return undefined;
-    const match = /^#theme=(system|light|dark)$/.exec(target.hash);
+    const match =
+      /^#theme=(system|light|dark|aurora|amber|crimson|paper)$/.exec(
+        target.hash,
+      );
     return match ? (match[1] as ThemeMode) : undefined;
   } catch {
     return undefined;
