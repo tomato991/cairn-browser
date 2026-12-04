@@ -43,6 +43,7 @@ type InstallEgoSdkOptions = {
 };
 
 export * from "./helpers.js";
+export * from "./engine/index.js";
 export { runMain } from "./run.js";
 
 /** Release native callbacks before the host discards an embedded Node context. */

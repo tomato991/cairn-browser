@@ -5,11 +5,12 @@
 > `tomato991/ego-lite-linux`), with `cairn` as the primary command and
 > `ego-browser` as a compatible alias.
 
-**Status:** VERIFIED (Phase 5 — Cairn 0.5.0 Cinema Brand & Multi-Theme Visual System) | 2026-12-04
-**Branch:** `feat/cairn-cinema-design-v050` (derived from `feat/linux-host` @ `b4e0ba5`, `v0.4.0`)
+**Status:** Phase 1–5 VERIFIED (`v0.5.1`, `fix/cairn-v051-dock-icon-and-menu`) | Phase 6A (`CairnEngine` SPI + Tier-0 `FastHttpDomEngine` + `ChromeCdpAdapter` + Stateful Escalation) VERIFIED on `feat/cairn-v060-engine-spi` (`0.6.0-dev`, awaiting Phase 6B & `v0.6.0` release lockstep) | 2026-12-04
+**Branch:** `feat/cairn-v060-engine-spi` (derived from `fix/cairn-v051-dock-icon-and-menu` @ `3f3c650`, `v0.5.1`)
 **Phase 1–4:** complete & verified (`v0.4.0` Agent-OS).
-**Phase 5 (Cairn 0.5.0 Cinema Design & Multi-Theme Studio):** VERIFIED — Sculpted Obsidian Waystone logo (`cairn.svg` + `128/256/512` transparent-corner PNGs), 6 MV3 Chrome themes (`dark`, `light`, `aurora`, `amber`, `crimson`, `paper` + `system`), cinema Command Deck `home.html` with live `#themes` Studio & `Cmd/Ctrl+K` combobox palette, glassmorphic telemetry HUD, global min WCAG contrast `>= 4.78:1`, 4 Web Gemini blind-audit + 5 visual QA polish items resolved, `README`/`CHANGELOG` synced, and `0.5.0` `.deb` verified.
-**Scope:** Our Linux port (`feat/linux-host` / `feat/cairn-cinema-design-v050`), not upstream ego-lite.
+**Phase 5 (Cairn 0.5.0–0.5.1 Cinema Brand, Control Menu & Stability):** VERIFIED — Sculpted Obsidian Waystone logo (`cairn.svg` + `128/256/512` transparent-corner PNGs), 6 MV3 Chrome themes (`dark`, `light`, `aurora`, `amber`, `crimson`, `paper` + `system`), cinema Command Deck `home.html` with live `#themes` Studio & `Cmd/Ctrl+K` combobox palette, glassmorphic telemetry HUD, global min WCAG contrast `>= 4.78:1`, `0.5.1` shared-context fix for Chrome 152 native 3-dot crash (`openLinuxWindow`), redesigned top-right Cairn Control Menu (`#app-menu-btn`, shortcut `M`), X11 128px `_NET_WM_ICON` cap + hicolor `postinst`/`postrm` icon cache refresh, and `0.5.1` `.deb` verified.
+**Phase 6 (Cairn 0.6.0 -> 1.0.0 Pluggable Browser Engine SPI & AI-Native Kernel):** **Phase 6A VERIFIED** (`npm test` 1163/1163, `npm run bench:engine` mean `0.97–2.99 ms` / `334–1,032 pages/s`, `npm run engine:e2e` real Chrome 152 stateful escalation avg `190.5 ms` with `HttpOnly` cookie + pre-JS `localStorage` + React `_valueTracker` replay + privileged host `sessionStateHydrate`); **Phase 6B–6C** (`v0.7.0 -> v1.0.0`) planned.
+**Scope:** Our Linux port (`feat/linux-host` -> `feat/cairn-v060-engine-spi`), not upstream ego-lite.
 **Related:** [`skills/ego-browser/references/install-linux.md`](../skills/ego-browser/references/install-linux.md)
 
 ## 1. Positioning
@@ -35,13 +36,13 @@ place only when it improves one of these four without making another worse.
 Phase 1 is complete on `feat/linux-host`. Each row records the commit that
 closed the item and the evidence the fixture set reported.
 
-| Phase 1 item | Status | Commit | Key evidence |
-| --- | --- | --- | --- |
-| **Benchmark and token metrics** | Done | `020f64e` | 13 deterministic fixtures; P50/P95 and token baseline; regression gate. |
-| **Snapshot pruning** | Done | `440122b` | `mode=full/interactive/text` plus `maxTokens`; default output byte-identical; full: list -43%, table -60%, long -43%; interactive: long -98%, noise -97%. |
-| **Stable refs and diff snapshot** | Done | `3cafb10` | Diff savings form 92.5%, spa 90.6%, table 99.6%; `diffText` 14.1% of full; 7 fallback reasons. |
-| **Settle, actionability, stale-ref healing** | Done | `b42b2f2` | 6 new fixtures; settle quiet 259 ms, long-poll timeout ~2 s; structured `blockedBy`; healing unique-only, wrong clicks 0. |
-| **Security defaults (balanced)** | Done (partial) | `7cba510`, `e04cdb1` | Private download directories plus executable deny; upload `realpath` whitelist; dialog hold plus TTL; geolocation and peers denied; JSONL audit. |
+| Phase 1 item                                 | Status         | Commit               | Key evidence                                                                                                                                              |
+| -------------------------------------------- | -------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Benchmark and token metrics**              | Done           | `020f64e`            | 13 deterministic fixtures; P50/P95 and token baseline; regression gate.                                                                                   |
+| **Snapshot pruning**                         | Done           | `440122b`            | `mode=full/interactive/text` plus `maxTokens`; default output byte-identical; full: list -43%, table -60%, long -43%; interactive: long -98%, noise -97%. |
+| **Stable refs and diff snapshot**            | Done           | `3cafb10`            | Diff savings form 92.5%, spa 90.6%, table 99.6%; `diffText` 14.1% of full; 7 fallback reasons.                                                            |
+| **Settle, actionability, stale-ref healing** | Done           | `b42b2f2`            | 6 new fixtures; settle quiet 259 ms, long-poll timeout ~2 s; structured `blockedBy`; healing unique-only, wrong clicks 0.                                 |
+| **Security defaults (balanced)**             | Done (partial) | `7cba510`, `e04cdb1` | Private download directories plus executable deny; upload `realpath` whitelist; dialog hold plus TTL; geolocation and peers denied; JSONL audit.          |
 
 ### Known gaps from Phase 1
 
@@ -63,15 +64,15 @@ Phase 2 is complete on `feat/linux-host`. Items 2.1 through 2.5 are complete;
 each row records the commit that closed the item and the evidence the fixture
 set reported.
 
-| Phase 2 item | Status | Commit | Key evidence |
-| --- | --- | --- | --- |
-| **Network observation** | Done | `303d6f0` | `page.network` / `page.responseBody`; 100 XHR list 793 tokens; query/header redaction; strict denied. |
-| **MCP server** | Done | `1785f3d` | 11 stdio JSON-RPC tools; initialize/tools/list/tools/call; snapshot + click + network e2e; 16 MCP unit tests. |
-| **Crash supervisor + recovery** | Done | `18cded6` | `kill -9` Chrome recovers in 611 ms; `kill -9` host in 780 ms; tabs/active restored; old refs stale(`restarted`); generation++. |
-| **Isolation modes + queues + quotas + locks** | Done (2.4a) | `96bb49a` | shared/ephemeral; per-space lanes; tab/memory/download quotas; AES-GCM cookie bundles; account locks with fence. |
-| **Profile isolation (separate Chrome instances)** | Done | `43fe576` | Per-profile `user-data-dir`; A/B/C e2e pass: cookie isolation, killing one instance leaves the others serving, delete cleans up. |
-| **Host-side policy engine** | Done | `dd0a1b5` | Origin/action classes; confirm flow (`EGO_CONFIRM_ALLOW`/`EGO_CONFIRM_CMD`); credential refs; taint tracking. |
-| **Marked screenshot (SoM)** | Done | `5f6853a` | `screenshot({marks:true})`; at most 200 marks; overlay node removed in `finally`. |
+| Phase 2 item                                      | Status      | Commit    | Key evidence                                                                                                                     |
+| ------------------------------------------------- | ----------- | --------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| **Network observation**                           | Done        | `303d6f0` | `page.network` / `page.responseBody`; 100 XHR list 793 tokens; query/header redaction; strict denied.                            |
+| **MCP server**                                    | Done        | `1785f3d` | 11 stdio JSON-RPC tools; initialize/tools/list/tools/call; snapshot + click + network e2e; 16 MCP unit tests.                    |
+| **Crash supervisor + recovery**                   | Done        | `18cded6` | `kill -9` Chrome recovers in 611 ms; `kill -9` host in 780 ms; tabs/active restored; old refs stale(`restarted`); generation++.  |
+| **Isolation modes + queues + quotas + locks**     | Done (2.4a) | `96bb49a` | shared/ephemeral; per-space lanes; tab/memory/download quotas; AES-GCM cookie bundles; account locks with fence.                 |
+| **Profile isolation (separate Chrome instances)** | Done        | `43fe576` | Per-profile `user-data-dir`; A/B/C e2e pass: cookie isolation, killing one instance leaves the others serving, delete cleans up. |
+| **Host-side policy engine**                       | Done        | `dd0a1b5` | Origin/action classes; confirm flow (`EGO_CONFIRM_ALLOW`/`EGO_CONFIRM_CMD`); credential refs; taint tracking.                    |
+| **Marked screenshot (SoM)**                       | Done        | `5f6853a` | `screenshot({marks:true})`; at most 200 marks; overlay node removed in `finally`.                                                |
 
 ### Known gaps from Phase 2
 
@@ -92,14 +93,14 @@ Phase 3 is complete on `feat/linux-host`. Items 3.1 through 3.5 are complete;
 each row records the commit that closed the item and the evidence the fixture
 set reported.
 
-| Phase 3 item | Status | Commit | Key evidence |
-| --- | --- | --- | --- |
-| **Fingerprint locator + self-healing** | Done | `41e7fc6` | role+name+landmark+id/testid fingerprint; unique-only heal; ambiguous returns candidates; wrong clicks 0. |
-| **Full iframe support** | Done | this change | Same-process and OOPIF snapshots share one frame plan; nested same-process → OOPIF works; `frameId` on child refs; click works; `EGO_SAME_PROCESS_IFRAME=0` rolls back. |
-| **Semantic table/list output** | Done | `1542472` | Text tables compressed into row summaries; full table tokens -61%; interactive refs preserved; legacy output byte-identical. |
-| **Chrome version policy + doctor** | Done | `a4df950` | parse/compare/range 140-170; `ego-browser doctor [--json] [--strict]` 11 checks; strict refuses an out-of-range version. |
-| **Auth state import/export** | Done | `73e9879` | Encrypted cookies, localStorage, and sessionStorage bundles; AES-GCM; `0600`; no plaintext in audit or bundle; strict denied. |
-| **Minimal agent overlay** | Done | `0971d28` | Read-only Neon telemetry pill (state/intent/progress + expandable micro-log) plus 2px DOM highlight; escaped markup; one stylesheet per document/frame; TTL; clear; no page-content trust. |
+| Phase 3 item                           | Status | Commit      | Key evidence                                                                                                                                                                               |
+| -------------------------------------- | ------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Fingerprint locator + self-healing** | Done   | `41e7fc6`   | role+name+landmark+id/testid fingerprint; unique-only heal; ambiguous returns candidates; wrong clicks 0.                                                                                  |
+| **Full iframe support**                | Done   | this change | Same-process and OOPIF snapshots share one frame plan; nested same-process → OOPIF works; `frameId` on child refs; click works; `EGO_SAME_PROCESS_IFRAME=0` rolls back.                    |
+| **Semantic table/list output**         | Done   | `1542472`   | Text tables compressed into row summaries; full table tokens -61%; interactive refs preserved; legacy output byte-identical.                                                               |
+| **Chrome version policy + doctor**     | Done   | `a4df950`   | parse/compare/range 140-170; `ego-browser doctor [--json] [--strict]` 11 checks; strict refuses an out-of-range version.                                                                   |
+| **Auth state import/export**           | Done   | `73e9879`   | Encrypted cookies, localStorage, and sessionStorage bundles; AES-GCM; `0600`; no plaintext in audit or bundle; strict denied.                                                              |
+| **Minimal agent overlay**              | Done   | `0971d28`   | Read-only Neon telemetry pill (state/intent/progress + expandable micro-log) plus 2px DOM highlight; escaped markup; one stylesheet per document/frame; TTL; clear; no page-content trust. |
 
 ### Known gaps from Phase 3
 
@@ -131,16 +132,16 @@ total_task_cost = LLM_turns * (prompt_tokens + model_latency)
 
 Phase 4 collapses multi-turn browser choreography into deterministic, zero-external-LLM, sub-50ms browser-side primitives:
 
-| Pillar | Module (`package/cairn/src/`) | SDK & MCP Surface | Status | Verified Evidence (Real Chrome 152.0.7977.75) |
-| --- | --- | --- | --- | --- |
-| **4.1 Cognitive Page Sense Engine** | `agent-os/sense.ts` | `page.sense(opts)` / MCP `sense` | `VERIFIED` | `lite` digest `173–348` tokens (`<= 450` cap), archetype + obstacles + 6 hidden prompt injections + boundary escaping |
-| **4.2 Network API Auto-Discovery & Projection** | `agent-os/api-discover.ts` | `page.discoverApis()` / `page.queryApi()` / MCP `network(op=discover\|query)` | `VERIFIED` | S2 SPA: `1` turn, `125.5 ms` (`2.74x` faster), `6.65x` fewer tokens, `100%` accuracy (50/50 orders vs 2% legacy) |
-| **4.3 API-First & Schema-Driven Extractor + Auto-Paginator** | `agent-os/extract.ts` | `page.extract(opts)` / MCP `extract` | `VERIFIED` | S1 5-page catalog: `60/60` deduped items in 1 extract call (`9.80x` fewer tokens, `3x` fewer turns, `29.4x` efficiencyIndex) |
-| **4.4 Intent Act, Auto-Obstacle Shield, Semantic Smart-Fill & Verify** | `agent-os/intent-act.ts` | `page.actIntent()` / `page.smartFill()` / `page.dismissObstacles()` / MCP `act` & `fill_form` | `VERIFIED` | S3 8-field form + cookie modal: `1` turn (`11x` fewer), `17.16x` fewer tokens, `714.4 ms`, `100%` accuracy (`188.76x` efficiencyIndex) |
-| **4.5 Deterministic Playbook Compiler & Self-Healing Runner** | `agent-os/playbooks.ts` | `task.playbook()` / `page.runPlaybook()` / MCP `playbook` | `VERIFIED` | S5 replay: `1` turn (`4x` fewer), `338` tokens (`58.58x` fewer vs legacy), `234.32x` efficiencyIndex, `0o600` store + `{{cred:...}}` preserved |
-| **4.6 Same-Space RWLock, Priority Queue & Multi-Page Parallel Fan-Out** | `linux/host.ts` + `agent-os/parallel.ts` | `task.parallel(opts)` / MCP `parallel` | `VERIFIED` | Concurrent same-space reads + priority aging + S4 5-URL fan-out in `654–916 ms` (`5x` fewer turns, `8.74x` fewer tokens, `0` tab leaks) |
-| **4.7 Co-Pilot Diagnostics, Anti-Loop & Human-Gate Handoff** | `agent-os/diagnose.ts` | `page.diagnose()` / MCP `diagnose` | `VERIFIED` | S6 adversarial: `inj:true, gate:true, loop:true` (clean `handoff`, zero CAPTCHA bypass) vs `0/3` in legacy and 0.3.0 |
-| **4.8 CLI E2E Parity, Home Telemetry UI & `bench:agent` Gate** | `run.ts`, `assets/home.html`, `scripts/bench/agent-bench.mjs` | `cairn nodejs --sdk-path`, `npm run bench:agent`, `npm run agent-os:e2e` | `VERIFIED` | Overall composite: `3.67x` turns, `10.04x` tokens_v1 (`13.80x` bytes), `1.13x` Chrome wall, `36.85x` efficiencyIndex, `100%` avg accuracy; `nodejs --sdk-path` verified (`EGO_BROWSER_REAL_E2E_CLI=~/.local/bin/cairn`); `.deb` `cwd=/` zero-arg pass |
+| Pillar                                                                  | Module (`package/cairn/src/`)                                 | SDK & MCP Surface                                                                             | Status     | Verified Evidence (Real Chrome 152.0.7977.75)                                                                                                                                                                                                         |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **4.1 Cognitive Page Sense Engine**                                     | `agent-os/sense.ts`                                           | `page.sense(opts)` / MCP `sense`                                                              | `VERIFIED` | `lite` digest `173–348` tokens (`<= 450` cap), archetype + obstacles + 6 hidden prompt injections + boundary escaping                                                                                                                                 |
+| **4.2 Network API Auto-Discovery & Projection**                         | `agent-os/api-discover.ts`                                    | `page.discoverApis()` / `page.queryApi()` / MCP `network(op=discover\|query)`                 | `VERIFIED` | S2 SPA: `1` turn, `125.5 ms` (`2.74x` faster), `6.65x` fewer tokens, `100%` accuracy (50/50 orders vs 2% legacy)                                                                                                                                      |
+| **4.3 API-First & Schema-Driven Extractor + Auto-Paginator**            | `agent-os/extract.ts`                                         | `page.extract(opts)` / MCP `extract`                                                          | `VERIFIED` | S1 5-page catalog: `60/60` deduped items in 1 extract call (`9.80x` fewer tokens, `3x` fewer turns, `29.4x` efficiencyIndex)                                                                                                                          |
+| **4.4 Intent Act, Auto-Obstacle Shield, Semantic Smart-Fill & Verify**  | `agent-os/intent-act.ts`                                      | `page.actIntent()` / `page.smartFill()` / `page.dismissObstacles()` / MCP `act` & `fill_form` | `VERIFIED` | S3 8-field form + cookie modal: `1` turn (`11x` fewer), `17.16x` fewer tokens, `714.4 ms`, `100%` accuracy (`188.76x` efficiencyIndex)                                                                                                                |
+| **4.5 Deterministic Playbook Compiler & Self-Healing Runner**           | `agent-os/playbooks.ts`                                       | `task.playbook()` / `page.runPlaybook()` / MCP `playbook`                                     | `VERIFIED` | S5 replay: `1` turn (`4x` fewer), `338` tokens (`58.58x` fewer vs legacy), `234.32x` efficiencyIndex, `0o600` store + `{{cred:...}}` preserved                                                                                                        |
+| **4.6 Same-Space RWLock, Priority Queue & Multi-Page Parallel Fan-Out** | `linux/host.ts` + `agent-os/parallel.ts`                      | `task.parallel(opts)` / MCP `parallel`                                                        | `VERIFIED` | Concurrent same-space reads + priority aging + S4 5-URL fan-out in `654–916 ms` (`5x` fewer turns, `8.74x` fewer tokens, `0` tab leaks)                                                                                                               |
+| **4.7 Co-Pilot Diagnostics, Anti-Loop & Human-Gate Handoff**            | `agent-os/diagnose.ts`                                        | `page.diagnose()` / MCP `diagnose`                                                            | `VERIFIED` | S6 adversarial: `inj:true, gate:true, loop:true` (clean `handoff`, zero CAPTCHA bypass) vs `0/3` in legacy and 0.3.0                                                                                                                                  |
+| **4.8 CLI E2E Parity, Home Telemetry UI & `bench:agent` Gate**          | `run.ts`, `assets/home.html`, `scripts/bench/agent-bench.mjs` | `cairn nodejs --sdk-path`, `npm run bench:agent`, `npm run agent-os:e2e`                      | `VERIFIED` | Overall composite: `3.67x` turns, `10.04x` tokens_v1 (`13.80x` bytes), `1.13x` Chrome wall, `36.85x` efficiencyIndex, `100%` avg accuracy; `nodejs --sdk-path` verified (`EGO_BROWSER_REAL_E2E_CLI=~/.local/bin/cairn`); `.deb` `cwd=/` zero-arg pass |
 
 ### Security & Compatibility Invariants (Zero-Regression Redlines)
 
@@ -162,21 +163,21 @@ Phase 4 collapses multi-turn browser choreography into deterministic, zero-exter
 - **R4 (Concurrency & Latency)**: Same-space read-only calls (`snapshot`/`sense`/`extract`/`network`) execute concurrently in `LinuxHost` while mutating actions retain strict per-space serialization.
 - **R5 (Packaging & UI Integrity)**: Rebuilt `cairn_0.4.0_amd64.deb` and `cairn-ego-compat_0.4.0_amd64.deb` unpack cleanly into `/tmp`, launch with `cwd=/` and zero CLI arguments, pass `cairn doctor`, and upgraded `home.html` passes contrast & visual verification in both Light and Dark themes.
 
-## 4.6. Phase 5 — Cairn 0.5.0 "Obsidian Monolith: Cinema-Grade Brand, 6-Theme Shell & Command Deck UI/UX"
+## 4.6. Phase 5 — Cairn 0.5.0–0.5.1 "Obsidian Monolith: Cinema-Grade Brand, 6-Theme Shell, Control Menu & Stability"
 
-**Version Target:** `0.5.0` (`feat/cairn-cinema-design-v050`)
+**Version Targets:** `0.5.0` (`feat/cairn-cinema-design-v050`) & `0.5.1` (`fix/cairn-v051-dock-icon-and-menu`)
 **Design Intelligence Source:** `ui-ux-pro-max` (Glassmorphism + Dark Precision IDE/Developer Tool + Single-Family Geometric Sans/Mono + WCAG >= 4.5:1 + Reduced Motion + Focus Trap)
 
 ### Frozen 6-Theme Chrome MV3 & Page Token Specification
 
-| Theme Key | Display Name | Extension Dir | Chrome `frame` | Chrome `frame_inactive` | Chrome `toolbar` | Chrome `tab_text` | Chrome `tab_background_text` | Chrome `bookmark_text` | Chrome `ntp_background` | Chrome `ntp_text` | Chrome `button_background` | `ntp_logo_alternate` |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | ---: |
-| `dark` | Obsidian | `chrome-theme` | `[11, 13, 18]` | `[17, 20, 28]` | `[19, 22, 30]` | `[244, 246, 250]` | `[148, 163, 184]` | `[244, 246, 250]` | `[11, 13, 18]` | `[244, 246, 250]` | `[100, 210, 255]` | `1` |
-| `light` | Alabaster | `chrome-theme-light` | `[242, 244, 248]` | `[230, 234, 241]` | `[255, 255, 255]` | `[15, 23, 42]` | `[71, 85, 105]` | `[15, 23, 42]` | `[242, 244, 248]` | `[15, 23, 42]` | `[2, 132, 199]` | `0` |
-| `aurora` | Aurora | `chrome-theme-aurora` | `[7, 13, 22]` | `[11, 20, 34]` | `[13, 24, 38]` | `[236, 254, 255]` | `[125, 173, 189]` | `[236, 254, 255]` | `[7, 13, 22]` | `[236, 254, 255]` | `[45, 212, 191]` | `1` |
-| `amber` | Noir Gold | `chrome-theme-amber` | `[16, 13, 11]` | `[24, 20, 17]` | `[26, 22, 18]` | `[249, 244, 236]` | `[168, 154, 136]` | `[249, 244, 236]` | `[16, 13, 11]` | `[249, 244, 236]` | `[245, 176, 65]` | `1` |
-| `crimson` | Velvet Rose | `chrome-theme-crimson` | `[17, 10, 14]` | `[26, 15, 21]` | `[29, 17, 24]` | `[253, 242, 248]` | `[186, 145, 165]` | `[253, 242, 248]` | `[17, 10, 14]` | `[253, 242, 248]` | `[244, 114, 182]` | `1` |
-| `paper` | Sandstone | `chrome-theme-paper` | `[241, 236, 228]` | `[229, 222, 211]` | `[252, 250, 246]` | `[28, 25, 23]` | `[87, 83, 78]` | `[28, 25, 23]` | `[241, 236, 228]` | `[28, 25, 23]` | `[180, 83, 9]` | `0` |
+| Theme Key | Display Name | Extension Dir          | Chrome `frame`    | Chrome `frame_inactive` | Chrome `toolbar`  | Chrome `tab_text` | Chrome `tab_background_text` | Chrome `bookmark_text` | Chrome `ntp_background` | Chrome `ntp_text` | Chrome `button_background` | `ntp_logo_alternate` |
+| --------- | ------------ | ---------------------- | ----------------- | ----------------------- | ----------------- | ----------------- | ---------------------------- | ---------------------- | ----------------------- | ----------------- | -------------------------- | -------------------: |
+| `dark`    | Obsidian     | `chrome-theme`         | `[11, 13, 18]`    | `[17, 20, 28]`          | `[19, 22, 30]`    | `[244, 246, 250]` | `[148, 163, 184]`            | `[244, 246, 250]`      | `[11, 13, 18]`          | `[244, 246, 250]` | `[100, 210, 255]`          |                  `1` |
+| `light`   | Alabaster    | `chrome-theme-light`   | `[242, 244, 248]` | `[230, 234, 241]`       | `[255, 255, 255]` | `[15, 23, 42]`    | `[71, 85, 105]`              | `[15, 23, 42]`         | `[242, 244, 248]`       | `[15, 23, 42]`    | `[2, 132, 199]`            |                  `0` |
+| `aurora`  | Aurora       | `chrome-theme-aurora`  | `[7, 13, 22]`     | `[11, 20, 34]`          | `[13, 24, 38]`    | `[236, 254, 255]` | `[125, 173, 189]`            | `[236, 254, 255]`      | `[7, 13, 22]`           | `[236, 254, 255]` | `[45, 212, 191]`           |                  `1` |
+| `amber`   | Noir Gold    | `chrome-theme-amber`   | `[16, 13, 11]`    | `[24, 20, 17]`          | `[26, 22, 18]`    | `[249, 244, 236]` | `[168, 154, 136]`            | `[249, 244, 236]`      | `[16, 13, 11]`          | `[249, 244, 236]` | `[245, 176, 65]`           |                  `1` |
+| `crimson` | Velvet Rose  | `chrome-theme-crimson` | `[17, 10, 14]`    | `[26, 15, 21]`          | `[29, 17, 24]`    | `[253, 242, 248]` | `[186, 145, 165]`            | `[253, 242, 248]`      | `[17, 10, 14]`          | `[253, 242, 248]` | `[244, 114, 182]`          |                  `1` |
+| `paper`   | Sandstone    | `chrome-theme-paper`   | `[241, 236, 228]` | `[229, 222, 211]`       | `[252, 250, 246]` | `[28, 25, 23]`    | `[87, 83, 78]`               | `[28, 25, 23]`         | `[241, 236, 228]`       | `[28, 25, 23]`    | `[180, 83, 9]`             |                  `0` |
 
 ### Phase 5 Deliverables & Quantitative Redlines
 
@@ -184,7 +185,34 @@ Phase 4 collapses multi-turn browser choreography into deterministic, zero-exter
 - **D2 6-Theme Chrome Shell & CLI**: Full `system | dark | light | aurora | amber | crimson | paper` support across `theme.ts`, `assets.ts`, `run.ts` (`cairn theme <name>`), `home.html` URL sync (`#theme=`/`?theme=`), and 6 bundled MV3 Chrome theme extensions.
 - **D3 Cinema Command Deck UI/UX (`home.html`)**: Volumetric ambient lighting, glassmorphic Bento overview, dedicated `#themes` Studio with live miniature Chrome-window preview cards, upgraded `#agent-os` interactive 7-tool inspector + tier gauge, Zero-CDN `#architecture` SVG pipeline, `#security` matrix, `Cmd/Ctrl+K` command palette with focus trap, `prefers-reduced-motion`, WCAG `>= 4.5:1` across all 6 themes, zero emojis, zero external CDNs.
 - **D4 Glassmorphic In-Page Telemetry HUD (`overlay-design.ts`)**: Upgraded frosted glass pill & crisp corner-accent highlight preserving 100% of ARIA semantics and `overlay-design.test.mjs`.
-- **D5 Documentation & Packaging Lockstep**: `README.md`, `README.zh-CN.md`, `CHANGELOG.md`, `docs/release.md`, `version.ts`, `package.json`, `cairn-compat/package.json` synced to `0.5.0`; multi-theme real Chrome 152 screenshots visually verified; `cairn_0.5.0_amd64.deb` + `cairn-ego-compat_0.5.0_amd64.deb` built and verified with `cwd=/` zero-arg launch.
+- **D5 Documentation & Packaging Lockstep (`0.5.0` -> `0.5.1`)**: `README.md`, `README.zh-CN.md`, `CHANGELOG.md`, `docs/release.md`, `version.ts`, `package.json`, `cairn-compat/package.json` synced through `0.5.1`; multi-theme real Chrome 152 screenshots visually verified; `cairn_0.5.1_amd64.deb` + `cairn-ego-compat_0.5.1_amd64.deb` built and verified with `cwd=/` zero-arg launch.
+- **D6 Shared-Context Stability, Top-Right Control Menu & Icon Cache Refresh (`0.5.1`)**:
+  - Fixed Chrome for Testing 152 deterministic `SIGSEGV` (`cr2=0x58`) on native three-dot AppMenu open by moving `openLinuxWindow()` `"Cairn"` from an `ephemeral` off-the-record `BrowserContext` to persistent `{ isolation: "shared" }` (auto-migrating empty legacy ephemeral `"Cairn"` spaces and falling back cleanly under `strict` policy `EGO_POLICY_DENIED`), while propagating all 6 resolved themes (`isResolvedTheme`).
+  - Added the persistent top-right three-dot **Cairn Control Menu** (`#app-menu-btn`, shortcut `M`, `role="menu"` popover `#app-menu-popover`) across all 5 Command Deck views with 7-mode Theme orb strip, 3-tier Cognitive Budget switcher (`Lite 450` / `Balanced 1200` / `Pro 3000`), View switcher (`1`–`5`), Power Actions, and full roving-focus keyboard navigation.
+  - Updated `install-linux.sh` and `build-deb.sh` with full hicolor sizes (`scalable` + `128x128`/`256x256`/`512x512`), `DEBIAN/postinst`/`postrm` `gtk-update-icon-cache` + `update-desktop-database` hooks, and clamped `set-window-icon.py` `_NET_WM_ICON` payloads (`cairn-128.png`) within X11's 16-bit `65,535`-word (`262,140`-byte) request length cap.
+
+## 4.7. Phase 6 — Cairn 0.6.0 -> 1.0.0 "Pluggable Engine SPI & AI-Native Kernel (Cairn-Zero)"
+
+**Version Target:** `0.6.0 -> 1.0.0` (`feat/cairn-v060-engine-spi`)
+**Strategic Verdict:** Dual-Kernel Architecture + High-Level `CairnEngine` SPI + Stateful Escalation (2026-12-04).
+
+### Why Dual-Kernel + Stateful Escalation (vs. Full Browser Rewrite or Chrome-Only)
+
+- **Why not rewrite 35M lines of Chromium:** Roughly **~85% (~30M LoC)** of Chromium exists strictly for human pixel rasterization, GPU compositing (`cc/`, `gpu/`, `skia`, `angle`, `dawn` ~7.5M), audio/video/WebRTC/DRM (`media/`, `ffmpeg`, `webrtc`, `widevine` ~6.5M), desktop/mobile native shells (`chrome/`, `ash/`, `ui/views`, `android/`, `ios/` ~6.0M), DevTools/extensions (~4.2M), hardware/printing (`WebXR`, `WebUSB`, `PDFium` ~2.8M), and subpixel font shaping (~1.2M; only Latin/CJK monospace width estimation is retained so virtualized lists do not collapse). Reusing proven OSS crates (`V8`/`QuickJS-NG`, `html5ever`, `selectors`, `taffy`, `boring`/`hyper`) reduces a self-hosted AI-native DOM/CSSOM/Event-Loop/WebIDL kernel (**`Cairn-Zero`**) to **~48,000–76,000 LoC of Rust** covering 80%+ of real-world agent traffic.
+- **Why not bet 100% on a custom engine:** The remaining ~15% (`Blink` DOM/CSSOM + WebIDL ~3.3M LoC) follows a steep power-law tail—the first 80% of sites take ~50k–76k LoC, while pushing 80% -> 98% collides with thousands of long-tail Web APIs and historical quirks. Conversely, Chrome+CDP alone pays **120–350 MB** per space and cross-process JSON/AXTree IPC on every observation.
+- **80/20 Dual-Kernel + License Firewall:**
+  - **Fast path (80%+ traffic):** Runs on built-in MIT-licensed **`Cairn-Zero`** (Tier-0 `FastHttpDomEngine` at 2–8 MB / < 5 ms -> Tier-1 isolated Worker SPA at 15–25 MB), unlocking native zero-copy semantic graphs, monotonic `epoch` DOM-delta, kernel-level `TaintBit` tracking, deterministic `Quiescence`, and Linux MMU CoW `page.fork()`.
+  - **Hard-tail path (15%–20% traffic):** Canvas/WebGL/Figma, commercial WAF challenges (Turnstile/Akamai/DataDome/PerimeterX), complex rich-text editors (ProseMirror/Monaco/Slate), WebRTC/WebAuthn/3DS payment sandboxes, and human-takeover gates escalate deterministically in **150–300 ms** via **`PortableSessionBundle`** (`cookies`, per-origin `storage`, `historyStack`, `viewport`, `proxyBindingId`, `ephemeralDomDraft`, `taintManifest`) to an out-of-process adapter (**`ChromeCdpAdapter`**, **`FirefoxBiDiAdapter`**, **`RemoteCdpAdapter`**, or **`external-proc`**).
+  - **MIT / AGPL License Firewall:** Built-in `CairnEngine` SPI, `ChromeCdpAdapter`, and `Cairn-Zero` remain strictly MIT / Apache-2.0 / BSD. Any AGPL-3.0 external micro-engine (e.g., Lightpanda) is strictly isolated out-of-process over Unix socket / WebSocket IPC via `external-proc` (`LightpandaAdapter`), never statically linked.
+  - **High-Level Semantic SPI Boundary:** Existing Cairn code references 149 distinct CDP methods across 12 domains; `CairnEngine` (`package/cairn/src/engine/spi.ts`, `types.ts`) intentionally sits _above_ CDP (`navigate`, `snapshot`, `act`, `network`, `dehydrate`, `hydrate`, `fork`, `inspectEscalation`) so light kernels never emulate CDP JSON wire traffic while preserving all 17 MCP tools and Agent-OS capabilities (`sense`, `extract`, `smartFill`, `actIntent`, `playbook`, `parallel`, `diagnose`).
+
+### Phase 6 Staged Roadmap, Exit Metrics & Kill Criteria
+
+| Stage & Version                                                                                | Core Deliverables                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Exit Metrics                                                                                                                                                                                                                                                                                                                                               | Kill Criteria                                                                                                                                                                                                                                                               |
+| ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Phase 6A (`v0.6.0`)** <br/> _Weeks 1–6_ <br/> **SPI + Tier-0 + Escalation**                  | 1. Freeze `CairnEngine` SPI v1 (`types.ts`, `spi.ts`) and wrap Chrome 152 as `ChromeCdpAdapter` (1,146+ existing unit tests green);<br/>2. Implement Tier-0 zero-Chrome `FastHttpDomEngine` (HTTP/2 + streaming HTML/DOM + CSS visibility/selectors + inline JSON/RSC extraction + native `TaintBit` v1 + monotonic `epoch` DOM-delta);<br/>3. Implement Pre-Flight Router + 5 Escalation Sentinels + 6-step `PortableSessionBundle` escalation pipeline (warm Chrome pool + pre-JS `addScriptToEvaluateOnNewDocument` hydration + native input setter draft replay).                                                         | 1. Static/SSR/doc sites (~40%–50% of research traffic) complete end-to-end in **< 80 ms**, kernel overhead **< 5 ms**, memory **< 8 MB**;<br/>2. Automatic `escalate('chrome-cdp')` on SPA/WAF/Canvas triggers succeeds **>= 98%** with handoff latency **< 300 ms**.                                                                                      | If authenticated session preservation across Top-50 login-gated sites falls **< 90%** after `PortableSessionBundle` migration, immediately scope Tier-0 to a high-concurrency stateless/public acceleration engine and pre-route authenticated sessions straight to Chrome. |
+| **Phase 6B (`v0.7.0–0.8.0`)** <br/> _Weeks 7–18_ <br/> **Worker SPA + Quiescence + Taint**     | 1. Single-threaded isolated Worker pool (`landlock` + `seccomp` + V8 Startup Snapshot / QuickJS-NG evaluation) with hard heap/timeout watchdogs;<br/>2. Core WebIDL & framework fidelity: `taffy` layout (`getBoundingClientRect` + Latin/CJK char-width approx + 2D AABB occlusion), synthetic `Pointer/Mouse/Input` delegation, `Mutation`/`Resize`/`IntersectionObserver`, `History` `pushState`/`replaceState` hooks, `fetch`/`XHR`;<br/>3. Deterministic `Quiescence` (`pendingFetch == 0 && microtaskQueue == 0 && pendingMutations == 0`);<br/>4. Out-of-process `external-proc` (`LightpandaAdapter`) benchmark slot. | 1. Establish **Cairn-Bench 200** real-world suite (GitHub, wikis, SaaS, Next.js, Vue 3);<br/>2. Stand-alone `Cairn-Zero` passes **>= 75%** of Cairn-Bench 200 without Chrome escalation, and **>= 99%** combined with auto-escalation;<br/>3. Hybrid architecture cuts composite memory **>= 65%** and per-step latency **>= 50%** vs Chrome 152 baseline. | If standalone SPA pass rate remains **< 50%** after **> 6 person-months** with growing long-tail WebIDL patch churn, freeze custom WebIDL expansion, retain the Tier-0 fast path, and route complex SPAs directly to Chrome / external adapters.                            |
+| **Phase 6C (`v1.0.0`)** <br/> _Weeks 19–30_ <br/> **CoW `fork()` + Causal API Tap + BiDi/CEF** | 1. Single-thread Worker + Linux kernel MMU `fork()` for **`page.fork()`** (< 5 ms CoW branching) paired with non-idempotent network **`Write-Barrier`** (intercepting unconfirmed `POST`/`DELETE` during speculative ToT exploration);<br/>2. Kernel-side **Causal Action-API Tap** distilling click sequences + GraphQL/REST triggers into browserless Playbooks;<br/>3. Complete `FirefoxBiDiAdapter` + `RemoteCdpAdapter`;<br/>4. Optional lightweight **CEF / Content Shell** AI-native desktop shell (removing Chrome 158 extension/top-bar limits and embedding Agent telemetry/Playbook/API panels).                   | 1. **>= 300** isolated concurrent sessions on a 16 GB Linux host with zero OOM;<br/>2. `page.fork()` branch latency **< 5 ms**;<br/>3. Kernel-level `TaintBit` Prompt-Injection firewall blocks **>= 95%** of red-team payloads.                                                                                                                           | —                                                                                                                                                                                                                                                                           |
 
 ## 5. Guiding principle
 
@@ -260,17 +288,17 @@ roadmap does not re-plan it.
 Effort is S (days), M (weeks), or L (a month or more). Risk describes the cost
 of getting the mechanism wrong, not the cost of building it.
 
-| Area | Action | Why (agent view) | Effort | Risk |
-| --- | --- | --- | --- | --- |
-| **a. Diff snapshot + stable refs** | Allocate refs from `backendNodeId` (frame-scoped) and keep them stable across snapshots. Actions return `+new`, `-removed`, and `~changed`; navigation falls back to a full snapshot. | Removes re-sending the whole tree on every step. Target: 60–90% fewer snapshot tokens on repeated observation, and fewer retries caused by ref churn. | M | Medium — a wrong diff silently drops content; stable allocation and invalidation must be exact. |
-| **b. Snapshot pruning + budget** | Drop ignored and unnamed generic nodes; collapse single-child chains; merge `StaticText` into the parent's name; print `href` as a path only. Add `mode=interactive`, `mode=full`, and `mode=text`; capture viewport-first; enforce `max_tokens` with an explicit truncation notice. | The snapshot dominates token cost and most of the tree is not actionable. A budget makes per-call cost predictable. | S–M | Low–Medium — pruning can hide text the model needs; deterministic rules plus explicit modes contain it. |
-| **c. Settle detection + actionability** | No default `networkidle`. Wait for in-flight requests excluding WebSocket, SSE, and analytics, plus DOM quiet for 150–300 ms, with a 5 s hard cap. Check visible, enabled, stable box, and hit-test; report the obstructing element; run `scrollIntoViewIfNeeded` before input. | Most round trips are premature actions and their retries. A correct settle predicate deletes them. | M | Medium — heuristics need real-site tuning; slow pages and long-polling are the failure cases. |
-| **d. Stale-ref recovery** | Return a structured `stale_ref{reason: navigated\|removed\|replaced}`. Fingerprint role + name + landmark path + `id`/`data-testid` + index; re-resolve only when the fingerprint is unique, otherwise return candidates. | Refs die on every DOM change. Recovery turns a failed round into one action instead of a fresh observation. | M | Medium — a wrong re-resolution clicks the wrong node; the uniqueness gate and candidate return are mandatory. |
-| **e. Security + permissions** | Wrap page content in `<untrusted_page_content>`; filter hidden text; enforce host-side policy by origin and action class (read, interact, submit, download, upload, payment). Use credential refs `{{cred:...}}` and never expose plaintext. Private download directories; `Browser.setDownloadBehavior`; upload whitelist with `realpath`; default-deny permissions; JSONL audit log; Unix socket at `0600` plus token. | Page content is attacker-controlled, so policy cannot depend on the model following instructions. | L | High — a bypass means credential or file exfiltration; must be host-enforced and adversarially tested. |
-| **f. Network observation** | Expose a compact XHR/fetch list derived from `Network` events, with response-body access. | Structured data is often cheaper and more reliable than parsing a DOM snapshot. | S–M | Low — bodies can be huge or sensitive; cap size and apply the same policy. |
-| **g. Isolation modes** | Support a shared default profile, an ephemeral `BrowserContext` with cookie injection, and a separate Chrome process per profile. Add a command queue per space, quotas, and account locks with TTL. | Parallel agents must not corrupt each other's state or race on one account. | M–L | Medium — process-per-profile costs memory and startup; lock semantics need care. |
-| **h. MCP server + core API** | Unix-socket JSON-RPC core API; MCP server with at most 12 tools and merged verbs (for example `act{kind}`); thin adapter only. | Any MCP host gets the browser without reimplementing the harness. Merged verbs keep the tool list small. | S–M | Low — adapter drift; keep it a translation layer over the 16 methods. |
-| **i. Engineering baseline** | Pin a Chrome for Testing version with checksum; maintain a benchmark fixture set that measures cold start, navigation, snapshot, and action P50/P95 **and token counts**; ship `doctor`; build `.deb` and tar.gz; document the AppArmor requirement for Ubuntu 24.04+. | Reproducible performance and installs are prerequisites for every other claim. | M | Low — mostly mechanical; pinning can lag security updates. |
+| Area                                    | Action                                                                                                                                                                                                                                                                                                                                                                                                                   | Why (agent view)                                                                                                                                      | Effort | Risk                                                                                                          |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------- |
+| **a. Diff snapshot + stable refs**      | Allocate refs from `backendNodeId` (frame-scoped) and keep them stable across snapshots. Actions return `+new`, `-removed`, and `~changed`; navigation falls back to a full snapshot.                                                                                                                                                                                                                                    | Removes re-sending the whole tree on every step. Target: 60–90% fewer snapshot tokens on repeated observation, and fewer retries caused by ref churn. | M      | Medium — a wrong diff silently drops content; stable allocation and invalidation must be exact.               |
+| **b. Snapshot pruning + budget**        | Drop ignored and unnamed generic nodes; collapse single-child chains; merge `StaticText` into the parent's name; print `href` as a path only. Add `mode=interactive`, `mode=full`, and `mode=text`; capture viewport-first; enforce `max_tokens` with an explicit truncation notice.                                                                                                                                     | The snapshot dominates token cost and most of the tree is not actionable. A budget makes per-call cost predictable.                                   | S–M    | Low–Medium — pruning can hide text the model needs; deterministic rules plus explicit modes contain it.       |
+| **c. Settle detection + actionability** | No default `networkidle`. Wait for in-flight requests excluding WebSocket, SSE, and analytics, plus DOM quiet for 150–300 ms, with a 5 s hard cap. Check visible, enabled, stable box, and hit-test; report the obstructing element; run `scrollIntoViewIfNeeded` before input.                                                                                                                                          | Most round trips are premature actions and their retries. A correct settle predicate deletes them.                                                    | M      | Medium — heuristics need real-site tuning; slow pages and long-polling are the failure cases.                 |
+| **d. Stale-ref recovery**               | Return a structured `stale_ref{reason: navigated\|removed\|replaced}`. Fingerprint role + name + landmark path + `id`/`data-testid` + index; re-resolve only when the fingerprint is unique, otherwise return candidates.                                                                                                                                                                                                | Refs die on every DOM change. Recovery turns a failed round into one action instead of a fresh observation.                                           | M      | Medium — a wrong re-resolution clicks the wrong node; the uniqueness gate and candidate return are mandatory. |
+| **e. Security + permissions**           | Wrap page content in `<untrusted_page_content>`; filter hidden text; enforce host-side policy by origin and action class (read, interact, submit, download, upload, payment). Use credential refs `{{cred:...}}` and never expose plaintext. Private download directories; `Browser.setDownloadBehavior`; upload whitelist with `realpath`; default-deny permissions; JSONL audit log; Unix socket at `0600` plus token. | Page content is attacker-controlled, so policy cannot depend on the model following instructions.                                                     | L      | High — a bypass means credential or file exfiltration; must be host-enforced and adversarially tested.        |
+| **f. Network observation**              | Expose a compact XHR/fetch list derived from `Network` events, with response-body access.                                                                                                                                                                                                                                                                                                                                | Structured data is often cheaper and more reliable than parsing a DOM snapshot.                                                                       | S–M    | Low — bodies can be huge or sensitive; cap size and apply the same policy.                                    |
+| **g. Isolation modes**                  | Support a shared default profile, an ephemeral `BrowserContext` with cookie injection, and a separate Chrome process per profile. Add a command queue per space, quotas, and account locks with TTL.                                                                                                                                                                                                                     | Parallel agents must not corrupt each other's state or race on one account.                                                                           | M–L    | Medium — process-per-profile costs memory and startup; lock semantics need care.                              |
+| **h. MCP server + core API**            | Unix-socket JSON-RPC core API; MCP server with at most 12 tools and merged verbs (for example `act{kind}`); thin adapter only.                                                                                                                                                                                                                                                                                           | Any MCP host gets the browser without reimplementing the harness. Merged verbs keep the tool list small.                                              | S–M    | Low — adapter drift; keep it a translation layer over the 16 methods.                                         |
+| **i. Engineering baseline**             | Pin a Chrome for Testing version with checksum; maintain a benchmark fixture set that measures cold start, navigation, snapshot, and action P50/P95 **and token counts**; ship `doctor`; build `.deb` and tar.gz; document the AppArmor requirement for Ubuntu 24.04+.                                                                                                                                                   | Reproducible performance and installs are prerequisites for every other claim.                                                                        | M      | Low — mostly mechanical; pinning can lag security updates.                                                    |
 
 ## 9. Three-phase roadmap
 
@@ -282,22 +310,22 @@ observable checks, and every item names the metric it moves.
 1. **Benchmark and token metrics.**
    Commit the fixture set and a benchmark harness that records cold start,
    navigation, snapshot, and action P50/P95 plus token counts as JSON.
-   *Acceptance:* one command produces a machine-readable baseline for every
+   _Acceptance:_ one command produces a machine-readable baseline for every
    fixture; a second run on the same build is within 10%; the baseline is
    referenced by every later phase item.
 
 2. **Snapshot pruning, modes, viewport-first, and `max_tokens`.**
-   *Acceptance:* `interactive` mode reduces snapshot tokens by at least 40% on
+   _Acceptance:_ `interactive` mode reduces snapshot tokens by at least 40% on
    the fixture set with no loss of actionable nodes; `full` and `text` remain
    available; truncation emits a notice instead of failing silently.
 
 3. **Stable refs and diff snapshots.**
-   *Acceptance:* two snapshots of an unchanged page produce an empty diff; an
+   _Acceptance:_ two snapshots of an unchanged page produce an empty diff; an
    action reports `+new`, `-removed`, and `~changed`; navigation falls back to a
    full snapshot; repeated observation uses at least 60% fewer tokens.
 
 4. **Settle detection, actionability, and `stale_ref`.**
-   *Acceptance:* no action runs before visible/enabled/hit-test passes; a dead
+   _Acceptance:_ no action runs before visible/enabled/hit-test passes; a dead
    ref returns a structured reason; a unique fingerprint recovers in one call; a
    hanging page respects the 5 s cap; failed actions per task drop measurably.
 
@@ -305,34 +333,34 @@ observable checks, and every item names the metric it moves.
    Download, upload, and dialog access are denied unless policy allows them.
    Files land only in private directories; every decision appends to a JSONL
    audit log; the control socket is `0600` and token-authenticated.
-   *Acceptance:* an unpolicied download, upload, or dialog is refused with a
+   _Acceptance:_ an unpolicied download, upload, or dialog is refused with a
    reason; the audit record contains origin, action, and decision.
 
 ### Phase 2 — 1–3 months
 
 1. **Crash supervisor and task-space state recovery.**
-   *Acceptance:* killing Chrome mid-task is detected, the host restarts, and
+   _Acceptance:_ killing Chrome mid-task is detected, the host restarts, and
    task spaces recover to a defined state with an explicit `recovered` flag;
    refs from before the crash are reported stale, not silently reused.
 
 2. **Host-side policy engine.**
-   *Acceptance:* origin and action-class rules are evaluated in the host, not in
+   _Acceptance:_ origin and action-class rules are evaluated in the host, not in
    the prompt; a policy change takes effect without restarting the browser; a
    denied action is audited and explained.
 
 3. **Three isolation modes with queues, quotas, and account locks.**
-   *Acceptance:* shared, ephemeral-context, and process-per-profile modes are
+   _Acceptance:_ shared, ephemeral-context, and process-per-profile modes are
    selectable per task; a per-space queue serializes conflicting actions; quota
    exhaustion fails cleanly; an account lock expires by TTL.
 
 4. **Network observation, PDF, marked screenshot, and `fill_form`.**
-   *Acceptance:* XHR/fetch calls are listed with status and size; response
+   _Acceptance:_ XHR/fetch calls are listed with status and size; response
    bodies are capped; PDF and annotated screenshots are produced in the private
    directory; `fill_form` fills multiple fields in one action and reports
    per-field results.
 
 5. **MCP server and JSON-RPC core.**
-   *Acceptance:* an unmodified MCP client can drive a task through at most 12
+   _Acceptance:_ an unmodified MCP client can drive a task through at most 12
    tools; the JSON-RPC core is reachable over the Unix socket; the MCP layer
    contains no browser logic of its own.
 
@@ -340,29 +368,29 @@ observable checks, and every item names the metric it moves.
 
 1. **Locator robustness: fingerprint locator, self-healing, full OOPIF and
    shadow DOM.**
-   *Acceptance:* a locator survives a re-render when its fingerprint is unique;
+   _Acceptance:_ a locator survives a re-render when its fingerprint is unique;
    ambiguous fingerprints return candidates instead of guessing; actionable
    nodes inside OOPIFs and shadow roots are addressable; recovery rate is
    reported.
 
 2. **Semantic table, list, and form output.**
-   *Acceptance:* a table snapshot exposes rows and columns as structured data
+   _Acceptance:_ a table snapshot exposes rows and columns as structured data
    under a token budget; a form exposes labels, types, and current values;
    output is deterministic across runs.
 
 3. **Chrome version management, packaging, `doctor`, and distro matrix.**
-   *Acceptance:* the Chrome for Testing version and checksum are pinned; `doctor`
+   _Acceptance:_ the Chrome for Testing version and checksum are pinned; `doctor`
    diagnoses Node, Chrome, sandbox, display, proxy, and socket state; `.deb` and
    tar.gz install and run on the documented distributions, including the Ubuntu
    24.04+ AppArmor note.
 
 4. **Auth state import/export and encrypted cookie store.**
-   *Acceptance:* cookies and storage state can be exported and re-imported into
+   _Acceptance:_ cookies and storage state can be exported and re-imported into
    an ephemeral context; the store is encrypted at rest; plaintext credentials
    never appear in logs or snapshots.
 
 5. **Minimal agent overlay: highlight and confirm dialog.**
-   *Acceptance:* the agent can highlight the element it is about to act on and
+   _Acceptance:_ the agent can highlight the element it is about to act on and
    request a confirmation dialog without taking over the human's window; the
    overlay is off by default and never blocks headless runs.
 
@@ -439,17 +467,17 @@ Fixture set:
 
 Metric map:
 
-| Roadmap area | Primary metric | Target |
-| --- | --- | --- |
-| Diff snapshot + stable refs | Snapshot tokens per repeated step | −60% to −90% |
-| Snapshot pruning + budget | Snapshot tokens in `interactive` mode | −40% or better |
-| Settle + actionability | Failed actions per task | Materially lower than baseline |
-| Stale-ref recovery | Recovered refs per stale event | Unique fingerprints recover in one call |
-| Security + permissions | Denied actions audited | 100% of decisions |
-| Network observation | Tokens per data extraction task | Lower than DOM parsing |
-| Isolation modes | Memory and startup per space | Within the documented quota |
-| MCP + core API | Tools exposed | At most 12 |
-| Engineering baseline | Cold start, navigation, snapshot, action P50/P95 | Published and regression-checked |
+| Roadmap area                | Primary metric                                   | Target                                  |
+| --------------------------- | ------------------------------------------------ | --------------------------------------- |
+| Diff snapshot + stable refs | Snapshot tokens per repeated step                | −60% to −90%                            |
+| Snapshot pruning + budget   | Snapshot tokens in `interactive` mode            | −40% or better                          |
+| Settle + actionability      | Failed actions per task                          | Materially lower than baseline          |
+| Stale-ref recovery          | Recovered refs per stale event                   | Unique fingerprints recover in one call |
+| Security + permissions      | Denied actions audited                           | 100% of decisions                       |
+| Network observation         | Tokens per data extraction task                  | Lower than DOM parsing                  |
+| Isolation modes             | Memory and startup per space                     | Within the documented quota             |
+| MCP + core API              | Tools exposed                                    | At most 12                              |
+| Engineering baseline        | Cold start, navigation, snapshot, action P50/P95 | Published and regression-checked        |
 
 An item without a stated measurement is not scheduled. Every phase item above
 names the metric it moves; a phase is complete only when its acceptance criteria
@@ -457,4 +485,4 @@ are reproduced on the fixture set.
 
 > 中文说明：本文档描述本仓库 Linux 移植版的 agent 专用浏览器路线图，范围仅限 `feat/linux-host`，不包含上游 ego-lite。
 
-*Last updated: 2026-12-03.*
+_Last updated: 2026-12-04._
