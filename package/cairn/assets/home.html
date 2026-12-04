@@ -1038,8 +1038,16 @@
       transition: transform 280ms var(--ease);
     }
 
-    #view-agent-os { gap: 18px; }
-    #view-agent-os .panel { padding: 16px 20px; }
+    #view-agent-os { gap: 16px; }
+    #view-agent-os .panel { padding: 14px 18px; }
+    #view-agent-os .policy-list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0 24px;
+    }
+    @media (max-width: 900px) {
+      #view-agent-os .policy-list { grid-template-columns: 1fr; }
+    }
     #view-agent-os .policy-row { padding: 7px 0; }
     .tool-grid {
       display: grid;
@@ -1886,7 +1894,7 @@
             <button class="tool-card" type="button" data-tool="diagnose" aria-pressed="false">
               <div class="tool-card-top">
                 <span class="tool-name">diagnose</span>
-                <span class="chip chip-warn">Triage</span>
+                <span class="chip chip-warn">Diagnostics</span>
               </div>
               <span class="tool-desc">Loop detection, human-gate escalation, network errors, and next-call hints.</span>
             </button>
