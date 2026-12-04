@@ -200,15 +200,25 @@ StartupNotify=true
 StartupWMClass=Cairn
 DESKTOP
 	chmod 0644 "$DESKTOP_PATH" "$ICON_PATH"
+	for icon_size in 128 256 512; do
+		PNG_SRC="$PKG_DIR/assets/cairn-${icon_size}.png"
+		PNG_DIR="$HOME/.local/share/icons/hicolor/${icon_size}x${icon_size}/apps"
+		PNG_DST="$PNG_DIR/cairn.png"
+		if [ -f "$PNG_SRC" ]; then
+			mkdir -p "$PNG_DIR"
+			cp "$PNG_SRC" "$PNG_DST"
+			chmod 0644 "$PNG_DST"
+		fi
+	done
 	if command -v desktop-file-validate >/dev/null 2>&1; then
 		desktop-file-validate "$DESKTOP_PATH" || log "warning: desktop-file-validate reported issues"
-	fi
-	if command -v update-desktop-database >/dev/null 2>&1; then
-		update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || log "warning: update-desktop-database failed"
 	fi
 	if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 		gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 ||
 			log "warning: gtk-update-icon-cache failed"
+	fi
+	if command -v update-desktop-database >/dev/null 2>&1; then
+		update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || log "warning: update-desktop-database failed"
 	fi
 	log "Installed menu entry $DESKTOP_PATH"
 else

@@ -231,7 +231,21 @@ set -e
 
 exit 0
 PRERM
-chmod 0755 "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/prerm"
+
+cat >"$PKG/DEBIAN/postrm" <<'POSTRM'
+#!/bin/sh
+set -e
+
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+	gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
+fi
+if command -v update-desktop-database >/dev/null 2>&1; then
+	update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+fi
+
+exit 0
+POSTRM
+chmod 0755 "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/prerm" "$PKG/DEBIAN/postrm"
 
 mkdir -p "$(dirname "$OUT")"
 dpkg-deb --build --root-owner-group "$PKG" "$OUT" >/dev/null
