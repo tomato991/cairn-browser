@@ -58,6 +58,11 @@ const TOOL_TIMEOUTS: Record<string, number> = {
   navigate: 30_000,
   act: 10_000,
   snapshot: 20_000,
+  sense: 20_000,
+  diagnose: 20_000,
+  extract: 60_000,
+  parallel: 60_000,
+  playbook: 60_000,
 };
 const DEFAULT_TOOL_TIMEOUT = 30_000;
 const HARD_TIMEOUT = 60_000;
@@ -143,7 +148,12 @@ function timeoutFor(name: string, args: Record<string, unknown>): number {
   const configured =
     name === "wait" && Number.isFinite(args.timeout)
       ? Math.min(Number(args.timeout), 30_000)
-      : (TOOL_TIMEOUTS[name] ?? DEFAULT_TOOL_TIMEOUT);
+      : name === "act" &&
+          (args.intent !== undefined ||
+            args.autoDismiss !== undefined ||
+            args.verify !== undefined)
+        ? 20_000
+        : (TOOL_TIMEOUTS[name] ?? DEFAULT_TOOL_TIMEOUT);
   return Math.max(1, Math.min(configured, HARD_TIMEOUT));
 }
 

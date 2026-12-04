@@ -48,6 +48,17 @@ test("the public API schema contains the v2 entry points and object methods", ()
     "Page.selectOption",
     "Page.keyboard.press",
     "Page.keyboard.paste",
+    "TaskSpace.playbook",
+    "TaskSpace.parallel",
+    "Page.sense",
+    "Page.extract",
+    "Page.discoverApis",
+    "Page.queryApi",
+    "Page.actIntent",
+    "Page.smartFill",
+    "Page.dismissObstacles",
+    "Page.diagnose",
+    "Page.runPlaybook",
   ]) {
     assert(names.has(name), `missing public API schema entry: ${name}`);
   }
