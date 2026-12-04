@@ -137,6 +137,21 @@ export interface EgoRuntimeLike {
     bundleId: string,
     options?: Record<string, unknown>,
   ) => Promise<unknown>;
+  sessionStateHydrate?: (payload: Record<string, unknown>) => Promise<{
+    ok?: boolean;
+    error?: string;
+    error_code?: string;
+    cookiesSet?: number;
+    preJsIdentifier?: string;
+    targetId?: string;
+  }>;
+  sessionStateCleanup?: (payload: {
+    targetId: string;
+    identifier: string;
+  }) => Promise<unknown>;
+  sessionStateReadCookies?: (
+    options?: Record<string, unknown>,
+  ) => Promise<{ cookies?: CookieRecord[]; error?: string }>;
   cookieBundleExport?: (options?: Record<string, unknown>) => Promise<unknown>;
   cookieBundleImport?: (options?: Record<string, unknown>) => Promise<unknown>;
 }
@@ -1018,22 +1033,35 @@ export class ChromeCdpPage implements CairnEnginePage {
       extracted?.title || (await this.#rawPage.title().catch(() => ""));
 
     let rawCookies: unknown[] = [];
-    try {
-      const cdpCookies = await this.#cdpCall("Network.getAllCookies", {});
-      if (Array.isArray(cdpCookies?.cookies)) {
-        rawCookies = cdpCookies.cookies;
+    if (
+      !this.#cdpClient &&
+      typeof this.#egoRuntime?.sessionStateReadCookies === "function"
+    ) {
+      const hostRes = await this.#egoRuntime
+        .sessionStateReadCookies({})
+        .catch(() => undefined);
+      if (Array.isArray(hostRes?.cookies)) {
+        rawCookies = hostRes.cookies;
       }
-    } catch {
+    }
+    if (rawCookies.length === 0) {
       try {
-        const storageCookies = await this.#cdpCall("Storage.getCookies", {});
-        if (Array.isArray(storageCookies?.cookies)) {
-          rawCookies = storageCookies.cookies;
+        const cdpCookies = await this.#cdpCall("Network.getAllCookies", {});
+        if (Array.isArray(cdpCookies?.cookies)) {
+          rawCookies = cdpCookies.cookies;
         }
       } catch {
-        rawCookies = parseDocumentCookies(
-          extracted?.documentCookie || "",
-          currentUrl,
-        );
+        try {
+          const storageCookies = await this.#cdpCall("Storage.getCookies", {});
+          if (Array.isArray(storageCookies?.cookies)) {
+            rawCookies = storageCookies.cookies;
+          }
+        } catch {
+          rawCookies = parseDocumentCookies(
+            extracted?.documentCookie || "",
+            currentUrl,
+          );
+        }
       }
     }
 
@@ -1118,31 +1146,60 @@ export class ChromeCdpPage implements CairnEnginePage {
       );
     }
 
-    // Step 2: Inject cookies via CDP Network.setCookies / Storage.setCookies
+    // Step 2 & 3: Prepare cookies & origin-scoped pre-JS localStorage/sessionStorage injector
     const cdpCookies = sanitizeCookiesForCdp(
       bundle.cookies ?? [],
       parsedUrl.href,
     );
-    if (cdpCookies.length > 0) {
-      try {
-        await this.#cdpCall("Network.setCookies", { cookies: cdpCookies });
-      } catch {
-        await this.#cdpCall("Storage.setCookies", { cookies: cdpCookies });
-      }
-    }
-
-    // Step 3: Register pre-JS origin-scoped localStorage/sessionStorage injector
     const { script } = buildStorageInjectorScript(
       validatedStorage.state,
       parsedUrl.href,
     );
+
+    const canUseHostHydration =
+      !this.#cdpClient &&
+      typeof this.#egoRuntime?.sessionStateHydrate === "function";
+
     let scriptIdentifier: string | undefined;
-    if (script) {
-      const reg = await this.#cdpCall("Page.addScriptToEvaluateOnNewDocument", {
-        source: script,
+    let hydratedTargetId: string | undefined;
+    let usedHostHydration = false;
+
+    if (canUseHostHydration) {
+      const hostRes = await this.#egoRuntime!.sessionStateHydrate!({
+        url: parsedUrl.href,
+        targetId: this.#rawPage.targetId,
+        cookies: bundle.cookies ?? [],
+        ...(script ? { preJsSource: script } : {}),
       });
-      if (typeof reg?.identifier === "string" && reg.identifier.length > 0) {
-        scriptIdentifier = reg.identifier;
+      if (hostRes && !hostRes.error) {
+        usedHostHydration = true;
+        scriptIdentifier = hostRes.preJsIdentifier;
+        hydratedTargetId = hostRes.targetId ?? this.#rawPage.targetId;
+      } else if (hostRes?.error_code) {
+        throw Object.assign(new Error(hostRes.error || hostRes.error_code), {
+          error_code: hostRes.error_code,
+        });
+      }
+    }
+
+    if (!usedHostHydration) {
+      if (cdpCookies.length > 0) {
+        try {
+          await this.#cdpCall("Network.setCookies", { cookies: cdpCookies });
+        } catch {
+          await this.#cdpCall("Storage.setCookies", { cookies: cdpCookies });
+        }
+      }
+      if (script) {
+        const reg = await this.#cdpCall(
+          "Page.addScriptToEvaluateOnNewDocument",
+          {
+            source: script,
+          },
+        );
+        if (typeof reg?.identifier === "string" && reg.identifier.length > 0) {
+          scriptIdentifier = reg.identifier;
+        }
       }
     }
 
@@ -1151,9 +1208,22 @@ export class ChromeCdpPage implements CairnEnginePage {
       await this.navigate(parsedUrl.href, { waitUntil: "load" });
     } finally {
       if (scriptIdentifier) {
-        await this.#cdpCall("Page.removeScriptToEvaluateOnNewDocument", {
-          identifier: scriptIdentifier,
-        }).catch(() => {});
+        if (
+          usedHostHydration &&
+          hydratedTargetId &&
+          typeof this.#egoRuntime?.sessionStateCleanup === "function"
+        ) {
+          await this.#egoRuntime
+            .sessionStateCleanup({
+              targetId: hydratedTargetId,
+              identifier: scriptIdentifier,
+            })
+            .catch(() => {});
+        } else if (!usedHostHydration) {
+          await this.#cdpCall("Page.removeScriptToEvaluateOnNewDocument", {
+            identifier: scriptIdentifier,
+          }).catch(() => {});
+        }
       }
     }
 
