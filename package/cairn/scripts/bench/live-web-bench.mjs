@@ -1189,9 +1189,12 @@ export async function runLiveWebBench(options = {}) {
       await chromeInstance.close().catch(() => {});
     }
     if (chromeProfileDir) {
-      await rm(chromeProfileDir, { recursive: true, force: true }).catch(
-        () => {},
-      );
+      await rm(chromeProfileDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 6,
+        retryDelay: 100,
+      }).catch(() => {});
     }
     if (offlineServer) {
       await offlineServer.close().catch(() => {});
