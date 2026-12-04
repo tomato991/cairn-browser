@@ -103,9 +103,9 @@ cairn doctor
 Build and install a self-contained `.deb` (bundles its own Node runtime):
 
 ```bash
-CAIRN_DEB_VERSION=0.2.3 sh skills/ego-browser/scripts/build-deb.sh
-sudo dpkg -i ~/Downloads/cairn_0.2.3_amd64.deb
-sudo dpkg -i ~/Downloads/cairn-ego-compat_0.2.3_amd64.deb   # optional ego-browser shim
+CAIRN_DEB_VERSION=0.2.6 sh skills/ego-browser/scripts/build-deb.sh
+sudo dpkg -i ~/Downloads/cairn_0.2.6_amd64.deb
+sudo dpkg -i ~/Downloads/cairn-ego-compat_0.2.6_amd64.deb   # optional ego-browser shim
 cairn doctor
 ```
 

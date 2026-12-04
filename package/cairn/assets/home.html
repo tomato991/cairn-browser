@@ -36,27 +36,28 @@
   <link rel="icon" type="image/svg+xml" href="./cairn.svg">
   <style>
     :root {
-      --bg: #0A0A0C;
-      --panel: #141415;
-      --raised: #1C1C1E;
+      --bg: #18181A;
+      --panel: #222224;
+      --raised: #2C2C2E;
       --text: #F5F5F7;
-      --muted: #A1A1AA;
+      --muted: #8E8E93;
       --border: rgba(255, 255, 255, 0.08);
       --accent: #0A84FF;
-      --success: #30D158;
+      --success: #32D74B;
       --warn: #FF9F0A;
       --danger: #FF453A;
+      --info: #64D2FF;
       --ring: var(--accent);
       --sidebar: #0C0C0E;
       --divider: rgba(255, 255, 255, 0.06);
       --grid: rgba(255, 255, 255, 0.045);
       --glow: #1C1C1E;
-      --card-hover: #1C1C1E;
-      --card-hover-border: rgba(255, 255, 255, 0.16);
+      --card-hover: #2C2C2E;
+      --card-hover-border: rgba(255, 255, 255, 0.15);
       --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
       --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 
-      --glass-bg: color-mix(in srgb, var(--panel) 88%, transparent);
+      --glass-bg: color-mix(in srgb, var(--panel) 85%, transparent);
       --glass-blur: blur(24px) saturate(180%);
       --glass-border: rgba(255, 255, 255, 0.08);
       --glass-highlight: rgba(255, 255, 255, 0.06);
@@ -73,19 +74,20 @@
       --muted: #6E6E73;
       --border: rgba(0, 0, 0, 0.08);
       --accent: #007AFF;
-      --success: #34C759;
+      --success: #28CD41;
       --warn: #FF9500;
       --danger: #FF3B30;
+      --info: #32ADE6;
       --ring: var(--accent);
       --sidebar: #FFFFFF;
       --divider: rgba(0, 0, 0, 0.06);
       --grid: rgba(0, 0, 0, 0.04);
       --glow: #FFFFFF;
-      --card-hover: #F0F0F4;
-      --card-hover-border: rgba(0, 0, 0, 0.16);
+      --card-hover: #E8E8ED;
+      --card-hover-border: rgba(0, 0, 0, 0.14);
 
-      --glass-bg: color-mix(in srgb, var(--panel) 75%, transparent);
-      --glass-blur: blur(32px) saturate(200%);
+      --glass-bg: color-mix(in srgb, var(--panel) 85%, transparent);
+      --glass-blur: blur(24px) saturate(180%);
       --glass-border: rgba(0, 0, 0, 0.08);
       --glass-highlight: rgba(255, 255, 255, 0.9);
       --glass-focus: rgba(255, 255, 255, 0.95);
@@ -208,7 +210,7 @@
     .nav-item:hover { color: var(--text); background: var(--raised); }
     .nav-item[aria-current="page"] {
       color: var(--text);
-      background: var(--raised);
+      background: color-mix(in srgb, var(--accent) 15%, transparent);
       border-color: var(--glass-border);
     }
     .nav-item[aria-current="page"]::before {
@@ -307,6 +309,11 @@
       font-size: 12px;
     }
     .state .dot { width: 6px; height: 6px; box-shadow: none; }
+    .state.chip { padding: 6px 12px; border-radius: 8px; font-size: 12px; }
+    .chip-success .dot { background: var(--success); }
+    .chip-warn .dot { background: var(--warn); }
+    .chip-danger .dot { background: var(--danger); }
+    .chip-info .dot { background: var(--info); }
 
     /* Command — the focus surface */
     .command {
@@ -343,10 +350,18 @@
       background: color-mix(in srgb, var(--bg) 70%, transparent);
       color: var(--text);
       font: 400 15px/1.4 var(--font-ui);
-      transition: border-color 200ms var(--ease);
+      transition: border-color 200ms var(--ease), box-shadow 200ms var(--ease);
     }
     .input-row input::placeholder { color: var(--muted); }
     .input-row input:hover { border-color: var(--muted); }
+    .input-row input:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent);
+      outline: none;
+    }
+    .input-row input.is-error {
+      border-color: var(--danger);
+    }
     .btn {
       padding: 10px 16px;
       border: 1px solid var(--glass-border);
@@ -359,6 +374,41 @@
         border-color 200ms var(--ease);
     }
     .btn:hover { color: var(--accent); border-color: var(--accent); }
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #FFFFFF;
+    }
+    .btn-primary:hover {
+      background: color-mix(in srgb, var(--accent) 85%, #FFFFFF);
+      border-color: color-mix(in srgb, var(--accent) 85%, #FFFFFF);
+    }
+    .btn-secondary {
+      background: var(--panel);
+      border-color: var(--glass-border);
+    }
+    .btn-secondary:hover {
+      background: var(--raised);
+      border-color: var(--glass-border);
+    }
+    .btn-danger {
+      background: transparent;
+      border-color: var(--danger);
+      color: var(--danger);
+    }
+    .btn-danger:hover {
+      background: color-mix(in srgb, var(--danger) 15%, transparent);
+      border-color: var(--danger);
+    }
+    .btn-success {
+      background: transparent;
+      border-color: var(--success);
+      color: var(--success);
+    }
+    .btn-success:hover {
+      background: color-mix(in srgb, var(--success) 15%, transparent);
+      border-color: var(--success);
+    }
 
     /* Workspace */
     .workspace {
@@ -389,6 +439,35 @@
     }
     .card strong { font-size: 16px; font-weight: 600; }
     .card span { font-size: 12px; font-weight: 500; letter-spacing: 0.02em; color: var(--muted); }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1;
+    }
+    .chip-success {
+      background: color-mix(in srgb, var(--success) 15%, transparent);
+      border: 1px solid color-mix(in srgb, var(--success) 30%, transparent);
+      color: var(--success);
+    }
+    .chip-warn {
+      background: color-mix(in srgb, var(--warn) 15%, transparent);
+      border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
+      color: var(--warn);
+    }
+    .chip-danger {
+      background: color-mix(in srgb, var(--danger) 15%, transparent);
+      border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
+      color: var(--danger);
+    }
+    .chip-info {
+      background: color-mix(in srgb, var(--info) 15%, transparent);
+      border: 1px solid color-mix(in srgb, var(--info) 30%, transparent);
+      color: var(--info);
+    }
 
     .panel { padding: 20px; border-radius: 18px; }
     .section-title, .telemetry h2 {
@@ -546,7 +625,7 @@
             <h1>Cairn</h1>
             <p class="tagline">Local browser cockpit</p>
           </div>
-          <div class="state"><span class="dot"></span><span>Host ready</span></div>
+          <div class="state chip chip-success"><span class="dot"></span><span>Host ready</span></div>
         </header>
 
         <section class="command glass" aria-label="Open a URL">
@@ -657,7 +736,7 @@
       </section>
 
       <footer class="statusbar">
-        <span>Cairn 0.2.5 &middot; Linux</span>
+        <span>Cairn 0.2.6 &middot; Linux</span>
         <span id="theme-status" class="theme-status" hidden></span>
         <span>MIT &middot; local-only</span>
       </footer>

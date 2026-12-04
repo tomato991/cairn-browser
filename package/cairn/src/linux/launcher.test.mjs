@@ -385,7 +385,10 @@ test("CAIRN_PREFER_CFT=0 falls back to PATH browsers", async () => {
 });
 
 test("chrome arguments load the bundled theme extension unless disabled", () => {
-  const args = chromeArguments("/tmp/p", false, { DISPLAY: ":1" });
+  const args = chromeArguments("/tmp/p", false, {
+    DISPLAY: ":1",
+    CAIRN_THEME: "dark",
+  });
   const load = args.find((arg) => arg.startsWith("--load-extension="));
   assert.ok(load);
   const directory = load.slice("--load-extension=".length);

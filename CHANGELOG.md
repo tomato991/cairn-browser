@@ -7,7 +7,7 @@ Cairn releases use `0.2.N`. The harness API and the printed Skill guide keep
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
-## 0.2.5 - 2026-12-04
+## 0.2.6 - 2026-12-04
 
 - Persist the page theme across shell restarts: the bundled home page now
   prefers `?theme=light|dark` over localStorage and system, rewrites the query
@@ -18,7 +18,11 @@ Cairn implements; older `2.2.1-linux.N` packages came before the rename.
   parameters, the host stages that URL into every home tab before a theme
   restart, and the crash-recovery store accepts the bundled `home.html` file
   URL (with its query) while still rejecting other `file:` URLs.
-- Bump to 0.2.5.
+- Layered graphite theme: dark `#18181A/#222224/#2C2C2E` with semantic borders, info color `#64D2FF`, and card hover `rgba(255,255,255,.15)` to avoid rainbow.
+- Semantic borders: cards use `--border` only; nav active tint `15% accent`; buttons `.btn-primary/.btn-secondary/.btn-danger/.btn-success`.
+- State chips: `.chip-success/.chip-warn/.chip-danger/.chip-info` for `Host ready` and similar.
+- Light muted `#6E6E73` (contrast 4.65:1 vs `#F5F5F7`).
+- Chrome shell follows page light/dark (both themes synced).
 
 ## 0.2.4 - 2026-12-04
 
