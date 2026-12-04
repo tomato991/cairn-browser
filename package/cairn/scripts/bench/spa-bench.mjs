@@ -428,10 +428,13 @@ export async function runSpaBench(options = {}) {
     for (let i = 0; i < Math.min(3, iterations); i += 1) {
       const p = await ctx.newPage();
       const t0 = performance.now();
-      const nav = await p.navigate(`${server.baseUrl}/spa-delayed`);
+      const nav = await p.navigate(`${server.baseUrl}/spa-delayed`, {
+        waitUntil: "quiescent",
+      });
       assert.equal(p.engineKind, "worker-spa");
       assert.equal(nav.engine, "worker-spa");
-      const snap = await p.snapshot({ mode: "interactive" });
+      assert.equal(nav.quiescence?.reason, "settled");
+      const snap = await p.snapshot({ mode: "full" });
       assert.match(snap.text, /Edge Sensor A1/);
       escSamples.push(performance.now() - t0);
       await p.close();
@@ -446,7 +449,7 @@ export async function runSpaBench(options = {}) {
       const nav = await spaPage.navigate(`${server.baseUrl}/spa-delayed`, {
         waitUntil: "quiescent",
       });
-      const snap = await spaPage.snapshot({ mode: "interactive" });
+      const snap = await spaPage.snapshot({ mode: "full" });
       assert.equal(nav.engine, "worker-spa");
       assert.match(snap.text, /Edge Sensor A1/);
       if (nav.quiescence) {
@@ -501,6 +504,11 @@ export async function runSpaBench(options = {}) {
       lastLayout = computeLayout2d(layoutTree, viewport);
       layoutSamples.push(performance.now() - t0);
     }
+    const layoutSummary = summarizeLatencies(layoutSamples);
+    assert.ok(
+      layoutSummary.p95Ms <= 10,
+      `500-node computeLayout2d p95 (${layoutSummary.p95Ms}ms) exceeded 10ms budget`,
+    );
 
     // 5. external-proc stdio + unix socket benchmarks
     const extStdioCtx = await extStdio.createContext("ext-stdio-bench");
@@ -566,7 +574,7 @@ export async function runSpaBench(options = {}) {
       },
       layout2d500Nodes: {
         nodeCount,
-        ...summarizeLatencies(layoutSamples),
+        ...layoutSummary,
         occludedCount: lastLayout?.occludedIds?.length ?? 0,
         hiddenTaintCount: lastLayout?.hiddenTaints?.length ?? 0,
       },

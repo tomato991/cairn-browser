@@ -20,6 +20,7 @@ import type {
   EscalationReason,
   EscalationSentinelResult,
   PortableSessionBundle,
+  QuiescenceMetrics,
   SemanticActionCommand,
 } from "./types.js";
 
@@ -605,12 +606,20 @@ export class RoutedEnginePage implements CairnEnginePage {
       const landedTitle = await this.#delegate
         .title()
         .catch(() => navResult.title);
+      const delegateWithQuiescence = this.#delegate as CairnEnginePage & {
+        getLastQuiescence?: () => QuiescenceMetrics | undefined;
+      };
+      const escalatedQuiescence =
+        typeof delegateWithQuiescence.getLastQuiescence === "function"
+          ? delegateWithQuiescence.getLastQuiescence()
+          : undefined;
       navResult = {
         ...navResult,
         engine: this.#delegate.engineKind,
         url: landedUrl,
         title: landedTitle,
         elapsedMs: accumulatedElapsedMs,
+        ...(escalatedQuiescence ? { quiescence: escalatedQuiescence } : {}),
         escalation: undefined,
       };
     }
