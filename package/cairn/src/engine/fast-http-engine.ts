@@ -1531,8 +1531,6 @@ export function evaluateEscalationSignals(
   if (headers["cf-mitigated"]?.toLowerCase().includes("challenge")) {
     wafSignals.push("header:cf-mitigated");
   }
-  if (lowerHtml.includes("just a moment"))
-    wafSignals.push("cloudflare:just_a_moment");
   if (lowerHtml.includes("/cdn-cgi/challenge-platform")) {
     wafSignals.push("cloudflare:challenge_platform");
   }
@@ -1553,6 +1551,21 @@ export function evaluateEscalationSignals(
   }
   if (lowerHtml.includes("px-captcha") || lowerHtml.includes("perimeterx")) {
     wafSignals.push("perimeterx:challenge");
+  }
+  const hasJustAMomentTitle =
+    /<title[^>]*>\s*just a moment(?:\s*\.{0,3})?\s*<\/title>/i.test(html) ||
+    /^just a moment(?:\s*\.{0,3})?$/i.test((input.parsed?.title ?? "").trim());
+  const hasChallengeStatus = status === 403 || status === 429 || status === 503;
+  const hasChallengeBodyMarker =
+    wafSignals.length > 0 ||
+    lowerHtml.includes("cf-challenge-running") ||
+    lowerHtml.includes("checking your browser before accessing");
+  if (
+    hasJustAMomentTitle ||
+    (lowerHtml.includes("just a moment") &&
+      (hasChallengeStatus || hasChallengeBodyMarker))
+  ) {
+    wafSignals.push("cloudflare:just_a_moment");
   }
 
   if (
@@ -1607,24 +1620,93 @@ export function evaluateEscalationSignals(
     };
   }
 
+  // Extract executable <script> srcs and bodies (excluding JSON/data script blocks)
+  let execScriptSrcs = "";
+  let execScriptBodies = "";
+  for (const match of html.matchAll(/<script\b([^>]*)>/gi)) {
+    const attrs = match[1] ?? "";
+    const typeMatch = /\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(
+      attrs,
+    );
+    const scriptType = (
+      typeMatch?.[1] ??
+      typeMatch?.[2] ??
+      typeMatch?.[3] ??
+      ""
+    )
+      .trim()
+      .toLowerCase();
+    const isExecutable =
+      !scriptType ||
+      scriptType === "text/javascript" ||
+      scriptType === "application/javascript" ||
+      scriptType === "module" ||
+      scriptType === "text/ecmascript" ||
+      scriptType === "application/ecmascript";
+    if (!isExecutable) continue;
+    const srcMatch = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(
+      attrs,
+    );
+    if (srcMatch) {
+      execScriptSrcs += ` ${srcMatch[1] ?? srcMatch[2] ?? srcMatch[3] ?? ""}`;
+    }
+  }
+  for (const match of html.matchAll(
+    /<script\b([^>]*)>([\s\S]*?)<\/script>/gi,
+  )) {
+    const attrs = match[1] ?? "";
+    const body = match[2] ?? "";
+    if (!body) continue;
+    const typeMatch = /\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(
+      attrs,
+    );
+    const scriptType = (
+      typeMatch?.[1] ??
+      typeMatch?.[2] ??
+      typeMatch?.[3] ??
+      ""
+    )
+      .trim()
+      .toLowerCase();
+    const isExecutable =
+      !scriptType ||
+      scriptType === "text/javascript" ||
+      scriptType === "application/javascript" ||
+      scriptType === "module" ||
+      scriptType === "text/ecmascript" ||
+      scriptType === "application/ecmascript";
+    if (isExecutable) {
+      execScriptBodies += `\n${body}`;
+    }
+  }
+  const execScriptCorpus = `${execScriptSrcs}\n${execScriptBodies}`;
+
   // 3. Canvas / WebGL
   const parsed =
     input.parsed ??
     (html ? parseHtmlToSemanticState(html, input.url) : undefined);
   const canvasSignals: string[] = [];
-  if (parsed?.hasCanvas || /<canvas\b/i.test(html)) {
+  const hasCanvasDom = Boolean(parsed?.hasCanvas || /<canvas\b/i.test(html));
+  if (hasCanvasDom) {
     canvasSignals.push("dom:canvas");
   }
-  if (/\bWebGLRenderingContext\b|\bWebGL2RenderingContext\b/i.test(html)) {
+  const webglRe = /\bWebGLRenderingContext\b|\bWebGL2RenderingContext\b/i;
+  if (webglRe.test(execScriptCorpus) || (hasCanvasDom && webglRe.test(html))) {
     canvasSignals.push("api:webgl_context");
   }
-  if (/\bthree(?:\.min)?\.js\b|\bTHREE\.Scene\b/i.test(html)) {
+  const threeRe =
+    /\bthree(?:\.(?:min|module(?:\.min)?))?\.js\b|\bTHREE\.Scene\b/i;
+  if (threeRe.test(execScriptCorpus) || (hasCanvasDom && threeRe.test(html))) {
     canvasSignals.push("lib:threejs");
   }
-  if (
-    /\bfigma\.com\b|id=["']figma/i.test(html) ||
-    /figma\.com/i.test(input.url)
-  ) {
+  let isFigmaHost = false;
+  try {
+    const host = new URL(input.url).hostname.toLowerCase();
+    isFigmaHost = host === "figma.com" || host.endsWith(".figma.com");
+  } catch {
+    isFigmaHost = false;
+  }
+  if (isFigmaHost) {
     canvasSignals.push("app:figma");
   }
   if (
@@ -1647,14 +1729,39 @@ export function evaluateEscalationSignals(
 
   // 4. Rich Editor
   const editorSignals: string[] = [];
-  for (const marker of [
-    "monaco-editor",
-    "ProseMirror",
-    "CodeMirror",
-    "ql-editor",
-  ]) {
-    if (lowerHtml.includes(marker.toLowerCase())) {
-      editorSignals.push(`editor:${marker}`);
+  const editorPatterns: Array<{
+    name: string;
+    domRe: RegExp;
+    scriptRe: RegExp;
+  }> = [
+    {
+      name: "monaco-editor",
+      domRe:
+        /<[a-z][a-z0-9-]*\b[^>]*\b(?:class|id|role|data-[a-z0-9_-]+)\s*=\s*(?:"(?:[^"]*\s)?monaco-editor(?:\s[^"]*)?"|'(?:[^']*\s)?monaco-editor(?:\s[^']*)?')/i,
+      scriptRe: /\bmonaco-editor\b/i,
+    },
+    {
+      name: "ProseMirror",
+      domRe:
+        /<[a-z][a-z0-9-]*\b[^>]*\b(?:class|id|role|data-[a-z0-9_-]+)\s*=\s*(?:"(?:[^"]*\s)?ProseMirror(?:\s[^"]*)?"|'(?:[^']*\s)?ProseMirror(?:\s[^']*)?')/i,
+      scriptRe: /\bprosemirror\b/i,
+    },
+    {
+      name: "CodeMirror",
+      domRe:
+        /<[a-z][a-z0-9-]*\b[^>]*\b(?:class|id|role|data-[a-z0-9_-]+)\s*=\s*(?:"(?:[^"]*\s)?(?:CodeMirror|cm-editor)(?:\s[^"]*)?"|'(?:[^']*\s)?(?:CodeMirror|cm-editor)(?:\s[^']*)?')/i,
+      scriptRe: /\bcodemirror\b/i,
+    },
+    {
+      name: "ql-editor",
+      domRe:
+        /<[a-z][a-z0-9-]*\b[^>]*\b(?:class|id|role|data-[a-z0-9_-]+)\s*=\s*(?:"(?:[^"]*\s)?ql-editor(?:\s[^"]*)?"|'(?:[^']*\s)?ql-editor(?:\s[^']*)?')/i,
+      scriptRe: /\bql-editor\b|\bquill(?:\.min)?\.js\b/i,
+    },
+  ];
+  for (const editor of editorPatterns) {
+    if (editor.domRe.test(html) || editor.scriptRe.test(execScriptSrcs)) {
+      editorSignals.push(`editor:${editor.name}`);
     }
   }
   if (editorSignals.length > 0) {
@@ -1675,7 +1782,10 @@ export function evaluateEscalationSignals(
   const visibleChars = parsed?.meaningfulVisibleChars ?? 0;
   const hasSpaMount =
     parsed?.hasEmptySpaMount ||
-    /<div\s+id=["'](?:root|app|__next)["'][^>]*>\s*<\/div>/i.test(html);
+    /<(div|main|section)\b[^>]*\bid\s*=\s*["'](?:root|app|__next|__nuxt|svelte|sveltekit|___gatsby|gatsby-focus-wrapper|app-root|react-root|ember-application)["'][^>]*>\s*(?:<!--[\s\S]*?-->\s*)*<\/\1>/i.test(
+      html,
+    ) ||
+    /<app-root\b[^>]*>\s*(?:<!--[\s\S]*?-->\s*)*<\/app-root>/i.test(html);
   const hasScript = parsed?.hasModuleScript || /<script\b/i.test(html);
 
   if (hasSpaMount && hasScript && visibleChars < 60 && !hasNextSsr) {
@@ -1683,7 +1793,7 @@ export function evaluateEscalationSignals(
       shouldEscalate: true,
       reason: "js_hydration_required",
       confidence: 0.94,
-      detail: `Empty SPA mount (#root/#app/#__next) with <script> and ${visibleChars} visible chars`,
+      detail: `Empty SPA mount container with <script> and ${visibleChars} visible chars`,
       signals: [
         "spa:empty_mount",
         "spa:script_bundle",

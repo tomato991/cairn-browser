@@ -33,16 +33,30 @@ export const DEFAULT_PREFLIGHT_URLS = Object.freeze([
 ]);
 
 export const DEFAULT_LIVE_URLS = Object.freeze([
+  // static-ssr (5)
   { id: "example", category: "static-ssr", url: "https://example.com/" },
-  {
-    id: "iana-reserved",
-    category: "docs",
-    url: "https://www.iana.org/domains/reserved",
-  },
   {
     id: "wikipedia-web-browser",
     category: "static-ssr",
     url: "https://en.wikipedia.org/wiki/Web_browser",
+  },
+  {
+    id: "hacker-news",
+    category: "static-ssr",
+    url: "https://news.ycombinator.com/",
+  },
+  { id: "lobsters", category: "static-ssr", url: "https://lobste.rs/" },
+  {
+    id: "rfc-editor-9110",
+    category: "static-ssr",
+    url: "https://www.rfc-editor.org/rfc/rfc9110.html",
+  },
+
+  // docs (7)
+  {
+    id: "iana-reserved",
+    category: "docs",
+    url: "https://www.iana.org/domains/reserved",
   },
   {
     id: "mdn-html",
@@ -51,10 +65,46 @@ export const DEFAULT_LIVE_URLS = Object.freeze([
   },
   { id: "nodejs", category: "docs", url: "https://nodejs.org/en" },
   {
-    id: "hacker-news",
-    category: "news",
-    url: "https://news.ycombinator.com/",
+    id: "github-docs",
+    category: "docs",
+    url: "https://docs.github.com/en",
   },
+  {
+    id: "python-docs",
+    category: "docs",
+    url: "https://docs.python.org/3/",
+  },
+  { id: "rust-lang", category: "docs", url: "https://www.rust-lang.org/" },
+  { id: "go-dev-doc", category: "docs", url: "https://go.dev/doc/" },
+
+  // dev-platform (5)
+  {
+    id: "github-explore",
+    category: "dev-platform",
+    url: "https://github.com/explore",
+  },
+  {
+    id: "github-trending",
+    category: "dev-platform",
+    url: "https://github.com/trending",
+  },
+  {
+    id: "gitlab-explore",
+    category: "dev-platform",
+    url: "https://gitlab.com/explore",
+  },
+  {
+    id: "codeberg-explore",
+    category: "dev-platform",
+    url: "https://codeberg.org/explore/repos",
+  },
+  {
+    id: "kernel-git",
+    category: "dev-platform",
+    url: "https://git.kernel.org/",
+  },
+
+  // registry (5)
   {
     id: "pypi-requests",
     category: "registry",
@@ -66,19 +116,50 @@ export const DEFAULT_LIVE_URLS = Object.freeze([
     url: "https://www.npmjs.com/package/acorn",
   },
   {
-    id: "github-explore",
-    category: "dev-platform",
-    url: "https://github.com/explore",
+    id: "crates-serde",
+    category: "registry",
+    url: "https://crates.io/crates/serde",
   },
   {
-    id: "github-docs",
-    category: "docs",
-    url: "https://docs.github.com/en",
+    id: "pkg-go-dev",
+    category: "registry",
+    url: "https://pkg.go.dev/net/http",
   },
+  {
+    id: "rubygems-rails",
+    category: "registry",
+    url: "https://rubygems.org/gems/rails",
+  },
+
+  // spa (6)
   { id: "react-dev", category: "spa", url: "https://react.dev/" },
   { id: "vuejs-org", category: "spa", url: "https://vuejs.org/" },
   { id: "svelte-dev", category: "spa", url: "https://svelte.dev/" },
   { id: "vite-dev", category: "spa", url: "https://vite.dev/" },
+  { id: "angular-dev", category: "spa", url: "https://angular.dev/" },
+  { id: "nuxt-com", category: "spa", url: "https://nuxt.com/" },
+
+  // status-page (4)
+  {
+    id: "github-status",
+    category: "status-page",
+    url: "https://www.githubstatus.com/",
+  },
+  {
+    id: "cloudflare-status",
+    category: "status-page",
+    url: "https://www.cloudflarestatus.com/",
+  },
+  {
+    id: "npm-status",
+    category: "status-page",
+    url: "https://status.npmjs.org/",
+  },
+  {
+    id: "python-status",
+    category: "status-page",
+    url: "https://status.python.org/",
+  },
 ]);
 
 const TIER2_ENGINES = new Set([
@@ -110,11 +191,133 @@ export async function loadCairnVersion() {
   return String(pkg.version ?? "0.0.0");
 }
 
+export function parseCategoryFilter(raw) {
+  if (!raw) return null;
+  const list = Array.isArray(raw) ? raw : String(raw).split(",");
+  const normalized = list
+    .map((s) => String(s).trim().toLowerCase())
+    .filter(Boolean);
+  return normalized.length > 0 ? Array.from(new Set(normalized)) : null;
+}
+
+function makeTargetId(rawUrl, index) {
+  try {
+    const u = new URL(rawUrl);
+    const slug = `${u.hostname}${u.pathname}`
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40);
+    return slug ? `${slug}-${index + 1}` : `custom-${index + 1}`;
+  } catch {
+    return `custom-${index + 1}`;
+  }
+}
+
+export async function loadUrlFileTargets(
+  filePath,
+  { allowLoopback = false, allowPrivateNetwork = false } = {},
+) {
+  const resolvedPath = resolve(String(filePath));
+  const raw = await readFile(resolvedPath, "utf8");
+  const trimmed = raw.trim();
+  const isJson =
+    resolvedPath.toLowerCase().endsWith(".json") ||
+    trimmed.startsWith("[") ||
+    trimmed.startsWith("{");
+
+  const entries = [];
+  if (isJson) {
+    let parsed;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch (err) {
+      throw new Error(
+        `Invalid JSON in --url-file (${resolvedPath}): ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    const items = Array.isArray(parsed)
+      ? parsed
+      : Array.isArray(parsed?.targets)
+        ? parsed.targets
+        : Array.isArray(parsed?.urls)
+          ? parsed.urls
+          : null;
+    if (!items) {
+      throw new Error(
+        `Invalid JSON --url-file (${resolvedPath}): expected array or { targets | urls }`,
+      );
+    }
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      if (typeof item === "string") {
+        const url = item.trim();
+        if (!url) continue;
+        entries.push({
+          id: makeTargetId(url, entries.length),
+          category: "custom",
+          url,
+        });
+      } else if (item && typeof item === "object") {
+        const url = String(item.url ?? "").trim();
+        const category =
+          String(item.category ?? "custom")
+            .trim()
+            .toLowerCase() || "custom";
+        const id =
+          String(item.id ?? "").trim() || makeTargetId(url, entries.length);
+        entries.push({ id, category, url });
+      } else {
+        throw new Error(
+          `Invalid target entry at index ${i} in --url-file (${resolvedPath})`,
+        );
+      }
+    }
+  } else {
+    const lines = raw.split(/\r?\n/);
+    for (const rawLine of lines) {
+      const cleaned = rawLine.replace(/(?:^|\s)#.*$/, "").trim();
+      if (!cleaned) continue;
+      const parts = cleaned.split(/\s+/);
+      let id;
+      let category = "custom";
+      let url;
+      if (parts.length === 1) {
+        url = parts[0];
+        id = makeTargetId(url, entries.length);
+      } else if (parts.length === 2) {
+        category = parts[0].toLowerCase() || "custom";
+        url = parts[1];
+        id = makeTargetId(url, entries.length);
+      } else {
+        id = parts[0];
+        category = parts[1].toLowerCase() || "custom";
+        url = parts[2];
+      }
+      entries.push({ id, category, url });
+    }
+  }
+
+  // Validate every URL against SSRF policy before any network probe occurs.
+  for (const entry of entries) {
+    assertValidHttpUrl(entry.url, {
+      allowLoopback,
+      allowPrivateNetwork,
+    });
+  }
+
+  return entries;
+}
+
 export function parseLiveBenchArgs(argv) {
   const opts = {
     out: null,
     timeoutMs: 5000,
     maxUrls: DEFAULT_LIVE_URLS.length,
+    maxUrlsExplicit: false,
+    urlFile: null,
+    category: null,
+    compareEngines: false,
     noChrome: false,
     offlineFallback: false,
     requireNetwork: false,
@@ -137,7 +340,19 @@ export function parseLiveBenchArgs(argv) {
       const parsed = Number(argv[++i]);
       if (Number.isFinite(parsed) && parsed >= 1) {
         opts.maxUrls = Math.max(1, Math.floor(parsed));
+        opts.maxUrlsExplicit = true;
       }
+    } else if (arg === "--url-file" && argv[i + 1]) {
+      opts.urlFile = resolve(argv[++i]);
+    } else if (arg === "--category" && argv[i + 1]) {
+      const extra = parseCategoryFilter(argv[++i]);
+      if (extra) {
+        opts.category = Array.from(
+          new Set([...(opts.category ?? []), ...extra]),
+        );
+      }
+    } else if (arg === "--compare-engines") {
+      opts.compareEngines = true;
     } else if (arg === "--no-chrome") {
       opts.noChrome = true;
     } else if (arg === "--offline-fallback") {
@@ -166,7 +381,10 @@ export function printUsage() {
       "Options:",
       "  --out <path>          Write JSON report to <path>",
       "  --timeout-ms <ms>     Per-URL timeout in ms (default: 5000)",
-      "  --max-urls <n>        Limit number of URLs evaluated (default: all 14)",
+      `  --max-urls <n>        Limit number of URLs evaluated (default: all ${DEFAULT_LIVE_URLS.length})`,
+      "  --url-file <path>     Load custom URLs from .json or .txt (SSRF-validated)",
+      "  --category <csv>      Filter targets by category (e.g. static-ssr,docs,spa)",
+      "  --compare-engines     Compare fast-http vs worker-spa vs adaptive router",
       "  --no-chrome           Disable Tier-2 headless Chrome (Tier-0 + Tier-1 only)",
       "  --offline-fallback    Use built-in local multi-archetype server when offline",
       "  --require-network     Exit with code 2 if public network is unreachable",
@@ -664,6 +882,7 @@ function emptyReport({
   config,
   preflight,
   routerTelemetry = null,
+  engineComparison = undefined,
 }) {
   return {
     schemaVersion: "1.0",
@@ -699,7 +918,9 @@ function emptyReport({
       succeededOnly: summarizeLatencies([]),
       byFinalEngine: {},
     },
+    byCategory: {},
     routerTelemetry,
+    ...(engineComparison !== undefined ? { engineComparison } : {}),
     results: [],
   };
 }
@@ -723,6 +944,7 @@ function buildMetricsSummary(results) {
   const samplesByEngine = {};
   const allSamples = [];
   const succeededSamples = [];
+  const resultsByCategory = new Map();
 
   for (const item of results) {
     counts[item.outcome] = (counts[item.outcome] ?? 0) + 1;
@@ -750,11 +972,75 @@ function buildMetricsSummary(results) {
     } else if (TIER2_ENGINES.has(eng)) {
       tier2Final += 1;
     }
+
+    const cat = String(item.category || "uncategorized");
+    if (!resultsByCategory.has(cat)) {
+      resultsByCategory.set(cat, []);
+    }
+    resultsByCategory.get(cat).push(item);
   }
 
   const latencyByFinalEngine = {};
   for (const [eng, samples] of Object.entries(samplesByEngine)) {
     latencyByFinalEngine[eng] = summarizeLatencies(samples);
+  }
+
+  const byCategory = {};
+  for (const [cat, catItems] of resultsByCategory.entries()) {
+    const catCounts = {
+      total: catItems.length,
+      succeeded: 0,
+      ok: 0,
+      escalated_ok: 0,
+      waf_or_challenge: 0,
+      network_error: 0,
+      timeout: 0,
+    };
+    let catTier0 = 0;
+    let catTier1 = 0;
+    let catTier2 = 0;
+    let catEscalated = 0;
+    const catByFinalEngine = {};
+    const catAllSamples = [];
+    const catSucceededSamples = [];
+
+    for (const item of catItems) {
+      catCounts[item.outcome] = (catCounts[item.outcome] ?? 0) + 1;
+      if (item.outcome === "ok" || item.outcome === "escalated_ok") {
+        catCounts.succeeded += 1;
+        catSucceededSamples.push(item.elapsedMs);
+      }
+      catAllSamples.push(item.elapsedMs);
+      if (item.escalated) catEscalated += 1;
+      const eng = item.finalEngine;
+      catByFinalEngine[eng] = (catByFinalEngine[eng] ?? 0) + 1;
+      if (eng === "fast-http") catTier0 += 1;
+      else if (eng === "worker-spa") catTier1 += 1;
+      else if (TIER2_ENGINES.has(eng)) catTier2 += 1;
+    }
+
+    byCategory[cat] = {
+      ...catCounts,
+      successRate:
+        catItems.length > 0
+          ? roundValue(catCounts.succeeded / catItems.length, 4)
+          : 0,
+      routing: {
+        tier0Final: catTier0,
+        tier1Final: catTier1,
+        tier2Final: catTier2,
+        byFinalEngine: catByFinalEngine,
+        escalatedCount: catEscalated,
+        escalationRate:
+          catItems.length > 0
+            ? roundValue(catEscalated / catItems.length, 4)
+            : 0,
+      },
+      latencyMs: {
+        overall: summarizeLatencies(catAllSamples),
+        succeededOnly: summarizeLatencies(catSucceededSamples),
+      },
+    };
   }
 
   return {
@@ -773,6 +1059,7 @@ function buildMetricsSummary(results) {
       succeededOnly: summarizeLatencies(succeededSamples),
       byFinalEngine: latencyByFinalEngine,
     },
+    byCategory,
   };
 }
 
@@ -1001,17 +1288,335 @@ async function evaluateSingleTarget({
   }
 }
 
+async function evaluateSingleEngineTarget({
+  engineKind,
+  ctx,
+  target,
+  timeoutMs,
+  allowLoopback,
+}) {
+  const started = performance.now();
+  let page = null;
+  try {
+    assertValidHttpUrl(target.url, {
+      allowLoopback,
+      allowPrivateNetwork: false,
+    });
+
+    page = await ctx.newPage();
+    const overallBudgetMs = Math.max(timeoutMs * 2 + 1000, 6000);
+    const nav = await withTimeout(
+      page.navigate(target.url, {
+        timeoutMs,
+        waitUntil: "quiescent",
+      }),
+      overallBudgetMs,
+      `${engineKind}:navigate(${target.url})`,
+    );
+
+    const preCheck = isWafOrChallengeResponse({
+      status: nav.status,
+      title: nav.title ?? "",
+      text: "",
+      escalation: nav.escalation ?? null,
+    });
+    if (preCheck.matched) {
+      return {
+        id: target.id,
+        category: target.category,
+        url: target.url,
+        engine: engineKind,
+        outcome: "waf_or_challenge",
+        escalationRequested: nav.escalation?.reason ?? preCheck.reason,
+        httpStatus: nav.status ?? null,
+        elapsedMs: roundValue(performance.now() - started, 2),
+        nodeCount: 0,
+        estimatedTokens: 0,
+        error: `Challenge/block detected (${preCheck.reason}); skipped without bypass`,
+      };
+    }
+
+    if (nav.escalation?.shouldEscalate) {
+      return {
+        id: target.id,
+        category: target.category,
+        url: target.url,
+        engine: engineKind,
+        outcome: "escalation_required",
+        escalationRequested: nav.escalation.reason ?? "escalation_required",
+        httpStatus: nav.status ?? null,
+        elapsedMs: roundValue(performance.now() - started, 2),
+        nodeCount: 0,
+        estimatedTokens: 0,
+        error: `Standalone ${engineKind} requires escalation (${nav.escalation.reason ?? "unknown"})`,
+      };
+    }
+
+    const snap = await withTimeout(
+      page.snapshot({ mode: "full" }),
+      timeoutMs,
+      `${engineKind}:snapshot(${target.url})`,
+    );
+
+    let postEscalation = null;
+    if (typeof page.inspectEscalation === "function") {
+      postEscalation = await withTimeout(
+        page.inspectEscalation(),
+        Math.min(timeoutMs, 3000),
+        `${engineKind}:inspectEscalation(${target.url})`,
+      ).catch(() => null);
+    }
+
+    const postCheck = isWafOrChallengeResponse({
+      status: nav.status,
+      title: snap.title || nav.title || "",
+      text: snap.text || "",
+      escalation: postEscalation,
+    });
+    if (postCheck.matched) {
+      return {
+        id: target.id,
+        category: target.category,
+        url: target.url,
+        engine: engineKind,
+        outcome: "waf_or_challenge",
+        escalationRequested: postEscalation?.reason ?? postCheck.reason,
+        httpStatus: nav.status ?? null,
+        elapsedMs: roundValue(performance.now() - started, 2),
+        nodeCount: 0,
+        estimatedTokens: 0,
+        error: `Challenge/block detected (${postCheck.reason}); skipped without bypass`,
+      };
+    }
+
+    if (postEscalation?.shouldEscalate) {
+      return {
+        id: target.id,
+        category: target.category,
+        url: target.url,
+        engine: engineKind,
+        outcome: "escalation_required",
+        escalationRequested: postEscalation.reason ?? "escalation_required",
+        httpStatus: nav.status ?? null,
+        elapsedMs: roundValue(performance.now() - started, 2),
+        nodeCount: snap.nodes.length,
+        estimatedTokens: snap.estimatedTokens,
+        error: `Standalone ${engineKind} requires escalation (${postEscalation.reason ?? "unknown"})`,
+      };
+    }
+
+    if (typeof nav.status === "number" && nav.status >= 400) {
+      return {
+        id: target.id,
+        category: target.category,
+        url: target.url,
+        engine: engineKind,
+        outcome: "network_error",
+        escalationRequested: null,
+        httpStatus: nav.status,
+        elapsedMs: roundValue(performance.now() - started, 2),
+        nodeCount: snap.nodes.length,
+        estimatedTokens: snap.estimatedTokens,
+        error: `HTTP status ${nav.status}`,
+      };
+    }
+
+    return {
+      id: target.id,
+      category: target.category,
+      url: target.url,
+      engine: engineKind,
+      outcome: "ok",
+      escalationRequested: null,
+      httpStatus: nav.status ?? 200,
+      elapsedMs: roundValue(performance.now() - started, 2),
+      nodeCount: snap.nodes.length,
+      estimatedTokens: snap.estimatedTokens,
+      error: null,
+    };
+  } catch (err) {
+    const classified = classifyErrorOutcome(err);
+    return {
+      id: target.id,
+      category: target.category,
+      url: target.url,
+      engine: engineKind,
+      outcome: classified.outcome,
+      escalationRequested: classified.reason ?? null,
+      httpStatus: null,
+      elapsedMs: roundValue(performance.now() - started, 2),
+      nodeCount: 0,
+      estimatedTokens: 0,
+      error: classified.message,
+    };
+  } finally {
+    if (page) {
+      await page.close().catch(() => {});
+    }
+  }
+}
+
+function summarizeStandaloneEngineResults(items) {
+  const summary = {
+    total: items.length,
+    succeeded: 0,
+    ok: 0,
+    escalation_required: 0,
+    waf_or_challenge: 0,
+    network_error: 0,
+    timeout: 0,
+    successRate: 0,
+    avgTokens: 0,
+    latencyMs: {
+      overall: summarizeLatencies([]),
+      succeededOnly: summarizeLatencies([]),
+    },
+  };
+  const allSamples = [];
+  const okSamples = [];
+  let tokenSum = 0;
+  let tokenCount = 0;
+
+  for (const item of items) {
+    summary[item.outcome] = (summary[item.outcome] ?? 0) + 1;
+    allSamples.push(item.elapsedMs);
+    if (item.outcome === "ok") {
+      summary.succeeded += 1;
+      okSamples.push(item.elapsedMs);
+      tokenSum += item.estimatedTokens ?? 0;
+      tokenCount += 1;
+    }
+  }
+  summary.successRate =
+    items.length > 0 ? roundValue(summary.succeeded / items.length, 4) : 0;
+  summary.avgTokens = tokenCount > 0 ? roundValue(tokenSum / tokenCount, 2) : 0;
+  summary.latencyMs = {
+    overall: summarizeLatencies(allSamples),
+    succeededOnly: summarizeLatencies(okSamples),
+  };
+  return summary;
+}
+
+function buildEngineComparisonReport({
+  targets,
+  fastHttpResults,
+  workerSpaResults,
+  adaptiveResults,
+  adaptiveSummary,
+  tier2Available,
+  tier2Engine,
+}) {
+  let adaptiveTokenSum = 0;
+  let adaptiveTokenCount = 0;
+  for (const item of adaptiveResults) {
+    if (item.outcome === "ok" || item.outcome === "escalated_ok") {
+      adaptiveTokenSum += item.estimatedTokens ?? 0;
+      adaptiveTokenCount += 1;
+    }
+  }
+
+  const fastByIdx = fastHttpResults;
+  const workerByIdx = workerSpaResults;
+  const adaptiveByIdx = adaptiveResults;
+
+  const perTarget = targets.map((t, i) => {
+    const f = fastByIdx[i];
+    const w = workerByIdx[i];
+    const a = adaptiveByIdx[i];
+    return {
+      id: t.id,
+      category: t.category,
+      url: t.url,
+      "fast-http": f
+        ? {
+            outcome: f.outcome,
+            elapsedMs: f.elapsedMs,
+            nodeCount: f.nodeCount,
+            estimatedTokens: f.estimatedTokens,
+            escalationRequested: f.escalationRequested,
+          }
+        : null,
+      "worker-spa": w
+        ? {
+            outcome: w.outcome,
+            elapsedMs: w.elapsedMs,
+            nodeCount: w.nodeCount,
+            estimatedTokens: w.estimatedTokens,
+            escalationRequested: w.escalationRequested,
+          }
+        : null,
+      adaptive: a
+        ? {
+            outcome: a.outcome,
+            finalEngine: a.finalEngine,
+            escalated: a.escalated,
+            escalationPath: a.escalationPath,
+            elapsedMs: a.elapsedMs,
+            nodeCount: a.nodeCount,
+            estimatedTokens: a.estimatedTokens,
+          }
+        : null,
+    };
+  });
+
+  return {
+    engines: ["fast-http", "worker-spa", "adaptive"],
+    tier2Available,
+    tier2Engine,
+    summary: {
+      "fast-http": summarizeStandaloneEngineResults(fastHttpResults),
+      "worker-spa": summarizeStandaloneEngineResults(workerSpaResults),
+      adaptive: {
+        ...adaptiveSummary.counts,
+        successRate:
+          adaptiveSummary.counts.total > 0
+            ? roundValue(
+                adaptiveSummary.counts.succeeded / adaptiveSummary.counts.total,
+                4,
+              )
+            : 0,
+        tier0Final: adaptiveSummary.routing.tier0Final,
+        tier1Final: adaptiveSummary.routing.tier1Final,
+        tier2Final: adaptiveSummary.routing.tier2Final,
+        escalationRate: adaptiveSummary.routing.escalationRate,
+        avgTokens:
+          adaptiveTokenCount > 0
+            ? roundValue(adaptiveTokenSum / adaptiveTokenCount, 2)
+            : 0,
+        latencyMs: {
+          overall: adaptiveSummary.latencyMs.overall,
+          succeededOnly: adaptiveSummary.latencyMs.succeededOnly,
+        },
+      },
+    },
+    perTarget,
+  };
+}
+
 export async function runLiveWebBench(options = {}) {
+  const maxUrlsExplicit =
+    options.maxUrlsExplicit ?? options.maxUrls !== undefined;
   const opts = {
     timeoutMs: 5000,
     maxUrls: DEFAULT_LIVE_URLS.length,
+    urlFile: null,
+    category: null,
+    compareEngines: false,
     noChrome: false,
     offlineFallback: false,
     requireNetwork: false,
-    simulateOffline: false,
+    simulateOffline: process.env.CAIRN_LIVE_BENCH_OFFLINE === "1",
     proxy: null,
     ...options,
   };
+
+  const categoryFilter = parseCategoryFilter(opts.category);
+  const loadedUrlFileTargets = opts.urlFile
+    ? await loadUrlFileTargets(opts.urlFile, {
+        allowLoopback: false,
+        allowPrivateNetwork: false,
+      })
+    : null;
 
   const cairnVersion = await loadCairnVersion();
   const preflight =
@@ -1025,6 +1630,7 @@ export async function runLiveWebBench(options = {}) {
 
   const isOfflineMode = !preflight.reachable;
   if (isOfflineMode && !opts.offlineFallback) {
+    const emptySummary = buildMetricsSummary([]);
     return emptyReport({
       cairnVersion,
       mode: "live",
@@ -1036,6 +1642,9 @@ export async function runLiveWebBench(options = {}) {
       config: {
         maxUrls: opts.maxUrls,
         timeoutMs: opts.timeoutMs,
+        urlFile: opts.urlFile,
+        category: categoryFilter,
+        compareEngines: opts.compareEngines,
         noChrome: opts.noChrome,
         offlineFallback: opts.offlineFallback,
         requireNetwork: opts.requireNetwork,
@@ -1044,6 +1653,17 @@ export async function runLiveWebBench(options = {}) {
         proxy: opts.proxy,
       },
       preflight,
+      engineComparison: opts.compareEngines
+        ? buildEngineComparisonReport({
+            targets: [],
+            fastHttpResults: [],
+            workerSpaResults: [],
+            adaptiveResults: [],
+            adaptiveSummary: emptySummary,
+            tier2Available: false,
+            tier2Engine: null,
+          })
+        : undefined,
     });
   }
 
@@ -1055,21 +1675,38 @@ export async function runLiveWebBench(options = {}) {
   let remoteCdp = null;
   let router = null;
   let ctx = null;
+  let fastHttpCmpCtx = null;
+  let workerSpaCmpCtx = null;
 
   try {
     const mode = isOfflineMode ? "offline-fallback" : "live";
     const allowLoopback = isOfflineMode;
 
-    let targets;
+    let sourceList;
     if (isOfflineMode) {
       offlineServer = opts.offlineServerFactory
         ? await opts.offlineServerFactory()
         : await startOfflineFallbackServer();
-      targets = offlineServer.targets.slice(0, opts.maxUrls);
+      sourceList = offlineServer.targets;
+    } else if (loadedUrlFileTargets) {
+      sourceList = loadedUrlFileTargets;
     } else {
-      const sourceUrls = opts.urls ?? DEFAULT_LIVE_URLS;
-      targets = sourceUrls.slice(0, opts.maxUrls);
+      sourceList = opts.urls ?? DEFAULT_LIVE_URLS;
     }
+
+    if (categoryFilter) {
+      const catSet = new Set(categoryFilter);
+      sourceList = sourceList.filter((t) =>
+        catSet.has(String(t.category ?? "").toLowerCase()),
+      );
+    }
+
+    const useCustomLimit =
+      !isOfflineMode &&
+      (loadedUrlFileTargets !== null || opts.urls !== undefined) &&
+      !maxUrlsExplicit;
+    const effectiveMaxUrls = useCustomLimit ? sourceList.length : opts.maxUrls;
+    const targets = sourceList.slice(0, effectiveMaxUrls);
 
     let tier2Available = false;
     let tier2Engine = null;
@@ -1147,9 +1784,51 @@ export async function runLiveWebBench(options = {}) {
     }
 
     const routerTelemetry = router.getTelemetry();
-    const { counts, routing, latencyMs } = buildMetricsSummary(results);
+    const summary = buildMetricsSummary(results);
+    const { counts, routing, latencyMs, byCategory } = summary;
     const liveNetworkVerified =
       mode === "live" && !isOfflineMode && counts.succeeded > 0;
+
+    let engineComparison;
+    if (opts.compareEngines) {
+      fastHttpCmpCtx = await fastHttp.createContext(
+        `cairn-bench-cmp-fast-http-${mode}`,
+      );
+      workerSpaCmpCtx = await workerSpa.createContext(
+        `cairn-bench-cmp-worker-spa-${mode}`,
+      );
+      const fastHttpResults = [];
+      const workerSpaResults = [];
+      for (const target of targets) {
+        fastHttpResults.push(
+          await evaluateSingleEngineTarget({
+            engineKind: "fast-http",
+            ctx: fastHttpCmpCtx,
+            target,
+            timeoutMs: opts.timeoutMs,
+            allowLoopback,
+          }),
+        );
+        workerSpaResults.push(
+          await evaluateSingleEngineTarget({
+            engineKind: "worker-spa",
+            ctx: workerSpaCmpCtx,
+            target,
+            timeoutMs: opts.timeoutMs,
+            allowLoopback,
+          }),
+        );
+      }
+      engineComparison = buildEngineComparisonReport({
+        targets,
+        fastHttpResults,
+        workerSpaResults,
+        adaptiveResults: results,
+        adaptiveSummary: summary,
+        tier2Available,
+        tier2Engine,
+      });
+    }
 
     return {
       schemaVersion: "1.0",
@@ -1162,8 +1841,11 @@ export async function runLiveWebBench(options = {}) {
       tier2Available,
       tier2Engine,
       config: {
-        maxUrls: opts.maxUrls,
+        maxUrls: effectiveMaxUrls,
         timeoutMs: opts.timeoutMs,
+        urlFile: opts.urlFile,
+        category: categoryFilter,
+        compareEngines: opts.compareEngines,
         noChrome: opts.noChrome,
         offlineFallback: opts.offlineFallback,
         requireNetwork: opts.requireNetwork,
@@ -1175,10 +1857,18 @@ export async function runLiveWebBench(options = {}) {
       counts,
       routing,
       latencyMs,
+      byCategory,
       routerTelemetry,
+      ...(engineComparison !== undefined ? { engineComparison } : {}),
       results,
     };
   } finally {
+    if (fastHttpCmpCtx) {
+      await fastHttpCmpCtx.close().catch(() => {});
+    }
+    if (workerSpaCmpCtx) {
+      await workerSpaCmpCtx.close().catch(() => {});
+    }
     if (ctx) {
       await ctx.close().catch(() => {});
     }
