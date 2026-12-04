@@ -13,7 +13,6 @@ export * from "./intent-act.js";
 export * from "./playbooks.js";
 export * from "./diagnose.js";
 export * from "./parallel.js";
-export * from "../engine/index.js";
 
 const playbookStoresByDir = new Map<string, PlaybookStore>();
 const defaultActionHistory = new SpaceActionHistory();
