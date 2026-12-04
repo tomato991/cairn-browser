@@ -112,9 +112,9 @@ cairn doctor
 Build and install a self-contained `.deb` (bundles its own Node runtime):
 
 ```bash
-CAIRN_DEB_VERSION=0.5.1 sh skills/ego-browser/scripts/build-deb.sh
-sudo dpkg -i ~/Downloads/cairn_0.5.1_amd64.deb
-sudo dpkg -i ~/Downloads/cairn-ego-compat_0.5.1_amd64.deb   # optional ego-browser shim
+CAIRN_DEB_VERSION=1.0.0 sh skills/ego-browser/scripts/build-deb.sh
+sudo dpkg -i ~/Downloads/cairn_1.0.0_amd64.deb
+sudo dpkg -i ~/Downloads/cairn-ego-compat_1.0.0_amd64.deb   # optional ego-browser shim
 cairn doctor
 ```
 
@@ -122,7 +122,7 @@ cairn doctor
 proxy reachability, state-dir permissions, host status, profile isolation, MCP
 availability and disk space. `--strict` turns warnings into a non-zero exit.
 
-## Brand, Command Deck UI & 6 Studio Themes (0.5.1)
+## Brand, Command Deck UI & 6 Studio Themes (1.0.0)
 
 Cairn ships a sculpted **Luminous Obsidian Waystone** brand emblem (`docs/assets/cairn.svg` and multi-resolution transparent-corner `cairn-{128,256,512}.png` desktop/window icons with automatic hicolor icon-cache refresh), a zero-CDN glassmorphic **Command Deck** home page (`assets/home.html`) with live **Theme Studio** miniature browser previews, a top-right glassmorphic **Cairn Control Menu** (`⋮` / shortcut `M`), a keyboard-accessible `Cmd/Ctrl+K` Command Palette, and an upgraded frosted-glass in-page Agent Telemetry HUD (`src/overlay-design.ts`).
 
@@ -325,6 +325,7 @@ npm run engine:e2e       # Phase 6A real Chrome 152 stateful escalation E2E
 npm run bench:spa        # Phase 6B tri-tier Worker-SPA, Layout2D, & ExternalProc bench
 npm run worker-spa:e2e   # Phase 6B 8-scenario Worker-SPA + Chrome 152 + ExternalProc E2E
 npm run bench:corpus     # Phase 6C 100-case corpus, <5ms CoW fork, 71x API replay & 300-ctx RSS
+npm run bench:live       # Live public-web dual-kernel & escalation benchmark
 npm run phase6c:e2e      # Phase 6C Chrome WS RemoteCDP + BiDi + Fork Write-Barrier + Causal API E2E
 npm run bench:check      # quick run compared with scripts/bench/baseline.json
 ```
@@ -345,7 +346,7 @@ the committed fixture benchmark):
 The numbers above are the only ones this project claims; rerun the benchmark on
 your machine rather than reusing them.
 
-## 0.5.1 stability
+## 1.0.0 stability
 
 Stable under semantic compatibility (changes would be a breaking release):
 
@@ -353,7 +354,7 @@ Stable under semantic compatibility (changes would be a breaking release):
 - the `role "name" [ref=N]` snapshot format and ref semantics,
 - the `cairn` CLI and its subcommands.
 
-Experimental (may change within 0.x, with release notes):
+Experimental (may evolve across `1.x` minor releases, with release notes):
 
 - profile isolation modes (`EGO_PROFILE_ISOLATION`),
 - MCP tool names and JSON schemas,
