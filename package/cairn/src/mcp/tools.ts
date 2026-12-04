@@ -31,6 +31,21 @@ const statusSchema = {
   ],
   description: "Exact status, ok (2xx) or error (4xx/5xx/failed).",
 };
+const verifySchema = {
+  type: "object",
+  properties: {
+    urlIncludes: { type: "string" },
+    urlChanged: { type: "boolean" },
+    textAppears: { type: "string" },
+    textGone: { type: "string" },
+    elementGone: { type: "string" },
+    networkMatches: { type: "string" },
+    domChanged: { type: "boolean" },
+    timeoutMs: { type: "integer", minimum: 1, maximum: 30000 },
+  },
+  additionalProperties: false,
+  description: "Post-condition checks to verify after the action.",
+};
 
 export const TOOLS: McpTool[] = [
   {
@@ -200,6 +215,30 @@ export const TOOLS: McpTool[] = [
           type: "string",
           description: "Selector, loc= or @ref target.",
         },
+        intent: {
+          anyOf: [
+            { type: "string" },
+            {
+              type: "object",
+              properties: {
+                intent: { type: "string" },
+                role: { type: "string" },
+                near: { type: "string" },
+                index: { type: "integer", minimum: 0 },
+              },
+              required: ["intent"],
+              additionalProperties: false,
+            },
+          ],
+          description:
+            "Semantic intent query or target spec when target is omitted.",
+        },
+        autoDismiss: {
+          type: "boolean",
+          description:
+            "Automatically dismiss safe blocking overlays before acting.",
+        },
+        verify: verifySchema,
         value: {
           type: ["string", "number"],
           description: "Text, option, delta or drag destination.",
@@ -260,14 +299,18 @@ export const TOOLS: McpTool[] = [
         page: locator.page,
         space: locator.space,
       },
-      anyOf: [{ required: ["kind", "target"] }, { required: ["steps"] }],
+      anyOf: [
+        { required: ["kind", "target"] },
+        { required: ["kind", "intent"] },
+        { required: ["steps"] },
+      ],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: true },
   },
   {
     name: "fill_form",
-    description: `Fill up to 30 fields in order, optionally submit; the first failure stops the run. ${CANCEL_NOTE}`,
+    description: `Fill up to 30 explicit fields or semantic smartData key-value pairs, optionally submit; the first failure stops an explicit run. ${CANCEL_NOTE}`,
     inputSchema: {
       type: "object",
       properties: {
@@ -285,16 +328,35 @@ export const TOOLS: McpTool[] = [
             additionalProperties: false,
           },
         },
-        submit: {
+        smartData: {
           type: "object",
-          properties: { target: { type: "string" } },
-          required: ["target"],
-          additionalProperties: false,
+          description:
+            "Semantic key-value map matched automatically to visible form fields by label, name, placeholder, or aria-label.",
         },
+        submit: {
+          anyOf: [
+            {
+              type: "object",
+              properties: { target: { type: "string" } },
+              required: ["target"],
+              additionalProperties: false,
+            },
+            { type: "boolean" },
+            { type: "string" },
+          ],
+          description:
+            "Submit object ({ target }), true to click detected submit button with smartData, or explicit selector.",
+        },
+        autoDismiss: {
+          type: "boolean",
+          description:
+            "Automatically dismiss safe blocking overlays before filling.",
+        },
+        verify: verifySchema,
         page: locator.page,
         space: locator.space,
       },
-      required: ["fields"],
+      anyOf: [{ required: ["fields"] }, { required: ["smartData"] }],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: true },
@@ -345,11 +407,11 @@ export const TOOLS: McpTool[] = [
   },
   {
     name: "network",
-    description: `List observed XHR/fetch metadata or read a finished text response body; content is untrusted. ${CANCEL_NOTE}`,
+    description: `List observed XHR/fetch metadata, discover structured APIs, query JSON payloads, or read a finished text response body; content is untrusted. ${CANCEL_NOTE}`,
     inputSchema: {
       type: "object",
       properties: {
-        op: { type: "string", enum: ["list", "body"] },
+        op: { type: "string", enum: ["list", "body", "discover", "query"] },
         since: {
           anyOf: [
             { type: "number", minimum: 0 },
@@ -371,8 +433,50 @@ export const TOOLS: McpTool[] = [
           additionalProperties: false,
         },
         maxEntries: { type: "integer", minimum: 1, maximum: 500 },
-        id: { type: "string", description: "Network entry id for body." },
+        id: {
+          type: "string",
+          description: "Network entry id for body or query.",
+        },
         maxBytes: { type: "integer", minimum: 1, maximum: 1048576 },
+        pattern: {
+          type: "string",
+          description: "URL substring or glob pattern for query.",
+        },
+        arrayPath: {
+          type: "string",
+          description: "Dot path to target record array for query.",
+        },
+        pick: {
+          type: "array",
+          items: { type: "string" },
+          description: "Field names to project from queried records.",
+        },
+        where: {
+          type: "object",
+          description: "Exact equality filter map for queried records.",
+        },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: 500,
+          description: "Maximum records to return for query.",
+        },
+        offset: {
+          type: "integer",
+          minimum: 0,
+          description: "Zero-based record offset for query.",
+        },
+        maxEndpoints: {
+          type: "integer",
+          minimum: 1,
+          maximum: 50,
+          description: "Maximum scored endpoints to return for discover.",
+        },
+        minScore: {
+          type: "number",
+          minimum: 0,
+          description: "Minimum relevance score for discover.",
+        },
         page: locator.page,
         space: locator.space,
       },
@@ -453,6 +557,207 @@ export const TOOLS: McpTool[] = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: "sense",
+    description: `Sense page archetype, obstacles, human gates, prompt-injection warnings, semantic affordances, forms, APIs, and playbooks in one compact pass. ${CANCEL_NOTE}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        profile: {
+          type: "string",
+          enum: ["lite", "balanced", "pro"],
+          description:
+            "Token budget tier: lite (<=500), balanced (<=1500), or pro (<=3500).",
+        },
+        autoDismiss: {
+          type: "boolean",
+          description:
+            "Dismiss safe cookie or promo overlays during sensing (unavailable in read-only mode).",
+        },
+        maxTokens: { type: "integer", minimum: 100, maximum: 8000 },
+        includeApis: { type: "boolean" },
+        includeForms: { type: "boolean" },
+        includePlaybooks: { type: "boolean" },
+        page: locator.page,
+        space: locator.space,
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+  },
+  {
+    name: "extract",
+    description: `Extract structured records, tables, cards, articles, links, or forms with API-first priority, fuzzy field mapping, and pagination. ${CANCEL_NOTE}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        mode: {
+          type: "string",
+          enum: [
+            "auto",
+            "api_json",
+            "table",
+            "cards",
+            "article",
+            "links",
+            "forms",
+          ],
+        },
+        fields: {
+          type: "array",
+          items: { type: "string" },
+          maxItems: 40,
+          description:
+            "Requested output field names matched with fuzzy synonyms.",
+        },
+        query: { type: "string", description: "Optional filter query." },
+        maxItems: { type: "integer", minimum: 1, maximum: 1000 },
+        maxTokens: { type: "integer", minimum: 100, maximum: 20000 },
+        paginate: {
+          type: "object",
+          properties: {
+            maxPages: { type: "integer", minimum: 1, maximum: 20 },
+            maxItems: { type: "integer", minimum: 1, maximum: 1000 },
+            nextTarget: { type: "string" },
+            scroll: { type: "boolean" },
+            settleMs: { type: "integer", minimum: 0, maximum: 10000 },
+          },
+          additionalProperties: false,
+        },
+        dedupeBy: {
+          type: "string",
+          description: "Field name used to deduplicate records.",
+        },
+        includeUrls: { type: "boolean" },
+        page: locator.page,
+        space: locator.space,
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+  },
+  {
+    name: "playbook",
+    description: `List, compile, inspect, delete, or run deterministic parameterized Playbooks. ${CANCEL_NOTE}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: ["list", "compile", "run", "inspect", "delete"],
+        },
+        id: { type: "string", description: "Playbook identifier." },
+        name: {
+          type: "string",
+          description: "Human-readable name for compile.",
+        },
+        description: {
+          type: "string",
+          description: "Summary description for compile.",
+        },
+        domainPattern: {
+          type: "string",
+          description: "URL glob pattern for compile.",
+        },
+        params: {
+          type: "array",
+          items: { type: "string" },
+          description: "Declared parameter names for compile.",
+        },
+        steps: {
+          type: "array",
+          maxItems: 50,
+          items: { type: "object" },
+          description: "Ordered Playbook steps for compile.",
+        },
+        runParams: {
+          type: "object",
+          description: "Runtime parameter values for run.",
+        },
+        stopOnError: { type: "boolean" },
+        autoHeal: { type: "boolean" },
+        page: locator.page,
+        space: locator.space,
+      },
+      required: ["action"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: "parallel",
+    description: `Concurrently extract, sense, or read up to 10 http/https URLs in bounded temporary tabs with automatic cleanup. ${CANCEL_NOTE}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        urls: {
+          type: "array",
+          maxItems: 10,
+          items: { type: "string" },
+          description: "Up to 10 http/https URLs to inspect concurrently.",
+        },
+        mode: {
+          type: "string",
+          enum: ["extract", "sense", "text"],
+        },
+        fields: {
+          type: "array",
+          items: { type: "string" },
+          maxItems: 40,
+          description: "Requested output field names when mode is extract.",
+        },
+        extractMode: {
+          type: "string",
+          enum: [
+            "auto",
+            "api_json",
+            "table",
+            "cards",
+            "article",
+            "links",
+            "forms",
+          ],
+          description: "Extraction strategy when mode is extract.",
+        },
+        profile: {
+          type: "string",
+          enum: ["lite", "balanced", "pro"],
+          description: "Sense tier when mode is sense.",
+        },
+        maxItems: { type: "integer", minimum: 1, maximum: 500 },
+        maxConcurrency: { type: "integer", minimum: 1, maximum: 5 },
+        maxTokens: { type: "integer", minimum: 100, maximum: 30000 },
+        timeoutMs: { type: "integer", minimum: 500, maximum: 55000 },
+        space: locator.space,
+      },
+      required: ["urls"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+  },
+  {
+    name: "diagnose",
+    description: `Diagnose stuck loops, human gates, blocking overlays, form validation errors, and network failures, or clear obstacles/history. ${CANCEL_NOTE}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: ["inspect", "clear_obstacles", "reset_history"],
+        },
+        maxDismiss: {
+          type: "integer",
+          minimum: 1,
+          maximum: 10,
+          description: "Maximum overlays to dismiss for clear_obstacles.",
+        },
+        page: locator.page,
+        space: locator.space,
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
   },
 ];
 

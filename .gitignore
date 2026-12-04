@@ -95,3 +95,6 @@ scripts/bench/artifacts/
 *.tgz
 *.log
 latest.json
+
+# Chrome theme extension cache
+Cached Theme.pak

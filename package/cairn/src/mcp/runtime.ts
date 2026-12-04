@@ -21,6 +21,12 @@ import {
   stopLinuxHost,
 } from "../linux/index.js";
 import { connectHost } from "../linux/client.js";
+import {
+  compilePlaybook,
+  getActionHistory,
+  getDefaultPlaybookStore,
+  toPlaybookSummary,
+} from "../agent-os/index.js";
 import type { McpCallContext, McpToolCallResult } from "./server.js";
 
 const APPROVAL_TIMEOUT_MS = 120_000;
@@ -322,6 +328,10 @@ export class McpRuntime {
     if (name === "browser") return this.browser(args);
     if (name === "task_space") return this.taskSpace(args);
     if (name === "tabs") return this.tabs(args);
+    if (name === "playbook")
+      return this.withSpace(this.queueKey(args), () => this.playbook(args));
+    if (name === "parallel")
+      return this.withSpace(this.queueKey(args), () => this.parallel(args));
     if (name === "screenshot" || name === "pdf")
       return this.withSpace(this.queueKey(args), () => this.media(name, args));
     const key = this.queueKey(args);
@@ -566,6 +576,9 @@ export class McpRuntime {
     if (name === "wait") return this.wait(page, args);
     if (name === "network") return this.network(page, args);
     if (name === "auth_state") return this.authState(page, args);
+    if (name === "sense") return this.sense(page, args);
+    if (name === "extract") return this.extract(page, args);
+    if (name === "diagnose") return this.diagnose(page, args);
     return failure("EGO_MCP_FAILED", `unknown tool: ${name}`);
   }
 
@@ -627,6 +640,36 @@ export class McpRuntime {
         ...(result?.error ? { isError: true } : {}),
       };
     }
+    if (
+      args.intent !== undefined ||
+      args.autoDismiss !== undefined ||
+      args.verify !== undefined
+    ) {
+      if (typeof page.actIntent !== "function")
+        return failure(
+          "EGO_UNSUPPORTED",
+          "this Page does not support intent actions",
+        );
+      const result = await page.actIntent({
+        kind: String(args.kind),
+        ...(args.target !== undefined ? { target: String(args.target) } : {}),
+        ...(args.intent !== undefined ? { intent: args.intent } : {}),
+        ...(args.value !== undefined ? { value: String(args.value) } : {}),
+        ...(typeof args.key === "string" ? { key: args.key } : {}),
+        ...(args.button ? { button: args.button } : {}),
+        ...(args.action === "submit" ? { action: "submit" } : {}),
+        ...(args.autoDismiss !== undefined
+          ? { autoDismiss: Boolean(args.autoDismiss) }
+          : {}),
+        ...(args.heal !== undefined ? { heal: Boolean(args.heal) } : {}),
+        ...(args.settle !== undefined ? { settle: Boolean(args.settle) } : {}),
+        ...(args.verify ? { verify: args.verify } : {}),
+      });
+      return {
+        ...text(result),
+        ...(result?.ok === false ? { isError: true } : {}),
+      };
+    }
     const kind = String(args.kind);
     const target = String(args.target ?? "");
     const value = args.value;
@@ -682,6 +725,31 @@ export class McpRuntime {
   }
 
   private async fillForm(page: any, args: Record<string, unknown>) {
+    if (args.smartData !== undefined) {
+      if (typeof page.smartFill !== "function")
+        return failure(
+          "EGO_UNSUPPORTED",
+          "this Page does not support smartFill",
+        );
+      let submit: boolean | string | undefined;
+      if (typeof args.submit === "boolean" || typeof args.submit === "string") {
+        submit = args.submit;
+      } else if (args.submit && typeof args.submit === "object") {
+        submit = String((args.submit as Record<string, unknown>).target ?? "");
+      }
+      const result = await page.smartFill({
+        data: args.smartData,
+        ...(submit !== undefined ? { submit } : {}),
+        ...(args.autoDismiss !== undefined
+          ? { autoDismiss: Boolean(args.autoDismiss) }
+          : {}),
+        ...(args.verify ? { verify: args.verify } : {}),
+      });
+      return {
+        ...text(result),
+        ...(result?.ok === false ? { isError: true } : {}),
+      };
+    }
     const fields = Array.isArray(args.fields) ? args.fields : [];
     let completed = 0;
     try {
@@ -765,6 +833,63 @@ export class McpRuntime {
   }
 
   private async network(page: any, args: Record<string, unknown>) {
+    if (args.op === "discover") {
+      if (typeof page.discoverApis !== "function")
+        return failure(
+          "EGO_UNSUPPORTED",
+          "this Page does not support API discovery",
+        );
+      const filter =
+        args.filter && typeof args.filter === "object"
+          ? (args.filter as Record<string, unknown>)
+          : undefined;
+      const result = await page.discoverApis({
+        ...(args.since !== undefined ? { since: args.since } : {}),
+        ...(args.maxEndpoints !== undefined
+          ? { maxEndpoints: Number(args.maxEndpoints) }
+          : {}),
+        ...(args.minScore !== undefined
+          ? { minScore: Number(args.minScore) }
+          : {}),
+        ...(typeof filter?.includeNoise === "boolean"
+          ? { includeNoise: filter.includeNoise }
+          : {}),
+      });
+      return text(result);
+    }
+    if (args.op === "query") {
+      if (typeof page.queryApi !== "function")
+        return failure(
+          "EGO_UNSUPPORTED",
+          "this Page does not support API querying",
+        );
+      const result = await page.queryApi({
+        ...(typeof args.id === "string" && args.id
+          ? { requestId: args.id }
+          : {}),
+        ...(typeof args.pattern === "string" && args.pattern
+          ? { pattern: args.pattern }
+          : {}),
+        ...(typeof args.arrayPath === "string" && args.arrayPath
+          ? { arrayPath: args.arrayPath }
+          : {}),
+        ...(Array.isArray(args.pick) ? { pick: args.pick.map(String) } : {}),
+        ...(args.where &&
+        typeof args.where === "object" &&
+        !Array.isArray(args.where)
+          ? { where: args.where }
+          : {}),
+        ...(args.limit !== undefined ? { limit: Number(args.limit) } : {}),
+        ...(args.offset !== undefined ? { offset: Number(args.offset) } : {}),
+        ...(args.maxBytes !== undefined
+          ? { maxBytes: Number(args.maxBytes) }
+          : {}),
+      });
+      return {
+        ...text(result),
+        ...(result?.ok === false ? { isError: true } : {}),
+      };
+    }
     if (args.op === "body") {
       const id = typeof args.id === "string" ? args.id : "";
       if (!id) return failure("EGO_MCP_BAD_ARGS", "network body requires id");
@@ -794,6 +919,242 @@ export class McpRuntime {
       ...(result.note ? { note: result.note } : {}),
     });
     return untrusted("network:", textResult);
+  }
+
+  private async sense(page: any, args: Record<string, unknown>) {
+    if (typeof page.sense !== "function")
+      return failure("EGO_UNSUPPORTED", "this Page does not support sense");
+    const readOnly = this.env.EGO_MCP_READONLY === "1";
+    if (readOnly && args.autoDismiss === true)
+      return failure(
+        "EGO_POLICY_DENIED",
+        "autoDismiss is unavailable when EGO_MCP_READONLY=1",
+      );
+    const result = await page.sense({
+      ...(args.profile ? { profile: args.profile } : {}),
+      autoDismiss: readOnly ? false : Boolean(args.autoDismiss),
+      ...(args.maxTokens !== undefined
+        ? { maxTokens: Number(args.maxTokens) }
+        : {}),
+      ...(args.includeApis !== undefined
+        ? { includeApis: Boolean(args.includeApis) }
+        : {}),
+      ...(args.includeForms !== undefined
+        ? { includeForms: Boolean(args.includeForms) }
+        : {}),
+      ...(args.includePlaybooks !== undefined
+        ? { includePlaybooks: Boolean(args.includePlaybooks) }
+        : {}),
+    });
+    return text(result);
+  }
+
+  private async extract(page: any, args: Record<string, unknown>) {
+    if (typeof page.extract !== "function")
+      return failure("EGO_UNSUPPORTED", "this Page does not support extract");
+    const readOnly = this.env.EGO_MCP_READONLY === "1";
+    const paginate =
+      args.paginate && typeof args.paginate === "object"
+        ? (args.paginate as Record<string, unknown>)
+        : undefined;
+    if (
+      readOnly &&
+      paginate &&
+      (paginate.nextTarget ||
+        Boolean(paginate.scroll) ||
+        Number(paginate.maxPages ?? 1) > 1)
+    )
+      return failure(
+        "EGO_POLICY_DENIED",
+        "multi-page pagination is unavailable when EGO_MCP_READONLY=1",
+      );
+    const result = await page.extract({
+      ...(args.mode ? { mode: args.mode } : {}),
+      ...(Array.isArray(args.fields)
+        ? { fields: args.fields.map(String) }
+        : {}),
+      ...(typeof args.query === "string" ? { query: args.query } : {}),
+      ...(args.maxItems !== undefined
+        ? { maxItems: Number(args.maxItems) }
+        : {}),
+      ...(args.maxTokens !== undefined
+        ? { maxTokens: Number(args.maxTokens) }
+        : {}),
+      ...(paginate ? { paginate } : {}),
+      ...(typeof args.dedupeBy === "string" && args.dedupeBy
+        ? { dedupeBy: args.dedupeBy }
+        : {}),
+      ...(args.includeUrls !== undefined
+        ? { includeUrls: Boolean(args.includeUrls) }
+        : {}),
+    });
+    return text(result);
+  }
+
+  private async diagnose(page: any, args: Record<string, unknown>) {
+    const action = String(args.action ?? "inspect");
+    if (action === "clear_obstacles") {
+      if (this.env.EGO_MCP_READONLY === "1")
+        return failure(
+          "EGO_POLICY_DENIED",
+          "clear_obstacles is unavailable when EGO_MCP_READONLY=1",
+        );
+      if (typeof page.dismissObstacles !== "function")
+        return failure(
+          "EGO_UNSUPPORTED",
+          "this Page does not support dismissObstacles",
+        );
+      return text(
+        await page.dismissObstacles({
+          ...(args.maxDismiss !== undefined
+            ? { maxDismiss: Number(args.maxDismiss) }
+            : {}),
+        }),
+      );
+    }
+    if (action === "reset_history") {
+      const spaceKey = `${page.spaceId ?? this.space?.spaceId ?? "default"}:${page.label ?? this.pageLabel ?? "p1"}`;
+      getActionHistory().clear(spaceKey);
+      return text({ cleared: true, spaceKey });
+    }
+    if (action === "inspect") {
+      if (typeof page.diagnose !== "function")
+        return failure(
+          "EGO_UNSUPPORTED",
+          "this Page does not support diagnose",
+        );
+      return text(await page.diagnose());
+    }
+    return failure(
+      "EGO_INVALID_ARGUMENT",
+      `unknown diagnose action: ${action}`,
+    );
+  }
+
+  private async playbook(
+    args: Record<string, unknown>,
+  ): Promise<McpToolCallResult> {
+    const action = String(args.action ?? "");
+    const store = getDefaultPlaybookStore(this.env);
+    if (action === "list") {
+      return text({ playbooks: store.list().map(toPlaybookSummary) });
+    }
+    if (action === "inspect") {
+      const id = typeof args.id === "string" ? args.id : "";
+      if (!id)
+        return failure("EGO_INVALID_ARGUMENT", "playbook inspect requires id");
+      const pb = store.get(id);
+      if (!pb)
+        return failure("EGO_INVALID_ARGUMENT", `playbook not found: ${id}`);
+      return text(pb);
+    }
+    if (action === "delete") {
+      const id = typeof args.id === "string" ? args.id : "";
+      if (!id)
+        return failure("EGO_INVALID_ARGUMENT", "playbook delete requires id");
+      return text({ deleted: store.delete(id), id });
+    }
+    if (action === "compile") {
+      const name = typeof args.name === "string" ? args.name : "";
+      const domainPattern =
+        typeof args.domainPattern === "string" ? args.domainPattern : "";
+      const steps = Array.isArray(args.steps) ? args.steps : undefined;
+      if (!name || !domainPattern || !steps)
+        return failure(
+          "EGO_INVALID_ARGUMENT",
+          "playbook compile requires name, domainPattern, and steps",
+        );
+      const compiled = compilePlaybook({
+        ...(typeof args.id === "string" && args.id ? { id: args.id } : {}),
+        name,
+        ...(typeof args.description === "string"
+          ? { description: args.description }
+          : {}),
+        domainPattern,
+        ...(Array.isArray(args.params)
+          ? { params: args.params.map(String) }
+          : {}),
+        steps: steps as any,
+      });
+      return text(store.save(compiled));
+    }
+    if (action === "run") {
+      const id = typeof args.id === "string" ? args.id : "";
+      if (!id)
+        return failure("EGO_INVALID_ARGUMENT", "playbook run requires id");
+      const { page } = await this.resolvePage(args);
+      if (typeof page.runPlaybook !== "function")
+        return failure(
+          "EGO_UNSUPPORTED",
+          "this Page does not support runPlaybook",
+        );
+      const result = await page.runPlaybook({
+        id,
+        ...(args.runParams &&
+        typeof args.runParams === "object" &&
+        !Array.isArray(args.runParams)
+          ? { params: args.runParams }
+          : {}),
+        ...(args.stopOnError !== undefined
+          ? { stopOnError: Boolean(args.stopOnError) }
+          : {}),
+        ...(args.autoHeal !== undefined
+          ? { autoHeal: Boolean(args.autoHeal) }
+          : {}),
+      });
+      return {
+        ...text(result),
+        ...(result?.ok === false ? { isError: true } : {}),
+      };
+    }
+    return failure(
+      "EGO_INVALID_ARGUMENT",
+      `unknown playbook action: ${action}`,
+    );
+  }
+
+  private async parallel(
+    args: Record<string, unknown>,
+  ): Promise<McpToolCallResult> {
+    const task = await this.resolveTask(args);
+    if (typeof task.parallel !== "function")
+      return failure(
+        "EGO_UNSUPPORTED",
+        "this TaskSpace does not support parallel execution",
+      );
+    const urls = Array.isArray(args.urls) ? args.urls.map(String) : [];
+    const extractOpts: Record<string, unknown> = {
+      ...(args.extractMode ? { mode: args.extractMode } : {}),
+      ...(Array.isArray(args.fields)
+        ? { fields: args.fields.map(String) }
+        : {}),
+      ...(args.maxItems !== undefined
+        ? { maxItems: Number(args.maxItems) }
+        : {}),
+    };
+    const senseOpts: Record<string, unknown> = {
+      ...(args.profile ? { profile: args.profile } : {}),
+      autoDismiss: false,
+    };
+    const result = await task.parallel({
+      urls,
+      ...(args.mode ? { mode: args.mode } : {}),
+      ...(Object.keys(extractOpts).length > 0 ? { extract: extractOpts } : {}),
+      ...(args.profile ? { sense: senseOpts } : {}),
+      ...(args.maxConcurrency !== undefined
+        ? { maxConcurrency: Number(args.maxConcurrency) }
+        : {}),
+      ...(args.maxTokens !== undefined
+        ? { maxTokens: Number(args.maxTokens) }
+        : {}),
+      ...(args.timeoutMs !== undefined
+        ? { timeoutMs: Number(args.timeoutMs) }
+        : {}),
+    });
+    return {
+      ...text(result),
+      ...(result?.ok === false ? { isError: true } : {}),
+    };
   }
 
   private async media(

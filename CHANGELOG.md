@@ -7,6 +7,20 @@ Cairn releases use `0.N.M`. The harness API and the printed Skill guide keep
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
+## 0.4.0 - 2026-12-04
+
+- **Agent-OS Cognitive Super-Browser (`package/cairn/src/agent-os/`)**:
+  - `page.sense({ profile: "lite" | "balanced" | "pro", autoDismiss })`: deterministic sub-50ms page archetype classification, obstacle detection, form schema extraction, live API discovery, hidden prompt-injection scanning with boundary escaping, human-gate detection (clean handoff, never bypasses), and tier-adaptive compact digests (`<= 450` tokens in `lite` profile).
+  - `page.discoverApis()` / `page.queryApi()`: automatic XHR/fetch/GraphQL JSON schema inference, analytics noise filtering, field projection, and defensive secret stripping.
+  - `page.extract({ mode, fields, paginate, maxItems, maxTokens })`: deterministic API-first -> JSON-LD -> Table -> Repeating-Card -> Clean Article Markdown extractor with built-in multi-page auto-pagination and deduplication in one call.
+  - `page.actIntent()`, `page.smartFill()`, and `page.dismissObstacles()`: natural intent target scoring with ambiguity safety gate, safe non-destructive obstacle shield (strictly refusing payment/delete/auth/CAPTCHA dialogs), semantic form auto-mapping with credential redaction and validation error reporting, and transactional post-condition verification.
+  - `task.playbook()` / `page.runPlaybook()`: parameterized zero-turn deterministic Playbook compiler, `0o600` atomic store, built-in playbooks, and self-healing runner preserving `{{cred:...}}` host-side secret resolution.
+  - `task.parallel({ urls, mode, maxConcurrency, maxTokens })`: single-call multi-page parallel fan-out with strict `http`/`https` scheme validation, bounded concurrency, and guaranteed tab cleanup.
+  - `page.diagnose()`: per-space action history ring buffer, stuck-loop detection, human-gate handoff recommendations, and concrete next-call recovery plans.
+- **MCP Super-Surface (17 tools)**: adds `sense`, `extract`, `playbook`, `parallel`, and `diagnose`, plus backward-compatible enhancements to `act`, `fill_form`, and `network`, maintaining `assertSafeToolSurface` and `CAIRN_MCP_READONLY=1` read-only enforcement.
+- **Same-Space RWLock Priority Scheduler (`src/linux/host.ts`)**: concurrent read-only operations inside one task space (`EGO_SPACE_READ_CONCURRENCY`, default 6), exclusive write serialization, and `interactive > normal > bulk` priority with aging.
+- **CLI E2E Parity & Benchmarks**: `cairn nodejs --sdk-path <bundle>` and `-e`/`--eval` support in `src/run.ts`; upgraded Agent-OS telemetry view in `assets/home.html`; deterministic 6-scenario `npm run bench:agent` and `npm run agent-os:e2e` suites.
+
 ## 0.3.0 - 2026-12-04
 
 - Action receipts carry DOM-delta diffs: `diff:true` (or `CAIRN_ACTION_DIFF=1`)

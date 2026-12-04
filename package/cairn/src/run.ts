@@ -1,4 +1,7 @@
-import { readFile } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
+import { resolve } from "node:path";
+import { Readable } from "node:stream";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   linuxHostStatus,
   openLinuxWindow,
@@ -63,10 +66,13 @@ Typical usage:
   console.log(await page.snapshot())
   JS
 
+  cairn nodejs [--sdk-path <bundle>] [-e <code>]
+
 Helpers are pre-imported and the browser connection is prepared automatically.
 The upstream EGO_* environment variables keep their names for compatibility.
 
 Commands:
+  cairn nodejs     execute JS from stdin or -e <code> (supports --sdk-path)
   cairn mcp        serve browser tools over MCP stdio
   cairn skill      print the usage guide
   cairn --version  print the Cairn version (-v and version also work)
@@ -92,6 +98,7 @@ export const USAGE = `Usage:
   console.log(await page.snapshot())
   JS
 
+  cairn nodejs [--sdk-path <path>] [-e <code>]
   cairn open [URL]
   cairn theme [system|light|dark]
   cairn doctor [--json] [--strict]
@@ -206,22 +213,137 @@ export async function runMain(options: RunMainOptions = {}) {
     );
     return 0;
   }
-  if (argv.length > 0 && !(argv.length === 1 && argv[0] === "nodejs")) {
-    write(stderr, USAGE);
+  const parsed = parseScriptArgs(argv);
+  if (parsed.kind === "help") {
+    write(stdout, HELP);
+    return 0;
+  }
+  if (parsed.kind === "error") {
+    write(stderr, parsed.message);
     return 2;
   }
 
+  let externalSdk:
+    | {
+        resolvedPath: string;
+        targetReal: string;
+      }
+    | undefined;
+  if (parsed.sdkPath !== undefined) {
+    const resolvedPath = resolve(parsed.sdkPath);
+    let fileStat;
+    try {
+      fileStat = await stat(resolvedPath);
+    } catch (error: any) {
+      write(
+        stderr,
+        `cairn: SDK bundle not found at ${resolvedPath}: ${error?.message ?? error}\n`,
+      );
+      return 1;
+    }
+    if (!fileStat.isFile()) {
+      write(stderr, `cairn: SDK path is not a file: ${resolvedPath}\n`);
+      return 1;
+    }
+    const selfReal = await realpath(fileURLToPath(import.meta.url)).catch(() =>
+      fileURLToPath(import.meta.url),
+    );
+    const targetReal = await realpath(resolvedPath).catch(() => resolvedPath);
+    if (targetReal !== selfReal) {
+      externalSdk = { resolvedPath, targetReal };
+    }
+  }
+
   const code =
-    options.stdinText !== undefined
-      ? options.stdinText
-      : await readAll(options.stdin || processStdin);
+    parsed.evalCode !== undefined
+      ? parsed.evalCode
+      : options.stdinText !== undefined
+        ? options.stdinText
+        : await readAll(options.stdin || processStdin);
   if (!code.trim()) {
     write(stderr, USAGE);
     return 2;
   }
 
+  if (externalSdk) {
+    const sdkModule = (await import(
+      pathToFileURL(externalSdk.targetReal).href
+    )) as {
+      runMain?: (opts: RunMainOptions) => Promise<number | undefined>;
+    };
+    if (typeof sdkModule?.runMain !== "function") {
+      write(
+        stderr,
+        `cairn: SDK bundle at ${externalSdk.resolvedPath} does not export runMain\n`,
+      );
+      return 1;
+    }
+    const exitCode = await sdkModule.runMain({
+      argv: [],
+      stdout,
+      stderr,
+      stdin: Readable.from([code]),
+      stdinText: code,
+    });
+    return typeof exitCode === "number" ? exitCode : 0;
+  }
+
   await execute(code, stdout);
   return 0;
+}
+
+type ParsedScriptArgs =
+  | { kind: "help" }
+  | { kind: "error"; message: string }
+  | { kind: "run"; sdkPath?: string; evalCode?: string };
+
+function parseScriptArgs(argv: string[]): ParsedScriptArgs {
+  const args = argv[0] === "nodejs" ? argv.slice(1) : argv;
+  let sdkPath: string | undefined;
+  let evalCode: string | undefined;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === "-h" || arg === "--help") {
+      return { kind: "help" };
+    }
+    if (arg === "--sdk-path") {
+      if (i + 1 >= args.length || !args[i + 1]) {
+        return {
+          kind: "error",
+          message: "cairn: --sdk-path requires a path\n",
+        };
+      }
+      sdkPath = args[++i];
+      continue;
+    }
+    if (arg.startsWith("--sdk-path=")) {
+      const value = arg.slice("--sdk-path=".length);
+      if (!value) {
+        return {
+          kind: "error",
+          message: "cairn: --sdk-path requires a path\n",
+        };
+      }
+      sdkPath = value;
+      continue;
+    }
+    if (arg === "-e" || arg === "--eval") {
+      if (i + 1 >= args.length) {
+        return {
+          kind: "error",
+          message: `cairn: ${arg} requires a JavaScript argument\n`,
+        };
+      }
+      evalCode = args[++i];
+      continue;
+    }
+    if (arg.startsWith("--eval=")) {
+      evalCode = arg.slice("--eval=".length);
+      continue;
+    }
+    return { kind: "error", message: USAGE };
+  }
+  return { kind: "run", sdkPath, evalCode };
 }
 
 async function execute(code: string, stdout: WritableLike) {

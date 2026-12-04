@@ -105,6 +105,264 @@ import {
 import { AuditLog, redactPath } from "../security/audit.js";
 import { runtimeStateDir } from "../env.js";
 
+export type SpaceRequestKind = "read" | "write";
+export type SpacePriority = "interactive" | "normal" | "bulk";
+
+const PRIORITY_RANK: Record<SpacePriority, number> = {
+  bulk: 0,
+  normal: 1,
+  interactive: 2,
+};
+
+const READ_HOST_METHODS = new Set([
+  "snapshot",
+  "listTabs",
+  "listTaskSpaces",
+  "getTaskSpace",
+  "listProfiles",
+  "getPolicy",
+  "listCredentialNames",
+  "quotaStatus",
+  "quota",
+  "dialogs",
+  "downloadStats",
+  "downloadInfo",
+  "workspaceLockList",
+  "checkTaskSpaceCompletion",
+]);
+
+const READ_CDP_METHODS = new Set([
+  "DOM.getDocument",
+  "DOM.getBoxModel",
+  "Page.captureScreenshot",
+  "Page.printToPDF",
+  "Network.getResponseBody",
+  "Target.getTargets",
+]);
+
+export function classifySpaceRequest(request: any): SpaceRequestKind {
+  const method = String(request?.method ?? "");
+  if (READ_HOST_METHODS.has(method)) return "read";
+  if (method === "cdp") {
+    const cdpArg = request?.args?.[0];
+    const cdpMethod = String(cdpArg?.method ?? "");
+    if (
+      READ_CDP_METHODS.has(cdpMethod) ||
+      cdpMethod.startsWith("Accessibility.")
+    ) {
+      return "read";
+    }
+    if (
+      cdpMethod === "Runtime.evaluate" &&
+      (cdpArg?.readOnly === true || cdpArg?.params?.readOnly === true)
+    ) {
+      return "read";
+    }
+  }
+  return "write";
+}
+
+export function normalizeSpacePriority(value: unknown): SpacePriority {
+  if (value === "interactive" || value === "bulk" || value === "normal") {
+    return value;
+  }
+  return "normal";
+}
+
+export function resolveSpaceReadConcurrency(
+  env: NodeJS.ProcessEnv = process.env,
+): number {
+  const raw = Number(env.EGO_SPACE_READ_CONCURRENCY);
+  if (Number.isInteger(raw) && raw >= 1) return raw;
+  return 6;
+}
+
+type SpaceWaiter = {
+  kind: SpaceRequestKind;
+  basePriority: number;
+  enqueuedAt: number;
+  seq: number;
+  cancelled: boolean;
+  grant: () => void;
+  reject: (error: Error) => void;
+};
+
+type SpaceLaneState = {
+  activeReaders: number;
+  activeWriter: boolean;
+  queue: SpaceWaiter[];
+};
+
+export interface SpaceSchedulerOptions {
+  readConcurrency?: number;
+  agingIntervalMs?: number;
+  now?: () => number;
+}
+
+export interface SpaceScheduleOptions {
+  kind: SpaceRequestKind;
+  priority?: SpacePriority;
+  onStart?: () => void;
+  onCancelHook?: (cancelFn: (error?: Error) => void) => void;
+}
+
+/**
+ * Per-space read-write priority scheduler.
+ *
+ * Multiple read requests execute concurrently up to `readConcurrency` (default
+ * 6 via `EGO_SPACE_READ_CONCURRENCY`). Writes wait for active readers to drain,
+ * execute exclusively, and block newer lower-or-equal priority readers to prevent
+ * writer starvation. Queued items age by +1 priority tier every `agingIntervalMs`
+ * (default 10_000ms) so bulk tasks never starve.
+ */
+export class SpaceScheduler {
+  private lanes = new Map<string, SpaceLaneState>();
+  private seq = 0;
+  private readonly fixedReadConcurrency?: number;
+  private readonly agingIntervalMs: number;
+  private readonly now: () => number;
+
+  constructor(options: SpaceSchedulerOptions = {}) {
+    this.fixedReadConcurrency =
+      typeof options.readConcurrency === "number" &&
+      Number.isInteger(options.readConcurrency) &&
+      options.readConcurrency >= 1
+        ? options.readConcurrency
+        : undefined;
+    this.agingIntervalMs =
+      typeof options.agingIntervalMs === "number" && options.agingIntervalMs > 0
+        ? options.agingIntervalMs
+        : 10_000;
+    this.now = options.now ?? Date.now;
+  }
+
+  stats(laneKey: string) {
+    const lane = this.lanes.get(laneKey);
+    return {
+      activeReaders: lane?.activeReaders ?? 0,
+      activeWriter: lane?.activeWriter ?? false,
+      queued: lane?.queue.length ?? 0,
+    };
+  }
+
+  async schedule<T>(
+    laneKey: string,
+    options: SpaceScheduleOptions,
+    task: () => Promise<T>,
+  ): Promise<T> {
+    let lane = this.lanes.get(laneKey);
+    if (!lane) {
+      lane = { activeReaders: 0, activeWriter: false, queue: [] };
+      this.lanes.set(laneKey, lane);
+    }
+    const waiter: SpaceWaiter = {
+      kind: options.kind,
+      basePriority: PRIORITY_RANK[normalizeSpacePriority(options.priority)],
+      enqueuedAt: this.now(),
+      seq: ++this.seq,
+      cancelled: false,
+      grant: () => {},
+      reject: () => {},
+    };
+    const acquired = new Promise<void>((resolve, reject) => {
+      waiter.grant = resolve;
+      waiter.reject = reject;
+    });
+    options.onCancelHook?.((error?: Error) => {
+      if (waiter.cancelled) return;
+      waiter.cancelled = true;
+      const currentLane = this.lanes.get(laneKey);
+      if (!currentLane) return;
+      const idx = currentLane.queue.indexOf(waiter);
+      if (idx >= 0) {
+        currentLane.queue.splice(idx, 1);
+        waiter.reject(
+          error ??
+            Object.assign(new Error("request cancelled while queued"), {
+              error_code: "EGO_CANCELLED",
+            }),
+        );
+        this.pump(laneKey);
+      }
+    });
+    lane.queue.push(waiter);
+    this.pump(laneKey);
+    await acquired;
+    try {
+      options.onStart?.();
+      return await task();
+    } finally {
+      this.release(laneKey, options.kind);
+    }
+  }
+
+  private readCap(): number {
+    return this.fixedReadConcurrency ?? resolveSpaceReadConcurrency();
+  }
+
+  private effectivePriority(waiter: SpaceWaiter, nowMs: number): number {
+    const waited = Math.max(0, nowMs - waiter.enqueuedAt);
+    const boost = Math.floor(waited / this.agingIntervalMs);
+    return waiter.basePriority + boost;
+  }
+
+  private pickBestIndex(queue: SpaceWaiter[], nowMs: number): number {
+    let bestIdx = 0;
+    let bestScore = this.effectivePriority(queue[0], nowMs);
+    let bestSeq = queue[0].seq;
+    for (let i = 1; i < queue.length; i += 1) {
+      const item = queue[i];
+      const score = this.effectivePriority(item, nowMs);
+      if (score > bestScore || (score === bestScore && item.seq < bestSeq)) {
+        bestIdx = i;
+        bestScore = score;
+        bestSeq = item.seq;
+      }
+    }
+    return bestIdx;
+  }
+
+  private release(laneKey: string, kind: SpaceRequestKind) {
+    const lane = this.lanes.get(laneKey);
+    if (!lane) return;
+    if (kind === "read") {
+      lane.activeReaders = Math.max(0, lane.activeReaders - 1);
+    } else {
+      lane.activeWriter = false;
+    }
+    this.pump(laneKey);
+  }
+
+  private pump(laneKey: string) {
+    const lane = this.lanes.get(laneKey);
+    if (!lane) return;
+    const cap = this.readCap();
+    while (!lane.activeWriter && lane.queue.length > 0) {
+      const nowMs = this.now();
+      const bestIdx = this.pickBestIndex(lane.queue, nowMs);
+      const next = lane.queue[bestIdx];
+      if (next.kind === "write") {
+        if (lane.activeReaders > 0) break;
+        lane.queue.splice(bestIdx, 1);
+        lane.activeWriter = true;
+        next.grant();
+        break;
+      }
+      if (lane.activeReaders >= cap) break;
+      lane.queue.splice(bestIdx, 1);
+      lane.activeReaders += 1;
+      next.grant();
+    }
+    if (
+      lane.activeReaders === 0 &&
+      !lane.activeWriter &&
+      lane.queue.length === 0
+    ) {
+      this.lanes.delete(laneKey);
+    }
+  }
+}
+
 type Session = {
   spaceId: number;
   targetId: string;
@@ -230,6 +488,7 @@ export class LinuxHost {
   private themeHandler?: (mode: ThemeMode) => Promise<ThemeApplyResult>;
   private lanes = new Map<string, Promise<unknown>>();
   private controlTail: Promise<unknown> = Promise.resolve();
+  private spaceScheduler = new SpaceScheduler();
   private inflight = new Map<
     Client,
     Map<
@@ -239,6 +498,7 @@ export class LinuxHost {
         started: boolean;
         abort?: () => void;
         reject?: (error: any) => void;
+        cancelQueued?: (error?: Error) => void;
         method: string;
         spaceId: number | null;
       }
@@ -1987,6 +2247,9 @@ export class LinuxHost {
     };
     const { method, sessionId } = message;
     const params = { ...(message.params ?? {}) };
+    if (method === "Runtime.evaluate" && "readOnly" in params) {
+      delete params.readOnly;
+    }
     if (typeof method !== "string") invalid("CDP method required");
     await this.enforceCdpPolicy(spaceId, method, params);
     let session: Session | undefined;
@@ -2850,16 +3113,30 @@ export class LinuxHost {
       request.method === "workspaceLockAcquire"
         ? `workspace-lock:${String(request.args?.[0] ?? "")}`
         : null;
+    const globalMode = process.env.EGO_QUEUE_MODE === "global";
+    const cdpMethod =
+      request.method === "cdp" ? String(request.args?.[0]?.method ?? "") : "";
+    const cdpDomain = cdpMethod.includes(".") ? cdpMethod.split(".")[0] : "";
+    const isUrgentDialog =
+      request.method === "cdp" && cdpMethod === "Page.handleJavaScriptDialog";
+    const isUnsupportedCdpDomain =
+      request.method === "cdp" &&
+      Boolean(cdpMethod) &&
+      !cdpMethod.startsWith("Target.") &&
+      !cdpMethod.startsWith("Browser.") &&
+      !sessionDomains.has(cdpDomain);
+    const isSpaceControl = [
+      "handOffTaskSpace",
+      "completeTaskSpace",
+      "closeTaskSpace",
+    ].includes(request.method);
     const control =
-      process.env.EGO_QUEUE_MODE === "global" ||
+      globalMode ||
       (spaceId === null && !lockLane) ||
+      isSpaceControl ||
       ["hello", "stop", "listTaskSpaces", "createTaskSpace"].includes(
         request.method,
       );
-    const laneKey = control ? "control" : (lockLane ?? `space:${spaceId}`);
-    const tail = control
-      ? this.controlTail
-      : (this.lanes.get(laneKey) ?? Promise.resolve());
     const record = this.trackRequest(client, request, spaceId);
     const queuedAt = Date.now();
     const progress = setInterval(() => {
@@ -2877,41 +3154,90 @@ export class LinuxHost {
     });
     record.reject = (error) => cancelReject?.(error);
     cancelled.catch(() => {});
+
+    const runDispatched = async () => {
+      clearInterval(progress);
+      if (record.cancelled)
+        throw Object.assign(new Error("request cancelled while queued"), {
+          error_code: "EGO_CANCELLED",
+        });
+      record.started = true;
+      const timeoutMs = this.requestTimeout(request);
+      let timer: NodeJS.Timeout | undefined;
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          record.abort?.();
+          reject(
+            Object.assign(new Error(`request timed out after ${timeoutMs}ms`), {
+              error_code: "EGO_OPERATION_FAILED",
+            }),
+          );
+        }, timeoutMs);
+      });
+      try {
+        return await Promise.race([
+          this.dispatch(client, request),
+          cancelled,
+          timeout,
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+        this.untrackRequest(client, request.id);
+      }
+    };
+
+    // Per-space RWLock + priority scheduling for all normal space-scoped calls
+    // (including `snapshot` and `cdp`, except urgent dialog dismissal and
+    // fast-fail unsupported CDP domains so modal alerts never deadlock).
+    if (
+      !globalMode &&
+      spaceId !== null &&
+      !lockLane &&
+      !control &&
+      !isUrgentDialog &&
+      !isUnsupportedCdpDomain
+    ) {
+      const kind = classifySpaceRequest(request);
+      const priority = normalizeSpacePriority(
+        request.priority ?? request.args?.[0]?.priority,
+      );
+      return this.spaceScheduler
+        .schedule(
+          `space:${spaceId}`,
+          {
+            kind,
+            priority,
+            onCancelHook: (cancelFn) => {
+              record.cancelQueued = cancelFn;
+            },
+          },
+          runDispatched,
+        )
+        .finally(() => {
+          clearInterval(progress);
+          this.untrackRequest(client, request.id);
+          this.persistSoon();
+        });
+    }
+
+    if (!globalMode && (isUrgentDialog || isUnsupportedCdpDomain)) {
+      return runDispatched().finally(() => {
+        clearInterval(progress);
+        this.untrackRequest(client, request.id);
+        this.persistSoon();
+      });
+    }
+
+    const laneKey = control ? "control" : (lockLane ?? `space:${spaceId}`);
+    const tail = control
+      ? this.controlTail
+      : (this.lanes.get(laneKey) ?? Promise.resolve());
     const job = tail
       .catch(() => {})
-      .then(async () => {
-        clearInterval(progress);
-        if (record.cancelled)
-          throw Object.assign(new Error("request cancelled while queued"), {
-            error_code: "EGO_CANCELLED",
-          });
-        record.started = true;
-        const timeoutMs = this.requestTimeout(request);
-        let timer: NodeJS.Timeout | undefined;
-        const timeout = new Promise((_, reject) => {
-          timer = setTimeout(() => {
-            record.abort?.();
-            reject(
-              Object.assign(
-                new Error(`request timed out after ${timeoutMs}ms`),
-                { error_code: "EGO_OPERATION_FAILED" },
-              ),
-            );
-          }, timeoutMs);
-        });
-        try {
-          return await Promise.race([
-            this.dispatch(client, request),
-            cancelled,
-            timeout,
-          ]);
-        } finally {
-          if (timer) clearTimeout(timer);
-          this.untrackRequest(client, request.id);
-        }
-      })
+      .then(runDispatched)
       .finally(() => {
         clearInterval(progress);
+        this.untrackRequest(client, request.id);
         this.persistSoon();
       });
     if (!["cdp", "snapshot"].includes(request.method)) {
@@ -2943,6 +3269,7 @@ export class LinuxHost {
       started: boolean;
       abort?: () => void;
       reject?: (error: any) => void;
+      cancelQueued?: (error?: Error) => void;
       method: string;
       spaceId: number | null;
     } = {
@@ -2975,12 +3302,19 @@ export class LinuxHost {
     if (!record) return { cancelled: false };
     record.cancelled = true;
     record.abort?.();
-    if (record.started)
+    if (record.started) {
       record.reject?.(
         Object.assign(new Error("request cancelled"), {
           error_code: "EGO_CANCELLED",
         }),
       );
+    } else {
+      record.cancelQueued?.(
+        Object.assign(new Error("request cancelled while queued"), {
+          error_code: "EGO_CANCELLED",
+        }),
+      );
+    }
     return { cancelled: true };
   }
   /** Storage-state bundles obey the rollback flag and the strict policy. */

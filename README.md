@@ -28,7 +28,7 @@ for agent-driven browsing; it records facts about each project, not a ranking.
 | Task space ownership             | `TaskSpace` and `Page` with agent/user ownership; CLI handoff and takeover                 | Isolated `BrowserContext` per test; no ownership model              | `BrowserContext` isolation; no ownership model            | One agent session controls tabs; no ownership model               | Spaces UI: each agent gets a space, the user can take over                   |
 | Snapshot diff and pruning        | `full`/`interactive`/`text` modes, token caps, diff snapshots, OOPIF, semantic compression | ARIA/accessibility snapshots; no diff or pruning modes              | `page.accessibility.snapshot()`; no diff or pruning modes | DOM/AX extraction for the model; no diff or pruning modes         | Structured page snapshot, including nested iframes                           |
 | Network observation              | Per-page XHR/fetch ring buffer, URL redaction, response bodies                             | Request/response events and HAR recording                           | Request interception and response events                  | Built on Playwright; no dedicated observation API documented      | Not documented in the public harness notes                                   |
-| MCP                              | Built-in stdio server with 12 tools (`cairn mcp`)                                          | Official `@playwright/mcp` server, separate package                 | No bundled MCP server                                     | Agent library; MCP via integrations                               | Not documented                                                               |
+| MCP                              | Built-in stdio server with 17 tools (`cairn mcp`, 12 core + 5 Agent-OS)                    | Official `@playwright/mcp` server, separate package                 | No bundled MCP server                                     | Agent library; MCP via integrations                               | Not documented                                                               |
 | Crash recovery                   | Host restores spaces, tabs and stale refs after `kill -9`                                  | Test runner restarts tests; no live-session recovery                | No live-session recovery                                  | Session ends with the process                                     | App-managed Spaces; recovery behavior not documented                         |
 | Security policy and credentials  | Host-side default-deny policy, `{{cred:...}}` refs, encrypted bundles, audit log           | No built-in action policy; `storageState` for auth state            | No built-in action policy; cookies API                    | No built-in action policy; uses the browser profile you provide   | Desktop permission prompts on macOS/Windows; no host policy layer documented |
 | Linux native                     | Native Linux x86_64 host and `.deb`                                                        | Cross-platform, including Linux                                     | Cross-platform, including Linux                           | Python, runs on Linux                                             | macOS/Windows app; Linux through this host                                   |
@@ -40,28 +40,29 @@ the retained contract.
 
 ## Features
 
-| Capability                                                                                           | Where                                                     |
-| ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Linux host: one Chrome per state directory, owned over `--remote-debugging-pipe` (no TCP debug port) | `src/linux/host.ts`, `cairn open/stop/status`             |
-| Snapshot modes (`full`, `interactive`, `text`), viewport-first capture, `maxTokens`, diff snapshots  | `page.snapshot({ mode, scope, maxTokens })`               |
-| Out-of-process iframe (OOPIF) snapshots, including nested frames                                     | `CAIRN_OOPIF_SNAPSHOT`, `frameId` on child refs           |
-| Semantic compression of text-only tables, lists and definition lists                                 | `CAIRN_SNAPSHOT_SEMANTIC`                                 |
-| Network observation: XHR/fetch list, redaction, response bodies                                      | `page.network()`, `page.responseBody()`                   |
-| MCP stdio server with 12 tools                                                                       | `cairn mcp`                                               |
-| Crash recovery: spaces, tabs and ref staleness survive `kill -9`                                     | `src/linux/supervisor.ts`, `instance-supervisor.ts`       |
-| Isolation modes: shared, ephemeral, process-per-profile, with queues, quotas and account locks       | `CAIRN_PROFILE_ISOLATION`, `src/linux/task-spaces.ts`     |
-| Host-side action policy, confirmed classes, credential references                                    | `CAIRN_BROWSER_SECURITY`, `src/security/action-policy.ts` |
-| Encrypted auth-state import/export (cookies, localStorage, sessionStorage)                           | `page.exportStorageState()`, `page.importStorageState()`  |
-| Read-only Neon telemetry overlay (state/intent/progress + DOM highlight) and set-of-marks screenshots | `page.overlay()`, `screenshot({ marks: true })`           |
-| Chrome version policy and diagnostics                                                                | `cairn doctor [--json] [--strict]`                        |
-| Action receipts with DOM-delta diffs, popups and dialogs                                             | `page.click(...)` with `diff: true` / `CAIRN_ACTION_DIFF=1` |
-| Action pipelines in one call                                                                         | `page.batch([{ action, ... }, ...])`                      |
-| Snapshot token budget in kilobytes                                                                   | `page.snapshot({ budgetKb })`                             |
-| Network-first extraction: wait for a matching XHR/fetch response                                     | `page.waitForNetworkResponse(pattern, options)`           |
-| Page prewarm: viewport snapshot and settle before the first action                                   | `page.prewarm({ timeout, mode, maxTokens })`             |
-| Cross-process workspace locks with TTL, wait and fencing                                             | `workspaceLock()`, `workspaceRenew()`, `workspaceUnlock()` |
-| Parallel reads across task spaces                                                                    | documented in the Skill guide (`page.*` on independent spaces) |
-| Layered graphite theme with semantic borders                                                         | `cairn theme`, `assets/home.html`                         |
+| Capability                                                                                                                                                          | Where                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Linux host: one Chrome per state directory, owned over `--remote-debugging-pipe` (no TCP debug port)                                                                | `src/linux/host.ts`, `cairn open/stop/status`                  |
+| Snapshot modes (`full`, `interactive`, `text`), viewport-first capture, `maxTokens`, diff snapshots                                                                 | `page.snapshot({ mode, scope, maxTokens })`                    |
+| Out-of-process iframe (OOPIF) snapshots, including nested frames                                                                                                    | `CAIRN_OOPIF_SNAPSHOT`, `frameId` on child refs                |
+| Semantic compression of text-only tables, lists and definition lists                                                                                                | `CAIRN_SNAPSHOT_SEMANTIC`                                      |
+| Network observation: XHR/fetch list, redaction, response bodies                                                                                                     | `page.network()`, `page.responseBody()`                        |
+| MCP stdio server with 17 tools (12 core enhanced + 5 Agent-OS: `sense`, `extract`, `playbook`, `parallel`, `diagnose`)                                              | `cairn mcp`                                                    |
+| Agent-OS super-tools (`sensePage`, `extractStructured`, `discoverApis`/`queryApi`, `smartFill`, `actWithIntent`, `runPlaybook`, `runParallelPages`, `diagnosePage`) | `src/agent-os/`, `npm run bench:agent`, `npm run agent-os:e2e` |
+| Crash recovery: spaces, tabs and ref staleness survive `kill -9`                                                                                                    | `src/linux/supervisor.ts`, `instance-supervisor.ts`            |
+| Isolation modes: shared, ephemeral, process-per-profile, with queues, quotas and account locks                                                                      | `CAIRN_PROFILE_ISOLATION`, `src/linux/task-spaces.ts`          |
+| Host-side action policy, confirmed classes, credential references                                                                                                   | `CAIRN_BROWSER_SECURITY`, `src/security/action-policy.ts`      |
+| Encrypted auth-state import/export (cookies, localStorage, sessionStorage)                                                                                          | `page.exportStorageState()`, `page.importStorageState()`       |
+| Read-only Neon telemetry overlay (state/intent/progress + DOM highlight) and set-of-marks screenshots                                                               | `page.overlay()`, `screenshot({ marks: true })`                |
+| Chrome version policy and diagnostics                                                                                                                               | `cairn doctor [--json] [--strict]`                             |
+| Action receipts with DOM-delta diffs, popups and dialogs                                                                                                            | `page.click(...)` with `diff: true` / `CAIRN_ACTION_DIFF=1`    |
+| Action pipelines in one call                                                                                                                                        | `page.batch([{ action, ... }, ...])`                           |
+| Snapshot token budget in kilobytes                                                                                                                                  | `page.snapshot({ budgetKb })`                                  |
+| Network-first extraction: wait for a matching XHR/fetch response                                                                                                    | `page.waitForNetworkResponse(pattern, options)`                |
+| Page prewarm: viewport snapshot and settle before the first action                                                                                                  | `page.prewarm({ timeout, mode, maxTokens })`                   |
+| Cross-process workspace locks with TTL, wait and fencing                                                                                                            | `workspaceLock()`, `workspaceRenew()`, `workspaceUnlock()`     |
+| Parallel reads across task spaces                                                                                                                                   | documented in the Skill guide (`page.*` on independent spaces) |
+| Layered graphite theme with semantic borders                                                                                                                        | `cairn theme`, `assets/home.html`                              |
 
 ## Architecture
 
@@ -111,9 +112,9 @@ cairn doctor
 Build and install a self-contained `.deb` (bundles its own Node runtime):
 
 ```bash
-CAIRN_DEB_VERSION=0.3.0 sh skills/ego-browser/scripts/build-deb.sh
-sudo dpkg -i ~/Downloads/cairn_0.3.0_amd64.deb
-sudo dpkg -i ~/Downloads/cairn-ego-compat_0.3.0_amd64.deb   # optional ego-browser shim
+CAIRN_DEB_VERSION=0.4.0 sh skills/ego-browser/scripts/build-deb.sh
+sudo dpkg -i ~/Downloads/cairn_0.4.0_amd64.deb
+sudo dpkg -i ~/Downloads/cairn-ego-compat_0.4.0_amd64.deb   # optional ego-browser shim
 cairn doctor
 ```
 
@@ -170,7 +171,7 @@ args = ["mcp"]
 ```
 
 Narrow it with `CAIRN_MCP_READONLY=1`, `CAIRN_MCP_TOOLS=snapshot,network`, or
-`CAIRN_MCP_DISABLE=1`. The 12 tools, their parameters, timeouts and error
+`CAIRN_MCP_DISABLE=1`. The 17 tools, their parameters, timeouts and error
 codes are documented in [docs/mcp.md](docs/mcp.md).
 
 ## Configuration
@@ -266,6 +267,18 @@ for the full threat model and the private reporting process.
   name on the tested Chrome build and are documented as unenforced.
 - `PDF` and `fill_form` exist in MCP but not as full `Page` APIs.
 
+## Cairn 0.4.0 Agent-OS
+
+Cairn 0.4.0 layers seven composable Agent-OS capabilities on top of the real-Chrome CDP runtime and 17-tool MCP surface:
+
+- **Single-pass `sense` (`lite` / `balanced` / `pro`)**: classifies page archetype, detects safe-to-dismiss overlays, scans visible and hidden DOM nodes for prompt-injection payloads, flags non-bypassable human gates (`handoff`), and summarizes forms, affordances, and APIs within a strict token budget.
+- **Schema-driven `extract`**: prioritizes clean JSON APIs and Schema.org JSON-LD before HTML tables, repeating card groups, and readable article Markdown, with built-in multi-page pagination and deduplication.
+- **Network-first `discoverApis` / `queryApi`**: filters telemetry/analytics beacons, ranks rich JSON/GraphQL endpoints, and slices/projects records while stripping sensitive keys.
+- **Intent-driven `smartFill` / `actWithIntent`**: auto-dismisses safe cookie/newsletter overlays, fuzzy-matches form fields (inputs, `<select>`, checkboxes), redacts sensitive values, and verifies post-conditions.
+- **Deterministic `playbooks`**: compiles parameterized multi-step flows (`goto`, `act`, `smartFill`, `extract`, `assert`) for single-round replay.
+- **Bounded `parallel` fan-out**: executes concurrent `extract`, `sense`, or `text` passes across URLs with strict token budgets and zero tab leaks.
+- **Stuck-loop and human-gate `diagnose`**: surfaces consecutive action loops, validation errors, 4xx/5xx failures, and CAPTCHA/MFA/OAuth/payment gates with structured `recommendedNextCalls`.
+
 ## Benchmarks
 
 Run from the SDK package directory (setup is in [CONTRIBUTING.md](CONTRIBUTING.md)):
@@ -273,9 +286,11 @@ Run from the SDK package directory (setup is in [CONTRIBUTING.md](CONTRIBUTING.m
 ```bash
 npm test                 # build, typecheck, node --test (unit + fixture + bench utils)
 npm run e2e              # real Chrome, self-contained fixture server
+npm run agent-os:e2e     # real Chrome E2E across all 7 Agent-OS pillars
 npm run mcp:e2e          # MCP over pipes
 npm run recovery:e2e     # kill Chrome and the host, assert recovery
 npm run bench            # fixture benchmark, JSON + Markdown report
+npm run bench:agent      # 6-scenario Agent-OS efficiency benchmark (legacy vs 0.3.0 vs 0.4.0)
 npm run bench:check      # quick run compared with scripts/bench/baseline.json
 ```
 
@@ -295,7 +310,7 @@ the committed fixture benchmark):
 The numbers above are the only ones this project claims; rerun the benchmark on
 your machine rather than reusing them.
 
-## 0.3.0 stability
+## 0.4.0 stability
 
 Stable under semantic compatibility (changes would be a breaking release):
 
