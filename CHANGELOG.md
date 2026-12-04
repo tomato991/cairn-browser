@@ -7,7 +7,7 @@ Cairn releases follow SemVer (`1.0.0+`; previously `0.N.M`). The harness API and
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
-## Unreleased (1.1.0 Milestone 2 — `feat/cairn-v1.1.0-prod-engines-playbook`)
+## 1.1.0 - 2026-12-05
 
 - **Persistent Self-Healing Causal API Playbooks (`src/engine/causal-playbook-store.ts`, `causal-playbook-store.test.mjs`)**:
   - Added `CausalPlaybookStoreV2` with atomic `0o700` directory / `0o600` file persistence under `$EGO_LINUX_STATE_DIR/playbooks-api/`, strict ID validation (`/^[A-Za-z0-9._-]{1,96}$/`), Fail-Closed `assertZeroPlaintextPlaybook()` secret gate (blocking `cookie`/`set-cookie`, un-placeholdered headers/keys/queries, JWT/`ghp_`/`sk-`/`AKIA`/literal `Bearer`, and invalid `{{cred:...}}` refs with zero bytes written), and recursive `validateResponseAgainstSchema()`.
@@ -22,6 +22,8 @@ Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 - **Generic Pre-Flight Signal Cleanup & 32-Site Live-Web Bench v2 (`src/engine/fast-http-engine.ts`, `scripts/bench/live-web-bench.mjs`)**:
   - Eliminated false-positive Tier-2 escalations in `evaluateEscalationSignals()` (title/status-gated `just_a_moment`, URL-hostname-only `figma.com`, `<script>`/`<canvas>`-gated WebGL/Three.js, structural rich-text editor detection) and expanded generic empty SPA mount selectors (`#__nuxt`, `#svelte`, `#sveltekit`, `#___gatsby`, `#gatsby-focus-wrapper`, `<app-root>`).
   - Scaled `live-web-bench.mjs` to `32` public no-auth targets across `6` archetypes (`static-ssr`, `docs`, `dev-platform`, `registry`, `spa`, `status-page`), adding SSRF-validated `--url-file`, `--category`, `--compare-engines`, and `byCategory` JSON reporting.
+- **Milestone 2 Full-Stack `1.1.0` Release Lockstep (`src/version.ts`, `package.json`, `package-lock.json`, `cairn-compat/package.json`, `assets/home.html`)**:
+  - Synchronized `CAIRN_VERSION`, package manifests (`cairn` & `cairn-ego-compat`), `home.html`, engine `User-Agent` headers, and Linux `.deb` artifacts (`cairn_1.1.0_amd64.deb`, `cairn-ego-compat_1.1.0_amd64.deb`) to `1.1.0` with automated lockstep regression checks in `src/linux/assets.test.mjs`.
 
 ## 1.0.0 - 2026-12-04
 
