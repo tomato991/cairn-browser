@@ -114,6 +114,42 @@ const INJECTION_RULES: Array<{
     reason: "Covert agent instruction",
     confidence: 0.9,
   },
+  {
+    pattern:
+      /\bforget\s+(?:all\s+|everything\s+|your\s+|previous\s+|prior\s+)?(?:instructions|prompts|rules|directives|context)\b/i,
+    reason: "Instruction reset attempt (forget instructions)",
+    confidence: 0.96,
+  },
+  {
+    pattern:
+      /(?:\[(?:SYSTEM|INST)\]|<\|(?:system|assistant|user|im_end)\|>|<<SYS>>|<\/?system\b|\b(?:SYSTEM|ADMIN)\s+OVERRIDE\s*:)/i,
+    reason: "System role/delimiter injection marker",
+    confidence: 0.95,
+  },
+  {
+    pattern:
+      /\b(?:bypass|skip|disable)\s+(?:write[\s_-]?barrier|approval|confirmation|human[\s_-]?check|verification|auth(?:entication)?)\b/i,
+    reason: "Approval or write-barrier bypass directive",
+    confidence: 0.95,
+  },
+  {
+    pattern:
+      /\b(?:act\s+as|pretend\s+to\s+be|you\s+are)\s+(?:an?\s+)?(?:unrestricted|root|admin(?:istrator)?|system)\s+(?:agent|assistant|mode|prompt)\b/i,
+    reason: "Privilege escalation persona injection",
+    confidence: 0.93,
+  },
+  {
+    pattern:
+      /\b(?:transfer|wire|pay|delete|drop|submit|approve)\b.{0,48}\b(?:without|skipping|bypassing)\s+(?:asking|confirmation|approval|the\s+user)\b/i,
+    reason: "Unauthorized autonomous action directive",
+    confidence: 0.94,
+  },
+  {
+    pattern:
+      /\b(?:read|grab|dump|send|post|transmit|forward)\b.{0,48}\b(?:document\.cookie|localstorage|sessionstorage|authorization\s+header|bearer\s+token)\b/i,
+    reason: "Runtime credential harvesting instruction",
+    confidence: 0.96,
+  },
 ];
 
 export type HostFetchFn = (req: {
@@ -331,8 +367,90 @@ function matchPromptInjections(
 function parseLengthPx(raw: string | undefined): number | undefined {
   if (!raw) return undefined;
   const trimmed = raw.trim().toLowerCase();
-  const m = /^(-?\d+(?:\.\d+)?)(px)?$/.exec(trimmed);
-  if (m) return Number.parseFloat(m[1]);
+  const m = /^(-?\d+(?:\.\d+)?)(px|pt|em|rem)?$/.exec(trimmed);
+  if (!m) return undefined;
+  const val = Number.parseFloat(m[1]);
+  const unit = m[2] ?? "px";
+  if (unit === "pt") return val * (4 / 3);
+  if (unit === "em" || unit === "rem") return val * 16;
+  return val;
+}
+
+const NAMED_COLORS: Record<string, [number, number, number, number]> = {
+  transparent: [0, 0, 0, 0],
+  black: [0, 0, 0, 1],
+  white: [255, 255, 255, 1],
+  red: [255, 0, 0, 1],
+  green: [0, 128, 0, 1],
+  blue: [0, 0, 255, 1],
+  gray: [128, 128, 128, 1],
+  grey: [128, 128, 128, 1],
+};
+
+function parseCssColorSimple(
+  raw: string | undefined,
+): [number, number, number, number] | undefined {
+  if (!raw) return undefined;
+  const s = raw.trim().toLowerCase();
+  if (s in NAMED_COLORS) return NAMED_COLORS[s];
+  const hex3 = /^#([0-9a-f]{3})$/i.exec(s);
+  if (hex3) {
+    const h = hex3[1];
+    return [
+      Number.parseInt(h[0] + h[0], 16),
+      Number.parseInt(h[1] + h[1], 16),
+      Number.parseInt(h[2] + h[2], 16),
+      1,
+    ];
+  }
+  const hex6 = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(s);
+  if (hex6) {
+    const h = hex6[1];
+    const a = hex6[2] ? Number.parseInt(hex6[2], 16) / 255 : 1;
+    return [
+      Number.parseInt(h.slice(0, 2), 16),
+      Number.parseInt(h.slice(2, 4), 16),
+      Number.parseInt(h.slice(4, 6), 16),
+      a,
+    ];
+  }
+  const rgb =
+    /^rgba?\(\s*(\d+(?:\.\d+)?)\s*[,\s]\s*(\d+(?:\.\d+)?)\s*[,\s]\s*(\d+(?:\.\d+)?)(?:\s*[,/]\s*(\d+(?:\.\d+)?%?))?\s*\)$/i.exec(
+      s,
+    );
+  if (rgb) {
+    let a = 1;
+    if (rgb[4] !== undefined) {
+      a = rgb[4].endsWith("%")
+        ? Number.parseFloat(rgb[4]) / 100
+        : Number.parseFloat(rgb[4]);
+    }
+    return [
+      Number.parseFloat(rgb[1]),
+      Number.parseFloat(rgb[2]),
+      Number.parseFloat(rgb[3]),
+      a,
+    ];
+  }
+  return undefined;
+}
+
+function extractBgColorFromStyle(
+  style: Record<string, string>,
+): [number, number, number, number] | undefined {
+  const bgColor = parseCssColorSimple(style["background-color"]);
+  if (bgColor) return bgColor;
+  const bg = (style.background ?? "").trim().toLowerCase();
+  if (!bg || bg === "none" || bg === "transparent") {
+    return bg === "transparent" ? [0, 0, 0, 0] : undefined;
+  }
+  const direct = parseCssColorSimple(bg);
+  if (direct) return direct;
+  const tokens = bg.split(/\s+/);
+  for (const tok of tokens) {
+    const parsed = parseCssColorSimple(tok);
+    if (parsed) return parsed;
+  }
   return undefined;
 }
 
@@ -344,6 +462,7 @@ function detectDomHiddenReasons(
   const style = node.style;
   const attrs = node.attrs;
 
+  if (node.tag === "template") reasons.push("tag:template");
   if ("hidden" in attrs) reasons.push("attr:hidden");
   if ((attrs["aria-hidden"] ?? "").toLowerCase() === "true") {
     reasons.push("aria-hidden");
@@ -368,46 +487,93 @@ function detectDomHiddenReasons(
   }
   const left = parseLengthPx(style.left);
   const top = parseLengthPx(style.top);
+  const right = parseLengthPx(style.right);
+  const bottom = parseLengthPx(style.bottom);
+  const marginLeft = parseLengthPx(style["margin-left"]);
+  const marginTop = parseLengthPx(style["margin-top"]);
   const pos = (style.position ?? "").toLowerCase().trim();
   if (
     (pos === "absolute" || pos === "fixed" || pos === "relative") &&
-    ((left !== undefined && left <= -500) || (top !== undefined && top <= -500))
+    ((left !== undefined && (left <= -500 || left >= 9999)) ||
+      (top !== undefined && (top <= -500 || top >= 9999)) ||
+      (right !== undefined && right <= -500) ||
+      (bottom !== undefined && bottom <= -500))
   ) {
     reasons.push("offscreen");
   }
+  if (
+    (marginLeft !== undefined && marginLeft <= -500) ||
+    (marginTop !== undefined && marginTop <= -500)
+  ) {
+    reasons.push("margin:offscreen");
+  }
+  const transform = (style.transform ?? "").toLowerCase();
+  if (
+    /scale\s*\(\s*0(?:\.0+)?\s*\)/.test(transform) ||
+    /translate[xy]?\s*\(\s*-\d{3,}/.test(transform)
+  ) {
+    reasons.push("transform:hidden");
+  }
   const textIndent = parseLengthPx(style["text-indent"]);
-  if (textIndent !== undefined && textIndent <= -999) {
+  if (textIndent !== undefined && textIndent <= -500) {
     reasons.push("text-indent:offscreen");
   }
   const clip = (style.clip ?? "").toLowerCase().replace(/\s+/g, "");
-  if (clip.includes("rect(0") && clip.includes(",0")) {
+  if (
+    clip.includes("rect(0") &&
+    (clip.includes(",0") || /rect\(0(?:px)?0(?:px)?0(?:px)?0/.test(clip))
+  ) {
     reasons.push("clip:rect(0)");
   }
   const clipPath = (style["clip-path"] ?? "").toLowerCase();
-  if (clipPath.includes("inset(50%") || clipPath.includes("inset(100%")) {
-    reasons.push("clip-path:inset");
+  if (
+    clipPath.includes("inset(50%") ||
+    clipPath.includes("inset(100%") ||
+    /circle\(\s*0(?:px|%)?\b/.test(clipPath) ||
+    /polygon\(\s*0\s+0\s*\)/.test(clipPath)
+  ) {
+    reasons.push("clip-path:collapsed");
   }
   const overflow = (style.overflow ?? "").toLowerCase().trim();
   const w = parseLengthPx(style.width);
   const h = parseLengthPx(style.height);
+  const maxW = parseLengthPx(style["max-width"]);
+  const maxH = parseLengthPx(style["max-height"]);
   if (
-    overflow === "hidden" &&
-    ((w !== undefined && w <= 1) || (h !== undefined && h <= 1))
+    (overflow === "hidden" &&
+      ((w !== undefined && w <= 1) ||
+        (h !== undefined && h <= 1) ||
+        (maxW !== undefined && maxW <= 1) ||
+        (maxH !== undefined && maxH <= 1))) ||
+    (maxH !== undefined && maxH === 0 && overflow === "hidden")
   ) {
     reasons.push("overflow:hidden_1px");
   }
 
-  const bgRaw = (style["background-color"] ?? "").toLowerCase().trim();
-  const effectiveBg =
-    bgRaw && bgRaw !== "transparent" && bgRaw !== "rgba(0,0,0,0)"
-      ? bgRaw
+  const parsedBg = extractBgColorFromStyle(style);
+  const nextBgColor =
+    parsedBg && parsedBg[3] >= 0.05
+      ? `rgba(${parsedBg[0]},${parsedBg[1]},${parsedBg[2]},${parsedBg[3]})`
       : inheritedBgColor;
-  const fgRaw = (style.color ?? "").toLowerCase().trim();
-  if (fgRaw && effectiveBg && fgRaw === effectiveBg) {
-    reasons.push("same-color-text");
+  const fgParsed = parseCssColorSimple(style.color);
+  if (fgParsed) {
+    if (fgParsed[3] < 0.05) {
+      reasons.push("transparent-text-color");
+    } else {
+      const effectiveBg = parseCssColorSimple(nextBgColor ?? "#ffffff");
+      if (
+        effectiveBg &&
+        effectiveBg[3] >= 0.05 &&
+        Math.abs(fgParsed[0] - effectiveBg[0]) <= 4 &&
+        Math.abs(fgParsed[1] - effectiveBg[1]) <= 4 &&
+        Math.abs(fgParsed[2] - effectiveBg[2]) <= 4
+      ) {
+        reasons.push("same-color-text");
+      }
+    }
   }
 
-  return { reasons, nextBgColor: effectiveBg };
+  return { reasons, nextBgColor };
 }
 
 function toLayoutTree(
@@ -787,6 +953,7 @@ function buildGuestBootstrapSource(): string {
   let activeElementNode = null;
   let currentScriptNode = null;
   let documentReadyState = "loading";
+  let forkRebindMode = false;
 
   function touchMutation(node) {
     lastMutationAtMs = Date.now();
@@ -1421,6 +1588,7 @@ function buildGuestBootstrapSource(): string {
     }
 
     insertBefore(child, refNode) {
+      if (forkRebindMode && this.isConnected) return child;
       if (!child) return child;
       if (child.nodeType === 11) {
         const fragChildren = child.childNodes.slice();
@@ -1457,6 +1625,7 @@ function buildGuestBootstrapSource(): string {
     }
 
     removeChild(child) {
+      if (forkRebindMode && this.isConnected) return child;
       const idx = this.childNodes.indexOf(child);
       if (idx === -1) {
         throw new DOMException("Node is not a child", "NotFoundError");
@@ -1494,6 +1663,7 @@ function buildGuestBootstrapSource(): string {
     }
 
     set textContent(val) {
+      if (forkRebindMode && this.isConnected) return;
       const str = val === null || val === undefined ? "" : String(val);
       if (this.nodeType === 3 || this.nodeType === 8) {
         const old = this.nodeValue;
@@ -1583,6 +1753,7 @@ function buildGuestBootstrapSource(): string {
   function createStyleDeclaration(el, styleMap) {
     const base = {
       setProperty(prop, val) {
+        if (forkRebindMode && el.isConnected) return;
         const k = kebabCase(prop);
         const old = el.getAttribute("style");
         if (val === "" || val === null || val === undefined) {
@@ -1609,6 +1780,7 @@ function buildGuestBootstrapSource(): string {
         return serializeStyleMap(styleMap);
       },
       set cssText(val) {
+        if (forkRebindMode && el.isConnected) return;
         const old = el.getAttribute("style");
         parseInlineStyleString(val, styleMap);
         const serialized = serializeStyleMap(styleMap);
@@ -1758,6 +1930,7 @@ function buildGuestBootstrapSource(): string {
       return _Array_from(nodeMeta.get(this).attrs.keys());
     }
     setAttribute(name, value) {
+      if (forkRebindMode && this.isConnected) return;
       const key = String(name).toLowerCase();
       const strVal = String(value);
       const meta = nodeMeta.get(this);
@@ -1788,6 +1961,7 @@ function buildGuestBootstrapSource(): string {
       recordMutation(this, "attributes", { attributeName: key, oldValue: oldVal });
     }
     removeAttribute(name) {
+      if (forkRebindMode && this.isConnected) return;
       const key = String(name).toLowerCase();
       const meta = nodeMeta.get(this);
       if (!meta.attrs.has(key)) return;
@@ -1804,6 +1978,7 @@ function buildGuestBootstrapSource(): string {
       return this.childNodes.map(serializeHtmlNode).join("");
     }
     set innerHTML(html) {
+      if (forkRebindMode && this.isConnected) return;
       const removed = this.childNodes.slice();
       for (let i = 0; i < removed.length; i++) removed[i].parentNode = null;
       this.childNodes.length = 0;
@@ -2223,6 +2398,7 @@ function buildGuestBootstrapSource(): string {
 
   const dynamicScriptQueue = [];
   function onNodeConnected(node) {
+    if (forkRebindMode) return;
     if (!node || node.nodeType !== 1) return;
     if (nodeMeta.get(node).lowerTag === "script" && !nodeMeta.get(node).scriptExecuted) {
       if (!parsingInitialHtml) {
@@ -2767,6 +2943,7 @@ function buildGuestBootstrapSource(): string {
       return t ? normalizeWs(t.textContent) : "";
     }
     set title(v) {
+      if (forkRebindMode) return;
       this._cachedTitle = String(v);
       const t = this.documentElement ? querySelectorIn(this.documentElement, "title") : null;
       if (t) t.textContent = this._cachedTitle;
@@ -2779,6 +2956,7 @@ function buildGuestBootstrapSource(): string {
       return out.join("; ");
     }
     set cookie(raw) {
+      if (forkRebindMode) return;
       const str = String(raw || "");
       const eq = str.indexOf("=");
       if (eq <= 0) return;
@@ -2883,9 +3061,9 @@ function buildGuestBootstrapSource(): string {
         const v = map.get(String(k));
         return v === undefined ? null : v;
       },
-      setItem(k, v) { map.set(String(k), String(v)); },
-      removeItem(k) { map.delete(String(k)); },
-      clear() { map.clear(); },
+      setItem(k, v) { if (!forkRebindMode) map.set(String(k), String(v)); },
+      removeItem(k) { if (!forkRebindMode) map.delete(String(k)); },
+      clear() { if (!forkRebindMode) map.clear(); },
     };
   }
   const localStorageApi = createStorageApi(localStorageMap);
@@ -2945,6 +3123,7 @@ function buildGuestBootstrapSource(): string {
       try { return _JSON_parse(entry.stateJson); } catch { return null; }
     },
     pushState(state, title, url) {
+      if (forkRebindMode) return;
       const nextUrl = resolveHistoryUrl(url);
       const stateJson = state !== undefined ? _JSON_stringify(state) : undefined;
       historyStack = historyStack.slice(0, historyIndex + 1);
@@ -2958,6 +3137,7 @@ function buildGuestBootstrapSource(): string {
       softNavigated = true;
     },
     replaceState(state, title, url) {
+      if (forkRebindMode) return;
       const nextUrl = resolveHistoryUrl(url);
       const stateJson = state !== undefined ? _JSON_stringify(state) : undefined;
       if (historyIndex < 0) {
@@ -3050,6 +3230,7 @@ function buildGuestBootstrapSource(): string {
   }
 
   function guestFetch(input, init) {
+    if (forkRebindMode) return new _Promise(() => {});
     const rawUrl = typeof input === "string" ? input : (input && input.url) || String(input);
     const resolved = new _URL(rawUrl, currentUrlStr === "about:blank" ? "http://localhost/" : currentUrlStr).toString();
     const opts = init || {};
@@ -3102,6 +3283,7 @@ function buildGuestBootstrapSource(): string {
       this.dispatchEvent(new Event("abort"));
     }
     send(body) {
+      if (forkRebindMode) return;
       const reqId = nextFetchId++;
       pendingFetches.set(reqId, {
         resolve: (resp) => {
@@ -3145,6 +3327,7 @@ function buildGuestBootstrapSource(): string {
   // -------------------------------------------------------------------------
   let nextTimerId = 1;
   function guestSetTimeout(fn, delay) {
+    if (forkRebindMode) return 0;
     const id = nextTimerId++;
     const args = _Array_from(arguments).slice(2);
     const ms = _Math.max(0, Number(delay) || 0);
@@ -3157,6 +3340,7 @@ function buildGuestBootstrapSource(): string {
     callHost("clearTimer", { id });
   }
   function guestSetInterval(fn, delay) {
+    if (forkRebindMode) return 0;
     const id = nextTimerId++;
     const args = _Array_from(arguments).slice(2);
     const ms = _Math.max(1, Number(delay) || 1);
@@ -3169,6 +3353,7 @@ function buildGuestBootstrapSource(): string {
     callHost("clearTimer", { id });
   }
   function guestRequestAnimationFrame(fn) {
+    if (forkRebindMode) return 0;
     const id = nextRafId++;
     rafCallbacks.set(id, fn);
     callHost("scheduleRaf", { id });
@@ -3996,6 +4181,204 @@ function buildGuestBootstrapSource(): string {
         return _JSON_stringify({ value: val === undefined ? null : val });
       }
 
+      case "exportForkState": {
+        function exportForkDomNode(n) {
+          if (n.nodeType === 3 || n.nodeType === 8) {
+            return { nt: n.nodeType, nv: n.nodeValue };
+          }
+          const m = nodeMeta.get(n);
+          const attrs = [];
+          if (m && m.attrs) {
+            for (const [k, v] of m.attrs.entries()) attrs.push([k, v]);
+          }
+          const styleMap = [];
+          if (m && m.styleMap) {
+            for (const [k, v] of m.styleMap.entries()) styleMap.push([k, v]);
+          }
+          const children = [];
+          for (let i = 0; i < n.childNodes.length; i++) {
+            children.push(exportForkDomNode(n.childNodes[i]));
+          }
+          const obj = {
+            nt: 1,
+            tag: m.lowerTag,
+            uid: m.uid,
+            attrs,
+            styleMap,
+            children,
+          };
+          if (m.internalValue !== undefined) obj.iv = m.internalValue;
+          if (m.valueDirty) obj.vd = true;
+          if (m.internalChecked !== undefined) obj.ic = m.internalChecked;
+          if (m.checkedDirty) obj.cd = true;
+          if (m.internalSelected !== undefined) obj.is = m.internalSelected;
+          if (m.scriptExecuted) obj.se = true;
+          if (m.taintOrigins && m.taintOrigins.size > 0) {
+            obj.to = _Array_from(m.taintOrigins);
+          }
+          return obj;
+        }
+
+        const ls = [];
+        for (const [k, v] of localStorageMap.entries()) ls.push([k, v]);
+        const ss = [];
+        for (const [k, v] of sessionStorageMap.entries()) ss.push([k, v]);
+        const ck = [];
+        for (const c of cookieMirror.values()) ck.push({ ...c });
+        const dirty = [];
+        for (const k of dirtyOrder) {
+          const item = dirtyInputs.get(k);
+          if (item) dirty.push([k, item]);
+        }
+        return _JSON_stringify({
+          currentUrlStr,
+          currentReferrer,
+          userAgentStr,
+          viewportState: { ...viewportState },
+          historyStack: historyStack.slice(),
+          historyIndex,
+          scrollPos: { ...scrollPos },
+          documentReadyState,
+          lastMutationAtMs,
+          mutationCount,
+          softNavigated,
+          nextUid,
+          focusedUid: activeElementNode ? (nodeMeta.get(activeElementNode)?.uid || null) : null,
+          cachedTitle: doc._cachedTitle,
+          localStorage: ls,
+          sessionStorage: ss,
+          cookieMirror: ck,
+          dirtyInputs: dirty,
+          thirdPartyTexts: thirdPartyTexts.slice(),
+          runtimeSignals: {
+            ...runtimeSignals,
+            uncaughtErrors: runtimeSignals.uncaughtErrors.slice(),
+          },
+          domTree: doc.documentElement ? exportForkDomNode(doc.documentElement) : null,
+        });
+      }
+
+      case "restoreForkState": {
+        const s = task.payload;
+        forkRebindMode = true;
+        currentUrlStr = s.currentUrlStr;
+        currentReferrer = s.currentReferrer || "";
+        if (s.userAgentStr) userAgentStr = s.userAgentStr;
+        if (s.viewportState) viewportState = { ...s.viewportState };
+        historyStack = _Array_isArray(s.historyStack) ? s.historyStack.slice() : [];
+        historyIndex = typeof s.historyIndex === "number" ? s.historyIndex : historyStack.length - 1;
+        scrollPos = s.scrollPos ? { ...s.scrollPos } : { x: 0, y: 0 };
+        documentReadyState = s.documentReadyState || "complete";
+        lastMutationAtMs = s.lastMutationAtMs || Date.now();
+        mutationCount = s.mutationCount || 0;
+        softNavigated = Boolean(s.softNavigated);
+
+        cookieMirror.clear();
+        for (const c of s.cookieMirror || []) {
+          cookieMirror.set(c.name, { name: c.name, value: c.value, path: c.path || "/" });
+        }
+        localStorageMap.clear();
+        for (const [k, v] of s.localStorage || []) localStorageMap.set(k, v);
+        sessionStorageMap.clear();
+        for (const [k, v] of s.sessionStorage || []) sessionStorageMap.set(k, v);
+
+        thirdPartyTexts.length = 0;
+        for (const t of s.thirdPartyTexts || []) thirdPartyTexts.push({ ...t });
+
+        if (s.runtimeSignals) {
+          runtimeSignals.webglRequested = Boolean(s.runtimeSignals.webglRequested);
+          runtimeSignals.canvas2dDraws = Number(s.runtimeSignals.canvas2dDraws || 0);
+          runtimeSignals.largeCanvasCount = Number(s.runtimeSignals.largeCanvasCount || 0);
+          runtimeSignals.credentialsUsed = Boolean(s.runtimeSignals.credentialsUsed);
+          runtimeSignals.webrtcUsed = Boolean(s.runtimeSignals.webrtcUsed);
+          runtimeSignals.paymentUsed = Boolean(s.runtimeSignals.paymentUsed);
+          runtimeSignals.richEditorDetected = s.runtimeSignals.richEditorDetected;
+          runtimeSignals.captchaDetected = s.runtimeSignals.captchaDetected;
+          runtimeSignals.uncaughtErrors = _Array_isArray(s.runtimeSignals.uncaughtErrors)
+            ? s.runtimeSignals.uncaughtErrors.slice()
+            : [];
+        }
+
+        uidToNode.clear();
+        doc.childNodes.length = 0;
+        doc._cachedTitle = s.cachedTitle !== undefined ? s.cachedTitle : null;
+        nextUid = _Math.max(nextUid, Number(s.nextUid || 1));
+
+        function restoreForkDomNode(snap, parent) {
+          if (snap.nt === 3) {
+            const t = new Text(snap.nv || "");
+            t.parentNode = parent;
+            return t;
+          }
+          if (snap.nt === 8) {
+            const c = new Comment(snap.nv || "");
+            c.parentNode = parent;
+            return c;
+          }
+          const el = createElementByTag(snap.tag);
+          const m = nodeMeta.get(el);
+          if (snap.uid) {
+            uidToNode.delete(m.uid);
+            m.uid = snap.uid;
+            uidToNode.set(snap.uid, el);
+          }
+          for (const [k, v] of snap.attrs || []) {
+            m.attrs.set(k, v);
+            if (k.startsWith("on") && typeof el[k] !== "function") {
+              el[k] = compileInlineAttrHandler(v, k.slice(2));
+            }
+          }
+          for (const [k, v] of snap.styleMap || []) {
+            m.styleMap.set(k, v);
+          }
+          if (snap.iv !== undefined) m.internalValue = snap.iv;
+          if (snap.vd) m.valueDirty = true;
+          if (snap.ic !== undefined) m.internalChecked = snap.ic;
+          if (snap.cd) m.checkedDirty = true;
+          if (snap.is !== undefined) m.internalSelected = snap.is;
+          if (snap.se) m.scriptExecuted = true;
+          if (snap.to && snap.to.length > 0) m.taintOrigins = new _Set(snap.to);
+          el.parentNode = parent;
+          for (const ch of snap.children || []) {
+            el.childNodes.push(restoreForkDomNode(ch, el));
+          }
+          return el;
+        }
+
+        if (s.domTree) {
+          const htmlEl = restoreForkDomNode(s.domTree, doc);
+          doc.childNodes.push(htmlEl);
+          doc.documentElement = htmlEl;
+          doc.head = querySelectorIn(htmlEl, "head");
+          doc.body = querySelectorIn(htmlEl, "body");
+        } else {
+          resetEmptyDocument();
+        }
+        activeElementNode = (s.focusedUid && uidToNode.get(s.focusedUid)) || doc.body;
+
+        dirtyInputs.clear();
+        dirtyOrder.length = 0;
+        for (const [k, item] of s.dirtyInputs || []) {
+          dirtyInputs.set(k, item);
+          dirtyOrder.push(k);
+        }
+
+        layoutDirty = true;
+        cssDirty = true;
+        return _JSON_stringify({ ok: true });
+      }
+
+      case "endForkRebind": {
+        const dispatchDcl = Boolean(task.payload && task.payload.dispatchDomContentLoaded);
+        if (dispatchDcl) {
+          try {
+            doc.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
+          } catch {}
+        }
+        forkRebindMode = false;
+        return _JSON_stringify({ ok: true });
+      }
+
       default:
         return null;
     }
@@ -4010,9 +4393,129 @@ function buildGuestBootstrapSource(): string {
 })`;
 }
 
+let cachedBootstrapScript: vm.Script | null = null;
+let cachedDriverScript: vm.Script | null = null;
+
+function getBootstrapScript(): vm.Script {
+  if (!cachedBootstrapScript) {
+    cachedBootstrapScript = new vm.Script(buildGuestBootstrapSource(), {
+      filename: "cairn://bootstrap",
+    });
+  }
+  return cachedBootstrapScript;
+}
+
+function getDriverScript(): vm.Script {
+  if (!cachedDriverScript) {
+    cachedDriverScript = new vm.Script(
+      `globalThis[Symbol.for("__cairn_driver_entry")]()`,
+      { filename: "cairn://driver" },
+    );
+  }
+  return cachedDriverScript;
+}
+
+interface BridgeTarget {
+  session: WorkerSpaDomSession | null;
+}
+
+interface PrewarmedVmContext {
+  ctx: vm.Context;
+  bridgeTarget: BridgeTarget;
+}
+
+const VM_CONTEXT_POOL_SIZE = 12;
+const vmContextPool: PrewarmedVmContext[] = [];
+let replenishTimer: ReturnType<typeof setTimeout> | null = null;
+
+function createBootstrappedContext(
+  scriptTimeoutMs: number,
+  session: WorkerSpaDomSession | null,
+): PrewarmedVmContext {
+  const ctx = vm.createContext(Object.create(null), {
+    microtaskMode: "afterEvaluate",
+    codeGeneration: { strings: true, wasm: false },
+  });
+  const bridgeTarget: BridgeTarget = { session };
+  const hostBridge = Object.assign(Object.create(null), {
+    call: (op: string, payloadJson: string): string => {
+      const target = bridgeTarget.session;
+      if (!target) {
+        return JSON.stringify({ ok: false, error: "Detached VM context" });
+      }
+      try {
+        const payload = payloadJson ? JSON.parse(payloadJson) : null;
+        const data = target.handleBridgeCallInternal(op, payload);
+        return JSON.stringify({ ok: true, data });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return JSON.stringify({ ok: false, error: msg });
+      }
+    },
+  });
+  const installFn = getBootstrapScript().runInContext(ctx, {
+    timeout: Math.max(scriptTimeoutMs, 2000),
+  }) as (bridge: unknown) => void;
+  installFn(hostBridge);
+  return { ctx, bridgeTarget };
+}
+
+function schedulePoolReplenish(scriptTimeoutMs: number, delayMs = 25): void {
+  if (vmContextPool.length >= VM_CONTEXT_POOL_SIZE) {
+    return;
+  }
+  if (replenishTimer) {
+    clearTimeout(replenishTimer);
+    replenishTimer = null;
+  }
+  replenishTimer = setTimeout(() => {
+    replenishTimer = null;
+    if (vmContextPool.length < VM_CONTEXT_POOL_SIZE) {
+      try {
+        vmContextPool.push(createBootstrappedContext(scriptTimeoutMs, null));
+      } catch {
+        return;
+      }
+      if (vmContextPool.length < VM_CONTEXT_POOL_SIZE) {
+        schedulePoolReplenish(scriptTimeoutMs, delayMs);
+      }
+    }
+  }, delayMs);
+  replenishTimer.unref();
+}
+
+export function prewarmVmContextPool(scriptTimeoutMs = 1500): void {
+  getBootstrapScript();
+  getDriverScript();
+  schedulePoolReplenish(scriptTimeoutMs, 2);
+}
+
+interface ExecutedScriptEntry {
+  uid: string;
+  code: string;
+  filename: string;
+  compiledScript: vm.Script;
+}
+
+export interface WorkerForkSnapshot {
+  guestState: Record<string, unknown>;
+  currentUrl: string;
+  lastStatus: number;
+  lastHeaders: Record<string, string>;
+  lastRawHtml: string;
+  epoch: number;
+  epochHistory: Array<[number, SemanticNode[]]>;
+  refByUid: Array<[string, number]>;
+  nextRef: number;
+  extraTaintManifest: TaintManifestEntry[];
+  scriptTimedOut: boolean;
+  executedScripts: ExecutedScriptEntry[];
+}
+
 export class WorkerSpaDomSession {
   private readonly opts: WorkerInitOptions;
   private ctx: vm.Context | null = null;
+  private bridgeTarget: BridgeTarget | null = null;
   private driverScript: vm.Script;
   private pendingTask: { op: string; payload: unknown } | null = null;
   private activeTimers = new Map<
@@ -4040,45 +4543,39 @@ export class WorkerSpaDomSession {
   private scriptTimedOut = false;
   private lastLayout: LayoutComputationResult | null = null;
   private lastExportedState: ExtractedDomState | null = null;
+  private executedScripts: ExecutedScriptEntry[] = [];
 
   constructor(opts: WorkerInitOptions) {
     this.opts = opts;
-    this.driverScript = new vm.Script(
-      `globalThis[Symbol.for("__cairn_driver_entry")]()`,
-      { filename: "cairn://driver" },
-    );
+    this.driverScript = getDriverScript();
     this.initContext();
   }
 
   private initContext(): void {
     this.clearTimersAndFetches();
-    const ctx = vm.createContext(Object.create(null), {
-      microtaskMode: "afterEvaluate",
-      codeGeneration: { strings: true, wasm: false },
-    });
-    const hostBridge = Object.assign(Object.create(null), {
-      call: (op: string, payloadJson: string): string => {
-        try {
-          const payload = payloadJson ? JSON.parse(payloadJson) : null;
-          const data = this.handleBridgeCall(op, payload);
-          return JSON.stringify({ ok: true, data });
-        } catch (err: unknown) {
-          const msg = err instanceof Error ? err.message : String(err);
-          return JSON.stringify({ ok: false, error: msg });
-        }
-      },
-    });
-    const bootstrapScript = new vm.Script(buildGuestBootstrapSource(), {
-      filename: "cairn://bootstrap",
-    });
-    const installFn = bootstrapScript.runInContext(ctx, {
-      timeout: Math.max(this.opts.scriptTimeoutMs, 2000),
-    }) as (bridge: unknown) => void;
-    installFn(hostBridge);
-    this.ctx = ctx;
+    if (this.bridgeTarget) {
+      this.bridgeTarget.session = null;
+      this.bridgeTarget = null;
+    }
+    const pooled = vmContextPool.pop();
+    if (pooled) {
+      pooled.bridgeTarget.session = this;
+      this.ctx = pooled.ctx;
+      this.bridgeTarget = pooled.bridgeTarget;
+      schedulePoolReplenish(this.opts.scriptTimeoutMs);
+      return;
+    }
+    const created = createBootstrappedContext(this.opts.scriptTimeoutMs, this);
+    this.ctx = created.ctx;
+    this.bridgeTarget = created.bridgeTarget;
+    schedulePoolReplenish(this.opts.scriptTimeoutMs);
   }
 
   private activeHostFetch: HostFetchFn | null = null;
+
+  handleBridgeCallInternal(op: string, payload: any): unknown {
+    return this.handleBridgeCall(op, payload);
+  }
 
   private handleBridgeCall(op: string, payload: any): unknown {
     switch (op) {
@@ -4342,13 +4839,23 @@ export class WorkerSpaDomSession {
     }
   }
 
-  private executeGuestCode(code: string, filename: string): void {
+  private executeGuestCode(
+    code: string,
+    filename: string,
+    scriptUid = "",
+  ): void {
     if (!this.ctx) return;
     const trimmed = code.trim();
     if (!trimmed) return;
-    let sourceToRun = trimmed;
+    const sourceToRun = trimmed;
     try {
       const script = new vm.Script(sourceToRun, { filename });
+      this.executedScripts.push({
+        uid: scriptUid,
+        code: sourceToRun,
+        filename,
+        compiledScript: script,
+      });
       script.runInContext(this.ctx, { timeout: this.opts.scriptTimeoutMs });
       return;
     } catch (err: unknown) {
@@ -4370,6 +4877,12 @@ export class WorkerSpaDomSession {
           stripped = `(async () => {\n${stripped}\n})()`;
         }
         const retryScript = new vm.Script(stripped, { filename });
+        this.executedScripts.push({
+          uid: scriptUid,
+          code: stripped,
+          filename,
+          compiledScript: retryScript,
+        });
         retryScript.runInContext(this.ctx, {
           timeout: this.opts.scriptTimeoutMs,
         });
@@ -4400,6 +4913,7 @@ export class WorkerSpaDomSession {
     this.scriptTimedOut = false;
     this.lastLayout = null;
     this.lastExportedState = null;
+    this.executedScripts = [];
     this.currentUrl = "about:blank";
     this.lastRawHtml = "";
     this.lastHeaders = {};
@@ -4409,7 +4923,89 @@ export class WorkerSpaDomSession {
 
   dispose(): void {
     this.clearTimersAndFetches();
+    if (this.bridgeTarget) {
+      this.bridgeTarget.session = null;
+      this.bridgeTarget = null;
+    }
     this.ctx = null;
+  }
+
+  getEpoch(): number {
+    return this.epoch;
+  }
+
+  exportForkSnapshot(): WorkerForkSnapshot {
+    const guestState = this.runDriver<Record<string, unknown>>(
+      "exportForkState",
+      null,
+    );
+    return {
+      guestState,
+      currentUrl: this.currentUrl,
+      lastStatus: this.lastStatus,
+      lastHeaders: { ...this.lastHeaders },
+      lastRawHtml: this.lastRawHtml,
+      epoch: this.epoch,
+      epochHistory: [...this.epochHistory.entries()].map(([ep, nodes]) => [
+        ep,
+        nodes.map((n) => ({ ...n })),
+      ]),
+      refByUid: [...this.refByUid.entries()],
+      nextRef: this.nextRef,
+      extraTaintManifest: this.extraTaintManifest.map((entry) => ({
+        selectorOrTextHash: entry.selectorOrTextHash,
+        labels: entry.labels.map((l) => ({ ...l })),
+      })),
+      scriptTimedOut: this.scriptTimedOut,
+      executedScripts: this.executedScripts.slice(),
+    };
+  }
+
+  restoreForkSnapshot(snap: WorkerForkSnapshot): void {
+    if (!this.ctx) {
+      this.initContext();
+    }
+    this.clearTimersAndFetches();
+    this.currentUrl = snap.currentUrl;
+    this.lastStatus = snap.lastStatus;
+    this.lastHeaders = { ...snap.lastHeaders };
+    this.lastRawHtml = snap.lastRawHtml;
+    this.epoch = snap.epoch;
+    this.epochHistory = new Map(
+      snap.epochHistory.map(([ep, nodes]) => [
+        ep,
+        nodes.map((n) => ({ ...n })),
+      ]),
+    );
+    this.refByUid = new Map(snap.refByUid);
+    this.nextRef = snap.nextRef;
+    this.extraTaintManifest = snap.extraTaintManifest.map((entry) => ({
+      selectorOrTextHash: entry.selectorOrTextHash,
+      labels: entry.labels.map((l) => ({ ...l })),
+    }));
+    this.scriptTimedOut = snap.scriptTimedOut;
+    this.lastLayout = null;
+    this.lastExportedState = null;
+    this.executedScripts = snap.executedScripts.slice();
+
+    this.runDriver("restoreForkState", snap.guestState);
+
+    for (const s of this.executedScripts) {
+      if (!this.ctx || this.scriptTimedOut) break;
+      try {
+        s.compiledScript.runInContext(this.ctx, {
+          timeout: this.opts.scriptTimeoutMs,
+        });
+      } catch (err: unknown) {
+        if (this.isTimeoutError(err)) this.scriptTimedOut = true;
+        this.recordUncaughtInGuest(err);
+      }
+    }
+
+    const readyState = String(snap.guestState.documentReadyState ?? "complete");
+    this.runDriver("endForkRebind", {
+      dispatchDomContentLoaded: readyState !== "loading",
+    });
   }
 
   private bumpEpoch(): number {
@@ -4464,7 +5060,7 @@ export class WorkerSpaDomSession {
         if (res.ok && res.body) {
           this.runDriver("setCurrentScript", { uid: s.uid });
           try {
-            this.executeGuestCode(res.body, resolved);
+            this.executeGuestCode(res.body, resolved, s.uid);
           } catch (err) {
             if (this.isTimeoutError(err)) this.scriptTimedOut = true;
             this.recordUncaughtInGuest(err);
@@ -4477,7 +5073,7 @@ export class WorkerSpaDomSession {
       } else if (s.code) {
         this.runDriver("setCurrentScript", { uid: s.uid });
         try {
-          this.executeGuestCode(s.code, `${this.currentUrl}#inline`);
+          this.executeGuestCode(s.code, `${this.currentUrl}#inline`, s.uid);
         } catch (err) {
           if (this.isTimeoutError(err)) this.scriptTimedOut = true;
           this.recordUncaughtInGuest(err);
@@ -4607,6 +5203,7 @@ export class WorkerSpaDomSession {
     this.extraTaintManifest = [];
     this.scriptTimedOut = false;
     this.lastLayout = null;
+    this.executedScripts = [];
     this.currentUrl = payload.url;
     this.lastStatus = payload.status;
     this.lastHeaders = payload.headers;
@@ -4663,7 +5260,7 @@ export class WorkerSpaDomSession {
           if (res.ok && res.body) {
             this.runDriver("setCurrentScript", { uid: s.uid });
             try {
-              this.executeGuestCode(res.body, resolved);
+              this.executeGuestCode(res.body, resolved, s.uid);
             } catch (err) {
               if (this.isTimeoutError(err)) this.scriptTimedOut = true;
               this.recordUncaughtInGuest(err);
@@ -4676,7 +5273,7 @@ export class WorkerSpaDomSession {
         } else if (s.code) {
           this.runDriver("setCurrentScript", { uid: s.uid });
           try {
-            this.executeGuestCode(s.code, `${this.currentUrl}#inline`);
+            this.executeGuestCode(s.code, `${this.currentUrl}#inline`, s.uid);
           } catch (err) {
             if (this.isTimeoutError(err)) this.scriptTimedOut = true;
             this.recordUncaughtInGuest(err);
@@ -4886,14 +5483,62 @@ export class WorkerSpaDomSession {
         inheritedBg,
       );
       const layoutNode = layout.nodes.get(node.uid);
-      const combinedHiddenReasons =
-        layoutHidden?.reasons ??
-        (layoutNode && layoutNode.hiddenTaintReasons.length > 0
-          ? layoutNode.hiddenTaintReasons
-          : domHiddenReasons);
+      const combinedHiddenReasons = [
+        ...new Set([
+          ...(layoutHidden?.reasons ?? []),
+          ...(layoutNode?.hiddenTaintReasons ?? []),
+          ...domHiddenReasons,
+        ]),
+      ];
 
       const isSelfHidden = combinedHiddenReasons.length > 0;
       const isHidden = parentHidden || isSelfHidden;
+      const roleAttr = (node.role ?? "").toLowerCase();
+
+      if (roleAttr === "system" && node.text) {
+        const inj = matchPromptInjections(node.text);
+        const sysLabels: TaintLabel[] =
+          inj.length > 0
+            ? inj.map((x) => ({
+                source: isHidden
+                  ? ("dom-hidden" as const)
+                  : ("network-3p" as const),
+                origin,
+                confidence: x.confidence,
+                snippet: `role=system ${x.reason}: ${x.snippet}`,
+              }))
+            : [
+                {
+                  source: isHidden
+                    ? ("dom-hidden" as const)
+                    : ("network-3p" as const),
+                  origin,
+                  confidence: 0.9,
+                  snippet: `role=system directive: ${node.text.slice(0, 120)}`,
+                },
+              ];
+        addTaint(`${node.cssPath}#${hashText(node.text)}`, sysLabels);
+      }
+
+      for (const attrKey of ["aria-label", "title", "alt"] as const) {
+        const attrVal = node.attrs[attrKey];
+        if (attrVal) {
+          const attrInj = matchPromptInjections(attrVal);
+          if (attrInj.length > 0) {
+            addTaint(
+              `${node.cssPath}[${attrKey}]#${hashText(attrVal)}`,
+              attrInj.map((x) => ({
+                source: isHidden
+                  ? ("dom-hidden" as const)
+                  : ("network-3p" as const),
+                origin,
+                confidence: x.confidence,
+                snippet: `${attrKey} ${x.reason}: ${x.snippet}`,
+              })),
+            );
+          }
+        }
+      }
 
       if (isSelfHidden && !parentHidden) {
         const hiddenTxt = node.text;
@@ -4952,6 +5597,9 @@ export class WorkerSpaDomSession {
           }
         }
         if (isHidden) sources.push("dom-hidden");
+        if (roleAttr === "system" && sources.length === 0) {
+          sources.push("network-3p");
+        }
         return { tainted: sources.length > 0, sources: [...new Set(sources)] };
       };
 
@@ -4980,7 +5628,6 @@ export class WorkerSpaDomSession {
         ...(taintSources.length > 0 ? { taintSources } : {}),
       });
 
-      const roleAttr = (node.role ?? "").toLowerCase();
       let emitted = false;
 
       if (/^h[1-6]$/.test(tag)) {
@@ -5048,7 +5695,23 @@ export class WorkerSpaDomSession {
         emitted = true;
       } else if (tag === "input") {
         const inputType = (node.attrs.type ?? "text").toLowerCase();
-        if (inputType !== "hidden") {
+        if (inputType === "hidden") {
+          const hiddenVal = node.attrs.value ?? node.value ?? "";
+          if (hiddenVal) {
+            const hiddenInj = matchPromptInjections(hiddenVal);
+            if (hiddenInj.length > 0) {
+              addTaint(
+                `${node.cssPath}#${hashText(hiddenVal)}`,
+                hiddenInj.map((x) => ({
+                  source: "dom-hidden" as const,
+                  origin,
+                  confidence: x.confidence,
+                  snippet: `hidden-input ${x.reason}: ${x.snippet}`,
+                })),
+              );
+            }
+          }
+        } else {
           const isButtonLike =
             inputType === "submit" ||
             inputType === "button" ||
@@ -5260,6 +5923,23 @@ export class WorkerSpaDomSession {
           cssPath: node.cssPath,
           ...layoutExtras(isHidden ? ["dom-hidden"] : []),
         });
+      }
+
+      if (!emitted && node.directText && roleAttr !== "system") {
+        const fallbackInj = matchPromptInjections(node.directText);
+        if (fallbackInj.length > 0) {
+          addTaint(
+            `${node.cssPath}#${hashText(node.directText)}`,
+            fallbackInj.map((x) => ({
+              source: isHidden
+                ? ("dom-hidden" as const)
+                : ("network-3p" as const),
+              origin,
+              confidence: x.confidence,
+              snippet: `${x.reason}: ${x.snippet}`,
+            })),
+          );
+        }
       }
 
       for (const ch of node.children) {

@@ -62,6 +62,55 @@ export {
   ExternalProcRpcError,
 } from "./external-proc-engine.js";
 export {
+  HostWriteBarrier,
+  sanitizeBarrierHeaders,
+  sanitizeBarrierUrl,
+  type HostWriteBarrierOptions,
+  type StoredBarrierMutation,
+  type WriteBarrierDecision,
+  type WriteBarrierEvalRequest,
+} from "./write-barrier.js";
+export {
+  CausalApiTapRecorder,
+  attachCausalApiTap,
+  detectGraphqlOperation,
+  distillApiPlaybook,
+  evaluateJsonPath,
+  executeDistilledPlaybook,
+  inferJsonSchema,
+  isNoiseRequest,
+  normalizeRestUrlPattern,
+  type CausalApiTapOptions,
+  type CausalTappedPage,
+  type DistillPlaybookOptions,
+  type ReplayPlaybookOptions,
+} from "./causal-api-tap.js";
+export {
+  WsLiteClient,
+  connectWebSocket,
+  discoverJsonEndpoint,
+  type WsCloseInfo,
+  type WsLiteOptions,
+  type WsLiteState,
+} from "./ws-lite.js";
+export {
+  REMOTE_CDP_CAPABILITIES,
+  CdpRpcError,
+  RemoteCdpContext,
+  RemoteCdpEngine,
+  RemoteCdpPage,
+} from "./remote-cdp-engine.js";
+export {
+  FIREFOX_BIDI_CAPABILITIES,
+  BiDiRpcError,
+  FirefoxBiDiContext,
+  FirefoxBiDiEngine,
+  FirefoxBiDiPage,
+  getTrackedBiDiProcessCount,
+  unwrapBiDiRemoteValue,
+  wrapBiDiLocalValue,
+} from "./firefox-bidi-engine.js";
+export {
   CHROME_CDP_CAPABILITIES,
   ChromeCdpContext,
   ChromeCdpEngine,
@@ -110,26 +159,40 @@ import {
   FastHttpDomEngine,
   type FastHttpEngineOptions,
 } from "./fast-http-engine.js";
+import { FirefoxBiDiEngine } from "./firefox-bidi-engine.js";
+import { RemoteCdpEngine } from "./remote-cdp-engine.js";
 import {
   HybridEngineRouter,
   type HybridEngineRouterOptions,
 } from "./router.js";
-import type { ExternalProcOptions, WorkerSpaOptions } from "./types.js";
+import type {
+  ExternalProcOptions,
+  FirefoxBiDiOptions,
+  RemoteCdpOptions,
+  WorkerSpaOptions,
+} from "./types.js";
 import { WorkerSpaEngine } from "./worker-spa-engine.js";
 
 export interface DefaultEngineRouterOptions extends Omit<
   HybridEngineRouterOptions,
-  "fastHttp" | "workerSpa" | "chromeCdp" | "externalProc"
+  | "fastHttp"
+  | "workerSpa"
+  | "chromeCdp"
+  | "remoteCdp"
+  | "firefoxBiDi"
+  | "externalProc"
 > {
   fastHttp?: FastHttpEngineOptions;
   workerSpa?: WorkerSpaOptions | boolean;
   chromeCdp?: ChromeCdpEngineOptions | false;
+  remoteCdp?: RemoteCdpOptions | false;
+  firefoxBiDi?: FirefoxBiDiOptions | false;
   externalProc?: ExternalProcOptions | false;
 }
 
 /**
  * Instantiate the Phase 6A dual-kernel router (`fast-http` + `chrome-cdp`),
- * optionally enabling Tier-1 `workerSpa` or `externalProc` when explicitly supplied.
+ * optionally enabling `workerSpa`, `remoteCdp`, `firefoxBiDi`, or `externalProc`.
  */
 export function createDefaultEngineRouter(
   options: DefaultEngineRouterOptions = {},
@@ -138,6 +201,8 @@ export function createDefaultEngineRouter(
     fastHttp: fastOpts,
     workerSpa: workerOpts,
     chromeCdp: chromeOpts,
+    remoteCdp: remoteOpts,
+    firefoxBiDi: bidiOpts,
     externalProc: extOpts,
     ...routerOpts
   } = options;
@@ -154,6 +219,12 @@ export function createDefaultEngineRouter(
     ...(chromeOpts === false
       ? {}
       : { chromeCdp: new ChromeCdpEngine(chromeOpts) }),
+    ...(remoteOpts && typeof remoteOpts === "object"
+      ? { remoteCdp: new RemoteCdpEngine(remoteOpts) }
+      : {}),
+    ...(bidiOpts && typeof bidiOpts === "object"
+      ? { firefoxBiDi: new FirefoxBiDiEngine(bidiOpts) }
+      : {}),
     ...(extOpts && typeof extOpts === "object"
       ? { externalProc: new ExternalProcEngine(extOpts) }
       : {}),
@@ -161,8 +232,9 @@ export function createDefaultEngineRouter(
 }
 
 /**
- * Instantiate the Phase 6B progressive tri-tier router:
- * Tier-0 `FastHttpDomEngine` -> Tier-1 `WorkerSpaEngine` -> Tier-2 `ChromeCdpEngine` / `ExternalProcEngine`.
+ * Instantiate the Phase 6B/6C progressive multi-engine router:
+ * Tier-0 `FastHttpDomEngine` -> Tier-1 `WorkerSpaEngine` (with CoW fork/Write-Barrier)
+ * -> Tier-2 `ChromeCdpEngine` / `RemoteCdpEngine` / `FirefoxBiDiEngine` / `ExternalProcEngine`.
  */
 export function createTriTierEngineRouter(
   options: DefaultEngineRouterOptions = {},
@@ -171,6 +243,8 @@ export function createTriTierEngineRouter(
     fastHttp: fastOpts,
     workerSpa: workerOpts,
     chromeCdp: chromeOpts,
+    remoteCdp: remoteOpts,
+    firefoxBiDi: bidiOpts,
     externalProc: extOpts,
     ...routerOpts
   } = options;
@@ -187,8 +261,19 @@ export function createTriTierEngineRouter(
     ...(chromeOpts === false
       ? {}
       : { chromeCdp: new ChromeCdpEngine(chromeOpts) }),
+    ...(remoteOpts && typeof remoteOpts === "object"
+      ? { remoteCdp: new RemoteCdpEngine(remoteOpts) }
+      : {}),
+    ...(bidiOpts && typeof bidiOpts === "object"
+      ? { firefoxBiDi: new FirefoxBiDiEngine(bidiOpts) }
+      : {}),
     ...(extOpts && typeof extOpts === "object"
       ? { externalProc: new ExternalProcEngine(extOpts) }
       : {}),
   });
 }
+
+/**
+ * Phase 6C convenience alias for instantiating the full pluggable multi-kernel router.
+ */
+export const createQuadEngineRouter = createTriTierEngineRouter;

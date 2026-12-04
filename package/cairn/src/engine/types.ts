@@ -354,3 +354,173 @@ export interface ExternalProcOptions {
   maxRestarts?: number;
   capabilities?: Partial<EngineCapabilities>;
 }
+
+export type WriteBarrierMode = "block" | "record" | "allow";
+
+export interface WriteBarrierPolicy {
+  mode: WriteBarrierMode;
+  mutatingMethods?: readonly string[];
+  allowUrlPatterns?: readonly (string | RegExp)[];
+  syntheticStatus?: number;
+  syntheticBody?: Record<string, unknown>;
+  maxStoredBodyBytes?: number;
+  maxLedgerEntries?: number;
+}
+
+export interface ForkOptions {
+  writeBarrier?: WriteBarrierMode;
+  writeBarrierPolicy?: Partial<WriteBarrierPolicy>;
+  speculativeBranchId?: string;
+}
+
+export interface BlockedMutationRecord {
+  id: string;
+  method: string;
+  url: string;
+  timestampMs: number;
+  reason: string;
+  bodyBytes: number;
+  headers?: Record<string, string>;
+  status: "blocked" | "recorded" | "committed" | "discarded";
+  syntheticStatus?: number;
+  branchId?: string;
+}
+
+export type InterceptedMutation = BlockedMutationRecord;
+
+export interface ForkWriteBarrierReport {
+  branchId: string;
+  parentPageId?: string;
+  policy: WriteBarrierMode;
+  active: boolean;
+  discarded: boolean;
+  blockedCount: number;
+  recordedCount: number;
+  committedCount: number;
+  mutations: BlockedMutationRecord[];
+}
+
+export interface WriteBarrierCommitResult {
+  branchId: string;
+  committed: number;
+  failed: number;
+  outcomes: Array<{
+    id: string;
+    method: string;
+    url: string;
+    ok: boolean;
+    status?: number;
+    error?: string;
+  }>;
+}
+
+export interface CausalApiTapEvent {
+  id: string;
+  stepIndex: number;
+  method: string;
+  url: string;
+  normalizedUrlPattern: string;
+  status?: number;
+  mime?: string;
+  startedAtMs: number;
+  latencyMs: number;
+  requestHeaders?: Record<string, string>;
+  requestBody?: string;
+  responseBodyPreview?: string;
+  responseSchema?: Record<string, unknown>;
+  isMutation: boolean;
+  isGraphql?: boolean;
+  graphqlOperation?: string;
+}
+
+export interface CausalStepTrace {
+  stepIndex: number;
+  action: SemanticActionCommand;
+  pageUrlBefore: string;
+  pageUrlAfter: string;
+  startedAtMs: number;
+  endedAtMs: number;
+  elapsedMs: number;
+  outcomeOk: boolean;
+  triggeredRequests: CausalApiTapEvent[];
+  inferredInputValues?: Record<string, string>;
+}
+
+export interface DistilledApiStep {
+  id: string;
+  stepIndex: number;
+  sourceActionKind: SemanticActionKind;
+  method: string;
+  urlTemplate: string;
+  headersTemplate: Record<string, string>;
+  bodyTemplate?: string;
+  expectedStatus: number;
+  responseSchema?: Record<string, unknown>;
+  extractors?: Array<{ name: string; jsonPath: string }>;
+  usesCookieJar: boolean;
+}
+
+export interface DistilledApiPlaybook {
+  schemaVersion: "1.0";
+  id: string;
+  name: string;
+  origin: string;
+  createdAtMs: number;
+  sourceEngine: EngineKind;
+  inputParams: string[];
+  credentialRefs: string[];
+  steps: DistilledApiStep[];
+  sourceTraceCount: number;
+  recordedBrowserElapsedMs: number;
+}
+
+export interface ReplayPlaybookOutcome {
+  ok: boolean;
+  playbookId: string;
+  elapsedMs: number;
+  recordedBrowserElapsedMs: number;
+  speedupRatio: number;
+  stepsExecuted: number;
+  stepResults: Array<{
+    stepId: string;
+    method: string;
+    url: string;
+    status: number;
+    ok: boolean;
+    elapsedMs: number;
+    json?: unknown;
+    text?: string;
+    extracted?: Record<string, unknown>;
+    error?: string;
+  }>;
+  extractedValues: Record<string, unknown>;
+  error?: string;
+}
+
+export interface RemoteCdpOptions {
+  wsEndpoint?: string;
+  httpEndpoint?: string;
+  autoDiscoverPath?: string;
+  timeoutMs?: number;
+  headers?: Record<string, string>;
+  viewport?: { width: number; height: number; deviceScaleFactor?: number };
+  userAgent?: string;
+  displayName?: string;
+  allowPrivateNetwork?: boolean;
+  allowLoopback?: boolean;
+}
+
+export interface FirefoxBiDiOptions {
+  wsEndpoint?: string;
+  command?: string;
+  binaryPath?: string;
+  args?: string[];
+  headless?: boolean;
+  timeoutMs?: number;
+  proxyBindingId?: string;
+  viewport?: { width: number; height: number; deviceScaleFactor?: number };
+  userAgent?: string;
+  displayName?: string;
+  allowPrivateNetwork?: boolean;
+  allowLoopback?: boolean;
+}
