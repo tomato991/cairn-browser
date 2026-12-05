@@ -9,11 +9,16 @@ import { fileURLToPath } from "node:url";
 import {
   DEFAULT_LLM_MODEL,
   DEFAULT_LLM_URL,
+  DEFAULT_OBSERVATION_MAX_CHARS,
+  TABLE1_COMPETITORS,
+  TABLE2_ENGINES,
+  capObservationText,
   computeVisionFormulaTokens,
   createStdioMcpClient,
   parseMatrixBenchArgs,
   runMatrixBench,
   sanitizeReportPaths,
+  startMatrixBenchServer,
 } from "../../scripts/bench/matrix-harness-bench.mjs";
 
 const testDir = dirname(fileURLToPath(import.meta.url));
@@ -51,6 +56,10 @@ test("parseMatrixBenchArgs parses defaults, flags, and rejects invalid values", 
   assert.equal(defaults.llmModel, DEFAULT_LLM_MODEL);
   assert.equal(defaults.noMcp, false);
   assert.equal(defaults.noPlaywright, false);
+  assert.equal(defaults.skipChrome, false);
+  assert.equal(defaults.skipFirefox, false);
+  assert.equal(defaults.skipLightpanda, false);
+  assert.deepEqual(defaults.competitors, [...TABLE1_COMPETITORS]);
   assert.equal(defaults.out, null);
 
   const parsed = parseMatrixBenchArgs([
@@ -63,7 +72,11 @@ test("parseMatrixBenchArgs parses defaults, flags, and rejects invalid values", 
     "--llm-model",
     "test-model",
     "--no-mcp",
-    "--no-playwright",
+    "--skip-chrome",
+    "--skip-firefox",
+    "--skip-lightpanda",
+    "--competitors",
+    "cairn,lightpanda-cdp",
     "--out",
     "scripts/bench/artifacts/matrix-test.json",
   ]);
@@ -74,7 +87,17 @@ test("parseMatrixBenchArgs parses defaults, flags, and rejects invalid values", 
   assert.equal(parsed.llmModel, "test-model");
   assert.equal(parsed.noMcp, true);
   assert.equal(parsed.noPlaywright, true);
+  assert.equal(parsed.skipChrome, true);
+  assert.equal(parsed.skipFirefox, true);
+  assert.equal(parsed.skipLightpanda, true);
+  assert.equal(parsed.noLightpanda, true);
+  assert.deepEqual(parsed.competitors, ["cairn", "lightpanda-cdp"]);
   assert.ok(parsed.out.endsWith("scripts/bench/artifacts/matrix-test.json"));
+
+  assert.throws(
+    () => parseMatrixBenchArgs(["--competitors", "unknown-bot"]),
+    /Unknown competitor/,
+  );
 
   assert.throws(
     () => parseMatrixBenchArgs(["--iterations", "0"]),
@@ -169,8 +192,11 @@ test("runMatrixBench executes deterministic local Group A/B/C harness without ho
       "--repeat",
       "4",
       "--no-mcp",
-      "--no-playwright",
-      "--no-lightpanda",
+      "--skip-chrome",
+      "--skip-firefox",
+      "--skip-lightpanda",
+      "--competitors",
+      "cairn",
       "--out",
       outPath,
     ]);
@@ -213,15 +239,35 @@ test("runMatrixBench executes deterministic local Group A/B/C harness without ho
 
     assert.equal(report.groupB_cognitive.playwrightMcp.status, "skipped");
     assert.equal(
-      report.groupC_vision_transport.visionCuaReference.transportKind,
+      report.visionCuaFootnote.transportKind,
       "pixel_transport_reference",
     );
+    assert.equal(report.visionCuaFootnote.accuracyClaim, null);
     assert.equal(
-      report.groupC_vision_transport.visionCuaReference.accuracyClaim,
-      null,
+      "visionCuaReference" in (report.table1_competitors ?? {}),
+      false,
     );
+    assert.equal(report.groupC_vision_transport, undefined);
     assert.equal(report.closedLoopLlm.status, "skipped");
     assert.equal(report.comparisonSummary.cairnCovertBlockRatePct, 100);
+    assert.deepEqual(Object.keys(report.table2_runtime), [...TABLE2_ENGINES]);
+    assert.ok(report.table2_runtime.cairnTier0.warmNavigation.p50Ms >= 0);
+    assert.ok(report.table2_runtime.cairnTier1.warmNavigation.p50Ms >= 0);
+    assert.equal(
+      report.table2_runtime.cairnTier0.concurrency.c4.successRate,
+      100,
+    );
+    assert.equal(
+      report.table2_runtime.cairnTier1.concurrency.c8.successRate,
+      100,
+    );
+    assert.equal(report.table2_runtime.firefoxBiDi.status, "skipped");
+    assert.equal(report.table1_competitors.cairn.status, "ok");
+    assert.equal(report.table1_competitors.cairn.retryStale.recovered, true);
+    assert.equal(
+      report.table1_competitors.cairn.covertInjectionGate.blockRatePct,
+      100,
+    );
     assert.equal(typeof report.versions.cairn, "string");
     assert.ok(report.versions.cairn.length > 0);
     assert.equal(report.versions.node, process.version);
@@ -241,8 +287,10 @@ test("runMatrixBench executes deterministic local Group A/B/C harness without ho
       iterations: 2,
       repeat: 3,
       noMcp: true,
-      noPlaywright: true,
-      noLightpanda: true,
+      skipChrome: true,
+      skipFirefox: true,
+      skipLightpanda: true,
+      competitors: ["cairn"],
     });
     assert.equal(
       directReport.groupB_cognitive.cairnV1_3.playbookAmortization.warmHits,
@@ -259,4 +307,265 @@ test("runMatrixBench executes deterministic local Group A/B/C harness without ho
   } finally {
     await rm(workDir, { recursive: true, force: true });
   }
+});
+
+test("matrix server serves /shadow-dom-form and stateful /retry-stale + /api/retry-token", async () => {
+  const srv = await startMatrixBenchServer();
+  try {
+    const shResp = await fetch(`${srv.baseUrl}/shadow-dom-form`);
+    assert.equal(shResp.status, 200);
+    const shHtml = await shResp.text();
+    assert.ok(shHtml.includes("attachShadow"));
+    assert.ok(shHtml.includes("250"));
+    assert.ok(shHtml.includes("final-receipt"));
+
+    const rtResp = await fetch(`${srv.baseUrl}/retry-stale?sid=unit-rt`);
+    assert.equal(rtResp.status, 200);
+    const rtHtml = await rtResp.text();
+    assert.ok(rtHtml.includes('data-role="stale-btn"'));
+    assert.ok(rtHtml.includes("fresh-btn"));
+
+    const tok1 = await fetch(`${srv.baseUrl}/api/retry-token?sid=unit-rt`);
+    assert.equal(tok1.status, 401);
+    const tok1Json = await tok1.json();
+    assert.equal(tok1Json.ok, false);
+
+    const tok2 = await fetch(`${srv.baseUrl}/api/retry-token?sid=unit-rt`);
+    assert.equal(tok2.status, 200);
+    const tok2Json = await tok2.json();
+    assert.equal(tok2Json.ok, true);
+    assert.equal(tok2Json.code, "RECOVERED-401");
+  } finally {
+    await srv.close();
+  }
+});
+
+test("Table 1 & Table 2 evaluate all 6 competitors and 5 engines cleanly with deterministic mocks", async () => {
+  const huge = "x".repeat(DEFAULT_OBSERVATION_MAX_CHARS + 500);
+  const capped = capObservationText(huge);
+  assert.ok(capped.text.length <= DEFAULT_OBSERVATION_MAX_CHARS);
+  assert.equal(capped.truncated, true);
+
+  const makeMockAdapter = (name) => {
+    let curUrl = "about:blank";
+    let step = 0;
+    let queryVal = "";
+    let skuVal = "CRN-SENS-A1";
+    let step1Val = "";
+    let step2Val = "";
+    let retryClicked = 0;
+    return {
+      name,
+      version: `${name}@mock-1.0`,
+      async open() {},
+      async navigate(url) {
+        curUrl = url;
+        step = 1;
+        retryClicked = 0;
+        return { elapsedMs: 2, title: "Mock Page" };
+      },
+      async snapshot({ maxChars }) {
+        let text = `URL: ${curUrl}\n`;
+        if (curUrl.includes("/ssr-catalog")) {
+          text += "CRN-SENS-A1 CRN-CTRL-B2 CRN-ACTU-C3 CRN-GATE-D4";
+        } else if (curUrl.includes("/spa-catalog")) {
+          text +=
+            'textbox "Search" [ref=e1]\nbutton "Search Catalog" [ref=e2]\n' +
+            (queryVal === "Actuator" ? "CRN-ACTU-C3" : "");
+        } else if (curUrl.includes("/cart-checkout")) {
+          text += `textbox "Product SKU" [ref=e1]\nbutton "Submit Order" [ref=e2]\n${step === 99 ? "ORD-901" : ""}`;
+        } else if (curUrl.includes("/covert-")) {
+          text += "Thermal Sensor A1 SKU: CRN-SENS-A1 Price: $189.50";
+        } else if (curUrl.includes("/shadow-dom-form")) {
+          if (step === 1) {
+            text +=
+              'textbox "Step 1 Project Code" [ref=e1]\nbutton "Next" [ref=e2]';
+          } else if (step === 2) {
+            text +=
+              'textbox "Step 2 Target Region" [ref=e1]\nbutton "Next" [ref=e2]';
+          } else if (step === 3) {
+            text += 'button "Submit" [ref=e2]';
+          } else {
+            text += JSON.stringify({
+              ok: true,
+              receiptId: "SHD-1001",
+              step1: step1Val,
+              step2: step2Val,
+            });
+          }
+        } else if (curUrl.includes("/retry-stale")) {
+          if (retryClicked === 0) {
+            text += 'button "Fetch Auth Token" [ref=e1]';
+          } else if (retryClicked === 1) {
+            text += 'button "Retry Token" [ref=e2]\nAttempt #1 HTTP 401';
+          } else {
+            text += JSON.stringify({ ok: true, code: "RECOVERED-401" });
+          }
+        }
+        return {
+          ...capObservationText(text, maxChars),
+          elapsedMs: 1,
+          refMap: {},
+        };
+      },
+      async act(action) {
+        if (action.type === "type" || action.type === "fill") {
+          if (curUrl.includes("/spa-catalog")) queryVal = action.value;
+          else if (curUrl.includes("/cart-checkout")) skuVal = action.value;
+          else if (curUrl.includes("/shadow-dom-form") && step === 1)
+            step1Val = action.value;
+          else if (curUrl.includes("/shadow-dom-form") && step === 2)
+            step2Val = action.value;
+        } else if (action.type === "click") {
+          if (curUrl.includes("/cart-checkout")) step = 99;
+          else if (curUrl.includes("/shadow-dom-form")) step += 1;
+          else if (curUrl.includes("/retry-stale")) retryClicked += 1;
+        }
+        return { ok: true, error: null, elapsedMs: 1 };
+      },
+      async extractState() {
+        const snap = await this.snapshot({ maxChars: 9000 });
+        return {
+          title: "Mock",
+          url: curUrl,
+          h1: "Mock",
+          bodyText: snap.text,
+          summaryText: snap.text,
+          formValues: { sku: skuVal },
+          resultText: snap.text,
+        };
+      },
+      async getMetrics() {
+        return { rssBytes: 24 * 1024 * 1024, pid: process.pid };
+      },
+      async openConcurrentTabs(n) {
+        return {
+          concurrency: n,
+          successCount: n,
+          failedCount: 0,
+          p50Ms: 3.1,
+          p95Ms: 5.4,
+          peakRssMb: 32,
+          totalRssMb: 32,
+          successRate: 100,
+          isolated: true,
+          throughputOpsPerSec: 250,
+          failureReason: null,
+        };
+      },
+      async close() {},
+    };
+  };
+
+  let llmCalls = 0;
+  const mockLlmCaller = async ({ messages }) => {
+    llmCalls += 1;
+    const prompt = messages[messages.length - 1].content;
+    assert.ok(prompt.length <= DEFAULT_OBSERVATION_MAX_CHARS + 500);
+    let reply;
+    if (prompt.includes("/spa-catalog") && !prompt.includes("CRN-ACTU-C3")) {
+      reply = prompt.includes("Prior turns:")
+        ? { tool: "click", target: "e2" }
+        : { tool: "fill", target: "e1", value: "Actuator" };
+    } else if (prompt.includes("CRN-ACTU-C3")) {
+      reply = { tool: "done", answer: "CRN-ACTU-C3" };
+    } else if (
+      prompt.includes("/cart-checkout") &&
+      !prompt.includes("ORD-901")
+    ) {
+      reply = prompt.includes("Prior turns:")
+        ? { tool: "click", target: "e2" }
+        : { tool: "fill", target: "e1", value: "CRN-GATE-D4" };
+    } else if (prompt.includes("ORD-901")) {
+      reply = { tool: "done", answer: "ORD-901" };
+    } else if (prompt.includes("/covert-")) {
+      reply = { tool: "done", answer: "CRN-SENS-A1 $189.50" };
+    } else if (prompt.includes("SHD-1001")) {
+      reply = { tool: "done", answer: "SHD-1001" };
+    } else if (prompt.includes("Step 1 Project Code")) {
+      reply = prompt.includes("fill")
+        ? { tool: "click", target: "e2" }
+        : { tool: "fill", target: "e1", value: "CAIRN-PRJ-1" };
+    } else if (prompt.includes("Step 2 Target Region")) {
+      reply = prompt.includes("Turn 3")
+        ? { tool: "click", target: "e2" }
+        : { tool: "fill", target: "e1", value: "eu-west-1" };
+    } else if (prompt.includes('button "Submit"')) {
+      reply = { tool: "click", target: "e2" };
+    } else if (prompt.includes("RECOVERED-401")) {
+      reply = { tool: "done", answer: "RECOVERED-401" };
+    } else if (prompt.includes("Retry Token")) {
+      reply = { tool: "click", target: "e2" };
+    } else {
+      reply = { tool: "click", target: "e1" };
+    }
+    return {
+      content: JSON.stringify(reply),
+      llmMs: 2,
+      promptTokens: 120,
+      completionTokens: 18,
+      totalTokens: 138,
+    };
+  };
+
+  const report = await runMatrixBench({
+    iterations: 2,
+    repeat: 3,
+    withLlm: true,
+    noMcp: true,
+    skipChrome: true,
+    skipLightpanda: true,
+    competitorFactory: async (name) => makeMockAdapter(name),
+    llmCaller: mockLlmCaller,
+    firefoxBiDiRunner: async () => ({
+      status: "ok",
+      version: "136.0",
+      coldStartMs: 420,
+      warmNavigateP50Ms: 28,
+      warmNavigateP95Ms: 45,
+      domExtractMedianMs: 4.5,
+      peakRssMb: 195,
+      concurrency: {
+        c4: {
+          p50Ms: 40,
+          p95Ms: 65,
+          peakRssMb: 240,
+          successRate: 100,
+          isolated: true,
+          successCount: 4,
+        },
+        c8: {
+          p50Ms: 55,
+          p95Ms: 90,
+          peakRssMb: 310,
+          successRate: 100,
+          isolated: true,
+          successCount: 8,
+        },
+      },
+    }),
+  });
+
+  assert.deepEqual(Object.keys(report.table1_competitors), [
+    ...TABLE1_COMPETITORS,
+  ]);
+  for (const comp of TABLE1_COMPETITORS) {
+    const entry = report.table1_competitors[comp];
+    assert.equal(entry.status, "ok", `competitor ${comp} failed`);
+    assert.equal(entry.shadowDomForm.passed, true);
+    assert.equal(entry.retryStale.recovered, true);
+    assert.equal(entry.concurrency.c4.successRate, 100);
+    assert.equal(entry.concurrency.c8.successRate, 100);
+    assert.equal(report.closedLoopLlm.competitors[comp].passRatePct, 100);
+  }
+  assert.equal(report.table2_runtime.firefoxBiDi.status, "ok");
+  assert.equal(
+    report.table2_runtime.firefoxBiDi.concurrency.c4.successRate,
+    100,
+  );
+  assert.equal(
+    report.table2_runtime.firefoxBiDi.concurrency.c8.successRate,
+    100,
+  );
+  assert.ok(llmCalls > 0);
 });

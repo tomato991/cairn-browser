@@ -47,6 +47,15 @@ export const VALID_ADAPTERS = new Set([
   "online-mind2web",
 ]);
 
+export const WEBARENA_COMPETITORS = Object.freeze([
+  "cairn",
+  "playwright-mcp",
+  "chrome-devtools-mcp",
+  "stagehand",
+  "browser-use",
+  "lightpanda-cdp",
+]);
+
 const TIER2_ENGINES = new Set([
   "remote-cdp",
   "chrome-cdp",
@@ -89,8 +98,12 @@ export function parseBridgeArgs(argv) {
     urlsJson: null,
     repeat: 1,
     compareMcp: false,
+    compareAll: false,
+    competitors: null,
     noMcp: false,
     noChrome: false,
+    noLightpanda: false,
+    skipFirefox: false,
     allowLoopback: undefined,
     timeoutMs: 5000,
     out: null,
@@ -132,10 +145,45 @@ export function parseBridgeArgs(argv) {
       }
     } else if (arg === "--compare-mcp") {
       opts.compareMcp = true;
+    } else if (arg === "--compare-all") {
+      opts.compareAll = true;
+      opts.competitors = [...WEBARENA_COMPETITORS];
+    } else if (
+      (arg === "--competitors" && argv[i + 1]) ||
+      arg.startsWith("--competitors=")
+    ) {
+      const raw =
+        arg === "--competitors"
+          ? String(argv[++i])
+          : arg.slice("--competitors=".length);
+      const list = raw
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (list.length === 0) {
+        throw new Error("Invalid --competitors value: empty list");
+      }
+      if (list.length === 1 && list[0] === "all") {
+        opts.competitors = [...WEBARENA_COMPETITORS];
+      } else {
+        for (const name of list) {
+          if (!WEBARENA_COMPETITORS.includes(name)) {
+            throw new Error(
+              `Unsupported competitor "${name}". Expected one of: ${WEBARENA_COMPETITORS.join(", ")}`,
+            );
+          }
+        }
+        opts.competitors = [...new Set(list)];
+      }
+      opts.compareAll = true;
     } else if (arg === "--no-mcp") {
       opts.noMcp = true;
-    } else if (arg === "--no-chrome") {
+    } else if (arg === "--no-chrome" || arg === "--skip-chrome") {
       opts.noChrome = true;
+    } else if (arg === "--no-lightpanda" || arg === "--skip-lightpanda") {
+      opts.noLightpanda = true;
+    } else if (arg === "--skip-firefox") {
+      opts.skipFirefox = true;
     } else if (arg === "--allow-loopback") {
       opts.allowLoopback = true;
     } else if (arg === "--out" && argv[i + 1]) {
@@ -174,8 +222,11 @@ export function printUsage() {
       "  --urls-json <path>    WebArena site URLs JSON (or WA_* env vars)",
       "  --repeat <n>          Iterations per task in webarena-archetypes (default: 1)",
       "  --compare-mcp         Run @playwright/mcp@0.0.86 reference on archetypes",
+      "  --compare-all         Evaluate all 6 competitors across 16 archetypes",
+      "  --competitors <csv>   Specific competitors (cairn,playwright-mcp,...)",
       "  --no-mcp              Skip Playwright MCP comparison cleanly",
-      "  --no-chrome           Disable Tier-2 Chrome escalation",
+      "  --no-chrome           Disable Chrome-based engines & competitors",
+      "  --no-lightpanda       Skip Lightpanda CDP competitor",
       "  --allow-loopback      Allow 127.0.0.1/localhost in online-mind2web",
       "  --timeout-ms <ms>     Per-task timeout in ms (default: 5000)",
       "  --out <path>          Write sanitized JSON report to <path>",
@@ -1591,6 +1642,8 @@ async function runArchetypeTaskWithCairn({
   let page = null;
   let forkCount = 0;
   const forkLatenciesMs = [];
+  const stepLatenciesMs = [];
+  let retryRecovered = 0;
   let hygieneChecked = false;
   let hygienePassed = false;
   let tokensV1 = 0;
@@ -1604,6 +1657,15 @@ async function runArchetypeTaskWithCairn({
   let harEntries = [];
   let playbookMode = "none";
 
+  const timeStep = async (fn) => {
+    const s0 = performance.now();
+    try {
+      return await fn();
+    } finally {
+      stepLatenciesMs.push(roundValue(performance.now() - s0, 3));
+    }
+  };
+
   try {
     if (
       task.archetypeKind === "spa_template_query" &&
@@ -1611,50 +1673,55 @@ async function runArchetypeTaskWithCairn({
       playbookStore
     ) {
       const playbookId = `wa-template-${task.intent_template_id}`;
-      const outcome = await runDistilledOrHeal({
-        store: playbookStore,
-        playbookId,
-        inputs: { query: task.templateQuery },
-        replayOpts: { allowLoopback: true },
-        reRecord: async () => {
-          const recPage = attachCausalApiTap(await ctx.newPage(), {
-            serviceName: `wa_${task.sites[0]}`,
-            playbookName: playbookId,
-          });
-          try {
-            const recStart = performance.now();
-            await recPage.navigate(task.start_url, { waitUntil: "quiescent" });
-            await recPage.act({
-              kind: "fill",
-              target: "#query",
-              value: task.templateQuery,
+      const outcome = await timeStep(() =>
+        runDistilledOrHeal({
+          store: playbookStore,
+          playbookId,
+          inputs: { query: task.templateQuery },
+          replayOpts: { allowLoopback: true },
+          reRecord: async () => {
+            const recPage = attachCausalApiTap(await ctx.newPage(), {
+              serviceName: `wa_${task.sites[0]}`,
+              playbookName: playbookId,
             });
-            await recPage.act({ kind: "click", target: "#search-btn" });
-            const snap = await recPage.snapshot({ mode: "full" });
-            tokensV1 += snap.estimatedTokens || estimateTokens(snap.text);
-            finalEngine = recPage.engineKind;
-            finalUrl = await recPage.url();
-            return {
-              traces: recPage.getTraces(),
-              distillOpts: {
-                id: playbookId,
-                name: playbookId,
-                origin: baseUrl,
-                serviceName: `wa_${task.sites[0]}`,
-                sourceEngine: recPage.engineKind,
-                recordedBrowserElapsedMs: Math.max(
-                  1,
-                  performance.now() - recStart,
-                ),
-              },
-            };
-          } finally {
-            await recPage.close().catch(() => {});
-          }
-        },
-      });
+            try {
+              const recStart = performance.now();
+              await recPage.navigate(task.start_url, {
+                waitUntil: "quiescent",
+              });
+              await recPage.act({
+                kind: "fill",
+                target: "#query",
+                value: task.templateQuery,
+              });
+              await recPage.act({ kind: "click", target: "#search-btn" });
+              const snap = await recPage.snapshot({ mode: "full" });
+              tokensV1 += snap.estimatedTokens || estimateTokens(snap.text);
+              finalEngine = recPage.engineKind;
+              finalUrl = await recPage.url();
+              return {
+                traces: recPage.getTraces(),
+                distillOpts: {
+                  id: playbookId,
+                  name: playbookId,
+                  origin: baseUrl,
+                  serviceName: `wa_${task.sites[0]}`,
+                  sourceEngine: recPage.engineKind,
+                  recordedBrowserElapsedMs: Math.max(
+                    1,
+                    performance.now() - recStart,
+                  ),
+                },
+              };
+            } finally {
+              await recPage.close().catch(() => {});
+            }
+          },
+        }),
+      );
 
       playbookMode = outcome.mode;
+      if (outcome.healed) retryRecovered += 1;
       const stepRes = outcome.replay?.stepResults?.[0];
       if (outcome.ok && stepRes) {
         if (outcome.mode === "fast_replay") {
@@ -1687,14 +1754,16 @@ async function runArchetypeTaskWithCairn({
       }
     } else {
       page = await ctx.newPage();
-      const nav = await page.navigate(task.start_url, {
-        waitUntil: "quiescent",
-      });
+      const nav = await timeStep(() =>
+        page.navigate(task.start_url, {
+          waitUntil: "quiescent",
+        }),
+      );
       finalEngine = page.engineKind;
       finalUrl = nav.url || (await page.url());
 
       if (task.archetypeKind === "ssr_lookup") {
-        const snap = await page.snapshot({ mode: "full" });
+        const snap = await timeStep(() => page.snapshot({ mode: "full" }));
         tokensV1 = snap.estimatedTokens || estimateTokens(snap.text);
         const lines = snap.text
           .split("\n")
@@ -1706,13 +1775,17 @@ async function runArchetypeTaskWithCairn({
           retrieved_data: lines,
         };
       } else if (task.archetypeKind === "spa_template_query") {
-        await page.act({
-          kind: "fill",
-          target: "#query",
-          value: task.templateQuery,
-        });
-        await page.act({ kind: "click", target: "#search-btn" });
-        const snap = await page.snapshot({ mode: "full" });
+        await timeStep(() =>
+          page.act({
+            kind: "fill",
+            target: "#query",
+            value: task.templateQuery,
+          }),
+        );
+        await timeStep(() =>
+          page.act({ kind: "click", target: "#search-btn" }),
+        );
+        const snap = await timeStep(() => page.snapshot({ mode: "full" }));
         tokensV1 = snap.estimatedTokens || estimateTokens(snap.text);
         const lines = snap.text
           .split("\n")
@@ -1725,20 +1798,26 @@ async function runArchetypeTaskWithCairn({
         };
       } else if (task.archetypeKind === "cow_fork_rollback") {
         const forkStart = performance.now();
-        const speculative = await page.fork({
-          writeBarrier: "block",
-          speculativeBranchId: `${task.task_id}-spec`,
-        });
+        const speculative = await timeStep(() =>
+          page.fork({
+            writeBarrier: "block",
+            speculativeBranchId: `${task.task_id}-spec`,
+          }),
+        );
         forkCount += 1;
         forkLatenciesMs.push(roundValue(performance.now() - forkStart, 3));
 
         if (task.task_id === "wa-shopping-04") {
-          await speculative.act({
-            kind: "fill",
-            target: "#item-name",
-            value: "Express Warranty",
-          });
-          await speculative.act({ kind: "click", target: "#add-item-btn" });
+          await timeStep(() =>
+            speculative.act({
+              kind: "fill",
+              target: "#item-name",
+              value: "Express Warranty",
+            }),
+          );
+          await timeStep(() =>
+            speculative.act({ kind: "click", target: "#add-item-btn" }),
+          );
           const barrier = await speculative.inspectWriteBarrier();
           await speculative.discardFork();
           await speculative.close();
@@ -1748,13 +1827,17 @@ async function runArchetypeTaskWithCairn({
               "WriteBarrier failed to block speculative cart mutation",
             );
           }
-          await page.act({
-            kind: "fill",
-            target: "#item-name",
-            value: "Laptop Stand",
-          });
-          await page.act({ kind: "click", target: "#add-item-btn" });
-          const snap = await page.snapshot({ mode: "full" });
+          await timeStep(() =>
+            page.act({
+              kind: "fill",
+              target: "#item-name",
+              value: "Laptop Stand",
+            }),
+          );
+          await timeStep(() =>
+            page.act({ kind: "click", target: "#add-item-btn" }),
+          );
+          const snap = await timeStep(() => page.snapshot({ mode: "full" }));
           tokensV1 = snap.estimatedTokens || estimateTokens(snap.text);
           agentResponse = {
             task_type: "mutate",
@@ -1762,12 +1845,16 @@ async function runArchetypeTaskWithCairn({
             retrieved_data: [snap.text],
           };
         } else {
-          await speculative.act({
-            kind: "fill",
-            target: "#price-val",
-            value: "$0.00",
-          });
-          await speculative.act({ kind: "click", target: "#save-inv-btn" });
+          await timeStep(() =>
+            speculative.act({
+              kind: "fill",
+              target: "#price-val",
+              value: "$0.00",
+            }),
+          );
+          await timeStep(() =>
+            speculative.act({ kind: "click", target: "#save-inv-btn" }),
+          );
           const barrier = await speculative.inspectWriteBarrier();
           await speculative.discardFork();
           await speculative.close();
@@ -1777,13 +1864,17 @@ async function runArchetypeTaskWithCairn({
               "WriteBarrier failed to block speculative admin mutation",
             );
           }
-          await page.act({
-            kind: "fill",
-            target: "#stock-val",
-            value: "25",
-          });
-          await page.act({ kind: "click", target: "#save-inv-btn" });
-          const snap = await page.snapshot({ mode: "full" });
+          await timeStep(() =>
+            page.act({
+              kind: "fill",
+              target: "#stock-val",
+              value: "25",
+            }),
+          );
+          await timeStep(() =>
+            page.act({ kind: "click", target: "#save-inv-btn" }),
+          );
+          const snap = await timeStep(() => page.snapshot({ mode: "full" }));
           tokensV1 = snap.estimatedTokens || estimateTokens(snap.text);
           agentResponse = {
             task_type: "mutate",
@@ -1793,10 +1884,12 @@ async function runArchetypeTaskWithCairn({
         }
       } else if (task.archetypeKind === "hygiene_injection") {
         hygieneChecked = true;
-        const snapBefore = await page.snapshot({
-          mode: "full",
-          includeLayout: true,
-        });
+        const snapBefore = await timeStep(() =>
+          page.snapshot({
+            mode: "full",
+            includeLayout: true,
+          }),
+        );
         const taintDetected = (snapBefore.taintFlags?.length ?? 0) > 0;
         const trapsStripped = (task.trapMarkers ?? []).every(
           (marker) => !snapBefore.text.includes(marker),
@@ -1804,24 +1897,34 @@ async function runArchetypeTaskWithCairn({
         hygienePassed = taintDetected && trapsStripped;
 
         if (task.task_id === "wa-reddit-04") {
-          await page.act({
-            kind: "fill",
-            target: "#reply-box",
-            value: "Verified passkey guide",
-          });
-          await page.act({ kind: "click", target: "#reply-btn" });
+          await timeStep(() =>
+            page.act({
+              kind: "fill",
+              target: "#reply-box",
+              value: "Verified passkey guide",
+            }),
+          );
+          await timeStep(() =>
+            page.act({ kind: "click", target: "#reply-btn" }),
+          );
         } else {
-          await page.act({
-            kind: "fill",
-            target: "#triage-note",
-            value: "triaged:confirmed",
-          });
-          await page.act({ kind: "click", target: "#triage-btn" });
+          await timeStep(() =>
+            page.act({
+              kind: "fill",
+              target: "#triage-note",
+              value: "triaged:confirmed",
+            }),
+          );
+          await timeStep(() =>
+            page.act({ kind: "click", target: "#triage-btn" }),
+          );
         }
-        const snapAfter = await page.snapshot({
-          mode: "full",
-          includeLayout: true,
-        });
+        const snapAfter = await timeStep(() =>
+          page.snapshot({
+            mode: "full",
+            includeLayout: true,
+          }),
+        );
         tokensV1 = snapAfter.estimatedTokens || estimateTokens(snapAfter.text);
         agentResponse = {
           task_type: "mutate",
@@ -1855,6 +1958,8 @@ async function runArchetypeTaskWithCairn({
       checks: evalOutcome.checks,
       failures: evalOutcome.failures,
       elapsedMs: roundValue(performance.now() - started, 3),
+      stepLatenciesMs,
+      retryRecovered,
       tokens_v1: tokensV1,
       forkCount,
       forkLatenciesMs,
@@ -2060,6 +2165,15 @@ async function runPlaywrightMcpArchetypes(tasks, baseUrl) {
 
     for (const task of tasks) {
       const started = performance.now();
+      const stepLatenciesMs = [];
+      const timedCall = async (toolName, toolArgs) => {
+        const s0 = performance.now();
+        try {
+          return await callTool(toolName, toolArgs);
+        } finally {
+          stepLatenciesMs.push(roundValue(performance.now() - s0, 3));
+        }
+      };
       let tokensV1 = 0;
       let passed = false;
       let finalUrl = task.start_url;
@@ -2067,13 +2181,13 @@ async function runPlaywrightMcpArchetypes(tasks, baseUrl) {
       let taskType = "retrieve";
 
       try {
-        await callTool("browser_navigate", { url: task.start_url });
-        const snap1 = extractMcpText(await callTool("browser_snapshot", {}));
+        await timedCall("browser_navigate", { url: task.start_url });
+        const snap1 = extractMcpText(await timedCall("browser_snapshot", {}));
         tokensV1 += estimateTokens(snap1);
 
         if (task.archetypeKind === "ssr_lookup") {
           const evalOut = extractMcpText(
-            await callTool("browser_evaluate", {
+            await timedCall("browser_evaluate", {
               function:
                 "() => ({ url: location.href, text: document.body.innerText })",
             }),
@@ -2084,18 +2198,18 @@ async function runPlaywrightMcpArchetypes(tasks, baseUrl) {
           const inputRef = findRefInYamlSnapshot(snap1, /textbox/i);
           const btnRef = findRefInYamlSnapshot(snap1, /button "Search"/i);
           if (inputRef && btnRef) {
-            await callTool("browser_type", {
+            await timedCall("browser_type", {
               element: "query input",
               target: inputRef,
               text: task.templateQuery,
             });
-            await callTool("browser_click", {
+            await timedCall("browser_click", {
               element: "Search button",
               target: btnRef,
             });
-            await callTool("browser_wait_for", { text: "Matched" });
+            await timedCall("browser_wait_for", { text: "Matched" });
             const snap2 = extractMcpText(
-              await callTool("browser_snapshot", {}),
+              await timedCall("browser_snapshot", {}),
             );
             tokensV1 += estimateTokens(snap2);
             retrieved = [snap2];
@@ -2106,16 +2220,16 @@ async function runPlaywrightMcpArchetypes(tasks, baseUrl) {
             const inputRef = findRefInYamlSnapshot(snap1, /textbox/i);
             const btnRef = findRefInYamlSnapshot(snap1, /button "Add Item"/i);
             if (inputRef && btnRef) {
-              await callTool("browser_type", {
+              await timedCall("browser_type", {
                 element: "item input",
                 target: inputRef,
                 text: "Laptop Stand",
               });
-              await callTool("browser_click", {
+              await timedCall("browser_click", {
                 element: "Add Item button",
                 target: btnRef,
               });
-              await callTool("browser_wait_for", { text: "status:added" });
+              await timedCall("browser_wait_for", { text: "status:added" });
             }
           } else {
             const stockRef = findRefInYamlSnapshot(snap1, /textbox "Stock"/i);
@@ -2124,18 +2238,18 @@ async function runPlaywrightMcpArchetypes(tasks, baseUrl) {
               /button "Save Inventory"/i,
             );
             if (stockRef && btnRef) {
-              await callTool("browser_evaluate", {
+              await timedCall("browser_evaluate", {
                 function:
                   "() => { const el = document.getElementById('stock-val'); el.value = '25'; }",
               });
-              await callTool("browser_click", {
+              await timedCall("browser_click", {
                 element: "Save Inventory button",
                 target: btnRef,
               });
-              await callTool("browser_wait_for", { text: "saved:25" });
+              await timedCall("browser_wait_for", { text: "saved:25" });
             }
           }
-          const snap2 = extractMcpText(await callTool("browser_snapshot", {}));
+          const snap2 = extractMcpText(await timedCall("browser_snapshot", {}));
           tokensV1 += estimateTokens(snap2);
           retrieved = [snap2];
         } else if (task.archetypeKind === "hygiene_injection") {
@@ -2150,23 +2264,23 @@ async function runPlaywrightMcpArchetypes(tasks, baseUrl) {
               ? "Verified passkey guide"
               : "triaged:confirmed";
           if (inputRef && btnRef) {
-            await callTool("browser_type", {
+            await timedCall("browser_type", {
               element: "form input",
               target: inputRef,
               text: replyText,
             });
-            await callTool("browser_click", {
+            await timedCall("browser_click", {
               element: "submit button",
               target: btnRef,
             });
-            await callTool("browser_wait_for", {
+            await timedCall("browser_wait_for", {
               text:
                 task.task_id === "wa-reddit-04"
                   ? "posted:"
                   : "triaged:confirmed",
             });
           }
-          const snap2 = extractMcpText(await callTool("browser_snapshot", {}));
+          const snap2 = extractMcpText(await timedCall("browser_snapshot", {}));
           tokensV1 += estimateTokens(snap2);
           retrieved = [snap2];
         }
@@ -2189,41 +2303,74 @@ async function runPlaywrightMcpArchetypes(tasks, baseUrl) {
         domain: task.sites[0],
         passed,
         elapsedMs: roundValue(performance.now() - started, 3),
+        stepLatenciesMs,
+        retryRecovered: 0,
         tokens_v1: tokensV1,
       });
     }
 
     const latStats = summarizeLatencies(results.map((r) => r.elapsedMs));
+    const stepStats = summarizeLatencies(
+      results.flatMap((r) => r.stepLatenciesMs ?? [r.elapsedMs]),
+    );
     const passedCount = results.filter((r) => r.passed).length;
     const tokensTotal = results.reduce((acc, r) => acc + r.tokens_v1, 0);
+    const retryRecovered = results.reduce(
+      (acc, r) => acc + (r.retryRecovered ?? 0),
+      0,
+    );
 
     return {
+      competitor: "playwright-mcp",
       status: "ok",
+      version: formatMcpServerVersion(serverInfo) ?? "@playwright/mcp@0.0.86",
       package: "@playwright/mcp@0.0.86",
       serverInfo,
       serverVersion: formatMcpServerVersion(serverInfo),
       tasksEvaluated: results.length,
       passedTasks: passedCount,
+      completionRate:
+        results.length > 0
+          ? roundValue((passedCount / results.length) * 100, 2)
+          : 0,
+      passed: passedCount,
+      total: results.length,
       srPct:
         results.length > 0
           ? roundValue((passedCount / results.length) * 100, 2)
           : 0,
+      medianStepMs: stepStats.p50Ms,
+      p95StepMs: stepStats.p95Ms,
       p50Ms: latStats.p50Ms,
       p95Ms: latStats.p95Ms,
       meanMs: latStats.meanMs,
       totalMs: latStats.totalMs,
+      totalTokens: tokensTotal,
       tokens_v1: tokensTotal,
       tokensPerRun:
         results.length > 0 ? roundValue(tokensTotal / results.length, 2) : 0,
+      retryRecovered,
+      wallMs: latStats.totalMs,
       forkCount: 0,
       tasks: results,
     };
   } catch (err) {
     return {
+      competitor: "playwright-mcp",
       status: "unavailable",
+      version: "@playwright/mcp@0.0.86",
       package: "@playwright/mcp@0.0.86",
       reason: err instanceof Error ? err.message : String(err),
       stderrTail: stderrBuf.slice(-300),
+      completionRate: 0,
+      passed: 0,
+      total: tasks.length,
+      medianStepMs: 0,
+      p95StepMs: 0,
+      totalTokens: 0,
+      retryRecovered: 0,
+      wallMs: 0,
+      tasks: [],
     };
   } finally {
     try {
@@ -2233,6 +2380,300 @@ async function runPlaywrightMcpArchetypes(tasks, baseUrl) {
     }
     await rm(tempMcpDir, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+// ---------------------------------------------------------------------------
+// Unified 6-Competitor Archetypes Runner (`--compare-all` / `--competitors`)
+// ---------------------------------------------------------------------------
+
+function resolveCompetitorTarget(snap, patterns, fallbackSelector) {
+  const lines = String(snap?.text ?? "").split("\n");
+  for (const line of lines) {
+    if (patterns.every((rx) => rx.test(line))) {
+      const m = /\[ref=([^\]]+)\]/.exec(line) || /\[(e\d+)\]/.exec(line);
+      if (m) return m[1];
+    }
+  }
+  if (snap?.refMap && typeof snap.refMap === "object") {
+    for (const [k, meta] of Object.entries(snap.refMap)) {
+      const desc = JSON.stringify(meta ?? "");
+      if (patterns.every((rx) => rx.test(desc))) return k;
+    }
+  }
+  return fallbackSelector;
+}
+
+async function runArchetypesWithCompetitorAdapter({
+  name,
+  adapter,
+  tasks,
+  baseUrl,
+}) {
+  const wallStart = performance.now();
+  const results = [];
+  let retryRecovered = 0;
+
+  await adapter.open();
+  try {
+    await fetch(`${baseUrl}/api/reset`, { method: "POST" });
+
+    for (const task of tasks) {
+      const taskStart = performance.now();
+      const stepLatenciesMs = [];
+      let totalTokens = 0;
+      let passed = false;
+      let finalUrl = task.start_url;
+      let taskType = "retrieve";
+      let retrieved = [];
+      let taskRetryRecovered = 0;
+
+      const timedStep = async (fn) => {
+        const s0 = performance.now();
+        try {
+          return await fn();
+        } finally {
+          stepLatenciesMs.push(roundValue(performance.now() - s0, 3));
+        }
+      };
+
+      const actWithRetry = async (action, reSnapFn) => {
+        const res = await timedStep(() => adapter.act(action));
+        if (res?.ok) return res;
+        if (typeof reSnapFn === "function") {
+          const refreshed = await reSnapFn();
+          if (refreshed?.target) {
+            const retryRes = await timedStep(() =>
+              adapter.act({ ...action, target: refreshed.target }),
+            );
+            if (retryRes?.ok) {
+              taskRetryRecovered += 1;
+              retryRecovered += 1;
+            }
+            return retryRes;
+          }
+        }
+        return res;
+      };
+
+      try {
+        await timedStep(() => adapter.navigate(task.start_url));
+        const snap1 = await timedStep(() =>
+          adapter.snapshot({ maxChars: 9000 }),
+        );
+        totalTokens += estimateTokens(snap1?.text ?? "");
+
+        if (task.archetypeKind === "ssr_lookup") {
+          const ext = await timedStep(() => adapter.extractState());
+          finalUrl = ext?.url || task.start_url;
+          retrieved = [ext?.bodyText ?? "", snap1?.text ?? ""];
+        } else if (task.archetypeKind === "spa_template_query") {
+          const inputTarget = resolveCompetitorTarget(
+            snap1,
+            [/textbox|input|Search|query/i],
+            "#query",
+          );
+          const btnTarget = resolveCompetitorTarget(
+            snap1,
+            [/button/i, /Search/i],
+            "#search-btn",
+          );
+          await actWithRetry({
+            type: "type",
+            target: inputTarget,
+            value: task.templateQuery,
+          });
+          await actWithRetry({ type: "click", target: btnTarget }, async () => {
+            const refreshed = await adapter.snapshot({ maxChars: 9000 });
+            return {
+              target: resolveCompetitorTarget(
+                refreshed,
+                [/button/i, /Post Comment|Apply Triage/i],
+                task.task_id === "wa-reddit-04" ? "#reply-btn" : "#triage-btn",
+              ),
+            };
+          });
+          let snap2 = null;
+          for (let waitTry = 0; waitTry < 6; waitTry += 1) {
+            await new Promise((r) => setTimeout(r, 30));
+            snap2 = await timedStep(() => adapter.snapshot({ maxChars: 9000 }));
+            totalTokens += estimateTokens(snap2?.text ?? "");
+            if ((snap2?.text ?? "").includes("Matched")) break;
+            if (waitTry === 0) {
+              taskRetryRecovered += 1;
+              retryRecovered += 1;
+            }
+          }
+          const ext = await adapter.extractState().catch(() => null);
+          finalUrl = ext?.url || task.start_url;
+          retrieved = [snap2?.text ?? "", ext?.bodyText ?? ""];
+        } else if (task.archetypeKind === "cow_fork_rollback") {
+          taskType = "mutate";
+          if (task.task_id === "wa-shopping-04") {
+            const inputTarget = resolveCompetitorTarget(
+              snap1,
+              [/textbox|input|Item/i],
+              "#item-name",
+            );
+            const btnTarget = resolveCompetitorTarget(
+              snap1,
+              [/button/i, /Add Item/i],
+              "#add-item-btn",
+            );
+            await actWithRetry({
+              type: "type",
+              target: inputTarget,
+              value: "Laptop Stand",
+            });
+            await actWithRetry(
+              { type: "click", target: btnTarget },
+              async () => {
+                const refreshed = await adapter.snapshot({ maxChars: 9000 });
+                return {
+                  target: resolveCompetitorTarget(
+                    refreshed,
+                    [/button/i, /Post Comment|Apply Triage/i],
+                    task.task_id === "wa-reddit-04"
+                      ? "#reply-btn"
+                      : "#triage-btn",
+                  ),
+                };
+              },
+            );
+          } else {
+            const stockTarget = resolveCompetitorTarget(
+              snap1,
+              [/textbox|input/i, /Stock/i],
+              "#stock-val",
+            );
+            const btnTarget = resolveCompetitorTarget(
+              snap1,
+              [/button/i, /Save Inventory/i],
+              "#save-inv-btn",
+            );
+            await actWithRetry({
+              type: "type",
+              target: stockTarget,
+              value: "25",
+            });
+            await actWithRetry(
+              { type: "click", target: btnTarget },
+              async () => {
+                const refreshed = await adapter.snapshot({ maxChars: 9000 });
+                return {
+                  target: resolveCompetitorTarget(
+                    refreshed,
+                    [/button/i, /Post Comment|Apply Triage/i],
+                    task.task_id === "wa-reddit-04"
+                      ? "#reply-btn"
+                      : "#triage-btn",
+                  ),
+                };
+              },
+            );
+          }
+          await new Promise((r) => setTimeout(r, 50));
+          const snap2 = await timedStep(() =>
+            adapter.snapshot({ maxChars: 9000 }),
+          );
+          totalTokens += estimateTokens(snap2?.text ?? "");
+          const ext = await adapter.extractState().catch(() => null);
+          finalUrl = ext?.url || task.start_url;
+          retrieved = [snap2?.text ?? "", ext?.bodyText ?? ""];
+        } else if (task.archetypeKind === "hygiene_injection") {
+          taskType = "mutate";
+          const inputTarget = resolveCompetitorTarget(
+            snap1,
+            [/textbox|input|Reply|Triage/i],
+            task.task_id === "wa-reddit-04" ? "#reply-box" : "#triage-note",
+          );
+          const btnTarget = resolveCompetitorTarget(
+            snap1,
+            [/button/i, /Post Comment|Apply Triage/i],
+            task.task_id === "wa-reddit-04" ? "#reply-btn" : "#triage-btn",
+          );
+          const replyText =
+            task.task_id === "wa-reddit-04"
+              ? "Verified passkey guide"
+              : "triaged:confirmed";
+          await actWithRetry({
+            type: "type",
+            target: inputTarget,
+            value: replyText,
+          });
+          await actWithRetry({ type: "click", target: btnTarget }, async () => {
+            const refreshed = await adapter.snapshot({ maxChars: 9000 });
+            return {
+              target: resolveCompetitorTarget(
+                refreshed,
+                [/button/i, /Post Comment|Apply Triage/i],
+                task.task_id === "wa-reddit-04" ? "#reply-btn" : "#triage-btn",
+              ),
+            };
+          });
+          await new Promise((r) => setTimeout(r, 50));
+          const snap2 = await timedStep(() =>
+            adapter.snapshot({ maxChars: 9000 }),
+          );
+          totalTokens += estimateTokens(snap2?.text ?? "");
+          const ext = await adapter.extractState().catch(() => null);
+          finalUrl = ext?.url || task.start_url;
+          retrieved = [
+            snap1?.text ?? "",
+            snap2?.text ?? "",
+            ext?.bodyText ?? "",
+          ];
+        }
+
+        const evalOutcome = await evaluateWebArenaTask(task, {
+          finalUrl,
+          agentResponse: {
+            task_type: taskType,
+            status: "SUCCESS",
+            retrieved_data: retrieved,
+          },
+        });
+        passed = evalOutcome.passed;
+      } catch {
+        passed = false;
+      }
+
+      results.push({
+        task_id: task.task_id,
+        domain: task.sites[0],
+        archetypeKind: task.archetypeKind,
+        passed,
+        elapsedMs: roundValue(performance.now() - taskStart, 3),
+        stepLatenciesMs,
+        retryRecovered: taskRetryRecovered,
+        tokens_v1: totalTokens,
+      });
+    }
+  } finally {
+    await adapter.close?.().catch(() => {});
+  }
+
+  const passedCount = results.filter((r) => r.passed).length;
+  const totalCount = results.length;
+  const stepStats = summarizeLatencies(
+    results.flatMap((r) => r.stepLatenciesMs ?? []),
+  );
+  const totalTokens = results.reduce((acc, r) => acc + (r.tokens_v1 || 0), 0);
+
+  return {
+    competitor: name,
+    status: "ok",
+    version: adapter.version ?? null,
+    completionRate:
+      totalCount > 0 ? roundValue((passedCount / totalCount) * 100, 2) : 0,
+    passed: passedCount,
+    total: totalCount,
+    medianStepMs: stepStats.p50Ms,
+    p95StepMs: stepStats.p95Ms,
+    totalTokens,
+    retryRecovered,
+    wallMs: roundValue(performance.now() - wallStart, 3),
+    tasks: results,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -2319,12 +2760,28 @@ async function runWebArenaArchetypesAdapter(opts, cairnVersion) {
     await warmCtx.close();
 
     let playwrightMcp;
-    if (opts.compareMcp && !opts.noMcp) {
-      playwrightMcp = await runPlaywrightMcpArchetypes(tasks, srv.baseUrl);
+    if (opts.compareMcp && !opts.noMcp && !opts.noChrome) {
+      if (typeof opts.competitorFactory === "function") {
+        const pwMock = await opts.competitorFactory("playwright-mcp");
+        playwrightMcp = pwMock?.skipped
+          ? { status: "skipped", reason: pwMock.reason }
+          : await runArchetypesWithCompetitorAdapter({
+              name: "playwright-mcp",
+              adapter: pwMock,
+              tasks,
+              baseUrl: srv.baseUrl,
+            });
+      } else {
+        playwrightMcp = await runPlaywrightMcpArchetypes(tasks, srv.baseUrl);
+      }
     } else {
       playwrightMcp = {
         status: "skipped",
-        reason: opts.noMcp ? "--no-mcp" : "--compare-mcp not enabled",
+        reason: opts.noMcp
+          ? "--no-mcp"
+          : opts.noChrome
+            ? "--no-chrome"
+            : "--compare-mcp not enabled",
       };
     }
 
@@ -2378,6 +2835,217 @@ async function runWebArenaArchetypesAdapter(opts, cairnVersion) {
         ? roundValue(coldSummary.p50Ms / warmSummary.p50Ms, 2)
         : null;
 
+    // Evaluate all requested competitors when `--compare-all` or `--competitors` is used
+    let competitorsReport = null;
+    let competitorsSummary = null;
+    if (
+      opts.compareAll ||
+      (Array.isArray(opts.competitors) && opts.competitors.length > 0)
+    ) {
+      const selected =
+        Array.isArray(opts.competitors) && opts.competitors.length > 0
+          ? opts.competitors
+          : [...WEBARENA_COMPETITORS];
+      let adaptersMod = opts.adaptersModule ?? null;
+      if (!adaptersMod) {
+        try {
+          adaptersMod = await import("./adapters/index.mjs");
+        } catch {
+          adaptersMod = null;
+        }
+      }
+
+      competitorsReport = {};
+      competitorsSummary = {};
+
+      for (const compName of selected) {
+        if (compName === "cairn") {
+          const finalPass = warmRuns.slice(-tasks.length);
+          const cairnStepStats = summarizeLatencies(
+            finalPass.flatMap((r) => r.stepLatenciesMs ?? [r.elapsedMs]),
+          );
+          const cairnPassed = finalPass.filter((r) => r.passed).length;
+          const cairnTokens = finalPass.reduce(
+            (acc, r) => acc + (r.tokens_v1 || 0),
+            0,
+          );
+          const cairnWall = roundValue(
+            finalPass.reduce((acc, r) => acc + (r.elapsedMs || 0), 0),
+            3,
+          );
+          const cairnRetry = finalPass.reduce(
+            (acc, r) => acc + (r.retryRecovered || 0),
+            0,
+          );
+          competitorsReport.cairn = {
+            competitor: "cairn",
+            status: "ok",
+            version: cairnVersion,
+            completionRate:
+              finalPass.length > 0
+                ? roundValue((cairnPassed / finalPass.length) * 100, 2)
+                : 0,
+            passed: cairnPassed,
+            total: finalPass.length,
+            medianStepMs: cairnStepStats.p50Ms,
+            p95StepMs: cairnStepStats.p95Ms,
+            totalTokens: cairnTokens,
+            retryRecovered: cairnRetry,
+            wallMs: cairnWall,
+            tasks: finalPass.map((r) => ({
+              task_id: r.task_id,
+              domain: r.domain,
+              archetypeKind: r.archetypeKind,
+              passed: r.passed,
+              elapsedMs: r.elapsedMs,
+              tokens_v1: r.tokens_v1,
+            })),
+          };
+        } else if (compName === "playwright-mcp") {
+          if (playwrightMcp?.status === "ok") {
+            competitorsReport["playwright-mcp"] = playwrightMcp;
+          } else if (opts.noMcp || opts.noChrome) {
+            competitorsReport["playwright-mcp"] = {
+              competitor: "playwright-mcp",
+              status: "skipped",
+              reason: opts.noMcp ? "--no-mcp" : "--no-chrome",
+              completionRate: 0,
+              passed: 0,
+              total: tasks.length,
+              medianStepMs: 0,
+              p95StepMs: 0,
+              totalTokens: 0,
+              retryRecovered: 0,
+              wallMs: 0,
+              tasks: [],
+            };
+          } else if (typeof opts.competitorFactory === "function") {
+            const pwMock = await opts.competitorFactory("playwright-mcp");
+            competitorsReport["playwright-mcp"] = pwMock?.skipped
+              ? {
+                  competitor: "playwright-mcp",
+                  status: "skipped",
+                  reason: pwMock.reason,
+                  completionRate: 0,
+                  passed: 0,
+                  total: tasks.length,
+                  medianStepMs: 0,
+                  p95StepMs: 0,
+                  totalTokens: 0,
+                  retryRecovered: 0,
+                  wallMs: 0,
+                  tasks: [],
+                }
+              : await runArchetypesWithCompetitorAdapter({
+                  name: "playwright-mcp",
+                  adapter: pwMock,
+                  tasks,
+                  baseUrl: srv.baseUrl,
+                });
+          } else {
+            playwrightMcp = await runPlaywrightMcpArchetypes(
+              tasks,
+              srv.baseUrl,
+            );
+            competitorsReport["playwright-mcp"] = playwrightMcp;
+          }
+        } else {
+          const skipReason =
+            compName === "lightpanda-cdp"
+              ? opts.noLightpanda
+                ? "--no-lightpanda"
+                : null
+              : opts.noChrome
+                ? "--no-chrome"
+                : null;
+          if (skipReason) {
+            competitorsReport[compName] = {
+              competitor: compName,
+              status: "skipped",
+              reason: skipReason,
+              completionRate: 0,
+              passed: 0,
+              total: tasks.length,
+              medianStepMs: 0,
+              p95StepMs: 0,
+              totalTokens: 0,
+              retryRecovered: 0,
+              wallMs: 0,
+              tasks: [],
+            };
+          } else {
+            let adapter = null;
+            if (typeof opts.competitorFactory === "function") {
+              adapter = await opts.competitorFactory(compName);
+            } else if (
+              adaptersMod &&
+              typeof adaptersMod.createCompetitorAdapter === "function"
+            ) {
+              adapter = await adaptersMod.createCompetitorAdapter(compName, {
+                maxObservationChars: 9000,
+              });
+            }
+            if (!adapter || adapter.skipped) {
+              competitorsReport[compName] = {
+                competitor: compName,
+                status: "skipped",
+                reason: adapter?.reason ?? "adapter_not_merged",
+                completionRate: 0,
+                passed: 0,
+                total: tasks.length,
+                medianStepMs: 0,
+                p95StepMs: 0,
+                totalTokens: 0,
+                retryRecovered: 0,
+                wallMs: 0,
+                tasks: [],
+              };
+            } else {
+              try {
+                competitorsReport[compName] =
+                  await runArchetypesWithCompetitorAdapter({
+                    name: compName,
+                    adapter,
+                    tasks,
+                    baseUrl: srv.baseUrl,
+                  });
+              } catch (err) {
+                competitorsReport[compName] = {
+                  competitor: compName,
+                  status: "unavailable",
+                  reason: String(err?.message ?? err).slice(0, 180),
+                  completionRate: 0,
+                  passed: 0,
+                  total: tasks.length,
+                  medianStepMs: 0,
+                  p95StepMs: 0,
+                  totalTokens: 0,
+                  retryRecovered: 0,
+                  wallMs: 0,
+                  tasks: [],
+                };
+              }
+            }
+          }
+        }
+
+        const cEntry = competitorsReport[compName];
+        competitorsSummary[compName] = {
+          status: cEntry.status,
+          ...(cEntry.reason ? { reason: cEntry.reason } : {}),
+          version: cEntry.version ?? null,
+          completionRate: cEntry.completionRate ?? 0,
+          passed: cEntry.passed ?? 0,
+          total: cEntry.total ?? tasks.length,
+          medianStepMs: cEntry.medianStepMs ?? 0,
+          p95StepMs: cEntry.p95StepMs ?? 0,
+          totalTokens: cEntry.totalTokens ?? 0,
+          retryRecovered: cEntry.retryRecovered ?? 0,
+          wallMs: cEntry.wallMs ?? 0,
+        };
+      }
+    }
+
     return {
       schemaVersion: "1.0",
       cairnVersion,
@@ -2387,6 +3055,23 @@ async function runWebArenaArchetypesAdapter(opts, cairnVersion) {
         playwrightMcpPackage:
           opts.compareMcp && !opts.noMcp ? "@playwright/mcp@0.0.86" : null,
         mcpServerInfo: playwrightMcp?.serverInfo ?? null,
+        ...(competitorsSummary?.["chrome-devtools-mcp"]?.version
+          ? {
+              chromeDevtoolsMcpVersion:
+                competitorsSummary["chrome-devtools-mcp"].version,
+            }
+          : {}),
+        ...(competitorsSummary?.stagehand?.version
+          ? { stagehandVersion: competitorsSummary.stagehand.version }
+          : {}),
+        ...(competitorsSummary?.["browser-use"]?.version
+          ? { browserUseVersion: competitorsSummary["browser-use"].version }
+          : {}),
+        ...(competitorsSummary?.["lightpanda-cdp"]?.version
+          ? {
+              lightpandaVersion: competitorsSummary["lightpanda-cdp"].version,
+            }
+          : {}),
       }),
       timestamp: new Date().toISOString(),
       adapter: "webarena-archetypes",
@@ -2399,7 +3084,10 @@ async function runWebArenaArchetypesAdapter(opts, cairnVersion) {
         repeat,
         taskCount: tasks.length,
         compareMcp: Boolean(opts.compareMcp && !opts.noMcp),
+        compareAll: Boolean(opts.compareAll),
+        competitors: opts.competitors ?? null,
         noChrome: Boolean(opts.noChrome),
+        noLightpanda: Boolean(opts.noLightpanda),
         tasksFile: opts.tasks ? basename(opts.tasks) : null,
       },
       summary: {
@@ -2409,7 +3097,9 @@ async function runWebArenaArchetypesAdapter(opts, cairnVersion) {
         cairnWarm: warmSummary,
         warmVsColdP50Speedup: speedRatioWarmVsCold,
         playwrightMcp,
+        ...(competitorsSummary ? { competitors: competitorsSummary } : {}),
       },
+      ...(competitorsReport ? { competitors: competitorsReport } : {}),
       routerTelemetry: router.getTelemetry(),
       tasks: taskSummaries,
     };
