@@ -369,6 +369,7 @@ test("version lockstep across manifests, CAIRN_VERSION, and bundled home.html", 
   assert.doesNotMatch(home, /0\.5\.1/);
   assert.doesNotMatch(home, /1\.0\.0/);
   assert.doesNotMatch(home, /1\.1\.0/);
+  assert.doesNotMatch(home, /1\.2\.0/);
   const escaped = CAIRN_VERSION.replaceAll(".", "\\.");
   assert.match(home, new RegExp(`Agent-OS ${escaped}`));
   assert.match(home, new RegExp(`v${escaped}`));

@@ -1280,9 +1280,14 @@ async function evaluateSingleTarget({
       }
     }
 
-    const finalEscalationReason =
-      escalationHistory.at(-1)?.reason ?? classified.reason ?? null;
-    const isWafOutcome = classified.outcome === "waf_or_challenge";
+    const finalEscalationReason = classified.isEscalationUnavailable
+      ? (classified.reason ?? escalationHistory.at(-1)?.reason ?? null)
+      : (escalationHistory.at(-1)?.reason ?? classified.reason ?? null);
+    const isEmptyDomEscalation =
+      classified.isEscalationUnavailable &&
+      classified.reason === "empty_interactive_tree";
+    const outcome = isEmptyDomEscalation ? "empty_dom" : classified.outcome;
+    const isWafOutcome = outcome === "waf_or_challenge";
     return {
       id: target.id,
       category: target.category,
@@ -1293,7 +1298,7 @@ async function evaluateSingleTarget({
       escalated,
       escalationPath,
       escalationReason: finalEscalationReason,
-      outcome: classified.outcome,
+      outcome,
       httpStatus: null,
       title: "",
       elapsedMs: roundValue(performance.now() - started, 2),
@@ -1301,7 +1306,9 @@ async function evaluateSingleTarget({
       estimatedTokens: 0,
       error: isWafOutcome
         ? `Challenge/block detected (${finalEscalationReason ?? "waf_challenge"}); skipped without bypass`
-        : classified.message,
+        : isEmptyDomEscalation
+          ? "Empty DOM extraction (nodeCount=0, estimatedTokens=0)"
+          : classified.message,
     };
   } finally {
     if (page) {
