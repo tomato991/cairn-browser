@@ -101,7 +101,14 @@ import { LinuxSnapshot, type SnapshotFrame } from "./snapshot-ax.js";
 import { planChildFrames } from "./frame-plan.js";
 import { describeChromeSupport, parseChromeVersion } from "./chrome-version.js";
 import { HOST_VERSION } from "./host-version.js";
-import type { DiffBaseline } from "./snapshot-diff.js";
+import {
+  DEFAULT_DIFF_BASELINE_TTL_MS,
+  DiffBaselineStore,
+  MAX_DIFF_BASELINE_ENTRIES,
+  pruneAndEvictDiffBaselines,
+  type PersistedDiffBaselineEntry,
+} from "./diff-baseline-store.js";
+import { captureBaseline, type DiffBaseline } from "./snapshot-diff.js";
 import {
   PolicyError,
   assertUploadAllowed,
@@ -501,6 +508,7 @@ export class LinuxHost {
   readonly directory: string;
   readonly recoveryKey: string;
   private store?: SpaceStore;
+  private diffStore?: DiffBaselineStore;
   private cookieStore?: CookieBundleStore;
   private storageBundles?: StorageStateBundleStore;
   private chromeVersion?: {
@@ -538,6 +546,13 @@ export class LinuxHost {
   private axAttaching = new Map<string, Promise<string>>();
   private axTargets = new Map<string, string>();
   private diffBaselines = new Map<string, DiffBaseline>();
+  private diffBaselineMeta = new Map<
+    string,
+    { lastUsedAt: number; hostGeneration?: number }
+  >();
+  private diffBaselineLoad: Promise<void> = Promise.resolve();
+  private diffBaselinesLoaded = false;
+  private diffDeletedTargetsBeforeLoad = new Set<string>();
   private diffSeq = new Map<string, number>();
   private spaEpoch = new Map<string, number>();
   private pageEnabled = new Set<string>();
@@ -670,6 +685,8 @@ export class LinuxHost {
     });
     if (stateDir) {
       this.store = new SpaceStore(stateDir);
+      this.diffStore = new DiffBaselineStore(stateDir, { now: this.now });
+      this.diffBaselineLoad = this.loadDiffBaselines();
       this.cookieStore = new CookieBundleStore(stateDir);
       this.storageBundles = new StorageStateBundleStore(stateDir);
       this.locks = new AccountLocks(stateDir);
@@ -796,6 +813,92 @@ export class LinuxHost {
     } catch {}
   }
 
+  private async loadDiffBaselines(): Promise<void> {
+    if (!this.diffStore) {
+      this.diffBaselinesLoaded = true;
+      return;
+    }
+    try {
+      const loaded = await this.diffStore.load({ now: this.now() });
+      let prunedBeforeLoad = false;
+      for (const [key, entry] of loaded) {
+        const sep = key.indexOf("\u0000");
+        const targetId = sep >= 0 ? key.slice(0, sep) : key;
+        if (this.diffDeletedTargetsBeforeLoad.has(targetId)) {
+          prunedBeforeLoad = true;
+          continue;
+        }
+        if (this.diffBaselines.has(key)) continue;
+        this.diffBaselines.set(key, entry.baseline);
+        this.diffBaselineMeta.set(key, {
+          lastUsedAt: entry.lastUsedAt,
+          ...(entry.hostGeneration !== undefined
+            ? { hostGeneration: entry.hostGeneration }
+            : {}),
+        });
+        this.diffSeq.set(
+          key,
+          Math.max(this.diffSeq.get(key) ?? 0, entry.baseline.seq),
+        );
+      }
+      this.diffDeletedTargetsBeforeLoad.clear();
+      this.diffBaselinesLoaded = true;
+      if (prunedBeforeLoad) this.persistDiffBaselinesSoon();
+    } catch {
+      this.diffBaselinesLoaded = true;
+    }
+  }
+
+  private persistDiffBaselinesSoon(): void {
+    const now = this.now();
+    const combined = new Map<string, PersistedDiffBaselineEntry>();
+    for (const [key, baseline] of this.diffBaselines) {
+      const meta = this.diffBaselineMeta.get(key);
+      combined.set(key, {
+        baseline,
+        lastUsedAt: meta?.lastUsedAt ?? now,
+        ...(meta?.hostGeneration !== undefined
+          ? { hostGeneration: meta.hostGeneration }
+          : {}),
+      });
+    }
+    const bounded = pruneAndEvictDiffBaselines(combined, {
+      now,
+      ttlMs: DEFAULT_DIFF_BASELINE_TTL_MS,
+      maxEntries: MAX_DIFF_BASELINE_ENTRIES,
+    });
+    for (const key of [...this.diffBaselines.keys()]) {
+      if (bounded.has(key)) continue;
+      this.diffBaselines.delete(key);
+      this.diffBaselineMeta.delete(key);
+      this.diffSeq.delete(key);
+    }
+    if (!this.diffStore) return;
+    try {
+      this.diffStore.schedule(bounded);
+    } catch {}
+  }
+
+  private deleteDiffBaselinesForTarget(targetId: string): void {
+    if (!this.diffBaselinesLoaded)
+      this.diffDeletedTargetsBeforeLoad.add(targetId);
+    const prefix = `${targetId}\u0000`;
+    let deleted = false;
+    for (const key of [...this.diffBaselines.keys()]) {
+      if (!key.startsWith(prefix)) continue;
+      this.diffBaselines.delete(key);
+      this.diffBaselineMeta.delete(key);
+      this.diffSeq.delete(key);
+      deleted = true;
+    }
+    if (deleted && this.diffBaselinesLoaded) this.persistDiffBaselinesSoon();
+  }
+
+  async flushDiffBaselines(): Promise<void> {
+    await this.diffBaselineLoad;
+    await this.diffStore?.flush();
+  }
+
   private stateSnapshot(): PersistedState {
     const spaces = this.spaces.snapshot().map((space) => {
       const tabs = [...(this.spaceTabs.get(space.id)?.entries() ?? [])]
@@ -897,6 +1000,7 @@ export class LinuxHost {
   private forgetTarget(targetId: unknown): void {
     if (typeof targetId !== "string") return;
     this.tabLastUsed.delete(targetId);
+    this.deleteDiffBaselinesForTarget(targetId);
     for (const [spaceId, tabs] of this.spaceTabs) {
       if (!tabs.delete(targetId)) continue;
       if (this.active.get(spaceId) === targetId) this.active.delete(spaceId);
@@ -936,6 +1040,7 @@ export class LinuxHost {
 
   /** Load persisted spaces and recreate contexts/targets after a host restart. */
   async bootstrap(state?: PersistedState): Promise<void> {
+    await this.diffBaselineLoad;
     this.spaces.setNextId(state?.nextId ?? 0);
     if (!state) {
       this.persistSoon();
@@ -1164,16 +1269,48 @@ export class LinuxHost {
       restored.map(({ degraded: _degraded, ...space }) => space),
       this.spaces.currentNextId(),
     );
+    this.remapDiffBaselines(mapping);
     return { mapping };
+  }
+
+  private remapDiffBaselines(mapping: Record<string, string>): void {
+    const entries = Object.entries(mapping);
+    if (!entries.length || !this.diffBaselines.size) return;
+    let changed = false;
+    for (const [oldTargetId, newTargetId] of entries) {
+      if (!oldTargetId || !newTargetId || oldTargetId === newTargetId) continue;
+      const oldPrefix = `${oldTargetId}\u0000`;
+      const newPrefix = `${newTargetId}\u0000`;
+      for (const key of [...this.diffBaselines.keys()]) {
+        if (!key.startsWith(oldPrefix)) continue;
+        const nextKey = `${newPrefix}${key.slice(oldPrefix.length)}`;
+        const baseline = this.diffBaselines.get(key);
+        const meta = this.diffBaselineMeta.get(key);
+        const seq = this.diffSeq.get(key);
+        this.diffBaselines.delete(key);
+        this.diffBaselineMeta.delete(key);
+        this.diffSeq.delete(key);
+        if (baseline && !this.diffBaselines.has(nextKey)) {
+          this.diffBaselines.set(nextKey, baseline);
+          if (meta) this.diffBaselineMeta.set(nextKey, meta);
+          if (seq !== undefined) this.diffSeq.set(nextKey, seq);
+        }
+        changed = true;
+      }
+    }
+    if (changed) this.persistDiffBaselinesSoon();
   }
 
   /** Close one task space without touching other spaces sharing the context. */
   private async closeSpace(spaceId: number): Promise<string> {
     const space = this.spaces.require(spaceId, false);
+    for (const targetId of this.spaceTabs.get(spaceId)?.keys() ?? [])
+      this.deleteDiffBaselinesForTarget(targetId);
     if (space?.isolation === "shared" || space?.isolation === "profile") {
       for (const target of await this.targetsFor(spaceId).catch(() => [])) {
         this.tabOwner.delete(target.targetId);
         this.targetChrome.delete(target.targetId);
+        this.deleteDiffBaselinesForTarget(target.targetId);
         await this.chrome.bridge
           .call("Target.closeTarget", { targetId: target.targetId })
           .catch(() => {});
@@ -1199,7 +1336,9 @@ export class LinuxHost {
     this.axAttaching.clear();
     this.axTargets.clear();
     this.diffBaselines.clear();
+    this.diffBaselineMeta.clear();
     this.diffSeq.clear();
+    this.persistDiffBaselinesSoon();
     this.spaEpoch.clear();
     this.pageEnabled.clear();
     this.overridden.clear();
@@ -1766,9 +1905,7 @@ export class LinuxHost {
       this.axSessions.delete(event.params.targetId);
       this.overridden.delete(event.params.targetId);
       this.spaEpoch.delete(event.params.targetId);
-      for (const key of [...this.diffBaselines.keys()])
-        if (key.startsWith(`${event.params.targetId}\u0000`))
-          this.diffBaselines.delete(key);
+      this.deleteDiffBaselinesForTarget(event.params.targetId);
       for (const [id, targetId] of this.active)
         if (targetId === event.params.targetId) this.active.delete(id);
       for (const client of this.clients)
@@ -4613,6 +4750,7 @@ export class LinuxHost {
         let diffKey: string | undefined;
         let startSeq = 0;
         if (wantsDiff) {
+          await this.diffBaselineLoad;
           if (!this.pageEnabled.has(sessionId)) {
             await this.chrome.bridge
               .call("Page.enable", {}, sessionId)
@@ -4622,7 +4760,21 @@ export class LinuxHost {
           const optionsKey = diffOptionsKey(options);
           diffKey = `${targetId}\u0000${optionsKey}`;
           startSeq = this.diffSeq.get(diffKey) ?? 0;
-          const baseline = this.diffBaselines.get(diffKey);
+          let baseline = this.diffBaselines.get(diffKey);
+          const meta = this.diffBaselineMeta.get(diffKey);
+          if (
+            baseline &&
+            meta &&
+            this.now() - meta.lastUsedAt > DEFAULT_DIFF_BASELINE_TTL_MS
+          ) {
+            this.diffBaselines.delete(diffKey);
+            this.diffBaselineMeta.delete(diffKey);
+            this.diffSeq.delete(diffKey);
+            baseline = undefined;
+            this.persistDiffBaselinesSoon();
+          } else if (baseline && meta) {
+            meta.lastUsedAt = this.now();
+          }
           let documentKey = "";
           try {
             const { frameTree } = await this.chrome.bridge.call(
@@ -4692,16 +4844,24 @@ export class LinuxHost {
         if (wantsDiff && diffInput && diffKey) {
           // Seq CAS: a concurrent snapshot that committed first wins.
           if ((this.diffSeq.get(diffKey) ?? 0) === startSeq) {
-            this.diffBaselines.set(diffKey, {
-              seq: startSeq + 1,
-              snapshotId: randomUUID(),
-              optionsKey: diffInput.optionsKey,
-              documentKey: diffInput.documentKey,
-              spaEpoch: diffInput.spaEpoch,
-              truncated: result.diffTruncated === true,
-              nodes: result.diffNodes ?? [],
-            });
+            this.diffBaselines.set(
+              diffKey,
+              captureBaseline({
+                seq: startSeq + 1,
+                snapshotId: randomUUID(),
+                optionsKey: diffInput.optionsKey,
+                documentKey: diffInput.documentKey,
+                spaEpoch: diffInput.spaEpoch,
+                truncated: result.diffTruncated === true,
+                nodes: result.diffNodes ?? [],
+              }),
+            );
             this.diffSeq.set(diffKey, startSeq + 1);
+            this.diffBaselineMeta.set(diffKey, {
+              lastUsedAt: this.now(),
+              hostGeneration: this.generation,
+            });
+            this.persistDiffBaselinesSoon();
           }
           delete result.diffNodes;
           delete result.diffTruncated;
@@ -4839,6 +4999,7 @@ export async function runLinuxHost(directory: string) {
             if (request.method === "stop") {
               stopping = true;
               await store.delete().catch(() => {});
+              await host?.flushDiffBaselines().catch(() => {});
               await chrome?.close().catch(() => {});
               socket.end(
                 JSON.stringify({ id: request.id, result: {} }) + "\n",
@@ -4900,6 +5061,7 @@ export async function runLinuxHost(directory: string) {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       if (deleteState) await store.delete().catch(() => {});
       await store.flush().catch(() => {});
+      await host?.flushDiffBaselines().catch(() => {});
       await host?.closeProfileInstances().catch(() => {});
       await chrome?.close().catch(() => {});
       await unlink(socketPath).catch(() => {});
@@ -4952,6 +5114,7 @@ export async function runLinuxHost(directory: string) {
         await store.quarantine(new Error("restart circuit breaker"));
       await supervisorLog.append({ event: "giveup", reason: decision.reason });
       await store.flush().catch(() => {});
+      await host?.flushDiffBaselines().catch(() => {});
       process.exitCode = 1;
       setTimeout(() => process.exit(1), 10).unref?.();
       return;
@@ -4988,6 +5151,7 @@ export async function runLinuxHost(directory: string) {
         error: String(restartError?.message ?? restartError).slice(0, 400),
       });
       await store.flush().catch(() => {});
+      await host?.flushDiffBaselines().catch(() => {});
       process.exitCode = 1;
       setTimeout(() => process.exit(1), 10).unref?.();
     } finally {
