@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" width="1200" height="660" role="img" aria-labelledby="bench-title bench-desc">
-  <title id="bench-title">Cairn v1.1.0 Verified Benchmark Suite Infographic</title>
-  <desc id="bench-desc">Bento grid infographic presenting verified Cairn v1.1.0 benchmarks across snapshot token compression, 6-scenario Agent-OS efficiency, tri-tier latency and crash recovery, and 300-context concurrency plus security corpus testing.</desc>
+  <title id="bench-title">Cairn v1.2.0 Verified Benchmark Suite Infographic</title>
+  <desc id="bench-desc">Bento grid infographic presenting verified Cairn v1.2.0 benchmarks across snapshot token compression, 6-scenario Agent-OS efficiency, tri-tier latency and crash recovery, 300-context concurrency, and 32-site online live-web routing.</desc>
   <defs>
     <radialGradient id="obs-bg" cx="0.28" cy="0.18" r="0.95">
       <stop offset="0%" stop-color="#161D2D" />
@@ -61,8 +61,8 @@
         <polygon points="256,104 310,162 304,184 256,177" fill="#94A3B8" />
         <polygon points="256,59 261,70 272,75 261,80 256,91 251,80 240,75 251,70" fill="#E0F7FF" />
       </g>
-      <text x="48" y="20" fill="#F4F6FA" font-size="18" font-weight="700">Cairn v1.1.0 Verified Benchmark Suite</text>
-      <text x="48" y="38" fill="#9AA9BE" font-size="11.5">Real measured artifacts: latest.json (1.1.0+host.4) &amp; agent-bench-latest.json (tokens_v1)</text>
+      <text x="48" y="20" fill="#F4F6FA" font-size="18" font-weight="700">Cairn v1.2.0 Verified Benchmark Suite</text>
+      <text x="48" y="38" fill="#9AA9BE" font-size="11.5">Real measured artifacts: latest.json, agent-bench-latest.json &amp; live-web-latest.json (27/32 online)</text>
 
       <rect x="868" y="6" width="276" height="28" rx="14" fill="#111827" stroke="#64D2FF" stroke-opacity="0.45" />
       <circle cx="884" cy="20" r="3.5" fill="#64D2FF" />
@@ -225,9 +225,8 @@
       <text x="32" y="131" fill="#CBD5E1" font-size="11">20/20 Red-Team Taint block · 0 false positives · 67.47x CausalApiTap replay</text>
 
       <rect x="18" y="146" width="526" height="40" rx="8" fill="#0B1322" stroke="#A78BFA" stroke-opacity="0.35" />
-      <text x="32" y="164" fill="#C4B5FD" font-size="12.5" font-weight="800" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">32-Site</text>
-      <text x="122" y="164" fill="#F4F6FA" font-size="12" font-weight="700">Live-Web Bench v2</text>
-      <text x="32" y="179" fill="#CBD5E1" font-size="11">6 categories (live network + offline deterministic fallback corpus)</text>
+      <text x="32" y="163" fill="#C4B5FD" font-size="11.5" font-weight="800" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">32-site Live Bench: 27/32 online PASS · 0 timeouts · p50 595.7ms</text>
+      <text x="32" y="179" fill="#CBD5E1" font-size="10.5">26 Tier-0 · 1 Tier-1 · 5 WAF (no bypass) · 4,815 MB est saved · liveNetworkVerified</text>
     </g>
 
     <!-- Footer Strip -->

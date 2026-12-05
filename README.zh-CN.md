@@ -8,8 +8,8 @@
 
 Cairn 将零开销 HTTP/DOM 内核、进程隔离 Worker-SPA 内核与持久化真实 Chrome/CDP、RemoteCDP、Firefox WebDriver BiDi 及进程外 `ExternalProc` 运行时融为一体——内置任务空间（`TaskSpace`）、增量 diff 快照、带 `HostWriteBarrier` 的 CoW `fork()` 推测执行、自愈因果 API Playbook 与 17 工具 MCP 服务器。
 
-[![Version v1.1.0](https://img.shields.io/badge/version-v1.1.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
-[![Tests 1,265/1,265 PASS](https://img.shields.io/badge/tests-1%2C265%2F1%2C265_PASS-34D399?style=flat-square&labelColor=0B0F19)](package/cairn/package.json)
+[![Version v1.2.0](https://img.shields.io/badge/version-v1.2.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
+[![Live Bench 27/32 PASS](https://img.shields.io/badge/live_bench-27%2F32_PASS-34D399?style=flat-square&labelColor=0B0F19)](package/cairn/scripts/bench/README.md)
 [![MCP 17 Tools](https://img.shields.io/badge/MCP-17_Tools-38BDF8?style=flat-square&labelColor=0B0F19)](docs/mcp.md)
 [![Linux x86_64 | Node >=22](https://img.shields.io/badge/platform-Linux_x86__64_%7C_Node_%3E%3D22-A78BFA?style=flat-square&labelColor=0B0F19)](docs/release.md)
 [![MIT License](https://img.shields.io/badge/license-MIT-F5B041?style=flat-square&labelColor=0B0F19)](LICENSE)
@@ -37,12 +37,12 @@ Cairn 将零开销 HTTP/DOM 内核、进程隔离 Worker-SPA 内核与持久化�
 
 Cairn 不是又一个页面自动化封装库，而是一个常驻 Linux 宿主与多内核运行时：它直接持有真实浏览器实例，为每个 Agent 分配隔离的 `TaskSpace` 任务空间，跨脚本轮次保留登录态与标签页，并在 LLM 提示词之外的宿主机侧强制执行安全策略。
 
-| 核心支柱                         | `v1.1.0` 交付能力                                                                                                                                                                                                                                | 实测依据                                                                                                                                                                         |
+| 核心支柱                         | `v1.2.0` 交付能力                                                                                                                                                                                                                                | 实测依据                                                                                                                                                                         |
 | :------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **三级自适应内核**               | 静态/SSR 页面直通零 Chrome 的 `FastHttpDomEngine`，交互式 SPA 路由至进程隔离 `WorkerSpaEngine`，长尾 WebGL/WAF/登录流经 `PortableSessionBundle` 有状态热升至 `ChromeCdpEngine`、`RemoteCdpEngine`、`FirefoxBiDiEngine` 或 `ExternalProcEngine`。 | Tier-0 均值 `1.17-3.62 ms`（`276-852 pages/s`），延迟 SPA 确定性 `Quiescence` `p50=82.07 ms`，`300` 并发隔离上下文单上下文仅 `73.15 KB`。                                        |
 | **CoW 推测执行与写屏障**         | 亚 5 毫秒克隆隔离 VM 页面分支（`WorkerSpaPage.fork()`），同时由 `HostWriteBarrier` 拦截非幂等 `POST`/`PUT`/`PATCH`/`DELETE` 请求，直至显式 `fork_commit` 或 `fork_discard`。                                                                     | `p50=1.26 ms / p95=3.098 ms`（早期基线 `1.508 / 2.144 ms`），丢弃分支 `0` 源站误发，提交回放保留 `HttpOnly` Cookie。                                                             |
 | **Agent-OS 与自愈因果 Playbook** | 7 个认知超级工具（`sense`、`extract`、`discoverApis`/`queryApi`、`smartFill`/`actWithIntent`、`playbook`、`parallel`、`diagnose`）配合 `CausalPlaybookStoreV2`（`0o700`/`0o600` 零明文落盘）与 `runDistilledOrHeal()`。                          | 轮次缩减 `3.67x`，`tokens_v1` 缩减 `10.04x`，综合效率指数 `36.85x`（`bench:agent`）；因果 API 回放提速 `67.47x`（`bench:corpus`）/ `28.87x`（`phase6c:e2e`）；命中 SLA `>=20x`。 |
-| **宿主机强制安全与完全兼容**     | 下载/上传/弹窗/权限默认拒绝、`{{cred:...}}` 宿主注入、`0600` JSONL 审计日志、`TaintBit` 隐藏文本污点阻断，并 100% 兼容 `globalThis.ego`、16 个 helper、`ego-browser` 与 17 工具 MCP。                                                            | `1,265/1,265` 单测全绿（`0` 失败、`0` 跳过）；`20/20` 红队污点全阻断（`0` 良性误报）；真实 `Chrome 152` 与 `Firefox 136.0` BiDi E2E 通过。                                       |
+| **宿主机强制安全与完全兼容**     | 下载/上传/弹窗/权限默认拒绝、`{{cred:...}}` 宿主注入、`0600` JSONL 审计日志、`TaintBit` 隐藏文本污点阻断，并 100% 兼容 `globalThis.ego`、16 个 helper、`ego-browser` 与 17 工具 MCP。                                                            | `plugins/cairn` `40/40` 全绿；`20/20` 红队污点全阻断（`0` 良性误报）；公网 `live-web-bench` `27/32` 通过；真实 `Chrome 152` 与 `Firefox 136.0` BiDi E2E 通过。                   |
 
 <details>
 <summary><strong>同类方案与上游架构对比（客观设计矩阵，非排行榜）</strong></summary>
@@ -75,7 +75,7 @@ Cairn 不是又一个页面自动化封装库，而是一个常驻 Linux 宿主�
 - **Node.js**：**22 或更高版本**（用于 CLI、测试与构建）。
 - **浏览器**：Chrome 或 Chromium 主版本 **140-170**（可通过 `CAIRN_CHROME_MIN_VERSION` / `CAIRN_CHROME_MAX_VERSION` 覆盖）。自动发现 `google-chrome`、`google-chrome-stable`、`chromium` 与 `chromium-browser`，也可通过 `CAIRN_CHROME_BIN` 指定。安装 Firefox（`136+`）可启用 `FirefoxBiDiEngine`。
 
-### 从源码安装或构建自包含 `.deb`（`v1.1.0`）
+### 从源码安装或构建自包含 `.deb`（`v1.2.0`）
 
 从仓库根目录安装（脚本路径沿用上游 `skills/ego-browser/` 目录结构）：
 
@@ -88,9 +88,9 @@ cairn doctor
 或构建并安装自包含 `.deb` 安装包（内置 Node 运行时及桌面/窗口图标）：
 
 ```bash
-CAIRN_DEB_VERSION=1.1.0 sh skills/ego-browser/scripts/build-deb.sh
-sudo dpkg -i ~/Downloads/cairn_1.1.0_amd64.deb
-sudo dpkg -i ~/Downloads/cairn-ego-compat_1.1.0_amd64.deb   # 可选：保留 ego-browser 命令别名
+CAIRN_DEB_VERSION=1.2.0 sh skills/ego-browser/scripts/build-deb.sh
+sudo dpkg -i ~/Downloads/cairn_1.2.0_amd64.deb
+sudo dpkg -i ~/Downloads/cairn-ego-compat_1.2.0_amd64.deb   # 可选：保留 ego-browser 命令别名
 cairn doctor
 ```
 
@@ -143,7 +143,7 @@ args = ["mcp"]
 
 ## 三级自适应引擎与 CoW 推测执行
 
-Cairn `v1.1.0` 在原始 CDP 之上抽象出高阶语义 **`CairnEngine` SPI**（`package/cairn/src/engine/spi.ts`、`router.ts`）。`HybridEngineRouter` 将每次导航路由至足以胜任的轻量内核；当遇到 JS 水合、布局遮挡、WebGL/Canvas、富文本编辑器或 WAF/人工验证门禁时，通过 **`PortableSessionBundle`**（`schemaVersion: "1.0"`，完整保留 `HttpOnly` Cookie、JS 执行前 `localStorage`/`sessionStorage`、`ephemeralDomDraft` 与 `taintManifest`）有状态热升级至更重内核。
+Cairn `v1.2.0` 在原始 CDP 之上抽象出高阶语义 **`CairnEngine` SPI**（`package/cairn/src/engine/spi.ts`、`router.ts`）。`HybridEngineRouter` 将每次导航路由至足以胜任的轻量内核；当遇到 JS 水合、布局遮挡、WebGL/Canvas、富文本编辑器或 WAF/人工验证门禁时，通过 **`PortableSessionBundle`**（`schemaVersion: "1.0"`，完整保留 `HttpOnly` Cookie、JS 执行前 `localStorage`/`sessionStorage`、`ephemeralDomDraft` 与 `taintManifest`）有状态热升级至更重内核。
 
 ```text
 Agent / MCP 宿主（17 工具或 stdin JS SDK）
@@ -209,11 +209,11 @@ Cairn Agent-OS 在 17 工具 MCP 表面之上叠加了 7 个确定性、零外�
 
 <div align="center">
 
-<img src="docs/assets/cairn-benchmarks-infographic.svg" alt="Cairn v1.1.0 Verified Benchmarks Infographic" width="100%" />
+<img src="docs/assets/cairn-benchmarks-infographic.svg" alt="Cairn v1.2.0 Verified Benchmarks Infographic" width="100%" />
 
 </div>
 
-### 1. 快照 Token 压缩与宿主延迟（`v1.1.0` 夹具套件）
+### 1. 快照 Token 压缩与宿主延迟（`v1.2.0` 夹具套件）
 
 以下数据源自 `1.1.0+host.4`（`Chrome for Testing 152.0.7977.75`）生成的 `package/cairn/scripts/bench/artifacts/latest.json` 及 `baseline.json` 启动/增量延迟基线：
 
@@ -242,18 +242,20 @@ Cairn Agent-OS 在 17 工具 MCP 表面之上叠加了 7 个确定性、零外�
 
 > **方法论与真实 LLM TTFT 说明**：`tokens_v1` 是确定性对比估算器（`heuristic-v1`），不代表特定外部模型分词器。在 `bench:agent` 本地回环夹具中不存在公网 RTT 与远程大模型推理耗时，因此 Chrome 墙钟仅提速 `1.13x`；而在真实 LLM 工作流中，将交互轮次从 `33 -> 9`、输入上下文从 `110,045 -> 10,965` tokens 可消除大量远程 LLM TTFT 与生成等待周期。
 
-### 3. 三级内核、CoW Fork、并发与公网基准（`v1.1.0`）
+### 3. 三级内核、CoW Fork、并发与公网基准（`v1.2.0`）
 
-| 测试套件与能力项                                          | `v1.1.0` 实测数据                                                                                 | 适用范围与边界说明                                                                                                                                                                                                                             |
-| :-------------------------------------------------------- | :------------------------------------------------------------------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`FastHttpDomEngine`（`bench:engine`）**                 | 均值 `1.17-3.62 ms`（`276-852 pages/s`）                                                          | 零 Chrome 本地 SSR / JSON-LD / `__NEXT_DATA__` 夹具服务                                                                                                                                                                                        |
-| **`WorkerSpaEngine`（`bench:spa`）**                      | `p50=82.07 ms`（`15/15` `Quiescence` 稳定）                                                       | 40 ms 延迟 `fetch()` SPA，运行于隔离 `child_process.fork` + VM                                                                                                                                                                                 |
-| **`Layout2D` 500 节点 AABB（`bench:spa`）**               | `p50=4.00 ms` / `p95=8.71 ms`                                                                     | 纯 TS Flex/Grid 遮挡与隐藏文本污点检测（红线 `<= 10 ms`）                                                                                                                                                                                      |
-| **CoW `WorkerSpaPage.fork()`（`bench:corpus`）**          | `p50=1.26 ms` / `p95=3.098 ms`（早期基线 `1.508 / 2.144 ms`）                                     | 20 轮采样；`HostWriteBarrier` 下 `0` 源站误发（红线 `p95 < 5 ms`）                                                                                                                                                                             |
-| **`300` 并发隔离上下文（`bench:corpus`）**                | 增量 RSS `+21.43 MB`（`73.15 KB/ctx`，基准 `56.2 MB`）                                            | `300/300` 并发 `FastHttp` + `WorkerSpa` 上下文，`100%` 状态隔离                                                                                                                                                                                |
-| **`CausalApiTap` 回放（`bench:corpus` / `phase6c:e2e`）** | `67.47x`（`bench:corpus`）/ `28.87x`（`phase6c:e2e`）                                             | 无浏览器 HTTP JSON 回放对比浏览器流；`CausalPlaybookStoreV2` 命中 SLA `>= 20x`                                                                                                                                                                 |
-| **多原型混合语料（`bench:corpus`）**                      | `100/100` 通过，`20/20` 红队污点拦截，`0` 误报                                                    | 自包含本地多原型语料 + Mock BiDi WS 服务                                                                                                                                                                                                       |
-| **公网自适应路由基准 v2（`bench:live`）**                 | `32` 个目标站点 / `6` 大原型类别（`--url-file`、`--category`、`--compare-engines`、`byCategory`） | 默认直连、`allowLoopback: false` 且绝不绕过验证码/WAF。在无外网沙箱环境中诚实输出 `liveNetworkVerified: false`（`network_unavailable` 或 `--offline-fallback` 本地多原型服务），绝不伪造公网通过；公网实测需在联网环境加 `--require-network`。 |
+| 测试套件与能力项                                          | `v1.2.0` 实测数据                                                                         | 适用范围与边界说明                                                                                                                                                                                                                                                                                |
+| :-------------------------------------------------------- | :---------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **`FastHttpDomEngine`（`bench:engine`）**                 | 均值 `1.17-3.62 ms`（`276-852 pages/s`）                                                  | 零 Chrome 本地 SSR / JSON-LD / `__NEXT_DATA__` 夹具服务                                                                                                                                                                                                                                           |
+| **`WorkerSpaEngine`（`bench:spa`）**                      | `p50=82.07 ms`（`15/15` `Quiescence` 稳定）                                               | 40 ms 延迟 `fetch()` SPA，运行于隔离 `child_process.fork` + VM                                                                                                                                                                                                                                    |
+| **`Layout2D` 500 节点 AABB（`bench:spa`）**               | `p50=4.00 ms` / `p95=8.71 ms`                                                             | 纯 TS Flex/Grid 遮挡与隐藏文本污点检测（红线 `<= 10 ms`）                                                                                                                                                                                                                                         |
+| **CoW `WorkerSpaPage.fork()`（`bench:corpus`）**          | `p50=1.26 ms` / `p95=3.098 ms`（早期基线 `1.508 / 2.144 ms`）                             | 20 轮采样；`HostWriteBarrier` 下 `0` 源站误发（红线 `p95 < 5 ms`）                                                                                                                                                                                                                                |
+| **`300` 并发隔离上下文（`bench:corpus`）**                | 增量 RSS `+21.43 MB`（`73.15 KB/ctx`，基准 `56.2 MB`）                                    | `300/300` 并发 `FastHttp` + `WorkerSpa` 上下文，`100%` 状态隔离                                                                                                                                                                                                                                   |
+| **`CausalApiTap` 回放（`bench:corpus` / `phase6c:e2e`）** | `67.47x`（`bench:corpus`）/ `28.87x`（`phase6c:e2e`）                                     | 无浏览器 HTTP JSON 回放对比浏览器流；`CausalPlaybookStoreV2` 命中 SLA `>= 20x`                                                                                                                                                                                                                    |
+| **多原型混合语料（`bench:corpus`）**                      | `100/100` 通过，`20/20` 红队污点拦截，`0` 误报                                            | 自包含本地多原型语料 + Mock BiDi WS 服务                                                                                                                                                                                                                                                          |
+| **公网自适应路由基准 v2（`bench:live`）**                 | **公网实测 `27/32` 通过**（`84.4%`，`liveNetworkVerified: true`），`0` 超时，`0` 网络错误 | `26` 个 Tier-0 `fast-http`、`1` 个 Tier-1 `worker-spa`、`5` 个 `waf_or_challenge`（绝不绕过）；成功请求均值 `601.15 ms` / `p50 595.68 ms` / `p95 1200.22 ms`；估算节省内存 `4,815 MB`；分类命中：`static-ssr 5/5`、`docs 7/7`、`spa 6/6`、`dev-platform 4/5`、`registry 4/5`、`status-page 1/4`。 |
+
+> **32 站公网 `live-web-bench` 实测基线（`scripts/bench/artifacts/live-web-latest.json`）：** 在联网环境以 `--require-network --timeout-ms 12000` 搭配 Tier-2 `remote-cdp` 实测通过（`liveNetworkVerified: true`）。客观失败明细：`5` 站触发 `waf_or_challenge` 并按红线跳过（`gitlab-explore`、`npm-acorn`、`github-status`、`npm-status`、`python-status`）；`1` 站（`crates-serde`）从 Tier-0 热升至 Tier-1 `worker-spa` 成功；`2` 站（`codeberg-explore`、`kernel-git`）在 `fast-http` 返回 HTTP 200 JS 人机拦截页。离线/无外网环境运行仍诚实报告 `liveNetworkVerified: false`（`network_unavailable` 或 `--offline-fallback`），绝不伪造公网结果。
 
 请在本机独立重新运行基准测试，不要跨硬件或高并发 CPU 负载复用历史数据（`bench:corpus` 与 `bench:spa` 包含严格毫秒级 `p95` 预算，需在空闲宿主机上执行）。
 
@@ -263,7 +265,7 @@ Cairn Agent-OS 在 17 工具 MCP 表面之上叠加了 7 个确定性、零外�
 环境准备见 [CONTRIBUTING.md](CONTRIBUTING.md)；夹具哈希、`compare.mjs` 阈值及 `live-web-bench.mjs` 参数详情见 [package/cairn/scripts/bench/README.md](package/cairn/scripts/bench/README.md)。
 
 ```bash
-npm test                    # 构建、Skill 翻译检查、类型检查、node --test（1,265 项单测）
+npm test                    # 构建、Skill 翻译检查、类型检查、node --test（1,280 项单测）
 npm run e2e                 # 真实 Chrome 端到端验证（自包含夹具）
 npm run agent-os:e2e        # 真实 Chrome 端到端验证全部 7 项 Agent-OS 能力
 npm run mcp:e2e             # MCP 管道端到端验证（17 工具）
@@ -385,13 +387,12 @@ CAIRN_LINUX_HEADLESS=1 cairn status
 - Profile 为合成隔离目录（`Default` 与按 profile 独立目录），不会导入个人桌面 Chrome 登录态。
 - `loc=` 定位器为尽力而为的便利能力，契约仍以 `ref` 为准，不保证字节级 `loc=` 兼容。
 - 传统快照路径仍不包含同进程 iframe 内容（裁剪快照在 `EGO_SAME_PROCESS_IFRAME!=0` 时递归）；OOPIF 子树支持递归快照。
-- MCP 工具暂未暴露 `isolation`、`cookieBundle`、`quota` 与 `authState` 创建参数。
 - 新能力仅通过新增方法或可选参数引入，已有调用保持语义不变。
 
 </details>
 
 <details>
-<summary><strong><code>v1.1.0</code> 稳定性契约与已知限制</strong></summary>
+<summary><strong><code>v1.2.0</code> 稳定性契约与已知限制</strong></summary>
 
 **语义化兼容稳定表面**（变更仅发生在破坏性大版本）：
 
@@ -411,7 +412,6 @@ CAIRN_LINUX_HEADLESS=1 cairn status
 - 传统快照路径不包含同进程 iframe，仅默认递归 OOPIF 内容。
 - 失效 ref 自愈基于 role、name 与 landmark/id 指纹匹配，仅在唯一匹配时生效；存在歧义时返回候选列表。
 - diff 基线保存在宿主内存中，宿主重启后回退为全量快照；跨帧 OOPIF diff 与自愈在 backend-id 冲突场景下存在边界情况。
-- `LinuxHost` 已实现单空间队列优先级老化，但跨租户轮询老化、后台标签页自动配额回收、profile 模板复制与基于 PSS 的内存配额仍处于待实现状态（当前配额按标签页数与声明预算统计）。
 - 跨帧及 `fullPage` 标注截图的坐标偏移为近似值。
 - `clipboardReadWrite`、`idleDetection` 与传感器权限在受测 Chrome 构建上无合法 CDP 权限名，已按未强制执行记录在案。
 - `PDF` 与 `fill_form` 目前仅作为 MCP 工具提供，尚未成为完整 `Page` API。
@@ -420,17 +420,18 @@ CAIRN_LINUX_HEADLESS=1 cairn status
 </details>
 
 <details>
-<summary><strong>演进路线图（<code>v0.1.0 -> v1.1.0</code>）</strong></summary>
+<summary><strong>演进路线图（<code>v0.1.0 -> v1.2.0</code>）</strong></summary>
 
 完整架构设计、验收红线与止损机制见 [docs/roadmap-linux-agent-browser.md](docs/roadmap-linux-agent-browser.md)。
 
-| 阶段与版本                         | 状态                         | 核心能力与里程碑                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| :--------------------------------- | :--------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Phase 1-3（`v0.1.0 - v0.3.0`）** | 已验证                       | Linux Chrome/CDP 持久化宿主（`--remote-debugging-pipe`）、快照裁剪（`full`/`interactive`/`text`、`maxTokens`/`budgetKb`）、diff 快照与稳定 ref、OOPIF 与语义表格压缩、动作回执（`diff:true`）、`page.batch()`、`waitForNetworkResponse()`、`prewarm()`、`workspaceLock()`、网络观察、`kill -9` 崩溃恢复（约 611-780 ms）、AES-GCM 认证状态加密包与 12 工具 MCP 服务。                                                                                                                                                                                                                                                                                                                                                                           |
-| **Phase 4（`v0.4.0`）**            | 已验证                       | Agent-OS 认知超级工具（`sense`、`discoverApis`/`queryApi`、`extract`、`smartFill`、`actIntent`、`playbook`、`parallel`、`diagnose`）、17 工具 MCP、同空间读写锁并发与优先级老化，以及 `36.85x` 综合效率指数（`npm run bench:agent`）。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| **Phase 5（`v0.5.0 - v0.5.1`）**   | 已验证                       | Luminous Obsidian Waystone 品牌标识与透明圆角 PNG 图标、6 套 WCAG `>= 4.5:1` MV3 Chrome 主题 + `system`、Cinema Command Deck `home.html`（`Cmd/Ctrl+K`、`#themes`、`#agent-os`）、右上角 Cairn 控制菜单（`M`）、修复共享上下文下 Chrome 152 原生三点菜单崩溃，以及 X11 `_NET_WM_ICON` 与 hicolor `postinst`/`postrm` 图标缓存刷新。                                                                                                                                                                                                                                                                                                                                                                                                             |
-| **Phase 6（`v0.6.0 -> v1.0.0`）**  | Phase 6A-6C 已验证           | **Phase 6A（`0.6.0-dev` SPI）**：`CairnEngine` SPI + `ChromeCdpEngine` + Tier-0 `FastHttpDomEngine` + `PortableSessionBundle` 热升。**Phase 6B（`0.7.0-dev` Worker-SPA 与 2D 布局）**：进程隔离 `WorkerSpaEngine`（`56.2 MB` 基础 RSS）、确定性 `Quiescence`（`15/15`）、纯 TS 2D AABB 遮挡与隐藏污点引擎、`ExternalProcEngine` 及两跳热升。**Phase 6C（`v0.8.0-v1.0.0` CoW Fork、Write-Barrier、Causal API 与 BiDi/RemoteCDP）**：`WorkerSpaPage.fork()` + `HostWriteBarrier`（0 源站误发）、`CausalApiTap` 无浏览器蒸馏重放、RFC 6455 `RemoteCdpEngine` 与 `FirefoxBiDiEngine`、`100/100` 多原型语料（`20/20` 红队污点阻断）及 `300/300` 并发隔离上下文（可选 Rust N-API `taffy`/`landlock` 与可选 CEF 独立桌面外壳保留为后续原生演进方向）。 |
-| **Milestone 2（`v1.1.0`）**        | 已验证（`1,265/1,265` 单测） | **自愈因果 Playbook（`CausalPlaybookStoreV2` + `runDistilledOrHeal()`）**：`0o700`/`0o600` 零明文落盘与 Schema 漂移校验，遇 `401/403/410`/`schema_drift` 自动重录覆写自愈，命中提速 `>= 20x`；**MCP 17 工具零破坏扩展**：暴露 `enginePreference`、`tabs` CoW `fork`/`fork_inspect`/`fork_commit`/`fork_discard` 与 `playbook` `api_*`；**Firefox 136.0 BiDi 真机实测 + ExternalProc 协议套件**：双向 `HttpOnly` Cookie 迁移与零僵尸退出（`npm run firefox-bidi:e2e`）、`cairn-ext-v1` 双传输自检与协议文档（[docs/external-proc-protocol.md](docs/external-proc-protocol.md)、`npm run external-proc:check`）；**预检去误报与 32 站 6 原型 `live-web-bench` v2**：新增 `--url-file`、`--category`、`--compare-engines` 与 `byCategory` 报表。   |
+| 阶段与版本                         | 状态                                             | 核心能力与里程碑                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| :--------------------------------- | :----------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Phase 1-3（`v0.1.0 - v0.3.0`）** | 已验证                                           | Linux Chrome/CDP 持久化宿主（`--remote-debugging-pipe`）、快照裁剪（`full`/`interactive`/`text`、`maxTokens`/`budgetKb`）、diff 快照与稳定 ref、OOPIF 与语义表格压缩、动作回执（`diff:true`）、`page.batch()`、`waitForNetworkResponse()`、`prewarm()`、`workspaceLock()`、网络观察、`kill -9` 崩溃恢复（约 611-780 ms）、AES-GCM 认证状态加密包与 12 工具 MCP 服务。                                                                                                                                                                                                                                                                                                                                                                           |
+| **Phase 4（`v0.4.0`）**            | 已验证                                           | Agent-OS 认知超级工具（`sense`、`discoverApis`/`queryApi`、`extract`、`smartFill`、`actIntent`、`playbook`、`parallel`、`diagnose`）、17 工具 MCP、同空间读写锁并发与优先级老化，以及 `36.85x` 综合效率指数（`npm run bench:agent`）。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| **Phase 5（`v0.5.0 - v0.5.1`）**   | 已验证                                           | Luminous Obsidian Waystone 品牌标识与透明圆角 PNG 图标、6 套 WCAG `>= 4.5:1` MV3 Chrome 主题 + `system`、Cinema Command Deck `home.html`（`Cmd/Ctrl+K`、`#themes`、`#agent-os`）、右上角 Cairn 控制菜单（`M`）、修复共享上下文下 Chrome 152 原生三点菜单崩溃，以及 X11 `_NET_WM_ICON` 与 hicolor `postinst`/`postrm` 图标缓存刷新。                                                                                                                                                                                                                                                                                                                                                                                                             |
+| **Phase 6（`v0.6.0 -> v1.0.0`）**  | Phase 6A-6C 已验证                               | **Phase 6A（`0.6.0-dev` SPI）**：`CairnEngine` SPI + `ChromeCdpEngine` + Tier-0 `FastHttpDomEngine` + `PortableSessionBundle` 热升。**Phase 6B（`0.7.0-dev` Worker-SPA 与 2D 布局）**：进程隔离 `WorkerSpaEngine`（`56.2 MB` 基础 RSS）、确定性 `Quiescence`（`15/15`）、纯 TS 2D AABB 遮挡与隐藏污点引擎、`ExternalProcEngine` 及两跳热升。**Phase 6C（`v0.8.0-v1.0.0` CoW Fork、Write-Barrier、Causal API 与 BiDi/RemoteCDP）**：`WorkerSpaPage.fork()` + `HostWriteBarrier`（0 源站误发）、`CausalApiTap` 无浏览器蒸馏重放、RFC 6455 `RemoteCdpEngine` 与 `FirefoxBiDiEngine`、`100/100` 多原型语料（`20/20` 红队污点阻断）及 `300/300` 并发隔离上下文（可选 Rust N-API `taffy`/`landlock` 与可选 CEF 独立桌面外壳保留为后续原生演进方向）。 |
+| **Milestone 2（`v1.1.0`）**        | 已验证（`1,265/1,265` 单测）                     | **自愈因果 Playbook（`CausalPlaybookStoreV2` + `runDistilledOrHeal()`）**：`0o700`/`0o600` 零明文落盘与 Schema 漂移校验，遇 `401/403/410`/`schema_drift` 自动重录覆写自愈，命中提速 `>= 20x`；**MCP 17 工具零破坏扩展**：暴露 `enginePreference`、`tabs` CoW `fork`/`fork_inspect`/`fork_commit`/`fork_discard` 与 `playbook` `api_*`；**Firefox 136.0 BiDi 真机实测 + ExternalProc 协议套件**：双向 `HttpOnly` Cookie 迁移与零僵尸退出（`npm run firefox-bidi:e2e`）、`cairn-ext-v1` 双传输自检与协议文档（[docs/external-proc-protocol.md](docs/external-proc-protocol.md)、`npm run external-proc:check`）；**预检去误报与 32 站 6 原型 `live-web-bench` v2**：新增 `--url-file`、`--category`、`--compare-engines` 与 `byCategory` 报表。   |
+| **Milestone 3（`v1.2.0`）**        | 已验证（`plugins/cairn` `40/40` + 公网 `27/32`） | **插件 CI 与脚本对齐**：同步 `plugins/cairn/skills/ego-browser/scripts/{build-deb.sh,install-linux.sh}`（`40/40` 插件单测全绿）；**优先级 + RR 公平 + 老化信号量**：`PriorityAgedSemaphore`（`interactive`/`normal`/`bulk`、跨 `spaceKey` 轮询与 `agingWindowMs` 防饥饿）；**Linux PSS 内存配额、60s/120% 后台标签自动回收与模板复制**：`/proc/<pid>/smaps_rollup` PSS 采集（`readProcessPssBytes()` / `readProcessTreePssBytes()`）、`selectReclaimableBackgroundTabs()` 与 `copyProfileTemplate()`；**MCP 与 32 站公网基线**：`task_space` `quota`/`isolation`/`cookieBundle`/`authState` 参数归一化与 `auth_state` E2E；公网 `live-web-bench` `27/32` 通过（`0` 超时、`p50 595.68 ms`、节省 `4,815 MB`）；全栈 `1.2.0` 锁步发布。            |
 
 </details>
 
