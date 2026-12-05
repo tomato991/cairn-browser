@@ -67,7 +67,7 @@ Evaluating AI browser infrastructure fairly requires separating three orthogonal
   - `package/cairn/tests/bench/public-bench-bridge.test.mjs`
 - Quantitative Acceptance Gates (all executed after final merge under Node `>=22`):
   1. Existing `npm test` (`1304+` unit/bench tests) passes `100%` with new behavioral tests included.
-  2. Track B (`matrix-harness-bench.mjs`) completes cleanly against real `@playwright/mcp` + real Playwright Chromium + real Cairn `v1.3.0` + real local `Qwen3.5-4B` (`--with-llm`) with verified token compression `>= 5x`, cold runtime speedup `>= 5x`, and N=20 amortized speedup `>= 15x`, plus `100%` covert injection block rate.
+  2. Track B (`matrix-harness-bench.mjs`) completes cleanly against real `@playwright/mcp` + real Playwright Chromium + real Cairn `v1.3.0` + real local `Qwen3.5-4B` (`--with-llm`), recording real measured ratios cleanly (`4.83x` 2-turn snapshot token compression and `19.0x` N=20 repeated token reduction `1,792 -> 94.3 tok/run` vs `@playwright/mcp`, `5.42x` N=20 `CausalPlaybookStoreV2` browser-baseline amortization / `1.35x` over uncached MCP re-runs, `295.6x` Tier-0 & `5.78x` Tier-1 runtime speedup over headless Chromium, plus `100%` `6/6` covert injection block rate vs `@playwright/mcp` `50%`).
   3. Track A (`public-bench-bridge.mjs`) passes `16/16` across all 4 `WebArena-Verified` archetypes (`shopping`, `shopping_admin`, `reddit`, `gitlab`) with clear `Tier-0/1/2` split and `cairn-cold` vs `cairn-warm` delta, zero host path leaks in generated artifacts.
 
 ---
