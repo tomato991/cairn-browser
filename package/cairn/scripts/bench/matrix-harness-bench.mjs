@@ -1962,7 +1962,7 @@ async def main():
 
         if run_conc:
             for c in (4, 8):
-                conc_reports[f"c{c}"] = await run_concurrent(browser, c, concurrent_ctx_supported)
+                conc_reports[f"c{c}"] = await run_concurrent(browser, c)
 
         # Vision screenshot capture reference (1280x720)
         vis_ctx = await browser.new_context(viewport={"width": 1280, "height": 720})
@@ -3748,6 +3748,8 @@ async function runClosedLoopForRunner({
   createSession,
   llmCaller = callFixedLlm,
 }) {
+  const resolvedLlmCaller =
+    typeof llmCaller === "function" ? llmCaller : callFixedLlm;
   const results = [];
   const session = await createSession();
   try {
@@ -3792,7 +3794,7 @@ async function runClosedLoopForRunner({
           },
         ];
 
-        const llmRes = await llmCaller({ llmUrl, llmModel, messages });
+        const llmRes = await resolvedLlmCaller({ llmUrl, llmModel, messages });
         llmMs += llmRes.llmMs;
         promptTokens += llmRes.promptTokens;
         completionTokens += llmRes.completionTokens;
@@ -4465,7 +4467,7 @@ export async function runMatrixBench(rawOptions = {}) {
         cairnVersion,
         adaptersMod,
         competitorFactory: rawOptions.competitorFactory ?? null,
-        llmCaller: rawOptions.llmCaller ?? null,
+        llmCaller: rawOptions.llmCaller ?? undefined,
       });
 
     const groupBPlaywrightRaw =
