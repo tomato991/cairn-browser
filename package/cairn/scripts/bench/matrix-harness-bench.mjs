@@ -1,4 +1,4 @@
-// Track B: Cairn v1.3.0 Horizontal Comparison Harness (`matrix-harness-bench.mjs`).
+// Track B: Cairn v1.4.0 Horizontal Comparison Harness (`matrix-harness-bench.mjs`).
 // Zero-fabrication local comparison across three layers against a deterministic `127.0.0.1:0` server:
 //   - Group A (Runtime Engine, Zero LLM): FastHttpDomEngine, WorkerSpaEngine (+ CoW fork),
 //     HybridEngineRouter, Python Playwright Chromium headless, optional Lightpanda.
@@ -1119,7 +1119,7 @@ export async function createStdioMcpClient({
   const initResult = await request("initialize", {
     protocolVersion: "2024-11-05",
     capabilities: {},
-    clientInfo: { name: "cairn-matrix-bench", version: "1.3.0" },
+    clientInfo: { name: "cairn-matrix-bench", version: "1.4.0" },
   });
   notify("notifications/initialized");
 
@@ -2955,136 +2955,119 @@ function normalizeActionTargetForCairnMcp(target) {
   return raw;
 }
 
-async function createCairnMcpTier2Client({ timeoutMs = 30000 } = {}) {
-  const root = await mkdtemp(join(tmpdir(), "cairn-tier2-mcp-"));
-  const cliPath = join(pkgDir, "dist/out/index.js");
-  const childEnv = {
-    ...process.env,
-    EGO_LINUX: "1",
-    EGO_LINUX_HEADLESS: "1",
-    EGO_LINUX_STATE_DIR: join(root, "linux"),
-    EGO_BROWSER_STATE_DIR: join(root, "state"),
-    EGO_BROWSER_AGENT_WORKSPACE: join(root, "workspace"),
-    EGO_CHROME_PROXY: "http://127.0.0.1:9",
-    EGO_CHROME_PROXY_BYPASS: "127.0.0.1,localhost",
-  };
-  let client = null;
-  try {
-    const child = spawn(process.execPath, [cliPath, "mcp", "--stdio"], {
-      cwd: pkgDir,
-      env: childEnv,
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    let nextId = 1;
-    let stdoutBuf = "";
-    let stderrBuf = "";
-    let closed = false;
-    const pending = new Map();
+let sharedCairnSdkTier2Promise = null;
 
-    const failAll = (err) => {
-      for (const [id, entry] of pending.entries()) {
-        clearTimeout(entry.timer);
-        entry.reject(err);
-        pending.delete(id);
-      }
-    };
-
-    child.stdout.on("data", (chunk) => {
-      stdoutBuf += chunk.toString("utf8");
-      let nlIdx;
-      while ((nlIdx = stdoutBuf.indexOf("\n")) !== -1) {
-        const line = stdoutBuf.slice(0, nlIdx).trim();
-        stdoutBuf = stdoutBuf.slice(nlIdx + 1);
-        if (!line) continue;
-        let msg;
-        try {
-          msg = JSON.parse(line);
-        } catch {
-          continue;
-        }
-        if (msg.id !== undefined && pending.has(msg.id)) {
-          const entry = pending.get(msg.id);
-          clearTimeout(entry.timer);
-          pending.delete(msg.id);
-          if (msg.error) {
-            entry.reject(
-              new Error(
-                `Cairn MCP error ${msg.error.code}: ${msg.error.message ?? "unknown"}`,
-              ),
-            );
-          } else {
-            entry.resolve(msg.result);
-          }
-        }
-      }
-    });
-    child.stderr.on("data", (chunk) => {
-      stderrBuf += chunk.toString("utf8");
-      if (stderrBuf.length > 4096) stderrBuf = stderrBuf.slice(-4096);
-    });
-    child.on("error", (err) => {
-      closed = true;
-      failAll(err);
-    });
-    child.on("exit", (code, signal) => {
-      closed = true;
-      failAll(
-        new Error(
-          `Cairn MCP exited (${code}, ${signal}): ${stderrBuf.slice(0, 200)}`,
-        ),
+async function ensureCairnSdkTier2Runtime() {
+  if (!sharedCairnSdkTier2Promise) {
+    sharedCairnSdkTier2Promise = (async () => {
+      const root = await mkdtemp(join(tmpdir(), "cairn-tier2-sdk-"));
+      process.env.EGO_LINUX = "1";
+      process.env.EGO_LINUX_HEADLESS = "1";
+      process.env.EGO_CHROME_DISABLE_GPU = "1";
+      process.env.EGO_CHROME_LOW_MEM = "1";
+      process.env.EGO_LINUX_STATE_DIR = join(root, "linux");
+      process.env.EGO_BROWSER_STATE_DIR = join(root, "state");
+      process.env.CAIRN_BROWSER_STATE_DIR = join(root, "state");
+      process.env.EGO_BROWSER_AGENT_WORKSPACE = join(root, "workspace");
+      process.env.EGO_CHROME_PROXY = "http://127.0.0.1:9";
+      process.env.EGO_CHROME_PROXY_BYPASS = "127.0.0.1,localhost";
+      const sdkMod = await import(
+        pathToFileURL(join(pkgDir, "dist/out/index.js")).href
       );
-    });
-
-    const request = (method, params) => {
-      if (closed) return Promise.reject(new Error("Cairn MCP closed"));
-      const id = nextId++;
-      return new Promise((resolveReq, rejectReq) => {
-        const timer = setTimeout(() => {
-          pending.delete(id);
-          rejectReq(new Error(`Cairn MCP timeout on ${method}`));
-        }, timeoutMs);
-        pending.set(id, { resolve: resolveReq, reject: rejectReq, timer });
-        child.stdin.write(
-          `${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`,
+      let stopAllHostsFn = null;
+      try {
+        const clientMod = await import(
+          pathToFileURL(join(pkgDir, "dist/src/linux/client.js")).href
         );
-      });
-    };
-
-    await request("initialize", {
-      protocolVersion: "2025-06-18",
-      capabilities: {},
-      clientInfo: { name: "cairn-matrix-tier2", version: "1.3.0" },
-    });
-    child.stdin.write(
-      `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized", params: {} })}\n`,
-    );
-    await request("tools/call", {
-      name: "task_space",
-      arguments: { action: "use", name: "cairn-matrix-tier2" },
-    });
-
-    client = {
-      pid: child.pid ?? null,
-      async callTool(name, toolArgs = {}) {
-        return request("tools/call", { name, arguments: toolArgs });
-      },
-      async close() {
-        closed = true;
-        failAll(new Error("Cairn MCP closed"));
-        if (child.exitCode === null) {
-          child.kill("SIGTERM");
-          await new Promise((r) => setTimeout(r, 200));
-          if (child.exitCode === null) child.kill("SIGKILL");
-        }
-        await rm(root, { recursive: true, force: true }).catch(() => {});
-      },
-    };
-    return client;
-  } catch (err) {
-    await client?.close?.().catch(() => {});
-    await rm(root, { recursive: true, force: true }).catch(() => {});
-    throw err;
+        stopAllHostsFn = clientMod.stopAllHosts ?? null;
+      } catch {
+        stopAllHostsFn = null;
+      }
+      const space = await sdkMod.taskSpace("cairn-matrix-tier2");
+      return { root, sdkMod, stopAllHostsFn, space };
+    })();
   }
+  return sharedCairnSdkTier2Promise;
+}
+
+async function disposeSharedCairnSdkTier2() {
+  const pending = sharedCairnSdkTier2Promise;
+  sharedCairnSdkTier2Promise = null;
+  if (!pending) return;
+  try {
+    const { root, sdkMod, stopAllHostsFn } = await pending;
+    await sdkMod.disposeEgoSdk?.().catch(() => {});
+    if (stopAllHostsFn) {
+      await stopAllHostsFn({ EGO_LINUX_STATE_DIR: join(root, "linux") }).catch(
+        () => {},
+      );
+    }
+    await rm(root, { recursive: true, force: true }).catch(() => {});
+  } catch {
+    // Ignore Tier-2 SDK shutdown errors on teardown.
+  }
+}
+
+async function createCairnInProcessTier2Client() {
+  const { space } = await ensureCairnSdkTier2Runtime();
+  const sdkPage = await space.newPage();
+  let lastSnapshot = null;
+
+  return {
+    pid: process.pid,
+    async callTool(name, toolArgs = {}) {
+      if (name === "navigate") {
+        lastSnapshot = null;
+        const url = String(toolArgs.url ?? "about:blank");
+        const timeout = Number(toolArgs.timeout ?? 30_000);
+        await sdkPage.goto(url, { timeout });
+        return { content: [{ type: "text", text: JSON.stringify({ url }) }] };
+      }
+      if (name === "snapshot") {
+        const txt = String(
+          await sdkPage.snapshot({
+            mode: toolArgs.mode ?? "full",
+            maxTokens: Number(toolArgs.maxTokens ?? 4000),
+          }),
+        );
+        lastSnapshot = txt;
+        return { content: [{ type: "text", text: txt }] };
+      }
+      if (name === "getCachedSnapshot") {
+        const txt =
+          lastSnapshot !== null
+            ? lastSnapshot
+            : String(await sdkPage.snapshot({ mode: "full", maxTokens: 4000 }));
+        lastSnapshot = txt;
+        return { content: [{ type: "text", text: txt }] };
+      }
+      if (name === "wait") {
+        lastSnapshot = null;
+        if (toolArgs.for === "settle") {
+          await sdkPage.settle({ maxMs: Number(toolArgs.timeout ?? 900) });
+        }
+        return { content: [{ type: "text", text: "settled" }] };
+      }
+      if (name === "act") {
+        lastSnapshot = null;
+        const kind = String(toolArgs.kind ?? "");
+        const target = String(toolArgs.target ?? "");
+        if (kind === "fill") {
+          await sdkPage.fill(target, String(toolArgs.value ?? ""));
+        } else if (kind === "click") {
+          await sdkPage.click(target);
+        } else if (kind === "select") {
+          await sdkPage.selectOption(target, toolArgs.value);
+        }
+        return { content: [{ type: "text", text: "{}" }] };
+      }
+      throw new Error(`Unsupported Tier-2 SDK tool: ${name}`);
+    },
+    async close() {
+      lastSnapshot = null;
+      await sdkPage.close?.().catch(() => {});
+    },
+  };
 }
 
 async function createCairnCompetitorAdapter({
@@ -3116,13 +3099,54 @@ async function createCairnCompetitorAdapter({
       router = new HybridEngineRouter({ fastHttp, workerSpa });
       ctx = await router.createContext("cairn-table1");
       page = await ctx.newPage();
+      if (!skipChrome) {
+        try {
+          tier2Mcp = await createCairnInProcessTier2Client();
+          await tier2Mcp
+            .callTool("navigate", { url: "about:blank" })
+            .catch(() => {});
+        } catch {
+          tier2Mcp = null;
+        }
+      }
     },
     async navigate(url) {
       const t0 = performance.now();
       prevEpoch = null;
       usingTier2 = false;
       currentUrl = url;
-      const nav = await page.navigate(url, { waitUntil: "quiescent" });
+
+      const predicted = router.getPredictiveRoute?.(url);
+      if (predicted?.engine === "chrome-cdp" && !skipChrome && tier2Mcp) {
+        try {
+          await tier2Mcp.callTool("navigate", { url });
+          usingTier2 = true;
+          return {
+            elapsedMs: roundValue(performance.now() - t0, 3),
+            title: currentTitle,
+            escalatedToTier2: true,
+          };
+        } catch {
+          usingTier2 = false;
+        }
+      }
+
+      let nav;
+      try {
+        nav = await page.navigate(url, { waitUntil: "quiescent" });
+      } catch (err) {
+        if (err?.code === "CAIRN_ESCALATION_TARGET_UNAVAILABLE") {
+          nav = {
+            title: currentTitle,
+            escalation: {
+              shouldEscalate: true,
+              reason: err.reason ?? "unsupported_api",
+            },
+          };
+        } else {
+          throw err;
+        }
+      }
       currentTitle = nav.title ?? "";
 
       const needsTier2 =
@@ -3131,10 +3155,10 @@ async function createCairnCompetitorAdapter({
       if (needsTier2 && !skipChrome) {
         try {
           if (!tier2Mcp) {
-            tier2Mcp = await createCairnMcpTier2Client({ timeoutMs: 30000 });
+            tier2Mcp = await createCairnInProcessTier2Client();
           }
+          router.recordPredictiveRoute?.(url, "chrome-cdp", "tier2_escalation");
           await tier2Mcp.callTool("navigate", { url });
-          await tier2Mcp.callTool("wait", { for: "settle", timeout: 1500 });
           usingTier2 = true;
         } catch {
           usingTier2 = false;
@@ -3149,10 +3173,23 @@ async function createCairnCompetitorAdapter({
     async snapshot({ maxChars = DEFAULT_OBSERVATION_MAX_CHARS } = {}) {
       const t0 = performance.now();
       if (usingTier2 && tier2Mcp) {
-        const res = await tier2Mcp.callTool("snapshot", {
-          mode: "interactive",
+        let res = await tier2Mcp.callTool("snapshot", {
+          mode: "full",
         });
-        const rawText = extractMcpText(res);
+        let rawText = extractMcpText(res);
+        const lacksControls =
+          !/\b(textbox|input|button|combobox|checkbox|radio|select|link)\b/i.test(
+            rawText,
+          );
+        if (lacksControls && /\b(hydrat|loading|submitting)\b/i.test(rawText)) {
+          await tier2Mcp
+            .callTool("wait", { for: "settle", timeout: 900 })
+            .catch(() => {});
+          res = await tier2Mcp.callTool("snapshot", {
+            mode: "full",
+          });
+          rawText = extractMcpText(res);
+        }
         const capped = capObservationText(rawText, maxChars);
         return {
           ...capped,
@@ -3196,9 +3233,6 @@ async function createCairnCompetitorAdapter({
               kind: "click",
               target: mcpTarget,
             });
-            await tier2Mcp
-              .callTool("wait", { for: "settle", timeout: 800 })
-              .catch(() => {});
           } else if (kind === "select") {
             await tier2Mcp.callTool("act", {
               kind: "select",
@@ -3242,7 +3276,7 @@ async function createCairnCompetitorAdapter({
     },
     async extractState() {
       if (usingTier2 && tier2Mcp) {
-        const res = await tier2Mcp.callTool("snapshot", { mode: "full" });
+        const res = await tier2Mcp.callTool("getCachedSnapshot");
         const txt = extractMcpText(res);
         return {
           title: currentTitle,
@@ -4678,6 +4712,7 @@ export async function runMatrixBench(rawOptions = {}) {
 
     return report;
   } finally {
+    await disposeSharedCairnSdkTier2().catch(() => {});
     await srv.close();
   }
 }
