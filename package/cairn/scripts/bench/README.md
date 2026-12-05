@@ -18,6 +18,8 @@ npm run bench:spa                 # Phase 6B Worker-SPA Quiescence, 500-node Lay
 npm run bench:corpus              # Phase 6C 100-case corpus, <5ms CoW fork, API replay & 300-ctx RSS
 npm run bench:playbook-heal       # 100-run self-healing CausalPlaybookStoreV2 curve (R51 401 + schema_drift)
 npm run bench:live                # Live public-web routing benchmark (32 sites, 6 categories, direct)
+npm run bench:matrix              # Horizontal 3-group comparison: Cairn vs Playwright/Chromium/@playwright/mcp/Vision/Qwen
+npm run bench:webarena            # WebArena-Verified multi-domain archetypes & live/Online-Mind2Web adapter
 npm run bench -- --only tokens    # token measurement only
 npm run bench -- --quick          # 5 samples, 1 warmup, for CI smoke
 npm run bench:update              # full run, also rewrites baseline.json
@@ -117,13 +119,27 @@ Options: `--out <path>`, `--timeout-ms <ms>`, `--max-urls <n>`, `--url-file <pat
 
 | Category       | Total | Succeeded |  Ok | Escalated Ok | WAF / Challenge | Timeout | Final Tiers (`T0 / T1 / T2`) | Overall `p50` / `p95` (ms) | Succeeded `p50` / `p95` (ms) |
 | -------------- | ----: | --------: | --: | -----------: | --------------: | ------: | ---------------------------- | -------------------------: | ---------------------------: |
-| `static-ssr`   |     5 |         5 |   5 |            0 |               0 |       0 | `5 / 0 / 0`                  |            739.12 / 1064.79 |              739.12 / 1064.79 |
+| `static-ssr`   |     5 |         5 |   5 |            0 |               0 |       0 | `5 / 0 / 0`                  |           739.12 / 1064.79 |             739.12 / 1064.79 |
 | `docs`         |     7 |         7 |   7 |            0 |               0 |       0 | `7 / 0 / 0`                  |            557.05 / 808.50 |              557.05 / 808.50 |
-| `dev-platform` |     5 |         2 |   2 |            0 |               3 |       0 | `2 / 0 / 3`                  |          2126.15 / 10868.62 |            1480.17 / 1600.00 |
-| `registry`     |     5 |         4 |   3 |            1 |               1 |       0 | `3 / 0 / 2`                  |           1950.61 / 4346.32 |            1014.32 / 2184.45 |
+| `dev-platform` |     5 |         2 |   2 |            0 |               3 |       0 | `2 / 0 / 3`                  |         2126.15 / 10868.62 |            1480.17 / 1600.00 |
+| `registry`     |     5 |         4 |   3 |            1 |               1 |       0 | `3 / 0 / 2`                  |          1950.61 / 4346.32 |            1014.32 / 2184.45 |
 | `spa`          |     6 |         6 |   6 |            0 |               0 |       0 | `6 / 0 / 0`                  |            531.77 / 781.75 |              531.77 / 781.75 |
 | `status-page`  |     4 |         1 |   1 |            0 |               3 |       0 | `1 / 0 / 3`                  |          6417.43 / 8687.68 |              812.76 / 812.76 |
 
 - **Honest Failure & Escalation Notes**:
   - `waf_or_challenge` (`7`): `gitlab-explore` (`human_gate` reCAPTCHA, `6639.85 ms`), `codeberg-explore` (`waf_challenge` HTTP-200 JS/PoW interstitial `interstitial:js_pow_or_cookie_gate`, `2126.15 ms`), `kernel-git` (`waf_challenge` HTTP-200 bot/Anubis-PoW interstitial `interstitial:bot_check, interstitial:js_pow_or_cookie_gate`, `10868.62 ms`), `npm-acorn` (`http_status_403` Cloudflare `Just a moment...`, `4346.32 ms`), `github-status` (`human_gate` reCAPTCHA/sitekey, `7209.20 ms`), `npm-status` (`human_gate` reCAPTCHA/sitekey, `8687.68 ms`), and `python-status` (`human_gate` reCAPTCHA/sitekey, `6417.43 ms`).
   - `escalated_ok` (`1`): `crates-serde` (`https://crates.io/crates/serde`) escalated Tier-0 -> Tier-1 `worker-spa` (`empty_interactive_tree`) -> Tier-2 `remote-cdp` (`empty_interactive_tree` post-quiescence empty-DOM guard, `1950.61 ms`, `httpStatus: 200`, `nodeCount: 1`), eliminating the `v1.2.0` empty-DOM edge case (`empty_dom: 0`).
+
+### Verified Horizontal Comparison & WebArena Archetype Baselines (`scripts/bench/artifacts/matrix-harness-latest.json` & `webarena-archetypes-latest.json`)
+
+- **Horizontal Matrix (`npm run bench:matrix -- --iterations 5 --repeat 20 --with-llm --out scripts/bench/artifacts/matrix-harness-latest.json`)**:
+  - **Environment**: Self-contained deterministic `127.0.0.1:0` multi-archetype server, Node `v22.23.5`, Python Playwright Chromium (`playwright-chromium-raw`), real `@playwright/mcp@0.0.86`, local `Qwen3.5-4B-RLVR-v3.2.2-Soup-Q4_K_M.gguf` (`:11435`, `temperature=0`). Optional `lightpanda` was cleanly recorded as `skipped (binary_not_installed)`.
+  - **Group A (Engine Runtime)**: `cairn-tier0-fast-http` `p50=1.924 ms` (`20.6 MB` RSS delta, `295.6x` faster than Chromium), `cairn-tier1-worker-spa` `p50=98.443 ms` (`13.94 MB` RSS delta, `5.78x` faster than Chromium, CoW `fork() p50=1.116 ms` vs Chromium context reset `6.383 ms`), `playwright-chromium-raw` `p50=568.737 ms` (`585.02 MB` RSS delta across 8 procs).
+  - **Group B (Cognitive Host & Context Protocol)**: 2-turn snapshot `366` tokens (`cairn-v1.3`) vs `1,768` tokens (`@playwright/mcp@0.0.86`, `4.83x` compression); `N=20` repeat replay `cairn-v1.3` `19/19` warm hits (`p50=27.233 ms`, `708.73 ms` total, `94.3 tokens/run`) vs `@playwright/mcp` (`956.39 ms` total, `35,840` tokens = `1,792 tokens/run`); 6-vector covert CSS injection block rate `100%` (`6/6`) vs `@playwright/mcp` `50%` (`3/6` leaked).
+  - **Group C (`vision-cua-reference` Pixel Transport Reference)**: Chromium `1280x720` PNG capture `p50=67.717 ms`, `110,361` bytes PNG (`1,105` OpenAI / `1,229` Anthropic tile formula tokens/step; remote model accuracy explicitly `null`).
+  - **Closed-Loop Fixed-LLM (`Qwen3.5-4B` `:11435`, `temperature=0`, 3 tasks)**: `cairn-v1.3` `3/3` (`100%`), `3,851` prompt tokens, `380.06 ms` browserMs (`4,103.1 ms` wall) vs `@playwright/mcp` `3/3` (`100%`), `6,917` prompt tokens (`1.80x` more), `3,058.64 ms` browserMs (`7,661.82 ms` wall).
+- **WebArena-Verified Multi-Domain Archetypes (`npm run bench:webarena -- --adapter webarena-archetypes --repeat 3 --compare-mcp --out scripts/bench/artifacts/webarena-archetypes-latest.json`)**:
+  - **Environment**: `self_contained_webarena_archetypes` (`16` tasks across `shopping`, `shopping_admin`, `reddit`, `gitlab` x 3 repeats = `48` Cairn runs + `16` real `@playwright/mcp@0.0.86` runs).
+  - **`cairn-cold`**: `48/48` (`100%` SR), `p50=98.907 ms`, `108.38 tokens/run`, `tier0=12`, `tier1=36`, `forkP50=1.365 ms`, hygiene `6/6`.
+  - **`cairn-warm` (`CausalPlaybookStoreV2`)**: `48/48` (`100%` SR), `p50=14.035 ms` (`7.05x` faster than cold), `87.33 tokens/run`, `tier0=12`, `tier1=16`, `playbookV2=20`, `forkP50=1.176 ms`, hygiene `6/6`.
+  - **`@playwright/mcp@0.0.86`**: `14/16` (`87.5%` SR, failed 2 hidden-text hygiene tasks), `p50=1109.451 ms`, `418.44 tokens/run`.

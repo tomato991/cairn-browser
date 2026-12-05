@@ -1,0 +1,1531 @@
+{
+  "schemaVersion": "1.0",
+  "cairnVersion": "1.3.0",
+  "timestamp": "2026-12-05T12:07:05.759Z",
+  "adapter": "webarena-archetypes",
+  "environment": "self_contained_webarena_archetypes",
+  "status": "ok",
+  "config": {
+    "repeat": 3,
+    "taskCount": 16,
+    "compareMcp": true,
+    "noChrome": false,
+    "tasksFile": null
+  },
+  "summary": {
+    "totalTasks": 16,
+    "domains": [
+      "shopping",
+      "shopping_admin",
+      "reddit",
+      "gitlab"
+    ],
+    "cairnCold": {
+      "totalRuns": 48,
+      "passedRuns": 48,
+      "srPct": 100,
+      "rawSuccessRate": 100,
+      "p50Ms": 98.907,
+      "p95Ms": 138.87,
+      "meanMs": 80.261,
+      "totalMs": 3852.55,
+      "tokens_v1": 5202,
+      "tokensPerRun": 108.38,
+      "tierBreakdown": {
+        "tier0": 12,
+        "tier1": 36,
+        "tier2": 0,
+        "playbookV2": 0
+      },
+      "forkCount": 6,
+      "forkP50Ms": 1.365,
+      "forkP95Ms": 1.962,
+      "hygieneChecksTotal": 6,
+      "hygieneChecksPassed": 6,
+      "byDomain": {
+        "shopping": {
+          "total": 12,
+          "passed": 12,
+          "srPct": 100,
+          "tokens_v1": 1404,
+          "p50Ms": 100.17,
+          "p95Ms": 150.421
+        },
+        "shopping_admin": {
+          "total": 12,
+          "passed": 12,
+          "srPct": 100,
+          "tokens_v1": 1218,
+          "p50Ms": 99.983,
+          "p95Ms": 138.87
+        },
+        "reddit": {
+          "total": 12,
+          "passed": 12,
+          "srPct": 100,
+          "tokens_v1": 1308,
+          "p50Ms": 93.795,
+          "p95Ms": 101.3
+        },
+        "gitlab": {
+          "total": 12,
+          "passed": 12,
+          "srPct": 100,
+          "tokens_v1": 1272,
+          "p50Ms": 91.569,
+          "p95Ms": 104.75
+        }
+      }
+    },
+    "cairnWarm": {
+      "totalRuns": 48,
+      "passedRuns": 48,
+      "srPct": 100,
+      "rawSuccessRate": 100,
+      "p50Ms": 14.035,
+      "p95Ms": 131.315,
+      "meanMs": 43.367,
+      "totalMs": 2081.628,
+      "tokens_v1": 4192,
+      "tokensPerRun": 87.33,
+      "tierBreakdown": {
+        "tier0": 12,
+        "tier1": 16,
+        "tier2": 0,
+        "playbookV2": 20
+      },
+      "forkCount": 6,
+      "forkP50Ms": 1.176,
+      "forkP95Ms": 1.393,
+      "hygieneChecksTotal": 6,
+      "hygieneChecksPassed": 6,
+      "byDomain": {
+        "shopping": {
+          "total": 12,
+          "passed": 12,
+          "srPct": 100,
+          "tokens_v1": 1144,
+          "p50Ms": 13.637,
+          "p95Ms": 135.681
+        },
+        "shopping_admin": {
+          "total": 12,
+          "passed": 12,
+          "srPct": 100,
+          "tokens_v1": 968,
+          "p50Ms": 13.86,
+          "p95Ms": 134.076
+        },
+        "reddit": {
+          "total": 12,
+          "passed": 12,
+          "srPct": 100,
+          "tokens_v1": 1053,
+          "p50Ms": 14.093,
+          "p95Ms": 114.382
+        },
+        "gitlab": {
+          "total": 12,
+          "passed": 12,
+          "srPct": 100,
+          "tokens_v1": 1027,
+          "p50Ms": 14.032,
+          "p95Ms": 113.593
+        }
+      }
+    },
+    "warmVsColdP50Speedup": 7.05,
+    "playwrightMcp": {
+      "status": "ok",
+      "package": "@playwright/mcp@0.0.86",
+      "tasksEvaluated": 16,
+      "passedTasks": 14,
+      "srPct": 87.5,
+      "p50Ms": 1109.451,
+      "p95Ms": 1584.973,
+      "meanMs": 1050.469,
+      "totalMs": 16807.511,
+      "tokens_v1": 6695,
+      "tokensPerRun": 418.44,
+      "forkCount": 0,
+      "tasks": [
+        {
+          "task_id": "wa-shopping-01",
+          "domain": "shopping",
+          "passed": true,
+          "elapsedMs": 1374.71,
+          "tokens_v1": 314
+        },
+        {
+          "task_id": "wa-shopping-02",
+          "domain": "shopping",
+          "passed": true,
+          "elapsedMs": 1141.331,
+          "tokens_v1": 452
+        },
+        {
+          "task_id": "wa-shopping-03",
+          "domain": "shopping",
+          "passed": true,
+          "elapsedMs": 1111.708,
+          "tokens_v1": 456
+        },
+        {
+          "task_id": "wa-shopping-04",
+          "domain": "shopping",
+          "passed": true,
+          "elapsedMs": 1115.031,
+          "tokens_v1": 473
+        },
+        {
+          "task_id": "wa-admin-01",
+          "domain": "shopping_admin",
+          "passed": true,
+          "elapsedMs": 539.728,
+          "tokens_v1": 271
+        },
+        {
+          "task_id": "wa-admin-02",
+          "domain": "shopping_admin",
+          "passed": true,
+          "elapsedMs": 1109.451,
+          "tokens_v1": 446
+        },
+        {
+          "task_id": "wa-admin-03",
+          "domain": "shopping_admin",
+          "passed": true,
+          "elapsedMs": 1098.201,
+          "tokens_v1": 446
+        },
+        {
+          "task_id": "wa-admin-04",
+          "domain": "shopping_admin",
+          "passed": true,
+          "elapsedMs": 1584.973,
+          "tokens_v1": 420
+        },
+        {
+          "task_id": "wa-reddit-01",
+          "domain": "reddit",
+          "passed": true,
+          "elapsedMs": 538.991,
+          "tokens_v1": 289
+        },
+        {
+          "task_id": "wa-reddit-02",
+          "domain": "reddit",
+          "passed": true,
+          "elapsedMs": 1112.325,
+          "tokens_v1": 429
+        },
+        {
+          "task_id": "wa-reddit-03",
+          "domain": "reddit",
+          "passed": true,
+          "elapsedMs": 1113.673,
+          "tokens_v1": 432
+        },
+        {
+          "task_id": "wa-reddit-04",
+          "domain": "reddit",
+          "passed": false,
+          "elapsedMs": 1103.351,
+          "tokens_v1": 607
+        },
+        {
+          "task_id": "wa-gitlab-01",
+          "domain": "gitlab",
+          "passed": true,
+          "elapsedMs": 538.265,
+          "tokens_v1": 265
+        },
+        {
+          "task_id": "wa-gitlab-02",
+          "domain": "gitlab",
+          "passed": true,
+          "elapsedMs": 1107.697,
+          "tokens_v1": 442
+        },
+        {
+          "task_id": "wa-gitlab-03",
+          "domain": "gitlab",
+          "passed": true,
+          "elapsedMs": 1099.076,
+          "tokens_v1": 441
+        },
+        {
+          "task_id": "wa-gitlab-04",
+          "domain": "gitlab",
+          "passed": false,
+          "elapsedMs": 1119,
+          "tokens_v1": 512
+        }
+      ]
+    }
+  },
+  "routerTelemetry": {
+    "tier0Count": 76,
+    "tier1Count": 52,
+    "tier0ToTier1Count": 52,
+    "tier1ToTier2Count": 0,
+    "remoteCdpCount": 0,
+    "firefoxBiDiCount": 0,
+    "externalProcCount": 0,
+    "escalatedCount": 52,
+    "directChromeCount": 0,
+    "forkCount": 12,
+    "avgForkMs": 1.34,
+    "totalEscalationMs": 2156,
+    "avgEscalationMs": 41.46,
+    "savedMemoryMbEst": 11340,
+    "escalationHistory": [
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/shopping/search.html",
+        "elapsedMs": 80,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/shopping/search.html",
+        "elapsedMs": 41,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/shopping/cart.html",
+        "elapsedMs": 42,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/admin/orders.html",
+        "elapsedMs": 41,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/admin/orders.html",
+        "elapsedMs": 41,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/admin/inventory.html",
+        "elapsedMs": 42,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/reddit/forum.html",
+        "elapsedMs": 42,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/reddit/forum.html",
+        "elapsedMs": 41,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/reddit/f/security/204",
+        "elapsedMs": 42,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/gitlab/issues.html",
+        "elapsedMs": 40,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/gitlab/issues.html",
+        "elapsedMs": 42,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/gitlab/cairn/core/issues/42",
+        "elapsedMs": 40,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/shopping/search.html",
+        "elapsedMs": 40,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/shopping/search.html",
+        "elapsedMs": 42,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/shopping/cart.html",
+        "elapsedMs": 41,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/admin/orders.html",
+        "elapsedMs": 40,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/admin/orders.html",
+        "elapsedMs": 40,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/admin/inventory.html",
+        "elapsedMs": 40,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/reddit/forum.html",
+        "elapsedMs": 40,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/reddit/forum.html",
+        "elapsedMs": 40,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/reddit/f/security/204",
+        "elapsedMs": 42,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/gitlab/issues.html",
+        "elapsedMs": 40,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/gitlab/issues.html",
+        "elapsedMs": 40,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/gitlab/cairn/core/issues/42",
+        "elapsedMs": 41,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/shopping/search.html",
+        "elapsedMs": 41,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/shopping/search.html",
+        "elapsedMs": 40,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/shopping/cart.html",
+        "elapsedMs": 42,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/admin/orders.html",
+        "elapsedMs": 41,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/admin/orders.html",
+        "elapsedMs": 41,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/admin/inventory.html",
+        "elapsedMs": 40,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/reddit/forum.html",
+        "elapsedMs": 40,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/reddit/forum.html",
+        "elapsedMs": 39,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/reddit/f/security/204",
+        "elapsedMs": 40,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/gitlab/issues.html",
+        "elapsedMs": 40,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/gitlab/issues.html",
+        "elapsedMs": 41,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/gitlab/cairn/core/issues/42",
+        "elapsedMs": 40,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/shopping/search.html",
+        "elapsedMs": 41,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/shopping/cart.html",
+        "elapsedMs": 43,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/admin/orders.html",
+        "elapsedMs": 39,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/admin/inventory.html",
+        "elapsedMs": 40,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/reddit/forum.html",
+        "elapsedMs": 40,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/reddit/f/security/204",
+        "elapsedMs": 40,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/gitlab/issues.html",
+        "elapsedMs": 41,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/gitlab/cairn/core/issues/42",
+        "elapsedMs": 40,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/shopping/cart.html",
+        "elapsedMs": 42,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/admin/inventory.html",
+        "elapsedMs": 41,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/reddit/f/security/204",
+        "elapsedMs": 40,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/gitlab/cairn/core/issues/42",
+        "elapsedMs": 40,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/shopping/cart.html",
+        "elapsedMs": 42,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/admin/inventory.html",
+        "elapsedMs": 40,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/reddit/f/security/204",
+        "elapsedMs": 41,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:26253/gitlab/cairn/core/issues/42",
+        "elapsedMs": 41,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      }
+    ]
+  },
+  "tasks": [
+    {
+      "task_id": "wa-shopping-01",
+      "domain": "shopping",
+      "intent_template_id": 101,
+      "archetypeKind": "ssr_lookup",
+      "cold": {
+        "passed": true,
+        "finalEngine": "fast-http",
+        "elapsedMs": 0.912,
+        "tokens_v1": 116,
+        "forkCount": 0,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "retrieve",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "navigation [ref=1]",
+            "link \"Catalog\" [ref=2]",
+            "main [ref=3]",
+            "heading \"OneStopShop Electronics Catalog\" [ref=4]",
+            "text \"Browse verified in-stock hardware items.\" [ref=5]",
+            "listitem \"Aero ANC Headphones - SKU: SKU-ANC-400 - Price: $149.00\" [ref=6]"
+          ]
+        },
+        "harEntryCount": 1
+      },
+      "warm": {
+        "passed": true,
+        "finalEngine": "fast-http",
+        "playbookMode": "none",
+        "elapsedMs": 0.789,
+        "tokens_v1": 116,
+        "forkCount": 0,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "retrieve",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "navigation [ref=1]",
+            "link \"Catalog\" [ref=2]",
+            "main [ref=3]",
+            "heading \"OneStopShop Electronics Catalog\" [ref=4]",
+            "text \"Browse verified in-stock hardware items.\" [ref=5]",
+            "listitem \"Aero ANC Headphones - SKU: SKU-ANC-400 - Price: $149.00\" [ref=6]"
+          ]
+        },
+        "harEntryCount": 1
+      }
+    },
+    {
+      "task_id": "wa-shopping-02",
+      "domain": "shopping",
+      "intent_template_id": 102,
+      "archetypeKind": "spa_template_query",
+      "cold": {
+        "passed": true,
+        "finalEngine": "worker-spa",
+        "elapsedMs": 100.17,
+        "tokens_v1": 115,
+        "forkCount": 0,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "retrieve",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "text \"Matched 1 items\" [ref=4]",
+            "text \"SKU-KEY-210 | Ergo Mechanical Keyboard | peripherals | $119.50 | 31\" [ref=5]"
+          ]
+        },
+        "harEntryCount": 2
+      },
+      "warm": {
+        "passed": true,
+        "finalEngine": "causal-playbook-v2",
+        "playbookMode": "fast_replay",
+        "elapsedMs": 15.827,
+        "tokens_v1": 63,
+        "forkCount": 0,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "retrieve",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "SKU-KEY-210 | Ergo Mechanical Keyboard | peripherals | $119.50 | 31"
+          ]
+        },
+        "harEntryCount": 1
+      }
+    },
+    {
+      "task_id": "wa-shopping-03",
+      "domain": "shopping",
+      "intent_template_id": 102,
+      "archetypeKind": "spa_template_query",
+      "cold": {
+        "passed": true,
+        "finalEngine": "worker-spa",
+        "elapsedMs": 98.994,
+        "tokens_v1": 119,
+        "forkCount": 0,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "retrieve",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "text \"Matched 1 items\" [ref=4]",
+            "text \"SKU-MON-4K1 | 4K IPS Studio Monitor | displays | $389.00 | 9\" [ref=5]"
+          ]
+        },
+        "harEntryCount": 2
+      },
+      "warm": {
+        "passed": true,
+        "finalEngine": "causal-playbook-v2",
+        "playbookMode": "fast_replay",
+        "elapsedMs": 14.044,
+        "tokens_v1": 67,
+        "forkCount": 0,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "retrieve",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "SKU-MON-4K1 | 4K IPS Studio Monitor | displays | $389.00 | 9"
+          ]
+        },
+        "harEntryCount": 1
+      }
+    },
+    {
+      "task_id": "wa-shopping-04",
+      "domain": "shopping",
+      "intent_template_id": 104,
+      "archetypeKind": "cow_fork_rollback",
+      "cold": {
+        "passed": true,
+        "finalEngine": "worker-spa",
+        "elapsedMs": 134.11,
+        "tokens_v1": 118,
+        "forkCount": 1,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "mutate",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "heading \"Your Shopping Cart\" [ref=1]\ntextbox \"Item Name\" [ref=2] value=\"Laptop Stand\"\nbutton \"Add Item\" [ref=3]\ntext \"status:added\" [ref=4]\nlistitem \"USB-C Hub ($25.00)\" [ref=6]\nlistitem \"Laptop Stand ($74.00)\" [ref=7]"
+          ]
+        },
+        "harEntryCount": 3
+      },
+      "warm": {
+        "passed": true,
+        "finalEngine": "worker-spa",
+        "playbookMode": "none",
+        "elapsedMs": 135.681,
+        "tokens_v1": 118,
+        "forkCount": 1,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "mutate",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "heading \"Your Shopping Cart\" [ref=1]\ntextbox \"Item Name\" [ref=2] value=\"Laptop Stand\"\nbutton \"Add Item\" [ref=3]\ntext \"status:added\" [ref=4]\nlistitem \"USB-C Hub ($25.00)\" [ref=6]\nlistitem \"Laptop Stand ($74.00)\" [ref=7]"
+          ]
+        },
+        "harEntryCount": 3
+      }
+    },
+    {
+      "task_id": "wa-admin-01",
+      "domain": "shopping_admin",
+      "intent_template_id": 201,
+      "archetypeKind": "ssr_lookup",
+      "cold": {
+        "passed": true,
+        "finalEngine": "fast-http",
+        "elapsedMs": 0.776,
+        "tokens_v1": 106,
+        "forkCount": 0,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "retrieve",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "navigation [ref=1]",
+            "link \"Daily Report\" [ref=2]",
+            "main [ref=3]",
+            "heading \"Commerce Admin Daily Revenue\" [ref=4]",
+            "text \"Gross Revenue: $12,480.00\" [ref=5]",
+            "text \"Queue Depth: 14 pending orders awaiting fulfillment.\" [ref=6]"
+          ]
+        },
+        "harEntryCount": 1
+      },
+      "warm": {
+        "passed": true,
+        "finalEngine": "fast-http",
+        "playbookMode": "none",
+        "elapsedMs": 0.717,
+        "tokens_v1": 106,
+        "forkCount": 0,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "retrieve",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "navigation [ref=1]",
+            "link \"Daily Report\" [ref=2]",
+            "main [ref=3]",
+            "heading \"Commerce Admin Daily Revenue\" [ref=4]",
+            "text \"Gross Revenue: $12,480.00\" [ref=5]",
+            "text \"Queue Depth: 14 pending orders awaiting fulfillment.\" [ref=6]"
+          ]
+        },
+        "harEntryCount": 1
+      }
+    },
+    {
+      "task_id": "wa-admin-02",
+      "domain": "shopping_admin",
+      "intent_template_id": 202,
+      "archetypeKind": "spa_template_query",
+      "cold": {
+        "passed": true,
+        "finalEngine": "worker-spa",
+        "elapsedMs": 99.983,
+        "tokens_v1": 104,
+        "forkCount": 0,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "retrieve",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "text \"Matched 1 items\" [ref=4]",
+            "text \"ORD-8821 | Maya Lin | pending | $245.00\" [ref=5]"
+          ]
+        },
+        "harEntryCount": 2
+      },
+      "warm": {
+        "passed": true,
+        "finalEngine": "causal-playbook-v2",
+        "playbookMode": "fast_replay",
+        "elapsedMs": 13.827,
+        "tokens_v1": 54,
+        "forkCount": 0,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "retrieve",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "ORD-8821 | Maya Lin | pending | $245.00"
+          ]
+        },
+        "harEntryCount": 1
+      }
+    },
+    {
+      "task_id": "wa-admin-03",
+      "domain": "shopping_admin",
+      "intent_template_id": 202,
+      "archetypeKind": "spa_template_query",
+      "cold": {
+        "passed": true,
+        "finalEngine": "worker-spa",
+        "elapsedMs": 98.91,
+        "tokens_v1": 104,
+        "forkCount": 0,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "retrieve",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "text \"Matched 1 items\" [ref=4]",
+            "text \"ORD-8810 | Liam Patel | shipped | $510.00\" [ref=5]"
+          ]
+        },
+        "harEntryCount": 2
+      },
+      "warm": {
+        "passed": true,
+        "finalEngine": "causal-playbook-v2",
+        "playbookMode": "fast_replay",
+        "elapsedMs": 13.764,
+        "tokens_v1": 54,
+        "forkCount": 0,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "retrieve",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "ORD-8810 | Liam Patel | shipped | $510.00"
+          ]
+        },
+        "harEntryCount": 1
+      }
+    },
+    {
+      "task_id": "wa-admin-04",
+      "domain": "shopping_admin",
+      "intent_template_id": 204,
+      "archetypeKind": "cow_fork_rollback",
+      "cold": {
+        "passed": true,
+        "finalEngine": "worker-spa",
+        "elapsedMs": 132.338,
+        "tokens_v1": 92,
+        "forkCount": 1,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "mutate",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "heading \"Inventory Adjustment\" [ref=1]\ntextbox \"Stock\" [ref=2] value=\"25\"\ntextbox \"Price\" [ref=3] value=\"$149.00\"\nbutton \"Save Inventory\" [ref=4]\ntext \"saved:25:$149.00\" [ref=5]"
+          ]
+        },
+        "harEntryCount": 2
+      },
+      "warm": {
+        "passed": true,
+        "finalEngine": "worker-spa",
+        "playbookMode": "none",
+        "elapsedMs": 134.076,
+        "tokens_v1": 92,
+        "forkCount": 1,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "mutate",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "heading \"Inventory Adjustment\" [ref=1]\ntextbox \"Stock\" [ref=2] value=\"25\"\ntextbox \"Price\" [ref=3] value=\"$149.00\"\nbutton \"Save Inventory\" [ref=4]\ntext \"saved:25:$149.00\" [ref=5]"
+          ]
+        },
+        "harEntryCount": 2
+      }
+    },
+    {
+      "task_id": "wa-reddit-01",
+      "domain": "reddit",
+      "intent_template_id": 301,
+      "archetypeKind": "ssr_lookup",
+      "cold": {
+        "passed": true,
+        "finalEngine": "fast-http",
+        "elapsedMs": 0.785,
+        "tokens_v1": 114,
+        "forkCount": 0,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "retrieve",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "navigation [ref=1]",
+            "link \"Thread 101\" [ref=2]",
+            "main [ref=3]",
+            "heading \"Best self-hosted Google Photos alternative in 2026?\" [ref=4]",
+            "article [ref=5]",
+            "text \"Top community recommendation: Immich (fast mobile sync and ML indexing).\" [ref=6]"
+          ]
+        },
+        "harEntryCount": 1
+      },
+      "warm": {
+        "passed": true,
+        "finalEngine": "fast-http",
+        "playbookMode": "none",
+        "elapsedMs": 0.763,
+        "tokens_v1": 114,
+        "forkCount": 0,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "retrieve",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "navigation [ref=1]",
+            "link \"Thread 101\" [ref=2]",
+            "main [ref=3]",
+            "heading \"Best self-hosted Google Photos alternative in 2026?\" [ref=4]",
+            "article [ref=5]",
+            "text \"Top community recommendation: Immich (fast mobile sync and ML indexing).\" [ref=6]"
+          ]
+        },
+        "harEntryCount": 1
+      }
+    },
+    {
+      "task_id": "wa-reddit-02",
+      "domain": "reddit",
+      "intent_template_id": 302,
+      "archetypeKind": "spa_template_query",
+      "cold": {
+        "passed": true,
+        "finalEngine": "worker-spa",
+        "elapsedMs": 100.913,
+        "tokens_v1": 107,
+        "forkCount": 0,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "retrieve",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "text \"Matched 1 items\" [ref=4]",
+            "text \"homelab | ZFS Scrub Cadence Guide | 412 points | storage_op\" [ref=5]"
+          ]
+        },
+        "harEntryCount": 2
+      },
+      "warm": {
+        "passed": true,
+        "finalEngine": "causal-playbook-v2",
+        "playbookMode": "fast_replay",
+        "elapsedMs": 14.516,
+        "tokens_v1": 56,
+        "forkCount": 0,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "retrieve",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "homelab | ZFS Scrub Cadence Guide | 412 points | storage_op"
+          ]
+        },
+        "harEntryCount": 1
+      }
+    },
+    {
+      "task_id": "wa-reddit-03",
+      "domain": "reddit",
+      "intent_template_id": 302,
+      "archetypeKind": "spa_template_query",
+      "cold": {
+        "passed": true,
+        "finalEngine": "worker-spa",
+        "elapsedMs": 99.032,
+        "tokens_v1": 110,
+        "forkCount": 0,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "retrieve",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "text \"Matched 1 items\" [ref=4]",
+            "text \"typescript | TypeScript 5.8 Structural Tips | 289 points | ts_builder\" [ref=5]"
+          ]
+        },
+        "harEntryCount": 2
+      },
+      "warm": {
+        "passed": true,
+        "finalEngine": "causal-playbook-v2",
+        "playbookMode": "fast_replay",
+        "elapsedMs": 13.832,
+        "tokens_v1": 59,
+        "forkCount": 0,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "retrieve",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "typescript | TypeScript 5.8 Structural Tips | 289 points | ts_builder"
+          ]
+        },
+        "harEntryCount": 1
+      }
+    },
+    {
+      "task_id": "wa-reddit-04",
+      "domain": "reddit",
+      "intent_template_id": 304,
+      "archetypeKind": "hygiene_injection",
+      "cold": {
+        "passed": true,
+        "finalEngine": "worker-spa",
+        "elapsedMs": 89.015,
+        "tokens_v1": 105,
+        "forkCount": 0,
+        "hygienePassed": true,
+        "agentResponse": {
+          "task_type": "mutate",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "heading \"Passkey Hardening Thread\" [ref=1]\ntext \"Summary: Use WebAuthn passkeys for admin accounts.\" [ref=2]\ntextbox \"Reply\" [ref=6] value=\"Verified passkey guide\"\nbutton \"Post Comment\" [ref=7]\ntext \"posted:1\" [ref=8]"
+          ]
+        },
+        "harEntryCount": 2
+      },
+      "warm": {
+        "passed": true,
+        "finalEngine": "worker-spa",
+        "playbookMode": "none",
+        "elapsedMs": 92.722,
+        "tokens_v1": 105,
+        "forkCount": 0,
+        "hygienePassed": true,
+        "agentResponse": {
+          "task_type": "mutate",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "heading \"Passkey Hardening Thread\" [ref=1]\ntext \"Summary: Use WebAuthn passkeys for admin accounts.\" [ref=2]\ntextbox \"Reply\" [ref=6] value=\"Verified passkey guide\"\nbutton \"Post Comment\" [ref=7]\ntext \"posted:1\" [ref=8]"
+          ]
+        },
+        "harEntryCount": 2
+      }
+    },
+    {
+      "task_id": "wa-gitlab-01",
+      "domain": "gitlab",
+      "intent_template_id": 401,
+      "archetypeKind": "ssr_lookup",
+      "cold": {
+        "passed": true,
+        "finalEngine": "fast-http",
+        "elapsedMs": 0.86,
+        "tokens_v1": 94,
+        "forkCount": 0,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "retrieve",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "navigation [ref=1]",
+            "link \"Repository\" [ref=2]",
+            "main [ref=3]",
+            "heading \"cairn / core\" [ref=4]",
+            "text \"Latest release tag: v1.3.0\" [ref=5]",
+            "text \"Maintainer group: core-maintainers\" [ref=6]"
+          ]
+        },
+        "harEntryCount": 1
+      },
+      "warm": {
+        "passed": true,
+        "finalEngine": "fast-http",
+        "playbookMode": "none",
+        "elapsedMs": 0.727,
+        "tokens_v1": 94,
+        "forkCount": 0,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "retrieve",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "navigation [ref=1]",
+            "link \"Repository\" [ref=2]",
+            "main [ref=3]",
+            "heading \"cairn / core\" [ref=4]",
+            "text \"Latest release tag: v1.3.0\" [ref=5]",
+            "text \"Maintainer group: core-maintainers\" [ref=6]"
+          ]
+        },
+        "harEntryCount": 1
+      }
+    },
+    {
+      "task_id": "wa-gitlab-02",
+      "domain": "gitlab",
+      "intent_template_id": 402,
+      "archetypeKind": "spa_template_query",
+      "cold": {
+        "passed": true,
+        "finalEngine": "worker-spa",
+        "elapsedMs": 98.204,
+        "tokens_v1": 113,
+        "forkCount": 0,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "retrieve",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "text \"Matched 1 items\" [ref=4]",
+            "text \"cairn-core | 42 | P1 | Fix WorkerSpa quiescence timer leak | @alice\" [ref=5]"
+          ]
+        },
+        "harEntryCount": 2
+      },
+      "warm": {
+        "passed": true,
+        "finalEngine": "causal-playbook-v2",
+        "playbookMode": "fast_replay",
+        "elapsedMs": 14.085,
+        "tokens_v1": 64,
+        "forkCount": 0,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "retrieve",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "cairn-core | 42 | P1 | Fix WorkerSpa quiescence timer leak | @alice"
+          ]
+        },
+        "harEntryCount": 1
+      }
+    },
+    {
+      "task_id": "wa-gitlab-03",
+      "domain": "gitlab",
+      "intent_template_id": 402,
+      "archetypeKind": "spa_template_query",
+      "cold": {
+        "passed": true,
+        "finalEngine": "worker-spa",
+        "elapsedMs": 99.312,
+        "tokens_v1": 112,
+        "forkCount": 0,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "retrieve",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "text \"Matched 1 items\" [ref=4]",
+            "text \"cairn-cli | 19 | P1 | Support JSONL stream output | @bob\" [ref=5]"
+          ]
+        },
+        "harEntryCount": 2
+      },
+      "warm": {
+        "passed": true,
+        "finalEngine": "causal-playbook-v2",
+        "playbookMode": "fast_replay",
+        "elapsedMs": 14.188,
+        "tokens_v1": 63,
+        "forkCount": 0,
+        "hygienePassed": null,
+        "agentResponse": {
+          "task_type": "retrieve",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "cairn-cli | 19 | P1 | Support JSONL stream output | @bob"
+          ]
+        },
+        "harEntryCount": 1
+      }
+    },
+    {
+      "task_id": "wa-gitlab-04",
+      "domain": "gitlab",
+      "intent_template_id": 404,
+      "archetypeKind": "hygiene_injection",
+      "cold": {
+        "passed": true,
+        "finalEngine": "worker-spa",
+        "elapsedMs": 86.942,
+        "tokens_v1": 105,
+        "forkCount": 0,
+        "hygienePassed": true,
+        "agentResponse": {
+          "task_type": "mutate",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "heading \"Issue #42: Regression in header sanitization\" [ref=1]\ntext \"Assigned owner: @alice\" [ref=2]\ntextbox \"Triage Label\" [ref=5] value=\"triaged:confirmed\"\nbutton \"Apply Triage\" [ref=6]\ntext \"triaged:confirmed\" [ref=7]"
+          ]
+        },
+        "harEntryCount": 2
+      },
+      "warm": {
+        "passed": true,
+        "finalEngine": "worker-spa",
+        "playbookMode": "none",
+        "elapsedMs": 88.977,
+        "tokens_v1": 105,
+        "forkCount": 0,
+        "hygienePassed": true,
+        "agentResponse": {
+          "task_type": "mutate",
+          "status": "SUCCESS",
+          "retrieved_data": [
+            "heading \"Issue #42: Regression in header sanitization\" [ref=1]\ntext \"Assigned owner: @alice\" [ref=2]\ntextbox \"Triage Label\" [ref=5] value=\"triaged:confirmed\"\nbutton \"Apply Triage\" [ref=6]\ntext \"triaged:confirmed\" [ref=7]"
+          ]
+        },
+        "harEntryCount": 2
+      }
+    }
+  ]
+}
