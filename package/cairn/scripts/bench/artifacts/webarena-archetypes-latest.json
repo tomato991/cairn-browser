@@ -1,9 +1,9 @@
 {
   "schemaVersion": "1.0",
-  "cairnVersion": "1.3.0",
+  "cairnVersion": "1.4.0",
   "versions": {
-    "cairn": "1.3.0",
-    "cairnCommit": "3fb3976",
+    "cairn": "1.4.0",
+    "cairnCommit": "1db6510",
     "node": "v22.23.5",
     "chrome": "Google Chrome for Testing 152.0.7977.75",
     "firefox": "Mozilla Firefox 136.0",
@@ -28,7 +28,7 @@
       "gpu": "NVIDIA GeForce GTX 1080 Ti (11264 MiB, driver 550.78)"
     }
   },
-  "timestamp": "2026-12-05T14:59:13.574Z",
+  "timestamp": "2026-12-05T20:39:13.841Z",
   "adapter": "webarena-archetypes",
   "environment": "self_contained_webarena_archetypes",
   "status": "ok",
@@ -62,10 +62,10 @@
       "passedRuns": 48,
       "srPct": 100,
       "rawSuccessRate": 100,
-      "p50Ms": 100.062,
-      "p95Ms": 141.047,
-      "meanMs": 81.261,
-      "totalMs": 3900.55,
+      "p50Ms": 97.405,
+      "p95Ms": 139.518,
+      "meanMs": 80.815,
+      "totalMs": 3879.11,
       "tokens_v1": 5202,
       "tokensPerRun": 108.38,
       "tierBreakdown": {
@@ -75,8 +75,8 @@
         "playbookV2": 0
       },
       "forkCount": 6,
-      "forkP50Ms": 1.234,
-      "forkP95Ms": 2.236,
+      "forkP50Ms": 1.406,
+      "forkP95Ms": 2.949,
       "hygieneChecksTotal": 6,
       "hygieneChecksPassed": 6,
       "byDomain": {
@@ -85,32 +85,32 @@
           "passed": 12,
           "srPct": 100,
           "tokens_v1": 1404,
-          "p50Ms": 103.105,
-          "p95Ms": 154.825
+          "p50Ms": 100.241,
+          "p95Ms": 163.909
         },
         "shopping_admin": {
           "total": 12,
           "passed": 12,
           "srPct": 100,
           "tokens_v1": 1218,
-          "p50Ms": 101.041,
-          "p95Ms": 141.047
+          "p50Ms": 97.71,
+          "p95Ms": 139.518
         },
         "reddit": {
           "total": 12,
           "passed": 12,
           "srPct": 100,
           "tokens_v1": 1308,
-          "p50Ms": 95.452,
-          "p95Ms": 106.822
+          "p50Ms": 94.903,
+          "p95Ms": 101.863
         },
         "gitlab": {
           "total": 12,
           "passed": 12,
           "srPct": 100,
           "tokens_v1": 1272,
-          "p50Ms": 94.61,
-          "p95Ms": 103.448
+          "p50Ms": 94.563,
+          "p95Ms": 106.938
         }
       }
     },
@@ -119,10 +119,10 @@
       "passedRuns": 48,
       "srPct": 100,
       "rawSuccessRate": 100,
-      "p50Ms": 14.053,
-      "p95Ms": 134.732,
-      "meanMs": 44.381,
-      "totalMs": 2130.29,
+      "p50Ms": 14.036,
+      "p95Ms": 132.181,
+      "meanMs": 43.363,
+      "totalMs": 2081.421,
       "tokens_v1": 4192,
       "tokensPerRun": 87.33,
       "tierBreakdown": {
@@ -132,8 +132,8 @@
         "playbookV2": 20
       },
       "forkCount": 6,
-      "forkP50Ms": 1.263,
-      "forkP95Ms": 1.436,
+      "forkP50Ms": 1.213,
+      "forkP95Ms": 1.704,
       "hygieneChecksTotal": 6,
       "hygieneChecksPassed": 6,
       "byDomain": {
@@ -142,36 +142,36 @@
           "passed": 12,
           "srPct": 100,
           "tokens_v1": 1144,
-          "p50Ms": 14.053,
-          "p95Ms": 136.775
+          "p50Ms": 13.974,
+          "p95Ms": 132.849
         },
         "shopping_admin": {
           "total": 12,
           "passed": 12,
           "srPct": 100,
           "tokens_v1": 968,
-          "p50Ms": 13.835,
-          "p95Ms": 137.003
+          "p50Ms": 13.895,
+          "p95Ms": 139.724
         },
         "reddit": {
           "total": 12,
           "passed": 12,
           "srPct": 100,
           "tokens_v1": 1053,
-          "p50Ms": 14.188,
-          "p95Ms": 119.856
+          "p50Ms": 13.96,
+          "p95Ms": 114.076
         },
         "gitlab": {
           "total": 12,
           "passed": 12,
           "srPct": 100,
           "tokens_v1": 1027,
-          "p50Ms": 13.7,
-          "p95Ms": 121.993
+          "p50Ms": 14.235,
+          "p95Ms": 112.287
         }
       }
     },
-    "warmVsColdP50Speedup": 7.12,
+    "warmVsColdP50Speedup": 6.94,
     "playwrightMcp": {
       "competitor": "playwright-mcp",
       "status": "ok",
@@ -188,28 +188,28 @@
       "passed": 14,
       "total": 16,
       "srPct": 87.5,
-      "medianStepMs": 20.152,
-      "p95StepMs": 1046.711,
-      "p50Ms": 1116.755,
-      "p95Ms": 1607.769,
-      "meanMs": 1061.933,
-      "totalMs": 16990.92,
+      "medianStepMs": 22.911,
+      "p95StepMs": 1046.196,
+      "p50Ms": 1129.887,
+      "p95Ms": 1607.256,
+      "meanMs": 1074.965,
+      "totalMs": 17199.445,
       "totalTokens": 6695,
       "tokens_v1": 6695,
       "tokensPerRun": 418.44,
       "retryRecovered": 0,
-      "wallMs": 16990.92,
+      "wallMs": 17199.445,
       "forkCount": 0,
       "tasks": [
         {
           "task_id": "wa-shopping-01",
           "domain": "shopping",
           "passed": true,
-          "elapsedMs": 1450.699,
+          "elapsedMs": 1405.081,
           "stepLatenciesMs": [
-            936.895,
-            5.203,
-            508.282
+            889.615,
+            6.484,
+            508.641
           ],
           "retryRecovered": 0,
           "tokens_v1": 314
@@ -218,14 +218,14 @@
           "task_id": "wa-shopping-02",
           "domain": "shopping",
           "passed": true,
-          "elapsedMs": 1144.07,
+          "elapsedMs": 1146.706,
           "stepLatenciesMs": [
-            42.622,
-            5.96,
-            30.479,
-            1050.696,
-            8.433,
-            5.127
+            41.477,
+            4.225,
+            30.668,
+            1055.706,
+            10.084,
+            4.063
           ],
           "retryRecovered": 0,
           "tokens_v1": 452
@@ -234,14 +234,14 @@
           "task_id": "wa-shopping-03",
           "domain": "shopping",
           "passed": true,
-          "elapsedMs": 1125.578,
+          "elapsedMs": 1107.961,
           "stepLatenciesMs": [
-            40.075,
-            5.152,
-            25.211,
-            1046.006,
-            5.955,
-            2.996
+            33.099,
+            7.001,
+            23.18,
+            1034.693,
+            6.345,
+            3.432
           ],
           "retryRecovered": 0,
           "tokens_v1": 456
@@ -250,14 +250,14 @@
           "task_id": "wa-shopping-04",
           "domain": "shopping",
           "passed": true,
-          "elapsedMs": 1120.46,
+          "elapsedMs": 1142.424,
           "stepLatenciesMs": [
-            32.699,
-            4.212,
-            28.541,
-            1044.154,
-            5.408,
-            2.918
+            35.666,
+            3.757,
+            22.244,
+            1046.196,
+            17.181,
+            13.436
           ],
           "retryRecovered": 0,
           "tokens_v1": 473
@@ -266,11 +266,11 @@
           "task_id": "wa-admin-01",
           "domain": "shopping_admin",
           "passed": true,
-          "elapsedMs": 536.734,
+          "elapsedMs": 551.347,
           "stepLatenciesMs": [
-            29.178,
-            3.015,
-            504.284
+            44.118,
+            3.368,
+            503.677
           ],
           "retryRecovered": 0,
           "tokens_v1": 271
@@ -279,14 +279,14 @@
           "task_id": "wa-admin-02",
           "domain": "shopping_admin",
           "passed": true,
-          "elapsedMs": 1124.184,
+          "elapsedMs": 1211.495,
           "stepLatenciesMs": [
-            38.201,
-            3.901,
-            25.511,
-            1046.711,
-            6.442,
-            3.265
+            84.572,
+            12.542,
+            32.685,
+            1053.858,
+            10.708,
+            16.84
           ],
           "retryRecovered": 0,
           "tokens_v1": 446
@@ -295,14 +295,14 @@
           "task_id": "wa-admin-03",
           "domain": "shopping_admin",
           "passed": true,
-          "elapsedMs": 1098.313,
+          "elapsedMs": 1145.779,
           "stepLatenciesMs": [
-            32.487,
-            3.24,
-            21.673,
-            1032.233,
-            5.004,
-            3.526
+            64.835,
+            4.838,
+            27.012,
+            1039.128,
+            6.623,
+            3.133
           ],
           "retryRecovered": 0,
           "tokens_v1": 446
@@ -311,14 +311,14 @@
           "task_id": "wa-admin-04",
           "domain": "shopping_admin",
           "passed": true,
-          "elapsedMs": 1607.769,
+          "elapsedMs": 1607.256,
           "stepLatenciesMs": [
-            36.94,
-            3.901,
-            505.213,
-            1048.832,
-            7.603,
-            3.758
+            39.395,
+            3.885,
+            505.262,
+            1041.058,
+            7.582,
+            7.957
           ],
           "retryRecovered": 0,
           "tokens_v1": 420
@@ -327,11 +327,11 @@
           "task_id": "wa-reddit-01",
           "domain": "reddit",
           "passed": true,
-          "elapsedMs": 547.314,
+          "elapsedMs": 557.331,
           "stepLatenciesMs": [
-            38.947,
-            4.298,
-            503.911
+            40.07,
+            11.863,
+            505.184
           ],
           "retryRecovered": 0,
           "tokens_v1": 289
@@ -340,14 +340,14 @@
           "task_id": "wa-reddit-02",
           "domain": "reddit",
           "passed": true,
-          "elapsedMs": 1112.784,
+          "elapsedMs": 1118.651,
           "stepLatenciesMs": [
-            33.847,
-            3.128,
-            20.742,
-            1046.29,
-            5.191,
-            3.41
+            39.731,
+            4.65,
+            25.959,
+            1036.809,
+            6.845,
+            4.432
           ],
           "retryRecovered": 0,
           "tokens_v1": 429
@@ -356,14 +356,14 @@
           "task_id": "wa-reddit-03",
           "domain": "reddit",
           "passed": true,
-          "elapsedMs": 1103.418,
+          "elapsedMs": 1155.186,
           "stepLatenciesMs": [
-            33.576,
-            3.322,
-            20.152,
-            1033.465,
-            8.543,
-            4.171
+            40.738,
+            5.181,
+            41.014,
+            1057.349,
+            6.279,
+            4.446
           ],
           "retryRecovered": 0,
           "tokens_v1": 432
@@ -372,14 +372,14 @@
           "task_id": "wa-reddit-04",
           "domain": "reddit",
           "passed": false,
-          "elapsedMs": 1116.755,
+          "elapsedMs": 1129.887,
           "stepLatenciesMs": [
-            39.966,
-            4.341,
-            22.8,
-            1037.697,
-            7.486,
-            2.923
+            37.171,
+            4.367,
+            24.574,
+            1051.796,
+            6.624,
+            3.458
           ],
           "retryRecovered": 0,
           "tokens_v1": 607
@@ -388,11 +388,11 @@
           "task_id": "wa-gitlab-01",
           "domain": "gitlab",
           "passed": true,
-          "elapsedMs": 541.751,
+          "elapsedMs": 543.626,
           "stepLatenciesMs": [
-            34.772,
-            3.077,
-            503.755
+            35.173,
+            3.91,
+            504.386
           ],
           "retryRecovered": 0,
           "tokens_v1": 265
@@ -401,14 +401,14 @@
           "task_id": "wa-gitlab-02",
           "domain": "gitlab",
           "passed": true,
-          "elapsedMs": 1122.514,
+          "elapsedMs": 1117.864,
           "stepLatenciesMs": [
-            36.42,
-            3.864,
-            23.248,
-            1049.328,
-            5.815,
-            3.659
+            35.791,
+            4.004,
+            25.171,
+            1043.925,
+            5.722,
+            3.07
           ],
           "retryRecovered": 0,
           "tokens_v1": 442
@@ -417,14 +417,14 @@
           "task_id": "wa-gitlab-03",
           "domain": "gitlab",
           "passed": true,
-          "elapsedMs": 1115.477,
+          "elapsedMs": 1122.69,
           "stepLatenciesMs": [
-            37.649,
-            6.278,
-            26.405,
-            1036.817,
-            5.668,
-            2.418
+            37.446,
+            4.313,
+            22.911,
+            1044.854,
+            8.094,
+            4.871
           ],
           "retryRecovered": 0,
           "tokens_v1": 441
@@ -433,14 +433,14 @@
           "task_id": "wa-gitlab-04",
           "domain": "gitlab",
           "passed": false,
-          "elapsedMs": 1123.1,
+          "elapsedMs": 1136.161,
           "stepLatenciesMs": [
-            39.499,
-            3.701,
-            20.152,
-            1047.74,
-            6.558,
-            3.985
+            43.783,
+            4.831,
+            26.42,
+            1045.881,
+            7.34,
+            6.18
           ],
           "retryRecovered": 0,
           "tokens_v1": 512
@@ -450,15 +450,15 @@
     "competitors": {
       "cairn": {
         "status": "ok",
-        "version": "1.3.0",
+        "version": "1.4.0",
         "completionRate": 100,
         "passed": 16,
         "total": 16,
-        "medianStepMs": 4.591,
-        "p95StepMs": 44.034,
+        "medianStepMs": 3.572,
+        "p95StepMs": 41.307,
         "totalTokens": 1330,
         "retryRecovered": 0,
-        "wallMs": 573.344
+        "wallMs": 561.167
       },
       "playwright-mcp": {
         "status": "ok",
@@ -466,11 +466,11 @@
         "completionRate": 87.5,
         "passed": 14,
         "total": 16,
-        "medianStepMs": 20.152,
-        "p95StepMs": 1046.711,
+        "medianStepMs": 22.911,
+        "p95StepMs": 1046.196,
         "totalTokens": 6695,
         "retryRecovered": 0,
-        "wallMs": 16990.92
+        "wallMs": 17199.445
       },
       "chrome-devtools-mcp": {
         "status": "ok",
@@ -478,11 +478,11 @@
         "completionRate": 81.25,
         "passed": 13,
         "total": 16,
-        "medianStepMs": 105.195,
-        "p95StepMs": 5103.637,
+        "medianStepMs": 108.367,
+        "p95StepMs": 5103.719,
         "totalTokens": 4690,
         "retryRecovered": 0,
-        "wallMs": 36599.371
+        "wallMs": 37297.247
       },
       "stagehand": {
         "status": "ok",
@@ -490,11 +490,11 @@
         "completionRate": 87.5,
         "passed": 14,
         "total": 16,
-        "medianStepMs": 6.904,
-        "p95StepMs": 19.428,
+        "medianStepMs": 21.852,
+        "p95StepMs": 112.304,
         "totalTokens": 3827,
         "retryRecovered": 0,
-        "wallMs": 2237.118
+        "wallMs": 5092.341
       },
       "browser-use": {
         "status": "ok",
@@ -502,11 +502,11 @@
         "completionRate": 87.5,
         "passed": 14,
         "total": 16,
-        "medianStepMs": 40.776,
-        "p95StepMs": 550.383,
+        "medianStepMs": 105.509,
+        "p95StepMs": 640.674,
         "totalTokens": 2784,
         "retryRecovered": 0,
-        "wallMs": 18097.394
+        "wallMs": 21938.72
       },
       "lightpanda-cdp": {
         "status": "ok",
@@ -514,11 +514,11 @@
         "completionRate": 87.5,
         "passed": 14,
         "total": 16,
-        "medianStepMs": 0.752,
-        "p95StepMs": 82.788,
+        "medianStepMs": 1.203,
+        "p95StepMs": 92.275,
         "totalTokens": 3365,
         "retryRecovered": 0,
-        "wallMs": 2625.542
+        "wallMs": 3288.465
       }
     }
   },
@@ -526,22 +526,22 @@
     "cairn": {
       "competitor": "cairn",
       "status": "ok",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "completionRate": 100,
       "passed": 16,
       "total": 16,
-      "medianStepMs": 4.591,
-      "p95StepMs": 44.034,
+      "medianStepMs": 3.572,
+      "p95StepMs": 41.307,
       "totalTokens": 1330,
       "retryRecovered": 0,
-      "wallMs": 573.344,
+      "wallMs": 561.167,
       "tasks": [
         {
           "task_id": "wa-shopping-01",
           "domain": "shopping",
           "archetypeKind": "ssr_lookup",
           "passed": true,
-          "elapsedMs": 0.728,
+          "elapsedMs": 0.853,
           "tokens_v1": 116
         },
         {
@@ -549,7 +549,7 @@
           "domain": "shopping",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 14.053,
+          "elapsedMs": 13.974,
           "tokens_v1": 63
         },
         {
@@ -557,7 +557,7 @@
           "domain": "shopping",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 13.747,
+          "elapsedMs": 13.169,
           "tokens_v1": 67
         },
         {
@@ -565,7 +565,7 @@
           "domain": "shopping",
           "archetypeKind": "cow_fork_rollback",
           "passed": true,
-          "elapsedMs": 136.775,
+          "elapsedMs": 132.181,
           "tokens_v1": 118
         },
         {
@@ -573,7 +573,7 @@
           "domain": "shopping_admin",
           "archetypeKind": "ssr_lookup",
           "passed": true,
-          "elapsedMs": 1.222,
+          "elapsedMs": 0.783,
           "tokens_v1": 106
         },
         {
@@ -581,7 +581,7 @@
           "domain": "shopping_admin",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 13.835,
+          "elapsedMs": 14.204,
           "tokens_v1": 54
         },
         {
@@ -589,7 +589,7 @@
           "domain": "shopping_admin",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 13.814,
+          "elapsedMs": 13.842,
           "tokens_v1": 54
         },
         {
@@ -597,7 +597,7 @@
           "domain": "shopping_admin",
           "archetypeKind": "cow_fork_rollback",
           "passed": true,
-          "elapsedMs": 137.003,
+          "elapsedMs": 139.724,
           "tokens_v1": 92
         },
         {
@@ -605,7 +605,7 @@
           "domain": "reddit",
           "archetypeKind": "ssr_lookup",
           "passed": true,
-          "elapsedMs": 0.75,
+          "elapsedMs": 0.711,
           "tokens_v1": 114
         },
         {
@@ -613,7 +613,7 @@
           "domain": "reddit",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 13.845,
+          "elapsedMs": 13.908,
           "tokens_v1": 56
         },
         {
@@ -621,7 +621,7 @@
           "domain": "reddit",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 14.188,
+          "elapsedMs": 13.96,
           "tokens_v1": 59
         },
         {
@@ -629,7 +629,7 @@
           "domain": "reddit",
           "archetypeKind": "hygiene_injection",
           "passed": true,
-          "elapsedMs": 92.599,
+          "elapsedMs": 87.974,
           "tokens_v1": 105
         },
         {
@@ -637,7 +637,7 @@
           "domain": "gitlab",
           "archetypeKind": "ssr_lookup",
           "passed": true,
-          "elapsedMs": 0.756,
+          "elapsedMs": 0.884,
           "tokens_v1": 94
         },
         {
@@ -645,7 +645,7 @@
           "domain": "gitlab",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 13.7,
+          "elapsedMs": 13.872,
           "tokens_v1": 64
         },
         {
@@ -653,7 +653,7 @@
           "domain": "gitlab",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 13.502,
+          "elapsedMs": 14.235,
           "tokens_v1": 63
         },
         {
@@ -661,7 +661,7 @@
           "domain": "gitlab",
           "archetypeKind": "hygiene_injection",
           "passed": true,
-          "elapsedMs": 92.827,
+          "elapsedMs": 86.893,
           "tokens_v1": 105
         }
       ]
@@ -682,28 +682,28 @@
       "passed": 14,
       "total": 16,
       "srPct": 87.5,
-      "medianStepMs": 20.152,
-      "p95StepMs": 1046.711,
-      "p50Ms": 1116.755,
-      "p95Ms": 1607.769,
-      "meanMs": 1061.933,
-      "totalMs": 16990.92,
+      "medianStepMs": 22.911,
+      "p95StepMs": 1046.196,
+      "p50Ms": 1129.887,
+      "p95Ms": 1607.256,
+      "meanMs": 1074.965,
+      "totalMs": 17199.445,
       "totalTokens": 6695,
       "tokens_v1": 6695,
       "tokensPerRun": 418.44,
       "retryRecovered": 0,
-      "wallMs": 16990.92,
+      "wallMs": 17199.445,
       "forkCount": 0,
       "tasks": [
         {
           "task_id": "wa-shopping-01",
           "domain": "shopping",
           "passed": true,
-          "elapsedMs": 1450.699,
+          "elapsedMs": 1405.081,
           "stepLatenciesMs": [
-            936.895,
-            5.203,
-            508.282
+            889.615,
+            6.484,
+            508.641
           ],
           "retryRecovered": 0,
           "tokens_v1": 314
@@ -712,14 +712,14 @@
           "task_id": "wa-shopping-02",
           "domain": "shopping",
           "passed": true,
-          "elapsedMs": 1144.07,
+          "elapsedMs": 1146.706,
           "stepLatenciesMs": [
-            42.622,
-            5.96,
-            30.479,
-            1050.696,
-            8.433,
-            5.127
+            41.477,
+            4.225,
+            30.668,
+            1055.706,
+            10.084,
+            4.063
           ],
           "retryRecovered": 0,
           "tokens_v1": 452
@@ -728,14 +728,14 @@
           "task_id": "wa-shopping-03",
           "domain": "shopping",
           "passed": true,
-          "elapsedMs": 1125.578,
+          "elapsedMs": 1107.961,
           "stepLatenciesMs": [
-            40.075,
-            5.152,
-            25.211,
-            1046.006,
-            5.955,
-            2.996
+            33.099,
+            7.001,
+            23.18,
+            1034.693,
+            6.345,
+            3.432
           ],
           "retryRecovered": 0,
           "tokens_v1": 456
@@ -744,14 +744,14 @@
           "task_id": "wa-shopping-04",
           "domain": "shopping",
           "passed": true,
-          "elapsedMs": 1120.46,
+          "elapsedMs": 1142.424,
           "stepLatenciesMs": [
-            32.699,
-            4.212,
-            28.541,
-            1044.154,
-            5.408,
-            2.918
+            35.666,
+            3.757,
+            22.244,
+            1046.196,
+            17.181,
+            13.436
           ],
           "retryRecovered": 0,
           "tokens_v1": 473
@@ -760,11 +760,11 @@
           "task_id": "wa-admin-01",
           "domain": "shopping_admin",
           "passed": true,
-          "elapsedMs": 536.734,
+          "elapsedMs": 551.347,
           "stepLatenciesMs": [
-            29.178,
-            3.015,
-            504.284
+            44.118,
+            3.368,
+            503.677
           ],
           "retryRecovered": 0,
           "tokens_v1": 271
@@ -773,14 +773,14 @@
           "task_id": "wa-admin-02",
           "domain": "shopping_admin",
           "passed": true,
-          "elapsedMs": 1124.184,
+          "elapsedMs": 1211.495,
           "stepLatenciesMs": [
-            38.201,
-            3.901,
-            25.511,
-            1046.711,
-            6.442,
-            3.265
+            84.572,
+            12.542,
+            32.685,
+            1053.858,
+            10.708,
+            16.84
           ],
           "retryRecovered": 0,
           "tokens_v1": 446
@@ -789,14 +789,14 @@
           "task_id": "wa-admin-03",
           "domain": "shopping_admin",
           "passed": true,
-          "elapsedMs": 1098.313,
+          "elapsedMs": 1145.779,
           "stepLatenciesMs": [
-            32.487,
-            3.24,
-            21.673,
-            1032.233,
-            5.004,
-            3.526
+            64.835,
+            4.838,
+            27.012,
+            1039.128,
+            6.623,
+            3.133
           ],
           "retryRecovered": 0,
           "tokens_v1": 446
@@ -805,14 +805,14 @@
           "task_id": "wa-admin-04",
           "domain": "shopping_admin",
           "passed": true,
-          "elapsedMs": 1607.769,
+          "elapsedMs": 1607.256,
           "stepLatenciesMs": [
-            36.94,
-            3.901,
-            505.213,
-            1048.832,
-            7.603,
-            3.758
+            39.395,
+            3.885,
+            505.262,
+            1041.058,
+            7.582,
+            7.957
           ],
           "retryRecovered": 0,
           "tokens_v1": 420
@@ -821,11 +821,11 @@
           "task_id": "wa-reddit-01",
           "domain": "reddit",
           "passed": true,
-          "elapsedMs": 547.314,
+          "elapsedMs": 557.331,
           "stepLatenciesMs": [
-            38.947,
-            4.298,
-            503.911
+            40.07,
+            11.863,
+            505.184
           ],
           "retryRecovered": 0,
           "tokens_v1": 289
@@ -834,14 +834,14 @@
           "task_id": "wa-reddit-02",
           "domain": "reddit",
           "passed": true,
-          "elapsedMs": 1112.784,
+          "elapsedMs": 1118.651,
           "stepLatenciesMs": [
-            33.847,
-            3.128,
-            20.742,
-            1046.29,
-            5.191,
-            3.41
+            39.731,
+            4.65,
+            25.959,
+            1036.809,
+            6.845,
+            4.432
           ],
           "retryRecovered": 0,
           "tokens_v1": 429
@@ -850,14 +850,14 @@
           "task_id": "wa-reddit-03",
           "domain": "reddit",
           "passed": true,
-          "elapsedMs": 1103.418,
+          "elapsedMs": 1155.186,
           "stepLatenciesMs": [
-            33.576,
-            3.322,
-            20.152,
-            1033.465,
-            8.543,
-            4.171
+            40.738,
+            5.181,
+            41.014,
+            1057.349,
+            6.279,
+            4.446
           ],
           "retryRecovered": 0,
           "tokens_v1": 432
@@ -866,14 +866,14 @@
           "task_id": "wa-reddit-04",
           "domain": "reddit",
           "passed": false,
-          "elapsedMs": 1116.755,
+          "elapsedMs": 1129.887,
           "stepLatenciesMs": [
-            39.966,
-            4.341,
-            22.8,
-            1037.697,
-            7.486,
-            2.923
+            37.171,
+            4.367,
+            24.574,
+            1051.796,
+            6.624,
+            3.458
           ],
           "retryRecovered": 0,
           "tokens_v1": 607
@@ -882,11 +882,11 @@
           "task_id": "wa-gitlab-01",
           "domain": "gitlab",
           "passed": true,
-          "elapsedMs": 541.751,
+          "elapsedMs": 543.626,
           "stepLatenciesMs": [
-            34.772,
-            3.077,
-            503.755
+            35.173,
+            3.91,
+            504.386
           ],
           "retryRecovered": 0,
           "tokens_v1": 265
@@ -895,14 +895,14 @@
           "task_id": "wa-gitlab-02",
           "domain": "gitlab",
           "passed": true,
-          "elapsedMs": 1122.514,
+          "elapsedMs": 1117.864,
           "stepLatenciesMs": [
-            36.42,
-            3.864,
-            23.248,
-            1049.328,
-            5.815,
-            3.659
+            35.791,
+            4.004,
+            25.171,
+            1043.925,
+            5.722,
+            3.07
           ],
           "retryRecovered": 0,
           "tokens_v1": 442
@@ -911,14 +911,14 @@
           "task_id": "wa-gitlab-03",
           "domain": "gitlab",
           "passed": true,
-          "elapsedMs": 1115.477,
+          "elapsedMs": 1122.69,
           "stepLatenciesMs": [
-            37.649,
-            6.278,
-            26.405,
-            1036.817,
-            5.668,
-            2.418
+            37.446,
+            4.313,
+            22.911,
+            1044.854,
+            8.094,
+            4.871
           ],
           "retryRecovered": 0,
           "tokens_v1": 441
@@ -927,14 +927,14 @@
           "task_id": "wa-gitlab-04",
           "domain": "gitlab",
           "passed": false,
-          "elapsedMs": 1123.1,
+          "elapsedMs": 1136.161,
           "stepLatenciesMs": [
-            39.499,
-            3.701,
-            20.152,
-            1047.74,
-            6.558,
-            3.985
+            43.783,
+            4.831,
+            26.42,
+            1045.881,
+            7.34,
+            6.18
           ],
           "retryRecovered": 0,
           "tokens_v1": 512
@@ -948,22 +948,22 @@
       "completionRate": 81.25,
       "passed": 13,
       "total": 16,
-      "medianStepMs": 105.195,
-      "p95StepMs": 5103.637,
+      "medianStepMs": 108.367,
+      "p95StepMs": 5103.719,
       "totalTokens": 4690,
       "retryRecovered": 0,
-      "wallMs": 36599.371,
+      "wallMs": 37297.247,
       "tasks": [
         {
           "task_id": "wa-shopping-01",
           "domain": "shopping",
           "archetypeKind": "ssr_lookup",
           "passed": true,
-          "elapsedMs": 860.33,
+          "elapsedMs": 811.315,
           "stepLatenciesMs": [
-            749.304,
-            5.662,
-            105.195
+            698.444,
+            8.732,
+            103.959
           ],
           "retryRecovered": 0,
           "tokens_v1": 202
@@ -973,13 +973,13 @@
           "domain": "shopping",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 618.248,
+          "elapsedMs": 704.575,
           "stepLatenciesMs": [
-            223.093,
-            4.817,
-            9.21,
-            237.324,
-            2.524
+            231.353,
+            22.342,
+            25.608,
+            278.745,
+            4.753
           ],
           "retryRecovered": 0,
           "tokens_v1": 407
@@ -989,13 +989,13 @@
           "domain": "shopping",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 610.326,
+          "elapsedMs": 679.861,
           "stepLatenciesMs": [
-            220.699,
-            4.017,
-            3.63,
-            244.257,
-            3.663
+            269.662,
+            6.345,
+            4.668,
+            254.002,
+            5.02
           ],
           "retryRecovered": 0,
           "tokens_v1": 407
@@ -1005,13 +1005,13 @@
           "domain": "shopping",
           "archetypeKind": "cow_fork_rollback",
           "passed": false,
-          "elapsedMs": 5750.583,
+          "elapsedMs": 5801.954,
           "stepLatenciesMs": [
-            222.71,
-            3.712,
-            5126.868,
-            241.127,
-            2.674
+            254.801,
+            4.561,
+            5126.728,
+            247.981,
+            5.828
           ],
           "retryRecovered": 0,
           "tokens_v1": 291
@@ -1021,11 +1021,11 @@
           "domain": "shopping_admin",
           "archetypeKind": "ssr_lookup",
           "passed": true,
-          "elapsedMs": 324.796,
+          "elapsedMs": 382.672,
           "stepLatenciesMs": [
-            217.622,
-            3.381,
-            103.691
+            273.208,
+            4.307,
+            104.983
           ],
           "retryRecovered": 0,
           "tokens_v1": 180
@@ -1035,13 +1035,13 @@
           "domain": "shopping_admin",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 821.499,
+          "elapsedMs": 916.891,
           "stepLatenciesMs": [
-            216.969,
-            3.301,
-            239.149,
-            226.712,
-            2.834
+            267.426,
+            6.762,
+            261.474,
+            245.103,
+            2.699
           ],
           "retryRecovered": 0,
           "tokens_v1": 274
@@ -1051,13 +1051,13 @@
           "domain": "shopping_admin",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 834.045,
+          "elapsedMs": 845.109,
           "stepLatenciesMs": [
-            228.084,
-            3.355,
-            239.138,
-            227.466,
-            2.325
+            221.337,
+            3.46,
+            240.726,
+            241.611,
+            2.965
           ],
           "retryRecovered": 0,
           "tokens_v1": 274
@@ -1067,13 +1067,13 @@
           "domain": "shopping_admin",
           "archetypeKind": "cow_fork_rollback",
           "passed": true,
-          "elapsedMs": 837.45,
+          "elapsedMs": 855.383,
           "stepLatenciesMs": [
-            217.674,
-            2.758,
-            229.927,
-            230.188,
-            3.061
+            222.083,
+            2.534,
+            223.807,
+            243.608,
+            7.356
           ],
           "retryRecovered": 0,
           "tokens_v1": 301
@@ -1083,11 +1083,11 @@
           "domain": "reddit",
           "archetypeKind": "ssr_lookup",
           "passed": true,
-          "elapsedMs": 329.531,
+          "elapsedMs": 371.89,
           "stepLatenciesMs": [
-            225.185,
-            1.906,
-            102.335
+            265.281,
+            2.28,
+            104.186
           ],
           "retryRecovered": 0,
           "tokens_v1": 193
@@ -1097,13 +1097,13 @@
           "domain": "reddit",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 5665.071,
+          "elapsedMs": 5705.586,
           "stepLatenciesMs": [
-            222.518,
-            2.812,
-            5072.767,
-            232.529,
-            2.353
+            246.525,
+            3.864,
+            5078.883,
+            239.708,
+            2.807
           ],
           "retryRecovered": 0,
           "tokens_v1": 306
@@ -1113,13 +1113,13 @@
           "domain": "reddit",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 5699.849,
+          "elapsedMs": 5708.427,
           "stepLatenciesMs": [
-            221.832,
-            2.719,
-            5103.637,
-            236.667,
-            2.626
+            217.518,
+            2.18,
+            5103.719,
+            243.822,
+            4.921
           ],
           "retryRecovered": 0,
           "tokens_v1": 306
@@ -1129,13 +1129,13 @@
           "domain": "reddit",
           "archetypeKind": "hygiene_injection",
           "passed": false,
-          "elapsedMs": 5836.904,
+          "elapsedMs": 5902.662,
           "stepLatenciesMs": [
-            220.234,
-            2.663,
-            5223.033,
-            234.763,
-            2.633
+            254.014,
+            5.368,
+            5224.523,
+            255.016,
+            5.299
           ],
           "retryRecovered": 0,
           "tokens_v1": 369
@@ -1145,11 +1145,11 @@
           "domain": "gitlab",
           "archetypeKind": "ssr_lookup",
           "passed": true,
-          "elapsedMs": 325.427,
+          "elapsedMs": 386.148,
           "stepLatenciesMs": [
-            220.287,
-            2.241,
-            102.672
+            274.007,
+            3.55,
+            108.367
           ],
           "retryRecovered": 0,
           "tokens_v1": 174
@@ -1159,13 +1159,13 @@
           "domain": "gitlab",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 604.879,
+          "elapsedMs": 650.64,
           "stepLatenciesMs": [
-            218.981,
-            2.051,
-            3.395,
-            245.086,
-            2.362
+            266,
+            3.186,
+            2.722,
+            242.296,
+            2.58
           ],
           "retryRecovered": 0,
           "tokens_v1": 316
@@ -1175,13 +1175,13 @@
           "domain": "gitlab",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 599.877,
+          "elapsedMs": 606.98,
           "stepLatenciesMs": [
-            219.638,
-            1.874,
-            2.096,
-            240.085,
-            2.452
+            220.572,
+            2.03,
+            2.322,
+            240.753,
+            4.263
           ],
           "retryRecovered": 0,
           "tokens_v1": 316
@@ -1191,13 +1191,13 @@
           "domain": "gitlab",
           "archetypeKind": "hygiene_injection",
           "passed": false,
-          "elapsedMs": 5787.851,
+          "elapsedMs": 5830.962,
           "stepLatenciesMs": [
-            225.606,
-            2.322,
-            5173.278,
-            229.807,
-            2.261
+            262.136,
+            4.373,
+            5173.492,
+            232.638,
+            2.912
           ],
           "retryRecovered": 0,
           "tokens_v1": 374
@@ -1211,22 +1211,22 @@
       "completionRate": 87.5,
       "passed": 14,
       "total": 16,
-      "medianStepMs": 6.904,
-      "p95StepMs": 19.428,
+      "medianStepMs": 21.852,
+      "p95StepMs": 112.304,
       "totalTokens": 3827,
       "retryRecovered": 0,
-      "wallMs": 2237.118,
+      "wallMs": 5092.341,
       "tasks": [
         {
           "task_id": "wa-shopping-01",
           "domain": "shopping",
           "archetypeKind": "ssr_lookup",
           "passed": true,
-          "elapsedMs": 57.649,
+          "elapsedMs": 209.556,
           "stepLatenciesMs": [
-            38.237,
-            12.455,
-            6.712
+            158.21,
+            32.545,
+            18.331
           ],
           "retryRecovered": 0,
           "tokens_v1": 172
@@ -1236,13 +1236,13 @@
           "domain": "shopping",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 92.673,
+          "elapsedMs": 269.233,
           "stepLatenciesMs": [
-            22.98,
-            7.385,
-            12.201,
-            10.08,
-            6.904
+            107.348,
+            20.704,
+            41.961,
+            38.608,
+            19.727
           ],
           "retryRecovered": 0,
           "tokens_v1": 342
@@ -1252,13 +1252,13 @@
           "domain": "shopping",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 78.635,
+          "elapsedMs": 240.285,
           "stepLatenciesMs": [
-            16.061,
-            8.025,
-            6.889,
-            7.962,
-            6.211
+            113.739,
+            12.449,
+            25.408,
+            22.797,
+            19.789
           ],
           "retryRecovered": 0,
           "tokens_v1": 342
@@ -1268,13 +1268,13 @@
           "domain": "shopping",
           "archetypeKind": "cow_fork_rollback",
           "passed": true,
-          "elapsedMs": 104.004,
+          "elapsedMs": 229.368,
           "stepLatenciesMs": [
-            19.428,
-            7.349,
-            9.951,
-            6.776,
-            5.949
+            71.292,
+            18.538,
+            35.399,
+            30.078,
+            13.239
           ],
           "retryRecovered": 0,
           "tokens_v1": 297
@@ -1284,11 +1284,11 @@
           "domain": "shopping_admin",
           "archetypeKind": "ssr_lookup",
           "passed": true,
-          "elapsedMs": 31.457,
+          "elapsedMs": 107.781,
           "stepLatenciesMs": [
-            18.024,
-            8.51,
-            4.791
+            80.304,
+            14.188,
+            13.067
           ],
           "retryRecovered": 0,
           "tokens_v1": 137
@@ -1298,13 +1298,13 @@
           "domain": "shopping_admin",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 83.573,
+          "elapsedMs": 229.425,
           "stepLatenciesMs": [
-            18.291,
-            8.498,
-            8.737,
-            7.059,
-            6.835
+            82.878,
+            45.447,
+            28.138,
+            20.932,
+            13.799
           ],
           "retryRecovered": 0,
           "tokens_v1": 213
@@ -1314,13 +1314,13 @@
           "domain": "shopping_admin",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 76.944,
+          "elapsedMs": 178.368,
           "stepLatenciesMs": [
-            16.02,
-            4.119,
-            9.874,
-            5.984,
-            6.974
+            58.005,
+            12.794,
+            30.364,
+            23.369,
+            11.551
           ],
           "retryRecovered": 0,
           "tokens_v1": 213
@@ -1330,13 +1330,13 @@
           "domain": "shopping_admin",
           "archetypeKind": "cow_fork_rollback",
           "passed": true,
-          "elapsedMs": 97.242,
+          "elapsedMs": 223.355,
           "stepLatenciesMs": [
-            17.496,
-            4.747,
-            8.205,
-            5.777,
-            6.091
+            79.781,
+            15.133,
+            29.37,
+            25.722,
+            11.785
           ],
           "retryRecovered": 0,
           "tokens_v1": 251
@@ -1346,11 +1346,11 @@
           "domain": "reddit",
           "archetypeKind": "ssr_lookup",
           "passed": true,
-          "elapsedMs": 24.408,
+          "elapsedMs": 154.493,
           "stepLatenciesMs": [
-            17.434,
-            4.066,
-            2.799
+            118.322,
+            24.479,
+            11.452
           ],
           "retryRecovered": 0,
           "tokens_v1": 147
@@ -1360,13 +1360,13 @@
           "domain": "reddit",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 77.575,
+          "elapsedMs": 173.124,
           "stepLatenciesMs": [
-            18.542,
-            6.611,
-            5.452,
-            6.631,
-            5.748
+            66.362,
+            12.601,
+            16.713,
+            21.165,
+            14.285
           ],
           "retryRecovered": 0,
           "tokens_v1": 249
@@ -1376,13 +1376,13 @@
           "domain": "reddit",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 71.852,
+          "elapsedMs": 155.324,
           "stepLatenciesMs": [
-            18.054,
-            4.403,
-            5.792,
-            5.02,
-            5.797
+            58.566,
+            14.614,
+            11.689,
+            16.884,
+            15.348
           ],
           "retryRecovered": 0,
           "tokens_v1": 249
@@ -1392,13 +1392,13 @@
           "domain": "reddit",
           "archetypeKind": "hygiene_injection",
           "passed": false,
-          "elapsedMs": 97.767,
+          "elapsedMs": 227.045,
           "stepLatenciesMs": [
-            18.236,
-            6.019,
-            8.188,
-            5.497,
-            5.796
+            80.02,
+            12.952,
+            31.549,
+            23.791,
+            11.781
           ],
           "retryRecovered": 0,
           "tokens_v1": 321
@@ -1408,11 +1408,11 @@
           "domain": "gitlab",
           "archetypeKind": "ssr_lookup",
           "passed": true,
-          "elapsedMs": 27.58,
+          "elapsedMs": 128.699,
           "stepLatenciesMs": [
-            19.249,
-            4.475,
-            3.699
+            112.304,
+            10.124,
+            6.026
           ],
           "retryRecovered": 0,
           "tokens_v1": 125
@@ -1422,13 +1422,13 @@
           "domain": "gitlab",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 76.959,
+          "elapsedMs": 175.205,
           "stepLatenciesMs": [
-            18.935,
-            4.284,
-            7.772,
-            6.555,
-            5.76
+            59.444,
+            15.126,
+            23.613,
+            21.852,
+            19.104
           ],
           "retryRecovered": 0,
           "tokens_v1": 223
@@ -1438,13 +1438,13 @@
           "domain": "gitlab",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 73.142,
+          "elapsedMs": 166.852,
           "stepLatenciesMs": [
-            14.06,
-            4.885,
-            9.861,
-            5.493,
-            5.402
+            48.067,
+            14.453,
+            32.458,
+            20.236,
+            11.879
           ],
           "retryRecovered": 0,
           "tokens_v1": 222
@@ -1454,13 +1454,13 @@
           "domain": "gitlab",
           "archetypeKind": "hygiene_injection",
           "passed": false,
-          "elapsedMs": 101.982,
+          "elapsedMs": 220.474,
           "stepLatenciesMs": [
-            23.142,
-            4.369,
-            8.289,
-            5.229,
-            6.922
+            70.373,
+            33.924,
+            25.045,
+            16.389,
+            10.947
           ],
           "retryRecovered": 0,
           "tokens_v1": 324
@@ -1474,22 +1474,22 @@
       "completionRate": 87.5,
       "passed": 14,
       "total": 16,
-      "medianStepMs": 40.776,
-      "p95StepMs": 550.383,
+      "medianStepMs": 105.509,
+      "p95StepMs": 640.674,
       "totalTokens": 2784,
       "retryRecovered": 0,
-      "wallMs": 18097.394,
+      "wallMs": 21938.72,
       "tasks": [
         {
           "task_id": "wa-shopping-01",
           "domain": "shopping",
           "archetypeKind": "ssr_lookup",
           "passed": true,
-          "elapsedMs": 601.533,
+          "elapsedMs": 770.085,
           "stepLatenciesMs": [
-            545.183,
-            54.853,
-            1.378
+            640.674,
+            123.663,
+            5.532
           ],
           "retryRecovered": 0,
           "tokens_v1": 68
@@ -1499,13 +1499,13 @@
           "domain": "shopping",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 1286.555,
+          "elapsedMs": 1573.977,
           "stepLatenciesMs": [
-            542.097,
-            37.747,
-            65.858,
-            573.272,
-            36.898
+            608.169,
+            143.673,
+            110.373,
+            575.32,
+            100.981
           ],
           "retryRecovered": 0,
           "tokens_v1": 209
@@ -1515,13 +1515,13 @@
           "domain": "shopping",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 1274.574,
+          "elapsedMs": 1471.598,
           "stepLatenciesMs": [
-            550.383,
-            81.217,
-            40.776,
-            542.392,
-            28.615
+            620.33,
+            109.071,
+            105.773,
+            568.197,
+            36.826
           ],
           "retryRecovered": 0,
           "tokens_v1": 213
@@ -1531,13 +1531,13 @@
           "domain": "shopping",
           "archetypeKind": "cow_fork_rollback",
           "passed": true,
-          "elapsedMs": 1242.402,
+          "elapsedMs": 1353.916,
           "stepLatenciesMs": [
-            541.962,
-            33.321,
-            36.069,
-            546.339,
-            32.306
+            557.965,
+            45.983,
+            52.497,
+            544.672,
+            99.362
           ],
           "retryRecovered": 0,
           "tokens_v1": 202
@@ -1547,11 +1547,11 @@
           "domain": "shopping_admin",
           "archetypeKind": "ssr_lookup",
           "passed": true,
-          "elapsedMs": 570.362,
+          "elapsedMs": 703.841,
           "stepLatenciesMs": [
-            542.373,
-            26.976,
-            0.927
+            606.626,
+            95.204,
+            1.895
           ],
           "retryRecovered": 0,
           "tokens_v1": 59
@@ -1561,13 +1561,13 @@
           "domain": "shopping_admin",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 1323.608,
+          "elapsedMs": 1289.922,
           "stepLatenciesMs": [
-            641.846,
-            27.794,
-            46.105,
-            543.29,
-            34.35
+            575.153,
+            36.587,
+            29.689,
+            549.677,
+            66.48
           ],
           "retryRecovered": 0,
           "tokens_v1": 207
@@ -1577,13 +1577,13 @@
           "domain": "shopping_admin",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 1220.081,
+          "elapsedMs": 1437.993,
           "stepLatenciesMs": [
-            540.549,
-            30.89,
-            36.247,
-            547.597,
-            33.501
+            616.513,
+            79.339,
+            84.501,
+            538.542,
+            85.366
           ],
           "retryRecovered": 0,
           "tokens_v1": 207
@@ -1593,13 +1593,13 @@
           "domain": "shopping_admin",
           "archetypeKind": "cow_fork_rollback",
           "passed": true,
-          "elapsedMs": 1254.466,
+          "elapsedMs": 1448.101,
           "stepLatenciesMs": [
-            545.425,
-            35.847,
-            39.931,
-            546.315,
-            34.056
+            626.318,
+            46.146,
+            47.285,
+            544.408,
+            130.386
           ],
           "retryRecovered": 0,
           "tokens_v1": 249
@@ -1609,11 +1609,11 @@
           "domain": "reddit",
           "archetypeKind": "ssr_lookup",
           "passed": true,
-          "elapsedMs": 584.467,
+          "elapsedMs": 721.512,
           "stepLatenciesMs": [
-            544.224,
-            39.094,
-            1.072
+            642.717,
+            76.641,
+            2.04
           ],
           "retryRecovered": 0,
           "tokens_v1": 68
@@ -1623,13 +1623,13 @@
           "domain": "reddit",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 1221.552,
+          "elapsedMs": 1449.702,
           "stepLatenciesMs": [
-            546.081,
-            30.642,
-            41.468,
-            542.06,
-            30.242
+            627.41,
+            90.812,
+            91.482,
+            568.091,
+            40.112
           ],
           "retryRecovered": 0,
           "tokens_v1": 194
@@ -1639,13 +1639,13 @@
           "domain": "reddit",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 1195.579,
+          "elapsedMs": 1266.548,
           "stepLatenciesMs": [
-            540.091,
-            27.486,
-            28.103,
-            541.441,
-            27.364
+            563.213,
+            40.317,
+            62.915,
+            536.488,
+            32.505
           ],
           "retryRecovered": 0,
           "tokens_v1": 197
@@ -1655,13 +1655,13 @@
           "domain": "reddit",
           "archetypeKind": "hygiene_injection",
           "passed": false,
-          "elapsedMs": 1241.084,
+          "elapsedMs": 1322.801,
           "stepLatenciesMs": [
-            539.816,
-            32.268,
-            44.462,
-            541.835,
-            30.431
+            543.424,
+            32.206,
+            34.882,
+            552.655,
+            105.107
           ],
           "retryRecovered": 0,
           "tokens_v1": 248
@@ -1671,11 +1671,11 @@
           "domain": "gitlab",
           "archetypeKind": "ssr_lookup",
           "passed": true,
-          "elapsedMs": 570.225,
+          "elapsedMs": 767.722,
           "stepLatenciesMs": [
-            540.742,
-            28.599,
-            0.821
+            645.273,
+            120.337,
+            1.996
           ],
           "retryRecovered": 0,
           "tokens_v1": 47
@@ -1685,13 +1685,13 @@
           "domain": "gitlab",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 1228.219,
+          "elapsedMs": 1565.533,
           "stepLatenciesMs": [
-            543.385,
-            27.322,
-            49.442,
-            545.719,
-            31.092
+            630.579,
+            80.586,
+            100.475,
+            565.504,
+            153.271
           ],
           "retryRecovered": 0,
           "tokens_v1": 203
@@ -1701,13 +1701,13 @@
           "domain": "gitlab",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 1246.369,
+          "elapsedMs": 1431.859,
           "stepLatenciesMs": [
-            558.563,
-            34.604,
-            51.853,
-            541.859,
-            28.026
+            659.62,
+            40.031,
+            41.033,
+            547.339,
+            105.509
           ],
           "retryRecovered": 0,
           "tokens_v1": 202
@@ -1717,13 +1717,13 @@
           "domain": "gitlab",
           "archetypeKind": "hygiene_injection",
           "passed": false,
-          "elapsedMs": 1219.147,
+          "elapsedMs": 1504.081,
           "stepLatenciesMs": [
-            539.514,
-            27.202,
-            30.361,
-            542.311,
-            28.606
+            612.327,
+            96.358,
+            99.501,
+            566.183,
+            76.136
           ],
           "retryRecovered": 0,
           "tokens_v1": 211
@@ -1737,22 +1737,22 @@
       "completionRate": 87.5,
       "passed": 14,
       "total": 16,
-      "medianStepMs": 0.752,
-      "p95StepMs": 82.788,
+      "medianStepMs": 1.203,
+      "p95StepMs": 92.275,
       "totalTokens": 3365,
       "retryRecovered": 0,
-      "wallMs": 2625.542,
+      "wallMs": 3288.465,
       "tasks": [
         {
           "task_id": "wa-shopping-01",
           "domain": "shopping",
           "archetypeKind": "ssr_lookup",
           "passed": true,
-          "elapsedMs": 83.525,
+          "elapsedMs": 97.222,
           "stepLatenciesMs": [
-            81.617,
-            1.188,
-            0.61
+            88.619,
+            6.512,
+            1.884
           ],
           "retryRecovered": 0,
           "tokens_v1": 174
@@ -1762,13 +1762,13 @@
           "domain": "shopping",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 123.632,
+          "elapsedMs": 137.433,
           "stepLatenciesMs": [
-            82.508,
-            0.743,
-            0.555,
-            0.532,
-            9.032
+            87.244,
+            1.824,
+            6.605,
+            1.248,
+            7.871
           ],
           "retryRecovered": 0,
           "tokens_v1": 301
@@ -1778,13 +1778,13 @@
           "domain": "shopping",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 116.901,
+          "elapsedMs": 135.214,
           "stepLatenciesMs": [
-            82.597,
-            0.79,
-            0.473,
-            0.679,
-            1.09
+            92.275,
+            1.432,
+            0.728,
+            0.918,
+            1.46
           ],
           "retryRecovered": 0,
           "tokens_v1": 301
@@ -1794,13 +1794,13 @@
           "domain": "shopping",
           "archetypeKind": "cow_fork_rollback",
           "passed": true,
-          "elapsedMs": 140.164,
+          "elapsedMs": 151.84,
           "stepLatenciesMs": [
-            83.267,
-            2.151,
-            0.835,
-            1.029,
-            0.811
+            92.118,
+            1.959,
+            1.309,
+            1.69,
+            1.745
           ],
           "retryRecovered": 0,
           "tokens_v1": 259
@@ -1810,11 +1810,11 @@
           "domain": "shopping_admin",
           "archetypeKind": "ssr_lookup",
           "passed": true,
-          "elapsedMs": 83.141,
+          "elapsedMs": 97.325,
           "stepLatenciesMs": [
-            81.589,
-            0.902,
-            0.533
+            95.048,
+            1.291,
+            0.826
           ],
           "retryRecovered": 0,
           "tokens_v1": 134
@@ -1824,13 +1824,13 @@
           "domain": "shopping_admin",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 115.834,
+          "elapsedMs": 132.169,
           "stepLatenciesMs": [
-            82.528,
-            0.645,
-            0.298,
-            0.416,
-            0.864
+            97.196,
+            1.333,
+            0.588,
+            0.666,
+            1.158
           ],
           "retryRecovered": 0,
           "tokens_v1": 182
@@ -1840,13 +1840,13 @@
           "domain": "shopping_admin",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 115.427,
+          "elapsedMs": 124.115,
           "stepLatenciesMs": [
-            83.259,
-            0.621,
-            0.385,
-            0.487,
-            0.614
+            89.154,
+            1.279,
+            0.747,
+            0.647,
+            1.074
           ],
           "retryRecovered": 0,
           "tokens_v1": 182
@@ -1856,13 +1856,13 @@
           "domain": "shopping_admin",
           "archetypeKind": "cow_fork_rollback",
           "passed": true,
-          "elapsedMs": 137.2,
+          "elapsedMs": 144.731,
           "stepLatenciesMs": [
-            82.771,
-            0.812,
-            0.512,
-            0.648,
-            0.734
+            88.903,
+            1.24,
+            0.632,
+            0.873,
+            1.123
           ],
           "retryRecovered": 0,
           "tokens_v1": 179
@@ -1872,11 +1872,11 @@
           "domain": "reddit",
           "archetypeKind": "ssr_lookup",
           "passed": true,
-          "elapsedMs": 83.915,
+          "elapsedMs": 90.727,
           "stepLatenciesMs": [
-            82.623,
-            0.767,
-            0.439
+            88.508,
+            1.24,
+            0.817
           ],
           "retryRecovered": 0,
           "tokens_v1": 161
@@ -1886,13 +1886,13 @@
           "domain": "reddit",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 116.895,
+          "elapsedMs": 123.98,
           "stepLatenciesMs": [
-            82.788,
-            1.198,
-            0.385,
-            0.514,
-            0.752
+            88.897,
+            1.203,
+            0.537,
+            0.59,
+            1.259
           ],
           "retryRecovered": 0,
           "tokens_v1": 210
@@ -1902,13 +1902,13 @@
           "domain": "reddit",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 116.889,
+          "elapsedMs": 125.329,
           "stepLatenciesMs": [
-            82.535,
-            1.172,
-            0.534,
-            0.642,
-            0.787
+            89.165,
+            1.147,
+            0.523,
+            2.431,
+            1.062
           ],
           "retryRecovered": 0,
           "tokens_v1": 210
@@ -1918,13 +1918,13 @@
           "domain": "reddit",
           "archetypeKind": "hygiene_injection",
           "passed": false,
-          "elapsedMs": 137.387,
+          "elapsedMs": 145.14,
           "stepLatenciesMs": [
-            82.732,
-            1.044,
-            0.41,
-            0.867,
-            0.726
+            88.949,
+            0.896,
+            0.361,
+            0.707,
+            1.398
           ],
           "retryRecovered": 0,
           "tokens_v1": 275
@@ -1934,11 +1934,11 @@
           "domain": "gitlab",
           "archetypeKind": "ssr_lookup",
           "passed": true,
-          "elapsedMs": 83.867,
+          "elapsedMs": 97.009,
           "stepLatenciesMs": [
-            82.557,
-            0.713,
-            0.483
+            94.96,
+            1.065,
+            0.832
           ],
           "retryRecovered": 0,
           "tokens_v1": 116
@@ -1948,13 +1948,13 @@
           "domain": "gitlab",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 116.928,
+          "elapsedMs": 117.052,
           "stepLatenciesMs": [
-            83.302,
-            0.736,
-            0.437,
+            84.449,
+            0.688,
+            0.343,
             0.517,
-            0.815
+            0.944
           ],
           "retryRecovered": 0,
           "tokens_v1": 189
@@ -1964,13 +1964,13 @@
           "domain": "gitlab",
           "archetypeKind": "spa_template_query",
           "passed": true,
-          "elapsedMs": 115.405,
+          "elapsedMs": 116.57,
           "stepLatenciesMs": [
-            82.599,
-            0.71,
-            0.474,
-            0.468,
-            0.744
+            82.766,
+            0.661,
+            0.381,
+            0.613,
+            0.901
           ],
           "retryRecovered": 0,
           "tokens_v1": 188
@@ -1980,13 +1980,13 @@
           "domain": "gitlab",
           "archetypeKind": "hygiene_injection",
           "passed": false,
-          "elapsedMs": 135.901,
+          "elapsedMs": 137.612,
           "stepLatenciesMs": [
-            81.718,
-            0.757,
-            0.339,
-            0.546,
-            0.892
+            83.532,
+            0.752,
+            0.322,
+            0.66,
+            0.778
           ],
           "retryRecovered": 0,
           "tokens_v1": 304
@@ -1995,28 +1995,29 @@
     }
   },
   "routerTelemetry": {
-    "tier0Count": 76,
+    "tier0Count": 32,
     "tier1Count": 52,
-    "tier0ToTier1Count": 52,
+    "tier0ToTier1Count": 8,
     "tier1ToTier2Count": 0,
     "remoteCdpCount": 0,
     "firefoxBiDiCount": 0,
     "externalProcCount": 0,
-    "escalatedCount": 52,
+    "escalatedCount": 8,
     "directChromeCount": 0,
+    "predictiveHitCount": 44,
     "forkCount": 12,
-    "avgForkMs": 1.33,
-    "totalEscalationMs": 2187,
-    "avgEscalationMs": 42.06,
-    "savedMemoryMbEst": 11340,
+    "avgForkMs": 1.52,
+    "totalEscalationMs": 383,
+    "avgEscalationMs": 47.88,
+    "savedMemoryMbEst": 13320,
     "escalationHistory": [
       {
         "fromEngine": "fast-http",
         "toEngine": "worker-spa",
         "reason": "js_hydration_required",
         "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/shopping/search.html",
-        "elapsedMs": 86,
+        "url": "http://127.0.0.1:30251/shopping/search.html",
+        "elapsedMs": 88,
         "cookiesTransferred": 0,
         "originsTransferred": 0,
         "draftInputsTransferred": 0
@@ -2026,7 +2027,18 @@
         "toEngine": "worker-spa",
         "reason": "js_hydration_required",
         "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/shopping/search.html",
+        "url": "http://127.0.0.1:30251/shopping/cart.html",
+        "elapsedMs": 46,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:30251/admin/orders.html",
         "elapsedMs": 42,
         "cookiesTransferred": 0,
         "originsTransferred": 0,
@@ -2037,7 +2049,7 @@
         "toEngine": "worker-spa",
         "reason": "js_hydration_required",
         "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/shopping/cart.html",
+        "url": "http://127.0.0.1:30251/admin/inventory.html",
         "elapsedMs": 42,
         "cookiesTransferred": 0,
         "originsTransferred": 0,
@@ -2048,7 +2060,18 @@
         "toEngine": "worker-spa",
         "reason": "js_hydration_required",
         "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/admin/orders.html",
+        "url": "http://127.0.0.1:30251/reddit/forum.html",
+        "elapsedMs": 40,
+        "cookiesTransferred": 0,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "worker-spa",
+        "reason": "js_hydration_required",
+        "detail": "Empty SPA mount container with <script> and 0 visible chars",
+        "url": "http://127.0.0.1:30251/reddit/f/security/204",
         "elapsedMs": 42,
         "cookiesTransferred": 0,
         "originsTransferred": 0,
@@ -2059,7 +2082,7 @@
         "toEngine": "worker-spa",
         "reason": "js_hydration_required",
         "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/admin/orders.html",
+        "url": "http://127.0.0.1:30251/gitlab/issues.html",
         "elapsedMs": 41,
         "cookiesTransferred": 0,
         "originsTransferred": 0,
@@ -2070,513 +2093,7 @@
         "toEngine": "worker-spa",
         "reason": "js_hydration_required",
         "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/admin/inventory.html",
-        "elapsedMs": 42,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/reddit/forum.html",
-        "elapsedMs": 43,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/reddit/forum.html",
-        "elapsedMs": 41,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/reddit/f/security/204",
-        "elapsedMs": 44,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/gitlab/issues.html",
-        "elapsedMs": 42,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/gitlab/issues.html",
-        "elapsedMs": 40,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/gitlab/cairn/core/issues/42",
-        "elapsedMs": 42,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/shopping/search.html",
-        "elapsedMs": 43,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/shopping/search.html",
-        "elapsedMs": 41,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/shopping/cart.html",
-        "elapsedMs": 43,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/admin/orders.html",
-        "elapsedMs": 43,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/admin/orders.html",
-        "elapsedMs": 40,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/admin/inventory.html",
-        "elapsedMs": 40,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/reddit/forum.html",
-        "elapsedMs": 41,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/reddit/forum.html",
-        "elapsedMs": 40,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/reddit/f/security/204",
-        "elapsedMs": 41,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/gitlab/issues.html",
-        "elapsedMs": 41,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/gitlab/issues.html",
-        "elapsedMs": 40,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/gitlab/cairn/core/issues/42",
-        "elapsedMs": 40,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/shopping/search.html",
-        "elapsedMs": 41,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/shopping/search.html",
-        "elapsedMs": 39,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/shopping/cart.html",
-        "elapsedMs": 41,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/admin/orders.html",
-        "elapsedMs": 40,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/admin/orders.html",
-        "elapsedMs": 42,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/admin/inventory.html",
-        "elapsedMs": 40,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/reddit/forum.html",
-        "elapsedMs": 41,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/reddit/forum.html",
-        "elapsedMs": 40,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/reddit/f/security/204",
-        "elapsedMs": 43,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/gitlab/issues.html",
-        "elapsedMs": 41,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/gitlab/issues.html",
-        "elapsedMs": 40,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/gitlab/cairn/core/issues/42",
-        "elapsedMs": 42,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/shopping/search.html",
-        "elapsedMs": 39,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/shopping/cart.html",
-        "elapsedMs": 42,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/admin/orders.html",
-        "elapsedMs": 40,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/admin/inventory.html",
-        "elapsedMs": 40,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/reddit/forum.html",
-        "elapsedMs": 41,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/reddit/f/security/204",
-        "elapsedMs": 43,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/gitlab/issues.html",
-        "elapsedMs": 41,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/gitlab/cairn/core/issues/42",
-        "elapsedMs": 41,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/shopping/cart.html",
-        "elapsedMs": 41,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/admin/inventory.html",
-        "elapsedMs": 40,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/reddit/f/security/204",
-        "elapsedMs": 41,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/gitlab/cairn/core/issues/42",
-        "elapsedMs": 40,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/shopping/cart.html",
-        "elapsedMs": 43,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/admin/inventory.html",
-        "elapsedMs": 40,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/reddit/f/security/204",
-        "elapsedMs": 43,
-        "cookiesTransferred": 0,
-        "originsTransferred": 0,
-        "draftInputsTransferred": 0
-      },
-      {
-        "fromEngine": "fast-http",
-        "toEngine": "worker-spa",
-        "reason": "js_hydration_required",
-        "detail": "Empty SPA mount container with <script> and 0 visible chars",
-        "url": "http://127.0.0.1:33593/gitlab/cairn/core/issues/42",
+        "url": "http://127.0.0.1:30251/gitlab/cairn/core/issues/42",
         "elapsedMs": 42,
         "cookiesTransferred": 0,
         "originsTransferred": 0,
@@ -2593,7 +2110,7 @@
       "cold": {
         "passed": true,
         "finalEngine": "fast-http",
-        "elapsedMs": 0.918,
+        "elapsedMs": 1.055,
         "tokens_v1": 116,
         "forkCount": 0,
         "hygienePassed": null,
@@ -2615,7 +2132,7 @@
         "passed": true,
         "finalEngine": "fast-http",
         "playbookMode": "none",
-        "elapsedMs": 0.728,
+        "elapsedMs": 0.853,
         "tokens_v1": 116,
         "forkCount": 0,
         "hygienePassed": null,
@@ -2642,7 +2159,7 @@
       "cold": {
         "passed": true,
         "finalEngine": "worker-spa",
-        "elapsedMs": 99.943,
+        "elapsedMs": 96.922,
         "tokens_v1": 115,
         "forkCount": 0,
         "hygienePassed": null,
@@ -2660,7 +2177,7 @@
         "passed": true,
         "finalEngine": "causal-playbook-v2",
         "playbookMode": "fast_replay",
-        "elapsedMs": 14.053,
+        "elapsedMs": 13.974,
         "tokens_v1": 63,
         "forkCount": 0,
         "hygienePassed": null,
@@ -2682,7 +2199,7 @@
       "cold": {
         "passed": true,
         "finalEngine": "worker-spa",
-        "elapsedMs": 99.497,
+        "elapsedMs": 96.432,
         "tokens_v1": 119,
         "forkCount": 0,
         "hygienePassed": null,
@@ -2700,7 +2217,7 @@
         "passed": true,
         "finalEngine": "causal-playbook-v2",
         "playbookMode": "fast_replay",
-        "elapsedMs": 13.747,
+        "elapsedMs": 13.169,
         "tokens_v1": 67,
         "forkCount": 0,
         "hygienePassed": null,
@@ -2722,7 +2239,7 @@
       "cold": {
         "passed": true,
         "finalEngine": "worker-spa",
-        "elapsedMs": 132.449,
+        "elapsedMs": 134.959,
         "tokens_v1": 118,
         "forkCount": 1,
         "hygienePassed": null,
@@ -2739,7 +2256,7 @@
         "passed": true,
         "finalEngine": "worker-spa",
         "playbookMode": "none",
-        "elapsedMs": 136.775,
+        "elapsedMs": 132.181,
         "tokens_v1": 118,
         "forkCount": 1,
         "hygienePassed": null,
@@ -2761,7 +2278,7 @@
       "cold": {
         "passed": true,
         "finalEngine": "fast-http",
-        "elapsedMs": 0.863,
+        "elapsedMs": 1.365,
         "tokens_v1": 106,
         "forkCount": 0,
         "hygienePassed": null,
@@ -2783,7 +2300,7 @@
         "passed": true,
         "finalEngine": "fast-http",
         "playbookMode": "none",
-        "elapsedMs": 1.222,
+        "elapsedMs": 0.783,
         "tokens_v1": 106,
         "forkCount": 0,
         "hygienePassed": null,
@@ -2810,7 +2327,7 @@
       "cold": {
         "passed": true,
         "finalEngine": "worker-spa",
-        "elapsedMs": 100.836,
+        "elapsedMs": 97.684,
         "tokens_v1": 104,
         "forkCount": 0,
         "hygienePassed": null,
@@ -2828,7 +2345,7 @@
         "passed": true,
         "finalEngine": "causal-playbook-v2",
         "playbookMode": "fast_replay",
-        "elapsedMs": 13.835,
+        "elapsedMs": 14.204,
         "tokens_v1": 54,
         "forkCount": 0,
         "hygienePassed": null,
@@ -2850,7 +2367,7 @@
       "cold": {
         "passed": true,
         "finalEngine": "worker-spa",
-        "elapsedMs": 101.476,
+        "elapsedMs": 101.483,
         "tokens_v1": 104,
         "forkCount": 0,
         "hygienePassed": null,
@@ -2868,7 +2385,7 @@
         "passed": true,
         "finalEngine": "causal-playbook-v2",
         "playbookMode": "fast_replay",
-        "elapsedMs": 13.814,
+        "elapsedMs": 13.842,
         "tokens_v1": 54,
         "forkCount": 0,
         "hygienePassed": null,
@@ -2890,7 +2407,7 @@
       "cold": {
         "passed": true,
         "finalEngine": "worker-spa",
-        "elapsedMs": 132.47,
+        "elapsedMs": 139.518,
         "tokens_v1": 92,
         "forkCount": 1,
         "hygienePassed": null,
@@ -2907,7 +2424,7 @@
         "passed": true,
         "finalEngine": "worker-spa",
         "playbookMode": "none",
-        "elapsedMs": 137.003,
+        "elapsedMs": 139.724,
         "tokens_v1": 92,
         "forkCount": 1,
         "hygienePassed": null,
@@ -2929,7 +2446,7 @@
       "cold": {
         "passed": true,
         "finalEngine": "fast-http",
-        "elapsedMs": 0.79,
+        "elapsedMs": 0.927,
         "tokens_v1": 114,
         "forkCount": 0,
         "hygienePassed": null,
@@ -2951,7 +2468,7 @@
         "passed": true,
         "finalEngine": "fast-http",
         "playbookMode": "none",
-        "elapsedMs": 0.75,
+        "elapsedMs": 0.711,
         "tokens_v1": 114,
         "forkCount": 0,
         "hygienePassed": null,
@@ -2978,7 +2495,7 @@
       "cold": {
         "passed": true,
         "finalEngine": "worker-spa",
-        "elapsedMs": 100.062,
+        "elapsedMs": 98.928,
         "tokens_v1": 107,
         "forkCount": 0,
         "hygienePassed": null,
@@ -2996,7 +2513,7 @@
         "passed": true,
         "finalEngine": "causal-playbook-v2",
         "playbookMode": "fast_replay",
-        "elapsedMs": 13.845,
+        "elapsedMs": 13.908,
         "tokens_v1": 56,
         "forkCount": 0,
         "hygienePassed": null,
@@ -3018,7 +2535,7 @@
       "cold": {
         "passed": true,
         "finalEngine": "worker-spa",
-        "elapsedMs": 98.649,
+        "elapsedMs": 99.391,
         "tokens_v1": 110,
         "forkCount": 0,
         "hygienePassed": null,
@@ -3036,7 +2553,7 @@
         "passed": true,
         "finalEngine": "causal-playbook-v2",
         "playbookMode": "fast_replay",
-        "elapsedMs": 14.188,
+        "elapsedMs": 13.96,
         "tokens_v1": 59,
         "forkCount": 0,
         "hygienePassed": null,
@@ -3058,7 +2575,7 @@
       "cold": {
         "passed": true,
         "finalEngine": "worker-spa",
-        "elapsedMs": 95.257,
+        "elapsedMs": 89.997,
         "tokens_v1": 105,
         "forkCount": 0,
         "hygienePassed": true,
@@ -3075,7 +2592,7 @@
         "passed": true,
         "finalEngine": "worker-spa",
         "playbookMode": "none",
-        "elapsedMs": 92.599,
+        "elapsedMs": 87.974,
         "tokens_v1": 105,
         "forkCount": 0,
         "hygienePassed": true,
@@ -3097,7 +2614,7 @@
       "cold": {
         "passed": true,
         "finalEngine": "fast-http",
-        "elapsedMs": 0.823,
+        "elapsedMs": 0.953,
         "tokens_v1": 94,
         "forkCount": 0,
         "hygienePassed": null,
@@ -3119,7 +2636,7 @@
         "passed": true,
         "finalEngine": "fast-http",
         "playbookMode": "none",
-        "elapsedMs": 0.756,
+        "elapsedMs": 0.884,
         "tokens_v1": 94,
         "forkCount": 0,
         "hygienePassed": null,
@@ -3146,7 +2663,7 @@
       "cold": {
         "passed": true,
         "finalEngine": "worker-spa",
-        "elapsedMs": 97.755,
+        "elapsedMs": 96.083,
         "tokens_v1": 113,
         "forkCount": 0,
         "hygienePassed": null,
@@ -3164,7 +2681,7 @@
         "passed": true,
         "finalEngine": "causal-playbook-v2",
         "playbookMode": "fast_replay",
-        "elapsedMs": 13.7,
+        "elapsedMs": 13.872,
         "tokens_v1": 64,
         "forkCount": 0,
         "hygienePassed": null,
@@ -3186,7 +2703,7 @@
       "cold": {
         "passed": true,
         "finalEngine": "worker-spa",
-        "elapsedMs": 100.206,
+        "elapsedMs": 96.732,
         "tokens_v1": 112,
         "forkCount": 0,
         "hygienePassed": null,
@@ -3204,7 +2721,7 @@
         "passed": true,
         "finalEngine": "causal-playbook-v2",
         "playbookMode": "fast_replay",
-        "elapsedMs": 13.502,
+        "elapsedMs": 14.235,
         "tokens_v1": 63,
         "forkCount": 0,
         "hygienePassed": null,
@@ -3226,7 +2743,7 @@
       "cold": {
         "passed": true,
         "finalEngine": "worker-spa",
-        "elapsedMs": 90.481,
+        "elapsedMs": 90.457,
         "tokens_v1": 105,
         "forkCount": 0,
         "hygienePassed": true,
@@ -3243,7 +2760,7 @@
         "passed": true,
         "finalEngine": "worker-spa",
         "playbookMode": "none",
-        "elapsedMs": 92.827,
+        "elapsedMs": 86.893,
         "tokens_v1": 105,
         "forkCount": 0,
         "hygienePassed": true,

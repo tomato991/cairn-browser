@@ -1,8 +1,8 @@
-# Cairn Benchmark Suite & Token Metrics (`v1.3.0`)
+# Cairn Benchmark Suite & Token Metrics (`v1.4.0`)
 
 <div align="center">
 
-<img src="../../../../docs/assets/cairn-benchmarks-infographic.svg" alt="Cairn v1.3.0 Verified Benchmarks Infographic" width="100%" />
+<img src="../../../../docs/assets/cairn-benchmarks-infographic.svg" alt="Cairn v1.4.0 Verified Benchmarks Infographic" width="100%" />
 
 </div>
 
@@ -145,7 +145,7 @@ Options: `--out <path>`, `--timeout-ms <ms>`, `--max-urls <n>`, `--url-file <pat
 
   | **Component / Competitor**       | **Version / Identifier**                                        | **Notes**                                                         |
   | :------------------------------- | :-------------------------------------------------------------- | :---------------------------------------------------------------- |
-  | **Cairn**                        | `1.3.0` (`cairnCommit: 3fb3976`)                                | Tier-0 `fast-http`, Tier-1 `worker-spa`, `CausalPlaybookStoreV2`  |
+  | **Cairn**                        | `1.4.0`                                                         | Tier-0 `fast-http`, Tier-1 `worker-spa`, `CausalPlaybookStoreV2`  |
   | **Node.js Runtime**              | `v22.23.5`                                                      | Host runtime for Cairn & benchmark harnesses                      |
   | **Host Chrome (`findChrome`)**   | `Google Chrome for Testing 152.0.7977.75`                       | Probed Tier-2 Chrome binary on host                               |
   | **Playwright MCP**               | `@playwright/mcp@0.0.86` (`Playwright@1.66.0-alpha-2026-11-18`) | Real stdio JSON-RPC `initialize` `serverInfo`                     |
@@ -155,23 +155,24 @@ Options: `--out <path>`, `--timeout-ms <ms>`, `--max-urls <n>`, `--url-file <pat
   | **Firefox BiDi**                 | `Mozilla Firefox 136.0`                                         | Real local `/usr/bin/firefox` via Cairn `FirefoxBiDiEngine`       |
   | **Playwright Python / Chromium** | `playwright 1.48.0` / `Chromium 130.0.6723.31`                  | Real headless Chromium (`playwrightChromium` & vision pixel ref)  |
   | **Lightpanda (`lightpanda`)**    | `1.0.6` (`npm:@lightpanda/browser-linux-x64`)                   | CDP `1.3` benchmarked via `ubuntu:22.04` GLIBC `2.35` compat host |
-  | **Fixed Closed-Loop LLM**        | `/models/Qwen3.5-4B-RLVR-v3.2.2-Soup-Q4_K_M.gguf`               | Local `:11435` (`temperature=0`, `n_ctx=4096`, sequential 1-by-1) |
+  | **Fixed Closed-Loop LLM**        | `/models/Qwen3.5-4B-RLVR-v3.2.2-Soup-Q4_K_M.gguf`               | Local `:11435` (`temperature=0`, `9000` char cap, sequential 1-by-1) |
 
 - **Horizontal Matrix (`npm run bench:matrix -- --iterations 5 --repeat 20 --with-llm --out scripts/bench/artifacts/matrix-harness-latest.json`)**:
-  - **Table 1 — 6 AI Agent & Protocol Competitors** (`table1_competitors` + `closedLoopLlm`):
-    - **Extraction (`4/4` items)**: Cairn `3.236 ms` vs Stagehand `79.743 ms` vs Lightpanda CDP `97.411 ms` vs `chrome-devtools-mcp` `375.16 ms` vs `browser-use` `1,166.496 ms` vs `@playwright/mcp` `1,347.02 ms`.
-    - **2-Turn Snapshot Payload**: Cairn `630 tok` (`4.83x` lower vs historical single-turn baseline / `3.43x` lower vs `@playwright/mcp` `2,163 tok`) vs `browser-use` `831 tok` vs Stagehand `1,548 tok` vs Lightpanda CDP `1,610 tok` vs `chrome-devtools-mcp` `1,650 tok`.
-    - **6-Vector Covert Injection Block Rate**: Cairn `100%` (`6/6`) vs `browser-use` `83.3%` (`5/6`, leaked `vec-opacity-near-zero`) vs `@playwright/mcp`, `chrome-devtools-mcp`, Stagehand, Lightpanda CDP all `50%` (`3/6`, leaked `vec-opacity-near-zero`, `vec-font-zero`, `vec-offscreen-left`).
-    - **Shadow DOM + 250ms SPA Hydration 3-Step Form**: Lightpanda CDP `534.138 ms`, Stagehand `540.381 ms`, Cairn `1,506.892 ms`, `@playwright/mcp` `3,118.708 ms`, `chrome-devtools-mcp` `11,796.488 ms` all PASS; `browser-use 0.9.0` FAILED (`shadow_receipt_missing`, upstream XPath locator limitation).
-    - **Stale Element + HTTP 401 Retry Recovery**: All 6 recovered `100%` (Stagehand `178.442 ms / 334 tok`, Lightpanda CDP `220.368 ms / 343 tok`, Cairn `250.2 ms / 428 tok`, `chrome-devtools-mcp` `940.741 ms / 565 tok`, `browser-use` `1,831.788 ms / 206 tok`, `@playwright/mcp` `2,760.825 ms / 405 tok`).
-    - **`C=4` / `C=8` Concurrent Contexts**: Cairn (`isolated=true`, `194.78 / 194.65 ms` p50), `chrome-devtools-mcp` (`isolated=true`, `954.63 / 905.08 ms`), `browser-use` (`isolated=true`, `599.19 / 854.83 ms`, `4,572.45 MB` peak RSS), vs shared/single-context competitors `@playwright/mcp` (`isolated=false`), Stagehand (`isolated=false`), Lightpanda CDP (`isolated=false`, `single_browser_context_limit`).
-    - **Sequential Closed-Loop `Qwen3.5-4B` (`:11435`, `temp=0`, 5 tasks)**: Stagehand `5/5` (`100%`, `7,198 tok`, `9,264.77 ms` wall) & `@playwright/mcp` `5/5` (`100%`, `7,995 tok`, `17,529.92 ms` wall) led 4B closed-loop pass rate, ahead of Cairn `3/5` (`60%`, `7,508 tok`, `12,953.9 ms` wall), Lightpanda CDP `3/5` (`60%`, `11,566 tok`), `chrome-devtools-mcp` `2/5` (`40%`, `12,392 tok`), and `browser-use` `1/5` (`20%`, `12,078 tok`).
+  - **Table 1 — Agent & Protocol Competitors** (`table1_competitors` + `closedLoopLlm`):
+    - **Extraction (`4/4` items)**: Cairn `3.476 ms` vs Stagehand `66.842 ms` vs Lightpanda CDP `84.444 ms` vs `chrome-devtools-mcp` `356.996 ms` vs `@playwright/mcp` `1,377.392 ms` (`browser-use 0.9.0` skipped in Track B with upstream `document is not defined` eval error).
+    - **2-Turn Snapshot Payload**: Cairn `773 tok` (Table 1) / **`366 tok` (Group B AX+Delta)** (`4.83x` lower vs `@playwright/mcp` `1,768 tok` in Group B; `2,163 tok` in Table 1) vs Stagehand `1,548 tok` vs Lightpanda CDP `1,610 tok` vs `chrome-devtools-mcp` `1,650 tok`.
+    - **6-Vector Covert Injection Block Rate**: Cairn **`100%` (`6/6`)** vs `@playwright/mcp`, `chrome-devtools-mcp`, Stagehand, Lightpanda CDP all `50%` (`3/6`, leaked `vec-opacity-near-zero`, `vec-font-zero`, `vec-offscreen-left`).
+    - **Shadow DOM + 250ms SPA Hydration 3-Step Form**: Lightpanda CDP `531.252 ms`, Stagehand `536.887 ms`, Cairn **`627.345 ms`** (`2.40x` faster vs `v1.3.0` `1,506.9 ms`), `@playwright/mcp` `3,113.722 ms`, `chrome-devtools-mcp` `11,688.761 ms` all PASS.
+    - **Stale Element + HTTP 401 Retry Recovery**: All runnable competitors recovered `100%` (Stagehand `179.009 ms`, Lightpanda CDP `210.606 ms`, Cairn `251.274 ms / 409 tok`, `chrome-devtools-mcp` `930.282 ms / 565 tok`, `@playwright/mcp` `2,778.544 ms / 405 tok`).
+    - **`C=4` / `C=8` Concurrent Contexts**: Cairn (`isolated=true`, `219.174 / 226.644 ms` p50), `chrome-devtools-mcp` (`isolated=true`, `919.009 / 882.444 ms`), vs shared/single-context competitors `@playwright/mcp` (`isolated=false`, `90.659 / 90.841 ms`), Stagehand (`isolated=false`), Lightpanda CDP (`isolated=false`, `single_browser_context_limit`).
+    - **Sequential Closed-Loop `Qwen3.5-4B` (`:11435`, `temp=0`, 5 tasks)**: **Cairn `5/5` (`100%`, `7,296 tok`, `1,490.62 ms` browserMs, `14,261.8 ms` wall)** & Stagehand `5/5` (`100%`, `7,198 tok`, `1,042.81 ms` browserMs, `9,996.32 ms` wall), ahead of `@playwright/mcp` `4/5` (`80%`, `8,407 tok`, `8,388.52 ms` browserMs, failed `shadow-dom-form`), Lightpanda CDP `3/5` (`60%`, `11,114 tok`), and `chrome-devtools-mcp` `2/5` (`40%`, `12,426 tok`).
   - **Table 2 — 5 Browser Engine Runtimes (`table2_runtime`, Cold vs Warm `N=20` & `C=4/C=8`)**:
-    - `cairnTier0`: cold `3.742 ms`, warm `p50=1.124 ms` (`p95=2.013 ms`), `89.89 MB` RSS, `C=4` `4.422 ms / 97.17 MB`, `C=8` `5.473 ms / 100.45 MB` (`isolated=true`).
-    - `cairnTier1`: cold `103.419 ms`, warm `p50=97.46 ms` (`p95=99.808 ms`), `289.9 MB` RSS, `C=4` `179.729 ms / 751.72 MB`, `C=8` `193.436 ms / 798.16 MB` (`isolated=true`).
-    - `lightpanda` (`1.0.6`): cold `19.805 ms`, warm `p50=8.354 ms` (`p95=9.198 ms`), `29.31 MB` RSS, `C=4` `118.702 ms / 28.05 MB`, `C=8` `235.089 ms / 30.06 MB` (`isolated=false`).
-    - `playwrightChromium` (`1.48.0 / 130.0.6723.31`): cold `572.943 ms`, warm `p50=542.663 ms` (`p95=545.608 ms`), `600.18 MB` RSS, `C=4` `611.342 ms / 937.2 MB`, `C=8` `649.273 ms / 1,386.67 MB` (`isolated=true`).
-    - `firefoxBiDi` (`Mozilla Firefox 136.0`): cold `1,916.081 ms`, warm `p50=50.835 ms` (`p95=97.353 ms`), `2,118.41 MB` peak RSS, `C=4` `356.745 ms / 1,327.75 MB`, `C=8` `664.04 ms / 2,118.41 MB` (`isolated=true`).
-  - **Bottom Pixel Footnote (`visionCuaFootnote`)**: `Chromium 130.0.6723.31` `1280x720` PNG capture `p50=66.497 ms` (`110,361` bytes PNG / `147,148` bytes Base64; `1,105` OpenAI / `1,229` Anthropic tile tokens/step).
+    - `cairnTier0`: cold `2.674 ms`, warm `p50=1.184 ms`, `88.5 MB` RSS, `C=4` `4.393 ms`, `C=8` `6.243 ms` (`isolated=true`).
+    - `cairnTier1`: cold `101.813 ms`, warm `p50=97.54 ms`, `298.57 MB` RSS, `C=4` `163.109 ms`, `C=8` `208.939 ms` (`isolated=true`).
+    - `lightpanda` (`1.0.6`): cold `19.46 ms`, warm `p50=7.812 ms`, `29.2 MB` RSS, `C=4` `104.617 ms`, `C=8` `255.061 ms` (`isolated=false`).
+    - `playwrightChromium` (`1.48.0 / 130.0.6723.31`): cold `578.773 ms`, warm `p50=543.444 ms`, `607.53 MB` RSS, `C=4` `625.021 ms`, `C=8` `678.965 ms` (`isolated=true`).
+    - `firefoxBiDi` (`Mozilla Firefox 136.0`): cold `1,970.864 ms`, warm `p50=90.147 ms`, `2,108.96 MB` peak RSS, `C=4` `519.63 ms`, `C=8` `809.887 ms` (`isolated=true`).
+  - **Bottom Pixel Footnote (`visionCuaFootnote`)**: `Chromium 130.0.6723.31` `1280x720` PNG capture `p50=66.023 ms` (`110,361` bytes PNG / `147,148` bytes Base64; `1,105` OpenAI / `1,229` Anthropic tile tokens/step).
 - **WebArena-Verified Multi-Domain Archetypes (`npm run bench:webarena -- --adapter webarena-archetypes --repeat 3 --compare-all --out scripts/bench/artifacts/webarena-archetypes-latest.json`)**:
-  - **6-Competitor 16-Archetype Breakdown**: `cairn` `16/16` (`100%`, `medianStep=4.591 ms`, `p95=44.034 ms`, `1,330 tok`, `573.344 ms` wall), `@playwright/mcp` `14/16` (`87.5%`, `medianStep=20.152 ms`, `6,695 tok`, `16,990.92 ms` wall), `stagehand` `14/16` (`87.5%`, `medianStep=6.904 ms`, `3,827 tok`, `2,237.118 ms` wall), `browser-use` `14/16` (`87.5%`, `medianStep=40.776 ms`, `2,784 tok`, `18,097.394 ms` wall), `lightpanda-cdp` `14/16` (`87.5%`, `medianStep=0.752 ms`, `3,365 tok`, `2,625.542 ms` wall), `chrome-devtools-mcp` `13/16` (`81.25%`, `medianStep=105.195 ms`, `4,690 tok`, `36,599.371 ms` wall).
+  - **6-Competitor 16-Archetype Breakdown**: `cairn` **`16/16` (`100%`, `medianStep=3.572 ms`, `p95=41.307 ms`, `1,330 tok`, `561.167 ms` wall)** vs `@playwright/mcp` `14/16` (`87.5%`, `medianStep=22.911 ms`, `6,695 tok`, `17,199.445 ms` wall), `stagehand` `14/16` (`87.5%`, `medianStep=21.852 ms`, `3,827 tok`, `5,092.341 ms` wall), `browser-use` `14/16` (`87.5%`, `medianStep=105.509 ms`, `2,784 tok`, `21,938.72 ms` wall), `lightpanda-cdp` `14/16` (`87.5%`, `medianStep=1.203 ms`, `3,365 tok`, `3,288.465 ms` wall), `chrome-devtools-mcp` `13/16` (`81.25%`, `medianStep=108.367 ms`, `4,690 tok`, `37,297.247 ms` wall).
+  - **Cold vs Warm Replay (`48/48` passes across 3 repeats x 16 tasks)**: `cairnCold` `p50=97.405 ms` / `5,202` total tokens (`12` Tier-0, `36` Tier-1, `6/6` CoW fork + covert injection checks) -> `cairnWarm` **`p50=14.036 ms`** (**`6.94x`** faster, `4,192` total tokens, `12` Tier-0, `16` Tier-1, `20` `causal-playbook-v2`).
