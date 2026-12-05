@@ -1705,7 +1705,7 @@ export function evaluateEscalationSignals(
   ).length;
 
   // 2b. HTTP 200 Bot / Cookie / PoW interstitials (content-density gated)
-  if (visibleChars < 600 && interactiveCount <= 10) {
+  if (visibleChars < 1600 && interactiveCount <= 12) {
     const htmlWithoutNoscript = html
       .replace(/<!--[\s\S]*?-->/g, "")
       .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, "");
@@ -1713,22 +1713,37 @@ export function evaluateEscalationSignals(
       /<meta\b[^>]*\bhttp-equiv\s*=\s*(?:"\s*refresh\s*"|'\s*refresh\s*'|refresh\b)[^>]*>/i.test(
         htmlWithoutNoscript,
       );
-    const visibleCorpus = `${parsed?.title ?? ""}\n${parsed?.cleanText ?? ""}`;
+    const titleText = (parsed?.title ?? "").trim();
+    const visibleCorpus = `${titleText}\n${parsed?.cleanText ?? ""}`;
+    const isLowDensity = visibleChars < 600 && interactiveCount <= 10;
     const interstitialSignals: string[] = [];
 
-    if (
+    const hasExactTitleBotCheck =
       (execScripts.hasExecutableScript || hasMetaRefresh) &&
-      BOT_INTERSTITIAL_PATTERNS.some((re) => re.test(visibleCorpus))
-    ) {
+      /^(?:making sure you(?:'|’)?re not a bot|checking (?:your browser|if you are a bot|that you are human))(?:[!.]|\.{3})?$/i.test(
+        titleText,
+      );
+    const hasBodyBotCheck =
+      isLowDensity &&
+      (execScripts.hasExecutableScript || hasMetaRefresh) &&
+      BOT_INTERSTITIAL_PATTERNS.some((re) => re.test(visibleCorpus));
+    if (hasExactTitleBotCheck || hasBodyBotCheck) {
       interstitialSignals.push("interstitial:bot_check");
     }
 
-    const hasAnubisPow = /\banubis_challenge\b/i.test(execScriptCorpus);
+    const hasAnubisPow =
+      execScripts.hasExecutableScript &&
+      (/<script\b[^>]*\bid\s*=\s*(?:"|')?anubis_challenge(?:"|')?\b/i.test(
+        htmlWithoutNoscript,
+      ) ||
+        (isLowDensity && /\banubis_challenge\b/i.test(execScriptCorpus)));
     const hasSubtlePow =
+      isLowDensity &&
       /\bcrypto\.subtle\.digest\b/i.test(execScriptCorpus) &&
       (/\bdocument\.cookie\b/i.test(execScriptCorpus) ||
         /\blocation\.reload\b/i.test(execScriptCorpus));
     const hasCookieReload =
+      isLowDensity &&
       visibleChars < 250 &&
       /\bdocument\.cookie\s*=[^=]/i.test(execScriptCorpus) &&
       /\blocation\.(?:reload|replace)\b/i.test(execScriptCorpus);
@@ -1736,7 +1751,12 @@ export function evaluateEscalationSignals(
       interstitialSignals.push("interstitial:js_pow_or_cookie_gate");
     }
 
-    if (hasMetaRefresh && visibleChars < 120 && interactiveCount <= 2) {
+    if (
+      isLowDensity &&
+      hasMetaRefresh &&
+      visibleChars < 120 &&
+      interactiveCount <= 2
+    ) {
       interstitialSignals.push("interstitial:meta_refresh_gate");
     }
 

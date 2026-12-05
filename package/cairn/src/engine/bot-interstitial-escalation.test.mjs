@@ -570,3 +570,36 @@ test("HybridEngineRouter routes PoW/cookie interstitials directly to chrome-cdp,
     await router.dispose();
   }
 });
+
+test("bot interstitial: detects JSON-payload Anubis PoW page with 900-char explanatory text", () => {
+  const explanation =
+    "You are seeing this because the administrator of this website has set up a proof-of-work verification step to protect the server against aggressive automated scrapers that overwhelm shared infrastructure. ".repeat(
+      4,
+    );
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+  <title>Making sure you&#39;re not a bot!</title>
+  <script id="anubis_challenge" type="application/json">{"rules":{"algorithm":"fast","difficulty":5}}</script>
+</head>
+<body>
+  <main>
+    <h1>Making sure you&#39;re not a bot!</h1>
+    <p>Loading...</p>
+    <details><summary>Why am I seeing this?</summary><p>${explanation}</p></details>
+    <script defer type="module" src="/static/js/main.mjs"></script>
+  </main>
+</body>
+</html>`;
+  const decision = evaluateEscalationSignals({
+    url: "https://git.example.org/",
+    html,
+    httpStatus: 200,
+    headers: { "content-type": "text/html; charset=utf-8" },
+  });
+  assert.equal(decision.shouldEscalate, true);
+  assert.equal(decision.reason, "waf_challenge");
+  assert.equal(decision.recommendedTarget, "chrome-cdp");
+  assert.ok(decision.signals.includes("interstitial:bot_check"));
+  assert.ok(decision.signals.includes("interstitial:js_pow_or_cookie_gate"));
+});
