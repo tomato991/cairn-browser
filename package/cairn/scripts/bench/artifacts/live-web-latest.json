@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0",
-  "cairnVersion": "1.1.0",
-  "timestamp": "2026-12-04T23:29:48.685Z",
+  "cairnVersion": "1.3.0",
+  "timestamp": "2026-12-05T08:01:08.522Z",
   "mode": "live",
   "status": "ok",
   "liveNetworkVerified": true,
@@ -19,7 +19,7 @@
     "requireNetwork": true,
     "allowLoopback": false,
     "allowPrivateNetwork": false,
-    "proxy": "http://127.0.0.1:7890"
+    "proxy": null
   },
   "preflight": {
     "checked": true,
@@ -30,80 +30,72 @@
         "url": "https://example.com/",
         "ok": true,
         "status": 200,
-        "elapsedMs": 369,
+        "elapsedMs": 387.43,
         "error": null
       },
       {
         "url": "https://www.iana.org/domains/reserved",
         "ok": true,
         "status": 200,
-        "elapsedMs": 364.06,
+        "elapsedMs": 660.86,
         "error": null
       }
     ]
   },
   "counts": {
     "total": 32,
-    "succeeded": 27,
-    "ok": 26,
+    "succeeded": 25,
+    "ok": 24,
     "escalated_ok": 1,
-    "waf_or_challenge": 5,
+    "empty_dom": 0,
+    "waf_or_challenge": 7,
     "network_error": 0,
     "timeout": 0
   },
   "routing": {
-    "tier0Final": 26,
-    "tier1Final": 1,
-    "tier2Final": 5,
+    "tier0Final": 24,
+    "tier1Final": 0,
+    "tier2Final": 8,
     "byFinalEngine": {
-      "fast-http": 26,
-      "remote-cdp": 5,
-      "worker-spa": 1
+      "fast-http": 24,
+      "remote-cdp": 8
     },
-    "escalatedCount": 6,
-    "escalationRate": 0.1875
+    "escalatedCount": 8,
+    "escalationRate": 0.25
   },
   "latencyMs": {
     "overall": {
       "samples": 32,
-      "meanMs": 1121.196,
-      "p50Ms": 632.35,
-      "p95Ms": 4855.24,
-      "minMs": 81.18,
-      "maxMs": 5402.8
+      "meanMs": 2080.842,
+      "p50Ms": 781.75,
+      "p95Ms": 8687.68,
+      "minMs": 156.58,
+      "maxMs": 10868.62
     },
     "succeededOnly": {
-      "samples": 27,
-      "meanMs": 601.154,
-      "p50Ms": 595.68,
-      "p95Ms": 1200.22,
-      "minMs": 81.18,
-      "maxMs": 1435.19
+      "samples": 25,
+      "meanMs": 811.667,
+      "p50Ms": 656.22,
+      "p95Ms": 1950.61,
+      "minMs": 156.58,
+      "maxMs": 2184.45
     },
     "byFinalEngine": {
       "fast-http": {
-        "samples": 26,
-        "meanMs": 595.838,
-        "p50Ms": 594.47,
-        "p95Ms": 1200.22,
-        "minMs": 81.18,
-        "maxMs": 1435.19
+        "samples": 24,
+        "meanMs": 764.211,
+        "p50Ms": 647.3,
+        "p95Ms": 1600,
+        "minMs": 156.58,
+        "maxMs": 2184.45
       },
       "remote-cdp": {
-        "samples": 5,
-        "meanMs": 3929.424,
-        "p50Ms": 4271.99,
-        "p95Ms": 5402.8,
-        "minMs": 2189.21,
-        "maxMs": 5402.8
-      },
-      "worker-spa": {
-        "samples": 1,
-        "meanMs": 739.36,
-        "p50Ms": 739.36,
-        "p95Ms": 739.36,
-        "minMs": 739.36,
-        "maxMs": 739.36
+        "samples": 8,
+        "meanMs": 6030.733,
+        "p50Ms": 6417.43,
+        "p95Ms": 10868.62,
+        "minMs": 1950.61,
+        "maxMs": 10868.62
       }
     }
   },
@@ -113,6 +105,7 @@
       "succeeded": 5,
       "ok": 5,
       "escalated_ok": 0,
+      "empty_dom": 0,
       "waf_or_challenge": 0,
       "network_error": 0,
       "timeout": 0,
@@ -130,19 +123,19 @@
       "latencyMs": {
         "overall": {
           "samples": 5,
-          "meanMs": 661.77,
-          "p50Ms": 851.52,
-          "p95Ms": 872.89,
-          "minMs": 92.19,
-          "maxMs": 872.89
+          "meanMs": 720.652,
+          "p50Ms": 739.12,
+          "p95Ms": 1064.79,
+          "minMs": 156.58,
+          "maxMs": 1064.79
         },
         "succeededOnly": {
           "samples": 5,
-          "meanMs": 661.77,
-          "p50Ms": 851.52,
-          "p95Ms": 872.89,
-          "minMs": 92.19,
-          "maxMs": 872.89
+          "meanMs": 720.652,
+          "p50Ms": 739.12,
+          "p95Ms": 1064.79,
+          "minMs": 156.58,
+          "maxMs": 1064.79
         }
       }
     },
@@ -151,6 +144,7 @@
       "succeeded": 7,
       "ok": 7,
       "escalated_ok": 0,
+      "empty_dom": 0,
       "waf_or_challenge": 0,
       "network_error": 0,
       "timeout": 0,
@@ -168,58 +162,59 @@
       "latencyMs": {
         "overall": {
           "samples": 7,
-          "meanMs": 405.267,
-          "p50Ms": 324.88,
-          "p95Ms": 616.54,
-          "minMs": 81.18,
-          "maxMs": 616.54
+          "meanMs": 542.563,
+          "p50Ms": 557.05,
+          "p95Ms": 808.5,
+          "minMs": 299.33,
+          "maxMs": 808.5
         },
         "succeededOnly": {
           "samples": 7,
-          "meanMs": 405.267,
-          "p50Ms": 324.88,
-          "p95Ms": 616.54,
-          "minMs": 81.18,
-          "maxMs": 616.54
+          "meanMs": 542.563,
+          "p50Ms": 557.05,
+          "p95Ms": 808.5,
+          "minMs": 299.33,
+          "maxMs": 808.5
         }
       }
     },
     "dev-platform": {
       "total": 5,
-      "succeeded": 4,
-      "ok": 4,
+      "succeeded": 2,
+      "ok": 2,
       "escalated_ok": 0,
-      "waf_or_challenge": 1,
+      "empty_dom": 0,
+      "waf_or_challenge": 3,
       "network_error": 0,
       "timeout": 0,
-      "successRate": 0.8,
+      "successRate": 0.4,
       "routing": {
-        "tier0Final": 4,
+        "tier0Final": 2,
         "tier1Final": 0,
-        "tier2Final": 1,
+        "tier2Final": 3,
         "byFinalEngine": {
-          "fast-http": 4,
-          "remote-cdp": 1
+          "fast-http": 2,
+          "remote-cdp": 3
         },
-        "escalatedCount": 1,
-        "escalationRate": 0.2
+        "escalatedCount": 3,
+        "escalationRate": 0.6
       },
       "latencyMs": {
         "overall": {
           "samples": 5,
-          "meanMs": 1265.892,
-          "p50Ms": 1200.22,
-          "p95Ms": 2189.21,
-          "minMs": 503.05,
-          "maxMs": 2189.21
+          "meanMs": 4542.958,
+          "p50Ms": 2126.15,
+          "p95Ms": 10868.62,
+          "minMs": 1480.17,
+          "maxMs": 10868.62
         },
         "succeededOnly": {
-          "samples": 4,
-          "meanMs": 1035.063,
-          "p50Ms": 1001.79,
-          "p95Ms": 1435.19,
-          "minMs": 503.05,
-          "maxMs": 1435.19
+          "samples": 2,
+          "meanMs": 1540.085,
+          "p50Ms": 1480.17,
+          "p95Ms": 1600,
+          "minMs": 1480.17,
+          "maxMs": 1600
         }
       }
     },
@@ -228,18 +223,18 @@
       "succeeded": 4,
       "ok": 3,
       "escalated_ok": 1,
+      "empty_dom": 0,
       "waf_or_challenge": 1,
       "network_error": 0,
       "timeout": 0,
       "successRate": 0.8,
       "routing": {
         "tier0Final": 3,
-        "tier1Final": 1,
-        "tier2Final": 1,
+        "tier1Final": 0,
+        "tier2Final": 2,
         "byFinalEngine": {
           "fast-http": 3,
-          "remote-cdp": 1,
-          "worker-spa": 1
+          "remote-cdp": 2
         },
         "escalatedCount": 2,
         "escalationRate": 0.4
@@ -247,19 +242,19 @@
       "latencyMs": {
         "overall": {
           "samples": 5,
-          "meanMs": 1145.112,
-          "p50Ms": 739.36,
-          "p95Ms": 2927.88,
-          "minMs": 635.36,
-          "maxMs": 2927.88
+          "meanMs": 1973.498,
+          "p50Ms": 1950.61,
+          "p95Ms": 4346.32,
+          "minMs": 371.79,
+          "maxMs": 4346.32
         },
         "succeededOnly": {
           "samples": 4,
-          "meanMs": 699.42,
-          "p50Ms": 660.34,
-          "p95Ms": 762.62,
-          "minMs": 635.36,
-          "maxMs": 762.62
+          "meanMs": 1380.293,
+          "p50Ms": 1014.32,
+          "p95Ms": 2184.45,
+          "minMs": 371.79,
+          "maxMs": 2184.45
         }
       }
     },
@@ -268,6 +263,7 @@
       "succeeded": 6,
       "ok": 6,
       "escalated_ok": 0,
+      "empty_dom": 0,
       "waf_or_challenge": 0,
       "network_error": 0,
       "timeout": 0,
@@ -285,19 +281,19 @@
       "latencyMs": {
         "overall": {
           "samples": 6,
-          "meanMs": 346.927,
-          "p50Ms": 340.51,
-          "p95Ms": 424.52,
-          "minMs": 309.65,
-          "maxMs": 424.52
+          "meanMs": 579.397,
+          "p50Ms": 531.77,
+          "p95Ms": 781.75,
+          "minMs": 326.88,
+          "maxMs": 781.75
         },
         "succeededOnly": {
           "samples": 6,
-          "meanMs": 346.927,
-          "p50Ms": 340.51,
-          "p95Ms": 424.52,
-          "minMs": 309.65,
-          "maxMs": 424.52
+          "meanMs": 579.397,
+          "p50Ms": 531.77,
+          "p95Ms": 781.75,
+          "minMs": 326.88,
+          "maxMs": 781.75
         }
       }
     },
@@ -306,6 +302,7 @@
       "succeeded": 1,
       "ok": 1,
       "escalated_ok": 0,
+      "empty_dom": 0,
       "waf_or_challenge": 3,
       "network_error": 0,
       "timeout": 0,
@@ -324,19 +321,19 @@
       "latencyMs": {
         "overall": {
           "samples": 4,
-          "meanMs": 3898.995,
-          "p50Ms": 4271.99,
-          "p95Ms": 5402.8,
-          "minMs": 1065.95,
-          "maxMs": 5402.8
+          "meanMs": 5781.768,
+          "p50Ms": 6417.43,
+          "p95Ms": 8687.68,
+          "minMs": 812.76,
+          "maxMs": 8687.68
         },
         "succeededOnly": {
           "samples": 1,
-          "meanMs": 1065.95,
-          "p50Ms": 1065.95,
-          "p95Ms": 1065.95,
-          "minMs": 1065.95,
-          "maxMs": 1065.95
+          "meanMs": 812.76,
+          "p50Ms": 812.76,
+          "p95Ms": 812.76,
+          "minMs": 812.76,
+          "maxMs": 812.76
         }
       }
     }
@@ -345,17 +342,17 @@
     "tier0Count": 32,
     "tier1Count": 1,
     "tier0ToTier1Count": 1,
-    "tier1ToTier2Count": 0,
-    "remoteCdpCount": 5,
+    "tier1ToTier2Count": 1,
+    "remoteCdpCount": 8,
     "firefoxBiDiCount": 0,
     "externalProcCount": 0,
-    "escalatedCount": 6,
+    "escalatedCount": 9,
     "directChromeCount": 0,
     "forkCount": 0,
     "avgForkMs": 0,
-    "totalEscalationMs": 16923,
-    "avgEscalationMs": 2820.5,
-    "savedMemoryMbEst": 4815,
+    "totalEscalationMs": 41428,
+    "avgEscalationMs": 4603.11,
+    "savedMemoryMbEst": 4320,
     "escalationHistory": [
       {
         "fromEngine": "fast-http",
@@ -363,7 +360,29 @@
         "reason": "human_gate",
         "detail": "Human verification / CAPTCHA gate detected (captcha:recaptcha)",
         "url": "https://gitlab.com/explore/projects/active",
-        "elapsedMs": 1506,
+        "elapsedMs": 6059,
+        "cookiesTransferred": 10,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "remote-cdp",
+        "reason": "waf_challenge",
+        "detail": "Bot / cookie / PoW interstitial detected (interstitial:js_pow_or_cookie_gate)",
+        "url": "https://codeberg.org/explore/repos",
+        "elapsedMs": 1105,
+        "cookiesTransferred": 10,
+        "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "fast-http",
+        "toEngine": "remote-cdp",
+        "reason": "waf_challenge",
+        "detail": "Bot / cookie / PoW interstitial detected (interstitial:bot_check, interstitial:js_pow_or_cookie_gate)",
+        "url": "https://git.kernel.org/",
+        "elapsedMs": 10097,
         "cookiesTransferred": 11,
         "originsTransferred": 0,
         "draftInputsTransferred": 0
@@ -374,8 +393,8 @@
         "reason": "waf_challenge",
         "detail": "WAF / bot challenge detected (header:cf-mitigated, cloudflare:challenge_platform, cloudflare:just_a_moment)",
         "url": "https://www.npmjs.com/package/acorn",
-        "elapsedMs": 2603,
-        "cookiesTransferred": 13,
+        "elapsedMs": 3218,
+        "cookiesTransferred": 12,
         "originsTransferred": 0,
         "draftInputsTransferred": 0
       },
@@ -385,9 +404,20 @@
         "reason": "empty_interactive_tree",
         "detail": "Empty interactive tree with <noscript> fallback",
         "url": "https://crates.io/crates/serde",
-        "elapsedMs": 285,
-        "cookiesTransferred": 13,
+        "elapsedMs": 388,
+        "cookiesTransferred": 12,
         "originsTransferred": 0,
+        "draftInputsTransferred": 0
+      },
+      {
+        "fromEngine": "worker-spa",
+        "toEngine": "remote-cdp",
+        "reason": "empty_interactive_tree",
+        "detail": "Worker SPA settled with empty DOM post-quiescence (nodes=0, visibleChars=0, interactive=0, scriptErrors=0)",
+        "url": "https://crates.io/crates/serde",
+        "elapsedMs": 806,
+        "cookiesTransferred": 12,
+        "originsTransferred": 1,
         "draftInputsTransferred": 0
       },
       {
@@ -396,8 +426,8 @@
         "reason": "human_gate",
         "detail": "Human verification / CAPTCHA gate detected (captcha:recaptcha, captcha:sitekey)",
         "url": "https://www.githubstatus.com/",
-        "elapsedMs": 4880,
-        "cookiesTransferred": 13,
+        "elapsedMs": 6846,
+        "cookiesTransferred": 12,
         "originsTransferred": 0,
         "draftInputsTransferred": 0
       },
@@ -407,8 +437,8 @@
         "reason": "human_gate",
         "detail": "Human verification / CAPTCHA gate detected (captcha:recaptcha, captcha:sitekey)",
         "url": "https://status.npmjs.org/",
-        "elapsedMs": 3741,
-        "cookiesTransferred": 13,
+        "elapsedMs": 7668,
+        "cookiesTransferred": 12,
         "originsTransferred": 0,
         "draftInputsTransferred": 0
       },
@@ -418,8 +448,8 @@
         "reason": "human_gate",
         "detail": "Human verification / CAPTCHA gate detected (captcha:recaptcha, captcha:sitekey)",
         "url": "https://status.python.org/",
-        "elapsedMs": 3908,
-        "cookiesTransferred": 13,
+        "elapsedMs": 5241,
+        "cookiesTransferred": 12,
         "originsTransferred": 0,
         "draftInputsTransferred": 0
       }
@@ -441,7 +471,7 @@
       "outcome": "ok",
       "httpStatus": 200,
       "title": "Example Domain",
-      "elapsedMs": 92.19,
+      "elapsedMs": 156.58,
       "nodeCount": 1,
       "estimatedTokens": 74,
       "error": null
@@ -461,7 +491,7 @@
       "outcome": "ok",
       "httpStatus": 200,
       "title": "Web browser - Wikipedia",
-      "elapsedMs": 859.9,
+      "elapsedMs": 986.55,
       "nodeCount": 1533,
       "estimatedTokens": 32325,
       "error": null
@@ -481,9 +511,9 @@
       "outcome": "ok",
       "httpStatus": 200,
       "title": "Hacker News",
-      "elapsedMs": 632.35,
+      "elapsedMs": 656.22,
       "nodeCount": 299,
-      "estimatedTokens": 6659,
+      "estimatedTokens": 6736,
       "error": null
     },
     {
@@ -501,9 +531,9 @@
       "outcome": "ok",
       "httpStatus": 200,
       "title": "Lobsters",
-      "elapsedMs": 851.52,
-      "nodeCount": 285,
-      "estimatedTokens": 4807,
+      "elapsedMs": 739.12,
+      "nodeCount": 286,
+      "estimatedTokens": 4791,
       "error": null
     },
     {
@@ -521,7 +551,7 @@
       "outcome": "ok",
       "httpStatus": 200,
       "title": "RFC 9110: HTTP Semantics",
-      "elapsedMs": 872.89,
+      "elapsedMs": 1064.79,
       "nodeCount": 6490,
       "estimatedTokens": 120359,
       "error": null
@@ -541,7 +571,7 @@
       "outcome": "ok",
       "httpStatus": 200,
       "title": "IANA-managed Reserved Domains",
-      "elapsedMs": 81.18,
+      "elapsedMs": 299.33,
       "nodeCount": 125,
       "estimatedTokens": 2199,
       "error": null
@@ -561,7 +591,7 @@
       "outcome": "ok",
       "httpStatus": 200,
       "title": "HTML: HyperText Markup Language | MDN",
-      "elapsedMs": 324.88,
+      "elapsedMs": 417.39,
       "nodeCount": 547,
       "estimatedTokens": 10448,
       "error": null
@@ -581,7 +611,7 @@
       "outcome": "ok",
       "httpStatus": 200,
       "title": "Node.js — Run JavaScript Everywhere",
-      "elapsedMs": 594.47,
+      "elapsedMs": 640.41,
       "nodeCount": 131,
       "estimatedTokens": 2097,
       "error": null
@@ -601,7 +631,7 @@
       "outcome": "ok",
       "httpStatus": 200,
       "title": "GitHub Docs",
-      "elapsedMs": 320.49,
+      "elapsedMs": 464.82,
       "nodeCount": 95,
       "estimatedTokens": 1621,
       "error": null
@@ -621,7 +651,7 @@
       "outcome": "ok",
       "httpStatus": 200,
       "title": "Python 3.15.2 documentation",
-      "elapsedMs": 303.63,
+      "elapsedMs": 557.05,
       "nodeCount": 127,
       "estimatedTokens": 2328,
       "error": null
@@ -641,7 +671,7 @@
       "outcome": "ok",
       "httpStatus": 200,
       "title": "Rust Programming Language",
-      "elapsedMs": 616.54,
+      "elapsedMs": 610.44,
       "nodeCount": 76,
       "estimatedTokens": 1972,
       "error": null
@@ -661,7 +691,7 @@
       "outcome": "ok",
       "httpStatus": 200,
       "title": "Documentation - The Go Programming Language",
-      "elapsedMs": 595.68,
+      "elapsedMs": 808.5,
       "nodeCount": 339,
       "estimatedTokens": 8343,
       "error": null
@@ -681,9 +711,9 @@
       "outcome": "ok",
       "httpStatus": 200,
       "title": "Explore GitHub · GitHub",
-      "elapsedMs": 1435.19,
-      "nodeCount": 378,
-      "estimatedTokens": 7535,
+      "elapsedMs": 1600,
+      "nodeCount": 394,
+      "estimatedTokens": 7775,
       "error": null
     },
     {
@@ -701,9 +731,9 @@
       "outcome": "ok",
       "httpStatus": 200,
       "title": "Trending repositories on GitHub today · GitHub",
-      "elapsedMs": 1200.22,
-      "nodeCount": 1302,
-      "estimatedTokens": 19568,
+      "elapsedMs": 1480.17,
+      "nodeCount": 1315,
+      "estimatedTokens": 19799,
       "error": null
     },
     {
@@ -722,7 +752,7 @@
       "outcome": "waf_or_challenge",
       "httpStatus": 200,
       "title": "Explore projects · GitLab",
-      "elapsedMs": 2189.21,
+      "elapsedMs": 6639.85,
       "nodeCount": 0,
       "estimatedTokens": 0,
       "error": "Challenge/block detected (human_gate); skipped without bypass"
@@ -733,19 +763,20 @@
       "url": "https://codeberg.org/explore/repos",
       "finalUrl": "https://codeberg.org/explore/repos",
       "initialEngine": "fast-http",
-      "finalEngine": "fast-http",
-      "escalated": false,
+      "finalEngine": "remote-cdp",
+      "escalated": true,
       "escalationPath": [
-        "fast-http"
+        "fast-http",
+        "remote-cdp"
       ],
-      "escalationReason": null,
-      "outcome": "ok",
+      "escalationReason": "waf_challenge",
+      "outcome": "waf_or_challenge",
       "httpStatus": 200,
-      "title": "Cookie monster!",
-      "elapsedMs": 1001.79,
-      "nodeCount": 1,
-      "estimatedTokens": 13,
-      "error": null
+      "title": "And exit. --info-path Print the.",
+      "elapsedMs": 2126.15,
+      "nodeCount": 0,
+      "estimatedTokens": 0,
+      "error": "Challenge/block detected (waf_challenge); skipped without bypass"
     },
     {
       "id": "kernel-git",
@@ -753,19 +784,20 @@
       "url": "https://git.kernel.org/",
       "finalUrl": "https://git.kernel.org/",
       "initialEngine": "fast-http",
-      "finalEngine": "fast-http",
-      "escalated": false,
+      "finalEngine": "remote-cdp",
+      "escalated": true,
       "escalationPath": [
-        "fast-http"
+        "fast-http",
+        "remote-cdp"
       ],
-      "escalationReason": null,
-      "outcome": "ok",
+      "escalationReason": "waf_challenge",
+      "outcome": "waf_or_challenge",
       "httpStatus": 200,
-      "title": "Making sure you're not a bot!",
-      "elapsedMs": 503.05,
-      "nodeCount": 9,
-      "estimatedTokens": 220,
-      "error": null
+      "title": "Oh noes!",
+      "elapsedMs": 10868.62,
+      "nodeCount": 0,
+      "estimatedTokens": 0,
+      "error": "Challenge/block detected (waf_challenge); skipped without bypass"
     },
     {
       "id": "pypi-requests",
@@ -782,9 +814,9 @@
       "outcome": "ok",
       "httpStatus": 200,
       "title": "requests · PyPI",
-      "elapsedMs": 660.34,
+      "elapsedMs": 371.79,
       "nodeCount": 1026,
-      "estimatedTokens": 18886,
+      "estimatedTokens": 18887,
       "error": null
     },
     {
@@ -803,7 +835,7 @@
       "outcome": "waf_or_challenge",
       "httpStatus": 403,
       "title": "Just a moment...",
-      "elapsedMs": 2927.88,
+      "elapsedMs": 4346.32,
       "nodeCount": 0,
       "estimatedTokens": 0,
       "error": "Challenge/block detected (http_status_403); skipped without bypass"
@@ -814,19 +846,20 @@
       "url": "https://crates.io/crates/serde",
       "finalUrl": "https://crates.io/crates/serde",
       "initialEngine": "fast-http",
-      "finalEngine": "worker-spa",
+      "finalEngine": "remote-cdp",
       "escalated": true,
       "escalationPath": [
         "fast-http",
-        "worker-spa"
+        "worker-spa",
+        "remote-cdp"
       ],
       "escalationReason": "empty_interactive_tree",
       "outcome": "escalated_ok",
       "httpStatus": 200,
       "title": "crates.io: Rust Package Registry",
-      "elapsedMs": 739.36,
-      "nodeCount": 0,
-      "estimatedTokens": 0,
+      "elapsedMs": 1950.61,
+      "nodeCount": 1,
+      "estimatedTokens": 98,
       "error": null
     },
     {
@@ -844,7 +877,7 @@
       "outcome": "ok",
       "httpStatus": 200,
       "title": "http package - net/http - Go Packages",
-      "elapsedMs": 762.62,
+      "elapsedMs": 2184.45,
       "nodeCount": 2648,
       "estimatedTokens": 58283,
       "error": null
@@ -864,9 +897,9 @@
       "outcome": "ok",
       "httpStatus": 200,
       "title": "rails | RubyGems.org | your community gem host",
-      "elapsedMs": 635.36,
+      "elapsedMs": 1014.32,
       "nodeCount": 157,
-      "estimatedTokens": 2717,
+      "estimatedTokens": 2715,
       "error": null
     },
     {
@@ -884,7 +917,7 @@
       "outcome": "ok",
       "httpStatus": 200,
       "title": "React",
-      "elapsedMs": 354.62,
+      "elapsedMs": 647.3,
       "nodeCount": 211,
       "estimatedTokens": 4832,
       "error": null
@@ -904,7 +937,7 @@
       "outcome": "ok",
       "httpStatus": 200,
       "title": "Vue.js - The Progressive JavaScript Framework | Vue.js",
-      "elapsedMs": 309.65,
+      "elapsedMs": 781.75,
       "nodeCount": 154,
       "estimatedTokens": 2510,
       "error": null
@@ -924,7 +957,7 @@
       "outcome": "ok",
       "httpStatus": 200,
       "title": "Svelte • Web development for the rest of us",
-      "elapsedMs": 310.09,
+      "elapsedMs": 531.77,
       "nodeCount": 142,
       "estimatedTokens": 2252,
       "error": null
@@ -944,7 +977,7 @@
       "outcome": "ok",
       "httpStatus": 200,
       "title": "Vite | Next Generation Frontend Tooling",
-      "elapsedMs": 424.52,
+      "elapsedMs": 326.88,
       "nodeCount": 138,
       "estimatedTokens": 2901,
       "error": null
@@ -964,7 +997,7 @@
       "outcome": "ok",
       "httpStatus": 200,
       "title": "Home • Angular",
-      "elapsedMs": 340.51,
+      "elapsedMs": 690.5,
       "nodeCount": 76,
       "estimatedTokens": 2007,
       "error": null
@@ -984,7 +1017,7 @@
       "outcome": "ok",
       "httpStatus": 200,
       "title": "Nuxt: The Full-Stack Vue Framework",
-      "elapsedMs": 342.17,
+      "elapsedMs": 498.18,
       "nodeCount": 178,
       "estimatedTokens": 3428,
       "error": null
@@ -1005,7 +1038,7 @@
       "outcome": "waf_or_challenge",
       "httpStatus": 200,
       "title": "GitHub Status",
-      "elapsedMs": 5402.8,
+      "elapsedMs": 7209.2,
       "nodeCount": 0,
       "estimatedTokens": 0,
       "error": "Challenge/block detected (human_gate); skipped without bypass"
@@ -1025,9 +1058,9 @@
       "outcome": "ok",
       "httpStatus": 200,
       "title": "Cloudflare Status",
-      "elapsedMs": 1065.95,
-      "nodeCount": 41,
-      "estimatedTokens": 865,
+      "elapsedMs": 812.76,
+      "nodeCount": 38,
+      "estimatedTokens": 733,
       "error": null
     },
     {
@@ -1046,7 +1079,7 @@
       "outcome": "waf_or_challenge",
       "httpStatus": 200,
       "title": "npm Status",
-      "elapsedMs": 4271.99,
+      "elapsedMs": 8687.68,
       "nodeCount": 0,
       "estimatedTokens": 0,
       "error": "Challenge/block detected (human_gate); skipped without bypass"
@@ -1067,7 +1100,7 @@
       "outcome": "waf_or_challenge",
       "httpStatus": 200,
       "title": "Python Infrastructure Status",
-      "elapsedMs": 4855.24,
+      "elapsedMs": 6417.43,
       "nodeCount": 0,
       "estimatedTokens": 0,
       "error": "Challenge/block detected (human_gate); skipped without bypass"

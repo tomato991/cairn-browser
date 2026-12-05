@@ -7,6 +7,7 @@ export type DiffFieldValue = string | number | boolean | null;
 export type DiffNode = {
   key: string;
   backendNodeId?: number;
+  frameId?: string;
   role: string;
   name: string;
   fields?: Record<string, DiffFieldValue>;
@@ -27,6 +28,7 @@ export type ChangedField = { from: DiffFieldValue; to: DiffFieldValue };
 export type DiffEntry = {
   ref: string | null;
   backendNodeId?: number;
+  frameId?: string;
   role: string;
   name: string;
 };
@@ -101,15 +103,43 @@ export function weakNodeKey(
   return `w:${JSON.stringify([parentKey ?? null, role, index])}`;
 }
 
-/** Stable identity key; the document prefix keeps frames/documents apart. */
+/** Stable identity key; document and frame prefixes keep frames apart. */
 export function nodeKey(
   documentKey: string | undefined,
   backendNodeId: number | undefined,
   weakKey: string,
+  frameId?: string,
 ): string {
+  const scope = `${documentKey ?? ""}|${frameId ?? ""}`;
   return backendNodeId === undefined
-    ? `${documentKey ?? ""}|${weakKey}`
-    : `b:${documentKey ?? ""}|${backendNodeId}`;
+    ? `${scope}|${weakKey}`
+    : `b:${scope}|${backendNodeId}`;
+}
+
+export function captureBaseline(input: {
+  seq: number;
+  snapshotId: string;
+  optionsKey: string;
+  documentKey: string;
+  spaEpoch: number;
+  truncated: boolean;
+  nodes: DiffNode[];
+}): DiffBaseline {
+  return {
+    seq: input.seq,
+    snapshotId: input.snapshotId,
+    optionsKey: input.optionsKey,
+    documentKey: input.documentKey,
+    spaEpoch: input.spaEpoch,
+    truncated: input.truncated,
+    nodes: input.nodes.map((node) => ({
+      ...node,
+      ...(node.fields ? { fields: { ...node.fields } } : {}),
+      ...(node.ancestors
+        ? { ancestors: node.ancestors.map((ancestor) => ({ ...ancestor })) }
+        : {}),
+    })),
+  };
 }
 
 export function nodeRef(node: DiffNode): string | null {
@@ -122,6 +152,7 @@ function entry(node: DiffNode): DiffEntry {
     ...(node.backendNodeId === undefined
       ? {}
       : { backendNodeId: node.backendNodeId }),
+    ...(node.frameId === undefined ? {} : { frameId: node.frameId }),
     role: node.role,
     name: node.name,
   };

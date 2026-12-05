@@ -7,6 +7,24 @@ Cairn releases follow SemVer (`1.0.0+`; previously `0.N.M`). The harness API and
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
+## 1.3.0 - 2026-12-05
+
+- **Generic HTTP-200 Bot/PoW Interstitial & Empty-DOM Escalation Hardening (`src/engine/fast-http-engine.ts`, `worker-spa-engine.ts`, `worker-spa-runtime.ts`, `bot-interstitial-escalation.test.mjs`)**:
+  - Added domain-agnostic HTTP-200 bot/cookie/Anubis-PoW interstitial detection (`interstitial:bot_check`, `interstitial:js_pow_or_cookie_gate`) in `evaluateEscalationSignals()`, cleanly classifying `codeberg-explore` and `kernel-git` as `waf_or_challenge` without domain-specific hardcoding or bypass.
+  - Added post-quiescence empty-DOM detection in `WorkerSpaEngine` so blank hydrated shells escalate automatically to Tier-2 (`crates-serde` escalated `fast-http -> worker-spa -> remote-cdp`, achieving `0` `empty_dom` false-greens).
+- **Persistent Diff Baselines & Frame-Scoped Iframe/OOPIF Isolation (`src/linux/diff-baseline-store.ts`, `snapshot-diff.ts`, `snapshot-ax.ts`, `stale-heal.ts`, `host.ts`)**:
+  - Added durable `DiffBaselineStore` (`diff-baselines.json`, atomic `0o700`/`0o600` persistence, LRU `64` entries, `24h` TTL, `2 MiB` cap) so incremental diff baselines survive host restarts.
+  - Scoped diff keys and stale-ref heal fingerprints by `frameId` (`frameId:backendNodeId`) to eliminate cross-frame backend-node-ID collisions across same-process iframes and OOPIFs.
+- **100-Run Self-Healing Playbook Benchmark & Fresh `v1.3.0` Artifacts (`scripts/bench/playbook-heal-100-bench.mjs`, `tests/bench/playbook-heal-100.test.mjs`, `scripts/bench/artifacts/playbook-heal-100-latest.json`, `live-web-latest.json`)**:
+  - Added `npm run bench:playbook-heal` and `tests/bench/*.test.mjs` discovery in `npm test`.
+  - Verified 100-run closed-loop execution (`Run 1` cold record `149.1 ms` -> `Runs 2-50` warm replay `1.49 ms` `p50` -> `Run 51` `401` auto-heal `125.2 ms` -> `Runs 52-100` warm replay `1.26 ms` `p50`, plus `schema_drift` `3`-violation heal in `132.3 ms`): **`32.58x`** amortized speedup (`429.1 ms` vs `13,980.0 ms` baseline), **`88.54x`** warm speedup (`1.34 ms` `p50`, `98/100` hits), and **`87.96%`** token savings (`59,196` tokens saved; `673 -> 68.96` tokens/run) with `0o700`/`0o600` zero-plaintext enforcement.
+  - Re-verified 32-site online `live-web-bench` (`liveNetworkVerified: true`, Tier-2 `remote-cdp`): **`25/32` succeeded** (`24` Tier-0 `fast-http`, `1` Tier-2 `remote-cdp` `escalated_ok`), `7` `waf_or_challenge` (skipped without bypass), **`0` `empty_dom`**, `0` `network_error`, `0` `timeout`; succeeded latency `mean 811.67 ms` / `p50 656.22 ms` / `p95 1950.61 ms`; `4,320 MB` est memory saved.
+- **Automated Linux `.deb` Release CI & 19-Check `cairn doctor` (`.github/workflows/ci.yml`, `src/linux/doctor.ts`, `src/linux/doctor.test.mjs`)**:
+  - Added automated tag-triggered GitHub Release packaging for `cairn` and `cairn-ego-compat` `.deb` artifacts plus `SHA256SUMS` checksums.
+  - Expanded `cairn doctor` to `19` checks with `diff-baseline-store` and `bot-interstitial-escalation` diagnostics.
+- **Full-Stack `1.3.0` Lockstep & Luminous Obsidian SVG Refresh (`src/version.ts`, `package.json`, `package-lock.json`, `cairn-compat/package.json`, `assets/home.html`, `docs/assets/*.svg`, `README.md`, `README.zh-CN.md`)**:
+  - Synchronized `CAIRN_VERSION`, package manifests, `home.html`, `assets.test.mjs`, upgraded Luminous Obsidian SVGs, bilingual READMEs, benchmark docs, and roadmap to `1.3.0`.
+
 ## 1.2.0 - 2026-12-05
 
 - **Plugin CI & Skill Script Sync (`plugins/cairn/skills/ego-browser/scripts/`, `plugins/cairn/tests/claude-plugin-mode-isolation.test.mjs`)**:

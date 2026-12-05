@@ -901,6 +901,7 @@ function emptyReport({
       succeeded: 0,
       ok: 0,
       escalated_ok: 0,
+      empty_dom: 0,
       waf_or_challenge: 0,
       network_error: 0,
       timeout: 0,
@@ -931,6 +932,7 @@ function buildMetricsSummary(results) {
     succeeded: 0,
     ok: 0,
     escalated_ok: 0,
+    empty_dom: 0,
     waf_or_challenge: 0,
     network_error: 0,
     timeout: 0,
@@ -992,6 +994,7 @@ function buildMetricsSummary(results) {
       succeeded: 0,
       ok: 0,
       escalated_ok: 0,
+      empty_dom: 0,
       waf_or_challenge: 0,
       network_error: 0,
       timeout: 0,
@@ -1104,11 +1107,18 @@ async function evaluateSingleTarget({
     const escalationReason = page.escalationHistory.at(-1)?.reason ?? null;
 
     // Inspect status/escalation before snapshot; never attempt to solve/bypass WAF or CAPTCHA.
+    const escalationWafEntry = page.escalationHistory.find(
+      (e) => e.reason === "waf_challenge" || e.reason === "human_gate",
+    );
     const preCheck = isWafOrChallengeResponse({
       status: nav.status,
       title: nav.title ?? "",
       text: "",
-      escalation: nav.escalation ?? null,
+      escalation:
+        nav.escalation ??
+        (escalationWafEntry
+          ? { shouldEscalate: true, reason: escalationWafEntry.reason }
+          : null),
     });
     if (preCheck.matched) {
       return {
@@ -1194,6 +1204,8 @@ async function evaluateSingleTarget({
       };
     }
 
+    const isEmptyDom =
+      snap.nodes.length === 0 && (snap.estimatedTokens ?? 0) === 0;
     return {
       id: target.id,
       category: target.category,
@@ -1204,13 +1216,15 @@ async function evaluateSingleTarget({
       escalated,
       escalationPath,
       escalationReason,
-      outcome: escalated ? "escalated_ok" : "ok",
+      outcome: isEmptyDom ? "empty_dom" : escalated ? "escalated_ok" : "ok",
       httpStatus: nav.status ?? 200,
       title: snap.title || nav.title || "",
       elapsedMs: roundValue(performance.now() - started, 2),
       nodeCount: snap.nodes.length,
       estimatedTokens: snap.estimatedTokens,
-      error: null,
+      error: isEmptyDom
+        ? "Empty DOM extraction (nodeCount=0, estimatedTokens=0)"
+        : null,
     };
   } catch (err) {
     const classified = classifyErrorOutcome(err);
@@ -1232,7 +1246,11 @@ async function evaluateSingleTarget({
       page
     ) {
       const snap = await page.snapshot({ mode: "full" }).catch(() => null);
-      if (snap && (snap.nodes.length > 0 || snap.text.trim().length > 0)) {
+      if (
+        snap &&
+        (snap.nodes.length > 0 || (snap.estimatedTokens ?? 0) > 0) &&
+        snap.text.trim().length > 0
+      ) {
         const challengeCheck = isWafOrChallengeResponse({
           status: 200,
           title: snap.title || "",
@@ -1262,6 +1280,14 @@ async function evaluateSingleTarget({
       }
     }
 
+    const finalEscalationReason = classified.isEscalationUnavailable
+      ? (classified.reason ?? escalationHistory.at(-1)?.reason ?? null)
+      : (escalationHistory.at(-1)?.reason ?? classified.reason ?? null);
+    const isEmptyDomEscalation =
+      classified.isEscalationUnavailable &&
+      classified.reason === "empty_interactive_tree";
+    const outcome = isEmptyDomEscalation ? "empty_dom" : classified.outcome;
+    const isWafOutcome = outcome === "waf_or_challenge";
     return {
       id: target.id,
       category: target.category,
@@ -1271,15 +1297,18 @@ async function evaluateSingleTarget({
       finalEngine: currentEngine,
       escalated,
       escalationPath,
-      escalationReason:
-        escalationHistory.at(-1)?.reason ?? classified.reason ?? null,
-      outcome: classified.outcome,
+      escalationReason: finalEscalationReason,
+      outcome,
       httpStatus: null,
       title: "",
       elapsedMs: roundValue(performance.now() - started, 2),
       nodeCount: 0,
       estimatedTokens: 0,
-      error: classified.message,
+      error: isWafOutcome
+        ? `Challenge/block detected (${finalEscalationReason ?? "waf_challenge"}); skipped without bypass`
+        : isEmptyDomEscalation
+          ? "Empty DOM extraction (nodeCount=0, estimatedTokens=0)"
+          : classified.message,
     };
   } finally {
     if (page) {
@@ -1421,18 +1450,22 @@ async function evaluateSingleEngineTarget({
       };
     }
 
+    const isEmptyDom =
+      snap.nodes.length === 0 && (snap.estimatedTokens ?? 0) === 0;
     return {
       id: target.id,
       category: target.category,
       url: target.url,
       engine: engineKind,
-      outcome: "ok",
+      outcome: isEmptyDom ? "empty_dom" : "ok",
       escalationRequested: null,
       httpStatus: nav.status ?? 200,
       elapsedMs: roundValue(performance.now() - started, 2),
       nodeCount: snap.nodes.length,
       estimatedTokens: snap.estimatedTokens,
-      error: null,
+      error: isEmptyDom
+        ? "Empty DOM extraction (nodeCount=0, estimatedTokens=0)"
+        : null,
     };
   } catch (err) {
     const classified = classifyErrorOutcome(err);
@@ -1461,6 +1494,7 @@ function summarizeStandaloneEngineResults(items) {
     total: items.length,
     succeeded: 0,
     ok: 0,
+    empty_dom: 0,
     escalation_required: 0,
     waf_or_challenge: 0,
     network_error: 0,

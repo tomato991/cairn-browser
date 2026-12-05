@@ -1514,6 +1514,78 @@ export function parseHtmlToSemanticState(
 // Escalation Sentinel
 // ---------------------------------------------------------------------------
 
+export interface ExtractedExecutableScripts {
+  srcs: string;
+  bodies: string;
+  corpus: string;
+  hasExecutableScript: boolean;
+}
+
+const BOT_INTERSTITIAL_PATTERNS: readonly RegExp[] = [
+  /making sure you(?:'|\u2019)?re not a bot/i,
+  /checking (?:your browser|if you are a bot|that you are human)/i,
+  /proof[- ]of[- ]work/i,
+  /browser verification/i,
+  /enable (?:javascript|cookies) (?:and|to) continue/i,
+  /cookies? (?:are |is )?(?:required|must be enabled) (?:to )?(?:continue|proceed|access)/i,
+  /please enable (?:javascript|cookies)/i,
+  /verifying (?:your browser|that you are human)/i,
+];
+
+function isExecutableScriptType(attrs: string): boolean {
+  const typeMatch = /\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(
+    attrs,
+  );
+  const scriptType = (typeMatch?.[1] ?? typeMatch?.[2] ?? typeMatch?.[3] ?? "")
+    .trim()
+    .toLowerCase();
+  return (
+    !scriptType ||
+    scriptType === "text/javascript" ||
+    scriptType === "application/javascript" ||
+    scriptType === "module" ||
+    scriptType === "text/ecmascript" ||
+    scriptType === "application/ecmascript"
+  );
+}
+
+/** Extract executable `<script>` `src` values and inline bodies, ignoring JSON/data blocks. */
+export function extractExecutableScripts(
+  html: string,
+): ExtractedExecutableScripts {
+  let srcs = "";
+  let bodies = "";
+  let hasExecutableScript = false;
+  for (const match of html.matchAll(/<script\b([^>]*)>/gi)) {
+    const attrs = match[1] ?? "";
+    if (!isExecutableScriptType(attrs)) continue;
+    const srcMatch = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(
+      attrs,
+    );
+    if (srcMatch) {
+      hasExecutableScript = true;
+      srcs += ` ${srcMatch[1] ?? srcMatch[2] ?? srcMatch[3] ?? ""}`;
+    }
+  }
+  for (const match of html.matchAll(
+    /<script\b([^>]*)>([\s\S]*?)<\/script>/gi,
+  )) {
+    const attrs = match[1] ?? "";
+    const body = match[2] ?? "";
+    if (!body || !isExecutableScriptType(attrs)) continue;
+    if (body.trim().length > 0) {
+      hasExecutableScript = true;
+    }
+    bodies += `\n${body}`;
+  }
+  return {
+    srcs,
+    bodies,
+    corpus: `${srcs}\n${bodies}`,
+    hasExecutableScript,
+  };
+}
+
 /** Deterministically evaluate whether a page requires Chrome/CDP escalation. */
 export function evaluateEscalationSignals(
   input: EscalationInput,
@@ -1620,71 +1692,87 @@ export function evaluateEscalationSignals(
     };
   }
 
-  // Extract executable <script> srcs and bodies (excluding JSON/data script blocks)
-  let execScriptSrcs = "";
-  let execScriptBodies = "";
-  for (const match of html.matchAll(/<script\b([^>]*)>/gi)) {
-    const attrs = match[1] ?? "";
-    const typeMatch = /\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(
-      attrs,
-    );
-    const scriptType = (
-      typeMatch?.[1] ??
-      typeMatch?.[2] ??
-      typeMatch?.[3] ??
-      ""
-    )
-      .trim()
-      .toLowerCase();
-    const isExecutable =
-      !scriptType ||
-      scriptType === "text/javascript" ||
-      scriptType === "application/javascript" ||
-      scriptType === "module" ||
-      scriptType === "text/ecmascript" ||
-      scriptType === "application/ecmascript";
-    if (!isExecutable) continue;
-    const srcMatch = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(
-      attrs,
-    );
-    if (srcMatch) {
-      execScriptSrcs += ` ${srcMatch[1] ?? srcMatch[2] ?? srcMatch[3] ?? ""}`;
-    }
-  }
-  for (const match of html.matchAll(
-    /<script\b([^>]*)>([\s\S]*?)<\/script>/gi,
-  )) {
-    const attrs = match[1] ?? "";
-    const body = match[2] ?? "";
-    if (!body) continue;
-    const typeMatch = /\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(
-      attrs,
-    );
-    const scriptType = (
-      typeMatch?.[1] ??
-      typeMatch?.[2] ??
-      typeMatch?.[3] ??
-      ""
-    )
-      .trim()
-      .toLowerCase();
-    const isExecutable =
-      !scriptType ||
-      scriptType === "text/javascript" ||
-      scriptType === "application/javascript" ||
-      scriptType === "module" ||
-      scriptType === "text/ecmascript" ||
-      scriptType === "application/ecmascript";
-    if (isExecutable) {
-      execScriptBodies += `\n${body}`;
-    }
-  }
-  const execScriptCorpus = `${execScriptSrcs}\n${execScriptBodies}`;
+  const execScripts = extractExecutableScripts(html);
+  const execScriptSrcs = execScripts.srcs;
+  const execScriptCorpus = execScripts.corpus;
 
-  // 3. Canvas / WebGL
   const parsed =
     input.parsed ??
     (html ? parseHtmlToSemanticState(html, input.url) : undefined);
+  const visibleChars = parsed?.meaningfulVisibleChars ?? 0;
+  const interactiveCount = (parsed?.nodes ?? []).filter((n) =>
+    INTERACTIVE_ROLES.has(n.role),
+  ).length;
+
+  // 2b. HTTP 200 Bot / Cookie / PoW interstitials (content-density gated)
+  if (visibleChars < 1600 && interactiveCount <= 12) {
+    const htmlWithoutNoscript = html
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, "");
+    const hasMetaRefresh =
+      /<meta\b[^>]*\bhttp-equiv\s*=\s*(?:"\s*refresh\s*"|'\s*refresh\s*'|refresh\b)[^>]*>/i.test(
+        htmlWithoutNoscript,
+      );
+    const titleText = (parsed?.title ?? "").trim();
+    const visibleCorpus = `${titleText}\n${parsed?.cleanText ?? ""}`;
+    const isLowDensity = visibleChars < 600 && interactiveCount <= 10;
+    const interstitialSignals: string[] = [];
+
+    const hasExactTitleBotCheck =
+      (execScripts.hasExecutableScript || hasMetaRefresh) &&
+      /^(?:making sure you(?:'|’)?re not a bot|checking (?:your browser|if you are a bot|that you are human))(?:[!.]|\.{3})?$/i.test(
+        titleText,
+      );
+    const hasBodyBotCheck =
+      isLowDensity &&
+      (execScripts.hasExecutableScript || hasMetaRefresh) &&
+      BOT_INTERSTITIAL_PATTERNS.some((re) => re.test(visibleCorpus));
+    if (hasExactTitleBotCheck || hasBodyBotCheck) {
+      interstitialSignals.push("interstitial:bot_check");
+    }
+
+    const hasAnubisPow =
+      execScripts.hasExecutableScript &&
+      (/<script\b[^>]*\bid\s*=\s*(?:"|')?anubis_challenge(?:"|')?\b/i.test(
+        htmlWithoutNoscript,
+      ) ||
+        (isLowDensity && /\banubis_challenge\b/i.test(execScriptCorpus)));
+    const hasSubtlePow =
+      isLowDensity &&
+      /\bcrypto\.subtle\.digest\b/i.test(execScriptCorpus) &&
+      (/\bdocument\.cookie\b/i.test(execScriptCorpus) ||
+        /\blocation\.reload\b/i.test(execScriptCorpus));
+    const hasCookieReload =
+      isLowDensity &&
+      visibleChars < 250 &&
+      /\bdocument\.cookie\s*=[^=]/i.test(execScriptCorpus) &&
+      /\blocation\.(?:reload|replace)\b/i.test(execScriptCorpus);
+    if (hasAnubisPow || hasSubtlePow || hasCookieReload) {
+      interstitialSignals.push("interstitial:js_pow_or_cookie_gate");
+    }
+
+    if (
+      isLowDensity &&
+      hasMetaRefresh &&
+      visibleChars < 120 &&
+      interactiveCount <= 2
+    ) {
+      interstitialSignals.push("interstitial:meta_refresh_gate");
+    }
+
+    if (interstitialSignals.length > 0) {
+      return {
+        shouldEscalate: true,
+        reason: "waf_challenge",
+        confidence: 0.94,
+        detail: `Bot / cookie / PoW interstitial detected (${interstitialSignals.join(", ")})`,
+        signals: [`http_status:${status}`, ...interstitialSignals],
+        recommendedTarget: "chrome-cdp",
+      };
+    }
+  }
+
+  // 3. Canvas / WebGL
   const canvasSignals: string[] = [];
   const hasCanvasDom = Boolean(parsed?.hasCanvas || /<canvas\b/i.test(html));
   if (hasCanvasDom) {
@@ -1779,7 +1867,6 @@ export function evaluateEscalationSignals(
   const hasNextSsr =
     parsed?.structuredData.nextData !== undefined ||
     (parsed?.structuredData.rscPayloads.length ?? 0) > 0;
-  const visibleChars = parsed?.meaningfulVisibleChars ?? 0;
   const hasSpaMount =
     parsed?.hasEmptySpaMount ||
     /<(div|main|section)\b[^>]*\bid\s*=\s*["'](?:root|app|__next|__nuxt|svelte|sveltekit|___gatsby|gatsby-focus-wrapper|app-root|react-root|ember-application)["'][^>]*>\s*(?:<!--[\s\S]*?-->\s*)*<\/\1>/i.test(
@@ -1804,9 +1891,6 @@ export function evaluateEscalationSignals(
   }
 
   // 6. Empty interactive tree with <noscript>
-  const interactiveCount = (parsed?.nodes ?? []).filter((n) =>
-    INTERACTIVE_ROLES.has(n.role),
-  ).length;
   if (interactiveCount === 0 && visibleChars < 30 && parsed?.hasNoscript) {
     return {
       shouldEscalate: true,

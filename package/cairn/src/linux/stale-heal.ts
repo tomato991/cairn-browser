@@ -10,6 +10,7 @@ import {
 export type HealEntry = {
   role?: string;
   name?: string;
+  frameId?: string;
   fingerprint?: RefFingerprint;
 };
 export type HealRef = {
@@ -34,22 +35,34 @@ export type HealVerdict =
   | { kind: "none" }
   | { kind: "ambiguous"; candidates: HealMatch[] };
 
-/** Candidates with the same role and name; order never changes the result. */
+function entryFrameId(entry: HealEntry): string | undefined {
+  return entry.frameId ?? entry.fingerprint?.frameId;
+}
+
+function refFrameId(ref: HealRef): string | undefined {
+  return ref.frameId ?? ref.fingerprint?.frameId;
+}
+
+/** Candidates with the same role, name and frame; order never changes the result. */
 export function matchStaleCandidates(
   entry: HealEntry,
   refs: HealRef[],
 ): HealMatch[] {
-  const unique = new Map<number, HealMatch>();
+  const targetFrame = entryFrameId(entry);
+  const unique = new Map<string, HealMatch>();
   for (const ref of refs) {
     if (ref.frameProvenance === "unknown") continue;
+    const frameId = refFrameId(ref);
+    if ((frameId ?? "") !== (targetFrame ?? "")) continue;
     if (ref.role !== entry.role || ref.name !== entry.name) continue;
     if (!Number.isSafeInteger(ref.backendNodeId)) continue;
-    unique.set(ref.backendNodeId as number, {
+    const dedupeKey = `${frameId ?? ""}\u0000${ref.backendNodeId}`;
+    unique.set(dedupeKey, {
       role: String(ref.role),
       name: String(ref.name),
       backendNodeId: ref.backendNodeId as number,
       refId: String(ref.refId ?? ref.backendNodeId),
-      ...(ref.frameId ? { frameId: ref.frameId } : {}),
+      ...(frameId ? { frameId } : {}),
     });
   }
   return [...unique.values()].sort((a, b) => a.backendNodeId - b.backendNodeId);
@@ -62,6 +75,7 @@ export function healVerdict(matches: HealMatch[]): HealVerdict {
 }
 
 function healMatch(ref: HealRef): HealMatch {
+  const frameId = refFrameId(ref);
   return {
     role: String(ref.role ?? ref.fingerprint?.role ?? ""),
     name: String(
@@ -72,7 +86,7 @@ function healMatch(ref: HealRef): HealMatch {
     ),
     backendNodeId: ref.backendNodeId as number,
     refId: String(ref.refId ?? ref.backendNodeId),
-    ...(ref.frameId ? { frameId: ref.frameId } : {}),
+    ...(frameId ? { frameId } : {}),
   };
 }
 
@@ -88,14 +102,21 @@ export function matchHealCandidates(
 ): HealVerdict {
   if (!entry.fingerprint) return healVerdict(matchStaleCandidates(entry, refs));
 
+  const targetFrame = entryFrameId(entry);
   const candidates: FingerprintCandidate[] = [];
   const byRefId = new Map<string, HealMatch>();
   for (const ref of refs) {
     if (ref.frameProvenance === "unknown") continue;
+    const frameId = refFrameId(ref);
+    if ((frameId ?? "") !== (targetFrame ?? "")) continue;
     if (!Number.isSafeInteger(ref.backendNodeId)) continue;
     if (!ref.fingerprint) continue;
     const match = healMatch(ref);
-    candidates.push({ ...ref.fingerprint, refId: match.refId });
+    candidates.push({
+      ...ref.fingerprint,
+      ...(frameId !== undefined ? { frameId } : {}),
+      refId: match.refId,
+    });
     byRefId.set(match.refId, match);
   }
   // A snapshot without fingerprints cannot use the structured rule; the old
@@ -103,7 +124,11 @@ export function matchHealCandidates(
   if (candidates.length === 0)
     return healVerdict(matchStaleCandidates(entry, refs));
 
-  const result = matchFingerprint(entry.fingerprint, candidates);
+  const target =
+    targetFrame !== undefined && entry.fingerprint.frameId === undefined
+      ? { ...entry.fingerprint, frameId: targetFrame }
+      : entry.fingerprint;
+  const result = matchFingerprint(target, candidates);
   if (result.status === "none") return { kind: "none" };
   if (result.status === "matched") {
     const match = result.refId ? byRefId.get(result.refId) : undefined;

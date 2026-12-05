@@ -173,6 +173,7 @@ type Decision = {
   visible: boolean;
   include: boolean;
   loc?: string;
+  frameId?: string;
 };
 
 /** Run `task` over `items` with a fixed number of in-flight calls. */
@@ -210,7 +211,6 @@ type PNode = {
   fields?: Record<string, string | number | boolean | null>;
   frameId?: string;
   frameProvenance?: "page" | "frame";
-  keyPrefix?: string;
 };
 
 type SnapshotRefEntry = {
@@ -337,10 +337,33 @@ async function attachFingerprints(
       },
     );
   }
-  const fingerprints = buildFingerprints(nodes);
+  const distinctFrames = new Set(
+    refs.map((ref) => (typeof ref.frameId === "string" ? ref.frameId : "")),
+  );
+  if (distinctFrames.size <= 1) {
+    const fingerprints = buildFingerprints(nodes);
+    for (const ref of refs) {
+      if (ref.backendNodeId === undefined) continue;
+      const fingerprint = fingerprints.get(ref.backendNodeId);
+      if (fingerprint) ref.fingerprint = fingerprint;
+    }
+    return;
+  }
+  const byFrameFingerprints = new Map<string, Map<number, RefFingerprint>>();
+  for (const frameKey of distinctFrames) {
+    const scopedNodes = nodes.map((node) =>
+      (node.frameId ?? "") === frameKey
+        ? node
+        : { ...node, backendNodeId: undefined },
+    );
+    byFrameFingerprints.set(frameKey, buildFingerprints(scopedNodes));
+  }
   for (const ref of refs) {
     if (ref.backendNodeId === undefined) continue;
-    const fingerprint = fingerprints.get(ref.backendNodeId);
+    const frameKey = typeof ref.frameId === "string" ? ref.frameId : "";
+    const fingerprint = byFrameFingerprints
+      .get(frameKey)
+      ?.get(ref.backendNodeId);
     if (fingerprint) ref.fingerprint = fingerprint;
   }
 }
@@ -363,9 +386,8 @@ function collectSnapshotNodes(roots: PNode[]): SnapshotNode[] {
 
 function markFrameProvenance(nodes: PNode[], frameId: string): void {
   for (const node of nodes) {
-    node.frameId = frameId;
+    node.frameId ??= frameId;
     node.frameProvenance = "frame";
-    node.keyPrefix = frameId;
     markFrameProvenance(node.children, frameId);
   }
 }
@@ -442,12 +464,20 @@ function buildPruned(
   seenLinks: Set<string>,
   tree: Map<string, any>,
   state: { order: number },
+  rootFrameId?: string,
+  activeFrameId?: string,
 ): PNode[] {
   if (!node) return [];
   const role = node.role?.value ?? "generic";
   const name = node.name?.value ?? "";
   const id = node.backendDOMNodeId;
   const focusable = isFocusable(node);
+  const childFrameId =
+    typeof node.frameId === "string" &&
+    node.frameId !== "" &&
+    node.frameId !== rootFrameId
+      ? node.frameId
+      : activeFrameId;
 
   if (mode === "text" && omittedLandmarkRoles.has(role)) {
     const count = countAxNodes(node, tree);
@@ -456,7 +486,16 @@ function buildPruned(
   }
 
   const children = (node.childIds ?? []).flatMap((childId) =>
-    buildPruned(tree.get(childId), name, mode, seenLinks, tree, state),
+    buildPruned(
+      tree.get(childId),
+      name,
+      mode,
+      seenLinks,
+      tree,
+      state,
+      rootFrameId,
+      childFrameId,
+    ),
   );
 
   // P1: ignored nodes disappear, their children move up.
@@ -467,7 +506,7 @@ function buildPruned(
     if (!name.trim()) return children;
     if (parentName && name && parentName.includes(name)) return children;
     if (mode === "text" && [...name].length > shortTextLimit) return children;
-    return [makeNode(node, role, name, id, children, state)];
+    return [makeNode(node, role, name, id, children, state, childFrameId)];
   }
 
   // P4: decorative nodes without a name.
@@ -503,7 +542,7 @@ function buildPruned(
   )
     return [];
 
-  return [makeNode(node, role, name, id, children, state)];
+  return [makeNode(node, role, name, id, children, state, childFrameId)];
 }
 
 function makeNode(
@@ -513,6 +552,7 @@ function makeNode(
   id: number | undefined,
   children: PNode[],
   state: { order: number },
+  frameId?: string,
 ): PNode {
   return {
     role,
@@ -525,6 +565,7 @@ function makeNode(
     children,
     tier: 0,
     fields: axNodeFields(node),
+    ...(frameId !== undefined ? { frameId, frameProvenance: "frame" } : {}),
   };
 }
 
@@ -743,14 +784,15 @@ function renderTree(nodes: PNode[], options: RenderOptions) {
   ) => {
     if (options.dropped?.has(node)) return;
     if (options.cleanup && !isKept(node)) return;
-    const keyPrefix = node.keyPrefix ?? options.keyPrefix;
+    const frameId = node.frameId;
     const key =
       node.id !== undefined
-        ? nodeKey(keyPrefix, node.id, "")
+        ? nodeKey(options.keyPrefix, node.id, "", frameId)
         : nodeKey(
-            keyPrefix,
+            options.keyPrefix,
             undefined,
             weakNodeKey(parentKey, node.role, siblingIndex),
+            frameId,
           );
     let wrote = false;
     const displayName = node.note
@@ -775,6 +817,7 @@ function renderTree(nodes: PNode[], options: RenderOptions) {
         records.push({
           key,
           ...(node.id === undefined ? {} : { backendNodeId: node.id }),
+          ...(frameId === undefined ? {} : { frameId }),
           role: node.role,
           name: node.name,
           fields: node.fields,
@@ -1090,6 +1133,7 @@ export class LinuxSnapshot {
         seenLinks,
         tree,
         state,
+        typeof root?.frameId === "string" ? root.frameId : undefined,
       );
       let treeNodes = pruned;
       if (mode === "interactive" && treeNodes.length)
@@ -1191,9 +1235,15 @@ export class LinuxSnapshot {
     );
     const root = nodes[0];
     if (!root) return [];
-    const forest = buildPruned(root, "", mode, new Set<string>(), tree, {
-      order: 0,
-    });
+    const forest = buildPruned(
+      root,
+      "",
+      mode,
+      new Set<string>(),
+      tree,
+      { order: 0 },
+      typeof root?.frameId === "string" ? root.frameId : undefined,
+    );
     let result = forest;
     if (mode === "interactive" && result.length)
       result = filterInteractive(result[0]);
@@ -1305,18 +1355,23 @@ export class LinuxSnapshot {
         scope === "only_within_viewport" || opts.includeStableLocator === true;
       const decisions = new Map<string, Decision>();
       const depths = new Map<string, number>();
+      const rootFrameId =
+        typeof root?.frameId === "string" ? root.frameId : undefined;
       // Decide visibility level by level so a node's geometry probe is batched
       // with its siblings. Children still inherit the final parent visibility,
       // exactly as the per-node depth-first walk did.
-      let level: Array<{ node: any; parentVisible: boolean; depth: number }> = [
-        { node: root, parentVisible: true, depth: 0 },
-      ];
+      let level: Array<{
+        node: any;
+        parentVisible: boolean;
+        depth: number;
+        frameId?: string;
+      }> = [{ node: root, parentVisible: true, depth: 0 }];
       while (level.length) {
         const current = level;
         level = [];
         const processed: Array<{ node: any; decision: Decision }> = [];
         const pending: Decision[] = [];
-        for (const { node, parentVisible, depth } of current) {
+        for (const { node, parentVisible, depth, frameId } of current) {
           if (!node || decisions.has(node.nodeId)) continue;
           depths.set(node.nodeId, depth);
           const role = node.role?.value ?? "generic";
@@ -1327,7 +1382,20 @@ export class LinuxSnapshot {
             visible &&
             !node.ignored &&
             (!opts.interactiveOnly || interactiveRoles.has(role));
-          const decision: Decision = { role, name, id, visible, include };
+          const childFrameId =
+            typeof node.frameId === "string" &&
+            node.frameId !== "" &&
+            node.frameId !== rootFrameId
+              ? node.frameId
+              : frameId;
+          const decision: Decision = {
+            role,
+            name,
+            id,
+            visible,
+            include,
+            ...(childFrameId !== undefined ? { frameId: childFrameId } : {}),
+          };
           decisions.set(node.nodeId, decision);
           processed.push({ node, decision });
           if (include && id && probe) pending.push(decision);
@@ -1366,6 +1434,9 @@ export class LinuxSnapshot {
               node: tree.get(child),
               parentVisible: decision.visible,
               depth: (depths.get(node.nodeId) ?? 0) + 1,
+              ...(decision.frameId !== undefined
+                ? { frameId: decision.frameId }
+                : {}),
             });
       }
       const refs: Array<any> = [];
@@ -1391,14 +1462,23 @@ export class LinuxSnapshot {
           role: decision.role,
           name: decision.name,
           depth: depths.get(node.nodeId) ?? 0,
+          ...(decision.frameId !== undefined
+            ? { frameId: decision.frameId }
+            : {}),
         });
         const key =
           decision.id !== undefined
-            ? nodeKey(diffContext?.documentKey, decision.id, "")
+            ? nodeKey(
+                diffContext?.documentKey,
+                decision.id,
+                "",
+                decision.frameId,
+              )
             : nodeKey(
                 diffContext?.documentKey,
                 undefined,
                 weakNodeKey(parentKey, decision.role, siblingIndex),
+                decision.frameId,
               );
         let wrote = false;
         if (decision.include) {
@@ -1415,7 +1495,8 @@ export class LinuxSnapshot {
                 name: decision.name,
                 // Main-document refs must not carry a frameId: the SDK treats
                 // that field as an iframe and tries to resolve its frame owner.
-                frameProvenance: "page",
+                frameProvenance: decision.frameId ? "frame" : "page",
+                ...(decision.frameId ? { frameId: decision.frameId } : {}),
                 ...(decision.loc ? { loc: decision.loc } : {}),
               });
             if (collect)
@@ -1424,6 +1505,9 @@ export class LinuxSnapshot {
                 ...(decision.id === undefined
                   ? {}
                   : { backendNodeId: decision.id }),
+                ...(decision.frameId === undefined
+                  ? {}
+                  : { frameId: decision.frameId }),
                 role: decision.role,
                 name: decision.name,
                 fields: axNodeFields(node),

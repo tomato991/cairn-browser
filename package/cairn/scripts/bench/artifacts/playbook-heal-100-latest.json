@@ -1,0 +1,223 @@
+{
+  "schemaVersion": "1.0",
+  "cairnVersion": "1.3.0",
+  "timestamp": "2026-12-05T07:59:55.385Z",
+  "trigger": "401",
+  "totalRuns": 100,
+  "warmHits": 98,
+  "heals": 1,
+  "healRecoveryMs": 125.244,
+  "totalLatencyMs": 429.074,
+  "meanMs": 4.291,
+  "p50Ms": 1.337,
+  "p95Ms": 3.248,
+  "minMs": 1.095,
+  "maxMs": 149.074,
+  "amortizedSpeedup": 32.58,
+  "warmSpeedup": 88.54,
+  "tokensSavedTotal": 59196,
+  "tokensSavedPct": 87.96,
+  "zeroPlaintextVerified": true,
+  "storePermsVerified": true,
+  "auth401Verified": true,
+  "schemaDriftVerified": true,
+  "baseline": {
+    "engine": "worker-spa",
+    "runs": 5,
+    "meanMs": 139.8,
+    "p50Ms": 139.37,
+    "p95Ms": 146.26,
+    "minMs": 132.63,
+    "maxMs": 146.26,
+    "estimated100RunsMs": 13980,
+    "domTokensPerRun": 673,
+    "estimated100RunsDomTokens": 67300
+  },
+  "tokens": {
+    "domTokensPerRun": 673,
+    "apiTokensPerRun": 68.96,
+    "baseline100RunsTokens": 67300,
+    "actual100RunsTokens": 8104,
+    "tokensSavedTotal": 59196,
+    "tokensSavedPct": 87.96
+  },
+  "phases": {
+    "coldRecord": {
+      "runs": 1,
+      "totalMs": 149.074,
+      "meanMs": 149.074,
+      "p50Ms": 149.074,
+      "p95Ms": 149.074,
+      "minMs": 149.074,
+      "maxMs": 149.074
+    },
+    "warmPreHeal": {
+      "runs": 49,
+      "totalMs": 90.65,
+      "meanMs": 1.85,
+      "p50Ms": 1.488,
+      "p95Ms": 3.283,
+      "minMs": 1.23,
+      "maxMs": 7.127
+    },
+    "autoHeal": {
+      "runs": 1,
+      "totalMs": 125.244,
+      "meanMs": 125.244,
+      "p50Ms": 125.244,
+      "p95Ms": 125.244,
+      "minMs": 125.244,
+      "maxMs": 125.244
+    },
+    "warmPostHeal": {
+      "runs": 49,
+      "totalMs": 64.106,
+      "meanMs": 1.308,
+      "p50Ms": 1.259,
+      "p95Ms": 1.706,
+      "minMs": 1.095,
+      "maxMs": 2.29
+    }
+  },
+  "sampledCurve": [
+    {
+      "run": 1,
+      "phase": "cold_record",
+      "mode": "recorded_fresh",
+      "playbookVersion": 1,
+      "healed": false,
+      "elapsedMs": 149.074,
+      "cumulativeMs": 149.074,
+      "baselineCumulativeMs": 139.8,
+      "tokens": 673,
+      "baselineTokensCumulative": 673
+    },
+    {
+      "run": 2,
+      "phase": "warm_replay_pre_heal",
+      "mode": "fast_replay",
+      "playbookVersion": 1,
+      "healed": false,
+      "elapsedMs": 3.283,
+      "cumulativeMs": 152.357,
+      "baselineCumulativeMs": 279.6,
+      "tokens": 67,
+      "baselineTokensCumulative": 1346
+    },
+    {
+      "run": 10,
+      "phase": "warm_replay_pre_heal",
+      "mode": "fast_replay",
+      "playbookVersion": 1,
+      "healed": false,
+      "elapsedMs": 1.603,
+      "cumulativeMs": 177.213,
+      "baselineCumulativeMs": 1398,
+      "tokens": 67,
+      "baselineTokensCumulative": 6730
+    },
+    {
+      "run": 25,
+      "phase": "warm_replay_pre_heal",
+      "mode": "fast_replay",
+      "playbookVersion": 1,
+      "healed": false,
+      "elapsedMs": 1.29,
+      "cumulativeMs": 197.176,
+      "baselineCumulativeMs": 3495,
+      "tokens": 71,
+      "baselineTokensCumulative": 16825
+    },
+    {
+      "run": 50,
+      "phase": "warm_replay_pre_heal",
+      "mode": "fast_replay",
+      "playbookVersion": 1,
+      "healed": false,
+      "elapsedMs": 1.531,
+      "cumulativeMs": 239.724,
+      "baselineCumulativeMs": 6990,
+      "tokens": 67,
+      "baselineTokensCumulative": 33650
+    },
+    {
+      "run": 51,
+      "phase": "auto_heal",
+      "mode": "healed_replay",
+      "playbookVersion": 2,
+      "healed": true,
+      "elapsedMs": 125.244,
+      "cumulativeMs": 364.968,
+      "baselineCumulativeMs": 7129.8,
+      "tokens": 673,
+      "baselineTokensCumulative": 34323
+    },
+    {
+      "run": 52,
+      "phase": "warm_replay_post_heal",
+      "mode": "fast_replay",
+      "playbookVersion": 2,
+      "healed": false,
+      "elapsedMs": 1.323,
+      "cumulativeMs": 366.291,
+      "baselineCumulativeMs": 7269.6,
+      "tokens": 67,
+      "baselineTokensCumulative": 34996
+    },
+    {
+      "run": 75,
+      "phase": "warm_replay_post_heal",
+      "mode": "fast_replay",
+      "playbookVersion": 2,
+      "healed": false,
+      "elapsedMs": 2.29,
+      "cumulativeMs": 396.926,
+      "baselineCumulativeMs": 10485,
+      "tokens": 71,
+      "baselineTokensCumulative": 50475
+    },
+    {
+      "run": 100,
+      "phase": "warm_replay_post_heal",
+      "mode": "fast_replay",
+      "playbookVersion": 2,
+      "healed": false,
+      "elapsedMs": 1.233,
+      "cumulativeMs": 429.074,
+      "baselineCumulativeMs": 13980,
+      "tokens": 67,
+      "baselineTokensCumulative": 67300
+    }
+  ],
+  "storeStats": {
+    "schemaVersion": "2.0",
+    "id": "catalog-search-v2",
+    "version": 2,
+    "healCount": 1,
+    "lastStatus": "ok",
+    "stats": {
+      "runs": 100,
+      "fastHits": 98,
+      "heals": 1,
+      "failures": 0,
+      "lastSpeedupRatio": 196.9
+    }
+  },
+  "secondaryVerification": {
+    "trigger": "schema_drift",
+    "healReason": "schema_drift",
+    "healed": true,
+    "playbookVersionBefore": 1,
+    "playbookVersionAfter": 2,
+    "schemaDriftViolations": 3,
+    "elapsedMs": 132.32,
+    "verified": true
+  },
+  "fixtureStats": {
+    "spaRequests": 10,
+    "apiV1Hits": 58,
+    "apiV2Hits": 51,
+    "auth401Responses": 1,
+    "driftProbeHits": 6
+  }
+}

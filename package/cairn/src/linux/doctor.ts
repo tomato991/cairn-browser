@@ -3,7 +3,13 @@
 // host or opens a network connection beyond local TCP probes.
 
 import { execFileSync, spawn } from "node:child_process";
-import { accessSync, constants as fsConstants, statSync } from "node:fs";
+import {
+  accessSync,
+  constants as fsConstants,
+  lstatSync,
+  readFileSync,
+  statSync,
+} from "node:fs";
 import { access, mkdtemp, rm, stat, statfs } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { homedir, tmpdir } from "node:os";
@@ -26,6 +32,10 @@ import { CAIRN_VERSION } from "../version.js";
 import { RemoteCdpEngine } from "../engine/remote-cdp-engine.js";
 import { discoverJsonEndpoint } from "../engine/ws-lite.js";
 import { EXTERNAL_PROC_PROTOCOL } from "../engine/external-proc-engine.js";
+import {
+  evaluateEscalationSignals,
+  FastHttpDomEngine,
+} from "../engine/fast-http-engine.js";
 import {
   compareChromeVersion,
   describeChromeSupport,
@@ -702,6 +712,175 @@ async function checkExternalProc(env: NodeJS.ProcessEnv): Promise<DoctorCheck> {
       };
 }
 
+function countBaselineEntries(parsed: Record<string, unknown>): number {
+  const collection =
+    parsed.entries ?? parsed.baselines ?? parsed.records ?? parsed.items;
+  if (Array.isArray(collection)) return collection.length;
+  if (collection && typeof collection === "object") {
+    return Object.keys(collection).length;
+  }
+  return 0;
+}
+
+function checkDiffBaselineStore(
+  stateDir: string,
+  env: NodeJS.ProcessEnv,
+): DoctorCheck {
+  const disabled = env.CAIRN_PERSIST_DIFF_BASELINES?.trim() === "0";
+  const storePath = join(stateDir, "diff-baselines.json");
+  const quarantinePath = join(stateDir, "diff-baselines.json.quarantine");
+
+  try {
+    lstatSync(quarantinePath);
+    return {
+      name: "diff-baseline-store",
+      status: "warn",
+      detail: `quarantined diff baseline store detected at ${quarantinePath}; inspect or remove it`,
+    };
+  } catch (error: any) {
+    if (error?.code !== "ENOENT") {
+      return {
+        name: "diff-baseline-store",
+        status: "warn",
+        detail: `cannot inspect ${quarantinePath}: ${error?.message ?? error}`,
+      };
+    }
+  }
+
+  let info;
+  try {
+    info = lstatSync(storePath);
+  } catch (error: any) {
+    if (error?.code === "ENOENT") {
+      return {
+        name: "diff-baseline-store",
+        status: "ok",
+        detail: disabled
+          ? "disabled (CAIRN_PERSIST_DIFF_BASELINES=0)"
+          : "persistent diff baseline store ready (no baselines written yet)",
+      };
+    }
+    return {
+      name: "diff-baseline-store",
+      status: "warn",
+      detail: `cannot inspect ${storePath}: ${error?.message ?? error}`,
+    };
+  }
+
+  if (info.isSymbolicLink()) {
+    return {
+      name: "diff-baseline-store",
+      status: "warn",
+      detail: `${storePath} is a symlink; remove it for safe diff baseline persistence`,
+    };
+  }
+  if (!info.isFile()) {
+    return {
+      name: "diff-baseline-store",
+      status: "warn",
+      detail: `${storePath} is not a regular file; remove or replace it`,
+    };
+  }
+
+  const uid = process.getuid?.();
+  if (uid !== undefined && info.uid !== uid) {
+    return {
+      name: "diff-baseline-store",
+      status: "warn",
+      detail: `${storePath} is owned by uid ${info.uid} (expected ${uid}); fix ownership`,
+    };
+  }
+
+  const mode = info.mode & 0o777;
+  if ((mode & 0o077) !== 0) {
+    return {
+      name: "diff-baseline-store",
+      status: "warn",
+      detail: `${storePath} has group/other permissions (mode ${mode.toString(8)}); run chmod 0600 ${storePath}`,
+    };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(storePath, "utf8"));
+  } catch (error: any) {
+    return {
+      name: "diff-baseline-store",
+      status: "warn",
+      detail: `${storePath} is unreadable or invalid JSON: ${error?.message ?? error}`,
+    };
+  }
+
+  if (
+    !parsed ||
+    typeof parsed !== "object" ||
+    Array.isArray(parsed) ||
+    (parsed as Record<string, unknown>).schemaVersion !== 1
+  ) {
+    const version =
+      parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>).schemaVersion
+        : undefined;
+    return {
+      name: "diff-baseline-store",
+      status: "warn",
+      detail: `${storePath} has invalid schemaVersion (${String(version)}); expected 1`,
+    };
+  }
+
+  const entryCount = countBaselineEntries(parsed as Record<string, unknown>);
+  const suffix = disabled
+    ? " (disabled via CAIRN_PERSIST_DIFF_BASELINES=0)"
+    : "";
+  return {
+    name: "diff-baseline-store",
+    status: "ok",
+    detail: `${storePath} ready (${entryCount} ${entryCount === 1 ? "entry" : "entries"}, ${info.size} bytes)${suffix}`,
+  };
+}
+
+function checkBotInterstitialEscalation(): DoctorCheck {
+  if (
+    typeof evaluateEscalationSignals !== "function" ||
+    typeof FastHttpDomEngine !== "function"
+  ) {
+    return {
+      name: "bot-interstitial-escalation",
+      status: "warn",
+      detail: "adaptive escalation exports unavailable",
+    };
+  }
+  const challenge = evaluateEscalationSignals({
+    url: "https://example.com/",
+    status: 403,
+    headers: { "cf-mitigated": "challenge" },
+    html: "<html><head><title>Just a moment...</title></head><body>Checking your browser before accessing</body></html>",
+  });
+  const clean = evaluateEscalationSignals({
+    url: "https://example.com/",
+    status: 200,
+    headers: { "content-type": "text/html" },
+    html: "<html><head><title>Example</title></head><body><main><p>Ready</p></main></body></html>",
+  });
+  if (
+    !challenge.shouldEscalate ||
+    challenge.reason !== "waf_challenge" ||
+    clean.shouldEscalate
+  ) {
+    return {
+      name: "bot-interstitial-escalation",
+      status: "warn",
+      detail: "adaptive escalation self-check failed sentinel evaluation",
+    };
+  }
+  return {
+    name: "bot-interstitial-escalation",
+    status: "ok",
+    detail:
+      "adaptive escalation self-check ready (evaluateEscalationSignals + FastHttpDomEngine loaded)",
+  };
+}
+
 export async function collectDoctorChecks(
   overrides: Partial<DoctorDependencies> = {},
   env: NodeJS.ProcessEnv = overrides.env ?? process.env,
@@ -878,6 +1057,8 @@ export async function collectDoctorChecks(
   checks.push(await checkRemoteCdp(deps.env));
   checks.push(await checkFirefoxBiDi(deps.env, deps.binaryVersionText));
   checks.push(await checkExternalProc(deps.env));
+  checks.push(checkDiffBaselineStore(deps.stateDir, deps.env));
+  checks.push(checkBotInterstitialEscalation());
 
   return checks;
 }
@@ -957,4 +1138,6 @@ export const DOCTOR_CHECK_NAMES = [
   "remote-cdp",
   "firefox-bidi",
   "external-proc",
+  "diff-baseline-store",
+  "bot-interstitial-escalation",
 ] as const;

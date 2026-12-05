@@ -2,12 +2,18 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   axNodeFields,
+  captureBaseline,
   computeSnapshotDiff,
   fallbackReason,
   fallbackDiff,
   nodeKey,
   weakNodeKey,
 } from "../../dist/src/linux/snapshot-diff.js";
+import { LinuxSnapshot } from "../../dist/src/linux/snapshot-ax.js";
+import {
+  matchHealCandidates,
+  matchStaleCandidates,
+} from "../../dist/src/linux/stale-heal.js";
 
 function node(backendNodeId, role, name, extra = {}) {
   return {
@@ -200,12 +206,16 @@ test("password values are masked and long values truncated", () => {
   assert.match(String(long.value), /…$/);
 });
 
-test("weak keys are JSON tuples without the name, scoped by document", () => {
-  const parent = "b:doc|1";
+test("weak keys are JSON tuples without the name, scoped by document and frame", () => {
+  const parent = "b:doc||1";
   const key = weakNodeKey(parent, "StaticText", 2);
   assert.equal(key, `w:${JSON.stringify([parent, "StaticText", 2])}`);
-  assert.equal(nodeKey("doc", 5, ""), "b:doc|5");
+  assert.equal(nodeKey("doc", 5, ""), "b:doc||5");
+  assert.equal(nodeKey("doc", 5, "", "F1"), "b:doc|F1|5");
+  assert.equal(nodeKey("doc", undefined, key, "F1"), `doc|F1|${key}`);
   assert.notEqual(nodeKey("doc1", 5, ""), nodeKey("doc2", 5, ""));
+  assert.notEqual(nodeKey("doc", 5, ""), nodeKey("doc", 5, "", "F1"));
+  assert.notEqual(nodeKey("doc", 5, "", "F1"), nodeKey("doc", 5, "", "F2"));
 });
 
 test("fallback reasons follow the documented order", () => {
@@ -327,4 +337,349 @@ test("apply(baseline, diff) reproduces the current node set", () => {
       assert.equal(actual.name, value.name);
     }
   }
+});
+
+test("same backendNodeId across root, same-process iframe, and OOPIF never collides in diff", () => {
+  const doc = "main:loader-1";
+  const makeFrameSet = (oopifLabel, extraOopif) => [
+    {
+      key: nodeKey(doc, 1, ""),
+      backendNodeId: 1,
+      role: "RootWebArea",
+      name: "Root",
+      fields: {},
+      order: 0,
+    },
+    {
+      key: nodeKey(doc, 2, ""),
+      backendNodeId: 2,
+      role: "button",
+      name: "Root action",
+      fields: {},
+      order: 1,
+    },
+    {
+      key: nodeKey(doc, 2, "", "SP-1"),
+      backendNodeId: 2,
+      frameId: "SP-1",
+      role: "button",
+      name: "Same-process action",
+      fields: {},
+      order: 2,
+    },
+    {
+      key: nodeKey(doc, 2, "", "OOPIF-1"),
+      backendNodeId: 2,
+      frameId: "OOPIF-1",
+      role: "button",
+      name: oopifLabel,
+      fields: {},
+      order: 3,
+    },
+    ...(extraOopif
+      ? [
+          {
+            key: nodeKey(doc, 3, "", "OOPIF-1"),
+            backendNodeId: 3,
+            frameId: "OOPIF-1",
+            role: "link",
+            name: "OOPIF extra",
+            fields: {},
+            order: 4,
+          },
+        ]
+      : []),
+  ];
+
+  const captured = captureBaseline({
+    seq: 1,
+    snapshotId: "snap-frames",
+    optionsKey: "full|full_page|0|false|true|prune2",
+    documentKey: doc,
+    spaEpoch: 0,
+    truncated: false,
+    nodes: makeFrameSet("OOPIF old", false),
+  });
+  const roundTripped = JSON.parse(JSON.stringify(captured));
+  const { diff, diffText } = computeSnapshotDiff(
+    roundTripped,
+    makeFrameSet("OOPIF updated", true),
+    2000,
+  );
+
+  assert.equal(diff.unchangedCount, 3);
+  assert.equal(diff.removed.length, 0);
+  assert.equal(diff.changed.length, 1);
+  assert.equal(diff.changed[0].ref, "@2");
+  assert.equal(diff.changed[0].backendNodeId, 2);
+  assert.equal(diff.changed[0].frameId, "OOPIF-1");
+  assert.deepEqual(diff.changed[0].fields.name, {
+    from: "OOPIF old",
+    to: "OOPIF updated",
+  });
+  assert.equal(diff.added.length, 1);
+  assert.equal(diff.added[0].ref, "@3");
+  assert.equal(diff.added[0].frameId, "OOPIF-1");
+  assert.match(diffText, /~ button "OOPIF updated" @2/);
+  assert.match(diffText, /\+ link "OOPIF extra" @3/);
+});
+
+test("LinuxSnapshot diff isolates identical backendNodeIds across main, same-process, and OOPIF frames", async () => {
+  const mainNodes = [
+    {
+      nodeId: "r",
+      backendDOMNodeId: 1,
+      role: { value: "RootWebArea" },
+      name: { value: "App" },
+      childIds: ["mb", "if-sp", "if-oo"],
+    },
+    {
+      nodeId: "mb",
+      backendDOMNodeId: 2,
+      role: { value: "button" },
+      name: { value: "Shared id button" },
+      childIds: [],
+    },
+    {
+      nodeId: "if-sp",
+      backendDOMNodeId: 10,
+      role: { value: "Iframe" },
+      childIds: [],
+    },
+    {
+      nodeId: "if-oo",
+      backendDOMNodeId: 11,
+      role: { value: "Iframe" },
+      childIds: [],
+    },
+  ];
+  const spNodes = [
+    {
+      nodeId: "sr",
+      backendDOMNodeId: 1,
+      role: { value: "RootWebArea" },
+      childIds: ["sb"],
+    },
+    {
+      nodeId: "sb",
+      backendDOMNodeId: 2,
+      role: { value: "button" },
+      name: { value: "SP button" },
+      childIds: [],
+    },
+  ];
+  const oopifNodes = (label) => [
+    {
+      nodeId: "or",
+      backendDOMNodeId: 1,
+      role: { value: "RootWebArea" },
+      childIds: ["ob"],
+    },
+    {
+      nodeId: "ob",
+      backendDOMNodeId: 2,
+      role: { value: "button" },
+      name: { value: label },
+      childIds: [],
+    },
+  ];
+
+  const makeSnap = (oopifLabel) =>
+    new LinuxSnapshot(async (method) => {
+      if (method === "Accessibility.getFullAXTree") return { nodes: mainNodes };
+      return {};
+    }).snapshot(
+      { mode: "full", scope: "full_page", diff: true },
+      {
+        hasOtherOptionsBaseline: false,
+        optionsKey: "full|full_page|0|false|true|prune2",
+        documentKey: "main:1",
+        spaEpoch: 0,
+      },
+      [
+        {
+          frameId: "SP-1",
+          ownerBackendNodeId: 10,
+          cdp: async (method) =>
+            method === "Accessibility.getFullAXTree" ? { nodes: spNodes } : {},
+        },
+        {
+          frameId: "OOPIF-1",
+          ownerBackendNodeId: 11,
+          cdp: async (method) =>
+            method === "Accessibility.getFullAXTree"
+              ? { nodes: oopifNodes(oopifLabel) }
+              : {},
+        },
+      ],
+    );
+
+  // Use a baseline with enough unchanged siblings so diff stays below 30% token budget.
+  for (let i = 0; i < 12; i++) {
+    mainNodes[0].childIds.push(`extra-${i}`);
+    mainNodes.push({
+      nodeId: `extra-${i}`,
+      backendDOMNodeId: 100 + i,
+      role: { value: "button" },
+      name: { value: `Extra action ${i}` },
+      childIds: [],
+    });
+  }
+
+  const first = await makeSnap("OOPIF Pay");
+  assert.equal(first.diff.fullFallback, true);
+  assert.ok(
+    first.diffNodes.some((n) => n.frameId === "SP-1" && n.backendNodeId === 2),
+  );
+  assert.ok(
+    first.diffNodes.some(
+      (n) => n.frameId === "OOPIF-1" && n.backendNodeId === 2,
+    ),
+  );
+
+  const base = captureBaseline({
+    seq: 1,
+    snapshotId: "snap-1",
+    optionsKey: "full|full_page|0|false|true|prune2",
+    documentKey: "main:1",
+    spaEpoch: 0,
+    truncated: false,
+    nodes: first.diffNodes,
+  });
+
+  const second = await new LinuxSnapshot(async (method) => {
+    if (method === "Accessibility.getFullAXTree") return { nodes: mainNodes };
+    return {};
+  }).snapshot(
+    { mode: "full", scope: "full_page", diff: true },
+    {
+      baseline: base,
+      hasOtherOptionsBaseline: false,
+      optionsKey: "full|full_page|0|false|true|prune2",
+      documentKey: "main:1",
+      spaEpoch: 0,
+    },
+    [
+      {
+        frameId: "SP-1",
+        ownerBackendNodeId: 10,
+        cdp: async (method) =>
+          method === "Accessibility.getFullAXTree" ? { nodes: spNodes } : {},
+      },
+      {
+        frameId: "OOPIF-1",
+        ownerBackendNodeId: 11,
+        cdp: async (method) =>
+          method === "Accessibility.getFullAXTree"
+            ? { nodes: oopifNodes("OOPIF Paid") }
+            : {},
+      },
+    ],
+  );
+
+  assert.equal(second.diff.fullFallback, false);
+  assert.equal(second.diff.added.length, 0);
+  assert.equal(second.diff.removed.length, 0);
+  assert.equal(second.diff.changed.length, 1);
+  assert.equal(second.diff.changed[0].backendNodeId, 2);
+  assert.equal(second.diff.changed[0].frameId, "OOPIF-1");
+  assert.equal(second.diff.changed[0].ref, "@2");
+});
+
+test("stale-heal scopes candidate resolution by optional frameId", () => {
+  const refs = [
+    {
+      role: "button",
+      name: "Submit",
+      backendNodeId: 5,
+      refId: 5,
+      frameProvenance: "page",
+      fingerprint: {
+        role: "button",
+        normalizedName: "submit",
+        landmarkPath: ["main"],
+        index: 0,
+        uniqueAtCapture: true,
+      },
+    },
+    {
+      role: "button",
+      name: "Submit",
+      backendNodeId: 5,
+      refId: 105,
+      frameProvenance: "frame",
+      frameId: "F1",
+      fingerprint: {
+        role: "button",
+        normalizedName: "submit",
+        landmarkPath: ["main"],
+        index: 0,
+        uniqueAtCapture: true,
+        frameId: "F1",
+      },
+    },
+    {
+      role: "button",
+      name: "Submit",
+      backendNodeId: 5,
+      refId: 205,
+      frameProvenance: "frame",
+      frameId: "F2",
+      fingerprint: {
+        role: "button",
+        normalizedName: "submit",
+        landmarkPath: ["main"],
+        index: 0,
+        uniqueAtCapture: true,
+        frameId: "F2",
+      },
+    },
+  ];
+
+  // Legacy role+name path never crosses frames or collides on backendNodeId.
+  const f1Legacy = matchStaleCandidates(
+    { role: "button", name: "Submit", frameId: "F1" },
+    refs,
+  );
+  assert.deepEqual(
+    f1Legacy.map((m) => ({ refId: m.refId, frameId: m.frameId })),
+    [{ refId: "105", frameId: "F1" }],
+  );
+
+  // Main-frame entry never resolves a child-frame candidate.
+  const mainHealed = matchHealCandidates(
+    {
+      role: "button",
+      name: "Submit",
+      fingerprint: {
+        role: "button",
+        normalizedName: "submit",
+        landmarkPath: ["main"],
+        index: 0,
+        uniqueAtCapture: true,
+      },
+    },
+    refs.slice(1),
+  );
+  assert.equal(mainHealed.kind, "none");
+
+  // Frame F2 entry resolves only F2 even when main and F1 have identical role/name/backendNodeId.
+  const f2Healed = matchHealCandidates(
+    {
+      role: "button",
+      name: "Submit",
+      frameId: "F2",
+      fingerprint: {
+        role: "button",
+        normalizedName: "submit",
+        landmarkPath: ["main"],
+        index: 0,
+        uniqueAtCapture: true,
+      },
+    },
+    refs,
+  );
+  assert.equal(f2Healed.kind, "unique");
+  assert.equal(f2Healed.match.refId, "205");
+  assert.equal(f2Healed.match.frameId, "F2");
 });
