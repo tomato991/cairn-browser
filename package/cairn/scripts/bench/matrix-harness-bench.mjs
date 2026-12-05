@@ -37,6 +37,7 @@ import {
 } from "../../dist/src/engine/index.js";
 import { percentileNearestRank, round as roundValue } from "./stats.mjs";
 import { estimateTokens } from "./tokens.mjs";
+import { collectBenchEnvironmentVersions } from "./versions.mjs";
 
 const execFileAsync = promisify(execFile);
 const benchDir = dirname(fileURLToPath(import.meta.url));
@@ -914,6 +915,7 @@ async function detectLightpanda() {
 async function runPythonPlaywrightProbe({ baseUrl, iterations, vectors }) {
   const pyScript = `
 import base64
+import importlib.metadata
 import json
 import os
 import sys
@@ -968,6 +970,13 @@ covert_texts = []
 
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True)
+    pw_version = None
+    try:
+        pw_version = importlib.metadata.version("playwright")
+    except Exception:
+        pass
+    cv = getattr(browser, "version", None)
+    chromium_version = cv() if callable(cv) else cv
     # Warm up browser once before timing contexts, keeping RSS check after first load.
     for i in range(iterations):
         t0 = time.perf_counter()
@@ -1012,6 +1021,8 @@ with sync_playwright() as p:
 
 print(json.dumps({
     "status": "ok",
+    "pythonPlaywrightVersion": pw_version,
+    "chromiumVersion": chromium_version,
     "coldCtxSamplesMs": cold_ctx_ms,
     "resetCtxSamplesMs": reset_ctx_ms,
     "screenshotSamplesMs": screenshot_ms,
@@ -1045,6 +1056,8 @@ print(json.dumps({
     }
     return {
       status: "ok",
+      pythonPlaywrightVersion: parsed.pythonPlaywrightVersion ?? null,
+      chromiumVersion: parsed.chromiumVersion ?? null,
       coldNavigation: summarizeSamples(parsed.coldCtxSamplesMs),
       contextReset: summarizeSamples(parsed.resetCtxSamplesMs),
       rssBeforeMb: parsed.rssBeforeMb,
@@ -2056,6 +2069,10 @@ export async function runMatrixBench(rawOptions = {}) {
       playwrightProbe.status === "ok"
         ? {
             status: "ok",
+            versions: {
+              pythonPlaywright: playwrightProbe.pythonPlaywrightVersion,
+              chromium: playwrightProbe.chromiumVersion,
+            },
             axTokens: playwrightProbe.axTokens,
             htmlTokens: playwrightProbe.htmlTokens,
             covertLeakedCount: playwrightProbe.covertLeakedCount,
@@ -2072,6 +2089,10 @@ export async function runMatrixBench(rawOptions = {}) {
         ? {
             transportKind: "pixel_transport_reference",
             status: "ok",
+            versions: {
+              pythonPlaywright: playwrightProbe.pythonPlaywrightVersion,
+              chromium: playwrightProbe.chromiumVersion,
+            },
             screenshotCapture: playwrightProbe.screenshot,
             pngBytes: playwrightProbe.pngBytes,
             base64Bytes: playwrightProbe.base64Bytes,
@@ -2154,11 +2175,24 @@ export async function runMatrixBench(rawOptions = {}) {
       runId: `matrix-${Date.now()}`,
       timestampIso: new Date().toISOString(),
       environment: "self_contained_local_http",
-      versions: {
-        cairn: cairnVersion,
-        node: process.version,
-        playwrightMcp: DEFAULT_PLAYWRIGHT_MCP_PKG,
-      },
+      versions: collectBenchEnvironmentVersions({
+        pkgDir,
+        cairnVersion,
+        playwrightMcpPackage: opts.noMcp ? null : DEFAULT_PLAYWRIGHT_MCP_PKG,
+        mcpServerInfo:
+          groupBMcp?.serverInfo ??
+          closedLoopLlm?.playwrightMcp?.serverInfo ??
+          null,
+        pythonPlaywrightVersion:
+          playwrightProbe.status === "ok"
+            ? playwrightProbe.pythonPlaywrightVersion
+            : null,
+        chromiumVersion:
+          playwrightProbe.status === "ok"
+            ? playwrightProbe.chromiumVersion
+            : null,
+        llmModel: opts.withLlm ? opts.llmModel : null,
+      }),
       config: {
         iterations: opts.iterations,
         repeat: opts.repeat,
@@ -2180,6 +2214,10 @@ export async function runMatrixBench(rawOptions = {}) {
             ? {
                 engine: "playwright-chromium-raw",
                 status: "ok",
+                versions: {
+                  pythonPlaywright: playwrightProbe.pythonPlaywrightVersion,
+                  chromium: playwrightProbe.chromiumVersion,
+                },
                 coldNavigation: playwrightProbe.coldNavigation,
                 contextReset: playwrightProbe.contextReset,
                 rssBeforeMb: playwrightProbe.rssBeforeMb,

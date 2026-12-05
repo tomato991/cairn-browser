@@ -218,6 +218,15 @@ test("runMatrixBench executes deterministic local Group A/B/C harness without ho
     );
     assert.equal(report.closedLoopLlm.status, "skipped");
     assert.equal(report.comparisonSummary.cairnCovertBlockRatePct, 100);
+    assert.equal(typeof report.versions.cairn, "string");
+    assert.ok(report.versions.cairn.length > 0);
+    assert.equal(report.versions.node, process.version);
+    assert.ok("cairnCommit" in report.versions);
+    assert.ok("chrome" in report.versions);
+    assert.ok("playwrightMcpServer" in report.versions);
+    assert.ok("pythonPlaywright" in report.versions);
+    assert.ok("chromium" in report.versions);
+    assert.ok("llmModel" in report.versions);
 
     const directReport = await runMatrixBench({
       iterations: 2,

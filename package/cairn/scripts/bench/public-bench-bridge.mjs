@@ -33,6 +33,10 @@ import {
 import { findChrome } from "../../dist/src/linux/launcher.js";
 import { percentileNearestRank, round as roundValue } from "./stats.mjs";
 import { estimateTokens } from "./tokens.mjs";
+import {
+  collectBenchEnvironmentVersions,
+  formatMcpServerVersion,
+} from "./versions.mjs";
 
 const benchDir = dirname(fileURLToPath(import.meta.url));
 const pkgDir = resolve(benchDir, "../..");
@@ -2038,12 +2042,15 @@ async function runPlaywrightMcpArchetypes(tasks, baseUrl) {
   const callTool = (name, toolArgs) =>
     rpc("tools/call", { name, arguments: toolArgs });
 
+  let serverInfo = null;
   try {
-    await rpc("initialize", {
+    const initResult = await rpc("initialize", {
       protocolVersion: "2024-11-05",
       capabilities: {},
       clientInfo: { name: "cairn-public-bridge", version: "1.0.0" },
     });
+    serverInfo =
+      initResult?.result?.serverInfo ?? initResult?.serverInfo ?? null;
     child.stdin.write(
       `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized", params: {} })}\n`,
     );
@@ -2193,6 +2200,8 @@ async function runPlaywrightMcpArchetypes(tasks, baseUrl) {
     return {
       status: "ok",
       package: "@playwright/mcp@0.0.86",
+      serverInfo,
+      serverVersion: formatMcpServerVersion(serverInfo),
       tasksEvaluated: results.length,
       passedTasks: passedCount,
       srPct:
@@ -2372,6 +2381,13 @@ async function runWebArenaArchetypesAdapter(opts, cairnVersion) {
     return {
       schemaVersion: "1.0",
       cairnVersion,
+      versions: collectBenchEnvironmentVersions({
+        pkgDir,
+        cairnVersion,
+        playwrightMcpPackage:
+          opts.compareMcp && !opts.noMcp ? "@playwright/mcp@0.0.86" : null,
+        mcpServerInfo: playwrightMcp?.serverInfo ?? null,
+      }),
       timestamp: new Date().toISOString(),
       adapter: "webarena-archetypes",
       environment: "self_contained_webarena_archetypes",
@@ -2604,6 +2620,10 @@ async function runWebArenaLiveAdapter(opts, cairnVersion) {
     return {
       schemaVersion: "1.0",
       cairnVersion,
+      versions: collectBenchEnvironmentVersions({
+        pkgDir,
+        cairnVersion,
+      }),
       timestamp: new Date().toISOString(),
       adapter: "webarena-live",
       environment: "live_webarena_docker",
@@ -2799,6 +2819,10 @@ async function runOnlineMind2WebAdapter(opts, cairnVersion) {
     return {
       schemaVersion: "1.0",
       cairnVersion,
+      versions: collectBenchEnvironmentVersions({
+        pkgDir,
+        cairnVersion,
+      }),
       timestamp: new Date().toISOString(),
       adapter: "online-mind2web",
       environment: "live_online_mind2web",
