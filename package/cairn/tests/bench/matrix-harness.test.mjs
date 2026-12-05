@@ -170,6 +170,7 @@ test("runMatrixBench executes deterministic local Group A/B/C harness without ho
       "4",
       "--no-mcp",
       "--no-playwright",
+      "--no-lightpanda",
       "--out",
       outPath,
     ]);
@@ -191,6 +192,9 @@ test("runMatrixBench executes deterministic local Group A/B/C harness without ho
     assert.equal(report.groupA_runtime.cairnTier1WorkerSpa.status, "ok");
     assert.equal(report.groupA_runtime.cairnHybridRouter.status, "ok");
     assert.equal(report.groupA_runtime.playwrightChromiumRaw.status, "skipped");
+    assert.equal(report.groupA_runtime.lightpanda.status, "skipped");
+    assert.equal(report.groupA_runtime.lightpanda.reason, "flag_no_lightpanda");
+    assert.equal(report.groupB_cognitive.lightpanda.status, "skipped");
     assert.ok(
       report.groupA_runtime.cairnTier0FastHttp.coldNavigation.p50Ms > 0,
     );
@@ -226,13 +230,19 @@ test("runMatrixBench executes deterministic local Group A/B/C harness without ho
     assert.ok("playwrightMcpServer" in report.versions);
     assert.ok("pythonPlaywright" in report.versions);
     assert.ok("chromium" in report.versions);
+    assert.ok("lightpanda" in report.versions);
     assert.ok("llmModel" in report.versions);
+    assert.equal(typeof report.versions.system, "object");
+    assert.ok(report.versions.system.osDistro.length > 0);
+    assert.ok(report.versions.system.cpuThreads > 0);
+    assert.ok(report.versions.system.ramGb > 0);
 
     const directReport = await runMatrixBench({
       iterations: 2,
       repeat: 3,
       noMcp: true,
       noPlaywright: true,
+      noLightpanda: true,
     });
     assert.equal(
       directReport.groupB_cognitive.cairnV1_3.playbookAmortization.warmHits,

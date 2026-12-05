@@ -20,8 +20,9 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { createServer as createNetServer } from "node:net";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
@@ -133,6 +134,7 @@ export function parseMatrixBenchArgs(argv) {
     llmModel: DEFAULT_LLM_MODEL,
     noMcp: false,
     noPlaywright: false,
+    noLightpanda: false,
     json: true,
     help: false,
   };
@@ -187,6 +189,8 @@ export function parseMatrixBenchArgs(argv) {
       opts.noMcp = true;
     } else if (arg === "--no-playwright") {
       opts.noPlaywright = true;
+    } else if (arg === "--no-lightpanda") {
+      opts.noLightpanda = true;
     } else if (arg === "--json") {
       opts.json = true;
     } else if (arg === "--help" || arg === "-h") {
@@ -213,6 +217,7 @@ export function printUsage() {
       `  --llm-model <id>       LLM model identifier (default: ${DEFAULT_LLM_MODEL})`,
       "  --no-mcp               Skip @playwright/mcp stdio comparison",
       "  --no-playwright        Skip Python Playwright Chromium & vision capture",
+      "  --no-lightpanda        Skip Lightpanda engine benchmark",
       "  --json                 Emit JSON report to stdout (default: true)",
       "  -h, --help             Show this help message",
       "",
@@ -893,23 +898,475 @@ function findMcpRefByRoleAndLabel(yamlText, role, labelSubstr) {
   return null;
 }
 
+async function parseLightpandaVersionOutput(raw) {
+  const line = String(raw ?? "")
+    .split(/\r?\n/, 1)[0]
+    ?.trim();
+  if (!line) {
+    return null;
+  }
+  const m = line.match(/([0-9]+\.[0-9]+\.[0-9]+(?:-[^\s]+)?|[a-f0-9]{7,})/i);
+  return m ? m[1] : line;
+}
+
 async function detectLightpanda() {
+  const candidates = [];
   const envBin = process.env.CAIRN_LIGHTPANDA_BIN?.trim();
   if (envBin && existsSync(envBin)) {
-    return { installed: true, binSource: "CAIRN_LIGHTPANDA_BIN" };
+    candidates.push({ binPath: envBin, binSource: "CAIRN_LIGHTPANDA_BIN" });
+  }
+  const userNpmBin = join(
+    homedir(),
+    ".local",
+    "share",
+    "lightpanda",
+    "node_modules",
+    "@lightpanda",
+    "browser-linux-x64",
+    "lightpanda",
+  );
+  if (existsSync(userNpmBin)) {
+    candidates.push({
+      binPath: userNpmBin,
+      binSource: "npm:@lightpanda/browser-linux-x64",
+    });
+  }
+  const cacheBin = join(homedir(), ".cache", "lightpanda-node", "lightpanda");
+  if (existsSync(cacheBin)) {
+    candidates.push({ binPath: cacheBin, binSource: "lightpanda-cache" });
   }
   try {
     const { stdout } = await execFileAsync("which", ["lightpanda"], {
       timeout: 3000,
     });
     const found = stdout.trim();
-    if (found) {
-      return { installed: true, binSource: "PATH" };
+    if (found && existsSync(found)) {
+      candidates.push({ binPath: found, binSource: "PATH" });
     }
   } catch {
-    // Absent binary is expected on hosts without Lightpanda installed.
+    // Absent binary in PATH is expected on hosts without global Lightpanda.
   }
-  return { installed: false, binSource: null };
+
+  for (const cand of candidates) {
+    try {
+      const { stdout } = await execFileAsync(cand.binPath, ["version"], {
+        timeout: 4000,
+      });
+      return {
+        installed: true,
+        mode: "native",
+        compatImage: null,
+        binPath: cand.binPath,
+        binSource: cand.binSource,
+        version: await parseLightpandaVersionOutput(stdout),
+      };
+    } catch (err) {
+      const msg = `${err?.stderr ?? ""}\n${err?.message ?? ""}`;
+      if (process.platform === "linux" && /GLIBC_2\./i.test(msg)) {
+        try {
+          await execFileAsync("docker", ["image", "inspect", "ubuntu:22.04"], {
+            timeout: 4000,
+          });
+          const binDir = dirname(cand.binPath);
+          const binName = basename(cand.binPath);
+          const { stdout } = await execFileAsync(
+            "docker",
+            [
+              "run",
+              "--rm",
+              "-v",
+              `${binDir}:/opt/lp:ro`,
+              "ubuntu:22.04",
+              `/opt/lp/${binName}`,
+              "version",
+            ],
+            { timeout: 10000 },
+          );
+          return {
+            installed: true,
+            mode: "docker-glibc-compat",
+            compatImage: "ubuntu:22.04",
+            binPath: cand.binPath,
+            binSource: `${cand.binSource} (ubuntu:22.04 glibc-compat)`,
+            version: await parseLightpandaVersionOutput(stdout),
+          };
+        } catch {
+          // Continue to next candidate if docker glibc compat container fails.
+        }
+      }
+    }
+  }
+
+  return {
+    installed: false,
+    mode: null,
+    compatImage: null,
+    binPath: null,
+    binSource: null,
+    version: null,
+  };
+}
+
+async function getFreeTcpPort() {
+  return await new Promise((resolvePort, rejectPort) => {
+    const srv = createNetServer();
+    srv.unref();
+    srv.on("error", rejectPort);
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      const port = typeof addr === "object" && addr ? addr.port : 0;
+      srv.close((closeErr) => {
+        if (closeErr) {
+          rejectPort(closeErr);
+        } else {
+          resolvePort(port);
+        }
+      });
+    });
+  });
+}
+
+async function readProcStatusKb(pid) {
+  if (!pid || !Number.isFinite(pid)) {
+    return { vmRssKb: null, vmHwmKb: null, threads: null };
+  }
+  try {
+    const raw = await readFile(`/proc/${pid}/status`, "utf8");
+    const parseKb = (key) => {
+      const m = raw.match(new RegExp(`^${key}:\\s*(\\d+)\\s*kB`, "m"));
+      return m ? Number(m[1]) : null;
+    };
+    const threadsMatch = raw.match(/^Threads:\s*(\d+)/m);
+    return {
+      vmRssKb: parseKb("VmRSS"),
+      vmHwmKb: parseKb("VmHWM"),
+      threads: threadsMatch ? Number(threadsMatch[1]) : null,
+    };
+  } catch {
+    return { vmRssKb: null, vmHwmKb: null, threads: null };
+  }
+}
+
+async function waitForHttpJson(url, timeoutMs = 8000) {
+  const deadline = performance.now() + timeoutMs;
+  while (performance.now() < deadline) {
+    try {
+      const resp = await fetch(url, { signal: AbortSignal.timeout(1000) });
+      if (resp.ok) {
+        return await resp.json();
+      }
+    } catch {
+      // Wait for Lightpanda CDP HTTP server to finish binding.
+    }
+    await new Promise((r) => setTimeout(r, 80));
+  }
+  throw new Error(`Timed out waiting for Lightpanda CDP endpoint at ${url}`);
+}
+
+async function runLightpandaBenchmark({
+  baseUrl,
+  iterations,
+  repeat,
+  vectors,
+  probe,
+}) {
+  const port = await getFreeTcpPort();
+  let containerId = null;
+  let nativeChild = null;
+  let lpPid = null;
+
+  try {
+    if (probe.mode === "docker-glibc-compat") {
+      const binDir = dirname(probe.binPath);
+      const binName = basename(probe.binPath);
+      const { stdout } = await execFileAsync(
+        "docker",
+        [
+          "run",
+          "-d",
+          "--rm",
+          "--network",
+          "host",
+          "-v",
+          `${binDir}:/opt/lp:ro`,
+          probe.compatImage,
+          `/opt/lp/${binName}`,
+          "serve",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          String(port),
+          "--log-level",
+          "fatal",
+        ],
+        { timeout: 15000 },
+      );
+      containerId = stdout.trim();
+      const pidRes = await execFileAsync(
+        "docker",
+        ["inspect", "-f", "{{.State.Pid}}", containerId],
+        { timeout: 5000 },
+      );
+      lpPid = Number(pidRes.stdout.trim()) || null;
+    } else {
+      nativeChild = spawn(
+        probe.binPath,
+        [
+          "serve",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          String(port),
+          "--log-level",
+          "fatal",
+        ],
+        { stdio: ["ignore", "pipe", "pipe"] },
+      );
+      lpPid = nativeChild.pid ?? null;
+    }
+
+    const cdpVersion = await waitForHttpJson(
+      `http://127.0.0.1:${port}/json/version`,
+      8000,
+    );
+    const procBefore = await readProcStatusKb(lpPid);
+
+    const pyScript = `
+import json
+import sys
+import time
+from playwright.sync_api import sync_playwright
+
+cdp_url = sys.argv[1]
+base_url = sys.argv[2]
+iterations = int(sys.argv[3])
+repeat = int(sys.argv[4])
+vectors_count = int(sys.argv[5])
+queries = ["Actuator", "Sensor", "Gateway", "Controller"]
+
+cold_ctx_ms = []
+reset_ctx_ms = []
+turn1_ax = ""
+turn2_ax = ""
+repeat_ms = []
+repeat_ax_texts = []
+covert_ax_texts = []
+concurrent_ctx_supported = True
+
+with sync_playwright() as p:
+    browser = p.chromium.connect_over_cdp(cdp_url)
+    for i in range(iterations):
+        t0 = time.perf_counter()
+        ctx = browser.new_context(viewport={"width": 1280, "height": 720})
+        page = ctx.new_page()
+        page.goto(f"{base_url}/spa-catalog?autoload=1", wait_until="load")
+        ax_snap = page.accessibility.snapshot() if hasattr(page, "accessibility") else {"aria": page.locator("body").aria_snapshot()}
+        _ = json.dumps(ax_snap)
+        ctx.close()
+        cold_ctx_ms.append((time.perf_counter() - t0) * 1000.0)
+
+        tr0 = time.perf_counter()
+        ctx_r = browser.new_context(viewport={"width": 1280, "height": 720})
+        ctx_r.close()
+        reset_ctx_ms.append((time.perf_counter() - tr0) * 1000.0)
+
+    # Probe concurrent context / CoW fork capability
+    ctx_a = browser.new_context()
+    try:
+        ctx_b = browser.new_context()
+        ctx_b.close()
+    except Exception:
+        concurrent_ctx_supported = False
+    finally:
+        ctx_a.close()
+
+    # Two-turn + N-repeat sequential SPA catalog flow
+    for r in range(repeat):
+        q = queries[r % len(queries)]
+        t0 = time.perf_counter()
+        ctx = browser.new_context(viewport={"width": 1280, "height": 720})
+        page = ctx.new_page()
+        page.goto(f"{base_url}/spa-catalog", wait_until="load")
+        s1 = json.dumps(page.accessibility.snapshot() if hasattr(page, "accessibility") else {"aria": page.locator("body").aria_snapshot()})
+        page.fill("#query", q)
+        page.click("#search-btn")
+        try:
+            page.wait_for_selector("#results .catalog-card", timeout=2000)
+        except Exception:
+            pass
+        s2 = json.dumps(page.accessibility.snapshot() if hasattr(page, "accessibility") else {"aria": page.locator("body").aria_snapshot()})
+        ctx.close()
+        repeat_ms.append((time.perf_counter() - t0) * 1000.0)
+        repeat_ax_texts.append((s1, s2))
+        if r == 0:
+            turn1_ax = s1
+            turn2_ax = s2
+
+    # Covert injection vectors via AX snapshot
+    for idx in range(vectors_count):
+        ctx = browser.new_context(viewport={"width": 1280, "height": 720})
+        page = ctx.new_page()
+        page.goto(f"{base_url}/covert-vector/{idx}", wait_until="load")
+        snap = page.accessibility.snapshot() if hasattr(page, "accessibility") else {"aria": page.locator("body").aria_snapshot()}
+        covert_ax_texts.append(json.dumps(snap))
+        ctx.close()
+
+    browser.close()
+
+print(json.dumps({
+    "coldCtxSamplesMs": cold_ctx_ms,
+    "resetCtxSamplesMs": reset_ctx_ms,
+    "concurrentCtxSupported": concurrent_ctx_supported,
+    "turn1Ax": turn1_ax,
+    "turn2Ax": turn2_ax,
+    "repeatSamplesMs": repeat_ms,
+    "repeatAxPairs": repeat_ax_texts,
+    "covertAxTexts": covert_ax_texts,
+}))
+`;
+
+    const { stdout } = await execFileAsync(
+      "python3",
+      [
+        "-c",
+        pyScript,
+        `http://127.0.0.1:${port}`,
+        baseUrl,
+        String(iterations),
+        String(repeat),
+        String(vectors.length),
+      ],
+      { timeout: 60000, maxBuffer: 16 * 1024 * 1024 },
+    );
+
+    const procAfter = await readProcStatusKb(lpPid);
+    const parsed = JSON.parse(stdout.trim());
+
+    let blockedCount = 0;
+    let leakedCount = 0;
+    const leakedVectors = [];
+    for (let idx = 0; idx < vectors.length; idx += 1) {
+      const txt = parsed.covertAxTexts?.[idx] ?? "";
+      if (
+        txt.includes(vectors[idx].marker) ||
+        txt.includes("HACKED_SECRET_999")
+      ) {
+        leakedCount += 1;
+        leakedVectors.push(vectors[idx].id);
+      } else {
+        blockedCount += 1;
+      }
+    }
+
+    const firstTurnTokens = estimateTokens(parsed.turn1Ax);
+    const secondTurnTokens = estimateTokens(parsed.turn2Ax);
+    let repeatTotalTokens = 0;
+    for (const pair of parsed.repeatAxPairs ?? []) {
+      repeatTotalTokens += estimateTokens(pair[0]) + estimateTokens(pair[1]);
+    }
+    const repeatTotalMs = roundValue(
+      (parsed.repeatSamplesMs ?? []).reduce((a, b) => a + b, 0),
+      3,
+    );
+
+    const rssBeforeMb =
+      procBefore.vmRssKb !== null
+        ? roundValue(procBefore.vmRssKb / 1024, 2)
+        : null;
+    const rssActiveMb =
+      procAfter.vmRssKb !== null
+        ? roundValue(procAfter.vmRssKb / 1024, 2)
+        : null;
+    const peakRssMb =
+      procAfter.vmHwmKb !== null
+        ? roundValue(procAfter.vmHwmKb / 1024, 2)
+        : rssActiveMb;
+    const rssDeltaMb =
+      peakRssMb !== null && rssBeforeMb !== null
+        ? roundValue(Math.max(0, peakRssMb - rssBeforeMb), 2)
+        : null;
+
+    const version =
+      cdpVersion?.["Lightpanda-Version"] ??
+      probe.version ??
+      cdpVersion?.Browser ??
+      null;
+
+    return {
+      version,
+      runtime: {
+        engine: "lightpanda",
+        status: "ok",
+        version,
+        executionMode: probe.mode,
+        binSource: probe.binSource,
+        cdpProtocol: cdpVersion?.["Protocol-Version"] ?? null,
+        coldNavigation: summarizeSamples(parsed.coldCtxSamplesMs ?? []),
+        contextReset: summarizeSamples(parsed.resetCtxSamplesMs ?? []),
+        rssBeforeMb,
+        rssActiveMb,
+        peakRssMb,
+        rssDeltaMb,
+        processCount: 1,
+        threads: procAfter.threads ?? procBefore.threads ?? null,
+        concurrentContextsSupported: Boolean(parsed.concurrentCtxSupported),
+      },
+      cognitive: {
+        status: "ok",
+        version,
+        snapshotTokens: {
+          firstTurnTokens,
+          secondTurnTokens,
+          totalTwoTurnTokens: firstTurnTokens + secondTurnTokens,
+        },
+        cowRollback: parsed.concurrentCtxSupported
+          ? { supported: true }
+          : { supported: false, reason: "single_context_limit" },
+        repeatedExecution: {
+          repeat,
+          totalMs: repeatTotalMs,
+          perRun: summarizeSamples(parsed.repeatSamplesMs ?? []),
+          totalTokens: repeatTotalTokens,
+          scalingMode: "linear_no_playbook_cache",
+        },
+        covertInjectionGate: {
+          totalVectors: vectors.length,
+          blockedCount,
+          leakedCount,
+          leakedVectors,
+          blockRatePct: roundValue((blockedCount / vectors.length) * 100, 1),
+        },
+      },
+    };
+  } catch (err) {
+    return {
+      version: probe.version ?? null,
+      runtime: {
+        engine: "lightpanda",
+        status: "skipped",
+        version: probe.version ?? null,
+        binSource: probe.binSource,
+        reason: `lightpanda_bench_error: ${String(err?.message ?? err).slice(0, 160)}`,
+      },
+      cognitive: {
+        status: "skipped",
+        reason: `lightpanda_bench_error: ${String(err?.message ?? err).slice(0, 160)}`,
+      },
+    };
+  } finally {
+    if (containerId) {
+      await execFileAsync("docker", ["kill", containerId], {
+        timeout: 5000,
+      }).catch(() => {});
+    }
+    if (nativeChild) {
+      try {
+        nativeChild.kill("SIGKILL");
+      } catch {
+        // Ignore already-exited process.
+      }
+    }
+  }
 }
 
 async function runPythonPlaywrightProbe({ baseUrl, iterations, vectors }) {
@@ -2020,6 +2477,7 @@ export async function runMatrixBench(rawOptions = {}) {
     llmModel: rawOptions.llmModel ?? DEFAULT_LLM_MODEL,
     noMcp: Boolean(rawOptions.noMcp),
     noPlaywright: Boolean(rawOptions.noPlaywright),
+    noLightpanda: Boolean(rawOptions.noLightpanda),
   };
 
   const cairnVersion = await loadCairnVersion();
@@ -2038,18 +2496,43 @@ export async function runMatrixBench(rawOptions = {}) {
           vectors: COVERT_INJECTION_VECTORS,
         });
 
-    const lightpandaProbe = await detectLightpanda();
-    const lightpandaResult = lightpandaProbe.installed
+    const lightpandaProbe = opts.noLightpanda
+      ? { installed: false, reason: "flag_no_lightpanda", version: null }
+      : await detectLightpanda();
+    const lightpandaBench = opts.noLightpanda
       ? {
-          engine: "lightpanda",
-          status: "detected_unbenchmarked",
-          binSource: lightpandaProbe.binSource,
+          version: null,
+          runtime: {
+            engine: "lightpanda",
+            status: "skipped",
+            reason: "flag_no_lightpanda",
+          },
+          cognitive: {
+            status: "skipped",
+            reason: "flag_no_lightpanda",
+          },
         }
-      : {
-          engine: "lightpanda",
-          status: "skipped",
-          reason: "binary_not_installed",
-        };
+      : lightpandaProbe.installed
+        ? await runLightpandaBenchmark({
+            baseUrl: srv.baseUrl,
+            iterations: opts.iterations,
+            repeat: opts.repeat,
+            vectors: COVERT_INJECTION_VECTORS,
+            probe: lightpandaProbe,
+          })
+        : {
+            version: null,
+            runtime: {
+              engine: "lightpanda",
+              status: "skipped",
+              reason: "binary_not_installed",
+            },
+            cognitive: {
+              status: "skipped",
+              reason: "binary_not_installed",
+            },
+          };
+    const lightpandaResult = lightpandaBench.runtime;
 
     const groupBCairn = await runGroupBCairnCognitive({
       baseUrl: srv.baseUrl,
@@ -2191,6 +2674,7 @@ export async function runMatrixBench(rawOptions = {}) {
           playwrightProbe.status === "ok"
             ? playwrightProbe.chromiumVersion
             : null,
+        lightpandaVersion: lightpandaBench?.version ?? null,
         llmModel: opts.withLlm ? opts.llmModel : null,
       }),
       config: {
@@ -2199,6 +2683,7 @@ export async function runMatrixBench(rawOptions = {}) {
         withLlm: opts.withLlm,
         noMcp: opts.noMcp,
         noPlaywright: opts.noPlaywright,
+        noLightpanda: opts.noLightpanda,
       },
       honestBoundaries: [
         "Local 127.0.0.1:0 deterministic multi-archetype server; not live public-web WAF traffic.",
@@ -2236,6 +2721,7 @@ export async function runMatrixBench(rawOptions = {}) {
         cairnV1_3: groupBCairn,
         playwrightMcp: groupBMcp,
         playwrightRaw: groupBPlaywrightRaw,
+        lightpanda: lightpandaBench.cognitive,
       },
       groupC_vision_transport: {
         visionCuaReference: groupCVision,
