@@ -1,8 +1,8 @@
-# Cairn Benchmark Suite & Token Metrics (`v1.1.0`)
+# Cairn Benchmark Suite & Token Metrics (`v1.3.0`)
 
 <div align="center">
 
-<img src="../../../../docs/assets/cairn-benchmarks-infographic.svg" alt="Cairn v1.1.0 Verified Benchmarks Infographic" width="100%" />
+<img src="../../../../docs/assets/cairn-benchmarks-infographic.svg" alt="Cairn v1.3.0 Verified Benchmarks Infographic" width="100%" />
 
 </div>
 
@@ -16,6 +16,7 @@ npm run bench:agent               # 6-scenario Agent-OS benchmark (legacy vs 0.3
 npm run bench:engine              # Phase 6A Tier-0 FastHttp vs Chrome escalation benchmark
 npm run bench:spa                 # Phase 6B Worker-SPA Quiescence, 500-node Layout2D, ExternalProc
 npm run bench:corpus              # Phase 6C 100-case corpus, <5ms CoW fork, API replay & 300-ctx RSS
+npm run bench:playbook-heal       # 100-run self-healing CausalPlaybookStoreV2 curve (R51 401 + schema_drift)
 npm run bench:live                # Live public-web routing benchmark (32 sites, 6 categories, direct)
 npm run bench -- --only tokens    # token measurement only
 npm run bench -- --quick          # 5 samples, 1 warmup, for CI smoke
@@ -64,9 +65,10 @@ The fixture runner always forces headless mode and `EGO_CHROME_PROXY=http://127.
 
 `list` (200 links plus repeated nav/aside/footer), `form` (12 fields), `table` (100x6 with row buttons), `spa` (pushState routes from `/api/items`, fixed 50 ms render), `iframe` (same-origin plus a cross-site `localhost` frame through a redirect), `oopif`, `long` (3000 paragraphs, 300 controls), `noise` (deep nesting, cookie banner, hidden text, ad placeholders), plus the Phase 1.4 fixtures: `spa-items` (delayed DOM append), `longpoll` (back-to-back short polls), `cookie-banner` (fixed dialog over a button), `sticky-header` (fixed header over a button), `stale-removed` (removable/restorable button), and `dup-buttons` (three equal-name buttons). Content is generated with mulberry32 from a fixed seed; no `Math.random`, no current time, no external assets. Every response is `Cache-Control: no-store`, favicon is `204`, and each page hash is recorded in the report.
 
-## Agent-OS & Tri-Tier Kernel Suites (`bench:agent`, `bench:engine`, `bench:spa`, `bench:corpus`)
+## Agent-OS, Playbook Self-Healing & Tri-Tier Kernel Suites (`bench:agent`, `bench:playbook-heal`, `bench:engine`, `bench:spa`, `bench:corpus`)
 
 - **`bench:agent` (`agent-bench.mjs`)**: Runs 6 real-Chrome scenarios (`S1` paginated catalog, `S2` SPA API discovery, `S3` 8-field form + cookie modal, `S4` 5-URL parallel fan-out, `S5` playbook replay, `S6` adversarial injection + human gate + stuck loop) comparing `ego_lite_legacy`, `cairn_030`, and `cairn_040_agent_os` (`33 -> 9` turns `3.67x`, `110,045 -> 10,965` `tokens_v1` `10.04x`, `36.85x` composite efficiency index, `80.4% -> 100.0%` accuracy, `3/3` vs `0/3` S6 safety gates; local loopback wall speedup `1.13x` because remote LLM TTFT is absent in local fixtures).
+- **`bench:playbook-heal` (`playbook-heal-100-bench.mjs` -> `scripts/bench/artifacts/playbook-heal-100-latest.json`)**: Runs 100 sequential `CausalPlaybookStoreV2` executions against a deterministic local SPA + dual-version API fixture (`Run 1` cold record `149.1 ms` -> `Runs 2-50` warm replay `p50=1.49 ms` -> `Run 51` Auth `401` auto-heal `125.2 ms` -> `Runs 52-100` warm replay `p50=1.26 ms`, plus secondary `schema_drift` `3`-violation heal in `132.3 ms`). Verified `v1.3.0` totals: **`32.58x`** amortized speedup (`429.1 ms` vs `13,980.0 ms` `WorkerSpa` baseline), **`88.54x`** warm speedup (`p50=1.34 ms`, `p95=3.25 ms`, `98/100` cache hits), **`87.96%`** token savings (`59,196` tokens saved; `673 -> 68.96` tokens/run), and `0o700`/`0o600` zero-plaintext verification.
 - **`bench:engine` (`engine-bench.mjs`)**: Zero-Chrome Tier-0 `FastHttpDomEngine` vs `ChromeCdpEngine` stateful escalation over SSR docs, JSON-LD catalog, Next.js `__NEXT_DATA__`, and SPA challenge fixtures (`1.17-3.62 ms` mean, `276-852 pages/s`).
 - **`bench:spa` (`spa-bench.mjs`)**: Tier-0 SSR vs Tier-1 `WorkerSpaEngine` 40 ms delayed SPA (`p50=82.07 ms`, `15/15` settled), Vue virtual scroll, 500-node `computeLayout2d` (`p50=4.00 ms / p95=8.71 ms`), and `ExternalProcEngine` (`stdio` & `unix` socket).
 - **`bench:corpus` (`corpus-bench.mjs`)**: 100-case mixed archetype corpus (`20/20` Red-Team taint blocks, `0` false positives), 20-iteration CoW `WorkerSpaPage.fork()` (`p50=1.26 ms / p95=3.098 ms`, `0` origin misfires under `HostWriteBarrier`), `CausalApiTap` browserless API replay (`67.47x` speedup), and `300` concurrent isolated contexts (`+21.43 MB` delta RSS, `73.15 KB/ctx`).
@@ -96,33 +98,32 @@ Options: `--out <path>`, `--timeout-ms <ms>`, `--max-urls <n>`, `--url-file <pat
 
 ### Verified 32-Site Online Baseline (`scripts/bench/artifacts/live-web-latest.json`)
 
-- **Timestamp & Environment**: `2026-12-04T23:29:48.685Z`, Node `v22.23.5` (`NODE_USE_ENV_PROXY=1`), Tier-2 headless Chrome `remote-cdp` via `--proxy http://127.0.0.1:7890`, `--require-network --timeout-ms 12000`, `liveNetworkVerified: true`.
+- **Timestamp & Environment**: `2026-12-05T08:01:08.522Z`, `cairnVersion: "1.3.0"`, Node `v22.23.5` (`NODE_USE_ENV_PROXY=1`), Tier-2 headless Chrome `remote-cdp` via local proxy `127.0.0.1:7890`, `--require-network --timeout-ms 12000`, `liveNetworkVerified: true`.
 - **Command**:
   ```sh
   env http_proxy=http://127.0.0.1:7890 https_proxy=http://127.0.0.1:7890 all_proxy=socks5h://127.0.0.1:7890 \
       HTTP_PROXY=http://127.0.0.1:7890 HTTPS_PROXY=http://127.0.0.1:7890 ALL_PROXY=socks5h://127.0.0.1:7890 \
-      NODE_USE_ENV_PROXY=1 npm run bench:live -- --require-network --timeout-ms 12000 \
-      --proxy http://127.0.0.1:7890 --out scripts/bench/artifacts/live-web-latest.json
+      NODE_USE_ENV_PROXY=1 node scripts/bench/live-web-bench.mjs --require-network --timeout-ms 12000 \
+      --out scripts/bench/artifacts/live-web-latest.json
   ```
 - **Overall Results (`counts.total = 32`)**:
-  - **Succeeded**: `27 / 32` (`84.4%` — `26` `ok` on Tier-0 `fast-http`, `1` `escalated_ok` on Tier-1 `worker-spa`)
-  - **WAF / Challenge**: `5 / 32` (`waf_or_challenge`, all escalated to Tier-2 `remote-cdp` and skipped without bypass)
-  - **Network Error / Timeout**: `0` `network_error`, `0` `timeout`
-  - **Escalations**: `6 / 32` (`18.75%`: `1` Tier-0 -> Tier-1, `5` Tier-0 -> Tier-2)
-  - **Latency (all 32)**: mean `1121.20 ms`, median (`p50`) `632.35 ms`, `p95` `4855.24 ms`, min `81.18 ms`, max `5402.80 ms`
-  - **Latency (succeeded 27)**: mean `601.15 ms`, median (`p50`) `595.68 ms`, `p95` `1200.22 ms`, min `81.18 ms`, max `1435.19 ms`
-  - **Estimated Memory Saved vs. Unconditional Chrome**: `4815 MB`
+  - **Succeeded**: `25 / 32` (`78.1%` — `24` `ok` on Tier-0 `fast-http`, `1` `escalated_ok` on Tier-2 `remote-cdp` via `fast-http -> worker-spa -> remote-cdp`)
+  - **WAF / Challenge**: `7 / 32` (`waf_or_challenge`, all escalated to Tier-2 `remote-cdp` and skipped without bypass)
+  - **Empty DOM / Network Error / Timeout**: `0` `empty_dom`, `0` `network_error`, `0` `timeout`
+  - **Escalations**: `8 / 32` final (`25.0%`, `9` hop events in `routerTelemetry`)
+  - **Latency (all 32)**: mean `2080.84 ms`, median (`p50`) `781.75 ms`, `p95` `8687.68 ms`, min `156.58 ms`, max `10868.62 ms`
+  - **Latency (succeeded 25)**: mean `811.67 ms`, median (`p50`) `656.22 ms`, `p95` `1950.61 ms`, min `156.58 ms`, max `2184.45 ms`
+  - **Estimated Memory Saved vs. Unconditional Chrome**: `4320 MB`
 
 | Category       | Total | Succeeded |  Ok | Escalated Ok | WAF / Challenge | Timeout | Final Tiers (`T0 / T1 / T2`) | Overall `p50` / `p95` (ms) | Succeeded `p50` / `p95` (ms) |
 | -------------- | ----: | --------: | --: | -----------: | --------------: | ------: | ---------------------------- | -------------------------: | ---------------------------: |
-| `static-ssr`   |     5 |         5 |   5 |            0 |               0 |       0 | `5 / 0 / 0`                  |            851.52 / 872.89 |              851.52 / 872.89 |
-| `docs`         |     7 |         7 |   7 |            0 |               0 |       0 | `7 / 0 / 0`                  |            324.88 / 616.54 |              324.88 / 616.54 |
-| `dev-platform` |     5 |         4 |   4 |            0 |               1 |       0 | `4 / 0 / 1`                  |          1200.22 / 2189.21 |            1001.79 / 1435.19 |
-| `registry`     |     5 |         4 |   3 |            1 |               1 |       0 | `3 / 1 / 1`                  |           739.36 / 2927.88 |              660.34 / 762.62 |
-| `spa`          |     6 |         6 |   6 |            0 |               0 |       0 | `6 / 0 / 0`                  |            340.51 / 424.52 |              340.51 / 424.52 |
-| `status-page`  |     4 |         1 |   1 |            0 |               3 |       0 | `1 / 0 / 3`                  |          4271.99 / 5402.80 |            1065.95 / 1065.95 |
+| `static-ssr`   |     5 |         5 |   5 |            0 |               0 |       0 | `5 / 0 / 0`                  |            739.12 / 1064.79 |              739.12 / 1064.79 |
+| `docs`         |     7 |         7 |   7 |            0 |               0 |       0 | `7 / 0 / 0`                  |            557.05 / 808.50 |              557.05 / 808.50 |
+| `dev-platform` |     5 |         2 |   2 |            0 |               3 |       0 | `2 / 0 / 3`                  |          2126.15 / 10868.62 |            1480.17 / 1600.00 |
+| `registry`     |     5 |         4 |   3 |            1 |               1 |       0 | `3 / 0 / 2`                  |           1950.61 / 4346.32 |            1014.32 / 2184.45 |
+| `spa`          |     6 |         6 |   6 |            0 |               0 |       0 | `6 / 0 / 0`                  |            531.77 / 781.75 |              531.77 / 781.75 |
+| `status-page`  |     4 |         1 |   1 |            0 |               3 |       0 | `1 / 0 / 3`                  |          6417.43 / 8687.68 |              812.76 / 812.76 |
 
-- **Honest Failure & Interstitial Notes**:
-  - `waf_or_challenge` (`5`): `gitlab-explore` (`human_gate` reCAPTCHA, `2189.21 ms`), `npm-acorn` (`http_status_403` Cloudflare `Just a moment...`, `2927.88 ms`), `github-status` (`human_gate` reCAPTCHA/sitekey, `5402.80 ms`), `npm-status` (`human_gate` reCAPTCHA/sitekey, `4271.99 ms`), and `python-status` (`human_gate` reCAPTCHA/sitekey, `4855.24 ms`).
-  - `escalated_ok` (`1`): `crates-serde` (`https://crates.io/crates/serde`) escalated Tier-0 -> Tier-1 `worker-spa` (`empty_interactive_tree`, `739.36 ms`, `httpStatus: 200`, `nodeCount: 0`).
-  - JS bot-check HTTP 200 interstitials: `codeberg-explore` (`"Cookie monster!"`, `nodeCount: 1`, `1001.79 ms`) and `kernel-git` (`"Making sure you're not a bot!"`, `nodeCount: 9`, `503.05 ms`) returned HTTP 200 interstitial pages that passed `fast-http` without triggering `waf_or_challenge` classification.
+- **Honest Failure & Escalation Notes**:
+  - `waf_or_challenge` (`7`): `gitlab-explore` (`human_gate` reCAPTCHA, `6639.85 ms`), `codeberg-explore` (`waf_challenge` HTTP-200 JS/PoW interstitial `interstitial:js_pow_or_cookie_gate`, `2126.15 ms`), `kernel-git` (`waf_challenge` HTTP-200 bot/Anubis-PoW interstitial `interstitial:bot_check, interstitial:js_pow_or_cookie_gate`, `10868.62 ms`), `npm-acorn` (`http_status_403` Cloudflare `Just a moment...`, `4346.32 ms`), `github-status` (`human_gate` reCAPTCHA/sitekey, `7209.20 ms`), `npm-status` (`human_gate` reCAPTCHA/sitekey, `8687.68 ms`), and `python-status` (`human_gate` reCAPTCHA/sitekey, `6417.43 ms`).
+  - `escalated_ok` (`1`): `crates-serde` (`https://crates.io/crates/serde`) escalated Tier-0 -> Tier-1 `worker-spa` (`empty_interactive_tree`) -> Tier-2 `remote-cdp` (`empty_interactive_tree` post-quiescence empty-DOM guard, `1950.61 ms`, `httpStatus: 200`, `nodeCount: 1`), eliminating the `v1.2.0` empty-DOM edge case (`empty_dom: 0`).
