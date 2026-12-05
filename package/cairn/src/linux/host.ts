@@ -50,7 +50,14 @@ import {
   type ChromeInstance,
 } from "./launcher.js";
 import { BrowserWatchdog, RestartPolicy, SupervisorLog } from "./supervisor.js";
-import { AccountLocks, accountKey } from "./locks.js";
+import {
+  AccountLocks,
+  Semaphore,
+  accountKey,
+  type AcquireOptions,
+  type QueuePriority,
+  type SemaphoreStats,
+} from "./locks.js";
 import { WorkspaceLocks } from "./workspace-lock.js";
 import { InstanceSupervisor } from "./instance-supervisor.js";
 import {
@@ -74,7 +81,14 @@ import {
   type PersistedState,
   type PersistedTab,
 } from "./space-store.js";
-import { LinuxTaskSpaces, egoError, invalid } from "./task-spaces.js";
+import {
+  LinuxTaskSpaces,
+  egoError,
+  invalid,
+  readProcessPssBytes,
+  selectReclaimableBackgroundTabs,
+  type ProcFileReader,
+} from "./task-spaces.js";
 import {
   filterStorageState,
   originKey,
@@ -129,6 +143,7 @@ const READ_HOST_METHODS = new Set([
   "downloadInfo",
   "workspaceLockList",
   "checkTaskSpaceCompletion",
+  "queueStats",
 ]);
 
 const READ_CDP_METHODS = new Set([
@@ -165,6 +180,57 @@ export function classifySpaceRequest(request: any): SpaceRequestKind {
 export function normalizeSpacePriority(value: unknown): SpacePriority {
   if (value === "interactive" || value === "bulk" || value === "normal") {
     return value;
+  }
+  return "normal";
+}
+
+export function resolveRequestPriority(
+  request: any,
+  payload: any = request?.args?.[0],
+): QueuePriority {
+  const explicit =
+    request?.priority ?? payload?.priority ?? payload?.params?.priority;
+  if (
+    explicit === "interactive" ||
+    explicit === "normal" ||
+    explicit === "bulk"
+  ) {
+    return explicit;
+  }
+  const kind =
+    typeof request?.kind === "string"
+      ? request.kind
+      : typeof payload?.kind === "string"
+        ? payload.kind
+        : "";
+  if (kind === "interactive" || kind === "foreground") return "interactive";
+  if (
+    kind === "bulk" ||
+    kind === "batch" ||
+    kind === "crawl" ||
+    kind === "background"
+  ) {
+    return "bulk";
+  }
+  if (
+    request?.interactive === true ||
+    payload?.interactive === true ||
+    request?.foreground === true ||
+    payload?.foreground === true
+  ) {
+    return "interactive";
+  }
+  if (
+    request?.bulk === true ||
+    payload?.bulk === true ||
+    request?.batch === true ||
+    payload?.batch === true ||
+    request?.background === true ||
+    payload?.background === true ||
+    request?.crawl === true ||
+    payload?.crawl === true
+  ) {
+    return "bulk";
   }
   return "normal";
 }
@@ -423,6 +489,13 @@ function pathUnder(parent: string, child: string): boolean {
   );
 }
 
+export interface LinuxHostOptions {
+  heavyConcurrency?: number;
+  heavyAgingMs?: number;
+  readProcFile?: ProcFileReader;
+  now?: () => number;
+}
+
 export class LinuxHost {
   readonly spaces: LinuxTaskSpaces;
   readonly directory: string;
@@ -504,13 +577,16 @@ export class LinuxHost {
       }
     >
   >();
-  private heavyActive = 0;
-  private heavyWaiters: Array<() => void> = [];
+  private readonly heavySemaphore: Semaphore;
+  private readonly readProcFile?: ProcFileReader;
+  private readonly now: () => number;
   private actionRules: PolicyRule[] = [];
   private actionRuleErrors: string[] = [];
   private taintedOrigins = new Map<number, Set<string>>();
   private memoryBytes = new Map<number, number>();
+  private memorySource = new Map<number, "pss" | "cdp">();
   private memorySampledAt = new Map<number, number>();
+  private tabLastUsed = new Map<string, number>();
   private downloadBytes = new Map<number, number>();
   private quotaWarned = new Set<string>();
   private quotaState = new Map<number, string>();
@@ -550,10 +626,29 @@ export class LinuxHost {
     return this.chromeContext.getStore()?.chromeId ?? DEFAULT_PROFILE;
   }
 
-  constructor(initialChrome: ChromeInstance, stateDir = "") {
+  constructor(
+    initialChrome: ChromeInstance,
+    stateDir = "",
+    options: LinuxHostOptions = {},
+  ) {
     this.defaultChrome = initialChrome;
     const chrome = initialChrome;
     this.directory = stateDir;
+    this.now = options.now ?? Date.now;
+    this.readProcFile = options.readProcFile;
+    const heavyPermits =
+      typeof options.heavyConcurrency === "number" &&
+      Number.isInteger(options.heavyConcurrency) &&
+      options.heavyConcurrency >= 1
+        ? options.heavyConcurrency
+        : 2;
+    this.heavySemaphore = new Semaphore({
+      permits: heavyPermits,
+      ...(typeof options.heavyAgingMs === "number" && options.heavyAgingMs > 0
+        ? { agingMs: options.heavyAgingMs }
+        : {}),
+      now: this.now,
+    });
     this.recoveryKey = createHash("sha256")
       .update(stateDir || "no-directory")
       .digest("hex")
@@ -774,20 +869,34 @@ export class LinuxHost {
       this.spaceTabs.set(space.id, tabs);
     }
     const known = tabs.get(info.targetId);
+    const nextUrl = String(info.url ?? "about:blank");
+    if (
+      !known ||
+      known.url !== nextUrl ||
+      !this.tabLastUsed.has(info.targetId)
+    ) {
+      this.touchTab(info.targetId);
+    }
     const ordinal =
       known?.ordinal ??
       Math.max(0, ...[...tabs.values()].map((tab) => tab.ordinal)) + 1;
     tabs.set(info.targetId, {
       ordinal: Math.min(ordinal, 20),
-      url: String(info.url ?? "about:blank"),
+      url: nextUrl,
       title: String(info.title ?? ""),
       ...(known?.openerOrdinal ? { openerOrdinal: known.openerOrdinal } : {}),
     });
     this.persistSoon();
   }
 
+  private touchTab(targetId: string | undefined, at = this.now()): void {
+    if (!targetId) return;
+    this.tabLastUsed.set(targetId, at);
+  }
+
   private forgetTarget(targetId: unknown): void {
     if (typeof targetId !== "string") return;
+    this.tabLastUsed.delete(targetId);
     for (const [spaceId, tabs] of this.spaceTabs) {
       if (!tabs.delete(targetId)) continue;
       if (this.active.get(spaceId) === targetId) this.active.delete(spaceId);
@@ -951,6 +1060,7 @@ export class LinuxHost {
                   url: tab.url || "about:blank",
                   title: tab.title || "",
                 });
+                this.touchTab(created.targetId);
                 if (tab.ordinal === saved.activeOrdinal)
                   activeTarget = created.targetId;
               }
@@ -985,6 +1095,7 @@ export class LinuxHost {
                   url: "about:blank",
                   title: "",
                 });
+                this.touchTab(created.targetId);
                 activeTarget = created.targetId;
               }
             } catch {
@@ -1100,6 +1211,7 @@ export class LinuxHost {
     for (const timer of this.dialogTimers.values()) clearTimeout(timer);
     this.dialogTimers.clear();
     this.spaceTabs.clear();
+    this.tabLastUsed.clear();
     this.degradedSpaces.clear();
     this.crashedTargets.clear();
     for (const space of this.spaces.snapshot())
@@ -2314,6 +2426,7 @@ export class LinuxHost {
           this.tabOwner.set(result.targetId, spaceId);
         check();
         this.active.set(spaceId, result.targetId);
+        this.touchTab(result.targetId);
         this.persistSoon();
         return result;
       }
@@ -2327,6 +2440,7 @@ export class LinuxHost {
       ) {
         const targetId = (params.targetId ?? session?.targetId) as string;
         await this.target(spaceId, targetId);
+        this.touchTab(targetId);
         check();
         const result = await this.chrome.bridge.call(method, {
           targetId,
@@ -2353,9 +2467,17 @@ export class LinuxHost {
             targetId,
             chromeId: this.currentChromeId,
           });
+          this.touchTab(targetId);
         }
-        if (method === "Target.activateTarget")
+        if (method === "Target.activateTarget") {
           this.active.set(spaceId, targetId);
+          this.touchTab(targetId);
+        }
+        if (method === "Target.closeTarget") {
+          this.tabOwner.delete(targetId);
+          this.targetChrome.delete(targetId);
+          this.forgetTarget(targetId);
+        }
         return result;
       }
       throw egoError(
@@ -2368,6 +2490,7 @@ export class LinuxHost {
         "EGO_CDP_SEND_FAILED",
         `Unsupported task-scoped CDP method: ${method}`,
       );
+    this.touchTab(session.targetId);
     return this.chrome.bridge.call(method, params, sessionId);
   }
   private quotaStateFor(space: any) {
@@ -2398,28 +2521,153 @@ export class LinuxHost {
     );
   }
 
-  private async sampleMemory(space: any): Promise<number> {
-    let heap = 0;
-    try {
-      const metrics = await this.chrome.bridge.call("Performance.getMetrics");
-      const rows = Array.isArray(metrics?.metrics) ? metrics.metrics : [];
-      heap = Number(
-        rows.find((row: any) => row.name === "JSHeapUsedSize")?.value ?? 0,
+  private chromePid(chrome: ChromeInstance = this.chrome): number | undefined {
+    const candidate = chrome as ChromeInstance & {
+      pid?: number;
+      child?: { pid?: number };
+    };
+    const pid =
+      candidate?.process?.pid ?? candidate?.pid ?? candidate?.child?.pid;
+    return Number.isInteger(pid) && (pid as number) > 0 ? pid : undefined;
+  }
+
+  private async reclaimIdleTabsForSpace(
+    space: any,
+    targetChrome: ChromeInstance,
+    memoryUsageBytes: number,
+    memoryQuotaBytes: number,
+    source: "pss" | "cdp",
+  ): Promise<string[]> {
+    if (space?.ownership && space.ownership !== "agent") return [];
+    const pageTargets = (
+      await this.targetsFor(space.id).catch(() => [])
+    ).filter(
+      (target: any) =>
+        target?.type === "page" && typeof target.targetId === "string",
+    );
+    const tabIds =
+      pageTargets.length > 0
+        ? pageTargets.map((target: any) => String(target.targetId))
+        : [...(this.spaceTabs.get(space.id)?.keys() ?? [])];
+    if (tabIds.length <= 1) return [];
+    const activeTargetId = this.active.get(space.id) ?? tabIds[0];
+    const nowMs = this.now();
+    const fallbackUsedAt = Number.isFinite(space?.createdAt)
+      ? Number(space.createdAt)
+      : nowMs;
+    const candidates = tabIds.map((tabId) => ({
+      tabId,
+      active: tabId === activeTargetId,
+      lastUsedAt: this.tabLastUsed.get(tabId) ?? fallbackUsedAt,
+    }));
+    const selected = selectReclaimableBackgroundTabs(
+      candidates,
+      memoryUsageBytes,
+      memoryQuotaBytes,
+      nowMs,
+      { idleMs: 60_000, memoryRatio: 1.2, minTabs: 1 },
+    );
+    if (selected.length === 0) return [];
+    const reclaimedTabIds: string[] = [];
+    let remainingCount = tabIds.length;
+    for (const tabId of selected) {
+      if (tabId === activeTargetId || remainingCount <= 1) continue;
+      try {
+        await targetChrome.bridge.call("Target.closeTarget", {
+          targetId: tabId,
+        });
+        remainingCount -= 1;
+        reclaimedTabIds.push(tabId);
+        this.tabOwner.delete(tabId);
+        this.targetChrome.delete(tabId);
+        this.targets.delete(tabId);
+        this.axSessions.delete(tabId);
+        this.overridden.delete(tabId);
+        this.spaEpoch.delete(tabId);
+        this.forgetTarget(tabId);
+      } catch {
+        // Ignore individual close failures so remaining idle tabs still reclaim.
+      }
+    }
+    if (reclaimedTabIds.length > 0) {
+      await this.auditWrite({
+        taskSpace: space.id,
+        action: "quota.reclaim",
+        decision: "allow",
+        reason: "memory_pressure",
+        result: {
+          ok: true,
+          kind: source,
+          bytes: memoryUsageBytes,
+          totalBytes: memoryQuotaBytes,
+          count: reclaimedTabIds.length,
+        },
+      });
+    }
+    return reclaimedTabIds;
+  }
+
+  private async sampleMemory(space: any, allowReclaim = true): Promise<number> {
+    const targetChrome = space?.chromeId
+      ? (this.chromes.get(space.chromeId)?.chrome ?? this.chrome)
+      : this.chrome;
+    const pid = this.chromePid(targetChrome);
+    let sampled: number | null = null;
+    let source: "pss" | "cdp" = "cdp";
+    if (pid !== undefined) {
+      sampled = await readProcessPssBytes(pid, this.readProcFile);
+      if (sampled !== null) source = "pss";
+    }
+    if (sampled === null) {
+      let heap = 0;
+      try {
+        const metrics = await targetChrome.bridge.call(
+          "Performance.getMetrics",
+        );
+        const rows = Array.isArray(metrics?.metrics) ? metrics.metrics : [];
+        heap = Number(
+          rows.find((row: any) => row.name === "JSHeapUsedSize")?.value ?? 0,
+        );
+      } catch {}
+      let counters: any = {};
+      try {
+        counters = await targetChrome.bridge.call("Memory.getDOMCounters");
+      } catch {}
+      sampled =
+        heap +
+          Number(counters?.nodes ?? 0) * 1024 +
+          Number(counters?.jsEventListeners ?? 0) * 256 ||
+        ((this.spaceTabs.get(space.id)?.size ?? 1) + 1) * 1024 * 1024;
+    }
+    this.memoryBytes.set(space.id, sampled);
+    this.memorySource.set(space.id, source);
+    this.memorySampledAt.set(space.id, this.now());
+
+    const memoryQuotaBytes = Number(space?.quota?.memoryBytes ?? 0);
+    if (
+      allowReclaim &&
+      memoryQuotaBytes > 0 &&
+      sampled >= memoryQuotaBytes * 1.2
+    ) {
+      const reclaimed = await this.reclaimIdleTabsForSpace(
+        space,
+        targetChrome,
+        sampled,
+        memoryQuotaBytes,
+        source,
       );
-    } catch {}
-    let counters: any = {};
-    try {
-      counters = await this.chrome.bridge.call("Memory.getDOMCounters");
-    } catch {}
-    const estimated =
-      heap +
-        Number(counters?.nodes ?? 0) * 1024 +
-        Number(counters?.jsEventListeners ?? 0) * 256 ||
-      ((this.spaceTabs.get(space.id)?.size ?? 1) + 1) * 1024 * 1024;
-    this.memoryBytes.set(space.id, estimated);
-    this.memorySampledAt.set(space.id, Date.now());
+      if (reclaimed.length > 0 && source === "pss" && pid !== undefined) {
+        const refreshed = await readProcessPssBytes(pid, this.readProcFile);
+        if (refreshed !== null) {
+          sampled = refreshed;
+          this.memoryBytes.set(space.id, sampled);
+          this.memorySampledAt.set(space.id, this.now());
+        }
+      }
+    }
+
     this.maybeWarnQuota(space);
-    return estimated;
+    return sampled;
   }
 
   private maybeWarnQuota(space: any) {
@@ -2450,12 +2698,11 @@ export class LinuxHost {
     kind: "tabs" | "memory" | "download" | "heavy",
   ): Promise<void> {
     if (process.env.EGO_QUOTA === "off") return;
+    const nowMs = this.now();
     if (process.env.EGO_QUOTA === "warn") {
       const space = this.spaces.require(spaceId, false);
-      if (
-        space &&
-        Date.now() - (this.memorySampledAt.get(spaceId) ?? 0) > 10_000
-      )
+      const last = this.memorySampledAt.get(spaceId);
+      if (space && (last === undefined || nowMs - last > 10_000))
         await this.sampleMemory(space);
       return;
     }
@@ -2468,8 +2715,8 @@ export class LinuxHost {
       if (tabs + 1 > limits.tabs)
         throw this.quotaError("tabs", limits.tabs, tabs + 1);
     }
-    const last = this.memorySampledAt.get(space.id) ?? 0;
-    if (kind === "heavy" || Date.now() - last > 10_000) {
+    const last = this.memorySampledAt.get(space.id);
+    if (kind === "heavy" || last === undefined || nowMs - last > 10_000) {
       const memory = await this.sampleMemory(space);
       if (memory > limits.memoryBytes)
         throw this.quotaError("memory", limits.memoryBytes, memory);
@@ -3093,12 +3340,20 @@ export class LinuxHost {
 
   quotaReport(spaceId: number) {
     const space = this.spaces.require(spaceId, false);
+    const memorySource = this.memorySource.get(spaceId);
     return {
       tabs: this.spaceTabs.get(spaceId)?.size ?? 0,
       memoryBytes: this.memoryBytes.get(spaceId) ?? 0,
+      ...(memorySource ? { memorySource } : {}),
       downloadBytes: this.downloadBytes.get(spaceId) ?? 0,
       limits: space.quota,
       state: this.quotaStateFor(space),
+    };
+  }
+
+  queueStats(): { heavy: SemaphoreStats } {
+    return {
+      heavy: this.heavySemaphore.stats(),
     };
   }
 
@@ -3198,9 +3453,7 @@ export class LinuxHost {
       !isUnsupportedCdpDomain
     ) {
       const kind = classifySpaceRequest(request);
-      const priority = normalizeSpacePriority(
-        request.priority ?? request.args?.[0]?.priority,
-      );
+      const priority = resolveRequestPriority(request, request.args?.[0]);
       return this.spaceScheduler
         .schedule(
           `space:${spaceId}`,
@@ -3428,18 +3681,11 @@ export class LinuxHost {
     );
   }
 
-  private async acquireHeavy(): Promise<() => void> {
-    if (this.heavyActive < 2) {
-      this.heavyActive += 1;
-      return () => this.releaseHeavy();
-    }
-    await new Promise<void>((resolve) => this.heavyWaiters.push(resolve));
-    this.heavyActive += 1;
-    return () => this.releaseHeavy();
-  }
-  private releaseHeavy() {
-    this.heavyActive = Math.max(0, this.heavyActive - 1);
-    this.heavyWaiters.shift()?.();
+  private withHeavySlot<T>(
+    options: AcquireOptions,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    return this.heavySemaphore.run(fn, options);
   }
   private async dispatch(client: Client, request: any): Promise<any> {
     const space =
@@ -3514,8 +3760,11 @@ export class LinuxHost {
             this.chrome.binary,
             this.chromeVersion?.version,
           ),
+          queues: this.queueStats(),
           ...(this.chromeVersion ? { chromeVersion: this.chromeVersion } : {}),
         };
+      case "queueStats":
+        return this.queueStats();
       case "setTheme": {
         const mode = args[0];
         if (!isThemeMode(mode)) invalid("Theme must be system, light or dark");
@@ -3875,6 +4124,7 @@ export class LinuxHost {
               : undefined) ?? tabs[0];
           if (chosen?.targetId) {
             resolvedTargetId = String(chosen.targetId);
+            this.touchTab(resolvedTargetId);
             const sessionId = await this.attachAx(resolvedTargetId);
             const added = await this.chrome.bridge.call(
               "Page.addScriptToEvaluateOnNewDocument",
@@ -4176,8 +4426,10 @@ export class LinuxHost {
                   "Target.createTarget",
                   { url: "about:blank" },
                 );
-                if (created?.targetId)
+                if (created?.targetId) {
                   this.targetChrome.set(created.targetId, targetProfile);
+                  this.touchTab(created.targetId);
+                }
                 if (options?.cookieBundleId)
                   await this.injectCookieBundle(
                     space,
@@ -4225,6 +4477,7 @@ export class LinuxHost {
           });
           if (space.isolation === "shared" && created?.targetId)
             this.tabOwner.set(created.targetId, space.id);
+          this.touchTab(created?.targetId);
           if (options?.cookieBundleId)
             await this.injectCookieBundle(
               space,
@@ -4282,6 +4535,7 @@ export class LinuxHost {
         if (space.isolation === "shared")
           this.tabOwner.set(result.targetId, spaceId);
         this.active.set(spaceId, result.targetId);
+        this.touchTab(result.targetId);
         this.persistSoon();
         return result;
       }
@@ -4292,18 +4546,21 @@ export class LinuxHost {
         const heavy = ["Page.captureScreenshot", "Page.printToPDF"].includes(
           args[0]?.method,
         );
-        let release: (() => void) | undefined;
-        if (heavy) {
-          await this.enforceQuota(spaceId, "heavy");
-          release = await this.acquireHeavy();
-        }
-        let result;
-        try {
-          result = await this.cdp(client, spaceId, args[0]);
+        const runCdp = async () => {
+          const result = await this.cdp(client, spaceId, args[0]);
           if (args[0]?.method === "Network.getResponseBody")
             this.markTaint(spaceId);
-        } finally {
-          release?.();
+          return result;
+        };
+        let result;
+        if (heavy) {
+          await this.enforceQuota(spaceId, "heavy");
+          const priority = resolveRequestPriority(request, args[0]);
+          const tenantId =
+            typeof spaceId === "number" ? String(spaceId) : undefined;
+          result = await this.withHeavySlot({ priority, tenantId }, runCdp);
+        } else {
+          result = await runCdp();
         }
         this.spaces.require(spaceId);
         if ((this.epochs.get(spaceId) ?? 0) !== epoch)
@@ -4337,6 +4594,7 @@ export class LinuxHost {
             "No page in task space",
           );
         await this.target(spaceId, targetId);
+        this.touchTab(targetId);
         check();
         const options = args[0] ?? {};
         const wantsDiff =
@@ -4463,8 +4721,10 @@ export class LinuxHost {
         const targetId =
           this.active.get(spaceId) ??
           tabs.find((t: any) => t.type === "page")?.targetId;
-        if (targetId)
+        if (targetId) {
+          this.touchTab(targetId);
           await this.chrome.bridge.call("Target.activateTarget", { targetId });
+        }
         if (method === "handOffTaskSpace")
           await this.locks?.setSpaceTtl(spaceId, 15 * 60_000);
         await this.revoke(spaceId);

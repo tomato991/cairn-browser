@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EventEmitter } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LinuxHost } from "../../dist/src/linux/host.js";
@@ -688,6 +688,219 @@ test("download behavior is allowed only inside the host download root", async ()
   } finally {
     if (saved === undefined) delete process.env.EGO_BROWSER_SECURITY;
     else process.env.EGO_BROWSER_SECURITY = saved;
+    await rm(stateDir, { recursive: true, force: true });
+  }
+});
+
+test("sampleMemory prefers Linux PSS via chrome pid and falls back to CDP estimate when unavailable", async () => {
+  const mkHost = (chromeOverrides, readProcFile) => {
+    const calls = [];
+    const targets = [];
+    let sequence = 0;
+    const chrome = {
+      headless: true,
+      ...chromeOverrides,
+      bridge: {
+        async call(method, params = {}) {
+          calls.push({ method, params });
+          if (method === "Target.createBrowserContext")
+            return { browserContextId: `ctx-${++sequence}` };
+          if (method === "Target.createTarget") {
+            const target = {
+              targetId: `tab-${++sequence}`,
+              browserContextId: params.browserContextId,
+              type: "page",
+            };
+            targets.push(target);
+            return { targetId: target.targetId };
+          }
+          if (method === "Target.getTargets") return { targetInfos: targets };
+          if (method === "Target.attachToTarget")
+            return { sessionId: `session-${++sequence}` };
+          if (method === "Performance.getMetrics")
+            return {
+              metrics: [{ name: "JSHeapUsedSize", value: 12 * 1024 * 1024 }],
+            };
+          if (method === "Memory.getDOMCounters")
+            return { nodes: 1024, jsEventListeners: 0 };
+          return {};
+        },
+      },
+    };
+    const host = new LinuxHost(chrome, "", { readProcFile });
+    const socket = new EventEmitter();
+    socket.write = () => {};
+    socket.destroyed = false;
+    const client = host.add(socket);
+    const call = (method, spaceId = null, args = []) =>
+      host.enqueue(client, { method, spaceId, args });
+    return { calls, host, call };
+  };
+
+  // 1) When chrome.pid is known and smaps_rollup succeeds, PSS wins over CDP estimate.
+  const pssPaths = [];
+  const pssFixture = mkHost({ pid: 4242 }, async (path) => {
+    pssPaths.push(path);
+    return "Rss: 65536 kB\nPss: 32768 kB\n";
+  });
+  const s1 = await pssFixture.call("createTaskSpace", null, ["pss-ok"]);
+  const t1 = (await pssFixture.call("listTabs", s1.id)).tabs[0].targetId;
+  const { sessionId: ses1 } = await pssFixture.call("cdp", s1.id, [
+    { method: "Target.attachToTarget", params: { targetId: t1 } },
+  ]);
+  await pssFixture.call("cdp", s1.id, [
+    { method: "Page.captureScreenshot", sessionId: ses1 },
+  ]);
+  const report1 = await pssFixture.call("quota", s1.id);
+  assert.deepEqual(pssPaths, ["/proc/4242/smaps_rollup"]);
+  assert.equal(report1.memoryBytes, 32768 * 1024);
+  assert.equal(report1.memorySource, "pss");
+  assert.equal(
+    pssFixture.calls.some((c) => c.method === "Performance.getMetrics"),
+    false,
+  );
+
+  // 2) When chrome.child.pid fails /proc read (ENOENT), falls back seamlessly to CDP estimate.
+  const fallbackFixture = mkHost({ child: { pid: 9999 } }, async () => {
+    throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+  });
+  const s2 = await fallbackFixture.call("createTaskSpace", null, [
+    "pss-fallback",
+  ]);
+  const t2 = (await fallbackFixture.call("listTabs", s2.id)).tabs[0].targetId;
+  const { sessionId: ses2 } = await fallbackFixture.call("cdp", s2.id, [
+    { method: "Target.attachToTarget", params: { targetId: t2 } },
+  ]);
+  await fallbackFixture.call("cdp", s2.id, [
+    { method: "Page.captureScreenshot", sessionId: ses2 },
+  ]);
+  const report2 = await fallbackFixture.call("quota", s2.id);
+  assert.equal(report2.memoryBytes, 12 * 1024 * 1024 + 1024 * 1024);
+  assert.equal(report2.memorySource, "cdp");
+});
+
+test("memory >= 120% quota reclaims only >=60s idle background tabs, preserves active/fresh tabs, and logs audit", async () => {
+  const stateDir = await mkdtemp(join(tmpdir(), "host-reclaim-"));
+  const savedQuotaEnv = process.env.EGO_QUOTA;
+  try {
+    let clock = 1_000_000;
+    let currentPssKb = 100 * 1024; // 100 MiB initially
+    const targets = [];
+    const closedTargets = [];
+    let sequence = 0;
+    const chrome = {
+      headless: true,
+      process: { pid: 7777 },
+      bridge: {
+        async call(method, params = {}) {
+          if (method === "Target.createBrowserContext")
+            return { browserContextId: `ctx-${++sequence}` };
+          if (method === "Target.createTarget") {
+            const target = {
+              targetId: `tab-${++sequence}`,
+              browserContextId: params.browserContextId,
+              type: "page",
+            };
+            targets.push(target);
+            return { targetId: target.targetId };
+          }
+          if (method === "Target.getTargets") return { targetInfos: targets };
+          if (method === "Target.attachToTarget")
+            return { sessionId: `session-${++sequence}` };
+          if (method === "Target.closeTarget") {
+            closedTargets.push(params.targetId);
+            const idx = targets.findIndex(
+              (t) => t.targetId === params.targetId,
+            );
+            if (idx >= 0) targets.splice(idx, 1);
+            return { success: true };
+          }
+          return {};
+        },
+      },
+    };
+    const host = new LinuxHost(chrome, stateDir, {
+      now: () => clock,
+      readProcFile: async () => `Pss: ${currentPssKb} kB\n`,
+    });
+    const socket = new EventEmitter();
+    socket.write = () => {};
+    socket.destroyed = false;
+    const client = host.add(socket);
+    const call = (method, spaceId = null, args = []) =>
+      host.enqueue(client, { method, spaceId, args });
+
+    const quotaBytes = 100 * 1024 * 1024;
+    const space = await call("createTaskSpace", null, [
+      "reclaim-space",
+      { quota: { tabs: 8, memoryBytes: quotaBytes } },
+    ]);
+    // t1 is initial tab; create t2 (idle), t3 (idle), t4 (active).
+    const t1 = (await call("listTabs", space.id)).tabs[0].targetId;
+    const t2 = (await call("createTab", space.id, ["about:blank"])).targetId;
+    const t3 = (await call("createTab", space.id, ["about:blank"])).targetId;
+    const t4 = (await call("createTab", space.id, ["about:blank"])).targetId;
+    const { sessionId: s4 } = await call("cdp", space.id, [
+      { method: "Target.attachToTarget", params: { targetId: t4 } },
+    ]);
+
+    // Advance 40s and perform a CDP action on t1 so t1 is recently used (<60s at reclaim time).
+    clock += 40_000;
+    const { sessionId: s1 } = await call("cdp", space.id, [
+      { method: "Target.attachToTarget", params: { targetId: t1 } },
+    ]);
+    await call("cdp", space.id, [
+      {
+        method: "Runtime.evaluate",
+        sessionId: s1,
+        params: { expression: "1+1" },
+      },
+    ]);
+
+    // Advance another 30s: now t2 and t3 are 70s idle (>=60s), t1 is 30s idle (<60s), t4 is active.
+    clock += 30_000;
+
+    // At 115% quota (<120%), no reclaim should occur even under warn mode.
+    process.env.EGO_QUOTA = "warn";
+    currentPssKb = 115 * 1024;
+    await call("cdp", space.id, [
+      { method: "Page.captureScreenshot", sessionId: s4 },
+    ]);
+    assert.deepEqual(closedTargets, []);
+
+    // Advance 11s past sample cache window and spike PSS to 125% (>=120%).
+    clock += 11_000; // t1 is now 41s idle (<60s), t2 and t3 are 81s idle (>=60s).
+    currentPssKb = 125 * 1024;
+    await call("cdp", space.id, [
+      { method: "Page.captureScreenshot", sessionId: s4 },
+    ]);
+
+    assert.deepEqual(closedTargets.sort(), [t2, t3].sort());
+    const remainingIds = (await call("listTabs", space.id)).tabs.map(
+      (t) => t.targetId,
+    );
+    assert.deepEqual(remainingIds.sort(), [t1, t4].sort());
+
+    const auditText = await readFile(
+      join(stateDir, "audit", "audit.jsonl"),
+      "utf8",
+    );
+    assert.match(auditText, /"action":"quota\.reclaim"/);
+    assert.match(auditText, /"kind":"pss"/);
+    assert.match(auditText, /"count":2/);
+
+    // If memory stays > 100% even with only active/fresh tabs, normal enforcement still rejects.
+    delete process.env.EGO_QUOTA;
+    clock += 11_000;
+    await assert.rejects(
+      call("cdp", space.id, [
+        { method: "Page.captureScreenshot", sessionId: s4 },
+      ]),
+      { error_code: "EGO_QUOTA_EXCEEDED" },
+    );
+  } finally {
+    if (savedQuotaEnv === undefined) delete process.env.EGO_QUOTA;
+    else process.env.EGO_QUOTA = savedQuotaEnv;
     await rm(stateDir, { recursive: true, force: true });
   }
 });
