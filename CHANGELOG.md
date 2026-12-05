@@ -7,6 +7,21 @@ Cairn releases follow SemVer (`1.0.0+`; previously `0.N.M`). The harness API and
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
+## 1.2.0 - 2026-12-05
+
+- **Plugin CI & Skill Script Sync (`plugins/cairn/skills/ego-browser/scripts/`, `plugins/cairn/tests/claude-plugin-mode-isolation.test.mjs`)**:
+  - Synchronized `plugins/cairn/skills/ego-browser/scripts/build-deb.sh` and `install-linux.sh` with the canonical root packaging/install scripts and aligned guide assertions (`40/40` `plugins/cairn` tests passing).
+- **Priority + Round-Robin + Aging Semaphore (`src/linux/locks.ts`, `src/linux/locks.test.mjs`)**:
+  - Upgraded `Semaphore` (`PriorityAgedSemaphore`) with `interactive` / `normal` / `bulk` priority lanes, round-robin fairness across `spaceKey` tenants, configurable `agingWindowMs` anti-starvation promotion, and queue telemetry (`SemaphoreStats`).
+- **Linux PSS Quotas, `60s/120%` Background Tab Auto-Reclaim & Profile Template Copy (`src/linux/task-spaces.ts`, `src/linux/profiles.ts`, `task-spaces-quota.test.mjs`, `profiles.test.mjs`)**:
+  - Added `/proc/<pid>/smaps_rollup` PSS quota reading (`readProcessPssBytes()`, `readProcessTreePssBytes()`), `selectReclaimableBackgroundTabs()` for `60s` idle + `120%` threshold automatic background-tab reclaim, and `copyProfileTemplate()` for clean profile template cloning.
+- **MCP `task_space` Quota/Bundle Normalization & `auth_state` Coverage (`src/mcp/runtime.ts`, `src/mcp/runtime.test.mjs`)**:
+  - Normalized `task_space` creation `quota` (`maxTabs`, `maxMemoryMb`, `maxDownloads`), `isolation`, `cookieBundle`, and `authState` options inside `creationOptions()` / `McpRuntime`, with expanded `auth_state` import/export and strict-policy E2E coverage.
+- **Verified 32-Site Online `live-web-bench` v2 Baseline (`scripts/bench/artifacts/live-web-latest.json`, `scripts/bench/README.md`)**:
+  - Executed online 32-site public-web routing baseline across `6` categories (`liveNetworkVerified: true`, Tier-2 `remote-cdp`, `--require-network --timeout-ms 12000`): **`27/32` succeeded** (`84.4%` — `26` Tier-0 `fast-http`, `1` Tier-1 `worker-spa`), `5` `waf_or_challenge` (skipped without bypass), `0` `network_error`, `0` `timeout`; succeeded latency `mean 601.15 ms` / `p50 595.68 ms` / `p95 1200.22 ms`; `4,815 MB` est memory saved; `byCategory`: `static-ssr 5/5`, `docs 7/7`, `spa 6/6`, `dev-platform 4/5`, `registry 4/5`, `status-page 1/4` (honestly noting the 5 WAF sites and 2 HTTP-200 JS bot interstitials: `codeberg-explore` and `kernel-git`).
+- **Full-Stack `1.2.0` Release Lockstep (`src/version.ts`, `package.json`, `package-lock.json`, `cairn-compat/package.json`, `assets/home.html`, `docs/release.md`, `README.md`, `README.zh-CN.md`, `docs/assets/*.svg`)**:
+  - Synchronized `CAIRN_VERSION`, package manifests (`cairn` & `cairn-compat` / `cairn-ego-compat`), `home.html`, Linux `.deb` release artifacts (`cairn_1.2.0_amd64.deb`, `cairn-ego-compat_1.2.0_amd64.deb`), bilingual READMEs, roadmap, and architecture/benchmark SVGs to `1.2.0`, enforced by `src/linux/assets.test.mjs`.
+
 ## 1.1.0 - 2026-12-05
 
 - **Persistent Self-Healing Causal API Playbooks (`src/engine/causal-playbook-store.ts`, `causal-playbook-store.test.mjs`)**:
