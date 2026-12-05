@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { accessSync, constants, readFileSync } from "node:fs";
 import {
   arch as osArch,
   cpus,
@@ -8,7 +8,9 @@ import {
   totalmem,
   type as osType,
 } from "node:os";
+import { join } from "node:path";
 import { findChrome } from "../../dist/src/linux/launcher.js";
+import { resolveCompetitorPackageDir } from "./adapters/shared.mjs";
 
 /**
  * Probe OS distro string without exposing host paths.
@@ -154,6 +156,83 @@ export function probeChromeVersion(env = process.env) {
   }
 }
 
+export const detectChromeVersion = probeChromeVersion;
+
+/**
+ * Probe host Firefox version string without exposing executable paths.
+ */
+export function probeFirefoxVersion(env = process.env) {
+  const isExec = (filePath) => {
+    try {
+      accessSync(filePath, constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const candidates = [];
+  const override = env?.CAIRN_FIREFOX_PATH?.trim();
+  if (override) {
+    candidates.push(override);
+  }
+  candidates.push("/usr/bin/firefox", "/usr/local/bin/firefox");
+  try {
+    const whichPath = execFileSync("which", ["firefox"], {
+      encoding: "utf8",
+      timeout: 3000,
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    if (whichPath) {
+      candidates.push(whichPath);
+    }
+  } catch {
+    // Firefox absent from PATH.
+  }
+
+  for (const candidate of candidates) {
+    if (!candidate || !isExec(candidate)) continue;
+    try {
+      const out = execFileSync(candidate, ["--version"], {
+        encoding: "utf8",
+        timeout: 5000,
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim();
+      if (out) {
+        return out;
+      }
+    } catch {
+      // Try next candidate.
+    }
+  }
+  return null;
+}
+
+/**
+ * Probe an installed competitor npm package version from the local competitors directory.
+ */
+export function probeCompetitorPackageVersion(
+  packageName,
+  competitorDir = resolveCompetitorPackageDir(),
+) {
+  if (!packageName || !competitorDir) {
+    return null;
+  }
+  try {
+    const pkgPath = join(
+      competitorDir,
+      "node_modules",
+      ...packageName.split("/"),
+      "package.json",
+    );
+    const parsed = JSON.parse(readFileSync(pkgPath, "utf8"));
+    return typeof parsed?.version === "string" && parsed.version.length > 0
+      ? parsed.version
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Format an MCP `initialize` `serverInfo` payload as `name@version`.
  */
@@ -176,23 +255,45 @@ export function formatMcpServerVersion(serverInfo) {
  * Assemble normalized software and competitor version metadata for benchmark reports.
  */
 export function collectBenchEnvironmentVersions({
-  pkgDir,
-  cairnVersion,
+  pkgDir = null,
+  cairnVersion = null,
   playwrightMcpPackage = null,
   mcpServerInfo = null,
   pythonPlaywrightVersion = null,
   chromiumVersion = null,
   lightpandaVersion = null,
+  chromeDevtoolsMcpVersion = undefined,
+  stagehandVersion = undefined,
+  browserUseVersion = undefined,
+  firefoxVersion = undefined,
   llmModel = null,
   env = process.env,
-}) {
+} = {}) {
+  const competitorDir = resolveCompetitorPackageDir(env);
   return {
     cairn: cairnVersion,
-    cairnCommit: probeGitCommit(pkgDir),
+    cairnCommit: pkgDir ? probeGitCommit(pkgDir) : null,
     node: process.version,
     chrome: probeChromeVersion(env),
+    firefox:
+      firefoxVersion !== undefined ? firefoxVersion : probeFirefoxVersion(env),
     playwrightMcp: playwrightMcpPackage,
     playwrightMcpServer: formatMcpServerVersion(mcpServerInfo),
+    chromeDevtoolsMcp:
+      chromeDevtoolsMcpVersion !== undefined
+        ? chromeDevtoolsMcpVersion
+        : probeCompetitorPackageVersion("chrome-devtools-mcp", competitorDir),
+    stagehand:
+      stagehandVersion !== undefined
+        ? stagehandVersion
+        : probeCompetitorPackageVersion(
+            "@browserbasehq/stagehand",
+            competitorDir,
+          ),
+    browserUse:
+      browserUseVersion !== undefined
+        ? browserUseVersion
+        : probeCompetitorPackageVersion("browser-use", competitorDir),
     pythonPlaywright: pythonPlaywrightVersion ?? null,
     chromium: chromiumVersion ?? null,
     lightpanda: lightpandaVersion ?? null,
@@ -200,3 +301,5 @@ export function collectBenchEnvironmentVersions({
     system: probeHardwareAndSystemEnv(),
   };
 }
+
+export const collectVersions = collectBenchEnvironmentVersions;

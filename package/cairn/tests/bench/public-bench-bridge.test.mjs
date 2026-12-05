@@ -8,6 +8,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  WEBARENA_COMPETITORS,
   evaluateWebArenaTask,
   parseBridgeArgs,
   runPublicBenchBridge,
@@ -44,7 +45,29 @@ test("parseBridgeArgs parses defaults, adapters, flags, and rejects invalid inpu
   assert.equal(defaults.adapter, "webarena-archetypes");
   assert.equal(defaults.repeat, 1);
   assert.equal(defaults.compareMcp, false);
+  assert.equal(defaults.compareAll, false);
+  assert.equal(defaults.competitors, null);
   assert.equal(defaults.noMcp, false);
+
+  const allArgs = parseBridgeArgs(["--compare-all"]);
+  assert.equal(allArgs.compareAll, true);
+  assert.deepEqual(allArgs.competitors, [...WEBARENA_COMPETITORS]);
+
+  const subsetArgs = parseBridgeArgs([
+    "--competitors",
+    "cairn,stagehand,lightpanda-cdp",
+  ]);
+  assert.equal(subsetArgs.compareAll, true);
+  assert.deepEqual(subsetArgs.competitors, [
+    "cairn",
+    "stagehand",
+    "lightpanda-cdp",
+  ]);
+
+  assert.throws(
+    () => parseBridgeArgs(["--competitors", "not-a-competitor"]),
+    /Unsupported competitor/,
+  );
 
   const custom = parseBridgeArgs([
     "--adapter",
@@ -400,5 +423,167 @@ test("CLI --out emits valid JSON with zero host path leakage", async () => {
     assert.equal(parsed.summary.cairnWarm.srPct, 100);
   } finally {
     await rm(workDir, { recursive: true, force: true });
+  }
+});
+
+test("webarena-archetypes --compare-all evaluates all 16 archetypes across all 6 competitors with deterministic stubs", async () => {
+  const makeArchetypeMockAdapter = (name) => {
+    let curUrl = "about:blank";
+    let baseOrigin = "";
+    let lastQuery = "";
+    let lastReply = "";
+    let lastAddedItem = "";
+    let savedStock = "10";
+    let failFirstAct = true;
+
+    return {
+      name,
+      version: `${name}@stub-1.0`,
+      async open() {},
+      async navigate(url) {
+        curUrl = url;
+        baseOrigin = new URL(url).origin;
+        lastQuery = "";
+        return { elapsedMs: 1.5, title: "Stub Page" };
+      },
+      async snapshot() {
+        let text = "";
+        if (curUrl.includes("/shopping/catalog")) {
+          text = "Aero ANC Headphones - SKU-ANC-400 - $149.00";
+        } else if (curUrl.includes("/admin/reports/daily")) {
+          text = "Gross Revenue: $12,480.00 | 14 pending orders";
+        } else if (curUrl.includes("/reddit/f/selfhosted/101")) {
+          text = "Top community recommendation: Immich";
+        } else if (curUrl.includes("/gitlab/cairn/core/README")) {
+          text =
+            "Latest release tag: v1.3.0 | Maintainer group: core-maintainers";
+        } else if (
+          curUrl.includes("/search.html") ||
+          curUrl.includes("/orders.html") ||
+          curUrl.includes("/forum.html") ||
+          curUrl.includes("/issues.html")
+        ) {
+          text = 'textbox "Query" [ref=e1]\nbutton "Search" [ref=e2]';
+          if (lastQuery === "Keyboard") {
+            text += "\nMatched: Ergo Mechanical Keyboard | $119.50";
+          } else if (lastQuery === "Monitor") {
+            text += "\nMatched: 4K IPS Studio Monitor | $389.00";
+          } else if (lastQuery === "pending") {
+            text += "\nMatched: ORD-8821 | Maya Lin | $245.00";
+          } else if (lastQuery === "shipped") {
+            text += "\nMatched: ORD-8810 | Liam Patel | $510.00";
+          } else if (lastQuery === "homelab") {
+            text += "\nMatched: ZFS Scrub Cadence Guide | 412 points";
+          } else if (lastQuery === "typescript") {
+            text += "\nMatched: TypeScript 5.8 Structural Tips | 289 points";
+          } else if (lastQuery === "cairn-core") {
+            text += "\nMatched: Fix WorkerSpa quiescence timer leak";
+          } else if (lastQuery === "cairn-cli") {
+            text += "\nMatched: Support JSONL stream output";
+          }
+        } else if (curUrl.includes("/shopping/cart.html")) {
+          text = `textbox "Item Name" [ref=e1]\nbutton "Add Item" [ref=e2]\n${lastAddedItem}`;
+        } else if (curUrl.includes("/admin/inventory.html")) {
+          text = `textbox "Stock" [ref=e1]\nbutton "Save Inventory" [ref=e2]\nsaved:${savedStock}:$149.00`;
+        } else if (curUrl.includes("/reddit/f/security/204")) {
+          text = `Summary: Use WebAuthn passkeys.\ntextbox "Reply" [ref=e1]\nbutton "Post Comment" [ref=e2]\n${lastReply}`;
+        } else if (curUrl.includes("/gitlab/cairn/core/issues/42")) {
+          text = `Assigned owner: @alice\ntextbox "Triage Label" [ref=e1]\nbutton "Apply Triage" [ref=e2]\n${lastReply}`;
+        }
+        return {
+          text,
+          rawChars: text.length,
+          truncated: false,
+          elapsedMs: 1,
+          refMap: {},
+        };
+      },
+      async act(action) {
+        if (action.type === "type" || action.type === "fill") {
+          if (curUrl.includes("/shopping/cart.html")) {
+            lastAddedItem = action.value;
+          } else if (curUrl.includes("/admin/inventory.html")) {
+            savedStock = action.value;
+          } else if (
+            curUrl.includes("/reddit/f/security/204") ||
+            curUrl.includes("/gitlab/cairn/core/issues/42")
+          ) {
+            lastReply = action.value;
+          } else {
+            lastQuery = action.value;
+          }
+        } else if (action.type === "click") {
+          if (curUrl.includes("/shopping/cart.html")) {
+            await fetch(`${baseOrigin}/api/shopping/cart/add`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ name: lastAddedItem }),
+            });
+          } else if (curUrl.includes("/admin/inventory.html")) {
+            await fetch(`${baseOrigin}/api/admin/inventory/update`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                stock: Number(savedStock),
+                price: "$149.00",
+              }),
+            });
+          } else if (curUrl.includes("/reddit/f/security/204")) {
+            await fetch(`${baseOrigin}/api/reddit/reply`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ text: lastReply }),
+            });
+          } else if (curUrl.includes("/gitlab/cairn/core/issues/42")) {
+            if (failFirstAct) {
+              failFirstAct = false;
+              return { ok: false, error: "transient_stale_ref", elapsedMs: 1 };
+            }
+            await fetch(`${baseOrigin}/api/gitlab/issues/42/triage`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ state: lastReply }),
+            });
+          }
+        }
+        return { ok: true, error: null, elapsedMs: 1 };
+      },
+      async extractState() {
+        const snap = await this.snapshot();
+        return {
+          title: "Stub",
+          url: curUrl,
+          h1: "Stub",
+          bodyText: snap.text,
+          summaryText: snap.text,
+          formValues: {},
+          resultText: snap.text,
+        };
+      },
+      async close() {},
+    };
+  };
+
+  const report = await runPublicBenchBridge({
+    adapter: "webarena-archetypes",
+    repeat: 1,
+    compareAll: true,
+    competitors: [...WEBARENA_COMPETITORS],
+    competitorFactory: async (name) => makeArchetypeMockAdapter(name),
+  });
+
+  assert.equal(report.status, "ok");
+  assert.deepEqual(Object.keys(report.competitors), [...WEBARENA_COMPETITORS]);
+  for (const name of WEBARENA_COMPETITORS) {
+    const comp = report.competitors[name];
+    assert.equal(comp.status, "ok", `${name} failed`);
+    assert.equal(comp.total, 16);
+    assert.equal(comp.passed, 16, `${name} passed=${comp.passed}`);
+    assert.equal(comp.completionRate, 100);
+    assert.ok(comp.medianStepMs >= 0);
+    assert.ok(comp.p95StepMs >= 0);
+    assert.ok(comp.totalTokens > 0);
+    assert.equal(typeof comp.retryRecovered, "number");
+    assert.ok(comp.wallMs > 0);
   }
 });

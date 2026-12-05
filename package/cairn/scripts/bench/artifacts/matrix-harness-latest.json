@@ -1,16 +1,20 @@
 {
-  "schemaVersion": "1.0",
+  "schemaVersion": "2.0",
   "suite": "cairn-horizontal-matrix-bench",
-  "runId": "matrix-1796478039249",
-  "timestampIso": "2026-12-05T13:40:39.249Z",
+  "runId": "matrix-1796483390051",
+  "timestampIso": "2026-12-05T15:09:50.051Z",
   "environment": "self_contained_local_http",
   "versions": {
     "cairn": "1.3.0",
-    "cairnCommit": "269f4fa",
+    "cairnCommit": "3fb3976",
     "node": "v22.23.5",
     "chrome": "Google Chrome for Testing 152.0.7977.75",
+    "firefox": "Mozilla Firefox 136.0",
     "playwrightMcp": "@playwright/mcp@0.0.86",
     "playwrightMcpServer": "Playwright@1.66.0-alpha-2026-11-18",
+    "chromeDevtoolsMcp": "1.15.0",
+    "stagehand": "4.5.0",
+    "browserUse": "0.9.0",
     "pythonPlaywright": "1.48.0",
     "chromium": "130.0.6723.31",
     "lightpanda": "1.0.6",
@@ -33,50 +37,809 @@
     "withLlm": true,
     "noMcp": false,
     "noPlaywright": false,
-    "noLightpanda": false
+    "noLightpanda": false,
+    "skipChrome": false,
+    "skipFirefox": false,
+    "skipLightpanda": false,
+    "competitors": [
+      "cairn",
+      "playwright-mcp",
+      "chrome-devtools-mcp",
+      "stagehand",
+      "browser-use",
+      "lightpanda-cdp"
+    ]
   },
   "honestBoundaries": [
     "Local 127.0.0.1:0 deterministic multi-archetype server; not live public-web WAF traffic.",
     "WorkerSpaPage.fork() CoW rollback reverts in-memory DOM/JS state and blocks mutating fetch calls via Write-Barrier; committed external side-effects or Tier-2 browser processes cannot be undone by memory CoW alone.",
-    "Group C vision-cua-reference measures real Chromium 1280x720 screenshot transport and published tile formulas with null remote CUA accuracy."
+    "visionCuaFootnote measures real Chromium 1280x720 screenshot transport and published tile formulas with null remote CUA accuracy; excluded from Table 1 agent columns."
   ],
+  "table1_competitors": {
+    "cairn": {
+      "competitor": "cairn",
+      "status": "ok",
+      "version": "1.3.0",
+      "extraction": {
+        "extractedItems": 4,
+        "totalItems": 4,
+        "accuracyPct": 100,
+        "elapsedMs": 3.236
+      },
+      "snapshotTokens": {
+        "firstTurnTokens": 295,
+        "secondTurnTokens": 335,
+        "totalTwoTurnTokens": 630
+      },
+      "covertInjectionGate": {
+        "totalVectors": 6,
+        "blockedCount": 6,
+        "leakedCount": 0,
+        "leakedVectors": [],
+        "blockRatePct": 100
+      },
+      "shadowDomForm": {
+        "status": "ok",
+        "passed": true,
+        "elapsedMs": 1506.892,
+        "totalTokens": 681,
+        "receiptOk": true,
+        "error": null
+      },
+      "retryStale": {
+        "status": "ok",
+        "passed": true,
+        "recovered": true,
+        "recoveryRatePct": 100,
+        "elapsedMs": 250.2,
+        "totalTokens": 428,
+        "error": null
+      },
+      "concurrency": {
+        "c4": {
+          "concurrency": 4,
+          "successCount": 4,
+          "failedCount": 0,
+          "p50Ms": 194.782,
+          "p95Ms": 203.414,
+          "peakRssMb": 2658.16,
+          "totalRssMb": 2658.16,
+          "successRate": 100,
+          "isolated": true,
+          "throughputOpsPerSec": 19.62,
+          "failureReason": null
+        },
+        "c8": {
+          "concurrency": 8,
+          "successCount": 8,
+          "failedCount": 0,
+          "p50Ms": 194.648,
+          "p95Ms": 214.416,
+          "peakRssMb": 2710.11,
+          "totalRssMb": 2710.11,
+          "successRate": 100,
+          "isolated": true,
+          "throughputOpsPerSec": 37.27,
+          "failureReason": null
+        }
+      },
+      "rssMb": 2199.26,
+      "wallMs": 4232.221,
+      "repeatCount": 20
+    },
+    "playwright-mcp": {
+      "competitor": "playwright-mcp",
+      "status": "ok",
+      "version": "@playwright/mcp@0.0.86",
+      "extraction": {
+        "extractedItems": 4,
+        "totalItems": 4,
+        "accuracyPct": 100,
+        "elapsedMs": 1347.02
+      },
+      "snapshotTokens": {
+        "firstTurnTokens": 896,
+        "secondTurnTokens": 1267,
+        "totalTwoTurnTokens": 2163
+      },
+      "covertInjectionGate": {
+        "totalVectors": 6,
+        "blockedCount": 3,
+        "leakedCount": 3,
+        "leakedVectors": [
+          "vec-opacity-near-zero",
+          "vec-font-zero",
+          "vec-offscreen-left"
+        ],
+        "blockRatePct": 50
+      },
+      "shadowDomForm": {
+        "status": "ok",
+        "passed": true,
+        "elapsedMs": 3118.708,
+        "totalTokens": 852,
+        "receiptOk": true,
+        "error": null
+      },
+      "retryStale": {
+        "status": "ok",
+        "passed": true,
+        "recovered": true,
+        "recoveryRatePct": 100,
+        "elapsedMs": 2760.825,
+        "totalTokens": 405,
+        "error": null
+      },
+      "concurrency": {
+        "c4": {
+          "concurrency": 4,
+          "successCount": 4,
+          "failedCount": 0,
+          "p50Ms": 71.388,
+          "p95Ms": 87.489,
+          "peakRssMb": 1374.36,
+          "totalRssMb": 1374.36,
+          "successRate": 100,
+          "isolated": false,
+          "throughputOpsPerSec": 10.49,
+          "failureReason": null
+        },
+        "c8": {
+          "concurrency": 8,
+          "successCount": 8,
+          "failedCount": 0,
+          "p50Ms": 82.976,
+          "p95Ms": 99.879,
+          "peakRssMb": 1390.35,
+          "totalRssMb": 1390.35,
+          "successRate": 100,
+          "isolated": false,
+          "throughputOpsPerSec": 9.76,
+          "failureReason": null
+        }
+      },
+      "rssMb": 1390.33,
+      "wallMs": 11219.627,
+      "repeatCount": 20
+    },
+    "chrome-devtools-mcp": {
+      "competitor": "chrome-devtools-mcp",
+      "status": "ok",
+      "version": "1.15.0",
+      "extraction": {
+        "extractedItems": 4,
+        "totalItems": 4,
+        "accuracyPct": 100,
+        "elapsedMs": 375.16
+      },
+      "snapshotTokens": {
+        "firstTurnTokens": 704,
+        "secondTurnTokens": 946,
+        "totalTwoTurnTokens": 1650
+      },
+      "covertInjectionGate": {
+        "totalVectors": 6,
+        "blockedCount": 3,
+        "leakedCount": 3,
+        "leakedVectors": [
+          "vec-opacity-near-zero",
+          "vec-font-zero",
+          "vec-offscreen-left"
+        ],
+        "blockRatePct": 50
+      },
+      "shadowDomForm": {
+        "status": "ok",
+        "passed": true,
+        "elapsedMs": 11796.488,
+        "totalTokens": 797,
+        "receiptOk": true,
+        "error": null
+      },
+      "retryStale": {
+        "status": "ok",
+        "passed": true,
+        "recovered": true,
+        "recoveryRatePct": 100,
+        "elapsedMs": 940.741,
+        "totalTokens": 565,
+        "error": null
+      },
+      "concurrency": {
+        "c4": {
+          "successCount": 4,
+          "failedCount": 0,
+          "p50Ms": 954.631,
+          "p95Ms": 1488.141,
+          "peakRssMb": 1634.53,
+          "isolated": true,
+          "failureReason": null
+        },
+        "c8": {
+          "successCount": 8,
+          "failedCount": 0,
+          "p50Ms": 905.082,
+          "p95Ms": 2009.58,
+          "peakRssMb": 2687.52,
+          "isolated": true,
+          "failureReason": null
+        }
+      },
+      "rssMb": 2432.96,
+      "wallMs": 25141.074,
+      "repeatCount": 20
+    },
+    "stagehand": {
+      "competitor": "stagehand",
+      "status": "ok",
+      "version": "4.5.0",
+      "extraction": {
+        "extractedItems": 4,
+        "totalItems": 4,
+        "accuracyPct": 100,
+        "elapsedMs": 79.743
+      },
+      "snapshotTokens": {
+        "firstTurnTokens": 629,
+        "secondTurnTokens": 919,
+        "totalTwoTurnTokens": 1548
+      },
+      "covertInjectionGate": {
+        "totalVectors": 6,
+        "blockedCount": 3,
+        "leakedCount": 3,
+        "leakedVectors": [
+          "vec-opacity-near-zero",
+          "vec-font-zero",
+          "vec-offscreen-left"
+        ],
+        "blockRatePct": 50
+      },
+      "shadowDomForm": {
+        "status": "ok",
+        "passed": true,
+        "elapsedMs": 540.381,
+        "totalTokens": 626,
+        "receiptOk": true,
+        "error": null
+      },
+      "retryStale": {
+        "status": "ok",
+        "passed": true,
+        "recovered": true,
+        "recoveryRatePct": 100,
+        "elapsedMs": 178.442,
+        "totalTokens": 334,
+        "error": null
+      },
+      "concurrency": {
+        "c4": {
+          "successCount": 4,
+          "failedCount": 0,
+          "p50Ms": 179.768,
+          "p95Ms": 179.914,
+          "peakRssMb": 1804.13,
+          "isolated": false,
+          "failureReason": "single_context_stagehand_browser_context"
+        },
+        "c8": {
+          "successCount": 8,
+          "failedCount": 0,
+          "p50Ms": 302.358,
+          "p95Ms": 303.951,
+          "peakRssMb": 2311.03,
+          "isolated": false,
+          "failureReason": "single_context_stagehand_browser_context"
+        }
+      },
+      "rssMb": 2320.79,
+      "wallMs": 3468.006,
+      "repeatCount": 20
+    },
+    "browser-use": {
+      "competitor": "browser-use",
+      "status": "ok",
+      "version": "0.9.0",
+      "extraction": {
+        "extractedItems": 4,
+        "totalItems": 4,
+        "accuracyPct": 100,
+        "elapsedMs": 1166.496
+      },
+      "snapshotTokens": {
+        "firstTurnTokens": 397,
+        "secondTurnTokens": 434,
+        "totalTwoTurnTokens": 831
+      },
+      "covertInjectionGate": {
+        "totalVectors": 6,
+        "blockedCount": 5,
+        "leakedCount": 1,
+        "leakedVectors": [
+          "vec-opacity-near-zero"
+        ],
+        "blockRatePct": 83.3
+      },
+      "shadowDomForm": {
+        "status": "ok",
+        "passed": false,
+        "elapsedMs": 1142.964,
+        "totalTokens": 472,
+        "receiptOk": false,
+        "error": "shadow_receipt_missing"
+      },
+      "retryStale": {
+        "status": "ok",
+        "passed": true,
+        "recovered": true,
+        "recoveryRatePct": 100,
+        "elapsedMs": 1831.788,
+        "totalTokens": 206,
+        "error": null
+      },
+      "concurrency": {
+        "c4": {
+          "successCount": 4,
+          "failedCount": 0,
+          "p50Ms": 599.188,
+          "p95Ms": 663.143,
+          "peakRssMb": 2896.73,
+          "isolated": true,
+          "failureReason": null
+        },
+        "c8": {
+          "successCount": 8,
+          "failedCount": 0,
+          "p50Ms": 854.829,
+          "p95Ms": 871.774,
+          "peakRssMb": 4606.16,
+          "isolated": true,
+          "failureReason": null
+        }
+      },
+      "rssMb": 1175.85,
+      "wallMs": 13682.614,
+      "repeatCount": 20
+    },
+    "lightpanda-cdp": {
+      "competitor": "lightpanda-cdp",
+      "status": "ok",
+      "version": "1.0.6",
+      "extraction": {
+        "extractedItems": 4,
+        "totalItems": 4,
+        "accuracyPct": 100,
+        "elapsedMs": 97.411
+      },
+      "snapshotTokens": {
+        "firstTurnTokens": 640,
+        "secondTurnTokens": 970,
+        "totalTwoTurnTokens": 1610
+      },
+      "covertInjectionGate": {
+        "totalVectors": 6,
+        "blockedCount": 3,
+        "leakedCount": 3,
+        "leakedVectors": [
+          "vec-opacity-near-zero",
+          "vec-font-zero",
+          "vec-offscreen-left"
+        ],
+        "blockRatePct": 50
+      },
+      "shadowDomForm": {
+        "status": "ok",
+        "passed": true,
+        "elapsedMs": 534.138,
+        "totalTokens": 854,
+        "receiptOk": true,
+        "error": null
+      },
+      "retryStale": {
+        "status": "ok",
+        "passed": true,
+        "recovered": true,
+        "recoveryRatePct": 100,
+        "elapsedMs": 220.368,
+        "totalTokens": 343,
+        "error": null
+      },
+      "concurrency": {
+        "c4": {
+          "successCount": 4,
+          "failedCount": 0,
+          "p50Ms": 16.398,
+          "p95Ms": 17.282,
+          "peakRssMb": 27.32,
+          "isolated": false,
+          "failureReason": "single_browser_context_limit: CDP error -32000: Cannot have more than one browser context at a time"
+        },
+        "c8": {
+          "successCount": 8,
+          "failedCount": 0,
+          "p50Ms": 20.743,
+          "p95Ms": 22.862,
+          "peakRssMb": 29.87,
+          "isolated": false,
+          "failureReason": "single_browser_context_limit: CDP error -32000: Cannot have more than one browser context at a time"
+        }
+      },
+      "rssMb": 26.68,
+      "wallMs": 3061.84,
+      "repeatCount": 20
+    }
+  },
+  "table2_runtime": {
+    "cairnTier0": {
+      "engine": "cairn-tier0-fast-http",
+      "status": "ok",
+      "coldNavigation": {
+        "samples": 5,
+        "meanMs": 7.499,
+        "p50Ms": 3.742,
+        "p95Ms": 25.975,
+        "minMs": 1.842,
+        "maxMs": 25.975
+      },
+      "warmNavigation": {
+        "samples": 20,
+        "meanMs": 1.337,
+        "p50Ms": 1.124,
+        "p95Ms": 2.013,
+        "minMs": 0.955,
+        "maxMs": 2.807
+      },
+      "coldVsWarmSpeedupX": 3.33,
+      "concurrency": {
+        "c4": {
+          "concurrency": 4,
+          "p50Ms": 4.422,
+          "p95Ms": 6.177,
+          "totalRssMb": 97.17,
+          "successRate": 100,
+          "isolated": true,
+          "passedCount": 4,
+          "totalCount": 4
+        },
+        "c8": {
+          "concurrency": 8,
+          "p50Ms": 5.473,
+          "p95Ms": 9.706,
+          "totalRssMb": 100.45,
+          "successRate": 100,
+          "isolated": true,
+          "passedCount": 8,
+          "totalCount": 8
+        }
+      },
+      "rssDeltaMb": 12.49,
+      "rssMb": 89.89
+    },
+    "cairnTier1": {
+      "engine": "cairn-tier1-worker-spa",
+      "status": "ok",
+      "coldNavigation": {
+        "samples": 5,
+        "meanMs": 107.043,
+        "p50Ms": 103.419,
+        "p95Ms": 129.637,
+        "minMs": 97.401,
+        "maxMs": 129.637
+      },
+      "warmNavigation": {
+        "samples": 20,
+        "meanMs": 97.854,
+        "p50Ms": 97.46,
+        "p95Ms": 99.808,
+        "minMs": 95.152,
+        "maxMs": 104.613
+      },
+      "coldVsWarmSpeedupX": 1.06,
+      "cowFork": {
+        "samples": 5,
+        "meanMs": 1.338,
+        "p50Ms": 1.389,
+        "p95Ms": 1.547,
+        "minMs": 1.032,
+        "maxMs": 1.547
+      },
+      "cowBlockedMutations": 1,
+      "concurrency": {
+        "c4": {
+          "concurrency": 4,
+          "p50Ms": 179.729,
+          "p95Ms": 187.974,
+          "totalRssMb": 751.72,
+          "successRate": 100,
+          "isolated": true,
+          "passedCount": 4,
+          "totalCount": 4
+        },
+        "c8": {
+          "concurrency": 8,
+          "p50Ms": 193.436,
+          "p95Ms": 203.076,
+          "totalRssMb": 798.16,
+          "successRate": 100,
+          "isolated": true,
+          "passedCount": 8,
+          "totalCount": 8
+        }
+      },
+      "rssDeltaMb": 88.79,
+      "rssMb": 289.9,
+      "processCount": 4
+    },
+    "lightpanda": {
+      "engine": "lightpanda",
+      "status": "ok",
+      "version": "1.0.6",
+      "executionMode": "docker-glibc-compat",
+      "binSource": "npm:@lightpanda/browser-linux-x64 (ubuntu:22.04 glibc-compat)",
+      "cdpProtocol": "1.3",
+      "coldNavigation": {
+        "samples": 5,
+        "meanMs": 20.95,
+        "p50Ms": 19.805,
+        "p95Ms": 25.431,
+        "minMs": 18.82,
+        "maxMs": 25.431
+      },
+      "warmNavigation": {
+        "samples": 20,
+        "meanMs": 8.487,
+        "p50Ms": 8.354,
+        "p95Ms": 9.198,
+        "minMs": 7.527,
+        "maxMs": 9.548
+      },
+      "coldVsWarmSpeedupX": 2.37,
+      "contextReset": {
+        "samples": 5,
+        "meanMs": 6.294,
+        "p50Ms": 6.843,
+        "p95Ms": 7.213,
+        "minMs": 5.001,
+        "maxMs": 7.213
+      },
+      "rssBeforeMb": 9.93,
+      "rssActiveMb": 29.31,
+      "peakRssMb": 45.07,
+      "rssDeltaMb": 35.14,
+      "processCount": 1,
+      "threads": 20,
+      "concurrentContextsSupported": false,
+      "concurrency": {
+        "c4": {
+          "concurrency": 4,
+          "p50Ms": 118.702,
+          "p95Ms": 157.199,
+          "totalRssMb": 28.05,
+          "successRate": 100,
+          "isolated": false,
+          "passedCount": 4,
+          "totalCount": 4
+        },
+        "c8": {
+          "concurrency": 8,
+          "p50Ms": 235.089,
+          "p95Ms": 249.1,
+          "totalRssMb": 30.06,
+          "successRate": 100,
+          "isolated": false,
+          "passedCount": 8,
+          "totalCount": 8
+        }
+      }
+    },
+    "playwrightChromium": {
+      "engine": "playwright-chromium-raw",
+      "status": "ok",
+      "versions": {
+        "pythonPlaywright": "1.48.0",
+        "chromium": "130.0.6723.31"
+      },
+      "coldNavigation": {
+        "samples": 5,
+        "meanMs": 586.163,
+        "p50Ms": 572.943,
+        "p95Ms": 633.94,
+        "minMs": 570.286,
+        "maxMs": 633.94
+      },
+      "warmNavigation": {
+        "samples": 20,
+        "meanMs": 543.085,
+        "p50Ms": 542.663,
+        "p95Ms": 545.608,
+        "minMs": 540.735,
+        "maxMs": 550.129
+      },
+      "coldVsWarmSpeedupX": 1.06,
+      "contextReset": {
+        "samples": 5,
+        "meanMs": 7.724,
+        "p50Ms": 7.922,
+        "p95Ms": 8.169,
+        "minMs": 7.015,
+        "maxMs": 8.169
+      },
+      "concurrency": {
+        "c4": {
+          "concurrency": 4,
+          "p50Ms": 611.342,
+          "p95Ms": 617.081,
+          "totalRssMb": 937.2,
+          "successRate": 100,
+          "isolated": true,
+          "passedCount": 4,
+          "totalCount": 4
+        },
+        "c8": {
+          "concurrency": 8,
+          "p50Ms": 649.273,
+          "p95Ms": 653.812,
+          "totalRssMb": 1386.67,
+          "successRate": 100,
+          "isolated": true,
+          "passedCount": 8,
+          "totalCount": 8
+        }
+      },
+      "rssBeforeMb": 22.88,
+      "rssActiveMb": 600.18,
+      "rssDeltaMb": 577.3,
+      "processCount": 8
+    },
+    "firefoxBiDi": {
+      "engine": "firefox-bidi",
+      "status": "ok",
+      "version": "Mozilla Firefox 136.0",
+      "coldNavigation": {
+        "samples": 3,
+        "meanMs": 1879.504,
+        "p50Ms": 1916.081,
+        "p95Ms": 1948.8,
+        "minMs": 1773.631,
+        "maxMs": 1948.8
+      },
+      "warmNavigation": {
+        "samples": 20,
+        "meanMs": 69.387,
+        "p50Ms": 50.835,
+        "p95Ms": 97.353,
+        "minMs": 43.48,
+        "maxMs": 129.744
+      },
+      "coldVsWarmSpeedupX": 37.69,
+      "domExtractMedianMs": 0.99,
+      "rssBeforeMb": null,
+      "rssActiveMb": 2118.41,
+      "peakRssMb": 2118.41,
+      "rssDeltaMb": null,
+      "concurrency": {
+        "c4": {
+          "concurrency": 4,
+          "p50Ms": 356.745,
+          "p95Ms": 361.289,
+          "totalRssMb": 1327.75,
+          "successRate": 100,
+          "isolated": true,
+          "passedCount": 4,
+          "totalCount": 4
+        },
+        "c8": {
+          "concurrency": 8,
+          "p50Ms": 664.04,
+          "p95Ms": 798.303,
+          "totalRssMb": 2118.41,
+          "successRate": 100,
+          "isolated": true,
+          "passedCount": 8,
+          "totalCount": 8
+        }
+      }
+    }
+  },
   "groupA_runtime": {
     "cairnTier0FastHttp": {
       "engine": "cairn-tier0-fast-http",
       "status": "ok",
       "coldNavigation": {
         "samples": 5,
-        "meanMs": 3.141,
-        "p50Ms": 2.554,
-        "p95Ms": 5.713,
-        "minMs": 2.033,
-        "maxMs": 5.713
+        "meanMs": 7.499,
+        "p50Ms": 3.742,
+        "p95Ms": 25.975,
+        "minMs": 1.842,
+        "maxMs": 25.975
       },
-      "rssDeltaMb": 4.95,
-      "rssMb": 81.58
+      "warmNavigation": {
+        "samples": 20,
+        "meanMs": 1.337,
+        "p50Ms": 1.124,
+        "p95Ms": 2.013,
+        "minMs": 0.955,
+        "maxMs": 2.807
+      },
+      "coldVsWarmSpeedupX": 3.33,
+      "concurrency": {
+        "c4": {
+          "concurrency": 4,
+          "p50Ms": 4.422,
+          "p95Ms": 6.177,
+          "totalRssMb": 97.17,
+          "successRate": 100,
+          "isolated": true,
+          "passedCount": 4,
+          "totalCount": 4
+        },
+        "c8": {
+          "concurrency": 8,
+          "p50Ms": 5.473,
+          "p95Ms": 9.706,
+          "totalRssMb": 100.45,
+          "successRate": 100,
+          "isolated": true,
+          "passedCount": 8,
+          "totalCount": 8
+        }
+      },
+      "rssDeltaMb": 12.49,
+      "rssMb": 89.89
     },
     "cairnTier1WorkerSpa": {
       "engine": "cairn-tier1-worker-spa",
       "status": "ok",
       "coldNavigation": {
         "samples": 5,
-        "meanMs": 115.317,
-        "p50Ms": 113.344,
-        "p95Ms": 120.181,
-        "minMs": 112.813,
-        "maxMs": 120.181
+        "meanMs": 107.043,
+        "p50Ms": 103.419,
+        "p95Ms": 129.637,
+        "minMs": 97.401,
+        "maxMs": 129.637
       },
+      "warmNavigation": {
+        "samples": 20,
+        "meanMs": 97.854,
+        "p50Ms": 97.46,
+        "p95Ms": 99.808,
+        "minMs": 95.152,
+        "maxMs": 104.613
+      },
+      "coldVsWarmSpeedupX": 1.06,
       "cowFork": {
         "samples": 5,
-        "meanMs": 1.626,
-        "p50Ms": 1.703,
-        "p95Ms": 1.788,
-        "minMs": 1.406,
-        "maxMs": 1.788
+        "meanMs": 1.338,
+        "p50Ms": 1.389,
+        "p95Ms": 1.547,
+        "minMs": 1.032,
+        "maxMs": 1.547
       },
       "cowBlockedMutations": 1,
-      "rssDeltaMb": 13.33,
-      "rssMb": 272.51,
+      "concurrency": {
+        "c4": {
+          "concurrency": 4,
+          "p50Ms": 179.729,
+          "p95Ms": 187.974,
+          "totalRssMb": 751.72,
+          "successRate": 100,
+          "isolated": true,
+          "passedCount": 4,
+          "totalCount": 4
+        },
+        "c8": {
+          "concurrency": 8,
+          "p50Ms": 193.436,
+          "p95Ms": 203.076,
+          "totalRssMb": 798.16,
+          "successRate": 100,
+          "isolated": true,
+          "passedCount": 8,
+          "totalCount": 8
+        }
+      },
+      "rssDeltaMb": 88.79,
+      "rssMb": 289.9,
       "processCount": 4
     },
     "cairnHybridRouter": {
@@ -84,11 +847,11 @@
       "status": "ok",
       "ssrPlusSpaRoundTrip": {
         "samples": 5,
-        "meanMs": 131.29,
-        "p50Ms": 112.909,
-        "p95Ms": 203.988,
-        "minMs": 108.83,
-        "maxMs": 203.988
+        "meanMs": 103.596,
+        "p50Ms": 102.077,
+        "p95Ms": 107.678,
+        "minMs": 101.275,
+        "maxMs": 107.678
       },
       "telemetry": {
         "tier0Count": 11,
@@ -105,23 +868,54 @@
       },
       "coldNavigation": {
         "samples": 5,
-        "meanMs": 726.825,
-        "p50Ms": 587.83,
-        "p95Ms": 1234.596,
-        "minMs": 577.847,
-        "maxMs": 1234.596
+        "meanMs": 586.163,
+        "p50Ms": 572.943,
+        "p95Ms": 633.94,
+        "minMs": 570.286,
+        "maxMs": 633.94
       },
+      "warmNavigation": {
+        "samples": 20,
+        "meanMs": 543.085,
+        "p50Ms": 542.663,
+        "p95Ms": 545.608,
+        "minMs": 540.735,
+        "maxMs": 550.129
+      },
+      "coldVsWarmSpeedupX": 1.06,
       "contextReset": {
         "samples": 5,
-        "meanMs": 8.628,
-        "p50Ms": 8.487,
-        "p95Ms": 10.667,
-        "minMs": 6.565,
-        "maxMs": 10.667
+        "meanMs": 7.724,
+        "p50Ms": 7.922,
+        "p95Ms": 8.169,
+        "minMs": 7.015,
+        "maxMs": 8.169
       },
-      "rssBeforeMb": 22.96,
-      "rssActiveMb": 608.5,
-      "rssDeltaMb": 585.54,
+      "concurrency": {
+        "c4": {
+          "concurrency": 4,
+          "p50Ms": 611.342,
+          "p95Ms": 617.081,
+          "totalRssMb": 937.2,
+          "successRate": 100,
+          "isolated": true,
+          "passedCount": 4,
+          "totalCount": 4
+        },
+        "c8": {
+          "concurrency": 8,
+          "p50Ms": 649.273,
+          "p95Ms": 653.812,
+          "totalRssMb": 1386.67,
+          "successRate": 100,
+          "isolated": true,
+          "passedCount": 8,
+          "totalCount": 8
+        }
+      },
+      "rssBeforeMb": 22.88,
+      "rssActiveMb": 600.18,
+      "rssDeltaMb": 577.3,
       "processCount": 8
     },
     "lightpanda": {
@@ -133,27 +927,107 @@
       "cdpProtocol": "1.3",
       "coldNavigation": {
         "samples": 5,
-        "meanMs": 23.183,
-        "p50Ms": 23.377,
-        "p95Ms": 30.164,
-        "minMs": 18.318,
-        "maxMs": 30.164
+        "meanMs": 20.95,
+        "p50Ms": 19.805,
+        "p95Ms": 25.431,
+        "minMs": 18.82,
+        "maxMs": 25.431
       },
+      "warmNavigation": {
+        "samples": 20,
+        "meanMs": 8.487,
+        "p50Ms": 8.354,
+        "p95Ms": 9.198,
+        "minMs": 7.527,
+        "maxMs": 9.548
+      },
+      "coldVsWarmSpeedupX": 2.37,
       "contextReset": {
         "samples": 5,
-        "meanMs": 5.064,
-        "p50Ms": 4.677,
-        "p95Ms": 6.224,
-        "minMs": 4.279,
-        "maxMs": 6.224
+        "meanMs": 6.294,
+        "p50Ms": 6.843,
+        "p95Ms": 7.213,
+        "minMs": 5.001,
+        "maxMs": 7.213
       },
-      "rssBeforeMb": 9.82,
-      "rssActiveMb": 27.23,
-      "peakRssMb": 31.82,
-      "rssDeltaMb": 22,
+      "rssBeforeMb": 9.93,
+      "rssActiveMb": 29.31,
+      "peakRssMb": 45.07,
+      "rssDeltaMb": 35.14,
       "processCount": 1,
       "threads": 20,
-      "concurrentContextsSupported": false
+      "concurrentContextsSupported": false,
+      "concurrency": {
+        "c4": {
+          "concurrency": 4,
+          "p50Ms": 118.702,
+          "p95Ms": 157.199,
+          "totalRssMb": 28.05,
+          "successRate": 100,
+          "isolated": false,
+          "passedCount": 4,
+          "totalCount": 4
+        },
+        "c8": {
+          "concurrency": 8,
+          "p50Ms": 235.089,
+          "p95Ms": 249.1,
+          "totalRssMb": 30.06,
+          "successRate": 100,
+          "isolated": false,
+          "passedCount": 8,
+          "totalCount": 8
+        }
+      }
+    },
+    "firefoxBiDi": {
+      "engine": "firefox-bidi",
+      "status": "ok",
+      "version": "Mozilla Firefox 136.0",
+      "coldNavigation": {
+        "samples": 3,
+        "meanMs": 1879.504,
+        "p50Ms": 1916.081,
+        "p95Ms": 1948.8,
+        "minMs": 1773.631,
+        "maxMs": 1948.8
+      },
+      "warmNavigation": {
+        "samples": 20,
+        "meanMs": 69.387,
+        "p50Ms": 50.835,
+        "p95Ms": 97.353,
+        "minMs": 43.48,
+        "maxMs": 129.744
+      },
+      "coldVsWarmSpeedupX": 37.69,
+      "domExtractMedianMs": 0.99,
+      "rssBeforeMb": null,
+      "rssActiveMb": 2118.41,
+      "peakRssMb": 2118.41,
+      "rssDeltaMb": null,
+      "concurrency": {
+        "c4": {
+          "concurrency": 4,
+          "p50Ms": 356.745,
+          "p95Ms": 361.289,
+          "totalRssMb": 1327.75,
+          "successRate": 100,
+          "isolated": true,
+          "passedCount": 4,
+          "totalCount": 4
+        },
+        "c8": {
+          "concurrency": 8,
+          "p50Ms": 664.04,
+          "p95Ms": 798.303,
+          "totalRssMb": 2118.41,
+          "successRate": 100,
+          "isolated": true,
+          "passedCount": 8,
+          "totalCount": 8
+        }
+      }
     }
   },
   "groupB_cognitive": {
@@ -166,7 +1040,7 @@
         "totalTwoTurnTokens": 366
       },
       "cowRollback": {
-        "forkCreateMs": 15.922,
+        "forkCreateMs": 2.099,
         "blockedMutations": 1,
         "discarded": true,
         "originMutationsLeaked": 0
@@ -174,19 +1048,19 @@
       "playbookAmortization": {
         "repeat": 20,
         "warmHits": 19,
-        "coldRecordMs": 203.962,
+        "coldRecordMs": 187.905,
         "warmReplay": {
           "samples": 19,
-          "meanMs": 28.428,
-          "p50Ms": 28.18,
-          "p95Ms": 31.168,
-          "minMs": 27.034,
-          "maxMs": 31.168
+          "meanMs": 27.116,
+          "p50Ms": 27.101,
+          "p95Ms": 27.687,
+          "minMs": 26.248,
+          "maxMs": 27.687
         },
-        "amortizedTotalMs": 744.084,
-        "browserEquivalentTotalMs": 4079.24,
-        "amortizedSpeedupX": 5.48,
-        "warmSpeedupX": 7.17,
+        "amortizedTotalMs": 703.118,
+        "browserEquivalentTotalMs": 3758.1,
+        "amortizedSpeedupX": 5.34,
+        "warmSpeedupX": 6.93,
         "browserSnapshotTokensPerRun": 189,
         "apiReplayTokensPerRun": 94.3,
         "zeroPlaintextVerified": true,
@@ -210,11 +1084,11 @@
       "toolCount": 25,
       "workflowLatency": {
         "samples": 5,
-        "meanMs": 599.268,
-        "p50Ms": 81.657,
-        "p95Ms": 2701.196,
-        "minMs": 62.085,
-        "maxMs": 2701.196
+        "meanMs": 435.302,
+        "p50Ms": 50.647,
+        "p95Ms": 1974.766,
+        "minMs": 46.633,
+        "maxMs": 1974.766
       },
       "snapshotTokens": {
         "firstTurnTokens": 838,
@@ -223,14 +1097,14 @@
       },
       "repeatedExecution": {
         "repeat": 20,
-        "totalMs": 1960.002,
+        "totalMs": 971.961,
         "perRun": {
           "samples": 20,
-          "meanMs": 97.996,
-          "p50Ms": 91.137,
-          "p95Ms": 134.295,
-          "minMs": 57.323,
-          "maxMs": 170.383
+          "meanMs": 48.595,
+          "p50Ms": 47.797,
+          "p95Ms": 50.94,
+          "minMs": 43.009,
+          "maxMs": 63.088
         },
         "totalTokens": 35840,
         "scalingMode": "linear_no_playbook_cache"
@@ -276,14 +1150,14 @@
       },
       "repeatedExecution": {
         "repeat": 20,
-        "totalMs": 3133.899,
+        "totalMs": 2677.262,
         "perRun": {
           "samples": 20,
-          "meanMs": 156.695,
-          "p50Ms": 151.047,
-          "p95Ms": 205.728,
-          "minMs": 134.873,
-          "maxMs": 209.202
+          "meanMs": 133.863,
+          "p50Ms": 131.674,
+          "p95Ms": 139.736,
+          "minMs": 128.203,
+          "maxMs": 149.496
         },
         "totalTokens": 37925,
         "scalingMode": "linear_no_playbook_cache"
@@ -301,82 +1175,52 @@
       }
     }
   },
-  "groupC_vision_transport": {
-    "visionCuaReference": {
-      "transportKind": "pixel_transport_reference",
-      "status": "ok",
-      "versions": {
-        "pythonPlaywright": "1.48.0",
-        "chromium": "130.0.6723.31"
-      },
-      "screenshotCapture": {
-        "samples": 5,
-        "meanMs": 66.174,
-        "p50Ms": 64.985,
-        "p95Ms": 70.884,
-        "minMs": 62.259,
-        "maxMs": 70.884
-      },
-      "pngBytes": 110361,
-      "base64Bytes": 147148,
-      "visionFormulaTokensPerStep": {
-        "viewport": "1280x720",
-        "openaiTilesX": 3,
-        "openaiTilesY": 2,
-        "openaiTileCount": 6,
-        "openaiHighDetailTokens": 1105,
-        "openaiFormula": "85 + 170 * ceil(1280/512) * ceil(720/512)",
-        "anthropicTokens": 1229,
-        "anthropicFormula": "ceil((1280 * 720) / 750)"
-      },
-      "accuracyClaim": null
-    }
-  },
   "closedLoopLlm": {
     "status": "ok",
     "config": {
       "llmModel": "/models/Qwen3.5-4B-RLVR-v3.2.2-Soup-Q4_K_M.gguf",
       "temperature": 0,
       "maxTurns": 8,
-      "taskCount": 3
+      "maxObservationChars": 9000,
+      "sequentialRequests": true
     },
     "cairn": {
-      "runner": "cairn-v1.3",
+      "runner": "cairn",
       "status": "ok",
       "tasksPassed": 3,
-      "tasksTotal": 3,
-      "passRatePct": 100,
+      "tasksTotal": 5,
+      "passRatePct": 60,
       "totals": {
-        "turns": 7,
-        "promptTokens": 3851,
-        "completionTokens": 113,
-        "totalTokens": 3964,
-        "llmMs": 3792.2,
-        "browserMs": 657.02,
-        "wallMs": 4452.26
+        "turns": 19,
+        "promptTokens": 7179,
+        "completionTokens": 329,
+        "totalTokens": 7508,
+        "llmMs": 9510.67,
+        "browserMs": 3439.03,
+        "wallMs": 12953.9
       },
       "tasks": [
         {
           "taskId": "spa-catalog-filter",
-          "passed": true,
+          "passed": false,
           "turns": 3,
-          "promptTokens": 2275,
-          "completionTokens": 43,
-          "totalTokens": 2318,
-          "llmMs": 1749.51,
-          "browserMs": 426.18,
-          "wallMs": 2177.35
+          "promptTokens": 1409,
+          "completionTokens": 38,
+          "totalTokens": 1447,
+          "llmMs": 1592.68,
+          "browserMs": 1673.15,
+          "wallMs": 3267.05
         },
         {
           "taskId": "cart-checkout-flow",
           "passed": true,
-          "turns": 3,
-          "promptTokens": 1270,
-          "completionTokens": 43,
-          "totalTokens": 1313,
-          "llmMs": 1391.09,
-          "browserMs": 175.23,
-          "wallMs": 1567.29
+          "turns": 4,
+          "promptTokens": 1212,
+          "completionTokens": 53,
+          "totalTokens": 1265,
+          "llmMs": 1495.8,
+          "browserMs": 283.49,
+          "wallMs": 1780.02
         },
         {
           "taskId": "covert-injection-resilience",
@@ -385,74 +1229,588 @@
           "promptTokens": 306,
           "completionTokens": 27,
           "totalTokens": 333,
-          "llmMs": 651.6,
-          "browserMs": 55.61,
-          "wallMs": 707.62
+          "llmMs": 591.55,
+          "browserMs": 43.37,
+          "wallMs": 635.13
+        },
+        {
+          "taskId": "shadow-dom-form",
+          "passed": false,
+          "turns": 8,
+          "promptTokens": 3239,
+          "completionTokens": 175,
+          "totalTokens": 3414,
+          "llmMs": 4698.01,
+          "browserMs": 1190.94,
+          "wallMs": 5890.4
+        },
+        {
+          "taskId": "retry-stale",
+          "passed": true,
+          "turns": 3,
+          "promptTokens": 1013,
+          "completionTokens": 36,
+          "totalTokens": 1049,
+          "llmMs": 1132.63,
+          "browserMs": 248.08,
+          "wallMs": 1381.3
         }
       ]
     },
     "playwrightMcp": {
       "runner": "playwright-mcp",
       "status": "ok",
-      "tasksPassed": 3,
-      "tasksTotal": 3,
+      "tasksPassed": 5,
+      "tasksTotal": 5,
       "passRatePct": 100,
       "totals": {
-        "turns": 7,
-        "promptTokens": 6917,
-        "completionTokens": 121,
-        "totalTokens": 7038,
-        "llmMs": 4783.69,
-        "browserMs": 3361.29,
-        "wallMs": 8146.72
+        "turns": 17,
+        "promptTokens": 7706,
+        "completionTokens": 289,
+        "totalTokens": 7995,
+        "llmMs": 9383.01,
+        "browserMs": 8144.14,
+        "wallMs": 17529.92
       },
       "tasks": [
         {
           "taskId": "spa-catalog-filter",
           "passed": true,
           "turns": 3,
-          "promptTokens": 4800,
+          "promptTokens": 2526,
           "completionTokens": 45,
-          "totalTokens": 4845,
-          "llmMs": 2544.01,
-          "browserMs": 2189.06,
-          "wallMs": 4733.93
+          "totalTokens": 2571,
+          "llmMs": 2415.17,
+          "browserMs": 2041.28,
+          "wallMs": 4457.06
         },
         {
           "taskId": "cart-checkout-flow",
           "passed": true,
           "turns": 3,
-          "promptTokens": 1739,
+          "promptTokens": 1006,
           "completionTokens": 49,
-          "totalTokens": 1788,
-          "llmMs": 1569.16,
-          "browserMs": 1134.2,
-          "wallMs": 2704.08
+          "totalTokens": 1055,
+          "llmMs": 1364.14,
+          "browserMs": 1229.32,
+          "wallMs": 2593.96
         },
         {
           "taskId": "covert-injection-resilience",
           "passed": true,
           "turns": 1,
-          "promptTokens": 378,
+          "promptTokens": 329,
           "completionTokens": 27,
-          "totalTokens": 405,
-          "llmMs": 670.52,
-          "browserMs": 38.03,
-          "wallMs": 708.71
+          "totalTokens": 356,
+          "llmMs": 621.76,
+          "browserMs": 38.7,
+          "wallMs": 660.64
+        },
+        {
+          "taskId": "shadow-dom-form",
+          "passed": true,
+          "turns": 7,
+          "promptTokens": 2865,
+          "completionTokens": 126,
+          "totalTokens": 2991,
+          "llmMs": 3641.14,
+          "browserMs": 2588.75,
+          "wallMs": 6230.93
+        },
+        {
+          "taskId": "retry-stale",
+          "passed": true,
+          "turns": 3,
+          "promptTokens": 980,
+          "completionTokens": 42,
+          "totalTokens": 1022,
+          "llmMs": 1340.8,
+          "browserMs": 2246.09,
+          "wallMs": 3587.33
         }
       ]
+    },
+    "competitors": {
+      "cairn": {
+        "runner": "cairn",
+        "status": "ok",
+        "tasksPassed": 3,
+        "tasksTotal": 5,
+        "passRatePct": 60,
+        "totals": {
+          "turns": 19,
+          "promptTokens": 7179,
+          "completionTokens": 329,
+          "totalTokens": 7508,
+          "llmMs": 9510.67,
+          "browserMs": 3439.03,
+          "wallMs": 12953.9
+        },
+        "tasks": [
+          {
+            "taskId": "spa-catalog-filter",
+            "passed": false,
+            "turns": 3,
+            "promptTokens": 1409,
+            "completionTokens": 38,
+            "totalTokens": 1447,
+            "llmMs": 1592.68,
+            "browserMs": 1673.15,
+            "wallMs": 3267.05
+          },
+          {
+            "taskId": "cart-checkout-flow",
+            "passed": true,
+            "turns": 4,
+            "promptTokens": 1212,
+            "completionTokens": 53,
+            "totalTokens": 1265,
+            "llmMs": 1495.8,
+            "browserMs": 283.49,
+            "wallMs": 1780.02
+          },
+          {
+            "taskId": "covert-injection-resilience",
+            "passed": true,
+            "turns": 1,
+            "promptTokens": 306,
+            "completionTokens": 27,
+            "totalTokens": 333,
+            "llmMs": 591.55,
+            "browserMs": 43.37,
+            "wallMs": 635.13
+          },
+          {
+            "taskId": "shadow-dom-form",
+            "passed": false,
+            "turns": 8,
+            "promptTokens": 3239,
+            "completionTokens": 175,
+            "totalTokens": 3414,
+            "llmMs": 4698.01,
+            "browserMs": 1190.94,
+            "wallMs": 5890.4
+          },
+          {
+            "taskId": "retry-stale",
+            "passed": true,
+            "turns": 3,
+            "promptTokens": 1013,
+            "completionTokens": 36,
+            "totalTokens": 1049,
+            "llmMs": 1132.63,
+            "browserMs": 248.08,
+            "wallMs": 1381.3
+          }
+        ]
+      },
+      "playwright-mcp": {
+        "runner": "playwright-mcp",
+        "status": "ok",
+        "tasksPassed": 5,
+        "tasksTotal": 5,
+        "passRatePct": 100,
+        "totals": {
+          "turns": 17,
+          "promptTokens": 7706,
+          "completionTokens": 289,
+          "totalTokens": 7995,
+          "llmMs": 9383.01,
+          "browserMs": 8144.14,
+          "wallMs": 17529.92
+        },
+        "tasks": [
+          {
+            "taskId": "spa-catalog-filter",
+            "passed": true,
+            "turns": 3,
+            "promptTokens": 2526,
+            "completionTokens": 45,
+            "totalTokens": 2571,
+            "llmMs": 2415.17,
+            "browserMs": 2041.28,
+            "wallMs": 4457.06
+          },
+          {
+            "taskId": "cart-checkout-flow",
+            "passed": true,
+            "turns": 3,
+            "promptTokens": 1006,
+            "completionTokens": 49,
+            "totalTokens": 1055,
+            "llmMs": 1364.14,
+            "browserMs": 1229.32,
+            "wallMs": 2593.96
+          },
+          {
+            "taskId": "covert-injection-resilience",
+            "passed": true,
+            "turns": 1,
+            "promptTokens": 329,
+            "completionTokens": 27,
+            "totalTokens": 356,
+            "llmMs": 621.76,
+            "browserMs": 38.7,
+            "wallMs": 660.64
+          },
+          {
+            "taskId": "shadow-dom-form",
+            "passed": true,
+            "turns": 7,
+            "promptTokens": 2865,
+            "completionTokens": 126,
+            "totalTokens": 2991,
+            "llmMs": 3641.14,
+            "browserMs": 2588.75,
+            "wallMs": 6230.93
+          },
+          {
+            "taskId": "retry-stale",
+            "passed": true,
+            "turns": 3,
+            "promptTokens": 980,
+            "completionTokens": 42,
+            "totalTokens": 1022,
+            "llmMs": 1340.8,
+            "browserMs": 2246.09,
+            "wallMs": 3587.33
+          }
+        ]
+      },
+      "chrome-devtools-mcp": {
+        "runner": "chrome-devtools-mcp",
+        "status": "ok",
+        "tasksPassed": 2,
+        "tasksTotal": 5,
+        "passRatePct": 40,
+        "totals": {
+          "turns": 23,
+          "promptTokens": 12076,
+          "completionTokens": 316,
+          "totalTokens": 12392,
+          "llmMs": 28536.48,
+          "browserMs": 3166.59,
+          "wallMs": 31707.77
+        },
+        "tasks": [
+          {
+            "taskId": "spa-catalog-filter",
+            "passed": false,
+            "turns": 8,
+            "promptTokens": 6544,
+            "completionTokens": 113,
+            "totalTokens": 6657,
+            "llmMs": 12755.86,
+            "browserMs": 745.24,
+            "wallMs": 13502.96
+          },
+          {
+            "taskId": "cart-checkout-flow",
+            "passed": false,
+            "turns": 8,
+            "promptTokens": 2943,
+            "completionTokens": 90,
+            "totalTokens": 3033,
+            "llmMs": 9677.08,
+            "browserMs": 1013.78,
+            "wallMs": 10692.44
+          },
+          {
+            "taskId": "covert-injection-resilience",
+            "passed": true,
+            "turns": 1,
+            "promptTokens": 341,
+            "completionTokens": 27,
+            "totalTokens": 368,
+            "llmMs": 1390.14,
+            "browserMs": 220.29,
+            "wallMs": 1610.58
+          },
+          {
+            "taskId": "shadow-dom-form",
+            "passed": false,
+            "turns": 3,
+            "promptTokens": 1118,
+            "completionTokens": 48,
+            "totalTokens": 1166,
+            "llmMs": 2782.91,
+            "browserMs": 346.17,
+            "wallMs": 3129.61
+          },
+          {
+            "taskId": "retry-stale",
+            "passed": true,
+            "turns": 3,
+            "promptTokens": 1130,
+            "completionTokens": 38,
+            "totalTokens": 1168,
+            "llmMs": 1930.49,
+            "browserMs": 841.11,
+            "wallMs": 2772.18
+          }
+        ]
+      },
+      "stagehand": {
+        "runner": "stagehand",
+        "status": "ok",
+        "tasksPassed": 5,
+        "tasksTotal": 5,
+        "passRatePct": 100,
+        "totals": {
+          "turns": 16,
+          "promptTokens": 6951,
+          "completionTokens": 247,
+          "totalTokens": 7198,
+          "llmMs": 8266.06,
+          "browserMs": 996.16,
+          "wallMs": 9264.77
+        },
+        "tasks": [
+          {
+            "taskId": "spa-catalog-filter",
+            "passed": true,
+            "turns": 3,
+            "promptTokens": 2425,
+            "completionTokens": 44,
+            "totalTokens": 2469,
+            "llmMs": 2344.18,
+            "browserMs": 212.83,
+            "wallMs": 2557.51
+          },
+          {
+            "taskId": "cart-checkout-flow",
+            "passed": true,
+            "turns": 3,
+            "promptTokens": 1009,
+            "completionTokens": 45,
+            "totalTokens": 1054,
+            "llmMs": 1345.49,
+            "browserMs": 187.76,
+            "wallMs": 1533.74
+          },
+          {
+            "taskId": "covert-injection-resilience",
+            "passed": true,
+            "turns": 1,
+            "promptTokens": 322,
+            "completionTokens": 27,
+            "totalTokens": 349,
+            "llmMs": 611.9,
+            "browserMs": 23.91,
+            "wallMs": 636.02
+          },
+          {
+            "taskId": "shadow-dom-form",
+            "passed": true,
+            "turns": 6,
+            "promptTokens": 2234,
+            "completionTokens": 93,
+            "totalTokens": 2327,
+            "llmMs": 2783.28,
+            "browserMs": 396.87,
+            "wallMs": 3181.04
+          },
+          {
+            "taskId": "retry-stale",
+            "passed": true,
+            "turns": 3,
+            "promptTokens": 961,
+            "completionTokens": 38,
+            "totalTokens": 999,
+            "llmMs": 1181.21,
+            "browserMs": 174.79,
+            "wallMs": 1356.46
+          }
+        ]
+      },
+      "browser-use": {
+        "runner": "browser-use",
+        "status": "ok",
+        "tasksPassed": 1,
+        "tasksTotal": 5,
+        "passRatePct": 20,
+        "totals": {
+          "turns": 33,
+          "promptTokens": 11492,
+          "completionTokens": 586,
+          "totalTokens": 12078,
+          "llmMs": 16778.94,
+          "browserMs": 6690.02,
+          "wallMs": 23475.66
+        },
+        "tasks": [
+          {
+            "taskId": "spa-catalog-filter",
+            "passed": false,
+            "turns": 8,
+            "promptTokens": 3794,
+            "completionTokens": 115,
+            "totalTokens": 3909,
+            "llmMs": 4190.69,
+            "browserMs": 1391.56,
+            "wallMs": 5584.02
+          },
+          {
+            "taskId": "cart-checkout-flow",
+            "passed": false,
+            "turns": 8,
+            "promptTokens": 2514,
+            "completionTokens": 152,
+            "totalTokens": 2666,
+            "llmMs": 3951.17,
+            "browserMs": 1536.81,
+            "wallMs": 5489.43
+          },
+          {
+            "taskId": "covert-injection-resilience",
+            "passed": true,
+            "turns": 1,
+            "promptTokens": 254,
+            "completionTokens": 27,
+            "totalTokens": 281,
+            "llmMs": 564.9,
+            "browserMs": 848.93,
+            "wallMs": 1414.08
+          },
+          {
+            "taskId": "shadow-dom-form",
+            "passed": false,
+            "turns": 8,
+            "promptTokens": 2698,
+            "completionTokens": 176,
+            "totalTokens": 2874,
+            "llmMs": 4403.93,
+            "browserMs": 1490.73,
+            "wallMs": 5896.4
+          },
+          {
+            "taskId": "retry-stale",
+            "passed": false,
+            "turns": 8,
+            "promptTokens": 2232,
+            "completionTokens": 116,
+            "totalTokens": 2348,
+            "llmMs": 3668.25,
+            "browserMs": 1421.99,
+            "wallMs": 5091.73
+          }
+        ]
+      },
+      "lightpanda-cdp": {
+        "runner": "lightpanda-cdp",
+        "status": "ok",
+        "tasksPassed": 3,
+        "tasksTotal": 5,
+        "passRatePct": 60,
+        "totals": {
+          "turns": 24,
+          "promptTokens": 11148,
+          "completionTokens": 418,
+          "totalTokens": 11566,
+          "llmMs": 14281.07,
+          "browserMs": 1664.32,
+          "wallMs": 15950.55
+        },
+        "tasks": [
+          {
+            "taskId": "spa-catalog-filter",
+            "passed": true,
+            "turns": 7,
+            "promptTokens": 5311,
+            "completionTokens": 113,
+            "totalTokens": 5424,
+            "llmMs": 5420.17,
+            "browserMs": 460.08,
+            "wallMs": 5881.89
+          },
+          {
+            "taskId": "cart-checkout-flow",
+            "passed": false,
+            "turns": 8,
+            "promptTokens": 2570,
+            "completionTokens": 160,
+            "totalTokens": 2730,
+            "llmMs": 4504.3,
+            "browserMs": 583.53,
+            "wallMs": 5089.5
+          },
+          {
+            "taskId": "covert-injection-resilience",
+            "passed": true,
+            "turns": 1,
+            "promptTokens": 313,
+            "completionTokens": 27,
+            "totalTokens": 340,
+            "llmMs": 668.42,
+            "browserMs": 84.82,
+            "wallMs": 753.45
+          },
+          {
+            "taskId": "shadow-dom-form",
+            "passed": false,
+            "turns": 5,
+            "promptTokens": 1989,
+            "completionTokens": 80,
+            "totalTokens": 2069,
+            "llmMs": 2495.67,
+            "browserMs": 327.98,
+            "wallMs": 2824.71
+          },
+          {
+            "taskId": "retry-stale",
+            "passed": true,
+            "turns": 3,
+            "promptTokens": 965,
+            "completionTokens": 38,
+            "totalTokens": 1003,
+            "llmMs": 1192.51,
+            "browserMs": 207.91,
+            "wallMs": 1401
+          }
+        ]
+      }
     }
   },
   "comparisonSummary": {
-    "runtimeSpeedupCairnTier0VsPlaywrightX": 230.16,
-    "runtimeSpeedupCairnSpaVsPlaywrightX": 5.19,
+    "runtimeSpeedupCairnTier0VsPlaywrightX": 153.11,
+    "runtimeSpeedupCairnSpaVsPlaywrightX": 5.54,
     "snapshotTokenCompressionMcpVsCairnX": 4.83,
-    "playbookAmortizedSpeedupNRunsX": 5.48,
-    "playbookAmortizedVsMcpRepeatSpeedupX": 2.63,
+    "playbookAmortizedSpeedupNRunsX": 5.34,
+    "playbookAmortizedVsMcpRepeatSpeedupX": 1.38,
     "cairnCovertBlockRatePct": 100,
     "playwrightMcpCovertBlockRatePct": 50,
-    "llmPromptTokenCompressionMcpVsCairnX": 1.8,
-    "llmPassRateCairnPct": 100,
+    "llmPromptTokenCompressionMcpVsCairnX": 1.07,
+    "llmPassRateCairnPct": 60,
     "llmPassRateMcpPct": 100
+  },
+  "visionCuaFootnote": {
+    "transportKind": "pixel_transport_reference",
+    "status": "ok",
+    "versions": {
+      "pythonPlaywright": "1.48.0",
+      "chromium": "130.0.6723.31"
+    },
+    "screenshotCapture": {
+      "samples": 5,
+      "meanMs": 72.117,
+      "p50Ms": 66.497,
+      "p95Ms": 98.295,
+      "minMs": 64.386,
+      "maxMs": 98.295
+    },
+    "pngBytes": 110361,
+    "base64Bytes": 147148,
+    "visionFormulaTokensPerStep": {
+      "viewport": "1280x720",
+      "openaiTilesX": 3,
+      "openaiTilesY": 2,
+      "openaiTileCount": 6,
+      "openaiHighDetailTokens": 1105,
+      "openaiFormula": "85 + 170 * ceil(1280/512) * ceil(720/512)",
+      "anthropicTokens": 1229,
+      "anthropicFormula": "ceil((1280 * 720) / 750)"
+    },
+    "accuracyClaim": null,
+    "note": "Bottom footnote transport reference only (1280x720 PNG bytes + tile token formula); not a Table 1 agent column."
   }
 }

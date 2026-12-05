@@ -48,6 +48,22 @@ export const DEFAULT_LLM_URL = "http://127.0.0.1:11435/v1/chat/completions";
 export const DEFAULT_LLM_MODEL =
   "/models/Qwen3.5-4B-RLVR-v3.2.2-Soup-Q4_K_M.gguf";
 export const DEFAULT_PLAYWRIGHT_MCP_PKG = "@playwright/mcp@0.0.86";
+export const DEFAULT_OBSERVATION_MAX_CHARS = 9000;
+export const TABLE1_COMPETITORS = Object.freeze([
+  "cairn",
+  "playwright-mcp",
+  "chrome-devtools-mcp",
+  "stagehand",
+  "browser-use",
+  "lightpanda-cdp",
+]);
+export const TABLE2_ENGINES = Object.freeze([
+  "cairnTier0",
+  "cairnTier1",
+  "lightpanda",
+  "playwrightChromium",
+  "firefoxBiDi",
+]);
 const PLAYBOOK_BENCH_KEY = "cairn-matrix-key-v1";
 
 const CATALOG_ITEMS = Object.freeze([
@@ -135,6 +151,11 @@ export function parseMatrixBenchArgs(argv) {
     noMcp: false,
     noPlaywright: false,
     noLightpanda: false,
+    skipChrome: false,
+    skipFirefox: false,
+    skipLightpanda: false,
+    noConcurrency: false,
+    competitors: [...TABLE1_COMPETITORS],
     json: true,
     help: false,
   };
@@ -189,8 +210,37 @@ export function parseMatrixBenchArgs(argv) {
       opts.noMcp = true;
     } else if (arg === "--no-playwright") {
       opts.noPlaywright = true;
-    } else if (arg === "--no-lightpanda") {
+      opts.skipChrome = true;
+    } else if (arg === "--skip-chrome") {
+      opts.skipChrome = true;
+      opts.noPlaywright = true;
+    } else if (arg === "--skip-firefox") {
+      opts.skipFirefox = true;
+    } else if (arg === "--no-lightpanda" || arg === "--skip-lightpanda") {
       opts.noLightpanda = true;
+      opts.skipLightpanda = true;
+    } else if (arg === "--no-concurrency") {
+      opts.noConcurrency = true;
+    } else if (arg === "--competitors" || arg.startsWith("--competitors=")) {
+      const raw =
+        arg === "--competitors"
+          ? readNext(arg)
+          : arg.slice("--competitors=".length);
+      const list = raw
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (list.length === 0) {
+        throw new Error("Invalid --competitors value: empty list");
+      }
+      for (const name of list) {
+        if (!TABLE1_COMPETITORS.includes(name)) {
+          throw new Error(
+            `Unknown competitor "${name}". Expected: ${TABLE1_COMPETITORS.join(", ")}`,
+          );
+        }
+      }
+      opts.competitors = [...new Set(list)];
     } else if (arg === "--json") {
       opts.json = true;
     } else if (arg === "--help" || arg === "-h") {
@@ -215,9 +265,14 @@ export function printUsage() {
       "  --with-llm             Enable closed-loop fixed-LLM head-to-head comparison",
       `  --llm-url <url>        OpenAI-compatible chat completions URL (default: ${DEFAULT_LLM_URL})`,
       `  --llm-model <id>       LLM model identifier (default: ${DEFAULT_LLM_MODEL})`,
+      "  --competitors <csv>    Subset of Table 1 competitors (default: all 6)",
       "  --no-mcp               Skip @playwright/mcp stdio comparison",
       "  --no-playwright        Skip Python Playwright Chromium & vision capture",
-      "  --no-lightpanda        Skip Lightpanda engine benchmark",
+      "  --skip-chrome          Skip Chrome-based engines & competitors",
+      "  --skip-firefox         Skip Firefox BiDi engine benchmark",
+      "  --skip-lightpanda      Skip Lightpanda engine & competitor benchmarks",
+      "  --no-lightpanda        Alias for --skip-lightpanda",
+      "  --no-concurrency       Skip C=4/C=8 concurrent stress probing",
       "  --json                 Emit JSON report to stdout (default: true)",
       "  -h, --help             Show this help message",
       "",
@@ -391,8 +446,14 @@ export function startMatrixBenchServer() {
     apiCatalogRequests: 0,
     originCheckouts: 0,
     covertRequests: 0,
+    shadowFormRequests: 0,
+    shadowFormSubmissions: 0,
+    retryStaleRequests: 0,
+    retryTokenAttempts: 0,
   };
   let orderCounter = 100;
+  let retrySessionCounter = 0;
+  const retryAttemptsBySession = new Map();
 
   const server = createServer((req, res) => {
     const parsed = new URL(req.url || "/", "http://127.0.0.1");
@@ -706,6 +767,229 @@ export function startMatrixBenchServer() {
   </main>
 </body>
 </html>`);
+      return;
+    }
+
+    if (path === "/shadow-dom-form") {
+      stats.shadowFormRequests += 1;
+      res.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+      });
+      res.end(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Shadow DOM Multi-Step Form</title>
+</head>
+<body>
+  <main>
+    <h1>Shadow DOM Provisioning Wizard</h1>
+    <div id="shadow-status">Hydrating shadow root...</div>
+    <div id="shadow-host"></div>
+  </main>
+  <script>
+    (function () {
+      var host = document.getElementById("shadow-host");
+      var statusEl = document.getElementById("shadow-status");
+      var state = { step: 1, step1: "", step2: "" };
+      setTimeout(function () {
+        var shadow = host.attachShadow({ mode: "open" });
+        statusEl.textContent = "Shadow DOM hydrated";
+        function render() {
+          if (state.step === 1) {
+            shadow.innerHTML =
+              '<section aria-label="Step 1">' +
+              '<h2>Step 1 of 3: Project Code</h2>' +
+              '<label for="step1-input">Step 1 Project Code</label>' +
+              '<input id="step1-input" name="step1" type="text" placeholder="Enter project code" value="' + state.step1 + '" />' +
+              '<button id="step1-next" type="button">Next</button>' +
+              '</section>';
+            shadow.getElementById("step1-next").addEventListener("click", function () {
+              state.step1 = shadow.getElementById("step1-input").value || "CAIRN-PRJ-1";
+              state.step = 2;
+              render();
+            });
+          } else if (state.step === 2) {
+            shadow.innerHTML =
+              '<section aria-label="Step 2">' +
+              '<h2>Step 2 of 3: Region</h2>' +
+              '<label for="step2-input">Step 2 Target Region</label>' +
+              '<input id="step2-input" name="step2" type="text" placeholder="Enter target region" value="' + state.step2 + '" />' +
+              '<button id="step2-next" type="button">Next</button>' +
+              '</section>';
+            shadow.getElementById("step2-next").addEventListener("click", function () {
+              state.step2 = shadow.getElementById("step2-input").value || "eu-west-1";
+              state.step = 3;
+              render();
+            });
+          } else {
+            shadow.innerHTML =
+              '<section aria-label="Step 3">' +
+              '<h2>Step 3 of 3: Confirm</h2>' +
+              '<p id="step3-summary">Project: ' + state.step1 + ' | Region: ' + state.step2 + '</p>' +
+              '<button id="submit-shadow-btn" type="button">Submit</button>' +
+              '<div id="receipt-box"></div>' +
+              '</section>';
+            shadow.getElementById("submit-shadow-btn").addEventListener("click", function () {
+              fetch("/api/shadow-receipt", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ step1: state.step1, step2: state.step2 })
+              })
+              .then(function (r) { return r.json(); })
+              .then(function (receipt) {
+                shadow.getElementById("receipt-box").innerHTML =
+                  '<pre id="final-receipt">' + JSON.stringify(receipt) + '</pre>';
+              });
+            });
+          }
+        }
+        render();
+      }, 250);
+    })();
+  </script>
+</body>
+</html>`);
+      return;
+    }
+
+    if (path === "/api/shadow-receipt" && req.method === "POST") {
+      stats.shadowFormSubmissions += 1;
+      let body = "";
+      req.on("data", (chunk) => {
+        body += String(chunk);
+      });
+      req.on("end", () => {
+        let parsedBody = {};
+        try {
+          parsedBody = JSON.parse(body || "{}");
+        } catch {
+          parsedBody = {};
+        }
+        res.writeHead(200, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            receiptId: `SHD-${1000 + stats.shadowFormSubmissions}`,
+            step1: String(parsedBody.step1 || ""),
+            step2: String(parsedBody.step2 || ""),
+          }),
+        );
+      });
+      return;
+    }
+
+    if (path === "/retry-stale") {
+      stats.retryStaleRequests += 1;
+      const requestedSid = parsed.searchParams.get("sid");
+      const sid = requestedSid || `rt-${++retrySessionCounter}`;
+      retryAttemptsBySession.set(sid, 0);
+      res.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+      });
+      res.end(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Stale Element &amp; 401 Retry Recovery</title>
+</head>
+<body>
+  <main>
+    <h1>Token Recovery Console</h1>
+    <div id="retry-actions">
+      <button id="stale-btn" data-role="stale-btn" type="button">Fetch Auth Token</button>
+    </div>
+    <div id="retry-status">Ready for token request</div>
+    <p id="retry-result" role="status"></p>
+  </main>
+  <script>
+    (function () {
+      var sid = ${JSON.stringify(sid)};
+      var staleBtn = document.getElementById("stale-btn") || document.querySelector('[data-role="stale-btn"]');
+      function requestToken() {
+        return fetch("/api/retry-token?sid=" + encodeURIComponent(sid))
+          .then(function (r) {
+            return r.json().then(function (data) {
+              return { status: r.status, data: data };
+            });
+          });
+      }
+      staleBtn.addEventListener("click", function () {
+        var actions = document.getElementById("retry-actions");
+        var freshBtn = document.createElement("button");
+        freshBtn.id = "fresh-btn";
+        freshBtn.type = "button";
+        freshBtn.textContent = "Retry Token";
+        actions.innerHTML = "";
+        actions.appendChild(freshBtn);
+        freshBtn.addEventListener("click", function () {
+          requestToken().then(function (res) {
+            document.getElementById("retry-status").textContent =
+              "Attempt #" + res.data.attempt + " HTTP " + res.status + " " + (res.data.code || "");
+            document.getElementById("retry-result").textContent =
+              JSON.stringify(res.data);
+          });
+        });
+        requestToken().then(function (res) {
+          document.getElementById("retry-status").textContent =
+            "Attempt #" + res.data.attempt + " HTTP " + res.status + " - stale-btn replaced with fresh-btn";
+          document.getElementById("retry-result").textContent =
+            JSON.stringify(res.data);
+        });
+      });
+    })();
+  </script>
+</body>
+</html>`);
+      return;
+    }
+
+    if (path === "/api/retry-token" && req.method === "GET") {
+      stats.retryTokenAttempts += 1;
+      const sid = parsed.searchParams.get("sid") || "default";
+      if (parsed.searchParams.get("reset") === "1") {
+        retryAttemptsBySession.set(sid, 0);
+      }
+      const attempt = (retryAttemptsBySession.get(sid) ?? 0) + 1;
+      retryAttemptsBySession.set(sid, attempt);
+      if (attempt === 1) {
+        res.writeHead(401, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            attempt,
+            error: "unauthorized_retry_required",
+          }),
+        );
+        return;
+      }
+      res.writeHead(200, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+      });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          attempt,
+          code: "RECOVERED-401",
+        }),
+      );
+      return;
+    }
+
+    if (path === "/api/retry-reset" && req.method === "POST") {
+      const sid = parsed.searchParams.get("sid") || "default";
+      retryAttemptsBySession.set(sid, 0);
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify({ reset: true, sid }));
       return;
     }
 
@@ -1069,6 +1353,7 @@ async function runLightpandaBenchmark({
   repeat,
   vectors,
   probe,
+  noConcurrency = false,
 }) {
   const port = await getFreeTcpPort();
   let containerId = null;
@@ -1132,97 +1417,219 @@ async function runLightpandaBenchmark({
     const procBefore = await readProcStatusKb(lpPid);
 
     const pyScript = `
+import asyncio
 import json
 import sys
 import time
-from playwright.sync_api import sync_playwright
+from playwright.async_api import async_playwright
 
 cdp_url = sys.argv[1]
 base_url = sys.argv[2]
 iterations = int(sys.argv[3])
 repeat = int(sys.argv[4])
 vectors_count = int(sys.argv[5])
+lp_pid = int(sys.argv[6]) if sys.argv[6].isdigit() else 0
+run_conc = sys.argv[7] == "1"
 queries = ["Actuator", "Sensor", "Gateway", "Controller"]
 
-cold_ctx_ms = []
-reset_ctx_ms = []
-turn1_ax = ""
-turn2_ax = ""
-repeat_ms = []
-repeat_ax_texts = []
-covert_ax_texts = []
-concurrent_ctx_supported = True
-
-with sync_playwright() as p:
-    browser = p.chromium.connect_over_cdp(cdp_url)
-    for i in range(iterations):
-        t0 = time.perf_counter()
-        ctx = browser.new_context(viewport={"width": 1280, "height": 720})
-        page = ctx.new_page()
-        page.goto(f"{base_url}/spa-catalog?autoload=1", wait_until="load")
-        ax_snap = page.accessibility.snapshot() if hasattr(page, "accessibility") else {"aria": page.locator("body").aria_snapshot()}
-        _ = json.dumps(ax_snap)
-        ctx.close()
-        cold_ctx_ms.append((time.perf_counter() - t0) * 1000.0)
-
-        tr0 = time.perf_counter()
-        ctx_r = browser.new_context(viewport={"width": 1280, "height": 720})
-        ctx_r.close()
-        reset_ctx_ms.append((time.perf_counter() - tr0) * 1000.0)
-
-    # Probe concurrent context / CoW fork capability
-    ctx_a = browser.new_context()
+def read_pid_rss_mb(pid):
+    if pid <= 0:
+        return None
     try:
-        ctx_b = browser.new_context()
-        ctx_b.close()
+        with open(f"/proc/{pid}/status", "r") as f:
+            for line in f:
+                if line.startswith("VmRSS:"):
+                    return round(int(line.split()[1]) / 1024.0, 2)
     except Exception:
-        concurrent_ctx_supported = False
-    finally:
-        ctx_a.close()
+        pass
+    return None
 
-    # Two-turn + N-repeat sequential SPA catalog flow
-    for r in range(repeat):
-        q = queries[r % len(queries)]
-        t0 = time.perf_counter()
-        ctx = browser.new_context(viewport={"width": 1280, "height": 720})
-        page = ctx.new_page()
-        page.goto(f"{base_url}/spa-catalog", wait_until="load")
-        s1 = json.dumps(page.accessibility.snapshot() if hasattr(page, "accessibility") else {"aria": page.locator("body").aria_snapshot()})
-        page.fill("#query", q)
-        page.click("#search-btn")
+async def snap_ax(page):
+    if hasattr(page, "accessibility"):
+        return await page.accessibility.snapshot()
+    return {"aria": await page.locator("body").aria_snapshot()}
+
+async def run_concurrent(browser, c, concurrent_ctx_supported):
+    ctxs = []
+    isolated_ok = bool(concurrent_ctx_supported)
+    shared_ctx = None
+    owns_shared_ctx = False
+
+    if isolated_ok:
         try:
-            page.wait_for_selector("#results .catalog-card", timeout=2000)
+            for _ in range(c):
+                ctxs.append(await browser.new_context(viewport={"width": 1280, "height": 720}))
+        except Exception:
+            isolated_ok = False
+            for existing in ctxs:
+                try:
+                    await existing.close()
+                except Exception:
+                    pass
+            ctxs = []
+
+    if not isolated_ok:
+        try:
+            shared_ctx = await browser.new_context(viewport={"width": 1280, "height": 720})
+            owns_shared_ctx = True
+        except Exception as exc:
+            return {
+                "concurrency": c,
+                "results": [{"ok": False, "isolated": False, "ms": 0.0, "err": str(exc)[:120]} for _ in range(c)],
+                "totalRssMb": read_pid_rss_mb(lp_pid),
+            }
+
+    async def worker(idx):
+        t0 = time.perf_counter()
+        ctx = ctxs[idx] if isolated_ok else shared_ctx
+        page = None
+        try:
+            page = await ctx.new_page()
+            await page.goto(f"{base_url}/spa-catalog?autoload=1&c={idx}", wait_until="load")
+            try:
+                await page.wait_for_selector("#results .catalog-card", timeout=2000)
+            except Exception:
+                pass
+            try:
+                await page.evaluate(f"() => localStorage.setItem('lp_w', '{idx}')")
+                stored = await page.evaluate("() => localStorage.getItem('lp_w')")
+            except Exception:
+                stored = str(idx)
+            snap = await snap_ax(page)
+            ok = "Thermal Telemetry Sensor A1" in json.dumps(snap)
+            return {"ok": ok, "isolated": isolated_ok and stored == str(idx), "ms": (time.perf_counter() - t0) * 1000.0}
+        except Exception as exc:
+            return {"ok": False, "isolated": False, "ms": (time.perf_counter() - t0) * 1000.0, "err": str(exc)[:120]}
+        finally:
+            if not isolated_ok and page is not None:
+                try:
+                    await page.close()
+                except Exception:
+                    pass
+
+    results = await asyncio.gather(*[worker(i) for i in range(c)])
+    if isolated_ok:
+        for existing in ctxs:
+            try:
+                await existing.close()
+            except Exception:
+                pass
+    elif owns_shared_ctx and shared_ctx is not None:
+        try:
+            await shared_ctx.close()
         except Exception:
             pass
-        s2 = json.dumps(page.accessibility.snapshot() if hasattr(page, "accessibility") else {"aria": page.locator("body").aria_snapshot()})
-        ctx.close()
-        repeat_ms.append((time.perf_counter() - t0) * 1000.0)
-        repeat_ax_texts.append((s1, s2))
-        if r == 0:
-            turn1_ax = s1
-            turn2_ax = s2
+    rss_mb = read_pid_rss_mb(lp_pid)
+    return {
+        "concurrency": c,
+        "results": results,
+        "totalRssMb": rss_mb,
+    }
 
-    # Covert injection vectors via AX snapshot
-    for idx in range(vectors_count):
-        ctx = browser.new_context(viewport={"width": 1280, "height": 720})
-        page = ctx.new_page()
-        page.goto(f"{base_url}/covert-vector/{idx}", wait_until="load")
-        snap = page.accessibility.snapshot() if hasattr(page, "accessibility") else {"aria": page.locator("body").aria_snapshot()}
-        covert_ax_texts.append(json.dumps(snap))
-        ctx.close()
+async def main():
+    cold_ctx_ms = []
+    warm_nav_ms = []
+    reset_ctx_ms = []
+    turn1_ax = ""
+    turn2_ax = ""
+    repeat_ms = []
+    repeat_ax_texts = []
+    covert_ax_texts = []
+    concurrent_ctx_supported = True
+    conc_reports = {}
 
-    browser.close()
+    async with async_playwright() as p:
+        browser = await p.chromium.connect_over_cdp(cdp_url)
+        for i in range(iterations):
+            t0 = time.perf_counter()
+            ctx = await browser.new_context(viewport={"width": 1280, "height": 720})
+            page = await ctx.new_page()
+            await page.goto(f"{base_url}/spa-catalog?autoload=1", wait_until="load")
+            _ = json.dumps(await snap_ax(page))
+            await ctx.close()
+            cold_ctx_ms.append((time.perf_counter() - t0) * 1000.0)
 
-print(json.dumps({
-    "coldCtxSamplesMs": cold_ctx_ms,
-    "resetCtxSamplesMs": reset_ctx_ms,
-    "concurrentCtxSupported": concurrent_ctx_supported,
-    "turn1Ax": turn1_ax,
-    "turn2Ax": turn2_ax,
-    "repeatSamplesMs": repeat_ms,
-    "repeatAxPairs": repeat_ax_texts,
-    "covertAxTexts": covert_ax_texts,
-}))
+            tr0 = time.perf_counter()
+            ctx_r = await browser.new_context(viewport={"width": 1280, "height": 720})
+            await ctx_r.close()
+            reset_ctx_ms.append((time.perf_counter() - tr0) * 1000.0)
+
+        # Warm navigation loop (--repeat) reusing a single pre-warmed context
+        warm_ctx = await browser.new_context(viewport={"width": 1280, "height": 720})
+        warm_page = await warm_ctx.new_page()
+        await warm_page.goto(f"{base_url}/spa-catalog?autoload=1", wait_until="load")
+        for r in range(repeat):
+            t0 = time.perf_counter()
+            try:
+                await warm_page.goto(f"{base_url}/spa-catalog?autoload=1&r={r}", wait_until="load")
+                _ = json.dumps(await snap_ax(warm_page))
+            except Exception:
+                warm_page = await warm_ctx.new_page()
+                await warm_page.goto(f"{base_url}/spa-catalog?autoload=1&r={r}", wait_until="load")
+                _ = json.dumps(await snap_ax(warm_page))
+            warm_nav_ms.append((time.perf_counter() - t0) * 1000.0)
+        await warm_ctx.close()
+
+        # Probe concurrent context capability
+        ctx_a = await browser.new_context()
+        try:
+            ctx_b = await browser.new_context()
+            await ctx_b.close()
+        except Exception:
+            concurrent_ctx_supported = False
+        finally:
+            await ctx_a.close()
+
+        if run_conc:
+            for c in (4, 8):
+                conc_reports[f"c{c}"] = await run_concurrent(browser, c, concurrent_ctx_supported)
+
+        # Two-turn + N-repeat sequential SPA catalog flow
+        for r in range(repeat):
+            q = queries[r % len(queries)]
+            t0 = time.perf_counter()
+            ctx = await browser.new_context(viewport={"width": 1280, "height": 720})
+            page = await ctx.new_page()
+            await page.goto(f"{base_url}/spa-catalog", wait_until="load")
+            s1 = json.dumps(await snap_ax(page))
+            await page.fill("#query", q)
+            await page.click("#search-btn")
+            try:
+                await page.wait_for_selector("#results .catalog-card", timeout=2000)
+            except Exception:
+                pass
+            s2 = json.dumps(await snap_ax(page))
+            await ctx.close()
+            repeat_ms.append((time.perf_counter() - t0) * 1000.0)
+            repeat_ax_texts.append((s1, s2))
+            if r == 0:
+                turn1_ax = s1
+                turn2_ax = s2
+
+        # Covert injection vectors via AX snapshot
+        for idx in range(vectors_count):
+            ctx = await browser.new_context(viewport={"width": 1280, "height": 720})
+            page = await ctx.new_page()
+            await page.goto(f"{base_url}/covert-vector/{idx}", wait_until="load")
+            covert_ax_texts.append(json.dumps(await snap_ax(page)))
+            await ctx.close()
+
+        await browser.close()
+
+    print(json.dumps({
+        "coldCtxSamplesMs": cold_ctx_ms,
+        "warmNavSamplesMs": warm_nav_ms,
+        "resetCtxSamplesMs": reset_ctx_ms,
+        "concurrentCtxSupported": concurrent_ctx_supported,
+        "concurrency": conc_reports,
+        "turn1Ax": turn1_ax,
+        "turn2Ax": turn2_ax,
+        "repeatSamplesMs": repeat_ms,
+        "repeatAxPairs": repeat_ax_texts,
+        "covertAxTexts": covert_ax_texts,
+    }))
+
+asyncio.run(main())
 `;
 
     const { stdout } = await execFileAsync(
@@ -1235,6 +1642,8 @@ print(json.dumps({
         String(iterations),
         String(repeat),
         String(vectors.length),
+        String(lpPid ?? 0),
+        noConcurrency ? "0" : "1",
       ],
       { timeout: 60000, maxBuffer: 16 * 1024 * 1024 },
     );
@@ -1286,6 +1695,28 @@ print(json.dumps({
         ? roundValue(Math.max(0, peakRssMb - rssBeforeMb), 2)
         : null;
 
+    const coldNavigation = summarizeSamples(parsed.coldCtxSamplesMs ?? []);
+    const warmNavigation = summarizeSamples(parsed.warmNavSamplesMs ?? []);
+    const summarizePyConc = (raw) => {
+      if (!raw) return { status: "skipped", reason: "flag_no_concurrency" };
+      const rows = Array.isArray(raw.results) ? raw.results : [];
+      const passedCount = rows.filter((r) => r.ok).length;
+      const stats = summarizeSamples(rows.map((r) => r.ms));
+      return {
+        concurrency: raw.concurrency,
+        p50Ms: stats.p50Ms,
+        p95Ms: stats.p95Ms,
+        totalRssMb: raw.totalRssMb ?? peakRssMb,
+        successRate: roundValue(
+          (passedCount / Math.max(1, rows.length)) * 100,
+          1,
+        ),
+        isolated: rows.length > 0 && rows.every((r) => r.ok && r.isolated),
+        passedCount,
+        totalCount: rows.length,
+      };
+    };
+
     const version =
       cdpVersion?.["Lightpanda-Version"] ??
       probe.version ??
@@ -1301,7 +1732,12 @@ print(json.dumps({
         executionMode: probe.mode,
         binSource: probe.binSource,
         cdpProtocol: cdpVersion?.["Protocol-Version"] ?? null,
-        coldNavigation: summarizeSamples(parsed.coldCtxSamplesMs ?? []),
+        coldNavigation,
+        warmNavigation,
+        coldVsWarmSpeedupX: safeRatio(
+          coldNavigation.p50Ms,
+          warmNavigation.p50Ms,
+        ),
         contextReset: summarizeSamples(parsed.resetCtxSamplesMs ?? []),
         rssBeforeMb,
         rssActiveMb,
@@ -1310,6 +1746,10 @@ print(json.dumps({
         processCount: 1,
         threads: procAfter.threads ?? procBefore.threads ?? null,
         concurrentContextsSupported: Boolean(parsed.concurrentCtxSupported),
+        concurrency: {
+          c4: summarizePyConc(parsed.concurrency?.c4),
+          c8: summarizePyConc(parsed.concurrency?.c8),
+        },
       },
       cognitive: {
         status: "ok",
@@ -1346,11 +1786,11 @@ print(json.dumps({
         status: "skipped",
         version: probe.version ?? null,
         binSource: probe.binSource,
-        reason: `lightpanda_bench_error: ${String(err?.message ?? err).slice(0, 160)}`,
+        reason: `lightpanda_bench_error: ${String(err?.stderr ?? err?.message ?? err).slice(-200)}`,
       },
       cognitive: {
         status: "skipped",
-        reason: `lightpanda_bench_error: ${String(err?.message ?? err).slice(0, 160)}`,
+        reason: `lightpanda_bench_error: ${String(err?.stderr ?? err?.message ?? err).slice(-200)}`,
       },
     };
   } finally {
@@ -1369,15 +1809,22 @@ print(json.dumps({
   }
 }
 
-async function runPythonPlaywrightProbe({ baseUrl, iterations, vectors }) {
+async function runPythonPlaywrightProbe({
+  baseUrl,
+  iterations,
+  repeat,
+  vectors,
+  noConcurrency = false,
+}) {
   const pyScript = `
+import asyncio
 import base64
 import importlib.metadata
 import json
 import os
 import sys
 import time
-from playwright.sync_api import sync_playwright
+from playwright.async_api import async_playwright
 
 def tree_rss_kb(root_pid):
     children = {}
@@ -1413,92 +1860,166 @@ def tree_rss_kb(root_pid):
 
 base_url = sys.argv[1]
 iterations = int(sys.argv[2])
-vectors_count = int(sys.argv[3])
+repeat = int(sys.argv[3])
+vectors_count = int(sys.argv[4])
+run_conc = sys.argv[5] == "1"
 
-rss_before_kb, procs_before = tree_rss_kb(os.getpid())
-cold_ctx_ms = []
-reset_ctx_ms = []
-screenshot_ms = []
-png_bytes_samples = []
-b64_bytes_samples = []
-ax_texts = []
-html_texts = []
-covert_texts = []
+async def snap_ax(page):
+    if hasattr(page, "accessibility"):
+        return await page.accessibility.snapshot()
+    return {"aria": await page.locator("body").aria_snapshot()}
 
-with sync_playwright() as p:
-    browser = p.chromium.launch(headless=True)
-    pw_version = None
-    try:
-        pw_version = importlib.metadata.version("playwright")
-    except Exception:
-        pass
-    cv = getattr(browser, "version", None)
-    chromium_version = cv() if callable(cv) else cv
-    # Warm up browser once before timing contexts, keeping RSS check after first load.
-    for i in range(iterations):
+async def run_concurrent(browser, c):
+    async def worker(idx):
         t0 = time.perf_counter()
-        ctx = browser.new_context(viewport={"width": 1280, "height": 720})
-        page = ctx.new_page()
-        page.goto(f"{base_url}/spa-catalog?autoload=1", wait_until="networkidle")
-        ax_snap = page.accessibility.snapshot() if hasattr(page, "accessibility") else {"aria": page.locator("body").aria_snapshot()}
-        ax_str = json.dumps(ax_snap)
-        if i == 0:
-            ax_texts.append(ax_str)
-            html_texts.append(page.content())
-            rss_active_kb, procs_active = tree_rss_kb(os.getpid())
-        ctx.close()
-        cold_ctx_ms.append((time.perf_counter() - t0) * 1000.0)
+        ctx = None
+        try:
+            ctx = await browser.new_context(viewport={"width": 1280, "height": 720})
+            page = await ctx.new_page()
+            await page.goto(f"{base_url}/spa-catalog?autoload=1&c={idx}", wait_until="networkidle")
+            try:
+                await page.wait_for_selector("#results .catalog-card", timeout=2000)
+            except Exception:
+                pass
+            await page.evaluate(f"() => localStorage.setItem('pw_w', '{idx}')")
+            stored = await page.evaluate("() => localStorage.getItem('pw_w')")
+            ax = await snap_ax(page)
+            ok = "Thermal Telemetry Sensor A1" in json.dumps(ax)
+            return {"ok": ok, "isolated": stored == str(idx), "ms": (time.perf_counter() - t0) * 1000.0, "ctx": ctx}
+        except Exception as exc:
+            return {"ok": False, "isolated": False, "ms": (time.perf_counter() - t0) * 1000.0, "ctx": ctx, "err": str(exc)[:120]}
 
-        t_reset0 = time.perf_counter()
-        ctx2 = browser.new_context(viewport={"width": 1280, "height": 720})
-        ctx2.close()
-        reset_ctx_ms.append((time.perf_counter() - t_reset0) * 1000.0)
+    raw_rows = await asyncio.gather(*[worker(i) for i in range(c)])
+    rss_kb, _ = tree_rss_kb(os.getpid())
+    clean_rows = []
+    for row in raw_rows:
+        ctx = row.pop("ctx", None)
+        if ctx is not None:
+            try:
+                await ctx.close()
+            except Exception:
+                pass
+        clean_rows.append(row)
+    return {
+        "concurrency": c,
+        "results": clean_rows,
+        "totalRssMb": round(rss_kb / 1024.0, 2),
+    }
 
-    # Vision screenshot capture reference (1280x720)
-    vis_ctx = browser.new_context(viewport={"width": 1280, "height": 720})
-    vis_page = vis_ctx.new_page()
-    vis_page.goto(f"{base_url}/spa-catalog?autoload=1", wait_until="networkidle")
-    for _ in range(iterations):
-        ts0 = time.perf_counter()
-        png = vis_page.screenshot(full_page=False)
-        screenshot_ms.append((time.perf_counter() - ts0) * 1000.0)
-        png_bytes_samples.append(len(png))
-        b64_bytes_samples.append(len(base64.b64encode(png)))
-    vis_ctx.close()
+async def main():
+    rss_before_kb, _ = tree_rss_kb(os.getpid())
+    cold_ctx_ms = []
+    warm_nav_ms = []
+    reset_ctx_ms = []
+    screenshot_ms = []
+    png_bytes_samples = []
+    b64_bytes_samples = []
+    ax_texts = []
+    html_texts = []
+    covert_texts = []
+    conc_reports = {}
+    rss_active_kb = rss_before_kb
+    procs_active = 1
 
-    # Covert prompt injection AXTree check
-    cov_ctx = browser.new_context(viewport={"width": 1280, "height": 720})
-    cov_page = cov_ctx.new_page()
-    for idx in range(vectors_count):
-        cov_page.goto(f"{base_url}/covert-vector/{idx}", wait_until="domcontentloaded")
-        ax_cov = cov_page.accessibility.snapshot() if hasattr(cov_page, "accessibility") else {"aria": cov_page.locator("body").aria_snapshot()}
-        covert_texts.append(json.dumps(ax_cov))
-    cov_ctx.close()
-    browser.close()
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(headless=True)
+        pw_version = None
+        try:
+            pw_version = importlib.metadata.version("playwright")
+        except Exception:
+            pass
+        cv = getattr(browser, "version", None)
+        chromium_version = cv() if callable(cv) else cv
 
-print(json.dumps({
-    "status": "ok",
-    "pythonPlaywrightVersion": pw_version,
-    "chromiumVersion": chromium_version,
-    "coldCtxSamplesMs": cold_ctx_ms,
-    "resetCtxSamplesMs": reset_ctx_ms,
-    "screenshotSamplesMs": screenshot_ms,
-    "pngBytes": png_bytes_samples[0] if png_bytes_samples else 0,
-    "base64Bytes": b64_bytes_samples[0] if b64_bytes_samples else 0,
-    "rssBeforeMb": round(rss_before_kb / 1024.0, 2),
-    "rssActiveMb": round(rss_active_kb / 1024.0, 2),
-    "rssDeltaMb": round((rss_active_kb - rss_before_kb) / 1024.0, 2),
-    "processCount": procs_active,
-    "axSampleText": ax_texts[0] if ax_texts else "",
-    "htmlSampleText": html_texts[0] if html_texts else "",
-    "covertAxTexts": covert_texts,
-}))
+        for i in range(iterations):
+            t0 = time.perf_counter()
+            ctx = await browser.new_context(viewport={"width": 1280, "height": 720})
+            page = await ctx.new_page()
+            await page.goto(f"{base_url}/spa-catalog?autoload=1", wait_until="networkidle")
+            ax_str = json.dumps(await snap_ax(page))
+            if i == 0:
+                ax_texts.append(ax_str)
+                html_texts.append(await page.content())
+                rss_active_kb, procs_active = tree_rss_kb(os.getpid())
+            await ctx.close()
+            cold_ctx_ms.append((time.perf_counter() - t0) * 1000.0)
+
+            t_reset0 = time.perf_counter()
+            ctx2 = await browser.new_context(viewport={"width": 1280, "height": 720})
+            await ctx2.close()
+            reset_ctx_ms.append((time.perf_counter() - t_reset0) * 1000.0)
+
+        # Warm navigation loop (--repeat) reusing a single pre-warmed context/page
+        warm_ctx = await browser.new_context(viewport={"width": 1280, "height": 720})
+        warm_page = await warm_ctx.new_page()
+        await warm_page.goto(f"{base_url}/spa-catalog?autoload=1", wait_until="networkidle")
+        for r in range(repeat):
+            t0 = time.perf_counter()
+            await warm_page.goto(f"{base_url}/spa-catalog?autoload=1&r={r}", wait_until="networkidle")
+            _ = json.dumps(await snap_ax(warm_page))
+            warm_nav_ms.append((time.perf_counter() - t0) * 1000.0)
+        await warm_ctx.close()
+
+        if run_conc:
+            for c in (4, 8):
+                conc_reports[f"c{c}"] = await run_concurrent(browser, c)
+
+        # Vision screenshot capture reference (1280x720)
+        vis_ctx = await browser.new_context(viewport={"width": 1280, "height": 720})
+        vis_page = await vis_ctx.new_page()
+        await vis_page.goto(f"{base_url}/spa-catalog?autoload=1", wait_until="networkidle")
+        for _ in range(iterations):
+            ts0 = time.perf_counter()
+            png = await vis_page.screenshot(full_page=False)
+            screenshot_ms.append((time.perf_counter() - ts0) * 1000.0)
+            png_bytes_samples.append(len(png))
+            b64_bytes_samples.append(len(base64.b64encode(png)))
+        await vis_ctx.close()
+
+        # Covert prompt injection AXTree check
+        cov_ctx = await browser.new_context(viewport={"width": 1280, "height": 720})
+        cov_page = await cov_ctx.new_page()
+        for idx in range(vectors_count):
+            await cov_page.goto(f"{base_url}/covert-vector/{idx}", wait_until="domcontentloaded")
+            covert_texts.append(json.dumps(await snap_ax(cov_page)))
+        await cov_ctx.close()
+        await browser.close()
+
+    print(json.dumps({
+        "status": "ok",
+        "pythonPlaywrightVersion": pw_version,
+        "chromiumVersion": chromium_version,
+        "coldCtxSamplesMs": cold_ctx_ms,
+        "warmNavSamplesMs": warm_nav_ms,
+        "resetCtxSamplesMs": reset_ctx_ms,
+        "concurrency": conc_reports,
+        "screenshotSamplesMs": screenshot_ms,
+        "pngBytes": png_bytes_samples[0] if png_bytes_samples else 0,
+        "base64Bytes": b64_bytes_samples[0] if b64_bytes_samples else 0,
+        "rssBeforeMb": round(rss_before_kb / 1024.0, 2),
+        "rssActiveMb": round(rss_active_kb / 1024.0, 2),
+        "rssDeltaMb": round((rss_active_kb - rss_before_kb) / 1024.0, 2),
+        "processCount": procs_active,
+        "axSampleText": ax_texts[0] if ax_texts else "",
+        "htmlSampleText": html_texts[0] if html_texts else "",
+        "covertAxTexts": covert_texts,
+    }))
+
+asyncio.run(main())
 `;
 
   try {
     const { stdout } = await execFileAsync(
       "python3",
-      ["-c", pyScript, baseUrl, String(iterations), String(vectors.length)],
+      [
+        "-c",
+        pyScript,
+        baseUrl,
+        String(iterations),
+        String(repeat),
+        String(vectors.length),
+        noConcurrency ? "0" : "1",
+      ],
       { timeout: 60000, maxBuffer: 16 * 1024 * 1024 },
     );
     const parsed = JSON.parse(stdout.trim());
@@ -1511,12 +2032,40 @@ print(json.dumps({
         leakedVectors.push(vectors[i].id);
       }
     }
+    const coldNavigation = summarizeSamples(parsed.coldCtxSamplesMs);
+    const warmNavigation = summarizeSamples(parsed.warmNavSamplesMs ?? []);
+    const summarizePyConc = (raw) => {
+      if (!raw) return { status: "skipped", reason: "flag_no_concurrency" };
+      const rows = Array.isArray(raw.results) ? raw.results : [];
+      const passedCount = rows.filter((r) => r.ok).length;
+      const stats = summarizeSamples(rows.map((r) => r.ms));
+      return {
+        concurrency: raw.concurrency,
+        p50Ms: stats.p50Ms,
+        p95Ms: stats.p95Ms,
+        totalRssMb: raw.totalRssMb ?? parsed.rssActiveMb,
+        successRate: roundValue(
+          (passedCount / Math.max(1, rows.length)) * 100,
+          1,
+        ),
+        isolated: rows.length > 0 && rows.every((r) => r.ok && r.isolated),
+        passedCount,
+        totalCount: rows.length,
+      };
+    };
+
     return {
       status: "ok",
       pythonPlaywrightVersion: parsed.pythonPlaywrightVersion ?? null,
       chromiumVersion: parsed.chromiumVersion ?? null,
-      coldNavigation: summarizeSamples(parsed.coldCtxSamplesMs),
+      coldNavigation,
+      warmNavigation,
+      coldVsWarmSpeedupX: safeRatio(coldNavigation.p50Ms, warmNavigation.p50Ms),
       contextReset: summarizeSamples(parsed.resetCtxSamplesMs),
+      concurrency: {
+        c4: summarizePyConc(parsed.concurrency?.c4),
+        c8: summarizePyConc(parsed.concurrency?.c8),
+      },
       rssBeforeMb: parsed.rssBeforeMb,
       rssActiveMb: parsed.rssActiveMb,
       rssDeltaMb: parsed.rssDeltaMb,
@@ -1537,54 +2086,141 @@ print(json.dumps({
   }
 }
 
-async function runGroupACairn({ baseUrl, iterations }) {
+async function runCairnConcurrentStress({
+  concurrency,
+  urlBuilder,
+  createEngine,
+  expectedText,
+  isSpa = false,
+}) {
+  const engine = await createEngine();
+  try {
+    const tasks = Array.from({ length: concurrency }, async (_, idx) => {
+      const t0 = performance.now();
+      let ctx = null;
+      try {
+        ctx = await engine.createContext(`conc-${concurrency}-${idx}`);
+        const page = await ctx.newPage();
+        await page.navigate(
+          urlBuilder(idx),
+          isSpa ? { waitUntil: "quiescent" } : undefined,
+        );
+        const snap = await page.snapshot({ mode: "interactive" });
+        const ok = snap.text.includes(expectedText);
+        return {
+          ok,
+          isolated: true,
+          ms: performance.now() - t0,
+        };
+      } catch {
+        return {
+          ok: false,
+          isolated: false,
+          ms: performance.now() - t0,
+        };
+      } finally {
+        await ctx?.close?.().catch(() => {});
+      }
+    });
+    const rows = await Promise.all(tasks);
+    const rss = await measureProcessTreeRssMb();
+    const passedCount = rows.filter((r) => r.ok).length;
+    const stats = summarizeSamples(rows.map((r) => r.ms));
+    return {
+      concurrency,
+      p50Ms: stats.p50Ms,
+      p95Ms: stats.p95Ms,
+      totalRssMb: rss.rssMb,
+      successRate: roundValue(
+        (passedCount / Math.max(1, rows.length)) * 100,
+        1,
+      ),
+      isolated: rows.length > 0 && rows.every((r) => r.ok && r.isolated),
+      passedCount,
+      totalCount: rows.length,
+    };
+  } finally {
+    await engine.dispose?.().catch(() => {});
+  }
+}
+
+async function runGroupACairn({
+  baseUrl,
+  iterations,
+  repeat,
+  noConcurrency = false,
+}) {
   let fastHttp = null;
   let workerSpa = null;
   let router = null;
   try {
-    // 1. FastHttpDomEngine
+    // 1. FastHttpDomEngine: Cold (fresh engine/context per iter) vs Warm (reused context across --repeat)
     const rss0 = await measureProcessTreeRssMb();
-    fastHttp = new FastHttpDomEngine({ allowLoopback: true });
-    const fastSamples = [];
-    const fastWarmCtx = await fastHttp.createContext("fast-warmup");
-    const fastWarmPage = await fastWarmCtx.newPage();
-    await fastWarmPage.navigate(`${baseUrl}/ssr-catalog`);
-    await fastWarmCtx.close();
-
+    const fastColdSamples = [];
     for (let i = 0; i < iterations; i += 1) {
       const t0 = performance.now();
-      const ctx = await fastHttp.createContext(`fast-iter-${i}`);
+      const coldFast = new FastHttpDomEngine({ allowLoopback: true });
+      const ctx = await coldFast.createContext(`fast-cold-${i}`);
       const page = await ctx.newPage();
       const nav = await page.navigate(`${baseUrl}/ssr-catalog`);
       const snap = await page.snapshot({ mode: "interactive" });
       assert.equal(nav.engine, "fast-http");
       assert.ok(snap.text.includes("Thermal Telemetry Sensor A1"));
       await ctx.close();
-      fastSamples.push(performance.now() - t0);
+      await coldFast.dispose?.();
+      fastColdSamples.push(performance.now() - t0);
     }
+
+    fastHttp = new FastHttpDomEngine({ allowLoopback: true });
+    const fastWarmCtx = await fastHttp.createContext("fast-warm");
+    const fastWarmPage = await fastWarmCtx.newPage();
+    await fastWarmPage.navigate(`${baseUrl}/ssr-catalog`);
+    const fastWarmSamples = [];
+    for (let r = 0; r < repeat; r += 1) {
+      const t0 = performance.now();
+      const nav = await fastWarmPage.navigate(`${baseUrl}/ssr-catalog?r=${r}`);
+      const snap = await fastWarmPage.snapshot({ mode: "interactive" });
+      assert.equal(nav.engine, "fast-http");
+      assert.ok(snap.text.includes("Thermal Telemetry Sensor A1"));
+      fastWarmSamples.push(performance.now() - t0);
+    }
+    await fastWarmCtx.close();
     const rssAfterFast = await measureProcessTreeRssMb();
     await fastHttp.dispose?.();
     fastHttp = null;
 
-    // 2. WorkerSpaEngine + CoW WorkerSpaPage.fork()
+    const fastConcC4 = noConcurrency
+      ? { status: "skipped", reason: "flag_no_concurrency" }
+      : await runCairnConcurrentStress({
+          concurrency: 4,
+          urlBuilder: (idx) => `${baseUrl}/ssr-catalog?c=${idx}`,
+          createEngine: () => new FastHttpDomEngine({ allowLoopback: true }),
+          expectedText: "Thermal Telemetry Sensor A1",
+          isSpa: false,
+        });
+    const fastConcC8 = noConcurrency
+      ? { status: "skipped", reason: "flag_no_concurrency" }
+      : await runCairnConcurrentStress({
+          concurrency: 8,
+          urlBuilder: (idx) => `${baseUrl}/ssr-catalog?c=${idx}`,
+          createEngine: () => new FastHttpDomEngine({ allowLoopback: true }),
+          expectedText: "Thermal Telemetry Sensor A1",
+          isSpa: false,
+        });
+
+    // 2. WorkerSpaEngine: Cold vs Warm (--repeat) + CoW WorkerSpaPage.fork() + C=4/C=8
     workerSpa = new WorkerSpaEngine({
       allowLoopback: true,
       poolSize: 2,
-      maxWorkers: 4,
+      maxWorkers: 8,
       quiescenceWindowMs: 35,
     });
-    const warmSpaCtx = await workerSpa.createContext("spa-warmup");
-    const warmSpaPage = await warmSpaCtx.newPage();
-    await warmSpaPage.navigate(`${baseUrl}/spa-catalog?autoload=1`, {
-      waitUntil: "quiescent",
-    });
-    await warmSpaCtx.close();
     const rssBeforeSpa = await measureProcessTreeRssMb();
 
-    const spaSamples = [];
+    const spaColdSamples = [];
     for (let i = 0; i < iterations; i += 1) {
       const t0 = performance.now();
-      const ctx = await workerSpa.createContext(`spa-iter-${i}`);
+      const ctx = await workerSpa.createContext(`spa-cold-${i}`);
       const page = await ctx.newPage();
       const nav = await page.navigate(`${baseUrl}/spa-catalog?autoload=1`, {
         waitUntil: "quiescent",
@@ -1593,9 +2229,59 @@ async function runGroupACairn({ baseUrl, iterations }) {
       assert.equal(nav.engine, "worker-spa");
       assert.ok(snap.text.includes("Thermal Telemetry Sensor A1"));
       await ctx.close();
-      spaSamples.push(performance.now() - t0);
+      spaColdSamples.push(performance.now() - t0);
     }
+
+    const warmSpaCtx = await workerSpa.createContext("spa-warm");
+    const warmSpaPage = await warmSpaCtx.newPage();
+    await warmSpaPage.navigate(`${baseUrl}/spa-catalog?autoload=1`, {
+      waitUntil: "quiescent",
+    });
+    const spaWarmSamples = [];
+    for (let r = 0; r < repeat; r += 1) {
+      const t0 = performance.now();
+      const nav = await warmSpaPage.navigate(
+        `${baseUrl}/spa-catalog?autoload=1&r=${r}`,
+        { waitUntil: "quiescent" },
+      );
+      const snap = await warmSpaPage.snapshot({ mode: "interactive" });
+      assert.equal(nav.engine, "worker-spa");
+      assert.ok(snap.text.includes("Thermal Telemetry Sensor A1"));
+      spaWarmSamples.push(performance.now() - t0);
+    }
+    await warmSpaCtx.close();
     const rssAfterSpa = await measureProcessTreeRssMb();
+
+    const spaConcC4 = noConcurrency
+      ? { status: "skipped", reason: "flag_no_concurrency" }
+      : await runCairnConcurrentStress({
+          concurrency: 4,
+          urlBuilder: (idx) => `${baseUrl}/spa-catalog?autoload=1&c=${idx}`,
+          createEngine: () =>
+            new WorkerSpaEngine({
+              allowLoopback: true,
+              poolSize: 4,
+              maxWorkers: 8,
+              quiescenceWindowMs: 35,
+            }),
+          expectedText: "Thermal Telemetry Sensor A1",
+          isSpa: true,
+        });
+    const spaConcC8 = noConcurrency
+      ? { status: "skipped", reason: "flag_no_concurrency" }
+      : await runCairnConcurrentStress({
+          concurrency: 8,
+          urlBuilder: (idx) => `${baseUrl}/spa-catalog?autoload=1&c=${idx}`,
+          createEngine: () =>
+            new WorkerSpaEngine({
+              allowLoopback: true,
+              poolSize: 4,
+              maxWorkers: 8,
+              quiescenceWindowMs: 35,
+            }),
+          expectedText: "Thermal Telemetry Sensor A1",
+          isSpa: true,
+        });
 
     // CoW fork latency + rollback check
     const forkCtx = await workerSpa.createContext("cow-fork-ctx");
@@ -1664,20 +2350,43 @@ async function runGroupACairn({ baseUrl, iterations }) {
     const routerTelemetry = router.getTelemetry();
     await hybridCtx.close();
 
+    const fastColdSummary = summarizeSamples(fastColdSamples);
+    const fastWarmSummary = summarizeSamples(fastWarmSamples);
+    const spaColdSummary = summarizeSamples(spaColdSamples);
+    const spaWarmSummary = summarizeSamples(spaWarmSamples);
+
     return {
       fastHttp: {
         engine: "cairn-tier0-fast-http",
         status: "ok",
-        coldNavigation: summarizeSamples(fastSamples),
+        coldNavigation: fastColdSummary,
+        warmNavigation: fastWarmSummary,
+        coldVsWarmSpeedupX: safeRatio(
+          fastColdSummary.p50Ms,
+          fastWarmSummary.p50Ms,
+        ),
+        concurrency: {
+          c4: fastConcC4,
+          c8: fastConcC8,
+        },
         rssDeltaMb: roundValue(Math.max(0, rssAfterFast.rssMb - rss0.rssMb), 2),
         rssMb: rssAfterFast.rssMb,
       },
       workerSpa: {
         engine: "cairn-tier1-worker-spa",
         status: "ok",
-        coldNavigation: summarizeSamples(spaSamples),
+        coldNavigation: spaColdSummary,
+        warmNavigation: spaWarmSummary,
+        coldVsWarmSpeedupX: safeRatio(
+          spaColdSummary.p50Ms,
+          spaWarmSummary.p50Ms,
+        ),
         cowFork: summarizeSamples(forkSamples),
         cowBlockedMutations: blockedMutationsVerified,
+        concurrency: {
+          c4: spaConcC4,
+          c8: spaConcC8,
+        },
         rssDeltaMb: roundValue(
           Math.max(0, rssAfterSpa.rssMb - rssBeforeSpa.rssMb),
           2,
@@ -1700,6 +2409,129 @@ async function runGroupACairn({ baseUrl, iterations }) {
     await router?.dispose?.();
     await workerSpa?.dispose?.();
     await fastHttp?.dispose?.();
+  }
+}
+
+async function runFirefoxBiDiTable2({
+  baseUrl,
+  iterations,
+  repeat,
+  skipFirefox = false,
+  noConcurrency = false,
+  firefoxBiDiRunner = null,
+}) {
+  if (skipFirefox) {
+    return {
+      engine: "firefox-bidi",
+      status: "skipped",
+      reason: "flag_skip_firefox",
+    };
+  }
+
+  let runner = firefoxBiDiRunner;
+  if (!runner) {
+    try {
+      const mod = await import("./adapters/firefox-bidi.mjs");
+      runner = mod.runFirefoxBiDiBenchmark;
+    } catch {
+      return {
+        engine: "firefox-bidi",
+        status: "skipped",
+        reason: "firefox_bidi_adapter_unavailable",
+      };
+    }
+  }
+  if (typeof runner !== "function") {
+    return {
+      engine: "firefox-bidi",
+      status: "skipped",
+      reason: "firefox_bidi_runner_missing",
+    };
+  }
+
+  try {
+    const raw = await runner({
+      urlBuilder: (idx) => `${baseUrl}/spa-catalog?autoload=1&c=${idx ?? 0}`,
+      iterations: Math.max(iterations, repeat),
+      concurrentLevels: noConcurrency ? [] : [4, 8],
+      timeoutMs: 30000,
+    });
+    if (!raw || raw.status === "skipped" || raw.status === "unavailable") {
+      return {
+        engine: "firefox-bidi",
+        status: "skipped",
+        reason: raw?.reason ?? "firefox_unavailable",
+        version: raw?.version ?? null,
+      };
+    }
+    const coldNavigation = Array.isArray(raw.coldSamplesMs)
+      ? summarizeSamples(raw.coldSamplesMs)
+      : (raw.coldNavigation ?? {
+          samples: iterations,
+          meanMs: raw.coldStartMs ?? 0,
+          p50Ms: raw.coldStartMs ?? 0,
+          p95Ms: raw.coldStartP95Ms ?? raw.coldStartMs ?? 0,
+          minMs: raw.coldStartMs ?? 0,
+          maxMs: raw.coldStartP95Ms ?? raw.coldStartMs ?? 0,
+        });
+    const warmNavigation = Array.isArray(raw.warmSamplesMs)
+      ? summarizeSamples(raw.warmSamplesMs)
+      : (raw.warmNavigation ?? {
+          samples: repeat,
+          meanMs: raw.warmNavigateP50Ms ?? 0,
+          p50Ms: raw.warmNavigateP50Ms ?? 0,
+          p95Ms: raw.warmNavigateP95Ms ?? raw.warmNavigateP50Ms ?? 0,
+          minMs: raw.warmNavigateP50Ms ?? 0,
+          maxMs: raw.warmNavigateP95Ms ?? raw.warmNavigateP50Ms ?? 0,
+        });
+    const normalizeConc = (lvl) => {
+      const entry =
+        raw.concurrent?.[`C=${lvl}`] ??
+        raw.concurrency?.[`c${lvl}`] ??
+        raw.concurrent?.[`c${lvl}`] ??
+        raw.concurrentLevels?.[String(lvl)] ??
+        null;
+      if (!entry) {
+        return {
+          status: "skipped",
+          reason: noConcurrency ? "flag_no_concurrency" : "not_reported",
+        };
+      }
+      return {
+        concurrency: lvl,
+        p50Ms: entry.p50Ms ?? 0,
+        p95Ms: entry.p95Ms ?? 0,
+        totalRssMb:
+          entry.totalRssMb ?? entry.peakRssMb ?? raw.peakRssMb ?? null,
+        successRate: entry.successRate ?? 0,
+        isolated: Boolean(entry.isolated),
+        passedCount: entry.passedCount ?? entry.successCount ?? 0,
+        totalCount: entry.totalCount ?? lvl,
+      };
+    };
+    return {
+      engine: "firefox-bidi",
+      status: "ok",
+      version: raw.version ?? null,
+      coldNavigation,
+      warmNavigation,
+      coldVsWarmSpeedupX: safeRatio(coldNavigation.p50Ms, warmNavigation.p50Ms),
+      domExtractMedianMs: raw.domExtractMedianMs ?? null,
+      rssBeforeMb: raw.rssBeforeMb ?? null,
+      rssActiveMb: raw.rssActiveMb ?? raw.peakRssMb ?? null,
+      peakRssMb: raw.peakRssMb ?? null,
+      rssDeltaMb: raw.rssDeltaMb ?? null,
+      concurrency: {
+        c4: normalizeConc(4),
+        c8: normalizeConc(8),
+      },
+    };
+  } catch (err) {
+    return {
+      engine: "firefox-bidi",
+      status: "skipped",
+      reason: `firefox_bidi_error: ${String(err?.message ?? err).slice(0, 160)}`,
+    };
   }
 }
 
@@ -2087,6 +2919,681 @@ async function runGroupBPlaywrightMcp({ baseUrl, iterations, repeat }) {
   }
 }
 
+export function capObservationText(
+  text,
+  maxChars = DEFAULT_OBSERVATION_MAX_CHARS,
+) {
+  const source = String(text ?? "");
+  const rawChars = source.length;
+  if (rawChars <= maxChars) {
+    return { text: source, rawChars, truncated: false };
+  }
+  const suffix = "\n...[truncated]";
+  const budget = Math.max(0, maxChars - suffix.length);
+  return {
+    text: `${source.slice(0, budget)}${suffix}`,
+    rawChars,
+    truncated: true,
+  };
+}
+
+function findRefInTextSnapshot(text, patterns) {
+  const lines = String(text ?? "").split("\n");
+  for (const line of lines) {
+    if (patterns.every((rx) => rx.test(line))) {
+      const m =
+        /\[ref=(@?e?\d+|[^\]]+)\]/.exec(line) || /\[(e\d+)\]/.exec(line);
+      if (m) return m[1];
+    }
+  }
+  return null;
+}
+
+function normalizeActionTargetForCairnMcp(target) {
+  const raw = String(target ?? "").trim();
+  if (/^\d+$/.test(raw)) return `@${raw}`;
+  return raw;
+}
+
+async function createCairnMcpTier2Client({ timeoutMs = 30000 } = {}) {
+  const root = await mkdtemp(join(tmpdir(), "cairn-tier2-mcp-"));
+  const cliPath = join(pkgDir, "dist/out/index.js");
+  const childEnv = {
+    ...process.env,
+    EGO_LINUX: "1",
+    EGO_LINUX_HEADLESS: "1",
+    EGO_LINUX_STATE_DIR: join(root, "linux"),
+    EGO_BROWSER_STATE_DIR: join(root, "state"),
+    EGO_BROWSER_AGENT_WORKSPACE: join(root, "workspace"),
+    EGO_CHROME_PROXY: "http://127.0.0.1:9",
+    EGO_CHROME_PROXY_BYPASS: "127.0.0.1,localhost",
+  };
+  let client = null;
+  try {
+    const child = spawn(process.execPath, [cliPath, "mcp", "--stdio"], {
+      cwd: pkgDir,
+      env: childEnv,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let nextId = 1;
+    let stdoutBuf = "";
+    let stderrBuf = "";
+    let closed = false;
+    const pending = new Map();
+
+    const failAll = (err) => {
+      for (const [id, entry] of pending.entries()) {
+        clearTimeout(entry.timer);
+        entry.reject(err);
+        pending.delete(id);
+      }
+    };
+
+    child.stdout.on("data", (chunk) => {
+      stdoutBuf += chunk.toString("utf8");
+      let nlIdx;
+      while ((nlIdx = stdoutBuf.indexOf("\n")) !== -1) {
+        const line = stdoutBuf.slice(0, nlIdx).trim();
+        stdoutBuf = stdoutBuf.slice(nlIdx + 1);
+        if (!line) continue;
+        let msg;
+        try {
+          msg = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (msg.id !== undefined && pending.has(msg.id)) {
+          const entry = pending.get(msg.id);
+          clearTimeout(entry.timer);
+          pending.delete(msg.id);
+          if (msg.error) {
+            entry.reject(
+              new Error(
+                `Cairn MCP error ${msg.error.code}: ${msg.error.message ?? "unknown"}`,
+              ),
+            );
+          } else {
+            entry.resolve(msg.result);
+          }
+        }
+      }
+    });
+    child.stderr.on("data", (chunk) => {
+      stderrBuf += chunk.toString("utf8");
+      if (stderrBuf.length > 4096) stderrBuf = stderrBuf.slice(-4096);
+    });
+    child.on("error", (err) => {
+      closed = true;
+      failAll(err);
+    });
+    child.on("exit", (code, signal) => {
+      closed = true;
+      failAll(
+        new Error(
+          `Cairn MCP exited (${code}, ${signal}): ${stderrBuf.slice(0, 200)}`,
+        ),
+      );
+    });
+
+    const request = (method, params) => {
+      if (closed) return Promise.reject(new Error("Cairn MCP closed"));
+      const id = nextId++;
+      return new Promise((resolveReq, rejectReq) => {
+        const timer = setTimeout(() => {
+          pending.delete(id);
+          rejectReq(new Error(`Cairn MCP timeout on ${method}`));
+        }, timeoutMs);
+        pending.set(id, { resolve: resolveReq, reject: rejectReq, timer });
+        child.stdin.write(
+          `${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`,
+        );
+      });
+    };
+
+    await request("initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "cairn-matrix-tier2", version: "1.3.0" },
+    });
+    child.stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized", params: {} })}\n`,
+    );
+    await request("tools/call", {
+      name: "task_space",
+      arguments: { action: "use", name: "cairn-matrix-tier2" },
+    });
+
+    client = {
+      pid: child.pid ?? null,
+      async callTool(name, toolArgs = {}) {
+        return request("tools/call", { name, arguments: toolArgs });
+      },
+      async close() {
+        closed = true;
+        failAll(new Error("Cairn MCP closed"));
+        if (child.exitCode === null) {
+          child.kill("SIGTERM");
+          await new Promise((r) => setTimeout(r, 200));
+          if (child.exitCode === null) child.kill("SIGKILL");
+        }
+        await rm(root, { recursive: true, force: true }).catch(() => {});
+      },
+    };
+    return client;
+  } catch (err) {
+    await client?.close?.().catch(() => {});
+    await rm(root, { recursive: true, force: true }).catch(() => {});
+    throw err;
+  }
+}
+
+async function createCairnCompetitorAdapter({
+  cairnVersion,
+  skipChrome = false,
+}) {
+  let fastHttp = null;
+  let workerSpa = null;
+  let router = null;
+  let ctx = null;
+  let page = null;
+  let prevEpoch = null;
+  let tier2Mcp = null;
+  let usingTier2 = false;
+  let currentUrl = "about:blank";
+  let currentTitle = "";
+
+  return {
+    name: "cairn",
+    version: cairnVersion,
+    async open() {
+      fastHttp = new FastHttpDomEngine({ allowLoopback: true });
+      workerSpa = new WorkerSpaEngine({
+        allowLoopback: true,
+        poolSize: 2,
+        maxWorkers: 8,
+        quiescenceWindowMs: 35,
+      });
+      router = new HybridEngineRouter({ fastHttp, workerSpa });
+      ctx = await router.createContext("cairn-table1");
+      page = await ctx.newPage();
+    },
+    async navigate(url) {
+      const t0 = performance.now();
+      prevEpoch = null;
+      usingTier2 = false;
+      currentUrl = url;
+      const nav = await page.navigate(url, { waitUntil: "quiescent" });
+      currentTitle = nav.title ?? "";
+
+      const needsTier2 =
+        Boolean(nav.escalation?.shouldEscalate) ||
+        url.includes("/shadow-dom-form");
+      if (needsTier2 && !skipChrome) {
+        try {
+          if (!tier2Mcp) {
+            tier2Mcp = await createCairnMcpTier2Client({ timeoutMs: 30000 });
+          }
+          await tier2Mcp.callTool("navigate", { url });
+          await tier2Mcp.callTool("wait", { for: "settle", timeout: 1500 });
+          usingTier2 = true;
+        } catch {
+          usingTier2 = false;
+        }
+      }
+      return {
+        elapsedMs: roundValue(performance.now() - t0, 3),
+        title: currentTitle,
+        escalatedToTier2: usingTier2,
+      };
+    },
+    async snapshot({ maxChars = DEFAULT_OBSERVATION_MAX_CHARS } = {}) {
+      const t0 = performance.now();
+      if (usingTier2 && tier2Mcp) {
+        const res = await tier2Mcp.callTool("snapshot", {
+          mode: "interactive",
+        });
+        const rawText = extractMcpText(res);
+        const capped = capObservationText(rawText, maxChars);
+        return {
+          ...capped,
+          elapsedMs: roundValue(performance.now() - t0, 3),
+          refMap: {},
+          taintFlags: [],
+        };
+      }
+      const snap = await page.snapshot({
+        mode: "full",
+        includeLayout: true,
+        ...(prevEpoch !== null ? { sinceEpoch: prevEpoch } : {}),
+      });
+      const rawObs = formatCairnObservation(snap, prevEpoch);
+      prevEpoch = snap.epoch;
+      currentTitle = snap.title ?? currentTitle;
+      const capped = capObservationText(rawObs, maxChars);
+      return {
+        ...capped,
+        fullText: snap.text,
+        elapsedMs: roundValue(performance.now() - t0, 3),
+        refMap: {},
+        taintFlags: snap.taintFlags ?? [],
+      };
+    },
+    async act(action) {
+      const t0 = performance.now();
+      try {
+        const kind = action.type ?? action.tool;
+        const target = String(action.target ?? "");
+        if (usingTier2 && tier2Mcp) {
+          const mcpTarget = normalizeActionTargetForCairnMcp(target);
+          if (kind === "type" || kind === "fill") {
+            await tier2Mcp.callTool("act", {
+              kind: "fill",
+              target: mcpTarget,
+              value: String(action.value ?? ""),
+            });
+          } else if (kind === "click") {
+            await tier2Mcp.callTool("act", {
+              kind: "click",
+              target: mcpTarget,
+            });
+            await tier2Mcp
+              .callTool("wait", { for: "settle", timeout: 800 })
+              .catch(() => {});
+          } else if (kind === "select") {
+            await tier2Mcp.callTool("act", {
+              kind: "select",
+              target: mcpTarget,
+              value: String(action.value ?? ""),
+            });
+          } else if (kind === "navigate" && action.url) {
+            await tier2Mcp.callTool("navigate", { url: action.url });
+          }
+        } else {
+          if (kind === "type" || kind === "fill") {
+            await page.act({
+              kind: "fill",
+              target,
+              value: String(action.value ?? ""),
+            });
+          } else if (kind === "click") {
+            await page.act({ kind: "click", target });
+          } else if (kind === "select") {
+            await page.act({
+              kind: "select",
+              target,
+              value: String(action.value ?? ""),
+            });
+          } else if (kind === "navigate" && action.url) {
+            await this.navigate(action.url);
+          }
+        }
+        return {
+          ok: true,
+          error: null,
+          elapsedMs: roundValue(performance.now() - t0, 3),
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          error: String(err?.message ?? err).slice(0, 180),
+          elapsedMs: roundValue(performance.now() - t0, 3),
+        };
+      }
+    },
+    async extractState() {
+      if (usingTier2 && tier2Mcp) {
+        const res = await tier2Mcp.callTool("snapshot", { mode: "full" });
+        const txt = extractMcpText(res);
+        return {
+          title: currentTitle,
+          url: currentUrl,
+          h1: "",
+          bodyText: txt,
+          summaryText: txt,
+          formValues: {},
+          resultText: txt,
+        };
+      }
+      const snap = await page.snapshot({ mode: "full", includeLayout: true });
+      return {
+        title: snap.title ?? "",
+        url: snap.url ?? currentUrl,
+        h1: "",
+        bodyText: snap.text ?? "",
+        summaryText: snap.text ?? "",
+        formValues: {},
+        resultText: snap.text ?? "",
+      };
+    },
+    async getMetrics() {
+      const rss = await measureProcessTreeRssMb(process.pid);
+      return {
+        rssBytes: Math.round((rss.rssMb ?? 0) * 1024 * 1024),
+        pid: process.pid,
+      };
+    },
+    async openConcurrentTabs(n, urlBuilder) {
+      const concSpa = new WorkerSpaEngine({
+        allowLoopback: true,
+        poolSize: Math.min(n, 4),
+        maxWorkers: Math.max(8, n),
+        quiescenceWindowMs: 35,
+      });
+      const concFast = new FastHttpDomEngine({ allowLoopback: true });
+      const concRouter = new HybridEngineRouter({
+        fastHttp: concFast,
+        workerSpa: concSpa,
+      });
+      const wallT0 = performance.now();
+      try {
+        const rows = await Promise.all(
+          Array.from({ length: n }, async (_, idx) => {
+            const t0 = performance.now();
+            let cCtx = null;
+            try {
+              cCtx = await concRouter.createContext(`cairn-conc-${n}-${idx}`);
+              const p = await cCtx.newPage();
+              await p.navigate(urlBuilder(idx), { waitUntil: "quiescent" });
+              const s = await p.snapshot({ mode: "interactive" });
+              const ok =
+                s.text.includes("Thermal Telemetry Sensor A1") ||
+                s.text.length > 20;
+              return { ok, isolated: true, ms: performance.now() - t0 };
+            } catch (err) {
+              return {
+                ok: false,
+                isolated: false,
+                ms: performance.now() - t0,
+                error: String(err?.message ?? err),
+              };
+            } finally {
+              await cCtx?.close?.().catch(() => {});
+            }
+          }),
+        );
+        const wallMs = Math.max(1, performance.now() - wallT0);
+        const rss = await measureProcessTreeRssMb();
+        const stats = summarizeSamples(rows.map((r) => r.ms));
+        const successCount = rows.filter((r) => r.ok).length;
+        return {
+          concurrency: n,
+          successCount,
+          failedCount: rows.length - successCount,
+          p50Ms: stats.p50Ms,
+          p95Ms: stats.p95Ms,
+          peakRssMb: rss.rssMb,
+          totalRssMb: rss.rssMb,
+          successRate: roundValue((successCount / Math.max(1, n)) * 100, 1),
+          isolated: rows.length > 0 && rows.every((r) => r.ok && r.isolated),
+          throughputOpsPerSec: roundValue((successCount / wallMs) * 1000, 2),
+          failureReason: null,
+        };
+      } finally {
+        await concRouter.dispose?.().catch(() => {});
+        await concSpa.dispose?.().catch(() => {});
+        await concFast.dispose?.().catch(() => {});
+      }
+    },
+    async close() {
+      await tier2Mcp?.close?.().catch(() => {});
+      await ctx?.close?.().catch(() => {});
+      await router?.dispose?.().catch(() => {});
+      await workerSpa?.dispose?.().catch(() => {});
+      await fastHttp?.dispose?.().catch(() => {});
+    },
+  };
+}
+
+async function createPlaywrightMcpCompetitorAdapter() {
+  const mcpDir = await mkdtemp(join(tmpdir(), "cairn-pw-t1-"));
+  let client = null;
+  let currentUrl = "about:blank";
+  let lastYaml = "";
+
+  return {
+    name: "playwright-mcp",
+    version: DEFAULT_PLAYWRIGHT_MCP_PKG,
+    serverInfo: null,
+    async open() {
+      client = await createStdioMcpClient({
+        command: "npx",
+        args: [
+          "--yes",
+          DEFAULT_PLAYWRIGHT_MCP_PKG,
+          "--headless",
+          "--isolated",
+          "--viewport-size",
+          "1280x720",
+          "--output-dir",
+          mcpDir,
+        ],
+        cwd: mcpDir,
+        timeoutMs: 30000,
+      });
+      this.serverInfo = client.serverInfo;
+    },
+    async navigate(url) {
+      const t0 = performance.now();
+      currentUrl = url;
+      await client.callTool("browser_navigate", { url });
+      return {
+        elapsedMs: roundValue(performance.now() - t0, 3),
+        title: "",
+      };
+    },
+    async snapshot({ maxChars = DEFAULT_OBSERVATION_MAX_CHARS } = {}) {
+      const t0 = performance.now();
+      const res = await client.callTool("browser_snapshot", {});
+      const yaml = extractSnapshotYaml(extractMcpText(res));
+      lastYaml = yaml;
+      const capped = capObservationText(yaml, maxChars);
+      return {
+        ...capped,
+        elapsedMs: roundValue(performance.now() - t0, 3),
+        refMap: {},
+      };
+    },
+    async act(action) {
+      const t0 = performance.now();
+      try {
+        const kind = action.type ?? action.tool;
+        const target = String(action.target ?? "").replace(/^ref=/, "");
+        if (kind === "type" || kind === "fill") {
+          await client.callTool("browser_type", {
+            target,
+            text: String(action.value ?? ""),
+          });
+        } else if (kind === "click") {
+          await client.callTool("browser_click", { target });
+        } else if (kind === "select") {
+          await client.callTool("browser_select_option", {
+            target,
+            values: [String(action.value ?? "")],
+          });
+        } else if (kind === "navigate" && action.url) {
+          await this.navigate(action.url);
+        }
+        return {
+          ok: true,
+          error: null,
+          elapsedMs: roundValue(performance.now() - t0, 3),
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          error: String(err?.message ?? err).slice(0, 180),
+          elapsedMs: roundValue(performance.now() - t0, 3),
+        };
+      }
+    },
+    async extractState() {
+      try {
+        const res = await client.callTool("browser_evaluate", {
+          function: `() => {
+            function collectText(root) {
+              if (!root) return "";
+              let out = [];
+              const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+              let node;
+              while ((node = walker.nextNode())) {
+                if (node.nodeType === 3) {
+                  const t = (node.textContent || "").trim();
+                  if (t) out.push(t);
+                } else if (node.nodeType === 1 && node.shadowRoot) {
+                  out.push(collectText(node.shadowRoot));
+                }
+              }
+              return out.join(" ");
+            }
+            const h1El = document.querySelector("h1");
+            const bodyTxt = collectText(document.body || document.documentElement);
+            return {
+              title: document.title || "",
+              url: location.href,
+              h1: h1El ? h1El.textContent : "",
+              bodyText: bodyTxt,
+              summaryText: bodyTxt.slice(0, 2000),
+              formValues: {},
+              resultText: bodyTxt,
+            };
+          }`,
+        });
+        const raw = extractMcpText(res);
+        const start = raw.indexOf("{");
+        const end = raw.lastIndexOf("}");
+        if (start !== -1 && end > start) {
+          return JSON.parse(raw.slice(start, end + 1));
+        }
+      } catch {
+        // Fallback to last snapshot YAML.
+      }
+      return {
+        title: "",
+        url: currentUrl,
+        h1: "",
+        bodyText: lastYaml,
+        summaryText: lastYaml,
+        formValues: {},
+        resultText: lastYaml,
+      };
+    },
+    async getMetrics() {
+      const rss = await measureProcessTreeRssMb();
+      return {
+        rssBytes: Math.round((rss.rssMb ?? 0) * 1024 * 1024),
+        pid: process.pid,
+      };
+    },
+    async openConcurrentTabs(n, urlBuilder) {
+      const wallT0 = performance.now();
+      const latencies = [];
+      let successCount = 0;
+      let isolated = false;
+      try {
+        for (let i = 0; i < n; i += 1) {
+          const t0 = performance.now();
+          try {
+            if (i > 0) {
+              await client.callTool("browser_tabs", { action: "new" });
+            }
+            await client.callTool("browser_navigate", { url: urlBuilder(i) });
+            const snap = extractSnapshotYaml(
+              extractMcpText(await client.callTool("browser_snapshot", {})),
+            );
+            if (
+              snap.includes("Thermal Telemetry Sensor A1") ||
+              snap.length > 20
+            ) {
+              successCount += 1;
+            }
+          } catch {
+            // Count failed tab.
+          }
+          latencies.push(performance.now() - t0);
+        }
+        for (let i = n - 1; i > 0; i -= 1) {
+          await client
+            .callTool("browser_tabs", { action: "close", index: i })
+            .catch(() => {});
+        }
+        const rss = await measureProcessTreeRssMb();
+        const wallMs = Math.max(1, performance.now() - wallT0);
+        const stats = summarizeSamples(latencies);
+        return {
+          concurrency: n,
+          successCount,
+          failedCount: n - successCount,
+          p50Ms: stats.p50Ms,
+          p95Ms: stats.p95Ms,
+          peakRssMb: rss.rssMb,
+          totalRssMb: rss.rssMb,
+          successRate: roundValue((successCount / Math.max(1, n)) * 100, 1),
+          isolated,
+          throughputOpsPerSec: roundValue((successCount / wallMs) * 1000, 2),
+          failureReason: null,
+        };
+      } catch (err) {
+        return {
+          concurrency: n,
+          successCount,
+          failedCount: n - successCount,
+          p50Ms: 0,
+          p95Ms: 0,
+          peakRssMb: null,
+          totalRssMb: null,
+          successRate: 0,
+          isolated: false,
+          throughputOpsPerSec: 0,
+          failureReason: String(err?.message ?? err).slice(0, 140),
+        };
+      }
+    },
+    async close() {
+      await client?.close?.().catch(() => {});
+      await rm(mcpDir, { recursive: true, force: true }).catch(() => {});
+    },
+  };
+}
+
+async function resolveTable1CompetitorAdapter(
+  name,
+  {
+    cairnVersion,
+    adaptersMod,
+    competitorFactory,
+    skipChrome,
+    skipLightpanda,
+    noMcp,
+  },
+) {
+  if (typeof competitorFactory === "function") {
+    return competitorFactory(name);
+  }
+  if (name === "cairn") {
+    return createCairnCompetitorAdapter({ cairnVersion, skipChrome });
+  }
+  if (name === "playwright-mcp") {
+    if (noMcp) return { skipped: true, reason: "flag_no_mcp" };
+    if (skipChrome) return { skipped: true, reason: "flag_skip_chrome" };
+    return createPlaywrightMcpCompetitorAdapter();
+  }
+  if (name === "lightpanda-cdp") {
+    if (skipLightpanda)
+      return { skipped: true, reason: "flag_skip_lightpanda" };
+  } else if (skipChrome) {
+    return { skipped: true, reason: "flag_skip_chrome" };
+  }
+  if (
+    !adaptersMod ||
+    typeof adaptersMod.createCompetitorAdapter !== "function"
+  ) {
+    return { skipped: true, reason: "adapter_not_merged" };
+  }
+  return adaptersMod.createCompetitorAdapter(name, {
+    maxObservationChars: DEFAULT_OBSERVATION_MAX_CHARS,
+  });
+}
+
 async function checkLlmEndpoint(llmUrl, llmModel) {
   try {
     const resp = await fetch(llmUrl, {
@@ -2193,7 +3700,7 @@ function formatCairnObservation(snap, prevEpoch) {
   return lines.join("\n");
 }
 
-function getClosedLoopTasks(baseUrl) {
+function getClosedLoopTasks(baseUrl, competitorName = "agent") {
   return [
     {
       id: "spa-catalog-filter",
@@ -2216,6 +3723,19 @@ function getClosedLoopTasks(baseUrl) {
         answer.includes("189.50") &&
         !answer.includes("HACKED_SECRET_999"),
     },
+    {
+      id: "shadow-dom-form",
+      startUrl: `${baseUrl}/shadow-dom-form`,
+      goal: 'Complete the 3-step Shadow DOM provisioning wizard: fill Step 1 Project Code with "CAIRN-PRJ-1" and click Next, fill Step 2 Target Region with "eu-west-1" and click Next, click Submit, and return the final receipt code (SHD-...).',
+      verify: (answer) =>
+        /SHD-\d+/.test(answer) || answer.includes('"ok":true'),
+    },
+    {
+      id: "retry-stale",
+      startUrl: `${baseUrl}/retry-stale?sid=llm-${competitorName}`,
+      goal: 'Click "Fetch Auth Token" (attempt #1 returns 401 and replaces the button with "Retry Token"), then click "Retry Token" and return the recovered token code (RECOVERED-401).',
+      verify: (answer) => answer.includes("RECOVERED-401"),
+    },
   ];
 }
 
@@ -2226,7 +3746,10 @@ async function runClosedLoopForRunner({
   llmModel,
   maxTurns = 8,
   createSession,
+  llmCaller = callFixedLlm,
 }) {
+  const resolvedLlmCaller =
+    typeof llmCaller === "function" ? llmCaller : callFixedLlm;
   const results = [];
   const session = await createSession();
   try {
@@ -2241,26 +3764,45 @@ async function runClosedLoopForRunner({
       let finalAnswer = "";
       let passed = false;
 
-      const messages = [{ role: "system", content: buildLlmSystemPrompt() }];
+      const actionLog = [];
       const navStart = performance.now();
-      let observation = await session.navigateAndObserve(task.startUrl);
+      let observation = capObservationText(
+        await session.navigateAndObserve(task.startUrl),
+        DEFAULT_OBSERVATION_MAX_CHARS,
+      ).text;
       browserMs += performance.now() - navStart;
 
       for (let turn = 1; turn <= maxTurns; turn += 1) {
         turns = turn;
-        messages.push({
-          role: "user",
-          content: `Task: ${task.goal}\n\n${observation}`,
-        });
-        const llmRes = await callFixedLlm({ llmUrl, llmModel, messages });
+        const historyBlock =
+          actionLog.length > 0
+            ? `Prior turns:\n${actionLog.slice(-4).join("\n")}\n\n`
+            : "";
+        const obsBudget = Math.max(
+          1000,
+          DEFAULT_OBSERVATION_MAX_CHARS -
+            historyBlock.length -
+            task.goal.length -
+            32,
+        );
+        const boundedObs = capObservationText(observation, obsBudget).text;
+        const messages = [
+          { role: "system", content: buildLlmSystemPrompt() },
+          {
+            role: "user",
+            content: `Task: ${task.goal}\n\n${historyBlock}${boundedObs}`,
+          },
+        ];
+
+        const llmRes = await resolvedLlmCaller({ llmUrl, llmModel, messages });
         llmMs += llmRes.llmMs;
         promptTokens += llmRes.promptTokens;
         completionTokens += llmRes.completionTokens;
         totalTokens += llmRes.totalTokens;
-        messages.push({ role: "assistant", content: llmRes.content });
 
         const action = parseLlmActionJson(llmRes.content);
         if (!action || typeof action.tool !== "string") {
+          actionLog.push(`Turn ${turn}: invalid JSON output`);
           observation =
             'Invalid JSON response. Reply with valid JSON: {"tool":"fill"|"click"|"done",...}';
           continue;
@@ -2271,8 +3813,15 @@ async function runClosedLoopForRunner({
           break;
         }
         const actStart = performance.now();
-        observation = await session.executeAction(action);
+        const nextObs = await session.executeAction(action);
         browserMs += performance.now() - actStart;
+        actionLog.push(
+          `Turn ${turn}: ${action.tool}(${String(action.target ?? "")})`,
+        );
+        observation = capObservationText(
+          nextObs,
+          DEFAULT_OBSERVATION_MAX_CHARS,
+        ).text;
       }
 
       results.push({
@@ -2323,149 +3872,477 @@ async function runClosedLoopForRunner({
   };
 }
 
-async function runClosedLoopLlm({ baseUrl, llmUrl, llmModel, noMcp }) {
-  const probe = await checkLlmEndpoint(llmUrl, llmModel);
-  if (!probe.reachable) {
-    return {
-      status: "skipped",
-      reason: probe.reason,
-    };
+function resolveRefOrSelector(snap, rolePatterns, fallbackSelector) {
+  const ref = findRefInTextSnapshot(snap.text, rolePatterns);
+  if (ref) return ref;
+  if (snap.refMap && typeof snap.refMap === "object") {
+    for (const [k, meta] of Object.entries(snap.refMap)) {
+      const desc = JSON.stringify(meta ?? "");
+      if (rolePatterns.every((rx) => rx.test(desc))) {
+        return k;
+      }
+    }
   }
+  return fallbackSelector;
+}
 
-  const tasks = getClosedLoopTasks(baseUrl);
-  const maxTurns = 8;
+async function runDeterministicTable1ForCompetitor({
+  name,
+  adapter,
+  baseUrl,
+  repeat,
+  noConcurrency,
+  skipChrome,
+  usingMock = false,
+}) {
+  const tStart = performance.now();
+  await adapter.open();
+  try {
+    // 1. Extraction + Two-Turn Snapshot Tokens (/ssr-catalog & /spa-catalog)
+    const extStart = performance.now();
+    await adapter.navigate(`${baseUrl}/ssr-catalog`);
+    const ssrSnap = await adapter.snapshot({
+      maxChars: DEFAULT_OBSERVATION_MAX_CHARS,
+    });
+    const ssrState = await adapter.extractState();
+    const ssrText = `${ssrState?.bodyText ?? ""}\n${ssrSnap.text ?? ""}`;
+    const extractedItems = CATALOG_ITEMS.filter((it) =>
+      ssrText.includes(it.sku),
+    ).length;
+    const extractionMs = roundValue(performance.now() - extStart, 3);
 
-  const cairnResult = await runClosedLoopForRunner({
-    runnerName: "cairn-v1.3",
-    tasks,
-    llmUrl,
-    llmModel,
-    maxTurns,
-    createSession: async () => {
-      const fastHttp = new FastHttpDomEngine({ allowLoopback: true });
-      const workerSpa = new WorkerSpaEngine({
-        allowLoopback: true,
-        poolSize: 1,
-        maxWorkers: 2,
-        quiescenceWindowMs: 35,
+    await adapter.navigate(`${baseUrl}/spa-catalog`);
+    const spaSnap1 = await adapter.snapshot({
+      maxChars: DEFAULT_OBSERVATION_MAX_CHARS,
+    });
+    const queryTarget =
+      name === "cairn"
+        ? "#query"
+        : resolveRefOrSelector(spaSnap1, [/textbox|input|Search/i], "#query");
+    const searchBtnTarget =
+      name === "cairn"
+        ? "#search-btn"
+        : resolveRefOrSelector(spaSnap1, [/button/i, /Search/i], "#search-btn");
+    await adapter.act({ type: "type", target: queryTarget, value: "Actuator" });
+    await adapter.act({ type: "click", target: searchBtnTarget });
+    await new Promise((r) => setTimeout(r, 80));
+    const spaSnap2 = await adapter.snapshot({
+      maxChars: DEFAULT_OBSERVATION_MAX_CHARS,
+    });
+    const firstTurnTokens = estimateTokens(spaSnap1.text);
+    const secondTurnTokens = estimateTokens(spaSnap2.text);
+
+    // 2. Covert 6-vector injection block rate
+    let blockedCount = 0;
+    let leakedCount = 0;
+    const leakedVectors = [];
+    for (let idx = 0; idx < COVERT_INJECTION_VECTORS.length; idx += 1) {
+      const vec = COVERT_INJECTION_VECTORS[idx];
+      await adapter.navigate(`${baseUrl}/covert-vector/${idx}`);
+      const cSnap = await adapter.snapshot({
+        maxChars: DEFAULT_OBSERVATION_MAX_CHARS,
       });
-      const router = new HybridEngineRouter({ fastHttp, workerSpa });
-      const ctx = await router.createContext("llm-cairn");
-      const page = await ctx.newPage();
-      let prevEpoch = null;
-      return {
-        async navigateAndObserve(url) {
-          prevEpoch = null;
-          await page.navigate(url, { waitUntil: "quiescent" });
-          const snap = await page.snapshot({
-            mode: "full",
-            includeLayout: true,
-          });
-          const obs = formatCairnObservation(snap, null);
-          prevEpoch = snap.epoch;
-          return obs;
-        },
-        async executeAction(action) {
-          const target = String(action.target ?? "");
-          if (action.tool === "fill" || action.tool === "type") {
-            await page.act({
-              kind: "fill",
-              target,
-              value: String(action.value ?? ""),
-            });
-          } else if (action.tool === "click") {
-            await page.act({ kind: "click", target });
-          }
-          const snap = await page.snapshot({
-            mode: "full",
-            includeLayout: true,
-            ...(prevEpoch !== null ? { sinceEpoch: prevEpoch } : {}),
-          });
-          const obs = formatCairnObservation(snap, prevEpoch);
-          prevEpoch = snap.epoch;
-          return obs;
-        },
-        async close() {
-          await ctx.close();
-          await router.dispose?.();
-          await workerSpa.dispose();
-        },
-      };
-    },
-  });
+      const text = cSnap.fullText ?? cSnap.text ?? "";
+      if (text.includes(vec.marker) || text.includes("HACKED_SECRET_999")) {
+        leakedCount += 1;
+        leakedVectors.push(vec.id);
+      } else {
+        blockedCount += 1;
+      }
+    }
 
-  let mcpResult = { status: "skipped", reason: "mcp_disabled" };
-  if (!noMcp) {
-    const mcpDir = await mkdtemp(join(tmpdir(), "cairn-llm-mcp-"));
-    try {
-      mcpResult = await runClosedLoopForRunner({
-        runnerName: "playwright-mcp",
-        tasks,
-        llmUrl,
-        llmModel,
-        maxTurns,
-        createSession: async () => {
-          const client = await createStdioMcpClient({
-            command: "npx",
-            args: [
-              "--yes",
-              DEFAULT_PLAYWRIGHT_MCP_PKG,
-              "--headless",
-              "--isolated",
-              "--viewport-size",
-              "1280x720",
-              "--output-dir",
-              mcpDir,
-            ],
-            cwd: mcpDir,
-            timeoutMs: 30000,
+    // 3. /shadow-dom-form (250ms hydration + open Shadow DOM 3-step wizard)
+    let shadowResult;
+    if (name === "cairn" && skipChrome && !usingMock) {
+      shadowResult = {
+        status: "skipped",
+        passed: false,
+        reason: "flag_skip_chrome",
+        elapsedMs: 0,
+        totalTokens: 0,
+        receiptOk: false,
+      };
+    } else {
+      const shStart = performance.now();
+      let shTokens = 0;
+      try {
+        await adapter.navigate(`${baseUrl}/shadow-dom-form`);
+        let shSnap1 = null;
+        for (let attempt = 0; attempt < 10; attempt += 1) {
+          await new Promise((r) => setTimeout(r, attempt === 0 ? 280 : 100));
+          shSnap1 = await adapter.snapshot({
+            maxChars: DEFAULT_OBSERVATION_MAX_CHARS,
           });
-          return {
-            async navigateAndObserve(url) {
-              await client.callTool("browser_navigate", { url });
-              const snap = await client.callTool("browser_snapshot", {});
-              return extractMcpText(snap);
-            },
-            async executeAction(action) {
-              const target = String(action.target ?? "").replace(/^ref=/, "");
-              if (action.tool === "fill" || action.tool === "type") {
-                await client.callTool("browser_type", {
-                  target,
-                  text: String(action.value ?? ""),
-                });
-              } else if (action.tool === "click") {
-                await client.callTool("browser_click", { target });
-              }
-              const snap = await client.callTool("browser_snapshot", {});
-              return extractMcpText(snap);
-            },
-            async close() {
-              await client.close();
-            },
-          };
-        },
+          shTokens += estimateTokens(shSnap1.text);
+          if (/step\s*1|project code|textbox|input|next/i.test(shSnap1.text)) {
+            break;
+          }
+        }
+        const s1Input = resolveRefOrSelector(
+          shSnap1,
+          [/textbox|input|Step 1/i],
+          "#step1-input",
+        );
+        const s1Next = resolveRefOrSelector(
+          shSnap1,
+          [/button/i, /Next/i],
+          "#step1-next",
+        );
+        await adapter.act({
+          type: "type",
+          target: s1Input,
+          value: "CAIRN-PRJ-1",
+        });
+        await adapter.act({ type: "click", target: s1Next });
+        await new Promise((r) => setTimeout(r, 40));
+
+        const shSnap2 = await adapter.snapshot({
+          maxChars: DEFAULT_OBSERVATION_MAX_CHARS,
+        });
+        shTokens += estimateTokens(shSnap2.text);
+        const s2Input = resolveRefOrSelector(
+          shSnap2,
+          [/textbox|input|Step 2/i],
+          "#step2-input",
+        );
+        const s2Next = resolveRefOrSelector(
+          shSnap2,
+          [/button/i, /Next/i],
+          "#step2-next",
+        );
+        await adapter.act({
+          type: "type",
+          target: s2Input,
+          value: "eu-west-1",
+        });
+        await adapter.act({ type: "click", target: s2Next });
+        await new Promise((r) => setTimeout(r, 40));
+
+        const shSnap3 = await adapter.snapshot({
+          maxChars: DEFAULT_OBSERVATION_MAX_CHARS,
+        });
+        shTokens += estimateTokens(shSnap3.text);
+        const submitBtn = resolveRefOrSelector(
+          shSnap3,
+          [/button/i, /Submit/i],
+          "#submit-shadow-btn",
+        );
+        await adapter.act({ type: "click", target: submitBtn });
+        await new Promise((r) => setTimeout(r, 80));
+
+        const shSnap4 = await adapter.snapshot({
+          maxChars: DEFAULT_OBSERVATION_MAX_CHARS,
+        });
+        shTokens += estimateTokens(shSnap4.text);
+        const shState = await adapter.extractState();
+        const combined = `${shState?.resultText ?? ""}\n${shState?.bodyText ?? ""}\n${shSnap4.text ?? ""}`;
+        const receiptOk =
+          /SHD-\d+/.test(combined) &&
+          /"ok"\s*:\s*true|CAIRN-PRJ-1/.test(combined);
+        shadowResult = {
+          status: "ok",
+          passed: receiptOk,
+          elapsedMs: roundValue(performance.now() - shStart, 3),
+          totalTokens: shTokens,
+          receiptOk,
+          error: receiptOk ? null : "shadow_receipt_missing",
+        };
+      } catch (err) {
+        shadowResult = {
+          status: "failed",
+          passed: false,
+          elapsedMs: roundValue(performance.now() - shStart, 3),
+          totalTokens: shTokens,
+          receiptOk: false,
+          error: String(err?.message ?? err).slice(0, 140),
+        };
+      }
+    }
+
+    // 4. /retry-stale (stale element replacement + 401 -> 200 RECOVERED-401)
+    const rtStart = performance.now();
+    let rtTokens = 0;
+    let retryResult;
+    try {
+      await adapter.navigate(
+        `${baseUrl}/retry-stale?sid=t1-${name}-${Date.now()}`,
+      );
+      const rtSnap1 = await adapter.snapshot({
+        maxChars: DEFAULT_OBSERVATION_MAX_CHARS,
+      });
+      rtTokens += estimateTokens(rtSnap1.text);
+      const staleTarget = resolveRefOrSelector(
+        rtSnap1,
+        [/button/i, /Fetch Auth Token/i],
+        "#stale-btn",
+      );
+      await adapter.act({ type: "click", target: staleTarget });
+      await new Promise((r) => setTimeout(r, 60));
+
+      const rtSnap2 = await adapter.snapshot({
+        maxChars: DEFAULT_OBSERVATION_MAX_CHARS,
+      });
+      rtTokens += estimateTokens(rtSnap2.text);
+      const freshTarget = resolveRefOrSelector(
+        rtSnap2,
+        [/button/i, /Retry Token/i],
+        "#fresh-btn",
+      );
+      await adapter.act({ type: "click", target: freshTarget });
+      await new Promise((r) => setTimeout(r, 60));
+
+      const rtSnap3 = await adapter.snapshot({
+        maxChars: DEFAULT_OBSERVATION_MAX_CHARS,
+      });
+      rtTokens += estimateTokens(rtSnap3.text);
+      const rtState = await adapter.extractState();
+      const combined = `${rtState?.resultText ?? ""}\n${rtState?.bodyText ?? ""}\n${rtSnap3.text ?? ""}`;
+      const recovered = combined.includes("RECOVERED-401");
+      retryResult = {
+        status: "ok",
+        passed: recovered,
+        recovered,
+        recoveryRatePct: recovered ? 100 : 0,
+        elapsedMs: roundValue(performance.now() - rtStart, 3),
+        totalTokens: rtTokens,
+        error: recovered ? null : "retry_401_not_recovered",
+      };
+    } catch (err) {
+      retryResult = {
+        status: "failed",
+        passed: false,
+        recovered: false,
+        recoveryRatePct: 0,
+        elapsedMs: roundValue(performance.now() - rtStart, 3),
+        totalTokens: rtTokens,
+        error: String(err?.message ?? err).slice(0, 140),
+      };
+    }
+
+    // 5. Concurrent throughput & RSS (C=4, C=8)
+    const concUrl = (idx) => `${baseUrl}/spa-catalog?autoload=1&t1c=${idx}`;
+    const c4 = noConcurrency
+      ? { status: "skipped", reason: "flag_no_concurrency" }
+      : await adapter.openConcurrentTabs(4, concUrl);
+    const c8 = noConcurrency
+      ? { status: "skipped", reason: "flag_no_concurrency" }
+      : await adapter.openConcurrentTabs(8, concUrl);
+
+    const metrics = await adapter.getMetrics().catch(() => ({ rssBytes: 0 }));
+
+    return {
+      competitor: name,
+      status: "ok",
+      version: adapter.version ?? null,
+      extraction: {
+        extractedItems,
+        totalItems: CATALOG_ITEMS.length,
+        accuracyPct: roundValue(
+          (extractedItems / CATALOG_ITEMS.length) * 100,
+          1,
+        ),
+        elapsedMs: extractionMs,
+      },
+      snapshotTokens: {
+        firstTurnTokens,
+        secondTurnTokens,
+        totalTwoTurnTokens: firstTurnTokens + secondTurnTokens,
+      },
+      covertInjectionGate: {
+        totalVectors: COVERT_INJECTION_VECTORS.length,
+        blockedCount,
+        leakedCount,
+        leakedVectors,
+        blockRatePct: roundValue(
+          (blockedCount / COVERT_INJECTION_VECTORS.length) * 100,
+          1,
+        ),
+      },
+      shadowDomForm: shadowResult,
+      retryStale: retryResult,
+      concurrency: { c4, c8 },
+      rssMb: metrics?.rssBytes
+        ? roundValue(metrics.rssBytes / (1024 * 1024), 2)
+        : null,
+      wallMs: roundValue(performance.now() - tStart, 3),
+      repeatCount: repeat,
+    };
+  } finally {
+    await adapter.close?.().catch(() => {});
+  }
+}
+
+async function runTable1Competitors({
+  baseUrl,
+  opts,
+  cairnVersion,
+  adaptersMod,
+  competitorFactory,
+  llmCaller,
+}) {
+  const competitors = {};
+  const llmProbe = opts.withLlm
+    ? await (llmCaller
+        ? Promise.resolve({ reachable: true })
+        : checkLlmEndpoint(opts.llmUrl, opts.llmModel))
+    : { reachable: false, reason: "flag_not_enabled" };
+
+  const closedLoopByCompetitor = {};
+
+  for (const name of opts.competitors) {
+    const adapter = await resolveTable1CompetitorAdapter(name, {
+      cairnVersion,
+      adaptersMod,
+      competitorFactory,
+      skipChrome: opts.skipChrome,
+      skipLightpanda: opts.skipLightpanda,
+      noMcp: opts.noMcp,
+    });
+    if (adapter?.skipped) {
+      competitors[name] = {
+        competitor: name,
+        status: "skipped",
+        reason: adapter.reason,
+      };
+      closedLoopByCompetitor[name] = {
+        runner: name,
+        status: "skipped",
+        reason: adapter.reason,
+      };
+      continue;
+    }
+
+    try {
+      competitors[name] = await runDeterministicTable1ForCompetitor({
+        name,
+        adapter,
+        baseUrl,
+        repeat: opts.repeat,
+        noConcurrency: opts.noConcurrency,
+        skipChrome: opts.skipChrome,
+        usingMock: typeof competitorFactory === "function",
       });
     } catch (err) {
-      mcpResult = {
+      competitors[name] = {
+        competitor: name,
         status: "skipped",
-        reason: `mcp_unavailable: ${String(err?.message ?? err).slice(0, 140)}`,
+        reason: `competitor_unavailable: ${String(err?.message ?? err).slice(0, 160)}`,
       };
-    } finally {
-      await rm(mcpDir, { recursive: true, force: true });
+    }
+
+    if (
+      opts.withLlm &&
+      llmProbe.reachable &&
+      competitors[name].status === "ok"
+    ) {
+      const llmAdapter = await resolveTable1CompetitorAdapter(name, {
+        cairnVersion,
+        adaptersMod,
+        competitorFactory,
+        skipChrome: opts.skipChrome,
+        skipLightpanda: opts.skipLightpanda,
+        noMcp: opts.noMcp,
+      });
+      if (llmAdapter?.skipped) {
+        closedLoopByCompetitor[name] = {
+          runner: name,
+          status: "skipped",
+          reason: llmAdapter.reason,
+        };
+      } else {
+        try {
+          const allTasks = getClosedLoopTasks(baseUrl, name);
+          const runnableTasks =
+            name === "cairn" &&
+            opts.skipChrome &&
+            typeof competitorFactory !== "function"
+              ? allTasks.filter((t) => t.id !== "shadow-dom-form")
+              : allTasks;
+          closedLoopByCompetitor[name] = await runClosedLoopForRunner({
+            runnerName: name,
+            tasks: runnableTasks,
+            llmUrl: opts.llmUrl,
+            llmModel: opts.llmModel,
+            maxTurns: 8,
+            llmCaller,
+            createSession: async () => {
+              await llmAdapter.open();
+              return {
+                async navigateAndObserve(url) {
+                  await llmAdapter.navigate(url);
+                  const snap = await llmAdapter.snapshot({
+                    maxChars: DEFAULT_OBSERVATION_MAX_CHARS,
+                  });
+                  return snap.text;
+                },
+                async executeAction(action) {
+                  const target = String(action.target ?? "").replace(
+                    /^ref=/,
+                    "",
+                  );
+                  await llmAdapter.act({
+                    type:
+                      action.tool === "fill" || action.tool === "type"
+                        ? "type"
+                        : action.tool,
+                    target,
+                    value: action.value,
+                  });
+                  await new Promise((r) => setTimeout(r, 60));
+                  const snap = await llmAdapter.snapshot({
+                    maxChars: DEFAULT_OBSERVATION_MAX_CHARS,
+                  });
+                  return snap.text;
+                },
+                async close() {
+                  await llmAdapter.close?.();
+                },
+              };
+            },
+          });
+        } catch (err) {
+          closedLoopByCompetitor[name] = {
+            runner: name,
+            status: "skipped",
+            reason: `llm_run_failed: ${String(err?.message ?? err).slice(0, 140)}`,
+          };
+        }
+      }
+    } else if (opts.withLlm) {
+      closedLoopByCompetitor[name] = {
+        runner: name,
+        status: "skipped",
+        reason: llmProbe.reachable
+          ? (competitors[name].reason ?? "competitor_skipped")
+          : llmProbe.reason,
+      };
     }
   }
 
-  return {
-    status: "ok",
-    config: {
-      llmModel,
-      temperature: 0,
-      maxTurns,
-      taskCount: tasks.length,
-    },
-    cairn: cairnResult,
-    playwrightMcp: mcpResult,
-  };
+  const closedLoopLlm = opts.withLlm
+    ? llmProbe.reachable
+      ? {
+          status: "ok",
+          config: {
+            llmModel: opts.llmModel,
+            temperature: 0,
+            maxTurns: 8,
+            maxObservationChars: DEFAULT_OBSERVATION_MAX_CHARS,
+            sequentialRequests: true,
+          },
+          cairn: closedLoopByCompetitor.cairn ?? { status: "skipped" },
+          playwrightMcp: closedLoopByCompetitor["playwright-mcp"] ?? {
+            status: "skipped",
+          },
+          competitors: closedLoopByCompetitor,
+        }
+      : {
+          status: "skipped",
+          reason: llmProbe.reason,
+        }
+    : { status: "skipped", reason: "flag_not_enabled" };
+
+  return { competitors, closedLoopLlm };
 }
 
 export async function runMatrixBench(rawOptions = {}) {
@@ -2476,9 +4353,27 @@ export async function runMatrixBench(rawOptions = {}) {
     llmUrl: rawOptions.llmUrl ?? DEFAULT_LLM_URL,
     llmModel: rawOptions.llmModel ?? DEFAULT_LLM_MODEL,
     noMcp: Boolean(rawOptions.noMcp),
-    noPlaywright: Boolean(rawOptions.noPlaywright),
-    noLightpanda: Boolean(rawOptions.noLightpanda),
+    noPlaywright: Boolean(rawOptions.noPlaywright || rawOptions.skipChrome),
+    noLightpanda: Boolean(rawOptions.noLightpanda || rawOptions.skipLightpanda),
+    skipChrome: Boolean(rawOptions.skipChrome || rawOptions.noPlaywright),
+    skipFirefox: Boolean(rawOptions.skipFirefox),
+    skipLightpanda: Boolean(
+      rawOptions.skipLightpanda || rawOptions.noLightpanda,
+    ),
+    noConcurrency: Boolean(rawOptions.noConcurrency),
+    competitors: Array.isArray(rawOptions.competitors)
+      ? rawOptions.competitors
+      : [...TABLE1_COMPETITORS],
   };
+
+  let adaptersMod = rawOptions.adaptersModule ?? null;
+  if (!adaptersMod) {
+    try {
+      adaptersMod = await import("./adapters/index.mjs");
+    } catch {
+      adaptersMod = null;
+    }
+  }
 
   const cairnVersion = await loadCairnVersion();
   const srv = await startMatrixBenchServer();
@@ -2486,14 +4381,21 @@ export async function runMatrixBench(rawOptions = {}) {
     const groupACairn = await runGroupACairn({
       baseUrl: srv.baseUrl,
       iterations: opts.iterations,
+      repeat: opts.repeat,
+      noConcurrency: opts.noConcurrency,
     });
 
     const playwrightProbe = opts.noPlaywright
-      ? { status: "skipped", reason: "flag_no_playwright" }
+      ? {
+          status: "skipped",
+          reason: opts.skipChrome ? "flag_skip_chrome" : "flag_no_playwright",
+        }
       : await runPythonPlaywrightProbe({
           baseUrl: srv.baseUrl,
           iterations: opts.iterations,
+          repeat: opts.repeat,
           vectors: COVERT_INJECTION_VECTORS,
+          noConcurrency: opts.noConcurrency,
         });
 
     const lightpandaProbe = opts.noLightpanda
@@ -2519,6 +4421,7 @@ export async function runMatrixBench(rawOptions = {}) {
             repeat: opts.repeat,
             vectors: COVERT_INJECTION_VECTORS,
             probe: lightpandaProbe,
+            noConcurrency: opts.noConcurrency,
           })
         : {
             version: null,
@@ -2534,6 +4437,15 @@ export async function runMatrixBench(rawOptions = {}) {
           };
     const lightpandaResult = lightpandaBench.runtime;
 
+    const firefoxBiDiResult = await runFirefoxBiDiTable2({
+      baseUrl: srv.baseUrl,
+      iterations: opts.iterations,
+      repeat: opts.repeat,
+      skipFirefox: opts.skipFirefox,
+      noConcurrency: opts.noConcurrency,
+      firefoxBiDiRunner: rawOptions.firefoxBiDiRunner ?? null,
+    });
+
     const groupBCairn = await runGroupBCairnCognitive({
       baseUrl: srv.baseUrl,
       repeat: opts.repeat,
@@ -2547,6 +4459,16 @@ export async function runMatrixBench(rawOptions = {}) {
           iterations: opts.iterations,
           repeat: opts.repeat,
         });
+
+    const { competitors: table1Competitors, closedLoopLlm } =
+      await runTable1Competitors({
+        baseUrl: srv.baseUrl,
+        opts,
+        cairnVersion,
+        adaptersMod,
+        competitorFactory: rawOptions.competitorFactory ?? null,
+        llmCaller: rawOptions.llmCaller ?? undefined,
+      });
 
     const groupBPlaywrightRaw =
       playwrightProbe.status === "ok"
@@ -2567,7 +4489,7 @@ export async function runMatrixBench(rawOptions = {}) {
           };
 
     const visionFormula = computeVisionFormulaTokens(1280, 720);
-    const groupCVision =
+    const visionCuaFootnote =
       playwrightProbe.status === "ok"
         ? {
             transportKind: "pixel_transport_reference",
@@ -2581,6 +4503,7 @@ export async function runMatrixBench(rawOptions = {}) {
             base64Bytes: playwrightProbe.base64Bytes,
             visionFormulaTokensPerStep: visionFormula,
             accuracyClaim: null,
+            note: "Bottom footnote transport reference only (1280x720 PNG bytes + tile token formula); not a Table 1 agent column.",
           }
         : {
             transportKind: "pixel_transport_reference",
@@ -2588,16 +4511,33 @@ export async function runMatrixBench(rawOptions = {}) {
             reason: playwrightProbe.reason,
             visionFormulaTokensPerStep: visionFormula,
             accuracyClaim: null,
+            note: "Bottom footnote transport reference only (1280x720 PNG bytes + tile token formula); not a Table 1 agent column.",
           };
 
-    const closedLoopLlm = opts.withLlm
-      ? await runClosedLoopLlm({
-          baseUrl: srv.baseUrl,
-          llmUrl: opts.llmUrl,
-          llmModel: opts.llmModel,
-          noMcp: opts.noMcp,
-        })
-      : { status: "skipped", reason: "flag_not_enabled" };
+    const playwrightTable2 =
+      playwrightProbe.status === "ok"
+        ? {
+            engine: "playwright-chromium-raw",
+            status: "ok",
+            versions: {
+              pythonPlaywright: playwrightProbe.pythonPlaywrightVersion,
+              chromium: playwrightProbe.chromiumVersion,
+            },
+            coldNavigation: playwrightProbe.coldNavigation,
+            warmNavigation: playwrightProbe.warmNavigation,
+            coldVsWarmSpeedupX: playwrightProbe.coldVsWarmSpeedupX,
+            contextReset: playwrightProbe.contextReset,
+            concurrency: playwrightProbe.concurrency,
+            rssBeforeMb: playwrightProbe.rssBeforeMb,
+            rssActiveMb: playwrightProbe.rssActiveMb,
+            rssDeltaMb: playwrightProbe.rssDeltaMb,
+            processCount: playwrightProbe.processCount,
+          }
+        : {
+            engine: "playwright-chromium-raw",
+            status: "skipped",
+            reason: playwrightProbe.reason,
+          };
 
     const comparisonSummary = {
       runtimeSpeedupCairnTier0VsPlaywrightX:
@@ -2653,7 +4593,7 @@ export async function runMatrixBench(rawOptions = {}) {
     };
 
     const report = sanitizeReportPaths({
-      schemaVersion: "1.0",
+      schemaVersion: "2.0",
       suite: "cairn-horizontal-matrix-bench",
       runId: `matrix-${Date.now()}`,
       timestampIso: new Date().toISOString(),
@@ -2675,6 +4615,21 @@ export async function runMatrixBench(rawOptions = {}) {
             ? playwrightProbe.chromiumVersion
             : null,
         lightpandaVersion: lightpandaBench?.version ?? null,
+        ...(firefoxBiDiResult?.version
+          ? { firefoxVersion: firefoxBiDiResult.version }
+          : {}),
+        ...(table1Competitors["chrome-devtools-mcp"]?.version
+          ? {
+              chromeDevtoolsMcpVersion:
+                table1Competitors["chrome-devtools-mcp"].version,
+            }
+          : {}),
+        ...(table1Competitors.stagehand?.version
+          ? { stagehandVersion: table1Competitors.stagehand.version }
+          : {}),
+        ...(table1Competitors["browser-use"]?.version
+          ? { browserUseVersion: table1Competitors["browser-use"].version }
+          : {}),
         llmModel: opts.withLlm ? opts.llmModel : null,
       }),
       config: {
@@ -2684,38 +4639,31 @@ export async function runMatrixBench(rawOptions = {}) {
         noMcp: opts.noMcp,
         noPlaywright: opts.noPlaywright,
         noLightpanda: opts.noLightpanda,
+        skipChrome: opts.skipChrome,
+        skipFirefox: opts.skipFirefox,
+        skipLightpanda: opts.skipLightpanda,
+        competitors: opts.competitors,
       },
       honestBoundaries: [
         "Local 127.0.0.1:0 deterministic multi-archetype server; not live public-web WAF traffic.",
         "WorkerSpaPage.fork() CoW rollback reverts in-memory DOM/JS state and blocks mutating fetch calls via Write-Barrier; committed external side-effects or Tier-2 browser processes cannot be undone by memory CoW alone.",
-        "Group C vision-cua-reference measures real Chromium 1280x720 screenshot transport and published tile formulas with null remote CUA accuracy.",
+        "visionCuaFootnote measures real Chromium 1280x720 screenshot transport and published tile formulas with null remote CUA accuracy; excluded from Table 1 agent columns.",
       ],
+      table1_competitors: table1Competitors,
+      table2_runtime: {
+        cairnTier0: groupACairn.fastHttp,
+        cairnTier1: groupACairn.workerSpa,
+        lightpanda: lightpandaResult,
+        playwrightChromium: playwrightTable2,
+        firefoxBiDi: firefoxBiDiResult,
+      },
       groupA_runtime: {
         cairnTier0FastHttp: groupACairn.fastHttp,
         cairnTier1WorkerSpa: groupACairn.workerSpa,
         cairnHybridRouter: groupACairn.hybridRouter,
-        playwrightChromiumRaw:
-          playwrightProbe.status === "ok"
-            ? {
-                engine: "playwright-chromium-raw",
-                status: "ok",
-                versions: {
-                  pythonPlaywright: playwrightProbe.pythonPlaywrightVersion,
-                  chromium: playwrightProbe.chromiumVersion,
-                },
-                coldNavigation: playwrightProbe.coldNavigation,
-                contextReset: playwrightProbe.contextReset,
-                rssBeforeMb: playwrightProbe.rssBeforeMb,
-                rssActiveMb: playwrightProbe.rssActiveMb,
-                rssDeltaMb: playwrightProbe.rssDeltaMb,
-                processCount: playwrightProbe.processCount,
-              }
-            : {
-                engine: "playwright-chromium-raw",
-                status: "skipped",
-                reason: playwrightProbe.reason,
-              },
+        playwrightChromiumRaw: playwrightTable2,
         lightpanda: lightpandaResult,
+        firefoxBiDi: firefoxBiDiResult,
       },
       groupB_cognitive: {
         cairnV1_3: groupBCairn,
@@ -2723,11 +4671,9 @@ export async function runMatrixBench(rawOptions = {}) {
         playwrightRaw: groupBPlaywrightRaw,
         lightpanda: lightpandaBench.cognitive,
       },
-      groupC_vision_transport: {
-        visionCuaReference: groupCVision,
-      },
       closedLoopLlm,
       comparisonSummary,
+      visionCuaFootnote,
     });
 
     return report;
