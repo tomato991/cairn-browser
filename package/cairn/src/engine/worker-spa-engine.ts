@@ -12,6 +12,7 @@ import { CAIRN_VERSION } from "../version.js";
 import {
   assertValidHttpUrl,
   evaluateEscalationSignals,
+  extractExecutableScripts,
   parseHtmlToSemanticState,
   parseSetCookieHeader,
 } from "./fast-http-engine.js";
@@ -1019,6 +1020,13 @@ interface WorkerSpaForkInit {
   lastQuiescence?: QuiescenceMetrics;
 }
 
+interface WorkerNavigateMetricsResult extends WorkerNavigateResultInternal {
+  renderedNodeCount?: number;
+  visibleChars?: number;
+  interactiveCount?: number;
+  scriptErrors?: number;
+}
+
 export class WorkerSpaPage implements CairnEnginePage {
   readonly id: string;
   readonly engineKind: EngineKind = "worker-spa";
@@ -1047,6 +1055,7 @@ export class WorkerSpaPage implements CairnEnginePage {
   private networkEntries: EngineNetworkEntry[] = [];
   private responseBodies = new Map<string, StoredResponseBody>();
   private lastHardEscalation?: EscalationSentinelResult;
+  private lastPostQuiescenceEscalation?: EscalationSentinelResult;
   private lastQuiescence?: QuiescenceMetrics;
   private lastHtml = "";
   private lastStatus = 200;
@@ -1506,6 +1515,7 @@ export class WorkerSpaPage implements CairnEnginePage {
     this.assertOpen();
     const start = performance.now();
     this.lastHardEscalation = undefined;
+    this.lastPostQuiescenceEscalation = undefined;
     this.lastQuiescence = undefined;
 
     const fetched = await this.fetchWithHostPolicy(targetUrl, {
@@ -1576,7 +1586,7 @@ export class WorkerSpaPage implements CairnEnginePage {
     worker.navigations += 1;
 
     try {
-      const res = await worker.rpc<WorkerNavigateResultInternal>(
+      const res = await worker.rpc<WorkerNavigateMetricsResult>(
         "navigate",
         {
           url: fetched.url,
@@ -1613,10 +1623,51 @@ export class WorkerSpaPage implements CairnEnginePage {
       const {
         nonHttpOnlyCookieUpdates: _dropC,
         originStorage: _dropS,
+        renderedNodeCount,
+        visibleChars,
+        interactiveCount,
+        scriptErrors,
         ...cleanResult
       } = res;
+
+      let escalation = cleanResult.escalation;
+      if (escalation?.shouldEscalate) {
+        if (
+          escalation.reason === "empty_interactive_tree" &&
+          !escalation.signals.includes("worker_spa:empty_dom_post_quiescence")
+        ) {
+          escalation = {
+            ...escalation,
+            signals: [
+              ...escalation.signals,
+              "worker_spa:empty_dom_post_quiescence",
+            ],
+          };
+          this.lastPostQuiescenceEscalation = escalation;
+        }
+      } else if (typeof renderedNodeCount === "number") {
+        const isEmptyPostQuiescence =
+          renderedNodeCount === 0 ||
+          ((visibleChars ?? 0) < 30 && (interactiveCount ?? 0) === 0);
+        const hasScriptOrErrors =
+          extractExecutableScripts(fetched.bodyText).hasExecutableScript ||
+          (scriptErrors ?? 0) > 0;
+        if (isEmptyPostQuiescence && hasScriptOrErrors) {
+          escalation = {
+            shouldEscalate: true,
+            reason: "empty_interactive_tree",
+            confidence: 0.92,
+            detail: `Worker SPA settled with empty DOM post-quiescence (nodes=${renderedNodeCount}, visibleChars=${visibleChars ?? 0}, interactive=${interactiveCount ?? 0}, scriptErrors=${scriptErrors ?? 0})`,
+            signals: ["worker_spa:empty_dom_post_quiescence"],
+            recommendedTarget: "chrome-cdp",
+          };
+          this.lastPostQuiescenceEscalation = escalation;
+        }
+      }
+
       return {
         ...cleanResult,
+        ...(escalation ? { escalation } : {}),
         elapsedMs: Math.round((performance.now() - start) * 100) / 100,
       };
     } catch (err: unknown) {
@@ -1671,13 +1722,20 @@ export class WorkerSpaPage implements CairnEnginePage {
     }
     const worker = await this.ensureWorker();
     try {
-      return await worker.rpc<EngineSnapshotResult>(
+      const snap = await worker.rpc<EngineSnapshotResult>(
         "snapshot",
         opts,
         this.opts.wallClockTimeoutMs,
         undefined,
         this.slotId,
       );
+      if (!snap.escalationHint && this.lastPostQuiescenceEscalation) {
+        return {
+          ...snap,
+          escalationHint: this.lastPostQuiescenceEscalation,
+        };
+      }
+      return snap;
     } catch (err: unknown) {
       if (err instanceof WorkerTerminatedError) {
         this.pool.destroyWorker(worker);
@@ -1748,6 +1806,9 @@ export class WorkerSpaPage implements CairnEnginePage {
 
       this.currentUrl = outcome.url;
       this.epoch = outcome.epoch;
+      if (outcome.ok) {
+        this.lastPostQuiescenceEscalation = undefined;
+      }
       return outcome;
     } catch (err: unknown) {
       if (err instanceof WorkerTerminatedError) {
@@ -1853,13 +1914,32 @@ export class WorkerSpaPage implements CairnEnginePage {
     if (this.lastHardEscalation) return this.lastHardEscalation;
     if (this.worker?.alive) {
       try {
-        return await this.worker.rpc<EscalationSentinelResult>(
+        const runtimeEsc = await this.worker.rpc<EscalationSentinelResult>(
           "inspectEscalation",
           null,
           this.opts.wallClockTimeoutMs,
           undefined,
           this.slotId,
         );
+        if (runtimeEsc.shouldEscalate) {
+          if (
+            runtimeEsc.reason === "empty_interactive_tree" &&
+            !runtimeEsc.signals.includes("worker_spa:empty_dom_post_quiescence")
+          ) {
+            return {
+              ...runtimeEsc,
+              signals: [
+                ...runtimeEsc.signals,
+                "worker_spa:empty_dom_post_quiescence",
+              ],
+            };
+          }
+          return runtimeEsc;
+        }
+        if (this.lastPostQuiescenceEscalation) {
+          return this.lastPostQuiescenceEscalation;
+        }
+        return runtimeEsc;
       } catch (err: unknown) {
         if (err instanceof WorkerTerminatedError) {
           this.pool.destroyWorker(this.worker);
@@ -1869,6 +1949,9 @@ export class WorkerSpaPage implements CairnEnginePage {
         }
         throw err;
       }
+    }
+    if (this.lastPostQuiescenceEscalation) {
+      return this.lastPostQuiescenceEscalation;
     }
     return evaluateEscalationSignals({
       url: this.currentUrl,
@@ -1880,7 +1963,7 @@ export class WorkerSpaPage implements CairnEnginePage {
 
   async dehydrate(): Promise<PortableSessionBundle> {
     this.assertOpen();
-    if (this.worker?.alive) {
+    if (this.worker?.alive && !this.lastHardEscalation) {
       const data = await this.worker.rpc<WorkerDehydrateData>(
         "dehydrate",
         null,

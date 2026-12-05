@@ -20,6 +20,19 @@ import { CAIRN_VERSION } from "../version.js";
 
 const DEFAULT_SLOT_ID = "main";
 
+const WORKER_INTERACTIVE_ROLES = new Set([
+  "link",
+  "button",
+  "textbox",
+  "searchbox",
+  "checkbox",
+  "radio",
+  "combobox",
+  "switch",
+  "tab",
+  "menuitem",
+]);
+
 const DEFAULT_INIT_OPTIONS: WorkerInitOptions = {
   scriptTimeoutMs: 1500,
   quiescenceWindowMs: 35,
@@ -216,10 +229,32 @@ async function handleCommand(cmd: WorkerCommandMessage): Promise<void> {
       }
 
       case "navigate": {
-        result = await ensureSession(slotId).navigate(
+        const session = ensureSession(slotId);
+        const navResult = await session.navigate(
           cmd.params as WorkerNavigatePayload,
           makeHostFetch(slotId),
         );
+        const snap = session.snapshot({ mode: "full" });
+        const renderedNodeCount = snap.nodes.length;
+        const interactiveCount = snap.nodes.filter((n) =>
+          WORKER_INTERACTIVE_ROLES.has(n.role),
+        ).length;
+        const visibleChars = snap.nodes.reduce(
+          (acc, n) => acc + (n.name ? n.name.replace(/\s+/g, "").length : 0),
+          0,
+        );
+        const scriptErrors = navResult.escalation?.signals?.includes(
+          "runtime:uncaught_error",
+        )
+          ? 1
+          : 0;
+        result = {
+          ...navResult,
+          renderedNodeCount,
+          visibleChars,
+          interactiveCount,
+          scriptErrors,
+        };
         break;
       }
 
