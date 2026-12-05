@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import http from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -224,14 +231,16 @@ async function closedPort() {
   return port;
 }
 
-test("Phase 6 doctor exports 17 checks and structured DoctorReport metadata", async () => {
-  assert.equal(DOCTOR_CHECK_NAMES.length, 17);
+test("Phase 6 doctor exports 19 checks and structured DoctorReport metadata", async () => {
+  assert.equal(DOCTOR_CHECK_NAMES.length, 19);
   for (const name of [
     "cairn-version",
     "worker-spa-bundle",
     "remote-cdp",
     "firefox-bidi",
     "external-proc",
+    "diff-baseline-store",
+    "bot-interstitial-escalation",
   ]) {
     assert.ok(DOCTOR_CHECK_NAMES.includes(name), `missing check ${name}`);
   }
@@ -241,7 +250,7 @@ test("Phase 6 doctor exports 17 checks and structured DoctorReport metadata", as
   assert.equal(report.hostProtocol, HOST_VERSION);
   assert.equal(report.strict, false);
   assert.equal(report.status, "ok");
-  assert.deepEqual(report.summary, { ok: 17, warn: 0, fail: 0 });
+  assert.deepEqual(report.summary, { ok: 19, warn: 0, fail: 0 });
 
   const made = await makeDeps();
   const stdout = sink();
@@ -260,7 +269,7 @@ test("Phase 6 doctor exports 17 checks and structured DoctorReport metadata", as
     assert.equal(parsed.version, CAIRN_VERSION);
     assert.equal(parsed.hostProtocol, HOST_VERSION);
     assert.equal(parsed.strict, true);
-    assert.deepEqual(parsed.summary, { ok: 17, warn: 0, fail: 0 });
+    assert.deepEqual(parsed.summary, { ok: 19, warn: 0, fail: 0 });
   } finally {
     await made.cleanup();
   }
@@ -559,7 +568,7 @@ test("runDoctor --strict returns exit code 1 on warnings and updates summary cou
     assert.equal(warnCode, 0);
     const warnParsed = JSON.parse(warnOut.text);
     assert.equal(warnParsed.status, "warn");
-    assert.deepEqual(warnParsed.summary, { ok: 16, warn: 1, fail: 0 });
+    assert.deepEqual(warnParsed.summary, { ok: 18, warn: 1, fail: 0 });
     assert.match(warnErr.text, /warn: host:/);
 
     const strictCode = await runDoctor({
@@ -574,7 +583,7 @@ test("runDoctor --strict returns exit code 1 on warnings and updates summary cou
     const strictParsed = JSON.parse(strictOut.text);
     assert.equal(strictParsed.status, "fail");
     assert.equal(strictParsed.strict, true);
-    assert.deepEqual(strictParsed.summary, { ok: 16, warn: 0, fail: 1 });
+    assert.deepEqual(strictParsed.summary, { ok: 18, warn: 0, fail: 1 });
     assert.match(strictErr.text, /fail: host:/);
   } finally {
     await made.cleanup();
@@ -618,7 +627,7 @@ test("CAIRN_* and EGO_* env variables are compatible with CAIRN_* precedence", a
   });
 });
 
-test("scripts/doctor-linux.mjs reports cairnVersion, hostProtocol, workerSpaBundle, engines, and 17 checks", async () => {
+test("scripts/doctor-linux.mjs reports cairnVersion, hostProtocol, workerSpaBundle, engines, and 19 checks", async () => {
   const made = await makeDeps();
   try {
     const value = await linuxDoctorScriptReport({
@@ -628,7 +637,7 @@ test("scripts/doctor-linux.mjs reports cairnVersion, hostProtocol, workerSpaBund
     assert.equal(value.cairnVersion, CAIRN_VERSION);
     assert.equal(value.hostProtocol, HOST_VERSION);
     assert.equal(value.workerSpaBundle, true);
-    assert.equal(value.checks.length, 17);
+    assert.equal(value.checks.length, 19);
     assert.equal(value.engines.fastHttp.builtIn, true);
     assert.equal(value.engines.workerSpa.status, "ok");
     assert.equal(value.engines.remoteCdp.status, "ok");
@@ -637,4 +646,113 @@ test("scripts/doctor-linux.mjs reports cairnVersion, hostProtocol, workerSpaBund
   } finally {
     await made.cleanup();
   }
+});
+
+test("diff-baseline-store validates absence, kill-switch, permissions, symlinks, schema, and quarantine", async () => {
+  const absentChecks = await collect({}, { DISPLAY: ":1" });
+  const absent = absentChecks.find((c) => c.name === "diff-baseline-store");
+  assert.equal(absent.status, "ok");
+  assert.match(absent.detail, /ready/);
+
+  const disabledChecks = await collect(
+    {},
+    { DISPLAY: ":1", CAIRN_PERSIST_DIFF_BASELINES: "0" },
+  );
+  const disabled = disabledChecks.find((c) => c.name === "diff-baseline-store");
+  assert.equal(disabled.status, "ok");
+  assert.match(disabled.detail, /CAIRN_PERSIST_DIFF_BASELINES=0/);
+
+  const made = await makeDeps();
+  const storePath = join(made.stateDir, "diff-baselines.json");
+  const quarantinePath = join(made.stateDir, "diff-baselines.json.quarantine");
+  try {
+    await writeFile(
+      storePath,
+      JSON.stringify({
+        schemaVersion: 1,
+        entries: {
+          "https://example.com": { snapshotId: "s1", seq: 1 },
+          "https://example.org": { snapshotId: "s2", seq: 2 },
+        },
+      }),
+      { mode: 0o600 },
+    );
+    await chmod(storePath, 0o600);
+    const validChecks = await collectDoctorChecks(made.deps, { DISPLAY: ":1" });
+    const valid = validChecks.find((c) => c.name === "diff-baseline-store");
+    assert.equal(valid.status, "ok");
+    assert.match(valid.detail, /2 entries/);
+    assert.match(valid.detail, /bytes/);
+
+    await chmod(storePath, 0o644);
+    const badPermsChecks = await collectDoctorChecks(made.deps, {
+      DISPLAY: ":1",
+    });
+    const badPerms = badPermsChecks.find(
+      (c) => c.name === "diff-baseline-store",
+    );
+    assert.equal(badPerms.status, "warn");
+    assert.match(badPerms.detail, /chmod 0600/);
+
+    await chmod(storePath, 0o600);
+    await writeFile(storePath, "{not-json");
+    const badJsonChecks = await collectDoctorChecks(made.deps, {
+      DISPLAY: ":1",
+    });
+    const badJson = badJsonChecks.find((c) => c.name === "diff-baseline-store");
+    assert.equal(badJson.status, "warn");
+    assert.match(badJson.detail, /invalid JSON/);
+
+    await writeFile(storePath, JSON.stringify({ schemaVersion: 2 }));
+    const badSchemaChecks = await collectDoctorChecks(made.deps, {
+      DISPLAY: ":1",
+    });
+    const badSchema = badSchemaChecks.find(
+      (c) => c.name === "diff-baseline-store",
+    );
+    assert.equal(badSchema.status, "warn");
+    assert.match(badSchema.detail, /schemaVersion/);
+
+    await rm(storePath, { force: true });
+    const targetPath = join(made.stateDir, "target.json");
+    await writeFile(targetPath, JSON.stringify({ schemaVersion: 1 }), {
+      mode: 0o600,
+    });
+    await symlink(targetPath, storePath);
+    const symlinkChecks = await collectDoctorChecks(made.deps, {
+      DISPLAY: ":1",
+    });
+    const sym = symlinkChecks.find((c) => c.name === "diff-baseline-store");
+    assert.equal(sym.status, "warn");
+    assert.match(sym.detail, /symlink/);
+
+    await rm(storePath, { force: true });
+    await mkdir(storePath);
+    const dirChecks = await collectDoctorChecks(made.deps, { DISPLAY: ":1" });
+    const nonFile = dirChecks.find((c) => c.name === "diff-baseline-store");
+    assert.equal(nonFile.status, "warn");
+    assert.match(nonFile.detail, /not a regular file/);
+
+    await rm(storePath, { recursive: true, force: true });
+    await writeFile(quarantinePath, "corrupt", { mode: 0o600 });
+    const quarantineChecks = await collectDoctorChecks(made.deps, {
+      DISPLAY: ":1",
+    });
+    const quarantined = quarantineChecks.find(
+      (c) => c.name === "diff-baseline-store",
+    );
+    assert.equal(quarantined.status, "warn");
+    assert.match(quarantined.detail, /quarantine/);
+  } finally {
+    await made.cleanup();
+  }
+});
+
+test("bot-interstitial-escalation performs fast in-memory self-check", async () => {
+  const checks = await collect({}, { DISPLAY: ":1" });
+  const escalation = checks.find(
+    (c) => c.name === "bot-interstitial-escalation",
+  );
+  assert.equal(escalation.status, "ok");
+  assert.match(escalation.detail, /adaptive escalation self-check ready/);
 });
