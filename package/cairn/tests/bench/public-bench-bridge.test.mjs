@@ -391,6 +391,11 @@ test("CLI --out emits valid JSON with zero host path leakage", async () => {
     assert.ok("chrome" in parsed.versions);
     assert.ok("playwrightMcp" in parsed.versions);
     assert.ok("playwrightMcpServer" in parsed.versions);
+    assert.ok("lightpanda" in parsed.versions);
+    assert.equal(typeof parsed.versions.system, "object");
+    assert.ok(parsed.versions.system.osDistro.length > 0);
+    assert.ok(parsed.versions.system.cpuThreads > 0);
+    assert.ok(parsed.versions.system.ramGb > 0);
     assert.equal(parsed.summary.cairnCold.srPct, 100);
     assert.equal(parsed.summary.cairnWarm.srPct, 100);
   } finally {

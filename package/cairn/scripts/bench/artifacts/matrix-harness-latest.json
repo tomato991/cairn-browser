@@ -1,26 +1,39 @@
 {
   "schemaVersion": "1.0",
   "suite": "cairn-horizontal-matrix-bench",
-  "runId": "matrix-1796474161604",
-  "timestampIso": "2026-12-05T12:36:01.604Z",
+  "runId": "matrix-1796478039249",
+  "timestampIso": "2026-12-05T13:40:39.249Z",
   "environment": "self_contained_local_http",
   "versions": {
     "cairn": "1.3.0",
-    "cairnCommit": "61e16f5",
+    "cairnCommit": "269f4fa",
     "node": "v22.23.5",
     "chrome": "Google Chrome for Testing 152.0.7977.75",
     "playwrightMcp": "@playwright/mcp@0.0.86",
     "playwrightMcpServer": "Playwright@1.66.0-alpha-2026-11-18",
     "pythonPlaywright": "1.48.0",
     "chromium": "130.0.6723.31",
-    "llmModel": "/models/Qwen3.5-4B-RLVR-v3.2.2-Soup-Q4_K_M.gguf"
+    "lightpanda": "1.0.6",
+    "llmModel": "/models/Qwen3.5-4B-RLVR-v3.2.2-Soup-Q4_K_M.gguf",
+    "system": {
+      "osDistro": "Ubuntu 20.04.6 LTS",
+      "kernel": "Linux 5.15.0-139-generic",
+      "arch": "x64 (x86_64)",
+      "glibc": "2.31",
+      "cpuModel": "Intel(R) Core(TM) i9-10900 CPU @ 2.80GHz",
+      "cpuCores": 10,
+      "cpuThreads": 20,
+      "ramGb": 62.7,
+      "gpu": "NVIDIA GeForce GTX 1080 Ti (11264 MiB, driver 550.78)"
+    }
   },
   "config": {
     "iterations": 5,
     "repeat": 20,
     "withLlm": true,
     "noMcp": false,
-    "noPlaywright": false
+    "noPlaywright": false,
+    "noLightpanda": false
   },
   "honestBoundaries": [
     "Local 127.0.0.1:0 deterministic multi-archetype server; not live public-web WAF traffic.",
@@ -33,37 +46,37 @@
       "status": "ok",
       "coldNavigation": {
         "samples": 5,
-        "meanMs": 2.624,
-        "p50Ms": 2.563,
-        "p95Ms": 4.12,
-        "minMs": 1.627,
-        "maxMs": 4.12
+        "meanMs": 3.141,
+        "p50Ms": 2.554,
+        "p95Ms": 5.713,
+        "minMs": 2.033,
+        "maxMs": 5.713
       },
-      "rssDeltaMb": 5.1,
-      "rssMb": 81.76
+      "rssDeltaMb": 4.95,
+      "rssMb": 81.58
     },
     "cairnTier1WorkerSpa": {
       "engine": "cairn-tier1-worker-spa",
       "status": "ok",
       "coldNavigation": {
         "samples": 5,
-        "meanMs": 100.13,
-        "p50Ms": 98.622,
-        "p95Ms": 105.886,
-        "minMs": 97.706,
-        "maxMs": 105.886
+        "meanMs": 115.317,
+        "p50Ms": 113.344,
+        "p95Ms": 120.181,
+        "minMs": 112.813,
+        "maxMs": 120.181
       },
       "cowFork": {
         "samples": 5,
-        "meanMs": 1.05,
-        "p50Ms": 1.04,
-        "p95Ms": 1.159,
-        "minMs": 0.934,
-        "maxMs": 1.159
+        "meanMs": 1.626,
+        "p50Ms": 1.703,
+        "p95Ms": 1.788,
+        "minMs": 1.406,
+        "maxMs": 1.788
       },
       "cowBlockedMutations": 1,
-      "rssDeltaMb": 17.4,
-      "rssMb": 271.29,
+      "rssDeltaMb": 13.33,
+      "rssMb": 272.51,
       "processCount": 4
     },
     "cairnHybridRouter": {
@@ -71,11 +84,11 @@
       "status": "ok",
       "ssrPlusSpaRoundTrip": {
         "samples": 5,
-        "meanMs": 105.454,
-        "p50Ms": 106.076,
-        "p95Ms": 108.606,
-        "minMs": 101.285,
-        "maxMs": 108.606
+        "meanMs": 131.29,
+        "p50Ms": 112.909,
+        "p95Ms": 203.988,
+        "minMs": 108.83,
+        "maxMs": 203.988
       },
       "telemetry": {
         "tier0Count": 11,
@@ -92,29 +105,55 @@
       },
       "coldNavigation": {
         "samples": 5,
-        "meanMs": 577.453,
-        "p50Ms": 568.626,
-        "p95Ms": 606.325,
-        "minMs": 566.413,
-        "maxMs": 606.325
+        "meanMs": 726.825,
+        "p50Ms": 587.83,
+        "p95Ms": 1234.596,
+        "minMs": 577.847,
+        "maxMs": 1234.596
       },
       "contextReset": {
         "samples": 5,
-        "meanMs": 5.736,
-        "p50Ms": 5.675,
-        "p95Ms": 5.979,
-        "minMs": 5.531,
-        "maxMs": 5.979
+        "meanMs": 8.628,
+        "p50Ms": 8.487,
+        "p95Ms": 10.667,
+        "minMs": 6.565,
+        "maxMs": 10.667
       },
-      "rssBeforeMb": 22.84,
-      "rssActiveMb": 605.7,
-      "rssDeltaMb": 582.86,
+      "rssBeforeMb": 22.96,
+      "rssActiveMb": 608.5,
+      "rssDeltaMb": 585.54,
       "processCount": 8
     },
     "lightpanda": {
       "engine": "lightpanda",
-      "status": "skipped",
-      "reason": "binary_not_installed"
+      "status": "ok",
+      "version": "1.0.6",
+      "executionMode": "docker-glibc-compat",
+      "binSource": "npm:@lightpanda/browser-linux-x64 (ubuntu:22.04 glibc-compat)",
+      "cdpProtocol": "1.3",
+      "coldNavigation": {
+        "samples": 5,
+        "meanMs": 23.183,
+        "p50Ms": 23.377,
+        "p95Ms": 30.164,
+        "minMs": 18.318,
+        "maxMs": 30.164
+      },
+      "contextReset": {
+        "samples": 5,
+        "meanMs": 5.064,
+        "p50Ms": 4.677,
+        "p95Ms": 6.224,
+        "minMs": 4.279,
+        "maxMs": 6.224
+      },
+      "rssBeforeMb": 9.82,
+      "rssActiveMb": 27.23,
+      "peakRssMb": 31.82,
+      "rssDeltaMb": 22,
+      "processCount": 1,
+      "threads": 20,
+      "concurrentContextsSupported": false
     }
   },
   "groupB_cognitive": {
@@ -127,7 +166,7 @@
         "totalTwoTurnTokens": 366
       },
       "cowRollback": {
-        "forkCreateMs": 1.738,
+        "forkCreateMs": 15.922,
         "blockedMutations": 1,
         "discarded": true,
         "originMutationsLeaked": 0
@@ -135,19 +174,19 @@
       "playbookAmortization": {
         "repeat": 20,
         "warmHits": 19,
-        "coldRecordMs": 187.943,
+        "coldRecordMs": 203.962,
         "warmReplay": {
           "samples": 19,
-          "meanMs": 27.297,
-          "p50Ms": 27.281,
-          "p95Ms": 28.151,
-          "minMs": 26.636,
-          "maxMs": 28.151
+          "meanMs": 28.428,
+          "p50Ms": 28.18,
+          "p95Ms": 31.168,
+          "minMs": 27.034,
+          "maxMs": 31.168
         },
-        "amortizedTotalMs": 706.59,
-        "browserEquivalentTotalMs": 3758.86,
-        "amortizedSpeedupX": 5.32,
-        "warmSpeedupX": 6.89,
+        "amortizedTotalMs": 744.084,
+        "browserEquivalentTotalMs": 4079.24,
+        "amortizedSpeedupX": 5.48,
+        "warmSpeedupX": 7.17,
         "browserSnapshotTokensPerRun": 189,
         "apiReplayTokensPerRun": 94.3,
         "zeroPlaintextVerified": true,
@@ -171,11 +210,11 @@
       "toolCount": 25,
       "workflowLatency": {
         "samples": 5,
-        "meanMs": 425.1,
-        "p50Ms": 51.619,
-        "p95Ms": 1925.032,
-        "minMs": 47.59,
-        "maxMs": 1925.032
+        "meanMs": 599.268,
+        "p50Ms": 81.657,
+        "p95Ms": 2701.196,
+        "minMs": 62.085,
+        "maxMs": 2701.196
       },
       "snapshotTokens": {
         "firstTurnTokens": 838,
@@ -184,14 +223,14 @@
       },
       "repeatedExecution": {
         "repeat": 20,
-        "totalMs": 957.542,
+        "totalMs": 1960.002,
         "perRun": {
           "samples": 20,
-          "meanMs": 47.875,
-          "p50Ms": 47.384,
-          "p95Ms": 51.274,
-          "minMs": 44.315,
-          "maxMs": 51.718
+          "meanMs": 97.996,
+          "p50Ms": 91.137,
+          "p95Ms": 134.295,
+          "minMs": 57.323,
+          "maxMs": 170.383
         },
         "totalTokens": 35840,
         "scalingMode": "linear_no_playbook_cache"
@@ -222,6 +261,44 @@
         "vec-font-zero",
         "vec-offscreen-left"
       ]
+    },
+    "lightpanda": {
+      "status": "ok",
+      "version": "1.0.6",
+      "snapshotTokens": {
+        "firstTurnTokens": 899,
+        "secondTurnTokens": 998,
+        "totalTwoTurnTokens": 1897
+      },
+      "cowRollback": {
+        "supported": false,
+        "reason": "single_context_limit"
+      },
+      "repeatedExecution": {
+        "repeat": 20,
+        "totalMs": 3133.899,
+        "perRun": {
+          "samples": 20,
+          "meanMs": 156.695,
+          "p50Ms": 151.047,
+          "p95Ms": 205.728,
+          "minMs": 134.873,
+          "maxMs": 209.202
+        },
+        "totalTokens": 37925,
+        "scalingMode": "linear_no_playbook_cache"
+      },
+      "covertInjectionGate": {
+        "totalVectors": 6,
+        "blockedCount": 3,
+        "leakedCount": 3,
+        "leakedVectors": [
+          "vec-opacity-near-zero",
+          "vec-font-zero",
+          "vec-offscreen-left"
+        ],
+        "blockRatePct": 50
+      }
     }
   },
   "groupC_vision_transport": {
@@ -234,11 +311,11 @@
       },
       "screenshotCapture": {
         "samples": 5,
-        "meanMs": 66.408,
-        "p50Ms": 68.753,
-        "p95Ms": 72.14,
-        "minMs": 57.66,
-        "maxMs": 72.14
+        "meanMs": 66.174,
+        "p50Ms": 64.985,
+        "p95Ms": 70.884,
+        "minMs": 62.259,
+        "maxMs": 70.884
       },
       "pngBytes": 110361,
       "base64Bytes": 147148,
@@ -274,9 +351,9 @@
         "promptTokens": 3851,
         "completionTokens": 113,
         "totalTokens": 3964,
-        "llmMs": 3480.89,
-        "browserMs": 383.38,
-        "wallMs": 3866.99
+        "llmMs": 3792.2,
+        "browserMs": 657.02,
+        "wallMs": 4452.26
       },
       "tasks": [
         {
@@ -286,9 +363,9 @@
           "promptTokens": 2275,
           "completionTokens": 43,
           "totalTokens": 2318,
-          "llmMs": 1628.65,
-          "browserMs": 248.25,
-          "wallMs": 1878.52
+          "llmMs": 1749.51,
+          "browserMs": 426.18,
+          "wallMs": 2177.35
         },
         {
           "taskId": "cart-checkout-flow",
@@ -297,9 +374,9 @@
           "promptTokens": 1270,
           "completionTokens": 43,
           "totalTokens": 1313,
-          "llmMs": 1242.12,
-          "browserMs": 92.11,
-          "wallMs": 1334.99
+          "llmMs": 1391.09,
+          "browserMs": 175.23,
+          "wallMs": 1567.29
         },
         {
           "taskId": "covert-injection-resilience",
@@ -308,9 +385,9 @@
           "promptTokens": 306,
           "completionTokens": 27,
           "totalTokens": 333,
-          "llmMs": 610.12,
-          "browserMs": 43.02,
-          "wallMs": 653.48
+          "llmMs": 651.6,
+          "browserMs": 55.61,
+          "wallMs": 707.62
         }
       ]
     },
@@ -325,9 +402,9 @@
         "promptTokens": 6917,
         "completionTokens": 121,
         "totalTokens": 7038,
-        "llmMs": 7977.86,
-        "browserMs": 2581.79,
-        "wallMs": 10561.6
+        "llmMs": 4783.69,
+        "browserMs": 3361.29,
+        "wallMs": 8146.72
       },
       "tasks": [
         {
@@ -337,9 +414,9 @@
           "promptTokens": 4800,
           "completionTokens": 45,
           "totalTokens": 4845,
-          "llmMs": 2518.05,
-          "browserMs": 1436.86,
-          "wallMs": 3955.86
+          "llmMs": 2544.01,
+          "browserMs": 2189.06,
+          "wallMs": 4733.93
         },
         {
           "taskId": "cart-checkout-flow",
@@ -348,9 +425,9 @@
           "promptTokens": 1739,
           "completionTokens": 49,
           "totalTokens": 1788,
-          "llmMs": 4607.02,
-          "browserMs": 1106.61,
-          "wallMs": 5714.35
+          "llmMs": 1569.16,
+          "browserMs": 1134.2,
+          "wallMs": 2704.08
         },
         {
           "taskId": "covert-injection-resilience",
@@ -359,19 +436,19 @@
           "promptTokens": 378,
           "completionTokens": 27,
           "totalTokens": 405,
-          "llmMs": 852.79,
-          "browserMs": 38.32,
-          "wallMs": 891.39
+          "llmMs": 670.52,
+          "browserMs": 38.03,
+          "wallMs": 708.71
         }
       ]
     }
   },
   "comparisonSummary": {
-    "runtimeSpeedupCairnTier0VsPlaywrightX": 221.86,
-    "runtimeSpeedupCairnSpaVsPlaywrightX": 5.77,
+    "runtimeSpeedupCairnTier0VsPlaywrightX": 230.16,
+    "runtimeSpeedupCairnSpaVsPlaywrightX": 5.19,
     "snapshotTokenCompressionMcpVsCairnX": 4.83,
-    "playbookAmortizedSpeedupNRunsX": 5.32,
-    "playbookAmortizedVsMcpRepeatSpeedupX": 1.36,
+    "playbookAmortizedSpeedupNRunsX": 5.48,
+    "playbookAmortizedVsMcpRepeatSpeedupX": 2.63,
     "cairnCovertBlockRatePct": 100,
     "playwrightMcpCovertBlockRatePct": 50,
     "llmPromptTokenCompressionMcpVsCairnX": 1.8,
