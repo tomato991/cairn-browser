@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { McpRuntime, creationOptions } from "../../dist/src/mcp/runtime.js";
 import {
@@ -6,6 +9,32 @@ import {
   assertSafeToolSurface,
   selectTools,
 } from "../../dist/src/mcp/tools.js";
+
+const previousStateDir = process.env.EGO_BROWSER_STATE_DIR;
+const mcpTestStateDir = await mkdtemp(
+  join(tmpdir(), "cairn-mcp-runtime-test-"),
+);
+process.env.EGO_BROWSER_STATE_DIR = mcpTestStateDir;
+
+test.after(async () => {
+  if (previousStateDir === undefined) {
+    delete process.env.EGO_BROWSER_STATE_DIR;
+  } else {
+    process.env.EGO_BROWSER_STATE_DIR = previousStateDir;
+  }
+  await rm(mcpTestStateDir, { recursive: true, force: true });
+});
+
+async function withMockEgo(ego, run) {
+  const previous = globalThis.ego;
+  globalThis.ego = ego;
+  try {
+    return await run();
+  } finally {
+    if (previous === undefined) delete globalThis.ego;
+    else globalThis.ego = previous;
+  }
+}
 
 function fakePage(calls) {
   return {
@@ -201,13 +230,81 @@ test("task_space use forwards isolation, cookieBundleId, quota and profileId", a
       profileId: "work",
       isolation: "ephemeral",
       cookieBundleId: "bundle-1",
-      quota: { maxTabs: 2, maxMemoryBytes: 1024 },
+      bundleId: "bundle-1",
+      quota: { tabs: 2, memoryBytes: 1024 },
     },
   });
   assert.deepEqual(JSON.parse(result.text), {
     space: { id: 2, name: "beta" },
     page: "p1",
   });
+});
+
+test("creationOptions normalizes isolation, cookieBundleId -> bundleId/cookieBundleId, and quota keys", () => {
+  for (const tier of ["shared", "ephemeral", "profile"]) {
+    assert.deepEqual(creationOptions({ isolation: tier }), {
+      isolation: tier,
+    });
+  }
+  assert.deepEqual(creationOptions({ isolation: "bogus" }), {});
+
+  assert.deepEqual(
+    creationOptions({
+      cookieBundleId: "bundle-abc",
+      quota: {
+        maxTabs: 4,
+        maxMemoryBytes: 512_000,
+        maxDownloadBytes: 1_048_576,
+        maxDurationMs: 120_000,
+      },
+    }),
+    {
+      cookieBundleId: "bundle-abc",
+      bundleId: "bundle-abc",
+      quota: {
+        tabs: 4,
+        memoryBytes: 512_000,
+        downloadBytes: 1_048_576,
+        taskMs: 120_000,
+      },
+    },
+  );
+
+  // Preserves canonical quota keys and ignores 0 / negative / non-finite / unknown values
+  assert.deepEqual(
+    creationOptions({
+      quota: {
+        tabs: 3,
+        memoryBytes: 2048,
+        downloadBytes: 4096,
+        taskMs: 30_000,
+        idleMs: 10_000,
+      },
+    }),
+    {
+      quota: {
+        tabs: 3,
+        memoryBytes: 2048,
+        downloadBytes: 4096,
+        taskMs: 30_000,
+        idleMs: 10_000,
+      },
+    },
+  );
+  assert.deepEqual(
+    creationOptions({
+      cookieBundleId: "   ",
+      quota: {
+        maxTabs: 2,
+        maxMemoryBytes: 0,
+        maxDownloadBytes: -1,
+        maxDurationMs: Number.NaN,
+        unknownKey: 99,
+      },
+    }),
+    { quota: { tabs: 2 } },
+  );
+  assert.deepEqual(creationOptions({ quota: { maxMemoryBytes: 0 } }), {});
 });
 
 test("creationOptions ignores empty and malformed values", () => {
@@ -221,6 +318,233 @@ test("creationOptions ignores empty and malformed values", () => {
     }),
     {},
   );
+});
+
+test("task_space use with isolation profile, cookieBundleId, and quota flows end-to-end to host", async () => {
+  const egoCalls = [];
+  await withMockEgo(
+    {
+      async listTaskSpaces() {
+        egoCalls.push(["listTaskSpaces"]);
+        return { taskSpaces: [] };
+      },
+      async createTaskSpace(name, profileId, extra) {
+        egoCalls.push(["createTaskSpace", name, profileId, extra]);
+        return {
+          id: 42,
+          taskId: name,
+          name,
+          ownership: "agent",
+          profileId: profileId ?? "Default",
+        };
+      },
+      async useTaskSpace(id) {
+        egoCalls.push(["useTaskSpace", id]);
+        return id;
+      },
+      async listTabs() {
+        egoCalls.push(["listTabs"]);
+        return {
+          tabs: [{ targetId: "tab-1", url: "about:blank", title: "" }],
+        };
+      },
+    },
+    async () => {
+      const runtime = new McpRuntime({});
+      runtime.ready = true;
+
+      const badIsolation = await runtime.call(
+        "task_space",
+        { action: "use", name: "bad-tier", isolation: "invalid-tier" },
+        {},
+      );
+      assert.equal(badIsolation.isError, true);
+      assert.match(badIsolation.text, /^\[EGO_INVALID_ARGUMENT\]/);
+      assert.equal(egoCalls.length, 0);
+
+      const res = await runtime.call(
+        "task_space",
+        {
+          action: "use",
+          name: "profile-space",
+          profileId: "work",
+          isolation: "profile",
+          cookieBundleId: "bundle-42",
+          quota: {
+            maxTabs: 3,
+            maxMemoryBytes: 64_000_000,
+            maxDownloadBytes: 10_000_000,
+            maxDurationMs: 90_000,
+          },
+        },
+        {},
+      );
+      assert.equal(res.isError, undefined);
+      assert.deepEqual(JSON.parse(res.text), {
+        space: { id: 42, name: "profile-space" },
+        page: "p1",
+      });
+      assert.deepEqual(egoCalls, [
+        ["listTaskSpaces"],
+        [
+          "createTaskSpace",
+          "profile-space",
+          "work",
+          {
+            isolation: "profile",
+            cookieBundleId: "bundle-42",
+            quota: {
+              tabs: 3,
+              memoryBytes: 64_000_000,
+              downloadBytes: 10_000_000,
+              taskMs: 90_000,
+            },
+          },
+        ],
+        ["useTaskSpace", 42],
+        ["listTabs"],
+        ["useTaskSpace", 42],
+        ["listTabs"],
+      ]);
+    },
+  );
+});
+
+test("auth_state export and import delegate end-to-end without leaking secrets and validate invalid args", async () => {
+  const secretToken = "SUPER-SECRET-TOKEN-DO-NOT-LEAK";
+  const secretCookie = "SESSION-COOKIE-SECRET-XYZ";
+  const storageCalls = [];
+
+  await withMockEgo(
+    {
+      async listTaskSpaces() {
+        return { taskSpaces: [] };
+      },
+      async createTaskSpace(name) {
+        return { id: 77, taskId: name, name, ownership: "agent" };
+      },
+      async useTaskSpace(id) {
+        return id;
+      },
+      async listTabs() {
+        return {
+          tabs: [{ targetId: "tab-auth", url: "https://a.test", title: "A" }],
+        };
+      },
+      async storageStateExport(options) {
+        storageCalls.push(["storageStateExport", options]);
+        return {
+          bundleId: "bundle-enc-77",
+          origins: 1,
+          keys: 2,
+          bytes: 512,
+          // Extra secret fields that must never leak into MCP output
+          cookies: [{ name: "sid", value: secretCookie }],
+          localStorage: { authToken: secretToken },
+        };
+      },
+      async storageStateImport(bundleId, options) {
+        storageCalls.push(["storageStateImport", bundleId, options]);
+        return {
+          origins: 1,
+          cookies: 1,
+          keys: 2,
+          skipped: ["https://other.test"],
+          secret: secretToken,
+        };
+      },
+    },
+    async () => {
+      const runtime = new McpRuntime({});
+      runtime.ready = true;
+      await runtime.call(
+        "task_space",
+        { action: "use", name: "auth-e2e", isolation: "shared" },
+        {},
+      );
+
+      const exported = await runtime.call(
+        "auth_state",
+        { action: "export", origins: [" https://a.test "] },
+        {},
+      );
+      assert.equal(exported.isError, undefined);
+      assert.equal(exported.text.includes(secretToken), false);
+      assert.equal(exported.text.includes(secretCookie), false);
+      assert.deepEqual(JSON.parse(exported.text), {
+        bundleId: "bundle-enc-77",
+        origins: 1,
+        keys: 2,
+        bytes: 512,
+      });
+
+      const imported = await runtime.call(
+        "auth_state",
+        {
+          action: "import",
+          bundleId: "bundle-enc-77",
+          origins: ["https://a.test"],
+          merge: true,
+        },
+        {},
+      );
+      assert.equal(imported.isError, undefined);
+      assert.equal(imported.text.includes(secretToken), false);
+      assert.equal(imported.text.includes(secretCookie), false);
+      assert.deepEqual(JSON.parse(imported.text), {
+        origins: 1,
+        cookies: 1,
+        keys: 2,
+        skipped: ["https://other.test"],
+      });
+
+      assert.deepEqual(storageCalls, [
+        ["storageStateExport", { origins: ["https://a.test"] }],
+        [
+          "storageStateImport",
+          "bundle-enc-77",
+          { origins: ["https://a.test"], merge: true },
+        ],
+      ]);
+
+      // Invalid-argument error paths must not touch host storage APIs
+      const beforeInvalid = storageCalls.length;
+      for (const badArgs of [
+        { action: "import", bundleId: "   " },
+        { action: "import", bundleId: 123 },
+        { action: "import", bundleId: "b1", merge: "true" },
+        { action: "export", origins: "https://a.test" },
+        { action: "export", origins: [""] },
+        { action: "import", bundleId: "b1", origins: [42] },
+      ]) {
+        const res = await runtime.call("auth_state", badArgs, {});
+        assert.equal(res.isError, true, JSON.stringify(badArgs));
+        assert.match(res.text, /^\[EGO_INVALID_ARGUMENT\]/);
+      }
+      assert.equal(storageCalls.length, beforeInvalid);
+    },
+  );
+
+  // Page without exportStorageState / importStorageState returns EGO_UNSUPPORTED
+  const runtime = new McpRuntime({});
+  runtime.ready = true;
+  runtime.space = {
+    spaceId: 88,
+    name: "plain",
+    page: () => ({}),
+    pages: async () => [{ label: "p1" }],
+  };
+  runtime.pageLabel = "p1";
+  const noExport = await runtime.call("auth_state", { action: "export" }, {});
+  assert.equal(noExport.isError, true);
+  assert.match(noExport.text, /^\[EGO_UNSUPPORTED\]/);
+  const noImport = await runtime.call(
+    "auth_state",
+    { action: "import", bundleId: "b1" },
+    {},
+  );
+  assert.equal(noImport.isError, true);
+  assert.match(noImport.text, /^\[EGO_UNSUPPORTED\]/);
 });
 
 test("act forwards diff to a single action receipt", async () => {
@@ -287,6 +611,7 @@ test("assertSafeToolSurface preserves 17 tools, readonly subset, and closed sche
     assert.equal(tool.inputSchema.additionalProperties, false, tool.name);
   }
   const readonly = selectTools({ EGO_MCP_READONLY: "1" }).map((t) => t.name);
+  assert.equal(readonly.length, 8);
   assert.deepEqual(readonly, [
     "snapshot",
     "wait",
