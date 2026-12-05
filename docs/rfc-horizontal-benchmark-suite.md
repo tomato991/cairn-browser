@@ -67,19 +67,20 @@ Evaluating AI browser infrastructure fairly requires separating three orthogonal
   - `package/cairn/tests/bench/public-bench-bridge.test.mjs`
 - Quantitative Acceptance Gates (all executed after final merge under Node `>=22`):
   1. Existing `npm test` (`1304+` unit/bench tests) passes `100%` with new behavioral tests included.
-  2. Track B (`matrix-harness-bench.mjs`) completes cleanly against real `@playwright/mcp` + real Playwright Chromium + real Cairn `v1.3.0` + real local `Qwen3.5-4B` (`--with-llm`), recording real measured ratios cleanly (`4.83x` 2-turn snapshot token compression and `19.0x` N=20 repeated token reduction `1,792 -> 94.3 tok/run` vs `@playwright/mcp`, `5.42x` N=20 `CausalPlaybookStoreV2` browser-baseline amortization / `1.35x` over uncached MCP re-runs, `295.6x` Tier-0 & `5.78x` Tier-1 runtime speedup over headless Chromium, plus `100%` `6/6` covert injection block rate vs `@playwright/mcp` `50%`).
-  3. Track A (`public-bench-bridge.mjs`) passes `16/16` across all 4 `WebArena-Verified` archetypes (`shopping`, `shopping_admin`, `reddit`, `gitlab`) with clear `Tier-0/1/2` split and `cairn-cold` vs `cairn-warm` delta, zero host path leaks in generated artifacts.
+  2. Track B (`matrix-harness-bench.mjs`) completes cleanly against real `@playwright/mcp@0.0.86` (`Playwright@1.66.0-alpha-2026-11-18`) + real Playwright `1.48.0` (`Chromium 130.0.6723.31`) + real Cairn `v1.3.0` + real local `Qwen3.5-4B` (`--with-llm`), recording real measured ratios cleanly (`4.83x` 2-turn snapshot token compression and `19.0x` N=20 repeated token reduction `1,792 -> 94.3 tok/run` vs `@playwright/mcp`, `5.32x` N=20 `CausalPlaybookStoreV2` browser-baseline amortization / `1.36x` over uncached MCP re-runs, `221.86x` Tier-0 & `5.77x` Tier-1 runtime speedup over headless Chromium, plus `100%` `6/6` covert injection block rate vs `@playwright/mcp` `50%`).
+  3. Track A (`public-bench-bridge.mjs`) passes `16/16` across all 4 `WebArena-Verified` archetypes (`shopping`, `shopping_admin`, `reddit`, `gitlab`) with clear `Tier-0/1/2` split and `cairn-cold` vs `cairn-warm` delta, zero host path leaks, and explicit `versions` metadata in generated artifacts.
 
 ---
 
 ## 4. Verified Run Summary (`2026-12-05`)
 
+- **Versions Recorded**: Cairn `1.3.0` (`cairnCommit: 61e16f5`), Node `v22.23.5`, host `Google Chrome for Testing 152.0.7977.75`, `@playwright/mcp@0.0.86` (`Playwright@1.66.0-alpha-2026-11-18`), Python `playwright 1.48.0` / `Chromium 130.0.6723.31`, closed-loop LLM `/models/Qwen3.5-4B-RLVR-v3.2.2-Soup-Q4_K_M.gguf` (`lightpanda` `skipped (binary_not_installed)`).
 - **Track B (`package/cairn/scripts/bench/artifacts/matrix-harness-latest.json`)**:
-  - Group A: `cairn-tier0-fast-http` `1.924 ms` p50 / `20.6 MB` RSS vs `playwright-chromium-raw` `568.737 ms` p50 / `585.02 MB` RSS (`295.6x` speedup); `cairn-tier1-worker-spa` `98.443 ms` p50 (`5.78x` vs Chromium), `fork()` CoW `1.116 ms` p50; `lightpanda` honestly reported as `skipped (binary_not_installed)`.
-  - Group B: 2-turn snapshot `366` vs `1,768` tokens (`4.83x`); `N=20` repeat `708.73 ms` (`94.3 tokens/run`) vs `@playwright/mcp@0.0.86` `956.39 ms` (`1,792 tokens/run`); 6-vector covert injection block `100%` (`6/6`) vs `@playwright/mcp` `50%` (`3/6`).
-  - Group C (`vision-cua-reference`): `1280x720` PNG capture `67.717 ms` p50, `110,361` bytes (`1,105` OpenAI / `1,229` Anthropic tile tokens/step).
-  - Closed-Loop Fixed-LLM (`Qwen3.5-4B` `:11435`, `temperature=0`, 3 tasks): `cairn-v1.3` `3/3`, `3,851` prompt tokens, `380.06 ms` browserMs vs `@playwright/mcp` `3/3`, `6,917` prompt tokens (`1.80x` more), `3,058.64 ms` browserMs (`8.05x` slower runtime).
+  - Group A: `cairn-tier0-fast-http` `2.563 ms` p50 / `5.1 MB` RSS delta vs `playwright-chromium-raw` (`playwright 1.48.0` / `Chromium 130.0.6723.31`) `568.626 ms` p50 / `582.86 MB` RSS delta (`221.86x` speedup); `cairn-tier1-worker-spa` `98.622 ms` p50 (`5.77x` vs Chromium), `fork()` CoW `1.04 ms` p50; `lightpanda` honestly reported as `skipped (binary_not_installed)`.
+  - Group B: 2-turn snapshot `366` vs `1,768` tokens (`4.83x`); `N=20` repeat `706.59 ms` (`94.3 tokens/run`) vs `@playwright/mcp@0.0.86` (`Playwright@1.66.0-alpha-2026-11-18`) `957.542 ms` (`1,792 tokens/run`); 6-vector covert injection block `100%` (`6/6`) vs `@playwright/mcp@0.0.86` & `Chromium 130.0.6723.31` `50%` (`3/6`).
+  - Group C (`vision-cua-reference` on `Chromium 130.0.6723.31`): `1280x720` PNG capture `68.753 ms` p50, `110,361` bytes (`1,105` OpenAI / `1,229` Anthropic tile tokens/step).
+  - Closed-Loop Fixed-LLM (`Qwen3.5-4B` `:11435`, `temperature=0`, 3 tasks): `cairn-v1.3` `3/3`, `3,851` prompt tokens, `383.38 ms` browserMs vs `@playwright/mcp@0.0.86` `3/3`, `6,917` prompt tokens (`1.80x` more), `2,581.79 ms` browserMs (`6.73x` slower runtime).
 - **Track A (`package/cairn/scripts/bench/artifacts/webarena-archetypes-latest.json`)**:
-  - `cairn-cold`: `48/48` (`100%` SR), `p50=98.907 ms`, `108.38 tokens/run`, `forkP50=1.365 ms`, hygiene `6/6`.
-  - `cairn-warm` (`CausalPlaybookStoreV2`): `48/48` (`100%` SR), `p50=14.035 ms` (`7.05x` faster), `87.33 tokens/run`, `forkP50=1.176 ms`, hygiene `6/6`.
-  - `@playwright/mcp@0.0.86`: `14/16` (`87.5%` SR), `p50=1109.451 ms`, `418.44 tokens/run`.
+  - `cairn-cold`: `48/48` (`100%` SR), `p50=100.132 ms`, `108.38 tokens/run`, `forkP50=1.231 ms`, hygiene `6/6`.
+  - `cairn-warm` (`CausalPlaybookStoreV2`): `48/48` (`100%` SR), `p50=13.978 ms` (`7.16x` faster), `87.33 tokens/run`, `forkP50=1.161 ms`, hygiene `6/6`.
+  - `@playwright/mcp@0.0.86` (`Playwright@1.66.0-alpha-2026-11-18`): `14/16` (`87.5%` SR), `p50=1106.138 ms`, `418.44 tokens/run`.
