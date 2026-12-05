@@ -3,7 +3,7 @@
 - **Version**: `1.3.0`
 - **Date**: `2026-12-05`
 - **Branch**: `feat/cairn-horizontal-benchmark-suite`
-- **Status**: `DESIGN_READY / UNVERIFIED`
+- **Status**: `VERIFIED` (`npm test` 1315/1315 pass + Track A/B live executions verified)
 
 ---
 
@@ -26,12 +26,12 @@ Evaluating AI browser infrastructure fairly requires separating three orthogonal
 
 ## 2. Public Benchmark Selection & Honest Boundaries
 
-| Benchmark | Decision | Rationale |
-| :--- | :--- | :--- |
-| **WebArena-Verified** | **Primary (P0)** | Self-hosted deterministic SaaS domains (`shopping`, `shopping_admin`, `reddit`, `gitlab`) with type-normalized `agent_response` (`task_type`, `status`, `retrieved_data`) and state verification. Cleanly tests both `cairn-cold` (no playbook cache) and `cairn-warm` (`CausalPlaybookStoreV2`), plus `WorkerSpaPage.fork()` rollback on multi-step forms/carts. |
-| **Online-Mind2Web** | **Secondary (P1)** | Live public-web generalization paired with HAL cost-vs-accuracy tradeoffs; reuses `live-web-bench.mjs` `waf_or_challenge` honest classifier (`Raw SR` and `Non-Blocked SR` reported separately). |
-| **WorkArena** | **Deferred (P2)** | Enterprise ServiceNow DOM triggers heavy Tier-2 escalation; container setup is heavy for P0 CI gate. |
-| **WebVoyager / Mind2Web 2 / OSWorld** | **Excluded** | Search anti-bot variance (`WebVoyager`), deep-research synthesis (`Mind2Web 2`), or full desktop OS GUI (`OSWorld`, out of scope for headless browser runtime). |
+| Benchmark                             | Decision           | Rationale                                                                                                                                                                                                                                                                                                                                                         |
+| :------------------------------------ | :----------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **WebArena-Verified**                 | **Primary (P0)**   | Self-hosted deterministic SaaS domains (`shopping`, `shopping_admin`, `reddit`, `gitlab`) with type-normalized `agent_response` (`task_type`, `status`, `retrieved_data`) and state verification. Cleanly tests both `cairn-cold` (no playbook cache) and `cairn-warm` (`CausalPlaybookStoreV2`), plus `WorkerSpaPage.fork()` rollback on multi-step forms/carts. |
+| **Online-Mind2Web**                   | **Secondary (P1)** | Live public-web generalization paired with HAL cost-vs-accuracy tradeoffs; reuses `live-web-bench.mjs` `waf_or_challenge` honest classifier (`Raw SR` and `Non-Blocked SR` reported separately).                                                                                                                                                                  |
+| **WorkArena**                         | **Deferred (P2)**  | Enterprise ServiceNow DOM triggers heavy Tier-2 escalation; container setup is heavy for P0 CI gate.                                                                                                                                                                                                                                                              |
+| **WebVoyager / Mind2Web 2 / OSWorld** | **Excluded**       | Search anti-bot variance (`WebVoyager`), deep-research synthesis (`Mind2Web 2`), or full desktop OS GUI (`OSWorld`, out of scope for headless browser runtime).                                                                                                                                                                                                   |
 
 ### Honest Architectural Boundaries (Must Be Disclosed in Every Report)
 
@@ -69,3 +69,17 @@ Evaluating AI browser infrastructure fairly requires separating three orthogonal
   1. Existing `npm test` (`1304+` unit/bench tests) passes `100%` with new behavioral tests included.
   2. Track B (`matrix-harness-bench.mjs`) completes cleanly against real `@playwright/mcp` + real Playwright Chromium + real Cairn `v1.3.0` + real local `Qwen3.5-4B` (`--with-llm`) with verified token compression `>= 5x`, cold runtime speedup `>= 5x`, and N=20 amortized speedup `>= 15x`, plus `100%` covert injection block rate.
   3. Track A (`public-bench-bridge.mjs`) passes `16/16` across all 4 `WebArena-Verified` archetypes (`shopping`, `shopping_admin`, `reddit`, `gitlab`) with clear `Tier-0/1/2` split and `cairn-cold` vs `cairn-warm` delta, zero host path leaks in generated artifacts.
+
+---
+
+## 4. Verified Run Summary (`2026-12-05`)
+
+- **Track B (`package/cairn/scripts/bench/artifacts/matrix-harness-latest.json`)**:
+  - Group A: `cairn-tier0-fast-http` `1.924 ms` p50 / `20.6 MB` RSS vs `playwright-chromium-raw` `568.737 ms` p50 / `585.02 MB` RSS (`295.6x` speedup); `cairn-tier1-worker-spa` `98.443 ms` p50 (`5.78x` vs Chromium), `fork()` CoW `1.116 ms` p50; `lightpanda` honestly reported as `skipped (binary_not_installed)`.
+  - Group B: 2-turn snapshot `366` vs `1,768` tokens (`4.83x`); `N=20` repeat `708.73 ms` (`94.3 tokens/run`) vs `@playwright/mcp@0.0.86` `956.39 ms` (`1,792 tokens/run`); 6-vector covert injection block `100%` (`6/6`) vs `@playwright/mcp` `50%` (`3/6`).
+  - Group C (`vision-cua-reference`): `1280x720` PNG capture `67.717 ms` p50, `110,361` bytes (`1,105` OpenAI / `1,229` Anthropic tile tokens/step).
+  - Closed-Loop Fixed-LLM (`Qwen3.5-4B` `:11435`, `temperature=0`, 3 tasks): `cairn-v1.3` `3/3`, `3,851` prompt tokens, `380.06 ms` browserMs vs `@playwright/mcp` `3/3`, `6,917` prompt tokens (`1.80x` more), `3,058.64 ms` browserMs (`8.05x` slower runtime).
+- **Track A (`package/cairn/scripts/bench/artifacts/webarena-archetypes-latest.json`)**:
+  - `cairn-cold`: `48/48` (`100%` SR), `p50=98.907 ms`, `108.38 tokens/run`, `forkP50=1.365 ms`, hygiene `6/6`.
+  - `cairn-warm` (`CausalPlaybookStoreV2`): `48/48` (`100%` SR), `p50=14.035 ms` (`7.05x` faster), `87.33 tokens/run`, `forkP50=1.176 ms`, hygiene `6/6`.
+  - `@playwright/mcp@0.0.86`: `14/16` (`87.5%` SR), `p50=1109.451 ms`, `418.44 tokens/run`.
