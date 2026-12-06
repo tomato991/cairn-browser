@@ -6,7 +6,12 @@
 // are programming errors and throw TypeError (messages never contain values).
 
 import { execFile } from "node:child_process";
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes,
+} from "node:crypto";
 import { constants } from "node:fs";
 import {
   access,
@@ -21,7 +26,8 @@ import {
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 
-export type CredentialSource = "env" | "secret-tool" | "file";
+export type CredentialSource = "env" | "secret-tool" | "keychain" | "file";
+export type KeychainMode = "auto" | "require" | "off";
 
 export type CredentialStoreOptions = {
   /** Environment to read (default process.env). Also passed to secret-tool. */
@@ -30,8 +36,14 @@ export type CredentialStoreOptions = {
   stateDir?: string;
   /** Path to secret-tool; null disables it; undefined looks it up on PATH. */
   secretToolBin?: string | null;
-  /** secret-tool timeout in ms (default 2000). */
+  /** secret-tool / security timeout in ms (default 2000). */
   secretToolTimeoutMs?: number;
+  /** Path to macOS /usr/bin/security; null disables it; undefined uses /usr/bin/security. */
+  securityBin?: string | null;
+  /** OS keychain mode for master key: "auto" | "require" | "off". */
+  keychain?: KeychainMode;
+  /** Target platform override for testing (default process.platform). */
+  platform?: NodeJS.Platform;
 };
 
 const NAME_RE = /^[A-Za-z0-9._-]+$/;
@@ -78,16 +90,61 @@ function checkValue(value: unknown): asserts value is string {
   }
 }
 
+function pickEnv(env: NodeJS.ProcessEnv, suffix: string): string | undefined {
+  const cairnKey = `CAIRN_${suffix}`;
+  if (Object.hasOwn(env, cairnKey) && env[cairnKey] !== undefined) {
+    return env[cairnKey];
+  }
+  const egoKey = `EGO_${suffix}`;
+  if (Object.hasOwn(env, egoKey) && env[egoKey] !== undefined) {
+    return env[egoKey];
+  }
+  return undefined;
+}
+
+function checkKeychainOption(keychain: unknown): void {
+  if (
+    keychain !== undefined &&
+    keychain !== "auto" &&
+    keychain !== "require" &&
+    keychain !== "off"
+  ) {
+    throw new TypeError(
+      'invalid keychain mode: expected "auto", "require", or "off"',
+    );
+  }
+}
+
+function resolveKeychainMode(
+  o: CredentialStoreOptions,
+  env: NodeJS.ProcessEnv,
+): KeychainMode | null {
+  if (o.keychain !== undefined) return o.keychain;
+  const raw = pickEnv(env, "CREDENTIAL_KEYCHAIN");
+  if (raw === undefined || raw === "") return "auto";
+  const normalized = raw.trim().toLowerCase();
+  if (
+    normalized === "auto" ||
+    normalized === "require" ||
+    normalized === "off"
+  ) {
+    return normalized;
+  }
+  return null;
+}
+
 export function defaultCredentialDir(
   env: NodeJS.ProcessEnv = process.env,
 ): string {
+  const fromEnvDir = pickEnv(env, "CREDENTIAL_DIR");
   return resolve(
-    env.EGO_CREDENTIAL_DIR ??
-      join(
-        env.XDG_STATE_HOME ?? join(homedir(), ".local", "state"),
-        "ego-lite",
-        "credentials",
-      ),
+    fromEnvDir !== undefined && fromEnvDir !== ""
+      ? fromEnvDir
+      : join(
+          env.XDG_STATE_HOME ?? join(homedir(), ".local", "state"),
+          "ego-lite",
+          "credentials",
+        ),
   );
 }
 
@@ -102,14 +159,37 @@ export function credentialEnvName(service: string, field: string): string {
 // ---- env ----------------------------------------------------------------
 
 function fromEnv(service: string, field: string, env: NodeJS.ProcessEnv) {
-  const name = credentialEnvName(service, field);
-  const v = Object.hasOwn(env, name) ? env[name] : undefined;
+  const egoName = credentialEnvName(service, field);
+  const cairnName = `CAIRN_${egoName.slice(4)}`;
+  const v =
+    Object.hasOwn(env, cairnName) && env[cairnName] !== undefined
+      ? env[cairnName]
+      : Object.hasOwn(env, egoName)
+        ? env[egoName]
+        : undefined;
   return typeof v === "string" && v.length > 0 && v.length <= MAX_VALUE
     ? v
     : null;
 }
 
-// ---- secret-tool --------------------------------------------------------
+// ---- OS keychain (secret-tool / security) -------------------------------
+
+const MASTER_SERVICES = ["cairn-master", "ego-lite-master"] as const;
+const MASTER_FIELD = "credkey";
+const MACOS_SECURITY_BIN = "/usr/bin/security";
+
+async function findExecutable(candidates: string[]): Promise<string | null> {
+  for (const c of candidates) {
+    try {
+      if (!(await stat(c)).isFile()) continue;
+      await access(c, constants.X_OK);
+      return c;
+    } catch {
+      /* try next */
+    }
+  }
+  return null;
+}
 
 async function findSecretTool(
   o: CredentialStoreOptions,
@@ -123,16 +203,51 @@ async function findSecretTool(
           .split(":")
           .filter((d) => d && isAbsolute(d))
           .map((d) => join(d, "secret-tool"));
-  for (const c of candidates) {
+  return findExecutable(candidates);
+}
+
+async function findSecurity(o: CredentialStoreOptions): Promise<string | null> {
+  if (o.securityBin === null) return null;
+  const candidate =
+    typeof o.securityBin === "string" ? o.securityBin : MACOS_SECURITY_BIN;
+  return findExecutable([candidate]);
+}
+
+function runKeychainCmd(
+  bin: string,
+  args: string[],
+  o: CredentialStoreOptions,
+  env: NodeJS.ProcessEnv,
+  stdinInput?: string,
+): Promise<{ ok: boolean; stdout: string }> {
+  return new Promise((done) => {
     try {
-      if (!(await stat(c)).isFile()) continue;
-      await access(c, constants.X_OK);
-      return c;
+      const child = execFile(
+        bin,
+        args,
+        {
+          env,
+          timeout: o.secretToolTimeoutMs ?? 2000,
+          killSignal: "SIGKILL",
+          maxBuffer: 64 * 1024,
+          windowsHide: true,
+          encoding: "utf8",
+        },
+        (err, stdout) => {
+          if (err) return done({ ok: false, stdout: "" });
+          done({ ok: true, stdout: String(stdout ?? "") });
+        },
+      );
+      child.stdin?.on("error", () => {});
+      if (stdinInput !== undefined) {
+        child.stdin?.end(stdinInput);
+      } else {
+        child.stdin?.end();
+      }
     } catch {
-      /* try next */
+      done({ ok: false, stdout: "" });
     }
-  }
-  return null;
+  });
 }
 
 async function fromSecretTool(
@@ -143,30 +258,111 @@ async function fromSecretTool(
 ): Promise<string | null> {
   const bin = await findSecretTool(o, env);
   if (!bin) return null;
-  return new Promise((done) => {
-    try {
-      const child = execFile(
-        bin,
-        ["lookup", "service", service, "field", field],
-        {
-          env,
-          timeout: o.secretToolTimeoutMs ?? 2000,
-          killSignal: "SIGKILL",
-          maxBuffer: 64 * 1024,
-          windowsHide: true,
-          encoding: "utf8",
-        },
-        (err, stdout) => {
-          if (err) return done(null);
-          const v = String(stdout).replace(/[\r\n]+$/, "");
-          done(v.length > 0 && v.length <= MAX_VALUE ? v : null);
-        },
-      );
-      child.stdin?.end();
-    } catch {
-      done(null);
-    }
-  });
+  const res = await runKeychainCmd(
+    bin,
+    ["lookup", "service", service, "field", field],
+    o,
+    env,
+  );
+  if (!res.ok) return null;
+  const v = res.stdout.replace(/[\r\n]+$/, "");
+  return v.length > 0 && v.length <= MAX_VALUE ? v : null;
+}
+
+function shouldSkipLinuxMasterKeychain(
+  o: CredentialStoreOptions,
+  env: NodeJS.ProcessEnv,
+  keychainMode: KeychainMode,
+): boolean {
+  return (
+    keychainMode === "auto" &&
+    !env.DBUS_SESSION_BUS_ADDRESS &&
+    o.secretToolBin === undefined
+  );
+}
+
+type KeychainDriver = {
+  findBin: () => Promise<string | null>;
+  lookupArgs: (service: string) => string[];
+  storeCmd: (b64: string) => { args: string[]; stdin: string };
+};
+
+function getKeychainDriver(
+  o: CredentialStoreOptions,
+  env: NodeJS.ProcessEnv,
+  keychainMode: KeychainMode,
+): KeychainDriver | null {
+  const platform = o.platform ?? process.platform;
+  if (platform === "linux") {
+    if (shouldSkipLinuxMasterKeychain(o, env, keychainMode)) return null;
+    return {
+      findBin: () => findSecretTool(o, env),
+      lookupArgs: (svc) => ["lookup", "service", svc, "field", MASTER_FIELD],
+      storeCmd: (b64) => ({
+        args: [
+          "store",
+          "--label=Cairn credential master key",
+          "service",
+          MASTER_SERVICES[0],
+          "field",
+          MASTER_FIELD,
+        ],
+        stdin: `${b64}\n`,
+      }),
+    };
+  }
+  if (platform === "darwin") {
+    return {
+      findBin: () => findSecurity(o),
+      lookupArgs: (svc) => [
+        "find-generic-password",
+        "-s",
+        svc,
+        "-a",
+        MASTER_FIELD,
+        "-w",
+      ],
+      // Interactive stdin mode keeps the base64 master key out of process argv.
+      storeCmd: (b64) => ({
+        args: ["-i"],
+        stdin: `add-generic-password -U -s ${MASTER_SERVICES[0]} -a ${MASTER_FIELD} -w ${b64}\n`,
+      }),
+    };
+  }
+  return null;
+}
+
+async function readMasterKeyFromKeychain(
+  o: CredentialStoreOptions,
+  env: NodeJS.ProcessEnv,
+  keychainMode: KeychainMode,
+): Promise<Buffer | null> {
+  const driver = getKeychainDriver(o, env, keychainMode);
+  if (!driver) return null;
+  const bin = await driver.findBin();
+  if (!bin) return null;
+  for (const svc of MASTER_SERVICES) {
+    const res = await runKeychainCmd(bin, driver.lookupArgs(svc), o, env);
+    if (!res.ok) continue;
+    const key = decodeKey(res.stdout);
+    if (key) return key;
+  }
+  return null;
+}
+
+async function storeMasterKeyInKeychain(
+  key: Buffer,
+  o: CredentialStoreOptions,
+  env: NodeJS.ProcessEnv,
+  keychainMode: KeychainMode,
+): Promise<boolean> {
+  const driver = getKeychainDriver(o, env, keychainMode);
+  if (!driver) return false;
+  const bin = await driver.findBin();
+  if (!bin) return false;
+  const { args, stdin } = driver.storeCmd(key.toString("base64"));
+  const res = await runKeychainCmd(bin, args, o, env, stdin);
+  return res.ok;
 }
 
 // ---- encrypted file -----------------------------------------------------
@@ -175,6 +371,12 @@ type Entry = { iv: string; tag: string; data: string };
 type Store = { version: 1; entries: Record<string, Entry> };
 
 const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
+const MAX_KEY_CACHE_ENTRIES = 64;
+const KEY_CACHE = new Map<string, Promise<Buffer | null>>();
+
+export function clearCredentialKeyCache(): void {
+  KEY_CACHE.clear();
+}
 
 function decodeKey(text: string | undefined): Buffer | null {
   const t = (text ?? "").trim();
@@ -191,11 +393,115 @@ async function readKeyFile(dir: string): Promise<Buffer | null> {
   }
 }
 
-async function loadKey(o: CredentialStoreOptions, env: NodeJS.ProcessEnv) {
-  const fromEnvKey = env.EGO_CREDENTIAL_KEY;
-  if (fromEnvKey !== undefined && fromEnvKey !== "")
-    return decodeKey(fromEnvKey);
-  return readKeyFile(dirOf(o));
+function pickEnvKey(
+  env: NodeJS.ProcessEnv,
+): { name: string; value: string } | null {
+  const cairn = Object.hasOwn(env, "CAIRN_CREDENTIAL_KEY")
+    ? env.CAIRN_CREDENTIAL_KEY
+    : undefined;
+  if (cairn !== undefined) {
+    return cairn !== "" ? { name: "CAIRN_CREDENTIAL_KEY", value: cairn } : null;
+  }
+  const ego = Object.hasOwn(env, "EGO_CREDENTIAL_KEY")
+    ? env.EGO_CREDENTIAL_KEY
+    : undefined;
+  if (ego !== undefined && ego !== "") {
+    return { name: "EGO_CREDENTIAL_KEY", value: ego };
+  }
+  return null;
+}
+
+function buildKeyCacheKey(
+  o: CredentialStoreOptions,
+  env: NodeJS.ProcessEnv,
+  keychainMode: KeychainMode,
+  dir: string,
+): string {
+  const platform = o.platform ?? process.platform;
+  const secretToolBinKey =
+    o.secretToolBin === null
+      ? "null"
+      : typeof o.secretToolBin === "string"
+        ? `bin:${o.secretToolBin}`
+        : `path:${env.PATH ?? ""}`;
+  const securityBinKey =
+    o.securityBin === null
+      ? "null"
+      : typeof o.securityBin === "string"
+        ? `bin:${o.securityBin}`
+        : "default";
+  const hasDbus = env.DBUS_SESSION_BUS_ADDRESS ? "1" : "0";
+  const envKey = pickEnvKey(env);
+  const envKeySha256 = envKey
+    ? createHash("sha256").update(envKey.value, "utf8").digest("hex")
+    : "";
+  return JSON.stringify([
+    dir,
+    platform,
+    keychainMode,
+    secretToolBinKey,
+    securityBinKey,
+    hasDbus,
+    envKeySha256,
+  ]);
+}
+
+function setCachePromise(
+  cacheKey: string,
+  promise: Promise<Buffer | null>,
+): void {
+  if (KEY_CACHE.has(cacheKey)) {
+    KEY_CACHE.delete(cacheKey);
+  } else if (KEY_CACHE.size >= MAX_KEY_CACHE_ENTRIES) {
+    const oldest = KEY_CACHE.keys().next().value;
+    if (oldest !== undefined) KEY_CACHE.delete(oldest);
+  }
+  KEY_CACHE.set(cacheKey, promise);
+}
+
+function setCachedKey(cacheKey: string, key: Buffer): void {
+  setCachePromise(cacheKey, Promise.resolve(Buffer.from(key)));
+}
+
+async function resolveMasterKeyUncached(
+  o: CredentialStoreOptions,
+  env: NodeJS.ProcessEnv,
+  dir: string,
+  keychainMode: KeychainMode,
+): Promise<Buffer | null> {
+  const fromEnvKey = pickEnvKey(env);
+  if (fromEnvKey !== null) return decodeKey(fromEnvKey.value);
+  if (keychainMode !== "off") {
+    const fromKeychain = await readMasterKeyFromKeychain(o, env, keychainMode);
+    if (fromKeychain) return fromKeychain;
+  }
+  if (keychainMode === "require") return null;
+  return readKeyFile(dir);
+}
+
+async function loadKey(
+  o: CredentialStoreOptions,
+  env: NodeJS.ProcessEnv,
+  keychainMode: KeychainMode,
+): Promise<Buffer | null> {
+  const dir = dirOf(o);
+  const cacheKey = buildKeyCacheKey(o, env, keychainMode, dir);
+  const cached = KEY_CACHE.get(cacheKey);
+  if (cached) {
+    KEY_CACHE.delete(cacheKey);
+    KEY_CACHE.set(cacheKey, cached);
+    return cached;
+  }
+  const promise = resolveMasterKeyUncached(o, env, dir, keychainMode).catch(
+    (err) => {
+      if (KEY_CACHE.get(cacheKey) === promise) {
+        KEY_CACHE.delete(cacheKey);
+      }
+      throw err;
+    },
+  );
+  setCachePromise(cacheKey, promise);
+  return promise;
 }
 
 function isEntry(e: unknown): e is Entry {
@@ -278,13 +584,14 @@ async function fromFile(
   field: string,
   o: CredentialStoreOptions,
   env: NodeJS.ProcessEnv,
+  keychainMode: KeychainMode,
 ): Promise<string | null> {
   try {
     const store = await readStore(dirOf(o));
     if (!store) return null;
     const name = entryName(service, field);
     if (!Object.hasOwn(store.entries, name)) return null;
-    const key = await loadKey(o, env);
+    const key = await loadKey(o, env, keychainMode);
     if (!key) return null;
     return decrypt(store.entries[name], key, name);
   } catch {
@@ -317,15 +624,48 @@ async function ensureKey(
   o: CredentialStoreOptions,
   env: NodeJS.ProcessEnv,
   dir: string,
-) {
-  const envKey = env.EGO_CREDENTIAL_KEY;
-  if (envKey !== undefined && envKey !== "") {
-    const k = decodeKey(envKey);
-    if (!k) throw new Error("EGO_CREDENTIAL_KEY must be base64 of 32 bytes");
+  keychainMode: KeychainMode,
+): Promise<Buffer> {
+  const envKey = pickEnvKey(env);
+  if (envKey !== null) {
+    const k = decodeKey(envKey.value);
+    if (!k) throw new Error(`${envKey.name} must be base64 of 32 bytes`);
     return k;
   }
+  const cacheKey = buildKeyCacheKey(o, env, keychainMode, dir);
+  const cachedPromise = KEY_CACHE.get(cacheKey);
+  if (cachedPromise) {
+    const cached = await cachedPromise.catch(() => null);
+    if (cached) {
+      KEY_CACHE.delete(cacheKey);
+      KEY_CACHE.set(cacheKey, cachedPromise);
+      return cached;
+    }
+  }
+  if (keychainMode !== "off") {
+    const fromKeychain = await readMasterKeyFromKeychain(o, env, keychainMode);
+    if (fromKeychain) {
+      setCachedKey(cacheKey, fromKeychain);
+      return fromKeychain;
+    }
+  }
+  if (keychainMode === "require") {
+    const fresh = randomBytes(32);
+    const stored = await storeMasterKeyInKeychain(fresh, o, env, keychainMode);
+    if (!stored) {
+      if (KEY_CACHE.get(cacheKey) === cachedPromise) {
+        KEY_CACHE.delete(cacheKey);
+      }
+      throw new Error("OS keychain required but unavailable");
+    }
+    setCachedKey(cacheKey, fresh);
+    return fresh;
+  }
   const existing = await readKeyFile(dir);
-  if (existing) return existing;
+  if (existing) {
+    setCachedKey(cacheKey, existing);
+    return existing;
+  }
   try {
     await stat(join(dir, KEY_FILE));
     throw new Error("credential key file invalid"); // exists but unusable: never overwrite
@@ -333,6 +673,13 @@ async function ensureKey(
     if ((e as NodeJS.ErrnoException)?.code !== "ENOENT") throw e;
   }
   const fresh = randomBytes(32);
+  if (keychainMode === "auto") {
+    const stored = await storeMasterKeyInKeychain(fresh, o, env, keychainMode);
+    if (stored) {
+      setCachedKey(cacheKey, fresh);
+      return fresh;
+    }
+  }
   try {
     const fh = await open(join(dir, KEY_FILE), "wx", 0o600);
     try {
@@ -342,11 +689,15 @@ async function ensureKey(
     } finally {
       await fh.close();
     }
+    setCachedKey(cacheKey, fresh);
     return fresh;
   } catch (e) {
     if ((e as NodeJS.ErrnoException)?.code === "EEXIST") {
       const raced = await readKeyFile(dir); // another writer created it first
-      if (raced) return raced;
+      if (raced) {
+        setCachedKey(cacheKey, raced);
+        return raced;
+      }
     }
     throw new Error("credential key unavailable");
   }
@@ -360,13 +711,18 @@ async function resolveWithSource(
   o: CredentialStoreOptions,
 ): Promise<{ value: string; source: CredentialSource } | null> {
   checkRef(service, field);
+  checkKeychainOption(o.keychain);
   try {
     const env = o.env ?? process.env;
+    const keychainMode = resolveKeychainMode(o, env);
+    if (keychainMode === null) return null;
     const e = fromEnv(service, field, env);
     if (e !== null) return { value: e, source: "env" };
-    const s = await fromSecretTool(service, field, o, env);
-    if (s !== null) return { value: s, source: "secret-tool" };
-    const f = await fromFile(service, field, o, env);
+    if (keychainMode !== "off" && o.secretToolBin !== null) {
+      const s = await fromSecretTool(service, field, o, env);
+      if (s !== null) return { value: s, source: "secret-tool" };
+    }
+    const f = await fromFile(service, field, o, env, keychainMode);
     if (f !== null) return { value: f, source: "file" };
   } catch {
     /* fail closed */
@@ -400,12 +756,17 @@ export async function setCredential(
   opts: CredentialStoreOptions = {},
 ): Promise<void> {
   checkRef(service, field);
+  checkKeychainOption(opts.keychain);
   checkValue(value);
   const env = opts.env ?? process.env;
+  const keychainMode = resolveKeychainMode(opts, env);
+  if (keychainMode === null) {
+    throw new Error("invalid credential keychain mode");
+  }
   const dir = dirOf(opts);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   await chmod(dir, 0o700);
-  const key = await ensureKey(opts, env, dir);
+  const key = await ensureKey(opts, env, dir, keychainMode);
   // Corrupt/unknown-version files are never overwritten (would destroy other entries).
   const store = (await readStore(dir)) ?? { version: 1 as const, entries: {} };
   const name = entryName(service, field);
