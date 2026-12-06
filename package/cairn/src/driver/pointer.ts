@@ -63,9 +63,7 @@ type ScrollUntilOptions = {
   stallLimit?: number;
 };
 type ScrollUntilCondition =
-  | ((state: ScrollState) => boolean | Promise<boolean>)
-  | string
-  | null;
+  ((state: ScrollState) => boolean | Promise<boolean>) | string | null;
 type MouseEventOptions = Record<string, unknown>;
 
 // Native mouse events are delivered in order by the renderer, so a click needs

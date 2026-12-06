@@ -1017,11 +1017,9 @@ export async function collectDoctorChecks(
     );
   }
 
-  const host = await deps.hostStatus().catch(
-    (): HostStatusResult => ({
-      running: false,
-    }),
-  );
+  const host = await deps.hostStatus().catch((): HostStatusResult => ({
+    running: false,
+  }));
   push(
     "host",
     host.running ? "ok" : "warn",

@@ -1377,8 +1377,7 @@ export class ChromeCdpEngine implements CairnEngine {
     this.#egoRuntime =
       options.egoRuntime ??
       ((globalThis as Record<string, unknown>).ego as
-        | EgoRuntimeLike
-        | undefined);
+        EgoRuntimeLike | undefined);
   }
 
   async createContext(

@@ -696,9 +696,7 @@ async function filterViewport(
           below: Boolean(result?.value?.below),
           loc: result?.value?.loc,
           attrs: result?.value?.attrs as
-            | SnapshotNode["attrs"]
-            | null
-            | undefined,
+            SnapshotNode["attrs"] | null | undefined,
         };
       })
     : [];

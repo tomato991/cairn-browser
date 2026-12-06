@@ -57,10 +57,7 @@ export type PageWaitForLoadStateOptions = {
 };
 
 export type PageGotoWaitUntil =
-  | "commit"
-  | "domcontentloaded"
-  | "load"
-  | "networkidle";
+  "commit" | "domcontentloaded" | "load" | "networkidle";
 
 export type PageNavigationOptions = {
   timeoutMs: number;
