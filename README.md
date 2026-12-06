@@ -283,19 +283,21 @@ cairn schedule next --expr "0 * * * *" --count 3 --json
 cairn schedule tick --dry-run --json
 
 # 5. Encrypted AES-256-GCM session teleportation with PSL-guarded --domain slicing (v1.6.0 + v1.7.0)
-#    Managed .bin bundles avoid plaintext on disk; --domain rejects public suffixes & __Host- downgrade
+#    Managed .bin bundles avoid plaintext on disk; wildcard --domain drops __Host- cookies (use exact --domain app.feishu.cn to preserve __Host-*)
 cat > ./cookies.json <<'JSON'
-{"cookies":[{"name":"__Host-sid","value":"demo","domain":"app.feishu.cn","path":"/","secure":true,"httpOnly":true}],"origins":[]}
+{"cookies":[{"name":"sid","value":"demo","domain":".feishu.cn","path":"/","secure":true,"httpOnly":true}],"origins":[]}
 JSON
 cairn teleport export --domain "*.feishu.cn" --from-json ./cookies.json --bundle feishu-work --yes --json
 cairn teleport inspect --bundle feishu-work --json
 cairn teleport import --bundle feishu-work --domain "*.feishu.cn" --out-json ./restored-session.json --yes --json
 cairn teleport revoke --bundle feishu-work --yes --json
 
-# 6. Sanitized offline snapshot archive, BM25+ search & @id maxTokens context assembly (v1.7.0)
+# 6. Sanitized offline snapshot archive, BM25+ search & @snap_<hex> maxTokens context assembly (v1.7.0)
 cairn archive add --space research --url https://docs.example.com/guide --title "API Guide" --from-file ./guide.md --tag api --json
 cairn archive search --space research --query "rate limit" --snippet --json
-cairn archive context --space research --ref @1 --query "rate limit" --max-tokens 2000 --json
+cairn archive context --space research --query "rate limit" --max-tokens 2000 --json
+# Or pin specific snapshot IDs returned by archive add/list (expected format: @snap_<hex>):
+# cairn archive context --space research --ref @snap_0123456789abcdef --max-tokens 2000 --json
 
 # 7. Hardened multi-format artifact export (CSP HTML, formula-neutralized CSV, JSON, MD) (v1.7.0)
 cairn export --format html --from-json ./rows.json --title "Daily Report" --linkify --out ./report.html --json

@@ -186,7 +186,8 @@ cairn record compile --from-json ./trace.json --id sync-orders --origin https://
 cairn schedule add --name hourly-digest --expr "0 * * * *" --space research --policy read-only --playbook sync-orders --max-steps 25 --json
 cairn teleport export --domain "*.feishu.cn" --from-json ./cookies.json --bundle feishu-work --yes --json
 cairn archive add --space research --url https://docs.example.com/guide --title "API Guide" --from-file ./guide.md --json
-cairn archive context --space research --ref @1 --query "rate limit" --max-tokens 2000 --json
+cairn archive context --space research --query "rate limit" --max-tokens 2000 --json
+# 也可按 archive add/list 返回的 ID 精确引用（格式为 @snap_<hex>）：--ref @snap_0123456789abcdef
 cairn export --format html --from-json ./rows.json --title "Daily Report" --linkify --out ./report.html --json
 ```
 
