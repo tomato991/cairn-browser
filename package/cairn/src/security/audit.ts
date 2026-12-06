@@ -7,6 +7,7 @@ import { constants } from "node:fs";
 import { chmod, mkdir, open, rename, stat, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { redactCredentialRefs, redactSecretValues } from "./action-policy.js";
 
 export type AuditDecision = "allow" | "deny" | "hold";
 export type AuditEntry = {
@@ -75,8 +76,12 @@ export function redactPath(value: string, home = homedir()): string {
   return String(value).replace(new RegExp(`${escaped}(?![\\w.-])`, "g"), "~");
 }
 
-function redactString(value: string, home: string): string {
-  let text = String(value);
+function redactString(
+  value: string,
+  home: string,
+  activeSecrets?: readonly string[],
+): string {
+  let text = redactCredentialRefs(String(value));
   if (/^https?:\/\//i.test(text)) {
     try {
       const url = new URL(text);
@@ -90,38 +95,60 @@ function redactString(value: string, home: string): string {
     }
   }
   text = redactPath(text, home);
+  text = redactCredentialRefs(text);
+  if (activeSecrets && activeSecrets.length > 0) {
+    text = redactSecretValues(text, activeSecrets);
+  }
   const chars = [...text];
   return chars.length > MAX_FIELD_CHARS
     ? chars.slice(0, MAX_FIELD_CHARS).join("")
     : text;
 }
 
-function redactValue(value: unknown, key: string, home: string, depth = 0) {
+function redactValue(
+  value: unknown,
+  key: string,
+  home: string,
+  activeSecrets?: readonly string[],
+  depth = 0,
+) {
   if (SENSITIVE_KEY.test(key)) return "[redacted]";
-  if (typeof value === "string") return redactString(value, home);
+  if (typeof value === "string")
+    return redactString(value, home, activeSecrets);
   if (Array.isArray(value))
     return value
       .slice(0, MAX_ARRAY_ITEMS)
-      .map((item) => redactValue(item, key, home, depth + 1));
+      .map((item) => redactValue(item, key, home, activeSecrets, depth + 1));
   if (value && typeof value === "object" && depth < 4) {
     const output: Record<string, unknown> = {};
     for (const [childKey, child] of Object.entries(value)) {
       if (child === undefined) continue;
-      output[childKey] = redactValue(child, childKey, home, depth + 1);
+      output[childKey] = redactValue(
+        child,
+        childKey,
+        home,
+        activeSecrets,
+        depth + 1,
+      );
     }
     return output;
   }
   return value;
 }
 
-function redactResult(value: unknown, home: string) {
-  if (typeof value === "string") return redactString(value, home);
+function redactResult(
+  value: unknown,
+  home: string,
+  activeSecrets?: readonly string[],
+) {
+  if (typeof value === "string")
+    return redactString(value, home, activeSecrets);
   if (!value || typeof value !== "object") return value;
   const output: Record<string, unknown> = {};
   for (const [key, child] of Object.entries(value)) {
     if (child === undefined) continue;
     if (!RESULT_KEYS.has(key)) continue;
-    output[key] = redactValue(child, key, home);
+    output[key] = redactValue(child, key, home, activeSecrets);
   }
   return output;
 }
@@ -129,15 +156,16 @@ function redactResult(value: unknown, home: string) {
 export function redactEntry(
   entry: Record<string, unknown>,
   home = homedir(),
+  activeSecrets?: readonly string[],
 ): Record<string, unknown> {
   const output: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(entry)) {
     if (value === undefined) continue;
     if (key === "result") {
-      output.result = redactResult(value, home);
+      output.result = redactResult(value, home, activeSecrets);
       continue;
     }
-    output[key] = redactValue(value, key, home);
+    output[key] = redactValue(value, key, home, activeSecrets);
   }
   return output;
 }
@@ -163,6 +191,7 @@ export class AuditLog {
     hashChain?: boolean;
     maxBytes?: number;
     onError?: (error: Error) => void;
+    getActiveSecrets?: () => readonly string[];
   }) {
     this.dir = options.dir;
     this.file = join(options.dir, "audit.jsonl");
@@ -175,9 +204,11 @@ export class AuditLog {
         process.stderr.write(
           `[ego-browser] audit write failed: ${error.message}\n`,
         ));
+    this.getActiveSecrets = options.getActiveSecrets;
   }
 
   private onError: (error: Error) => void;
+  private getActiveSecrets?: () => readonly string[];
 
   async write(
     entry: Omit<AuditEntry, "ts" | "seq" | "tier" | "prev"> &
@@ -193,7 +224,19 @@ export class AuditLog {
           await this.rotate();
           await this.refreshState();
           const home = homedir();
-          const payload = redactEntry(entry as Record<string, unknown>, home);
+          let activeSecrets: readonly string[] | undefined;
+          if (this.getActiveSecrets) {
+            try {
+              activeSecrets = this.getActiveSecrets();
+            } catch {
+              activeSecrets = undefined;
+            }
+          }
+          const payload = redactEntry(
+            entry as Record<string, unknown>,
+            home,
+            activeSecrets,
+          );
           const seq = this.seq + 1;
           const record: Record<string, unknown> = {
             ...payload,

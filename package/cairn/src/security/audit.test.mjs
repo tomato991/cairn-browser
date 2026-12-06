@@ -195,3 +195,56 @@ test("a corrupt audit tail fails closed instead of restarting the chain", async 
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("audit redacts cred:// handles, {{cred:...}} refs, and encoded active secrets before truncation", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "audit-secrets-"));
+  const secret = "SuperSecretValue!@#42";
+  const urlSecret = encodeURIComponent(secret);
+  const b64Secret = Buffer.from(secret, "utf8").toString("base64");
+  const straddling = "x".repeat(250) + secret + "tail";
+  try {
+    const redacted = redactEntry(
+      {
+        action: "submit",
+        origin: `https://app.example/{{cred:gh.pass}}`,
+        reason: `used cred://gh.token and cred://alias with ${urlSecret}`,
+        long: straddling,
+      },
+      homedir(),
+      [secret],
+    );
+    assert.ok(!String(redacted.origin).includes("gh.pass"));
+    assert.equal(
+      redacted.reason,
+      "used cred://*** and cred://*** with [redacted]",
+    );
+    assert.ok(!String(redacted.long).includes("SuperSecret"));
+
+    const log = new AuditLog({
+      dir,
+      tier: "strict",
+      hashChain: true,
+      getActiveSecrets: () => [secret],
+    });
+    await log.write({
+      action: "egress",
+      decision: "deny",
+      origin: `https://evil.example/path/${b64Secret}`,
+      reason: `leaked cred://corp.api_key ${urlSecret}`,
+      result: {
+        ok: false,
+        context: straddling,
+      },
+    });
+    const raw = await readFile(fileAt(dir), "utf8");
+    assert.ok(!raw.includes(secret));
+    assert.ok(!raw.includes(urlSecret));
+    assert.ok(!raw.includes(b64Secret));
+    assert.ok(!raw.includes("SuperSecret"));
+    assert.ok(!raw.includes("corp.api_key"));
+    assert.ok(raw.includes("cred://***"));
+    assert.ok(raw.includes("[redacted]"));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

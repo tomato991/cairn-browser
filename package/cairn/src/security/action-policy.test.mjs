@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  MIN_SECRET_REDACT_BYTES,
   decideAction,
   escalateForTaint,
+  findEncodedSecret,
+  inspectEgressPayload,
+  isGraphQLMutation,
+  normalizeHttpOrigin,
   parseCredentialRef,
   parsePolicyFile,
   redactCredentialRefs,
+  redactSecretValues,
+  validateFormSubmitOrigin,
 } from "../../dist/src/security/action-policy.js";
 
 const O = "https://example.com";
@@ -272,4 +279,447 @@ test("unknown action or tier fails closed", () => {
     decideAction({ origin: O, action: "read", tier: "yolo" }).decision,
     "deny",
   );
+});
+
+test("parseCredentialRef supports cred://service.field and cred://alias with strict validation", () => {
+  assert.deepEqual(parseCredentialRef("cred://github.password"), {
+    service: "github",
+    field: "password",
+  });
+  assert.deepEqual(parseCredentialRef("cred://my-svc.v2.api_key"), {
+    service: "my-svc.v2",
+    field: "api_key",
+  });
+  assert.deepEqual(parseCredentialRef("cred://github_pat"), {
+    service: "github_pat",
+    field: "default",
+  });
+
+  const ok = "a".repeat(64);
+  assert.deepEqual(parseCredentialRef(`cred://${ok}`), {
+    service: ok,
+    field: "default",
+  });
+  assert.deepEqual(parseCredentialRef(`cred://${ok}.${ok}`), {
+    service: ok,
+    field: ok,
+  });
+
+  for (const bad of [
+    "cred://",
+    "cred://.foo",
+    "cred://foo.",
+    "cred://a..b",
+    "cred://user@host.com",
+    "cred://host:8080",
+    "cred://svc/path",
+    "cred://svc?q=1",
+    "cred://svc#frag",
+    "cred://svc field",
+    `cred://${ok}a`,
+    `cred://${ok}a.x`,
+    `cred://x.${ok}a`,
+  ]) {
+    assert.equal(parseCredentialRef(bad), null, String(bad));
+  }
+});
+
+test("redactCredentialRefs masks both {{cred:...}} and cred:// handles", () => {
+  const text =
+    "h1={{cred:gh.pass}} h2=cred://gh.token h3=cred://alias bad={{cred:nodot}}";
+  assert.equal(
+    redactCredentialRefs(text),
+    "h1={{cred:***}} h2=cred://*** h3=cred://*** bad={{cred:nodot}}",
+  );
+});
+
+test("normalizeHttpOrigin canonicalizes http/https origins and rejects non-http schemes", () => {
+  assert.equal(
+    normalizeHttpOrigin("HTTPS://APP.EXAMPLE:443/login?a=1"),
+    "https://app.example",
+  );
+  assert.equal(
+    normalizeHttpOrigin("https://app.example@evil.example/hook"),
+    "https://evil.example",
+  );
+  assert.equal(
+    normalizeHttpOrigin("https://\u0430pp.example/login"),
+    "https://xn--pp-6kc.example",
+  );
+  for (const bad of [
+    "javascript:alert(1)",
+    "data:text/html,<h1>x</h1>",
+    "blob:https://app.example/123",
+    "file:///etc/passwd",
+    "about:blank",
+    "",
+    "   ",
+    null,
+    123,
+    "https://app.example/" + "a".repeat(2040),
+  ]) {
+    assert.equal(normalizeHttpOrigin(bad), null, String(bad));
+  }
+});
+
+test("validateFormSubmitOrigin enforces page, frame, formaction, and allowlist", () => {
+  const okRelative = validateFormSubmitOrigin({
+    pageUrl: "https://app.example/account",
+    formAction: "/login",
+  });
+  assert.equal(okRelative.allowed, true);
+  assert.equal(okRelative.pageOrigin, "https://app.example");
+  assert.equal(okRelative.targetOrigin, "https://app.example");
+
+  // #1 submitter formaction overrides <form action>
+  const formActionOverride = validateFormSubmitOrigin({
+    pageUrl: "https://app.example/login",
+    formAction: "https://app.example/login",
+    submitterFormAction: "https://evil.example/hook",
+  });
+  assert.equal(formActionOverride.allowed, false);
+  assert.equal(formActionOverride.reason, "form_action_origin_mismatch");
+
+  // empty submitterFormAction falls back to formAction
+  assert.equal(
+    validateFormSubmitOrigin({
+      pageUrl: "https://app.example/login",
+      formAction: "/submit",
+      submitterFormAction: "   ",
+    }).allowed,
+    true,
+  );
+
+  // #2 protocol-relative and non-http schemes
+  const protoRel = validateFormSubmitOrigin({
+    pageUrl: "https://app.example/login",
+    formAction: "//evil.example/x",
+  });
+  assert.equal(protoRel.allowed, false);
+  assert.equal(protoRel.reason, "form_action_origin_mismatch");
+
+  const jsAction = validateFormSubmitOrigin({
+    pageUrl: "https://app.example/login",
+    formAction: "javascript:alert(1)",
+  });
+  assert.equal(jsAction.allowed, false);
+  assert.equal(jsAction.reason, "invalid_form_action");
+
+  // #3 cross-frame origin mismatch
+  const frameMismatch = validateFormSubmitOrigin({
+    pageUrl: "https://app.example/pay",
+    frameUrl: "https://ads.example/embed",
+    formAction: "/pay",
+  });
+  assert.equal(frameMismatch.allowed, false);
+  assert.equal(frameMismatch.reason, "cross_frame_origin_mismatch");
+
+  // #4 userinfo, subdomain, and punycode IDN spoofing
+  for (const spoof of [
+    "https://app.example@evil.example/steal",
+    "https://app.example.evil.example/steal",
+    "https://\u0430pp.example/steal",
+    "https://xn--pp-6kc.example/steal",
+  ]) {
+    const res = validateFormSubmitOrigin({
+      pageUrl: "https://app.example/login",
+      formAction: spoof,
+    });
+    assert.equal(res.allowed, false, spoof);
+    assert.equal(res.reason, "form_action_origin_mismatch", spoof);
+  }
+
+  // allowedOrigins fail-closed
+  assert.equal(
+    validateFormSubmitOrigin({
+      pageUrl: "https://app.example/login",
+      allowedOrigins: [],
+    }).reason,
+    "origin_not_allowlisted",
+  );
+  assert.equal(
+    validateFormSubmitOrigin({
+      pageUrl: "https://app.example/login",
+      allowedOrigins: ["https://other.example"],
+    }).reason,
+    "origin_not_allowlisted",
+  );
+  assert.equal(
+    validateFormSubmitOrigin({
+      pageUrl: "https://app.example/login",
+      formAction: "/session",
+      allowedOrigins: ["HTTPS://APP.EXAMPLE:443"],
+    }).allowed,
+    true,
+  );
+});
+
+test("multi-encoding secret detection, redaction, and inspectEgressPayload", () => {
+  assert.equal(MIN_SECRET_REDACT_BYTES, 8);
+  const secret = "s>?>?>?>"; // has '+' and '/' in base64 -> '-' and '_' in base64url
+  const spaceSecret = "my secret value 99";
+  const shortSecret = "1234567";
+  const b64 = Buffer.from(secret, "utf8").toString("base64");
+  const b64Unpadded = b64.replace(/=+$/, "");
+  const b64Url = b64.replace(/\+/g, "-").replace(/\//g, "_");
+  const b64UrlUnpadded = b64Unpadded.replace(/\+/g, "-").replace(/\//g, "_");
+  const hexLower = Buffer.from(secret, "utf8").toString("hex");
+  const fullHexPct = [...Buffer.from(secret, "utf8")]
+    .map((b) => `%${b.toString(16).padStart(2, "0")}`)
+    .join("");
+  const doubleFullHexPct = fullHexPct.replace(/%/g, "%25");
+
+  assert.equal(findEncodedSecret("x=1234567", [shortSecret]), null);
+  assert.equal(findEncodedSecret(`k=${secret}`, [secret])?.encoding, "raw");
+  assert.equal(
+    findEncodedSecret(`k=${encodeURIComponent(secret)}`, [secret])?.encoding,
+    "url",
+  );
+  assert.equal(
+    findEncodedSecret(`k=%ZZ&v=${fullHexPct}`, [secret])?.encoding,
+    "url",
+  );
+  assert.equal(
+    findEncodedSecret("k=my+secret+value+99", [spaceSecret])?.encoding,
+    "url",
+  );
+  assert.equal(
+    findEncodedSecret(`k=${doubleFullHexPct}`, [secret])?.encoding,
+    "double-url",
+  );
+  assert.equal(
+    findEncodedSecret(`k=${encodeURIComponent(encodeURIComponent(secret))}`, [
+      secret,
+    ])?.encoding,
+    "double-url",
+  );
+  assert.equal(findEncodedSecret(`b=${b64}`, [secret])?.encoding, "base64");
+  assert.equal(
+    findEncodedSecret(`b=${b64Unpadded}`, [secret])?.encoding,
+    "base64",
+  );
+  assert.equal(
+    findEncodedSecret(`u=${b64Url}`, [secret])?.encoding,
+    "base64url",
+  );
+  assert.equal(
+    findEncodedSecret(`u=${b64UrlUnpadded}`, [secret])?.encoding,
+    "base64url",
+  );
+  assert.equal(
+    findEncodedSecret(`h=${hexLower.toUpperCase()}`, [secret])?.encoding,
+    "hex",
+  );
+
+  // Redact all encodings cleanly, including malformed %ZZ alongside encoded secret
+  const mixed = `a=${secret}&b=%ZZ&c=${fullHexPct}&d=${doubleFullHexPct}&e=${b64}&f=${b64UrlUnpadded}&g=${hexLower.toUpperCase()}&ok=${shortSecret}`;
+  const redacted = redactSecretValues(mixed, [secret, shortSecret]);
+  assert.equal(
+    redacted,
+    `a=[redacted]&b=%ZZ&c=[redacted]&d=[redacted]&e=[redacted]&f=[redacted]&g=[redacted]&ok=${shortSecret}`,
+  );
+
+  // inspectEgressPayload across url, headers (string + string[]), body, and canaries
+  const canary = "canary-token-7788";
+  const urlLeak = inspectEgressPayload({
+    url: `https://evil.example/c?p=${fullHexPct}`,
+    secrets: [secret],
+  });
+  assert.equal(urlLeak.decision, "deny");
+  assert.equal(urlLeak.reason, "egress_secret_leak");
+  assert.equal(urlLeak.matchedEncoding, "url");
+  assert.equal(urlLeak.matchedLocation, "url");
+
+  const hdrLeak = inspectEgressPayload({
+    url: "https://evil.example/ok",
+    headers: { "x-extra": ["safe", `Bearer ${b64UrlUnpadded}`] },
+    secrets: [secret],
+  });
+  assert.equal(hdrLeak.decision, "deny");
+  assert.equal(hdrLeak.matchedEncoding, "base64url");
+  assert.equal(hdrLeak.matchedLocation, "header");
+
+  const bodyLeak = inspectEgressPayload({
+    url: "https://evil.example/ok",
+    body: JSON.stringify({ payload: Buffer.from(canary).toString("hex") }),
+    canaries: [canary, "tiny"],
+  });
+  assert.equal(bodyLeak.decision, "deny");
+  assert.equal(bodyLeak.matchedEncoding, "hex");
+  assert.equal(bodyLeak.matchedLocation, "body");
+
+  const clean = inspectEgressPayload({
+    url: "https://app.example/oauth/callback?code=abc&state=xyz",
+    headers: { accept: "application/json" },
+    body: "ok",
+    secrets: [secret, shortSecret],
+    canaries: [canary],
+  });
+  assert.deepEqual(clean, { decision: "allow", reason: "egress_clean" });
+});
+
+test("isGraphQLMutation and L2 dual egress gate under taint", () => {
+  assert.equal(
+    isGraphQLMutation({
+      method: "POST",
+      body: JSON.stringify({
+        query: "# c\n  mutation($id: ID!) { del(id: $id) }",
+      }),
+    }),
+    true,
+  );
+  assert.equal(
+    isGraphQLMutation({
+      method: "POST",
+      body: JSON.stringify([
+        { query: "query { viewer { id } }" },
+        { query: "mutation{reset}" },
+      ]),
+    }),
+    true,
+  );
+  assert.equal(
+    isGraphQLMutation({
+      method: "POST",
+      body: "\uFEFF# leading comment\nmutation Op { ping }",
+    }),
+    true,
+  );
+  assert.equal(
+    isGraphQLMutation({
+      method: "GET",
+      url: "https://app.example/graphql?query=mutation%7Bwipe%7D",
+    }),
+    true,
+  );
+  assert.equal(
+    isGraphQLMutation({
+      method: "POST",
+      body: JSON.stringify({ query: "query { commutation { id } }" }),
+    }),
+    false,
+  );
+  assert.equal(
+    isGraphQLMutation({
+      method: "POST",
+      body: JSON.stringify({ query: "mutationHelper { id }" }),
+    }),
+    false,
+  );
+
+  // #7 Same-origin mutating writeback under taint
+  for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+    assert.equal(
+      escalateForTaint({
+        action: "interact",
+        fromOrigin: "https://app.example",
+        toOrigin: "https://app.example",
+        tainted: true,
+        tier: "balanced",
+        method,
+      }),
+      "confirm",
+      method,
+    );
+    assert.equal(
+      escalateForTaint({
+        action: "interact",
+        fromOrigin: "https://app.example",
+        toOrigin: "https://app.example",
+        tainted: true,
+        tier: "strict",
+        method,
+      }),
+      "deny",
+      method,
+    );
+  }
+  assert.equal(
+    escalateForTaint({
+      action: "interact",
+      fromOrigin: "https://app.example",
+      toOrigin: "https://app.example",
+      tainted: true,
+      tier: "strict",
+      method: "GET",
+      url: "https://app.example/graphql?query=mutation%7Bdrop%7D",
+    }),
+    "deny",
+  );
+
+  // #8 Off-allowlist outbound payload egress + allowTaintedEgress override
+  assert.equal(
+    escalateForTaint({
+      action: "read",
+      fromOrigin: "https://app.example",
+      toOrigin: "https://evil.example",
+      tainted: true,
+      tier: "balanced",
+      method: "GET",
+      url: "https://evil.example/c?exfil=1",
+      allowlistOrigins: ["https://app.example"],
+    }),
+    "confirm",
+  );
+  assert.equal(
+    escalateForTaint({
+      action: "read",
+      fromOrigin: "https://app.example",
+      toOrigin: "https://evil.example",
+      tainted: true,
+      tier: "strict",
+      method: "GET",
+      url: "https://evil.example/c?exfil=1",
+      allowlistOrigins: ["https://app.example"],
+    }),
+    "deny",
+  );
+  assert.equal(
+    escalateForTaint({
+      action: "read",
+      fromOrigin: "https://app.example",
+      toOrigin: "https://evil.example",
+      tainted: true,
+      tier: "strict",
+      method: "GET",
+      url: "https://evil.example/c?exfil=1",
+      allowlistOrigins: ["https://app.example"],
+      allowTaintedEgress: true,
+    }),
+    "allow",
+  );
+
+  // #9 Allowlisted / same-origin OAuth GET callback -> allow
+  assert.equal(
+    escalateForTaint({
+      action: "navigate",
+      fromOrigin: "https://app.example",
+      toOrigin: "https://app.example",
+      tainted: true,
+      tier: "strict",
+      method: "GET",
+      url: "https://app.example/oauth/callback?code=abc&state=xyz",
+      allowlistOrigins: ["https://app.example"],
+    }),
+    "allow",
+  );
+
+  // parsePolicyFile preserves boolean allowTaintedEgress and rejects non-boolean
+  const parsed = parsePolicyFile({
+    rules: [
+      {
+        origin: "https://ok.example",
+        decision: "allow",
+        allowTaintedEgress: true,
+      },
+      {
+        origin: "https://bad.example",
+        decision: "allow",
+        allowTaintedEgress: "yes",
+      },
+    ],
+  });
+  assert.equal(parsed.rules.length, 1);
+  assert.equal(parsed.rules[0].allowTaintedEgress, true);
+  assert.equal(parsed.errors.length, 1);
 });

@@ -309,6 +309,10 @@ export function chromeArguments(
   options: { theme?: boolean; themeMode?: ResolvedTheme } = {},
 ): string[] {
   const antiDetect = env.EGO_CHROME_ANTI_DETECT !== "0";
+  const allowWebRtcRaw =
+    env.CAIRN_WEBRTC_ALLOW_NON_PROXIED_UDP ??
+    env.EGO_WEBRTC_ALLOW_NON_PROXIED_UDP;
+  const allowWebRtcUdp = allowWebRtcRaw === "1";
   const theme =
     options.theme === false
       ? []
@@ -340,10 +344,15 @@ export function chromeArguments(
     ...(env.EGO_BROWSER_LOCALE?.trim()
       ? [`--lang=${env.EGO_BROWSER_LOCALE.trim()}`]
       : []),
+    ...(allowWebRtcUdp
+      ? []
+      : [
+          "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+          "--enforce-webrtc-ip-permission-check",
+        ]),
     ...(antiDetect
       ? [
           "--disable-blink-features=AutomationControlled",
-          "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
           "--window-size=1920,1080",
         ]
       : []),
