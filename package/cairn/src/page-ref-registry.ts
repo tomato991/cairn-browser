@@ -361,20 +361,18 @@ export function normalizeRefOrigin(
   if (typeof raw !== "string") return undefined;
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
-  if (/^https?:\/\//i.test(trimmed)) {
-    try {
-      const parsed = new URL(trimmed);
-      if (
-        (parsed.protocol === "http:" || parsed.protocol === "https:") &&
-        parsed.origin !== "null"
-      ) {
-        return parsed.origin;
-      }
-    } catch {
-      // Preserve non-empty opaque or unparseable origin strings verbatim.
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      parsed.origin !== "null"
+    ) {
+      return parsed.origin;
     }
+  } catch {
+    return undefined;
   }
-  return trimmed;
+  return undefined;
 }
 
 export function parseEpochRef(
@@ -412,15 +410,15 @@ export function verifyRefEpochAndOrigin(
   const currentOrigin = normalizeRefOrigin(opts.currentOrigin);
   if (
     meta.staleReason === "origin_changed" ||
-    (expectedOrigin !== undefined &&
-      currentOrigin !== undefined &&
-      expectedOrigin !== currentOrigin)
+    (meta.origin !== undefined && expectedOrigin === undefined) ||
+    (opts.currentOrigin !== undefined &&
+      (currentOrigin === undefined || expectedOrigin !== currentOrigin))
   ) {
     return { ok: false, reason: "origin_changed" };
   }
   if (!meta.active) return { ok: false, reason: "inactive" };
   if (opts.expectedEpoch !== undefined) {
-    const refEpoch = meta.snapshotEpoch ?? opts.currentEpoch;
+    const refEpoch = meta.snapshotEpoch;
     if (refEpoch === undefined || refEpoch !== opts.expectedEpoch) {
       return { ok: false, reason: "epoch_mismatch" };
     }

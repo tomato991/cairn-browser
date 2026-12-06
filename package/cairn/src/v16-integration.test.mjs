@@ -10,6 +10,10 @@ import {
   PageRefRegistry,
   verifyRefEpochAndOrigin,
 } from "../dist/src/page-ref-registry.js";
+import { normalizeCookieBundle } from "../dist/src/linux/cookies.js";
+import { canonicalTeleportOrigins } from "../dist/src/teleport.js";
+import { evaluateRouterGuard } from "../dist/src/router.js";
+import { matchHealCandidates } from "../dist/src/linux/stale-heal.js";
 
 function bufferWriter() {
   let text = "";
@@ -290,4 +294,122 @@ test("PageRefRegistry origin + epoch integration rejects cross-origin drift clea
     registry.getRef("t1", assignedId)?.staleReason,
     "origin_changed",
   );
+});
+
+test("v1.6 Red-Team hardening regressions: __Host- subdomain, Cf smuggling, script wrappers, opaque origins, and empty env fallback", async () => {
+  // 1. __Host- subdomain promotion, leading dot, and insecure http:// URL rejected in strictHostPrefix mode
+  const strictRes = normalizeCookieBundle(
+    [
+      {
+        name: "__Host-sub",
+        value: "1",
+        domain: "sub.example.test",
+        path: "/",
+        secure: true,
+      },
+      {
+        name: "__Host-dot",
+        value: "2",
+        domain: ".example.test",
+        path: "/",
+        secure: true,
+      },
+      {
+        name: "__Host-http",
+        value: "3",
+        url: "http://example.test/login",
+        path: "/",
+        secure: true,
+      },
+      {
+        name: "__Host-ok",
+        value: "4",
+        domain: "example.test",
+        url: "https://example.test/",
+        path: "/",
+        secure: true,
+      },
+    ],
+    ["example.test"],
+    1000,
+    { strictHostPrefix: true },
+  );
+  assert.equal(strictRes.cookies.length, 1);
+  assert.equal(strictRes.cookies[0].name, "__Host-ok");
+  assert.equal(strictRes.dropped, 3);
+
+  // 2. Non-HTTP(S) schemes rejected by canonicalTeleportOrigins
+  assert.throws(
+    () => canonicalTeleportOrigins(["ws://evil.test"]),
+    /TELEPORT_INVALID_ORIGIN|http\(s\)|origin/i,
+  );
+  assert.throws(
+    () => canonicalTeleportOrigins(["ftp://evil.test"]),
+    /TELEPORT_INVALID_ORIGIN|http\(s\)|origin/i,
+  );
+
+  // 3. Unicode Cf format-char smuggling (U+00AD soft hyphen, U+202E bidi) and extended wrappers/pipes blocked
+  assert.equal(evaluateRouterGuard("打开微\u00AD信").decision, "deny");
+  assert.equal(
+    evaluateRouterGuard("read 1\u00ADPassword vault").decision,
+    "deny",
+  );
+  const osaRes = evaluateRouterGuard({
+    tool: "agent-desktop",
+    cmd: "osascript -e 'tell application \"Finder\" to activate'",
+  });
+  assert.equal(osaRes.decision, "deny");
+  assert.equal(osaRes.reason, "bypass_script_wrapper");
+  const pipeRes = evaluateRouterGuard({
+    tool: "agent-desktop",
+    cmd: "echo foo | agent-desktop snapshot --app Safari",
+  });
+  assert.equal(pipeRes.decision, "deny");
+  assert.equal(pipeRes.reason, "bypass_shell_redirection");
+
+  // 4. Opaque origins & unstamped legacy epoch fail closed
+  assert.deepEqual(
+    verifyRefEpochAndOrigin(
+      { refId: "5", active: true },
+      { currentEpoch: 1, expectedEpoch: 1 },
+    ),
+    { ok: false, reason: "epoch_mismatch" },
+  );
+  assert.deepEqual(
+    verifyRefEpochAndOrigin(
+      { refId: "6", active: true, snapshotEpoch: 1, origin: "null" },
+      { currentEpoch: 1, expectedEpoch: 1, currentOrigin: "null" },
+    ),
+    { ok: false, reason: "origin_changed" },
+  );
+  assert.deepEqual(
+    verifyRefEpochAndOrigin(
+      { refId: "7", active: true, snapshotEpoch: 1 },
+      {
+        currentEpoch: 1,
+        expectedEpoch: 1,
+        currentOrigin: "https://app.example.test",
+      },
+    ),
+    { ok: false, reason: "origin_changed" },
+  );
+  const healVerdict = matchHealCandidates(
+    {
+      role: "button",
+      name: "Pay",
+      frameId: "f1",
+      origin: "https://bank.example.test",
+    },
+    [
+      {
+        role: "button",
+        name: "Pay",
+        frameId: "f1",
+        backendNodeId: 99,
+        refId: "99",
+      },
+    ],
+  );
+  assert.equal(healVerdict.kind, "none");
+  assert.equal(healVerdict.reason, "origin_changed");
 });

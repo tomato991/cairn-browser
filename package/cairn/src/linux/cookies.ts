@@ -74,11 +74,33 @@ function domainAllowed(domain: string, whitelist: string[]): boolean {
   });
 }
 
-function extractCookieHosts(raw: {
-  domain?: unknown;
-  url?: unknown;
-  origin?: unknown;
-}): { hosts: string[]; invalidUrl: boolean } {
+function isLoopbackHost(host: string): boolean {
+  const normalized = stripBrackets(host.toLowerCase());
+  return (
+    normalized === "localhost" ||
+    normalized === "127.0.0.1" ||
+    normalized === "::1"
+  );
+}
+
+function exactHostAllowed(domain: string, whitelist: string[]): boolean {
+  if (!whitelist.length) return true;
+  const host = stripBrackets(domain.toLowerCase());
+  if (!host || host.startsWith(".")) return false;
+  return whitelist.some((allowed) => {
+    const item = stripBrackets(allowed.replace(/^\./, "").toLowerCase());
+    return host === item;
+  });
+}
+
+function extractCookieHosts(
+  raw: {
+    domain?: unknown;
+    url?: unknown;
+    origin?: unknown;
+  },
+  requireSecureUrl = false,
+): { hosts: string[]; invalidUrl: boolean } {
   const hosts: string[] = [];
   let invalidUrl = false;
   if (typeof raw.domain === "string" && raw.domain.trim()) {
@@ -90,7 +112,11 @@ function extractCookieHosts(raw: {
     if (!trimmed) continue;
     try {
       const parsed = new URL(trimmed);
-      if (parsed.hostname) hosts.push(parsed.hostname);
+      const secureProtocolOk =
+        !requireSecureUrl ||
+        parsed.protocol === "https:" ||
+        (parsed.protocol === "http:" && isLoopbackHost(parsed.hostname));
+      if (parsed.hostname && secureProtocolOk) hosts.push(parsed.hostname);
       else invalidUrl = true;
     } catch {
       invalidUrl = true;
@@ -142,7 +168,11 @@ export function normalizeCookieBundle(
       continue;
     }
     const isHostPrefix = name.startsWith("__Host-");
-    const sourceInfo = isHostPrefix ? extractCookieHosts(cookie) : undefined;
+    const rawDomainTrimmed =
+      typeof cookie.domain === "string" ? cookie.domain.trim() : "";
+    const sourceInfo = isHostPrefix
+      ? extractCookieHosts(cookie, strictHostPrefix)
+      : undefined;
     if (isHostPrefix) {
       secure = true;
       path = "/";
@@ -153,9 +183,10 @@ export function normalizeCookieBundle(
     if (strictHostPrefix && domains.length > 0) {
       if (isHostPrefix) {
         if (
+          rawDomainTrimmed.startsWith(".") ||
           sourceInfo!.invalidUrl ||
           sourceInfo!.hosts.length === 0 ||
-          !sourceInfo!.hosts.every((host) => domainAllowed(host, domains))
+          !sourceInfo!.hosts.every((host) => exactHostAllowed(host, domains))
         ) {
           dropped += 1;
           continue;

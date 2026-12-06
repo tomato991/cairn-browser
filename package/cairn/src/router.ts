@@ -353,13 +353,17 @@ function parseExplicitUrlHost(rawUrl: string): string | null {
  * characters cannot concatenate into false positives while leaving any separate
  * blocked term in mixed-target inputs exposed for matching.
  */
+function sanitizeSurfaceText(text: string): string {
+  return text.normalize("NFKC").replace(/\p{Cf}/gu, "");
+}
+
 function maskAllowedTerms(text: string, config: BlockedSurfacesConfig): string {
   const terms = [...config.allowedTerms, ...config.allowedBundles]
-    .map((t) => t.normalize("NFKC").trim())
+    .map((t) => sanitizeSurfaceText(t).trim())
     .filter((t) => t.length > 0)
     .sort((a, b) => b.length - a.length);
 
-  let masked = text.normalize("NFKC");
+  let masked = sanitizeSurfaceText(text);
   for (const term of terms) {
     const regex = buildTermRegex(term);
     if (regex) {
@@ -582,7 +586,11 @@ function checkDesktopCommandGuards(
     /(?<![a-z0-9_-])(?:\/[^\s]*\/)?python3?(?:\.\d+)?\s+(?:-[a-z]+\s+)*-[a-z]*c\b/i.test(
       cmdText,
     ) ||
-    /(?<![a-z0-9_-])(?:\/[^\s]*\/)?node\s+(?:-[a-z-]+\s+)*(?:-e|--eval(?:=|\s))/i.test(
+    /(?<![a-z0-9_-])(?:\/[^\s]*\/)?(?:node|perl|ruby|osascript)\s+(?:-[a-z-]+\s+)*(?:-[eE]|--eval(?:=|\s))/i.test(
+      cmdText,
+    ) ||
+    /(?<![a-z0-9_-])(?:\/[^\s]*\/)?php\s+(?:-[a-z]+\s+)*-r\b/i.test(cmdText) ||
+    /(?<![a-z0-9_-])(?:\/[^\s]*\/)?(?:pwsh|powershell)\s+(?:-[a-z-]+\s+)*(?:-c|-command)\b/i.test(
       cmdText,
     ) ||
     /\beval\s+/i.test(cmdText)
@@ -592,6 +600,15 @@ function checkDesktopCommandGuards(
       tier: "blocked",
       reason: "bypass_script_wrapper",
       matchedRule: "script_wrapper",
+    };
+  }
+
+  if (/(?<!\|)\|(?!\|)|</.test(cmdText)) {
+    return {
+      decision: "deny",
+      tier: "blocked",
+      reason: "bypass_shell_redirection",
+      matchedRule: "shell_pipe_or_redirect",
     };
   }
 

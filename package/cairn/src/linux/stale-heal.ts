@@ -52,9 +52,11 @@ function isOriginMismatch(
   targetOrigin: string | undefined,
   refOrigin: string | undefined,
 ): boolean {
-  if (!targetOrigin) return false;
+  if (targetOrigin === undefined) return false;
+  const normalizedTarget = normalizeRefOrigin(targetOrigin);
   const candidateOrigin = normalizeRefOrigin(refOrigin);
-  return candidateOrigin !== undefined && candidateOrigin !== targetOrigin;
+  if (!normalizedTarget || !candidateOrigin) return true;
+  return candidateOrigin !== normalizedTarget;
 }
 
 function hasInFrameOriginMismatch(
@@ -62,7 +64,7 @@ function hasInFrameOriginMismatch(
   refs: HealRef[],
   targetOrigin: string | undefined,
 ): boolean {
-  if (!targetOrigin) return false;
+  if (targetOrigin === undefined) return false;
   const targetFrame = entryFrameId(entry);
   return refs.some(
     (ref) =>
@@ -78,7 +80,7 @@ export function matchStaleCandidates(
   refs: HealRef[],
 ): HealMatch[] {
   const targetFrame = entryFrameId(entry);
-  const targetOrigin = normalizeRefOrigin(entry.origin);
+  const targetOrigin = entry.origin;
   const unique = new Map<string, HealMatch>();
   for (const ref of refs) {
     if (ref.frameProvenance === "unknown") continue;
@@ -131,7 +133,7 @@ export function matchHealCandidates(
   entry: HealEntry,
   refs: HealRef[],
 ): HealVerdict {
-  const targetOrigin = normalizeRefOrigin(entry.origin);
+  const targetOrigin = entry.origin;
   const noneVerdict = (): HealVerdict =>
     hasInFrameOriginMismatch(entry, refs, targetOrigin)
       ? { kind: "none", reason: "origin_changed" }

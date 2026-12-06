@@ -412,7 +412,7 @@ test("validatePageRefState preserves legacy states and rejects invalid epoch or 
   }
 });
 
-test("normalizeRefOrigin canonicalizes http/https and preserves opaque origins", () => {
+test("normalizeRefOrigin canonicalizes http/https and rejects opaque origins", () => {
   assert.equal(
     normalizeRefOrigin("HTTPS://Sub.Example.COM:443/path?a=1"),
     "https://sub.example.com",
@@ -425,8 +425,9 @@ test("normalizeRefOrigin canonicalizes http/https and preserves opaque origins",
     normalizeRefOrigin("https://Example.COM:8443/api"),
     "https://example.com:8443",
   );
-  assert.equal(normalizeRefOrigin("about:blank"), "about:blank");
-  assert.equal(normalizeRefOrigin("null"), "null");
+  assert.equal(normalizeRefOrigin("about:blank"), undefined);
+  assert.equal(normalizeRefOrigin("null"), undefined);
+  assert.equal(normalizeRefOrigin("data:text/html,hi"), undefined);
   assert.equal(normalizeRefOrigin("   "), undefined);
   assert.equal(normalizeRefOrigin(undefined), undefined);
 });

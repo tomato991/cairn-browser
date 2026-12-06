@@ -632,7 +632,7 @@ export class LinuxHost {
   private instanceStarting = new Map<string, Promise<any>>();
   private instanceRestarting = new Map<string, Promise<void>>();
   private readonly profileIsolation =
-    (process.env.CAIRN_PROFILE_ISOLATION ??
+    (process.env.CAIRN_PROFILE_ISOLATION ||
       process.env.EGO_PROFILE_ISOLATION) === "1";
 
   get chrome(): ChromeInstance {
@@ -2871,7 +2871,7 @@ export class LinuxHost {
       ).length;
       let effectiveTabLimit = limits.tabs;
       const elasticEnabled =
-        (process.env.CAIRN_ELASTIC_TABS ?? process.env.EGO_ELASTIC_TABS) ===
+        (process.env.CAIRN_ELASTIC_TABS || process.env.EGO_ELASTIC_TABS) ===
         "1";
       if (elasticEnabled) {
         const lastSampled = this.memorySampledAt.get(space.id);
@@ -2880,7 +2880,7 @@ export class LinuxHost {
             ? await this.sampleMemory(space)
             : (this.memoryBytes.get(space.id) ?? null);
         const rawMax = Number(
-          process.env.CAIRN_ELASTIC_MAX_TABS ??
+          process.env.CAIRN_ELASTIC_MAX_TABS ||
             process.env.EGO_ELASTIC_MAX_TABS,
         );
         const decision = resolveElasticTabLimit(limits, sampledBytes, {

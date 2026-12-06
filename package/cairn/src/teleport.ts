@@ -254,13 +254,13 @@ export function canonicalTeleportOrigins(
         "origin host contains disallowed characters",
       );
     }
-    if (
+    const isLoopbackHttp =
       parsed.protocol === "http:" &&
-      !LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())
-    ) {
+      LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase());
+    if (parsed.protocol !== "https:" && !isLoopbackHttp) {
       throw teleportError(
         "TELEPORT_INVALID_ORIGIN",
-        "non-loopback http:// origins are not allowed for teleport",
+        "only https:// or loopback http:// origins are allowed for teleport",
       );
     }
     seen.add(key);
