@@ -220,60 +220,189 @@ args = ["mcp"]
 ## 社区高频实战应用方案（从 ego-lite 生态到 Cairn v1.7.0 全面升级）
 
 <p align="center">
-  <img src="docs/assets/cairn-community-playbooks.svg" alt="Cairn v1.7.0 社区高频实战应用方案与零信任升级全景图" width="100%" />
+  <img src="docs/assets/cairn-24-scenarios-landscape.svg" alt="Cairn v1.7.0 6 大垂直领域 24 个社区高频实战应用方案全景图" width="100%" />
 </p>
 
-中文与全球 X / AI Agent 开发者社区围绕 `ego-browser` / `ego-lite` 沉淀了大量高频自动化范式，以摆脱空 Profile 频繁重登与高延迟截图 VLM 循环；当工作流进入 Linux 服务器、多租户隔离或无人值守定时生产环境时，可直接平滑升级至 **Cairn `v1.7.0`**（`ego-browser` 命令行入口与 `skills/ego-browser` 契约完全保持兼容）。
+在中文与全球 X（Twitter）AI Agent 开发者社区，以及 **Claude Code**、**Codex**、**Cursor**、**OpenClaw**、**Antigravity** 终端智能体用户群中，开发者广泛采用 `ego-lite` / `ego-browser` 工作流，将封闭、无公开 API 且需登录的网页应用转化为可编程的本地流水线，摆脱脆弱的空 Profile 脚本与昂贵的截屏 VLM 循环。当这些工作流进入 Linux 服务器、多账号并发运营或无人值守定时生产环境时，**Cairn `v1.7.0`** 提供零改动平滑升级（`ego-browser` 命令行别名与 `cairn` 完全一致），原生补齐域名级会话隔离、隐蔽提示词注入清洗与确定性自愈回放。
 
-### 为什么开发者选择 `ego-lite` 范式并升级至 Cairn `v1.7.0`
+### 8 大高 ROI 社区焦点场景精选
+
+| 排名与编号 | 场景名称与社区切入点 | 为什么本地已登录隔离 Space 不可替代 | Cairn `v1.7.0` 零信任能力升级 |
+| :--- | :--- | :--- | :--- |
+| **#1 `[S21]`** | **无 API 网页 AI 创作批处理队列**（即梦 / 可灵 / Midjourney / Suno） | 大量 AI 图像/视频/音频工具仅提供网页积分队列而无公开 API，人工逐条粘贴提示词难以批量迭代。 | 多路隔离 `taskSpace()` 并发跟踪生成队列；账号确认前通过 `await task.handOff()` 暂停，`task.finish({ keep })` 保留成片下载标签页。 |
+| **#2 `[S01]`** | **X 书签 -> 本地 BM25+ / Obsidian 知识库**（`X` / `Markdown`） | 上千条高质量书签沉睡在 X 登录墙之后，公开 API 费用高昂且容易丢失完整串文语境。 | `cairn teleport --domain x.com` 仅迁徙 `x.com` 单域会话 + `6/6` 隐蔽注入清洗拦截恶意评论 + `cairn archive` 构建可检索的 BM25+ `@snap_<hex>` 记忆库。 |
+| **#3 `[S09]`** | **10-Space 独立开发 SaaS 冷启动导航站批量提交**（发布目录 / 表单） | 独立开发者每次发布新产品需在 50+ 导航站重复填写名称、标语、截图与链接，耗时琐碎。 | `c8 Profile x Space` 物理隔离（`29.85 ops/s`）并行预填草稿；`HostWriteBarrier` 配合 `task.handOff()` 确保最终提交必须经人工确认。 |
+| **#4 `[S17]`** | **Claude Code / Codex 实时前端自测与修复闭环**（`localhost` / 测试环境） | 编码智能体若无法读取真实 DOM 状态，极易陷入盲改循环或受困于缓慢的桌面截屏 CUA。 | 原生 Linux `x86_64` `cairn nodejs` / `ego-browser nodejs` 交互快照（两轮提取实测 `773 tok`）+ `cairn record compile` 固化零明文回归剧本（`1,441/1,441` 项测试通过）。 |
+| **#5 `[S16]`** | **月末多平台账单发票拉取与安全 CSV 对账**（`Stripe` / 云账单 / 广告后台） | 财务与运营每月底需登录 6–10 个计费控制台整理对账单；原始买家/商户备注还可能暗藏 Excel 公式注入。 | 域名级 `cairn teleport --domain` 最小权限计费会话 + `cairn export --format csv --strict-csv-numbers --bom`（RFC-4180 公式中和）+ 严格 CSP HTML 对账单。 |
+| **#6 `[S03]`** | **小红书爆文与评论区用户痛点聚类**（小红书 / RedNote） | 真实消费反馈与细分产品吐槽深藏在已登录笔记详情与动态加载评论区中。 | 单域迁徙隔绝个人其他站点 Cookie + `6/6` 隐蔽注入门禁清洗恶意评论文本 + 结构化安全导出供本地聚类分析。 |
+| **#7 `[S20]`** | **招聘多关键词批量初筛与候选人简报**（BOSS 直聘 / LinkedIn / Wellfound） | 创始人与招聘负责人常需跨多组关键词手动点开数十个已登录简历标签页做横向对比。 | 隔离 `taskSpace()` 在单次 `cairn nodejs` 批次中提取标准化候选人简报；任何对外沟通均由 `task.handOff()` 交回人工把关。 |
+| **#8 `[S05]`** | **Polymarket 盘口赔率与 X/Reddit 舆情交叉简报**（`Polymarket` + `X` + `Reddit`） | 预测市场赔率常随垂直社区风向异动，需要高频只读交叉核验且严禁误触发下单动作。 | `FastHttpDomEngine` Tier-0（`1.23 ms` 热 `p50`）高速读取公开盘口 + `cairn schedule add --policy read-only` 失败关闭只读写锁与步数/超时熔断。 |
+
+### 6 大垂直领域全景覆盖矩阵（`[S01]`–`[S24]`）
+
+| 垂直领域 | 代表平台与系统 | 核心登录 / DOM 挑战 | Cairn `v1.7.0` 核心能力底座 |
+| :--- | :--- | :--- | :--- |
+| **01 // 社媒增长与创作者矩阵**（`S01`–`S04`） | `X`、小红书、微信公众号、知乎、即刻、`Substack` | 登录墙信息流、嵌套 Shadow DOM 富文本编辑器、公开评论区隐蔽提示词注入。 | `cairn teleport --domain`、`6/6` 隐蔽注入护盾、`@N` Shadow DOM/OOPIF 引用、`HostWriteBarrier`、`task.handOff()`。 |
+| **02 // 金融、量化与 Web3 投研**（`S05`–`S08`） | `Polymarket`、雪球、东方财富、`TradingView`、`SEC EDGAR`、巨潮资讯、`Dune`、`DeBank`、`Arkham` | 静态公告与重型 SPA 表格混杂、严格零误下单要求、无人值守周期巡检。 | `FastHttpDomEngine` Tier-0（`1.23 ms`）、`WorkerSpaEngine` Tier-1、`cairn schedule --policy read-only`、`DiffBaselineStore`、`cairn archive`。 |
+| **03 // 独立开发、SaaS 增长与 SEO**（`S09`–`S12`） | 导航发布站、`X`、`LinkedIn`、`Product Hunt`、`HN`、`Reddit`、`GSC`、`Stripe`、`PostHog`、`Vercel` | 高频重复表单提交、多账号并发 Cookie 串味、每日多后台指标汇总。 | `c8 Profile x Space`（`29.85 ops/s`）、`WorkerSpaEngine` CoW `fork()`（`1.03 ms`）、`cairn record`（热回放 `88.54x`）、`cairn schedule`。 |
+| **04 // 跨境电商与精细化运营**（`S13`–`S16`） | `Amazon`、`Shopee`、`1688`、`Shopify`、自研 ERP、`Stripe`、广告与云账单后台 | 多店铺 SKU 价格库存盯盘、脆弱的老旧 ERP 表单、对账表格中不可信买家备注。 | 并发 `taskSpace()`、`HostWriteBarrier`、`cairn export --format csv --strict-csv-numbers --bom`、零外链严格 CSP HTML。 |
+| **05 // 研发、Coding Agent QA 与招聘**（`S17`–`S20`） | `localhost`、测试环境、`GitHub`、传统内网系统、云控制台、BOSS 直聘、`LinkedIn`、`Wellfound` | Linux CI/无头环境一致性、无公开 API 后台回归波动、脚本留存明文凭证风险。 | Linux `x86_64` 原生运行时、`cairn nodejs` / `ego-browser nodejs`、`DiffBaselineStore`、`cairn record`（`{{cred:...}}`）、`1,441/1,441` 项已验证测试。 |
+| **06 // 企业协同、生活与无 API AI 媒体**（`S21`–`S24`） | 即梦、可灵、`Midjourney`、`Suno`、飞书、`Notion`、`Linear`、`Jira`、票务差旅平台、`ArXiv`、`Scholar`、`IEEE`、知网 | 无 API 网页生成队列、校园/企业 SSO 登录墙、下单与审批前必须保留实时标签页。 | `cairn archive`（BM25+ 中英文 `@snap_<hex>`）、`task.handOff()` + `takeOverTaskSpace()`、`task.finish({ keep })`、零明文加密包。 |
+
+### 24 个社区实战应用方案全目录（`[S01]`–`[S24]`）
+
+点击展开任意垂直领域折叠面板，查看全部 24 个互不重叠的 `[COMMUNITY WORKFLOW]` 实战方案及 Cairn `v1.7.0` 零信任升级路径：
+
+<details>
+<summary><strong>01 // 社媒增长与创作者矩阵（[S01]-[S04]：X 书签知识库、KOL 雷达、小红书痛点聚类、多平台草稿同步）</strong></summary>
+
+| 场景编号与名称 | 社区实战流程与解决痛点 | Cairn `v1.7.0` 零信任能力升级 |
+| :--- | :--- | :--- |
+| **`[S01]` X 书签 -> 本地 BM25+ / Obsidian 知识库** `[TOP]` | 定期从本人已授权 X 会话拉取新增书签串文与引用链接，沉淀为结构化本地 Markdown 笔记，释放锁在登录墙后的知识资产。 | `cairn teleport --domain x.com` 将 `x.com` 会话与其他站点彻底隔离 + `6/6` 隐蔽注入清洗 + `cairn archive` BM25+ 中英文索引与 `--max-tokens` `@snap_<hex>` 召回。 |
+| **`[S02]` X KOL 时间线雷达与人工审核回复草稿队列** | 定时扫描核心行业 KOL 动态并提炼热点讨论，自动起草贴合语境的候选回复，同时避免智能体擅自群发导致账号风险。 | 单批次 `cairn nodejs` 交互快照（`773 tok`）+ `HostWriteBarrier` 拦截未授权写操作 + `await task.handOff()` 在正式回复前移交人工审阅。 |
+| **`[S03]` 小红书爆文与评论区用户痛点聚类** `[TOP]` | 提取小红书高赞笔记正文与评论区高频吐槽，为选品、功能迭代与内容选题沉淀真实用户语言。 | 单域会话迁徙保护个人日常浏览器其他账号 + 隐蔽注入门禁清洗评论区恶意指令 + `cairn export --format csv --strict-csv-numbers` 输出防公式注入聚类表。 |
+| **`[S04]` 多平台富文本草稿同步**（微信公众号 / 知乎 / 即刻 / `Substack`） | 将本地成稿的标题、摘要与排版正文同步填充至多个创作者后台，解决嵌套 Shadow DOM 编辑器导致普通选择器频频失效的问题。 | `@N` 引用稳定穿透 Shadow DOM 与跨域 iframe + `HostWriteBarrier` 防止草稿误发布 + `await task.handOff()` 保留已填草稿页由作者完成最终发布。 |
+
+</details>
+
+<details>
+<summary><strong>02 // 金融、量化与 Web3 投研（[S05]-[S08]：Polymarket 舆情交叉、雪球/TV 简报、EDGAR/巨潮公告差分、Dune/DeBank 表格提取）</strong></summary>
+
+| 场景编号与名称 | 社区实战流程与解决痛点 | Cairn `v1.7.0` 零信任能力升级 |
+| :--- | :--- | :--- |
+| **`[S05]` Polymarket 盘口赔率与 X/Reddit 舆情交叉简报** `[TOP]` | 将预测市场实时隐含概率与 X、Reddit 垂直社区讨论热度交叉比对，生成每日晨间偏离度简报。 | Tier-0 `FastHttpDomEngine`（`1.23 ms` 热 `p50`）零 Chrome 读取公开盘口页面 + `cairn schedule add --policy read-only` 强制只读策略防止误操作。 |
+| **`[S06]` 雪球 / 东方财富 / TradingView 自选股与图表快照简报** | 汇总已登录自选股列表异动、财报日历备忘与指标状态，在开盘前输出统一结构化投研晨报。 | 按域隔离的 Space 避免券商与社区 Cookie 混用 + `cairn archive` 按日期归档投研快照，支持按代码或中文关键词秒级检索。 |
+| **`[S07]` SEC EDGAR（10-K/10-Q/8-K）与巨潮资讯公告差分筛查** | 持续追踪美股 SEC EDGAR 与 A 股巨潮资讯最新公告，高亮新增风险提示段落或业绩指引修订。 | FastHttpDom Tier-0 流式解析器高速处理静态/SSR 公告页 + `DiffBaselineStore` 追踪章节结构变化 + `cairn export --format html` 生成离线 CSP 审阅报告。 |
+| **`[S08]` 已登录 Dune / DeBank / Arkham 看板表格提取** | 从已授权的 Web3 链上分析看板提取钱包资金流与协议指标表格，解决基础档位不支持直接 CSV 导出的不便。 | `WorkerSpaEngine` / Tier-2 已登录 Space 单批次读取渲染表格行 + `cairn export --format csv --strict-csv-numbers` 完整保留数值精度并中和公式前缀。 |
+
+</details>
+
+<details>
+<summary><strong>03 // 独立开发、SaaS 增长与 SEO（[S09]-[S12]：10-Space 导航站提交、线索丰富化、PH/HN/Reddit 需求挖掘、创始人晨报）</strong></summary>
+
+| 场景编号与名称 | 社区实战流程与解决痛点 | Cairn `v1.7.0` 零信任能力升级 |
+| :--- | :--- | :--- |
+| **`[S09]` 10-Space SaaS 冷启动导航站批量提交** `[TOP]` | 并发打开多个隔离 Space 自动预填产品名称、标语、定价与链接，替代新品上线时重复枯燥的手工提交流程。 | `c8 Profile x Space` 隔离（`29.85 ops/s`）杜绝跨站会话串味 + `cairn record compile` 沉淀零明文表单复用剧本（热回放 `88.54x`）+ `task.handOff()` 人工终审提交。 |
+| **`[S10]` 并发 X / LinkedIn 潜在客户线索丰富化与 CRM 录入** | 围绕注册线索或目标客户，并发读取 X 与 LinkedIn 公开/授权资料与近期动态，快速生成 CRM 跟进摘要。 | 并发 `taskSpace()` 隔离 + `WorkerSpaEngine` CoW `fork()`（`1.03 ms` `p50`）高速多路探测 + `cairn export --format csv --strict-csv-numbers` 安全导入 CRM。 |
+| **`[S11]` Product Hunt / HN / Reddit 未满足需求与差评挖掘** | 聚合新品发布评论、Show HN 技术点评与垂直 Subreddit 吐槽帖，系统梳理竞品短板与功能机会。 | Tier-0/1 轻量化提取显著压缩上下文体积（实测两轮提取 `773 tok`）+ `6/6` 隐蔽注入护盾净化社区文本后再写入本地 `cairn archive`。 |
+| **`[S12]` 独立创始人晨间脉冲**（`GSC` + `Stripe` + `PostHog` + `Vercel`） | 一键巡检搜索曝光、MRR/流失、转化漏斗与部署状态，将四个已登录后台的核心指标汇总为一份晨报。 | `cairn schedule add --policy read-only` 配合 `--max-steps` 与 `--timeout-ms` 熔断器稳定执行跨 Space 巡检 + `cairn export --format html` 输出单文件晨报。 |
+
+</details>
+
+<details>
+<summary><strong>04 // 跨境电商与精细化运营（[S13]-[S16]：SKU 价格库存盯盘、ERP 草稿回填、1-3 星差评 QA 表、月末发票对账）</strong></summary>
+
+| 场景编号与名称 | 社区实战流程与解决痛点 | Cairn `v1.7.0` 零信任能力升级 |
+| :--- | :--- | :--- |
+| **`[S13]` Amazon / Shopee / 1688 并发 SKU 价格与库存盯盘** | 跨多个电商前台与 1688 货源站监测竞品定价、购物车变化与供货库存，无需同时常驻十余个高内存浏览器窗口。 | 并发隔离 `taskSpace()` 巡检 + `cairn schedule add --policy read-only` 锁死零加购/零下单红线 + `DiffBaselineStore` 精准捕捉价格与库存变动。 |
+| **`[S14]` 本地规格文档 -> Shopify / 自研 ERP 草稿表单回填** | 读取本地 JSON/Markdown 商品规格表，自动填入 Shopify 或老旧自研 ERP 的商品上架表单并保存为草稿。 | `cairn nodejs` 批量完成多字段填报 + `HostWriteBarrier` 防止未审商品直接上架 + `await task.handOff()` 保留草稿页供运营复核发布。 |
+| **`[S15]` 多渠道 1–3 星差评聚类与工厂 QA 整改单** | 跨渠道归集低星评价，按包装破损、尺码偏差、硬件故障等维度聚类，生成可交付供应链的 QA 整改表。 | `6/6` 隐蔽提示词注入清洗过滤不可信买家文本 + `cairn export --format csv --strict-csv-numbers --bom` 直接在 Excel 打开且零公式注入风险。 |
+| **`[S16]` 月末多平台发票拉取与安全 CSV/HTML 对账** `[TOP]` | 登录各已授权计费后台（Stripe、广告账户、云厂商）拉取月度账单明细，并与回款记录完成自动化核对。 | `cairn teleport --domain` 按计费域隔离凭证暴露面 + `cairn export --format csv --strict-csv-numbers` 与严格 CSP HTML 输出可审计的离线对账凭证。 |
+
+</details>
+
+<details>
+<summary><strong>05 // 研发、Coding Agent QA 与招聘（[S17]-[S20]：Coding Agent 前端自测闭环、GitHub 故障取证、内网控制台巡检、招聘初筛简报）</strong></summary>
+
+| 场景编号与名称 | 社区实战流程与解决痛点 | Cairn `v1.7.0` 零信任能力升级 |
+| :--- | :--- | :--- |
+| **`[S17]` Claude Code / Codex / Cursor / Antigravity 实时前端自测与修复闭环** `[TOP]` | 让终端 Coding Agent 直接观察 `localhost` / 测试环境的真实 DOM、交互链路与报错信息，自主完成“修改代码 -> 浏览器验真 -> 修复”闭环。 | 原生 Linux `x86_64` 无头与有头双支持（不绑定 macOS 桌面应用），以紧凑 `@N` 文本快照替代 PNG 截屏循环，配合 `cairn record` 固化零明文回归剧本（`1,441/1,441` 项测试通过）。 |
+| **`[S18]` 已登录 GitHub 跨仓 Issue 与 Flaky 测试取证** | 在 API Token 权限受限或不完整时，跨私有组织仓库检索关联 Issue、PR 评审意见与 CI 失败日志。 | `cairn teleport --domain github.com` 严格限定 GitHub 会话边界 + `cairn archive` 归档净化后的故障上下文，支持跨仓 `@snap_<hex>` 快速排查。 |
+| **`[S19]` 传统内网与无 API 云控制台巡检及基线差分** | 定期巡检无公开 API 的企业内网系统、IAM 权限表或旧版控制台状态页，及时发现配置漂移或页面异动。 | `DiffBaselineStore`（`diff-baselines.json`）持久化记录基线变更 + `cairn record compile --cred-style template` 编译零明文 `{{cred:...}}` 巡检剧本。 |
+| **`[S20]` 招聘多关键词初筛与候选人简报**（BOSS 直聘 / `LinkedIn` / `Wellfound`）`[TOP]` | 在已授权招聘后台按多组岗位与技术关键词检索候选人，自动整理标准化短名单供用人经理评审。 | 并发隔离 `taskSpace()` 提取 + `HostWriteBarrier` 与只读策略防止误发打招呼消息 + `cairn export --format html` 输出整洁的内部评审包。 |
+
+</details>
+
+<details>
+<summary><strong>06 // 企业协同、生活与无 API AI 媒体（[S21]-[S24]：无 API AI 媒体队列、飞书/Notion/Jira 周报、差旅票务人工结账、校园 SSO 文献库）</strong></summary>
+
+| 场景编号与名称 | 社区实战流程与解决痛点 | Cairn `v1.7.0` 零信任能力升级 |
+| :--- | :--- | :--- |
+| **`[S21]` 无 API 网页 AI 媒体批处理队列**（即梦 / 可灵 / `Midjourney` / `Suno`）`[TOP]` | 读取本地提示词列表批量驱动无 API 网页图像/视频/音乐生成平台，并跨标签页轮询渲染进度，解放重复手工操作。 | 多路 `taskSpace()` 隔离不同创作平台会话 + `await task.handOff()` 处理登录或积分确认 + `task.finish({ keep })` 保留成片标签页便于下载验收。 |
+| **`[S22]` 飞书 / Notion / Linear / Jira 跨系统周报同步** | 跨多个已登录企业协作系统汇总迭代进度、阻塞工单与文档更新，自动起草结构化工程周报。 | 按域隔离授权会话 + `cairn archive` 清洗后建立 BM25+ 中英文索引 + `--max-tokens` 预算控制 `@snap_<hex>` 上下文，确保周报精准不超长。 |
+| **`[S23]` 多 Space 差旅票务比价盯盘与人工接管结账** | 并发对比多个已登录航旅平台的航班舱位与酒店价格变动，在进入支付或乘机人信息确认前精准止步。 | `cairn schedule add --policy read-only` 安全执行周期查价 + `HostWriteBarrier` 杜绝误下单 + `await task.handOff()` 与 `takeOverTaskSpace()` 原地移交人工完成结账。 |
+| **`[S24]` 校园 SSO ArXiv / Google Scholar / IEEE / 知网论文初筛与归档** | 在机构/校园 SSO 授权环境下筛选前沿论文、提取摘要与核心实验表，沉淀离线可溯源的个人学术知识库。 | 域名级授权会话 + `6/6` 隐蔽注入清洗 + `cairn archive` BM25+ 本地检索库（`@snap_<hex>` 溯源引用）与离线严格 CSP HTML 阅读包。 |
+
+</details>
+
+### 架构升级深度剖析：为什么开发者从 `ego-lite` 升级至 Cairn `v1.7.0`
+
+<p align="center">
+  <img src="docs/assets/cairn-community-playbooks.svg" alt="Cairn v1.7.0 社区高频实战应用方案架构与零信任升级流" width="100%" />
+</p>
+
+> **直击中文与全球开发者社区头号安全顾虑**：开发者讨论“导入整套 Chrome 登录态”类浏览器 Agent 时，最普遍的担忧是**权限爆炸半径（Blast Radius）**——把日常浏览器的全部 Cookie 一股脑交给自主运行的 LLM 循环，意味着任意一次网页提示词注入或脚本越界，都可能波及个人网银、主邮箱、企业 SSO 与云计费后台。**Cairn `v1.7.0`** 通过三道可组合的原生边界从根源消除全量 Profile 暴露风险：
+> 1. **`cairn teleport --domain <host>`** — 基于 PSL 边界校验的 `AES-256-GCM` 单域 Cookie 切片迁徙（`__Host-` 不可降级、磁盘零明文），确保 `x.com` 或 `github.com` 任务 Space 永远接触不到你的网银或云厂商 Cookie。
+> 2. **`HostWriteBarrier`** — 在推测式 CoW 分支与受保护任务内物理拦截所有非幂等网络写请求（`POST`/`PUT`/`PATCH`/`DELETE`），直到经过授权提交或 `task.handOff()` 人工确认。
+> 3. **`cairn schedule --policy read-only|barrier-commit`** — 为无人值守定时巡检强制附加失败关闭写锁，以及 `--max-steps` 与 `--timeout-ms` 双重熔断器。
 
 | 架构维度 | 原生 Playwright MCP / 截屏 Computer Use | `ego-lite` + `ego-browser` 范式 | Cairn `v1.7.0` 零信任 Linux 全面升级 |
 | :--- | :--- | :--- | :--- |
-| **登录态与反爬摩擦** | 空 Profile 启动每次撞 2FA/滑块验证；云端沙箱 IP 易触发风控拦截。 | 复用真实浏览器会话与指纹，直接在已登录标签页内执行操作。 | 新增 PSL 保护的 `AES-256-GCM` 域名级迁徙 `cairn teleport --domain`（`__Host-` 不可降级、零明文落盘）与原生 Linux `x86_64` 运行时。 |
+| **授权会话连续性与权限边界** | 空 Profile 启动反复丢失本人登录态并中断流程；全量拷贝 Profile 又带来跨站 Cookie 爆炸半径风险。 | 在真实浏览器标签页中复用本人已授权会话，遇 2FA/扫码验证时支持原地交接人工处理。 | 新增 PSL 保护的 `AES-256-GCM` 单域迁徙 `cairn teleport --domain`（`__Host-` 不可降级、零明文落盘）、`task.handOff()` 人工交接与原生 Linux `x86_64` 运行时。 |
 | **人机并发与隔离** | 多实例 Chromium 内存占用高，或桌面 CUA 独占鼠标/键盘焦点。 | 进程内 `TaskSpace` 后台并发运行，不抢占人类日常浏览器操作焦点。 | 强制 `Profile x Space`（`c8`）物理隔离（`232.03 ms`、`29.85 ops/s`）、`WorkerSpaEngine` CoW `fork()`（`1.03 ms` `p50`）与 `HostWriteBarrier`，消除共享 `browserContextId` 串味风险。 |
 | **批量执行 vs 逐轮往返** | 每点击或输入一步都触发一次 LLM `tool_call`，长表单在串行往返中持续耗时。 | 通过 `ego-browser nodejs <<'EOF'` 单次 heredoc 批量注入 JS 流程。 | 轻交互直通 Tier-0（`1.23 ms` 热 `p50`）/ Tier-1（`97.75 ms` 热 `p50`），并通过 `cairn record` 将成功轨迹编译为零明文自愈剧本（热回放 `88.54x`）。 |
 | **语义快照 vs 原始 HTML/截图** | 原始 HTML 极易撑爆上下文；视觉 CUA 每步传输 `1,105`–`1,229` 图像 token（PNG 传输 `p50=66.38 ms`）。 | 结构化无障碍/文本快照配合 `@N` 引用穿透 Shadow DOM 与跨域 iframe。 | 实测两轮提取仅 **`773 tok`**（`[MEASURED]`，`matrix-harness-latest.json`），内置 **`6/6 (100%)`** 隐蔽提示词注入清洗、`cairn archive` BM25+ 记忆与 `cairn export` CSP/RFC-4180 安全导出。 |
 
-### 10 大社区高频实战场景矩阵（`[S01]`–`[S10]`）
+### 6 段经源码核验的即拷即用实操模板
 
-| 场景编号与名称 | 社区解决的核心痛点 | Cairn `v1.7.0` 零信任能力升级 |
-| :--- | :--- | :--- |
-| **`[S01]` 社媒情报与竞品脉搏**（`X` / `小红书` / `即刻`） | 登录墙拦截无 Cookie 爬虫；公开评论区暗藏隐蔽提示词注入诱饵。 | `cairn teleport --domain x.com` 仅迁徙单域会话 + **`6/6` 隐蔽注入清洗门禁** + Tier-0/1 `<2 ms` 高速读取。 |
-| **`[S02]` 多 Space 并发线索与猎头挖掘**（`X` + `GitHub` + `LinkedIn`） | 串行拉取候选人/竞品信息极慢；共享浏览器 Context 易导致跨站 Cookie 串味。 | 并发 `taskSpace()`（`c8` 隔离 `29.85 ops/s`）+ 按 Space 隔离存储键 + `WorkerSpaEngine` CoW `fork()`。 |
-| **`[S03]` 终端 Coding Agent 前端 UI 自动验收**（`Claude Code` / `Codex` / `Cursor` / `Antigravity`） | 前端回归依赖昂贵的视觉截图循环，或受限于仅支持 macOS 的闭源桌面应用。 | Linux 原生 `cairn nodejs` / `ego-browser nodejs` 文本快照联调 + `cairn record` 固化零明文回归剧本（`1,441/1,441` 项测试通过）。 |
-| **`[S04]` 跨平台内容分发与富文本填报**（`公众号` / `知乎` / `X Articles`） | 嵌套 `Shadow DOM` 与富文本编辑器易令普通选择器失效；仅靠 Prompt 约束仍有误发风险。 | `@N` 穿透 Shadow DOM / OOPIF + `HostWriteBarrier` 物理拦截未授权写请求 + 发布前调用 `await task.handOff()` 人工终审。 |
-| **`[S05]` 电商运营与财务对账导出**（`Shopify` / `Stripe` / 账单） | 第三方嵌入式计费组件难以定位；买家备注含恶意字符时导出 CSV 易触发 Excel 公式注入。 | `cairn teleport --domain` 最小权限账单会话 + `cairn export --format csv --strict-csv-numbers` + 严格 CSP HTML 对账单。 |
-| **`[S06]` 登录墙后企业私有知识库 RAG**（`飞书` / `Notion` / 学术与法务库） | 公网搜索无法触达 SSO 内部 RFC 或文献；原始抓取内容直接入库易污染本地检索上下文。 | 已登录 Space 抓取后写入 `cairn archive`（去隐蔽注入 + BM25+ 中英文检索 + `--max-tokens` `@snap_<hex>` 上下文组装）。 |
-| **`[S07]` 受保护 Cron 每日简报与价格库存巡检**（`OpenClaw` / 定时监控） | 外部 `crontab` 串联原始 Agent 缺乏写保护锁，遇页面篡改时可能在无人值守下误点高危按钮。 | `cairn schedule add --policy read-only` 按任务隔离 `spaceId`，配合 `barrier-commit` 失败关闭策略与 `maxSteps` / `timeoutMs` 熔断。 |
-| **`[S08]` 2FA / 滑块扫码人机接力**（短信 / 二维码风控续跑） | 纯无头脚本撞上二次验证即整体失败；跨主机直接复制整套 Chrome Profile 既重又不安全。 | `await task.handOff()` 与 `takeOverTaskSpace()` 原地无缝交接 DOM 现场，配合 `cairn teleport --domain` 加密单域迁徙包。 |
-| **`[S09]` 本地站点经验沉淀与跨端复用**（`skills/ego-browser/learnings/{x-com,github,google}`） | Agent 每次重新摸索复杂后台 DOM 消耗大量轮次；手写辅助脚本容易混入明文口令。 | 原生兼容 `skills/ego-browser/learnings` 站点指南 + `cairn record compile` 编译为 `{{cred:...}}` 零明文自愈剧本。 |
-| **`[S10]` 复杂状态流工单与排队排障留存**（锁单 / 审批 / 队列重放） | 无头脚本报错后立即销毁现场，工程师无法接管异常页面或保留离线取证快照。 | `await task.finish({ keep: ['p1'] })` 仅保留异常标签页移交人工接管 + `cairn export --format html` 生成零外链 CSP 审计报告。 |
+以下命令、参数与 JS 辅助函数均已严格按 Cairn `v1.7.0` 真实源码核验（`ego-browser` 可作为 `cairn` 的零改动兼容别名直接调用）：
 
-### 4 段可直接复制的入门实操模板
-
-以下命令与 JS 辅助函数均已按 Cairn 真实源码核验（`ego-browser` 可作为 `cairn` 的零改动兼容别名直接调用）：
-
-1. **已登录社媒脉搏与单域加密迁徙（`[S01]` / `[S08]`）**
+1. **X 书签与已登录社媒脉搏 -> 单域加密迁徙 + 本地 BM25+ 归档（`[S01]` / `[S02]`）**
 
 ```bash
-# 仅切片导出 x.com Cookie 为加密 .bin 包（磁盘零明文）
+# 仅切片导出 x.com Cookie 为加密 .bin 包（磁盘零明文，绝不携带其他站点凭证）
 cairn teleport export --domain x.com --from-json ./cookies.json --bundle x-pulse --yes --json
 cairn teleport import --bundle x-pulse --domain x.com --out-json ./x-session.json --yes --json
 
-# 在隔离 Space 内单次批量抓取交互快照
+# 在隔离 Space 内单次批量提取本人已授权 X 书签交互快照
 cairn nodejs <<'EOF'
 const task = await taskSpace('x-pulse')
 const page = task.page('p1')
-await page.goto('https://x.com/home')
+await page.goto('https://x.com/i/bookmarks')
 console.log(await page.snapshot({ mode: 'interactive' }))
 await task.finish({ keep: [] })
 EOF
+
+# 写入本地 BM25+ 知识库，供 Obsidian 或下游 Agent 按关键词秒级检索
+cairn archive add --space x-vault --url https://x.com/i/bookmarks --title "X Bookmarks Digest" --from-file ./bookmarks.md --tag x-bookmarks --json
+cairn archive search --space x-vault --query "agent workflow" --snippet --json
 ```
 
-2. **Coding Agent 前端 UI 自动验收与零明文剧本编译（`[S03]` / `[S09]`）**
+2. **多 Space 并发批处理（SaaS 导航站提交 / 无 API AI 媒体队列）与人工接力（`[S09]` / `[S21]`）**
 
 ```bash
-# 在 Linux 宿主机通过 ego-browser 兼容别名执行无视觉文本快照验收
+# 并发运行多个隔离 Space 避免跨站 Cookie 串味；高危提交或扣费生成前交回人工确认
+cairn nodejs <<'EOF'
+const [dirSpace, mediaSpace] = await Promise.all([
+  taskSpace('saas-directory-batch'),
+  taskSpace('ai-media-queue'),
+])
+
+const dirPage = dirSpace.page('p1')
+const mediaPage = mediaSpace.page('p1')
+
+await Promise.all([
+  dirPage.goto('https://directory.example.com/submit'),
+  mediaPage.goto('https://studio.example.com/create'),
+])
+
+console.log('DIR:', await dirPage.snapshot({ mode: 'interactive' }))
+console.log('MEDIA:', await mediaPage.snapshot({ mode: 'interactive' }))
+
+// 最终提交或消耗积分前原地移交人工确认
+await dirSpace.handOff()
+await mediaSpace.handOff()
+
+// 保留媒体队列标签页以便验收下载成片，清理已完成的导航站标签页
+await dirSpace.finish({ keep: [] })
+await mediaSpace.finish({ keep: ['p1'] })
+EOF
+```
+
+3. **Coding Agent 实时前端自动验收与零明文自愈剧本编译（`[S17]` / `[S19]`）**
+
+```bash
+# 在 Linux 宿主机通过 ego-browser 兼容别名执行零视觉 PNG 循环的前端快照验收
 ego-browser nodejs <<'EOF'
 const task = await taskSpace('ui-qa')
 const page = task.page('p1')
@@ -282,43 +411,60 @@ console.log(await page.snapshot({ mode: 'interactive' }))
 await task.finish({ keep: [] })
 EOF
 
-# 将成功轨迹蒸馏为脱敏自愈剧本
+# 将成功交互轨迹编译为零明文（{{cred:...}}）自愈回归剧本
 cairn record compile --from-json ./trace.json --id checkout-qa --origin http://localhost:5173 --service local-app --cred-style template --json
+cairn record list --json
 cairn record inspect --id checkout-qa --json
 ```
 
-3. **受保护 Cron 定时巡检与防公式注入财务导出（`[S05]` / `[S07]`）**
+4. **受保护只读 Cron 巡检（Polymarket / 电商盯盘）与防公式注入财务导出（`[S05]` / `[S13]` / `[S16]`）**
 
 ```bash
-# 注册只读策略定时任务，并配置步数与超时熔断器
-cairn schedule add --name daily-pricing --expr "30 8 * * *" --space market-watch --policy read-only --playbook sync-pricing --max-steps 25 --timeout-ms 30000 --json
+# 注册失败关闭只读策略定时任务，并配置步数与超时双重熔断器
+cairn schedule add --name morning-market-watch --expr "30 8 * * *" --space market-watch --policy read-only --playbook sync-pricing --max-steps 25 --timeout-ms 30000 --json
+cairn schedule list --json
 cairn schedule tick --dry-run --json
 
-# 导出对账表：自动中和 RFC-4180 公式前缀，并生成严格 CSP HTML 报告
+# 导出对账表与价格表：自动中和 RFC-4180 公式前缀，并生成零外链严格 CSP HTML 报告
 cairn export --format csv --from-json ./orders.json --strict-csv-numbers --bom --out ./reconcile.csv --json
 cairn export --format html --from-json ./orders.json --title "Reconciliation Report" --linkify --out ./reconcile.html --json
 ```
 
-4. **SSO 私有知识归档与 2FA/发布人工接力（`[S04]` / `[S06]` / `[S10]`）**
+5. **SSO 企业与学术知识归档及 Token 预算 `@snap_<hex>` 上下文组装（`[S06]` / `[S22]` / `[S24]`）**
 
 ```bash
-# 去隐蔽注入后归档内网文档，并按预算组装 @snap_<hex> 上下文
-cairn archive add --space research --url https://docs.example.com/rfc --title "Internal RFC" --from-file ./rfc.md --tag rfc --json
-cairn archive search --space research --query "rate limit" --snippet --json
-cairn archive context --space research --query "rate limit" --max-tokens 2000 --json
+# 去隐蔽注入后归档内网文档或学术论文笔记至隔离 BM25+ 知识库
+cairn archive add --space research-sso --url https://docs.example.com/weekly-rfc --title "Weekly Architecture & Paper Notes" --from-file ./notes.md --tag sso-digest --json
+cairn archive list --space research-sso --json
+cairn archive search --space research-sso --query "isolation boundary" --snippet --json
 
-# 在高危发布或二次验证前交还人工确认，异常时保留问题标签页
+# 按 Token 上限组装带 @snap_<hex> 溯源锚点的上下文，供大模型精准总结
+cairn archive context --space research-sso --query "isolation boundary" --max-tokens 2000 --json
+```
+
+6. **2FA / 结账 / 终审发布人机接力与异常标签页留存（`[S04]` / `[S14]` / `[S23]`）**
+
+```bash
+# 遇到二次验证、扫码登录、终审发布或支付结账时安全暂停并移交人工
 cairn nodejs <<'EOF'
-const task = await taskSpace('publish-or-triage')
+const task = await taskSpace('checkout-or-publish')
 const page = task.page('p1')
 await page.goto('https://app.example.com/draft')
+console.log(await page.snapshot({ mode: 'interactive' }))
+
+// 将实时标签页控制权交还操作人完成 2FA、内容复核或支付确认
 await task.handOff()
+
+// 人工确认完成后可按需重新接管同一 Space 做只读收尾核验，异常时保留问题页
+const resumed = await takeOverTaskSpace('checkout-or-publish')
 const hasAnomaly = false
-await task.finish({ keep: hasAnomaly ? ['p1'] : [] })
+await resumed.finish({ keep: hasAnomaly ? ['p1'] : [] })
 EOF
 ```
 
-> **诚实信源与边界说明**：以上 10 类实战工作流（`[S01]`–`[S10]`）综合整理自 X 中英文 AI Agent 开发者公开分享、上游 `ego-lite` 文档与内置站点指南（`skills/ego-browser/learnings/{x-com,github,google}`）以及公开技术评测；文中涉及 Cairn 的所有量化性能与安全指标均严格限定于实机基准产物（[`matrix-harness-latest.json`](package/cairn/scripts/bench/artifacts/matrix-harness-latest.json)）与 `1,441/1,441` 项 `v1.7.0` 已验证测试，未将任何未经实测的第三方商业宣传或社区估算数据混作 Cairn 实测指标。
+> **诚实信源与授权会话边界说明**：
+> - **`[COMMUNITY WORKFLOW]` 与 Cairn `[MEASURED]` 严格区分**：以上 24 类实战工作流（`[S01]`–`[S24]`）综合整理自中文与全球 X AI Agent 开发者公开分享、上游 `ego-lite` 文档与内置站点指南（`skills/ego-browser/learnings/{x-com,github,google}`）及公开技术讨论。文中涉及 Cairn 的所有量化性能与安全数据（Tier-0 `1.23 ms`、Tier-1 `97.75 ms`、CoW `fork()` `1.03 ms`、`c8` `29.85 ops/s`、`773 tok`、`6/6` 隐蔽注入护盾、`88.54x` 热回放、`1,441/1,441` 项 `v1.7.0` 已验证测试）均严格限定于仓内实测基准产物（[`matrix-harness-latest.json`](package/cairn/scripts/bench/artifacts/matrix-harness-latest.json)），绝不将任何未经实测的第三方内存或提速宣传混作 Cairn 实测指标。
+> - **授权会话与人机接力红线**：Cairn 不用于绕过或破解 CAPTCHA、Cloudflare Turnstile、PoW 校验或站点反爬保护机制。全部工作流均严格运行于用户本人已授权的合法会话边界之内，凡涉及交互式验证、2FA、扫码登录、正式对外发布或支付结账，一律通过 `await task.handOff()` 暂停并交由人工操作确认。
 
 ---
 
