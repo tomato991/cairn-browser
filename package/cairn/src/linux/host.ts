@@ -87,6 +87,7 @@ import {
   egoError,
   invalid,
   readProcessPssBytes,
+  resolveElasticTabLimit,
   selectReclaimableBackgroundTabs,
   type ProcFileReader,
 } from "./task-spaces.js";
@@ -630,7 +631,9 @@ export class LinuxHost {
   private profileChrome = new Map<string, string>();
   private instanceStarting = new Map<string, Promise<any>>();
   private instanceRestarting = new Map<string, Promise<void>>();
-  private readonly profileIsolation = process.env.EGO_PROFILE_ISOLATION === "1";
+  private readonly profileIsolation =
+    (process.env.CAIRN_PROFILE_ISOLATION ??
+      process.env.EGO_PROFILE_ISOLATION) === "1";
 
   get chrome(): ChromeInstance {
     return this.chromeContext.getStore()?.chrome ?? this.defaultChrome;
@@ -2866,8 +2869,30 @@ export class LinuxHost {
       const tabs = (await this.targetsFor(space.id).catch(() => [])).filter(
         (target: any) => target.type === "page",
       ).length;
-      if (tabs + 1 > limits.tabs)
-        throw this.quotaError("tabs", limits.tabs, tabs + 1);
+      let effectiveTabLimit = limits.tabs;
+      const elasticEnabled =
+        (process.env.CAIRN_ELASTIC_TABS ?? process.env.EGO_ELASTIC_TABS) ===
+        "1";
+      if (elasticEnabled) {
+        const lastSampled = this.memorySampledAt.get(space.id);
+        const sampledBytes =
+          lastSampled === undefined || nowMs - lastSampled > 10_000
+            ? await this.sampleMemory(space)
+            : (this.memoryBytes.get(space.id) ?? null);
+        const rawMax = Number(
+          process.env.CAIRN_ELASTIC_MAX_TABS ??
+            process.env.EGO_ELASTIC_MAX_TABS,
+        );
+        const decision = resolveElasticTabLimit(limits, sampledBytes, {
+          currentTabs: tabs,
+          ...(Number.isFinite(rawMax) && rawMax > 0
+            ? { elasticMaxTabs: rawMax }
+            : {}),
+        });
+        effectiveTabLimit = decision.effectiveMaxTabs;
+      }
+      if (tabs + 1 > effectiveTabLimit)
+        throw this.quotaError("tabs", effectiveTabLimit, tabs + 1);
     }
     const last = this.memorySampledAt.get(space.id);
     if (kind === "heavy" || last === undefined || nowMs - last > 10_000) {

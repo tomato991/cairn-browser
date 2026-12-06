@@ -21,6 +21,8 @@ import {
 } from "node:process";
 import { parse } from "acorn";
 import { runDoctor } from "./linux/doctor.js";
+import { runRouterCli } from "./router.js";
+import { runTeleportCli } from "./teleport.js";
 
 import { formatCliLogValue } from "./format.js";
 import { CAIRN_VERSION } from "./version.js";
@@ -85,6 +87,10 @@ Commands:
   cairn theme [system|dark|light|aurora|amber|crimson|paper]
                    print or set the browser shell theme
   cairn open [URL] open URL (default: the Cairn home page) in a Chrome window
+  cairn teleport <export|import|inspect|revoke> [options]
+                   zero-plaintext AES-256-GCM session/cookie teleportation
+  cairn router <install|doctor|guard> [options]
+                   cross-agent 3-tier router & Layer 0 private-surface guard
 
 ego-browser remains an alias for every command above.
 `;
@@ -103,6 +109,8 @@ export const USAGE = `Usage:
   cairn open [URL]
   cairn theme [system|dark|light|aurora|amber|crimson|paper]
   cairn doctor [--json] [--strict]
+  cairn teleport <export|import|inspect|revoke> [options]
+  cairn router <install|doctor|guard> [options]
 `;
 
 export async function runMain(options: RunMainOptions = {}) {
@@ -213,6 +221,22 @@ export async function runMain(options: RunMainOptions = {}) {
         : "Linux host not running.\n",
     );
     return 0;
+  }
+  if (argv[0] === "teleport") {
+    return runTeleportCli({
+      argv: argv.slice(1),
+      stdout,
+      stderr,
+      env: process.env,
+    });
+  }
+  if (argv[0] === "router") {
+    return runRouterCli({
+      argv: argv.slice(1),
+      stdout,
+      stderr,
+      env: process.env,
+    });
   }
   const parsed = parseScriptArgs(argv);
   if (parsed.kind === "help") {
