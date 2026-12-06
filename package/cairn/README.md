@@ -1,4 +1,4 @@
-# Cairn (`v1.6.0` Cognitive Runtime & Node Helper SDK)
+# Cairn (`v1.7.0` Cognitive Runtime & Node Helper SDK)
 
 Cairn is a Linux-native, multi-kernel cognitive browser OS and persistent
 Chrome/CDP host compatible with the `ego-browser` harness. It pairs zero-Chrome
@@ -78,7 +78,7 @@ document/frame.
 10. `profile-isolation` (`CAIRN_PROFILE_ISOLATION`)
 11. `mcp` (stdio MCP bundle availability)
 12. `disk` (free disk space thresholds)
-13. `cairn-version` (Cairn CLI version `1.6.0` and host protocol alignment)
+13. `cairn-version` (Cairn CLI version `1.7.0` and host protocol alignment)
 14. `worker-spa-bundle` (`dist/out/worker-spa-runtime.js` readability and non-zero size)
 15. `remote-cdp` (`CAIRN_REMOTE_CDP_URL` / `CAIRN_REMOTE_CDP_ENDPOINT`)
 16. `firefox-bidi` (`CAIRN_BIDI_ENDPOINT` / `CAIRN_FIREFOX_BIN` or passive `PATH` version probe)
@@ -150,6 +150,23 @@ JS
 ```
 
 Use `-h` or `--help` to print the local CLI usage.
+
+## `v1.7.0` Workflow & Control-Plane CLI (`Tabbit Leap`)
+
+- **`cairn record <compile|list|inspect|delete>`** (`src/record-playbook.ts`): compiles recorded step/causal traces into zero-plaintext `CausalPlaybookStoreV2` playbooks (`0o700`/`0o600`), linearly scrubbing headers, cookies, queries, JSON/form secrets, and literal tokens into `{{cred:...}}` or `cred://` handles (`--cred-style template|uri`, 8 MiB cap, symlink rejection).
+- **`cairn schedule <add|list|get|pause|resume|remove|next|tick>`** (`src/scheduler.ts`): Space-isolated Vixie Cron (`DOM`/`DOW` union, `@every`, century non-leap safe) with `read-only` vs fail-closed `barrier-commit` policy and `maxSteps` / `timeoutMs` / `maxConsecutiveFailures` circuit breakers.
+- **`cairn teleport --domain <pattern>`** (`src/teleport.ts`): slices encrypted `AES-256-GCM` `.bin` bundles by exact or `*.domain` pattern while rejecting public suffixes (`PUBLIC_SUFFIX_BLOCKLIST`), PaaS suffixes, raw IPs, and `__Host-` wildcard/subdomain downgrade.
+- **`cairn archive <add|list|get|delete|search|context>`** (`src/snapshot-archive.ts`): strips covert prompt injections, deduplicates by SHA-256 and `(url, snapshotEpoch)`, indexes with Lucene-safe BM25+ (incl. CJK bigrams), and assembles `--max-tokens` `@id` context across isolated spaces.
+- **`cairn export --format <html|csv|json|md>`** (`src/artifact-export.ts`): emits CSP `script-src 'none'` escaped HTML, RFC-4180 formula-neutralized CSV (`--strict-csv-numbers`, `--bom`), raw-HTML-free Markdown, and cycle/prototype-safe JSON (`0o600` atomic write, symlink & executable rejection).
+
+```bash
+cairn record compile --from-json ./trace.json --id sync-orders --origin https://app.example.com --service acme --json
+cairn schedule add --name hourly-digest --expr "0 * * * *" --space research --policy read-only --playbook sync-orders --max-steps 25 --json
+cairn teleport export --domain "*.feishu.cn" --from-json ./cookies.json --bundle feishu-work --yes --json
+cairn archive add --space research --url https://docs.example.com/guide --title "API Guide" --from-file ./guide.md --json
+cairn archive context --space research --ref @1 --query "rate limit" --max-tokens 2000 --json
+cairn export --format html --from-json ./rows.json --title "Daily Report" --linkify --out ./report.html --json
+```
 
 ## Linux host, TaskSpace isolation & environment variables
 
@@ -287,8 +304,13 @@ different spaces so failures and receipts stay unambiguous.
 
 ```text
 src/
-  index.ts                 CLI entry & command router (cairn, mcp, doctor, theme, open, status, stop, skill)
-  version.ts               CAIRN_VERSION (1.6.0)
+  index.ts                 CLI entry & command router (cairn, mcp, doctor, theme, open, status, stop, skill, teleport, router, record, schedule, archive, export)
+  version.ts               CAIRN_VERSION (1.7.0)
+  record-playbook.ts       zero-plaintext demonstration-to-playbook compiler (cairn record)
+  scheduler.ts             Space-isolated bitmask Cron scheduler & circuit breaker (cairn schedule)
+  teleport.ts              AES-256-GCM session teleport & PSL-guarded --domain slicing (cairn teleport)
+  snapshot-archive.ts      covert-sanitized offline archive, BM25+ & @id context assembly (cairn archive)
+  artifact-export.ts       CSP HTML, formula-neutralized CSV, JSON & MD exporter (cairn export)
   env-compat.ts            CAIRN_* -> EGO_* prefix alias & deprecation warning layer
   run.ts                   stdin/eval runner; injects SDK helpers and executes agent scripts
   helpers.ts               public v1/v2 helper surface (re-exports + glue)

@@ -7,6 +7,21 @@ Cairn releases follow SemVer (`1.0.0+`; previously `0.N.M`). The harness API and
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
+## 1.7.0 - 2026-12-06
+
+"Tabbit Leap" autonomous workflow, memory, scoped session, and artifact export release (runtime `dependencies` strictly locked at `1`: `acorn`).
+
+- **Zero-Plaintext Demonstration Playbook Compiler (`src/record-playbook.ts`, `src/record-playbook.test.mjs`)**:
+  - Added `cairn record <compile|list|inspect|delete>` (`runRecordCli`) converting recorded step or causal traces into `CausalPlaybookStoreV2` playbooks (`0o700`/`0o600`), linearly scrubbing headers, cookies, query parameters, JSON/form bodies, literal tokens, and known secrets into `{{cred:...}}` or `cred://` placeholders (`--cred-style template|uri`), rejecting symlinks, and enforcing an 8 MiB trace cap.
+- **Zero-Trust Bitmask Cron Scheduler (`src/scheduler.ts`, `src/scheduler.test.mjs`)**:
+  - Added `cairn schedule <add|list|get|pause|resume|remove|next|tick>` (`runScheduleCli`) with Vixie Cron (`DOM`/`DOW` union, `dow=7`, macros/`@every`, century non-leap year 2100 handling, 8-year search cap), per-job `spaceId` isolation, `read-only` vs fail-closed `barrier-commit` policy, atomic `0o700`/`0o600` persistence with corrupt-file quarantine, and `maxSteps` / `timeoutMs` / `maxConsecutiveFailures` circuit breakers.
+- **PSL-Guarded Scoped Session Teleport (`src/teleport.ts`, `src/teleport.test.mjs`)**:
+  - Added `--domain <pattern>` scoping (`exact` and `*.domain` wildcard) to `cairn teleport <export|import>` with `PUBLIC_SUFFIX_BLOCKLIST` and PaaS suffix fail-closed checks, raw IP rejection, Punycode/trailing-dot normalization, `__Host-` wildcard drop & non-downgrade guarantees, HTTPS-only storage filtering, concrete AAD origin preservation, and audit counters.
+- **Sanitized Offline Snapshot Archive & BM25+ Assembly (`src/snapshot-archive.ts`, `src/snapshot-archive.test.mjs`)**:
+  - Added `cairn archive <add|list|get|delete|search|context>` (`runArchiveCli`) stripping covert prompt injections (invisible chars, hidden HTML blocks, comments, boundary tags), deduplicating by SHA-256 and `(url, snapshotEpoch)`, indexing with Lucene non-negative IDF BM25+ (including CJK bigrams and `O(k)` rare-term postings scans), and assembling cross-space-isolated, surrogate-pair-safe `--max-tokens` `@id` context blocks.
+- **Hardened Multi-Format Artifact Exporter (`src/artifact-export.ts`, `src/artifact-export.test.mjs`)**:
+  - Added `cairn export --format <html|csv|json|md>` (`runExportCli`) rendering CSP `script-src 'none'` 6-char escaped HTML with safe `http`/`https` `--linkify`, RFC-4180 CSV with universal header/cell formula neutralization (`--strict-csv-numbers`, `--bom`), raw-HTML-free Markdown, and cycle/BigInt/prototype-safe JSON (`0o600` atomic `--out` write rejecting symlinks and executables).
+
 ## 1.6.0 - 2026-12-06
 
 - **Elastic Multi-Profile Task Spaces (`src/linux/task-spaces.ts`, `src/linux/host.ts`, `src/linux/task-spaces-quota.test.mjs`, `src/linux/task-spaces.test.mjs`)**:
