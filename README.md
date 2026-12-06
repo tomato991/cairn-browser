@@ -41,7 +41,7 @@ Cairn is a persistent Linux host and multi-kernel browser runtime that manages r
 | **Tri-Tier Adaptive Kernels** | Routes static/SSR pages to zero-Chrome `FastHttpDomEngine`, reactive SPAs to isolated `WorkerSpaEngine`, and full-fidelity flows via `PortableSessionBundle` to `ChromeCdpEngine`, `RemoteCdpEngine`, `FirefoxBiDiEngine`, or `ExternalProcEngine`. | `1.23 ms` Tier-0 warm `p50` (**`442.10x`** warm / **`164.66x`** cold vs Chromium; no JS/layout); `97.75 ms` Tier-1 JS/VM warm `p50` (**`5.56x`** warm / **`5.48x`** cold). |
 | **Elastic Spaces, Scoped Teleport & Anti-Drift** | RAM-aware elastic `Profile x Space` isolation (`16`–`128` tabs), `AES-256-GCM` `cairn teleport` with PSL-guarded `--domain` slicing & `__Host-` non-downgrade, and monotonic `snapshotEpoch` + frame-origin anti-drift refs. | `25`-space matrix (`p50=0.0137 ms`); **`4/4`** `__Host-` attacks & **`4/4`** drift/opaque-origin attacks blocked; seeded PSL property proofs. |
 | **Record, Schedule, Archive & Export (`v1.7.0`)** | Demonstration-to-playbook compiler (`cairn record`), Space-isolated Vixie Cron scheduler (`cairn schedule`) with `barrier-commit` & `maxSteps` breaker, covert-sanitized BM25+ memory (`cairn archive`), and CSP/RFC-4180 exporter (`cairn export`). | CoW `fork()` `p50=1.03 ms` (`0` origin misfires); **`88.54x`** warm playbook replay (`87.96%` tokens saved); 5 `v1.7.0` subsystems verified by unit + seeded property-based tests. |
-| **Host-Enforced Security & Router Guard** | 3-tier cross-agent `cairn router` with Layer 0 fail-closed guard, host-resolved `cred://` / `{{cred:...}}` handles, multi-encoding egress redaction, L2 dual-gate, and WebRTC UDP blocking. | **`6/6 (100%)`** covert prompt-injection blocks; **`8/8 (100%)`** router guard blocks (`0/2` FP); **`1,396/1,396`** `v1.6.0` baseline + `v1.7.0` suites; `1` runtime dep (`acorn`). |
+| **Host-Enforced Security & Router Guard** | 3-tier cross-agent `cairn router` with Layer 0 fail-closed guard, host-resolved `cred://` / `{{cred:...}}` handles, multi-encoding egress redaction, L2 dual-gate, and WebRTC UDP blocking. | **`6/6 (100%)`** covert prompt-injection blocks; **`8/8 (100%)`** router guard blocks (`0/2` FP); **`1,441/1,441`** `v1.7.0` tests pass (incl. `1,396` `v1.6.0` baseline + `45` `v1.7.0` unit/property/E2E tests); `1` runtime dep (`acorn`). |
 
 ### When to Choose Cairn (10-Second Guide)
 
@@ -86,14 +86,14 @@ To compare honestly across different product form factors without fabricating sy
 
 | Engineering Dimension | **Cairn `v1.7.0`** (`[MEASURED / LIVE]`) | **Tabbit Browser `1.0` (Meituan GN06)** (`[PUBLIC SPEC: Tabbit 1.0]`) | **Raw Playwright / Headless CDP** (`[MEASURED / LIVE]`) |
 | :--- | :--- | :--- | :--- |
-| **1. Primary Form Factor & OS** | Linux/macOS/Windows CLI + MCP + Headless Daemon & GUI | macOS/Windows/iOS/Android/HarmonyOS AI GUI Browser | Cross-platform automation library |
-| **2. Execution Kernel & Latency** | Hybrid CDP + Zero-Browser Distilled API, `1.26 ms` p50 (playbook warm) | Single-engine Chromium GUI + cloud LLM orchestration | Full Chromium CDP, `4.26 ms`+ (`543.78 ms` warm nav) |
-| **3. Session & Credential Isolation** | Zero-plaintext Vault + `AES-256-GCM` Scoped Teleport (`--domain` + PSL + `__Host-`) | Shared real-profile cookies across Feishu/WeChat/OA | Plaintext `storageState` JSON |
+| **1. Primary Form Factor & OS** | Linux/macOS/Windows CLI + MCP + Headless/Headed Browser Controller | macOS/Windows/iOS/Android/HarmonyOS AI GUI Browser | Cross-platform automation library |
+| **2. Execution Kernel & Latency** | Hybrid CDP + Zero-Browser Distilled API; `1.26 ms` p50 (local loopback API replay) / `4.26 ms` Tier-0 extraction `[loopback harness, matrix-harness-latest.json]` | Chromium-based AI GUI browser + cloud LLM orchestration | Full Chromium CDP; `543.78 ms` warm nav / `1,365.91 ms` `@playwright/mcp` extraction `[loopback harness, matrix-harness-latest.json]` |
+| **3. Session & Credential Isolation** | Zero-plaintext Vault + `AES-256-GCM` Scoped Teleport (`--domain` + PSL + `__Host-`) | Browser profile cookies (Feishu/WeChat/OA logged-in sessions) | Plaintext `storageState` JSON |
 | **4. Skill / Workflow Recording** | `cairn record` -> Self-Healing Playbook + linear secret scrubber | Miaozhao ("妙招") visual Skills + `/` slash commands | Codegen (brittle CSS selectors) |
 | **5. Autonomous Background Scheduling** | `cairn schedule`: bitmask Cron + per-job `spaceId` + fail-closed `barrier-commit` + `maxSteps` breaker | Built-in scheduled background tasks (GUI/cloud-assisted) | External cron/CI required |
 | **6. Offline Memory & Multi-Source Context** | `cairn archive`: covert-injection sanitizer + local BM25+ + `@id` `maxTokens` assembly | 404-proof cached full-text bookmarks + `@` tab/file/screenshot citations + Spaces | Manual DOM scraping |
-| **7. Structured Artifact Export** | `cairn export`: CSP-hardened HTML, formula-neutralized CSV, JSON, Markdown | Interactive HTML / CSV / PDF / Slides generation | Custom user scripts |
-| **8. Prompt-Injection & Write Safety** | `HostWriteBarrier` + Layer 0 Guard + covert Unicode/CSS scrubber (`6/6`) | Human-in-the-loop GUI confirmation | None built-in (`3/6` in tested wrappers) |
+| **7. Structured Artifact Export** | `cairn export`: CSP-hardened HTML, formula-neutralized CSV, JSON, Markdown (no PDF/Slides) | Interactive HTML / CSV / PDF / Slides generation | Custom user scripts |
+| **8. Prompt-Injection & Write Safety** | `[ARCH]` `HostWriteBarrier` + Layer 0 Guard + covert Unicode/CSS scrubber; `[MEASURED]` `6/6` covert gate (Table 1) | `[PUBLIC SPEC]` Human-in-the-loop GUI confirmation; `[MEASURED]` `N/A` (unmeasured proprietary GUI) | `[ARCH]` None built-in; `[MEASURED]` `3/6` in `@playwright/mcp`, Stagehand, Lightpanda-CDP, `chrome-devtools-mcp` (Table 1) |
 | **9. Model Lock-In & Dependencies** | Model-agnostic (MCP/CLI for any LLM), `1` runtime dep (`acorn`), open-source | Built-in multi-model aggregation (free tier, proprietary client) | BYO LLM harness |
 | **10. Ideal Use Case** | Autonomous engineering agents, CI/Linux servers, zero-trust enterprise workflows | Interactive consumer/office human-in-the-loop desktop browsing | Deterministic E2E QA suites |
 
@@ -169,7 +169,7 @@ To compare honestly across different product form factors without fabricating sy
 
 ```bash
 # Run from package/cairn/
-npm test                    # build, skill-translation check, typecheck, 1,396 unit/bench tests
+npm test                    # build, skill-translation check, typecheck, 1,441 unit/property/E2E tests
 npm run bench:matrix        # unified Table 1/2/3 cross-competitor matrix (--with-llm for 4B loop)
 npm run bench:pqc           # zero-dependency X25519MLKEM768 post-quantum TLS handshake probe
 npm run bench:webarena      # 16-task WebArena warm/cold benchmark

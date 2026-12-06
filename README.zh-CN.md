@@ -43,7 +43,7 @@ Cairn 不是又一个页面自动化封装库，而是一个常驻 Linux 宿主�
 | **三级自适应内核** | 静态/SSR 页面直通零 Chrome 的 `FastHttpDomEngine`，交互式 SPA 路由至进程隔离 `WorkerSpaEngine`，长尾 WebGL/WAF/登录流经 `PortableSessionBundle` 有状态热升至 `ChromeCdpEngine`、`RemoteCdpEngine`、`FirefoxBiDiEngine` 或 `ExternalProcEngine`。 | Tier-0 热导航 `p50=1.23 ms`（较 Chromium 快 `442.10x`），Tier-1 热导航 `p50=97.75 ms`（`5.56x`），`300` 并发隔离上下文单上下文仅 `73.15 KB`。 |
 | **弹性空间、作用域迁徙与防漂移** | 内存感知弹性 `Profile x Space`（`16`–`128` 标签页）、`AES-256-GCM` `cairn teleport`（新增 PSL `--domain` 切片与 `__Host-` 不可降级）以及单调 `snapshotEpoch` + 帧源防漂移 ref。 | `25` 空间矩阵 `p50=0.0137 ms`；**`4/4`** `__Host-` 攻击与 **`4/4`** 跨源/不透明源漂移攻击拦截；PSL 属性测试全绿。 |
 | **`v1.7.0` 录制、调度、归档与导出** | 示教编译零明文剧本（`cairn record`）、空间隔离 Vixie Cron 定时调度（`cairn schedule` 含 `barrier-commit` 与 `maxSteps` 熔断）、去隐蔽注入 BM25+ 离线归档（`cairn archive`）与 CSP/RFC-4180 安全导出（`cairn export`）。 | CoW `fork()` `p50=1.03 ms`（`0` 源站误发）；`100` 轮自愈热回放 `88.54x`（节省 `87.96%` tokens）；5 项 `v1.7.0` 子系统通过单测与随机种子属性测试。 |
-| **宿主机强制安全与跨端路由** | 三层跨端 `cairn router` Layer 0 阻断门禁、宿主机侧 `cred://` / `{{cred:...}}` 解析、多编码线性脱敏、L2 污点双门控与默认开启 WebRTC UDP 阻断。 | **`6/6 (100%)`** 隐蔽提示词注入拦截；**`8/8 (100%)`** 路由门禁拦截（`0/2` 误报）；**`1,396/1,396`** `v1.6.0` 基线 + `v1.7.0` 测试全绿；`1` 个运行时依赖（`acorn`）。 |
+| **宿主机强制安全与跨端路由** | 三层跨端 `cairn router` Layer 0 阻断门禁、宿主机侧 `cred://` / `{{cred:...}}` 解析、多编码线性脱敏、L2 污点双门控与默认开启 WebRTC UDP 阻断。 | **`6/6 (100%)`** 隐蔽提示词注入拦截；**`8/8 (100%)`** 路由门禁拦截（`0/2` 误报）；**`1,441/1,441`** `v1.7.0` 测试全绿（含 `1,396` 项 `v1.6.0` 基线 + `45` 项 `v1.7.0` 单测/属性/E2E 测试）；`1` 个运行时依赖（`acorn`）。 |
 
 ### `v1.7.0`（"Tabbit Leap"）核心升级亮点
 
@@ -69,14 +69,14 @@ Cairn 不是又一个页面自动化封装库，而是一个常驻 Linux 宿主�
 
 | 工程维度 | **Cairn `v1.7.0`**（`[MEASURED / LIVE]`） | **Tabbit Browser `1.0`（美团 GN06）**（`[PUBLIC SPEC: Tabbit 1.0]`） | **Raw Playwright / Headless CDP**（`[MEASURED / LIVE]`） |
 | :--- | :--- | :--- | :--- |
-| **1. 主形态与操作系统** | Linux/macOS/Windows CLI + MCP + 无头守护进程与 GUI | macOS/Windows/iOS/Android/HarmonyOS AI GUI 浏览器 | 跨平台浏览器自动化库 |
-| **2. 执行内核与延迟** | 混合 CDP + 零浏览器蒸馏 API，`1.26 ms` p50（热剧本） | 单内核 Chromium GUI + 云端 LLM 编排 | 完整 Chromium CDP，`4.26 ms`+（热导航 `543.78 ms`） |
-| **3. 会话与凭据隔离** | 零明文 Vault + `AES-256-GCM` 域名切片迁徙（`--domain` + PSL + `__Host-`） | 复用真实桌面配置 Cookie（飞书/微信/OA 等） | 明文 `storageState` JSON |
+| **1. 主形态与操作系统** | Linux/macOS/Windows CLI + MCP + 无头/有头浏览器控制器 | macOS/Windows/iOS/Android/HarmonyOS AI GUI 浏览器 | 跨平台浏览器自动化库 |
+| **2. 执行内核与延迟** | 混合 CDP + 零浏览器蒸馏 API；`1.26 ms` p50（本地回环 API 回放）/ `4.26 ms` Tier-0 提取 `[回环基准, matrix-harness-latest.json]` | 基于 Chromium 的 AI GUI 浏览器 + 云端 LLM 编排 | 完整 Chromium CDP；`543.78 ms` 热导航 / `1,365.91 ms` `@playwright/mcp` 提取 `[回环基准, matrix-harness-latest.json]` |
+| **3. 会话与凭据隔离** | 零明文 Vault + `AES-256-GCM` 域名切片迁徙（`--domain` + PSL + `__Host-`） | 浏览器配置文件 Cookie（飞书/微信/OA 已登录会话） | 明文 `storageState` JSON |
 | **4. 技能 / 工作流录制** | `cairn record` -> 自愈 Playbook + 线性密钥清洗 | “妙招”可视化技能 + `/` 斜杠命令 | Codegen（脆弱 CSS 选择器） |
 | **5. 后台定时调度** | `cairn schedule`：位图 Cron + `spaceId` 隔离 + `barrier-commit` + `maxSteps` 熔断 | 内置定时后台任务（GUI/云端辅助） | 需外部 Cron/CI 编排 |
 | **6. 离线记忆与多源引用** | `cairn archive`：去隐蔽注入 + 本地 BM25+ + `@id` `maxTokens` 组装 | 防 404 全文书签缓存 + `@` 标签页/文件/截图引用 + Spaces | 人工 DOM 抓取拼接 |
-| **7. 结构化制品导出** | `cairn export`：CSP 加固 HTML、防公式注入 CSV、JSON、Markdown | 交互式 HTML / CSV / PDF / 演示文稿生成 | 自写业务脚本 |
-| **8. 提示词注入与写安全** | `HostWriteBarrier` + Layer 0 门禁 + 隐蔽 Unicode/CSS 剥离（`6/6`） | GUI 人工确认 | 无内置防护（受测封装器 `3/6`） |
+| **7. 结构化制品导出** | `cairn export`：CSP 加固 HTML、防公式注入 CSV、JSON、Markdown（不支持 PDF/演示文稿） | 交互式 HTML / CSV / PDF / 演示文稿生成 | 自写业务脚本 |
+| **8. 提示词注入与写安全** | `[ARCH]` `HostWriteBarrier` + Layer 0 门禁 + 隐蔽 Unicode/CSS 剥离；`[MEASURED]` `6/6` 隐蔽注入门禁（表 1） | `[PUBLIC SPEC]` GUI 人工确认；`[MEASURED]` `N/A`（未实测的闭源 GUI） | `[ARCH]` 无内置防护；`[MEASURED]` `@playwright/mcp`、Stagehand、Lightpanda-CDP、`chrome-devtools-mcp` 均为 `3/6`（表 1） |
 | **9. 模型绑定与依赖** | 模型无关（MCP/CLI 适配任意 LLM），`1` 个运行时依赖（`acorn`），开源 | 内置多模型聚合（免费额度，专有客户端） | 自备 LLM 调度框架 |
 | **10. 典型适用场景** | 自主工程 Agent、CI/Linux 服务器、零信任企业工作流 | 交互式个人/办公人工协同桌面浏览 | 确定性端到端 QA 测试 |
 
