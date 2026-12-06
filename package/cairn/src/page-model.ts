@@ -849,7 +849,11 @@ function responseBodyAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
 }
 
 async function resolveCredentialInput(value: string): Promise<string> {
-  if (process.env.EGO_CREDENTIAL_REFS === "0") return value;
+  if (
+    (process.env.CAIRN_CREDENTIAL_REFS ?? process.env.EGO_CREDENTIAL_REFS) ===
+    "0"
+  )
+    return value;
   const ref = parseCredentialRef(value);
   if (!ref) return value;
   const resolved = await resolveCredential(ref.service, ref.field, {
