@@ -759,3 +759,140 @@ test("isGraphQLMutation detects HPP duplicate ?query= and escalateForTaint rejec
     "allow",
   );
 });
+
+test("Carbon High audit P1/P2 regressions: shifted/percent-encoded Base64, GraphQL scanner, strict cross-origin, path exfil, and base href", () => {
+  // P1-1: Base64 alignment shift (k = 1, 2) and percent-encoded Base64/Base64URL/Hex
+  assert.notEqual(
+    findEncodedSecret(Buffer.from("Asecret123").toString("base64"), [
+      "secret123",
+    ]),
+    null,
+  );
+  assert.notEqual(
+    findEncodedSecret(Buffer.from("ABsecret123").toString("base64"), [
+      "secret123",
+    ]),
+    null,
+  );
+  const b64Pct = encodeURIComponent(
+    Buffer.from("sec+ret/12").toString("base64"),
+  );
+  assert.notEqual(findEncodedSecret(b64Pct, ["sec+ret/12"]), null);
+  const redactedPctB64 = redactSecretValues(`q=${b64Pct}`, ["sec+ret/12"]);
+  assert.equal(redactedPctB64, "q=[redacted]");
+
+  // P1-2: GraphQL top-level scanner + form-urlencoded body + false-positive checks
+  assert.equal(
+    isGraphQLMutation({ method: "GET", body: "mutation#c\n{dropAll}" }),
+    true,
+  );
+  assert.equal(
+    isGraphQLMutation({
+      method: "GET",
+      body: "fragment F on Q{id} mutation,{dropAll}",
+    }),
+    true,
+  );
+  assert.equal(
+    isGraphQLMutation({
+      method: "GET",
+      body: "query=mutation+%7B+dropAll+%7D",
+    }),
+    true,
+  );
+  assert.equal(
+    isGraphQLMutation({
+      method: "POST",
+      body: JSON.stringify({
+        query: 'query { post(body: "mutation { fake }") { id } }',
+      }),
+    }),
+    false,
+  );
+  assert.equal(
+    isGraphQLMutation({
+      method: "POST",
+      body: JSON.stringify({ query: "query { mutation { id } }" }),
+    }),
+    false,
+  );
+  assert.equal(
+    isGraphQLMutation({
+      method: "POST",
+      body: 'query { post(body: """}\nmutation { fake }""") { id } }',
+    }),
+    false,
+  );
+
+  // P1-3: strict cross-origin coverage, canonical origin comparison, and path exfil
+  assert.equal(
+    escalateForTaint({
+      action: "download",
+      fromOrigin: "https://evil.com",
+      toOrigin: "https://bank.com",
+      tainted: true,
+      tier: "strict",
+    }),
+    "deny",
+  );
+  assert.equal(
+    escalateForTaint({
+      action: "read",
+      fromOrigin: "https://app.example",
+      toOrigin: "https://evil.example",
+      url: "https://evil.example/leak/SECRET",
+      tainted: true,
+      tier: "balanced",
+      allowlistOrigins: ["https://app.example"],
+    }),
+    "confirm",
+  );
+  assert.equal(
+    escalateForTaint({
+      action: "read",
+      fromOrigin: "https://app.example",
+      toOrigin: "https://evil.example",
+      url: "https://evil.example/leak/SECRET",
+      tainted: true,
+      tier: "strict",
+      allowlistOrigins: ["https://app.example"],
+    }),
+    "deny",
+  );
+  assert.equal(
+    escalateForTaint({
+      action: "navigate",
+      fromOrigin: "https://app.example:443",
+      toOrigin: "HTTPS://APP.EXAMPLE",
+      tainted: true,
+      tier: "strict",
+    }),
+    "allow",
+  );
+
+  // P2-4: <base href> hijacking in validateFormSubmitOrigin
+  const baseHijack = validateFormSubmitOrigin({
+    pageUrl: "https://app.example/page",
+    baseUrl: "https://evil.com/",
+    formAction: "/login",
+  });
+  assert.equal(baseHijack.allowed, false);
+  assert.equal(baseHijack.reason, "form_action_origin_mismatch");
+
+  const badBase = validateFormSubmitOrigin({
+    pageUrl: "https://app.example/page",
+    baseUrl: "javascript:alert(1)",
+    formAction: "/login",
+  });
+  assert.equal(badBase.allowed, false);
+  assert.equal(badBase.reason, "invalid_base_url");
+
+  assert.equal(
+    validateFormSubmitOrigin({
+      pageUrl: "https://app.example/page",
+      baseUrl: "/sub/",
+      formAction: "submit",
+    }).allowed,
+    true,
+  );
+});
