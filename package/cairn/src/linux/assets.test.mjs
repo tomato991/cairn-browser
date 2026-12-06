@@ -424,6 +424,14 @@ test("docs/assets SVGs stay version-locked with zero stale telemetry, CDNs, or e
       /1\.34 ms p50/,
       /HostWriteBarrier/,
     ],
+    "cairn-community-playbooks.svg": [
+      /cairn teleport --domain|teleport --domain/,
+      /cairn record/,
+      /cairn schedule/,
+      /cairn archive/,
+      /cairn export/,
+      /ego-browser/,
+    ],
   };
 
   for (const [file, requiredPatterns] of Object.entries(diagramContracts)) {
