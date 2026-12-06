@@ -57,13 +57,46 @@ async function loadOrCreateKey(keyFile: string): Promise<Buffer> {
   return stored;
 }
 
+export type NormalizeCookieOptions = {
+  strictHostPrefix?: boolean;
+};
+
+function stripBrackets(host: string): string {
+  return host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
+}
+
 function domainAllowed(domain: string, whitelist: string[]): boolean {
   if (!whitelist.length) return true;
-  const host = domain.replace(/^\./, "").toLowerCase();
+  const host = stripBrackets(domain.replace(/^\./, "").toLowerCase());
   return whitelist.some((allowed) => {
-    const item = allowed.replace(/^\./, "").toLowerCase();
+    const item = stripBrackets(allowed.replace(/^\./, "").toLowerCase());
     return host === item || host.endsWith(`.${item}`);
   });
+}
+
+function extractCookieHosts(raw: {
+  domain?: unknown;
+  url?: unknown;
+  origin?: unknown;
+}): { hosts: string[]; invalidUrl: boolean } {
+  const hosts: string[] = [];
+  let invalidUrl = false;
+  if (typeof raw.domain === "string" && raw.domain.trim()) {
+    hosts.push(raw.domain.trim());
+  }
+  for (const candidate of [raw.url, raw.origin]) {
+    if (typeof candidate !== "string") continue;
+    const trimmed = candidate.trim();
+    if (!trimmed) continue;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.hostname) hosts.push(parsed.hostname);
+      else invalidUrl = true;
+    } catch {
+      invalidUrl = true;
+    }
+  }
+  return { hosts, invalidUrl };
 }
 
 /** Apply browser cookie-prefix rules and drop unusable/expired cookies. */
@@ -71,12 +104,17 @@ export function normalizeCookieBundle(
   input: unknown,
   domains: string[] = [],
   nowSeconds = Math.floor(Date.now() / 1000),
+  options?: NormalizeCookieOptions,
 ): { cookies: CookieRecord[]; dropped: number } {
   const list = Array.isArray(input) ? input : [];
   const cookies: CookieRecord[] = [];
+  const strictHostPrefix = options?.strictHostPrefix === true;
   let dropped = 0;
   for (const raw of list) {
-    const cookie = raw as Partial<CookieRecord>;
+    const cookie = raw as Partial<CookieRecord> & {
+      url?: unknown;
+      origin?: unknown;
+    };
     if (
       !cookie ||
       typeof cookie.name !== "string" ||
@@ -103,14 +141,30 @@ export function normalizeCookieBundle(
       dropped += 1;
       continue;
     }
-    if (name.startsWith("__Host-")) {
+    const isHostPrefix = name.startsWith("__Host-");
+    const sourceInfo = isHostPrefix ? extractCookieHosts(cookie) : undefined;
+    if (isHostPrefix) {
       secure = true;
       path = "/";
       domain = "";
     } else if (name.startsWith("__Secure-")) {
       secure = true;
     }
-    if (domain && !domainAllowed(domain, domains)) {
+    if (strictHostPrefix && domains.length > 0) {
+      if (isHostPrefix) {
+        if (
+          sourceInfo!.invalidUrl ||
+          sourceInfo!.hosts.length === 0 ||
+          !sourceInfo!.hosts.every((host) => domainAllowed(host, domains))
+        ) {
+          dropped += 1;
+          continue;
+        }
+      } else if (!domain || !domainAllowed(domain, domains)) {
+        dropped += 1;
+        continue;
+      }
+    } else if (domain && !domainAllowed(domain, domains)) {
       dropped += 1;
       continue;
     }
