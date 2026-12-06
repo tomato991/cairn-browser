@@ -20,10 +20,7 @@ export type BlockedSurfacesConfig = {
 };
 
 export type RouterTier =
-  | "blocked"
-  | "tier1_cli_api"
-  | "tier2_cairn_web"
-  | "tier3_cua_desktop";
+  "blocked" | "tier1_cli_api" | "tier2_cairn_web" | "tier3_cua_desktop";
 
 export type RouterGuardInput = {
   tool?: string;
@@ -1054,11 +1051,7 @@ async function handleInstall(
     agent: RouterAgentId;
     path: string;
     action:
-      | "created"
-      | "updated"
-      | "unchanged"
-      | "would_create"
-      | "would_update";
+      "created" | "updated" | "unchanged" | "would_create" | "would_update";
   }> = [];
 
   for (const descriptor of agentResolution.agents) {
@@ -1086,11 +1079,7 @@ async function handleInstall(
     }
 
     let action:
-      | "created"
-      | "updated"
-      | "unchanged"
-      | "would_create"
-      | "would_update";
+      "created" | "updated" | "unchanged" | "would_create" | "would_update";
     if (!merged.changed) {
       action = "unchanged";
     } else if (dryRun) {
