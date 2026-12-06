@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  ELASTIC_MAX_TABS_CEILING,
   LinuxTaskSpaces,
   normalizeQuota,
   readProcessPssBytes,
   readProcessTreePssBytes,
+  resolveElasticTabLimit,
   selectReclaimableBackgroundTabs,
 } from "../../dist/src/linux/task-spaces.js";
 
@@ -242,4 +244,105 @@ test("LinuxTaskSpaces.reclaimIdleBackgroundTabs uses real PSS and falls back to 
   });
   assert.equal(declaredHighResult.source, "declared");
   assert.deepEqual(declaredHighResult.reclaimedTabIds, ["t-old-1", "t-old-2"]);
+});
+
+test("normalizeQuota supports optional host maxTabsCap clamped to [1, ELASTIC_MAX_TABS_CEILING]", () => {
+  assert.equal(ELASTIC_MAX_TABS_CEILING, 24);
+  assert.equal(normalizeQuota({ tabs: 99 }).tabs, 8);
+  assert.equal(normalizeQuota({ maxTabs: 64 }).tabs, 8);
+
+  assert.equal(normalizeQuota({ tabs: 14 }, { maxTabsCap: 16 }).tabs, 14);
+  assert.equal(normalizeQuota({ tabs: 20 }, { maxTabsCap: 16 }).tabs, 16);
+  assert.equal(normalizeQuota(undefined, { maxTabsCap: 16 }).tabs, 16);
+  assert.equal(normalizeQuota({ tabs: 99 }, { maxTabsCap: 99 }).tabs, 24);
+  assert.equal(normalizeQuota({ tabs: 6 }, { maxTabsCap: 4 }).tabs, 4);
+  assert.equal(normalizeQuota({ tabs: 6 }, { maxTabsCap: 0.5 }).tabs, 1);
+
+  assert.equal(normalizeQuota({ tabs: 12 }, { maxTabsCap: 0 }).tabs, 8);
+  assert.equal(normalizeQuota({ tabs: 12 }, { maxTabsCap: -4 }).tabs, 8);
+  assert.equal(normalizeQuota({ tabs: 12 }, { maxTabsCap: NaN }).tabs, 8);
+  assert.equal(normalizeQuota({ tabs: 12 }, { maxTabsCap: Infinity }).tabs, 8);
+});
+
+test("resolveElasticTabLimit enforces healthy, warm, pressure, and null PSS bands", () => {
+  const quota = { tabs: 8, memoryBytes: 1_000_000 };
+
+  const nullReading = resolveElasticTabLimit(quota, null);
+  assert.deepEqual(nullReading, {
+    effectiveMaxTabs: 16,
+    baseMaxTabs: 8,
+    memoryRatio: null,
+    band: "healthy",
+    shouldSpillover: false,
+    shouldReclaim: false,
+  });
+
+  const healthy = resolveElasticTabLimit(quota, 400_000, { currentTabs: 15 });
+  assert.equal(healthy.band, "healthy");
+  assert.equal(healthy.memoryRatio, 0.4);
+  assert.equal(healthy.effectiveMaxTabs, 16);
+  assert.equal(healthy.shouldReclaim, false);
+  assert.equal(healthy.shouldSpillover, false);
+  assert.equal(
+    resolveElasticTabLimit(quota, 400_000, { currentTabs: 16 }).shouldSpillover,
+    true,
+  );
+
+  const warm = resolveElasticTabLimit(quota, 700_000, {
+    elasticMaxTabs: 24,
+    currentTabs: 11,
+  });
+  assert.equal(warm.band, "warm");
+  assert.equal(warm.memoryRatio, 0.7);
+  assert.equal(warm.effectiveMaxTabs, 12);
+  assert.equal(warm.shouldReclaim, false);
+  assert.equal(warm.shouldSpillover, false);
+  assert.equal(
+    resolveElasticTabLimit(quota, 650_000, {
+      elasticMaxTabs: 24,
+      currentTabs: 12,
+    }).shouldSpillover,
+    true,
+  );
+  assert.equal(
+    resolveElasticTabLimit({ tabs: 14, memoryBytes: 1_000_000 }, 700_000, {
+      elasticMaxTabs: 20,
+    }).effectiveMaxTabs,
+    14,
+  );
+
+  const pressure = resolveElasticTabLimit(quota, 900_000, {
+    elasticMaxTabs: 24,
+    currentTabs: 7,
+  });
+  assert.equal(pressure.band, "pressure");
+  assert.equal(pressure.memoryRatio, 0.9);
+  assert.equal(pressure.effectiveMaxTabs, 8);
+  assert.equal(pressure.shouldReclaim, true);
+  assert.equal(pressure.shouldSpillover, false);
+  assert.equal(
+    resolveElasticTabLimit(quota, 850_000, { currentTabs: 8 }).shouldSpillover,
+    true,
+  );
+
+  assert.equal(
+    resolveElasticTabLimit(quota, null, { elasticMaxTabs: 99 })
+      .effectiveMaxTabs,
+    24,
+  );
+  assert.equal(
+    resolveElasticTabLimit(quota, null, { elasticMaxTabs: 4 }).effectiveMaxTabs,
+    8,
+  );
+  assert.equal(
+    resolveElasticTabLimit(quota, null, { elasticMaxTabs: -5 })
+      .effectiveMaxTabs,
+    16,
+  );
+  assert.equal(
+    resolveElasticTabLimit(quota, null, { elasticMaxTabs: NaN })
+      .effectiveMaxTabs,
+    16,
+  );
+  assert.equal(resolveElasticTabLimit(quota, -100).memoryRatio, null);
 });
