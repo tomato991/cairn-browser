@@ -859,3 +859,113 @@ test("keychain off skips secret-tool and uses .credkey", () =>
     assert.equal(await getCredentialSource("svc", "pw", o), "file");
     assert.equal(await readFile(countFile, "utf8"), "");
   }));
+
+test("transient null master-key lookup recovers on retry without clearCredentialKeyCache()", () =>
+  sandbox(async ({ root, opts }) => {
+    const key = randomBytes(32).toString("base64");
+    const unlockedFile = join(root, "unlocked");
+    const countFile = join(root, "transient.count");
+    await writeFile(countFile, "");
+    const bin = await fakeSecretTool(
+      root,
+      `if [ "$1" = "lookup" ] && [ "$3" = "cairn-master" ]; then
+        printf 'x\\n' >> "${countFile}"
+        if [ -f "${unlockedFile}" ]; then
+          printf '%s\\n' "${key}"
+          exit 0
+        fi
+        exit 1
+      fi
+      exit 1`,
+    );
+
+    await setCredential(
+      "svc",
+      "t",
+      "recovered-val",
+      opts({ CAIRN_CREDENTIAL_KEY: key }),
+    );
+    clearCredentialKeyCache();
+
+    const o = {
+      stateDir: join(root, "state"),
+      platform: "linux",
+      secretToolBin: bin,
+      securityBin: null,
+      keychain: "require",
+      env: {
+        PATH: join(root, "emptybin"),
+        DBUS_SESSION_BUS_ADDRESS: "unix:path=/tmp/fake",
+      },
+    };
+
+    // Concurrent in-flight calls while locked share 1 lookup and fail closed with null.
+    const [r1, r2] = await Promise.all([
+      resolveCredential("svc", "t", o),
+      resolveCredential("svc", "t", o),
+    ]);
+    assert.equal(r1, null);
+    assert.equal(r2, null);
+    assert.equal(await readFile(countFile, "utf8"), "x\n");
+
+    // Once keychain unlocks, next call recovers cleanly without clearCredentialKeyCache().
+    await writeFile(unlockedFile, "1");
+    assert.equal(await resolveCredential("svc", "t", o), "recovered-val");
+    assert.equal(await readFile(countFile, "utf8"), "x\nx\n");
+    // Now that a valid Buffer key is cached, subsequent calls incur 0 forks.
+    assert.equal(await resolveCredential("svc", "t", o), "recovered-val");
+    assert.equal(await readFile(countFile, "utf8"), "x\nx\n");
+  }));
+
+test("switching DBUS_SESSION_BUS_ADDRESS uses distinct master-key cache entries", () =>
+  sandbox(async ({ root, opts }) => {
+    const key = randomBytes(32).toString("base64");
+    const countFile = join(root, "dbus-hash.count");
+    await writeFile(countFile, "");
+    const bin = await fakeSecretTool(
+      root,
+      `if [ "$1" = "lookup" ] && [ "$3" = "cairn-master" ]; then
+        printf 'x\\n' >> "${countFile}"
+        printf '%s\\n' "${key}"
+        exit 0
+      fi
+      exit 1`,
+    );
+
+    await setCredential(
+      "svc",
+      "d",
+      "dbus-val",
+      opts({ CAIRN_CREDENTIAL_KEY: key }),
+    );
+    clearCredentialKeyCache();
+
+    const base = {
+      stateDir: join(root, "state"),
+      platform: "linux",
+      secretToolBin: bin,
+      securityBin: null,
+      keychain: "require",
+    };
+    const sess1 = {
+      ...base,
+      env: {
+        PATH: join(root, "emptybin"),
+        DBUS_SESSION_BUS_ADDRESS: "unix:path=/tmp/bus-1",
+      },
+    };
+    const sess2 = {
+      ...base,
+      env: {
+        PATH: join(root, "emptybin"),
+        DBUS_SESSION_BUS_ADDRESS: "unix:path=/tmp/bus-2",
+      },
+    };
+
+    assert.equal(await resolveCredential("svc", "d", sess1), "dbus-val");
+    assert.equal(await resolveCredential("svc", "d", sess1), "dbus-val");
+    assert.equal(await readFile(countFile, "utf8"), "x\n");
+
+    assert.equal(await resolveCredential("svc", "d", sess2), "dbus-val");
+    assert.equal(await readFile(countFile, "utf8"), "x\nx\n");
+  }));

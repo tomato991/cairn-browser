@@ -430,7 +430,9 @@ function buildKeyCacheKey(
       : typeof o.securityBin === "string"
         ? `bin:${o.securityBin}`
         : "default";
-  const hasDbus = env.DBUS_SESSION_BUS_ADDRESS ? "1" : "0";
+  const dbusSha256 = createHash("sha256")
+    .update(env.DBUS_SESSION_BUS_ADDRESS ?? "", "utf8")
+    .digest("hex");
   const envKey = pickEnvKey(env);
   const envKeySha256 = envKey
     ? createHash("sha256").update(envKey.value, "utf8").digest("hex")
@@ -441,7 +443,7 @@ function buildKeyCacheKey(
     keychainMode,
     secretToolBinKey,
     securityBinKey,
-    hasDbus,
+    dbusSha256,
     envKeySha256,
   ]);
 }
@@ -492,7 +494,13 @@ async function loadKey(
     KEY_CACHE.set(cacheKey, cached);
     return cached;
   }
-  const promise = resolveMasterKeyUncached(o, env, dir, keychainMode).catch(
+  const promise = resolveMasterKeyUncached(o, env, dir, keychainMode).then(
+    (k) => {
+      if (!k && KEY_CACHE.get(cacheKey) === promise) {
+        KEY_CACHE.delete(cacheKey);
+      }
+      return k;
+    },
     (err) => {
       if (KEY_CACHE.get(cacheKey) === promise) {
         KEY_CACHE.delete(cacheKey);
