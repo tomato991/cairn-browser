@@ -154,6 +154,7 @@ import {
 } from "./page-ledger.js";
 import {
   PageRefRegistry,
+  normalizeRefOrigin,
   pageRefDocumentId,
   type PageRefState,
 } from "./page-ref-registry.js";
@@ -3044,7 +3045,7 @@ class Page {
         snapshotOptions.mode !== undefined &&
         snapshotOptions.mode !== "legacy" &&
         process.env.EGO_SNAPSHOT_PRUNE !== "0";
-      let [{ documents, iframeSessions }] = await Promise.all([
+      let [{ documents, iframeSessions, origins }] = await Promise.all([
         this.#pageDocumentsWithSessions(page, sessionId),
         this.#loadRefs(page),
       ]);
@@ -3067,6 +3068,7 @@ class Page {
         let docState: {
           documents: Map<string, string>;
           iframeSessions: Map<string, string>;
+          origins: Map<string, string>;
         };
         [, docState, header, overflow] = await Promise.all([
           preparePageSnapshotResult(
@@ -3087,7 +3089,7 @@ class Page {
             ? this.#viewportOverflowHint(sessionId, result?.offscreen)
             : Promise.resolve(""),
         ]);
-        ({ documents, iframeSessions } = docState);
+        ({ documents, iframeSessions, origins } = docState);
         if (rootRefId) {
           // The subtree root is a node of the document the refs were taken
           // from. Once that document is gone, a retry would capture whatever
@@ -3118,6 +3120,8 @@ class Page {
       }
       for (const ref of result?.refs || []) {
         ref.documentId = pageRefDocumentId(ref, documents);
+        const frameOrigin = origins.get(ref.frameId ?? "") ?? origins.get("");
+        if (frameOrigin) ref.origin = frameOrigin;
       }
       if (iframeSessions.size === 0 && documents.size === 2) {
         this.#singleFrameTargets.add(page.targetId);
@@ -3128,6 +3132,12 @@ class Page {
         page.targetId,
         documents,
       );
+      if (origins.size > 0) {
+        this.#services.pageRefs.invalidateChangedOrigins(
+          page.targetId,
+          origins,
+        );
+      }
       await this.#registerSnapshotRefs(
         page,
         result,
@@ -5264,14 +5274,22 @@ class Page {
     if (!selectors.some((selector) => parseRef(selector))) {
       return { refMap: this.#services.pageRefs.forTarget(page.targetId) };
     }
-    const [, { documents, iframeSessions }] = await Promise.all([
+    const [, { documents, iframeSessions, origins }] = await Promise.all([
       this.#loadRefs(page),
       this.#singleFrameTargets.has(page.targetId)
         ? this.#readSingleFrameDocuments(page, sessionId)
         : this.#pageDocumentsWithSessions(page, sessionId),
     ]);
     const registry = this.#services.pageRefs;
-    if (registry.invalidateChangedDocuments(page.targetId, documents)) {
+    const docInvalidated = registry.invalidateChangedDocuments(
+      page.targetId,
+      documents,
+    );
+    const originInvalidated =
+      origins.size > 0
+        ? registry.invalidateChangedOrigins(page.targetId, origins)
+        : false;
+    if (docInvalidated || originInvalidated) {
       await this.#saveRefs(page);
     }
     const refs = registry.forTarget(page.targetId);
@@ -5311,6 +5329,17 @@ class Page {
           "permanent",
           { code: "stale_ref", reason: "restarted", refId },
         );
+      if (stored?.staleReason === "origin_changed")
+        throw new ElementResolutionError(
+          `ref @${refId} is stale (origin_changed): frame origin changed; take a new snapshot`,
+          "permanent",
+          {
+            code: "stale_ref",
+            reason: "origin_changed",
+            refId,
+            hint: "take a new snapshot",
+          },
+        );
       if (this.#healForAction && !this.#healUsedForAction && isLinuxHost()) {
         this.#healUsedForAction = true;
         await this.#healStaleRef(page, sessionId, refId, refs);
@@ -5344,7 +5373,10 @@ class Page {
   ): Promise<void> {
     const registry = this.#services.pageRefs;
     const entry = registry.getRef(page.targetId, refId);
-    const documents = await this.#pageDocuments(page, sessionId);
+    const { documents, origins } = await this.#pageDocumentsWithSessions(
+      page,
+      sessionId,
+    );
     const currentDocument = entry
       ? pageRefDocumentId(entry, documents)
       : undefined;
@@ -5371,13 +5403,23 @@ class Page {
       includeActionMarks: false,
       includeStableLocator: false,
     });
+    for (const candidateRef of result?.refs || []) {
+      const frameOrigin =
+        origins.get(candidateRef.frameId ?? "") ?? origins.get("");
+      if (frameOrigin) candidateRef.origin = frameOrigin;
+    }
     await this.#registerSnapshotRefs(page, result, false);
     const verdict = matchHealCandidates(entry, result?.refs || []);
     if (verdict.kind === "none")
       throw new ElementResolutionError(
         `Stale ref: @${refId}; take a new snapshot`,
         "permanent",
-        { code: "stale_ref", reason: "removed", refId },
+        {
+          code: "stale_ref",
+          reason:
+            verdict.reason === "origin_changed" ? "origin_changed" : "removed",
+          refId,
+        },
       );
     if (verdict.kind === "ambiguous")
       throw new ElementResolutionError(
@@ -5425,12 +5467,25 @@ class Page {
     return (await this.#pageDocumentsWithSessions(page, sessionId)).documents;
   }
 
+  #frameOriginFromNode(frame: any): string | undefined {
+    const raw =
+      typeof frame?.securityOrigin === "string" &&
+      frame.securityOrigin !== "://" &&
+      frame.securityOrigin !== "null"
+        ? frame.securityOrigin
+        : typeof frame?.url === "string"
+          ? frame.url
+          : undefined;
+    return normalizeRefOrigin(raw);
+  }
+
   async #readSingleFrameDocuments(
     page: PageTarget,
     sessionId: string,
   ): Promise<{
     documents: Map<string, string>;
     iframeSessions: Map<string, string>;
+    origins: Map<string, string>;
   }> {
     const response = await this.#services.cdp(
       "Page.getFrameTree",
@@ -5453,7 +5508,13 @@ class Page {
       const documents = new Map<string, string>();
       documents.set(tree.frame.id, root);
       documents.set("", root);
-      return { documents, iframeSessions: new Map<string, string>() };
+      const origins = new Map<string, string>();
+      const rootOrigin = this.#frameOriginFromNode(tree.frame);
+      if (rootOrigin) {
+        origins.set(tree.frame.id, rootOrigin);
+        origins.set("", rootOrigin);
+      }
+      return { documents, iframeSessions: new Map<string, string>(), origins };
     }
     this.#singleFrameTargets.delete(page.targetId);
     return this.#pageDocumentsWithSessions(page, sessionId);
@@ -5467,6 +5528,7 @@ class Page {
   ): Promise<{
     documents: Map<string, string>;
     iframeSessions: Map<string, string>;
+    origins: Map<string, string>;
   }> {
     if (beforeIframeSessions.size === 0 && beforeDocuments.size === 2) {
       return this.#readSingleFrameDocuments(page, sessionId);
@@ -5481,6 +5543,7 @@ class Page {
   ): Promise<{
     documents: Map<string, string>;
     iframeSessions: Map<string, string>;
+    origins: Map<string, string>;
   }> {
     const readTree = async (session: string) => {
       const response = await this.#services.cdp(
@@ -5495,6 +5558,7 @@ class Page {
       .rootFrameTree;
     const tree = cachedTree ?? (await readTree(sessionId));
     const documents = new Map<string, string>();
+    const origins = new Map<string, string>();
     const visit = (node) => {
       if (
         typeof node?.frame?.id !== "string" ||
@@ -5510,6 +5574,8 @@ class Page {
           node.frame.loaderId,
         ]),
       );
+      const frameOrigin = this.#frameOriginFromNode(node.frame);
+      if (frameOrigin) origins.set(node.frame.id, frameOrigin);
       for (const child of node.childFrames || []) visit(child);
     };
     visit(tree);
@@ -5528,7 +5594,9 @@ class Page {
     );
     for (const frame of frames) visit(frame);
     documents.set("", root);
-    return { documents, iframeSessions };
+    const rootOrigin = origins.get(tree?.frame?.id);
+    if (rootOrigin) origins.set("", rootOrigin);
+    return { documents, iframeSessions, origins };
   }
 
   async #loadRefs(page: PageTarget): Promise<void> {

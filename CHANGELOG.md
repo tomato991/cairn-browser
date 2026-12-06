@@ -7,6 +7,23 @@ Cairn releases follow SemVer (`1.0.0+`; previously `0.N.M`). The harness API and
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
+## 1.6.0 - 2026-12-06
+
+- **Elastic Multi-Profile Task Spaces (`src/linux/task-spaces.ts`, `src/linux/host.ts`, `src/linux/task-spaces-quota.test.mjs`, `src/linux/task-spaces.test.mjs`)**:
+  - Added opt-in PSS-driven elastic per-space tab limits (`resolveElasticTabLimit()`, ceiling `24`, healthy `<65%` -> `16`/`24`, warm `65%-85%` -> `12`, pressure `>=85%` -> base quota + reclaim) wired into `LinuxHost.enforceQuota()` behind `CAIRN_ELASTIC_TABS=1` (with `||` fallback over `EGO_ELASTIC_TABS`), while keeping default 1-arg `normalizeQuota()` strictly at `tabs: 8`.
+  - Added deterministic multi-profile discovery (`discoverProfiles()`, `"Default"` always index `0`), profile-by-space matrix planner (`planProfileSpaceMatrix()`, up to 25 isolated spaces), and same-profile-only spillover planner (`planTabSpillover()`, forbidding cross-profile spillover). Measured `planProfileSpaceMatrix(5x5) + resolveElasticTabLimit` latency: **`0.0067 ms` p50 / `0.0289 ms` p99** (`2,000` iters).
+- **Zero-Plaintext Encrypted Session Teleportation (`src/teleport.ts`, `src/linux/cookies.ts`, `src/run.ts`, `src/teleport.test.mjs`)**:
+  - Added `cairn teleport <export|import|inspect|revoke>` backed by `StorageStateBundleStore` (`AES-256-GCM`, `0o600`, origin-bound AAD), strict `https://` / loopback `http://` origin allowlist (`canonicalTeleportOrigins()`), 8 MiB file-size cap, fail-closed `TELEPORT_CONFIRMATION_REQUIRED` (exit `2`), and zero-plaintext receipts. Measured end-to-end `export -> inspect -> import` round-trip (`20` cookies + `50` localStorage keys): **`1.295 ms` p50 / `6.134 ms` p99**.
+  - Hardened `normalizeCookieBundle()` with `{ strictHostPrefix: true }` closing the `__Host-` cross-origin & subdomain-promotion gap: rejects leading-dot `domain`, enforces exact host match (no subdomain promotion), and requires `https:` (or loopback `http:`) URLs before clearing `domain = ""`, while keeping default 3-arg compatibility untouched.
+- **Cross-Agent 3-Tier Router & Fail-Closed Layer 0 Private-Surface Guard (`src/router.ts`, `src/run.ts`, `src/router.test.mjs`)**:
+  - Added `cairn router <install|doctor|guard>` supporting idempotent marker-scoped installation for Claude Code, Codex, and Antigravity (`--dry-run`, `--home`, `--strict` doctor) without touching `plugins/cairn/` pure-Skill isolation (`40/40 PASS`).
+  - Added deterministic 4-tier routing (`blocked`, `tier1_cli_api`, `tier2_cairn_web`, `tier3_cua_desktop`) and Layer 0 fail-closed private-surface guard blocking personal messengers, vaults, and Notification Center with compound work exemptions (`WeCom`/`企业微信`, `Official Accounts`/`微信公众号`, `WeRead`/`微信读书`), Unicode NFKC + `\p{Cf}` format-character stripping (blocking `U+00AD`/`U+202E` smuggling), and desktop anti-bypass guards (`$VAR`, `$(...)`, backticks, `xargs`, `batch`, `bash`/`zsh`/`python`/`node`/`perl`/`ruby`/`osascript`/`php`/`pwsh` script wrappers, and shell pipes/redirection `|`/`<`). Measured `evaluateRouterGuard + routeTaskTier` pair latency: **`0.1952 ms` p50 / `0.4340 ms` p99** (`2,000` iters).
+- **Monotonic `snapshotEpoch` & Origin-Bound Ref Anti-Drift (`src/page-ref-registry.ts`, `src/linux/stale-heal.ts`, `src/page-model.ts`, `src/page-ref-registry.test.mjs`)**:
+  - Added monotonic per-target `snapshotEpoch`, `currentEpoch()`, `getRefMeta()`, `parseEpochRef()` (`@e<epoch>:<ref>`), `verifyRefEpochAndOrigin()`, and `invalidateChangedOrigins()` while preserving `RefMap.get()`'s exact 6-key shape and legacy `PageRefState` ledgers.
+  - Wired zero-extra-CDP frame origin capture from existing `Page.getFrameTree` responses in `page-model.ts`, blocking cross-origin, opaque (`"null"`, `"about:blank"`, `"data:"`), and unstamped-epoch stale-ref healing (`staleReason: "origin_changed"`). Measured `verifyRefEpochAndOrigin + invalidateChangedOrigins` (`100` refs): **`0.0922 ms` p50 / `0.2131 ms` p99** (`2,000` iters).
+- **Verification & Security Sign-Off**:
+  - Runtime `dependencies` strictly locked at `1` (`acorn`); `package/cairn` `1,396/1,396` tests PASS (`0` fail, `0` skip); `plugins/cairn` `40/40` PASS; `unslop_scan` `0` findings; independent `4 Carbon (High)` Red-Team blind security audit Round-2 **`APPROVE`** (`blind_audit_20261206_093116_f1f150`).
+
 ## 1.5.0 - 2026-12-06
 
 - **Zero-Trust Credential Vault & Process-Cached OS Keychain (`src/security/credential-store.ts`, `src/security/credential-store.test.mjs`)**:

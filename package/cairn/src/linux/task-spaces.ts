@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { CdpCall } from "./bridge.js";
+import { listProfileDirs } from "./profiles.js";
 
 export function egoError(
   error_code: string,
@@ -278,15 +279,75 @@ export type ReclaimTabsResult = {
   source: "pss" | "declared";
 };
 
+export const ELASTIC_MAX_TABS_CEILING = 24;
+export const DEFAULT_MATRIX_MAX_SPACES = 32;
+export const MAX_MATRIX_SPACES_CEILING = 64;
+
+export type NormalizeQuotaOptions = {
+  maxTabsCap?: number;
+};
+
+export type ElasticTabDecision = {
+  effectiveMaxTabs: number;
+  baseMaxTabs: number;
+  memoryRatio: number | null;
+  band: "healthy" | "warm" | "pressure";
+  shouldSpillover: boolean;
+  shouldReclaim: boolean;
+};
+
+export type DiscoveredProfile = {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  kind: "default" | "profile";
+  createdAt?: number;
+};
+
+export type ProfileSpaceMatrixSlot = {
+  profileId: string;
+  spaceName: string;
+  slotIndex: number;
+  isolation: "shared" | "profile";
+  quota: ReturnType<typeof normalizeQuota>;
+};
+
+export type ProfileSpaceMatrixPlan = {
+  slots: ProfileSpaceMatrixSlot[];
+  totalSpaces: number;
+  truncated: boolean;
+};
+
+export type SpilloverSpaceCandidate = {
+  id: number;
+  profileId: string;
+  tabCount: number;
+  effectiveMaxTabs: number;
+};
+
+export type TabSpilloverPlan = {
+  action: "reuse" | "spillover_existing" | "spillover_new";
+  spaceId?: number;
+  reason: string;
+};
+
 function positiveNumber(value: unknown): number | undefined {
   const number = Number(value);
   return Number.isFinite(number) && number > 0 ? number : undefined;
 }
 
 /** Host caps are authoritative; callers may only lower them. */
-export function normalizeQuota(input: any = {}) {
+export function normalizeQuota(input: any = {}, opts?: NormalizeQuotaOptions) {
+  const requestedCap = positiveNumber(opts?.maxTabsCap);
+  const tabsCap =
+    requestedCap !== undefined
+      ? Math.min(
+          ELASTIC_MAX_TABS_CEILING,
+          Math.max(1, Math.floor(requestedCap)),
+        )
+      : 8;
   const caps = {
-    tabs: 8,
+    tabs: tabsCap,
     memoryBytes: 1024 * 1024 * 1024,
     downloadBytes: 500 * 1024 * 1024,
     taskMs: 30 * 60_000,
@@ -304,6 +365,241 @@ export function normalizeQuota(input: any = {}) {
     downloadBytes: pick("downloadBytes", "maxDownloadBytes"),
     taskMs: pick("taskMs", "maxDurationMs"),
     idleMs: pick("idleMs"),
+  };
+}
+
+/** Compute effective per-space tab limit from PSS memory ratio without breaching base quota. */
+export function resolveElasticTabLimit(
+  quota: { tabs: number; memoryBytes: number },
+  memoryUsageBytes: number | null,
+  opts?: { elasticMaxTabs?: number; currentTabs?: number },
+): ElasticTabDecision {
+  const rawBase = positiveNumber(quota?.tabs);
+  const baseMaxTabs = Math.min(
+    ELASTIC_MAX_TABS_CEILING,
+    Math.max(1, Math.floor(rawBase ?? 8)),
+  );
+  const rawElastic = positiveNumber(opts?.elasticMaxTabs);
+  const elasticMaxTabs = rawElastic !== undefined ? Math.floor(rawElastic) : 16;
+  const elasticCap = Math.min(
+    ELASTIC_MAX_TABS_CEILING,
+    Math.max(baseMaxTabs, elasticMaxTabs),
+  );
+
+  const memoryRatio =
+    memoryUsageBytes !== null &&
+    Number.isFinite(memoryUsageBytes) &&
+    memoryUsageBytes >= 0 &&
+    Number.isFinite(quota?.memoryBytes) &&
+    quota.memoryBytes > 0
+      ? memoryUsageBytes / quota.memoryBytes
+      : null;
+
+  let band: ElasticTabDecision["band"];
+  let effectiveMaxTabs: number;
+  let shouldReclaim = false;
+
+  if (memoryRatio === null || memoryRatio < 0.65) {
+    band = "healthy";
+    effectiveMaxTabs = elasticCap;
+  } else if (memoryRatio < 0.85) {
+    band = "warm";
+    effectiveMaxTabs = Math.max(baseMaxTabs, Math.min(elasticCap, 12));
+  } else {
+    band = "pressure";
+    effectiveMaxTabs = baseMaxTabs;
+    shouldReclaim = true;
+  }
+
+  const currentTabs =
+    Number.isFinite(opts?.currentTabs) && (opts?.currentTabs as number) >= 0
+      ? Math.floor(opts!.currentTabs as number)
+      : 0;
+  const shouldSpillover =
+    currentTabs >= effectiveMaxTabs ||
+    (band === "pressure" && currentTabs >= baseMaxTabs);
+
+  return {
+    effectiveMaxTabs,
+    baseMaxTabs,
+    memoryRatio,
+    band,
+    shouldSpillover,
+    shouldReclaim,
+  };
+}
+
+/** List Default at index 0 plus sorted on-disk profiles; never throws on missing root. */
+export async function discoverProfiles(
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ profiles: DiscoveredProfile[] }> {
+  const defaultProfile: DiscoveredProfile = {
+    id: "Default",
+    name: "Isolated Linux sessions",
+    isDefault: true,
+    kind: "default",
+  };
+  let diskProfiles: Awaited<ReturnType<typeof listProfileDirs>> = [];
+  try {
+    diskProfiles = await listProfileDirs(env);
+  } catch {
+    diskProfiles = [];
+  }
+  const extra: DiscoveredProfile[] = diskProfiles
+    .filter((profile) => profile.id.toLowerCase() !== "default")
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map((profile) => ({
+      id: profile.id,
+      name: profile.name,
+      isDefault: false,
+      kind: "profile" as const,
+      createdAt: profile.createdAt,
+    }));
+  return {
+    profiles: [defaultProfile, ...extra],
+  };
+}
+
+/** Build a deterministic profile-by-space allocation matrix capped at maxTotalSpaces. */
+export function planProfileSpaceMatrix(input: {
+  profiles: readonly string[];
+  spacesPerProfile: number;
+  maxTotalSpaces?: number;
+  tabsPerSpace?: number;
+}): ProfileSpaceMatrixPlan {
+  if (!input || !Array.isArray(input.profiles)) {
+    invalid("Expected profiles array");
+  }
+  if (!Number.isInteger(input.spacesPerProfile) || input.spacesPerProfile < 1) {
+    invalid("Expected spacesPerProfile to be an integer >= 1");
+  }
+
+  let maxTotalSpaces = DEFAULT_MATRIX_MAX_SPACES;
+  if (input.maxTotalSpaces !== undefined) {
+    if (
+      !Number.isFinite(input.maxTotalSpaces) ||
+      Math.floor(input.maxTotalSpaces) < 1
+    ) {
+      invalid("Expected maxTotalSpaces to be >= 1");
+    }
+    maxTotalSpaces = Math.min(
+      MAX_MATRIX_SPACES_CEILING,
+      Math.floor(input.maxTotalSpaces),
+    );
+  }
+
+  const seen = new Set<string>();
+  const uniqueProfiles: string[] = [];
+  for (const raw of input.profiles) {
+    if (typeof raw !== "string") {
+      invalid("Expected profile ids to be strings");
+    }
+    const id = raw.trim();
+    if (!id) {
+      invalid("Expected non-empty profile ids");
+    }
+    if (seen.has(id)) continue;
+    seen.add(id);
+    uniqueProfiles.push(id);
+  }
+
+  const validTabsPerSpace = positiveNumber(input.tabsPerSpace);
+  const quota =
+    validTabsPerSpace !== undefined
+      ? normalizeQuota(
+          { tabs: validTabsPerSpace },
+          { maxTabsCap: ELASTIC_MAX_TABS_CEILING },
+        )
+      : normalizeQuota();
+
+  const demand = uniqueProfiles.length * input.spacesPerProfile;
+  const slots: ProfileSpaceMatrixSlot[] = [];
+
+  for (const profileId of uniqueProfiles) {
+    const isolation = profileId === "Default" ? "shared" : "profile";
+    for (
+      let slotIndex = 0;
+      slotIndex < input.spacesPerProfile;
+      slotIndex += 1
+    ) {
+      if (slots.length >= maxTotalSpaces) break;
+      slots.push({
+        profileId,
+        spaceName: `${profileId}-space-${slotIndex + 1}`,
+        slotIndex,
+        isolation,
+        quota: { ...quota },
+      });
+    }
+    if (slots.length >= maxTotalSpaces) break;
+  }
+
+  return {
+    slots,
+    totalSpaces: slots.length,
+    truncated: demand > maxTotalSpaces,
+  };
+}
+
+function finiteOrZero(value: number): number {
+  return Number.isFinite(value) ? value : 0;
+}
+
+/** Reuse target space when under effectiveMaxTabs, else spill over to least-loaded same-profile sibling or request a new space. */
+export function planTabSpillover(
+  spaces: readonly SpilloverSpaceCandidate[],
+  targetSpaceId: number,
+): TabSpilloverPlan {
+  if (!Array.isArray(spaces) || !Number.isFinite(targetSpaceId)) {
+    return {
+      action: "spillover_new",
+      reason: "target_space_not_found",
+    };
+  }
+  const target = spaces.find((space) => space && space.id === targetSpaceId);
+  if (!target) {
+    return {
+      action: "spillover_new",
+      reason: "target_space_not_found",
+    };
+  }
+  if (finiteOrZero(target.tabCount) < finiteOrZero(target.effectiveMaxTabs)) {
+    return {
+      action: "reuse",
+      spaceId: target.id,
+      reason: "target_has_headroom",
+    };
+  }
+
+  const siblings = spaces
+    .filter(
+      (space) =>
+        space &&
+        space.id !== target.id &&
+        space.profileId === target.profileId &&
+        finiteOrZero(space.tabCount) < finiteOrZero(space.effectiveMaxTabs),
+    )
+    .sort((a, b) => {
+      const countA = finiteOrZero(a.tabCount);
+      const countB = finiteOrZero(b.tabCount);
+      if (countA !== countB) return countA - countB;
+      const headroomA = finiteOrZero(a.effectiveMaxTabs) - countA;
+      const headroomB = finiteOrZero(b.effectiveMaxTabs) - countB;
+      if (headroomA !== headroomB) return headroomB - headroomA;
+      return a.id - b.id;
+    });
+
+  if (siblings.length > 0) {
+    return {
+      action: "spillover_existing",
+      spaceId: siblings[0].id,
+      reason: "same_profile_sibling_has_headroom",
+    };
+  }
+
+  return {
+    action: "spillover_new",
+    reason: "no_same_profile_headroom",
   };
 }
 
