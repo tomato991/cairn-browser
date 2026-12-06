@@ -191,13 +191,7 @@ export interface PageSenseResult {
 }
 
 export type ExtractMode =
-  | "auto"
-  | "api_json"
-  | "table"
-  | "cards"
-  | "article"
-  | "links"
-  | "forms";
+  "auto" | "api_json" | "table" | "cards" | "article" | "links" | "forms";
 
 export interface ExtractPaginationOptions {
   maxPages?: number;

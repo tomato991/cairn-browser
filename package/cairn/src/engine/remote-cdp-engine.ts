@@ -528,8 +528,7 @@ export function snapshotDomPageFn(): RawDomSnapshotPayload {
     } catch {}
 
     let boundingBox:
-      | { x: number; y: number; width: number; height: number }
-      | undefined;
+      { x: number; y: number; width: number; height: number } | undefined;
     if (typeof el.getBoundingClientRect === "function") {
       const r = el.getBoundingClientRect();
       if (r) {

@@ -1409,9 +1409,7 @@ async function enableOopifAutoAttach(
 }
 
 type SetupInflightKey =
-  | "pageEnableInflight"
-  | "networkEnableInflight"
-  | "autoAttachInflight";
+  "pageEnableInflight" | "networkEnableInflight" | "autoAttachInflight";
 
 /**
  * Send one session-setup command at most once at a time per session, and

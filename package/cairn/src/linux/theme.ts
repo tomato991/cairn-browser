@@ -13,12 +13,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 export type ResolvedTheme =
-  | "dark"
-  | "light"
-  | "aurora"
-  | "amber"
-  | "crimson"
-  | "paper";
+  "dark" | "light" | "aurora" | "amber" | "crimson" | "paper";
 export type ThemeMode = "system" | ResolvedTheme;
 export type ThemeApplyResult = {
   mode: ThemeMode;
