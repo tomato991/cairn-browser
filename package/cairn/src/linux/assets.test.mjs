@@ -408,6 +408,8 @@ test("docs/assets SVGs stay version-locked with zero stale telemetry, CDNs, or e
       /773 tok/,
       /6\/6 PASS/,
       /schemaVersion 2\.1/,
+      /Tabbit 1\.0/,
+      /N\/A/,
     ],
     "cairn-themes-and-security.svg": [
       /Control Menu/,

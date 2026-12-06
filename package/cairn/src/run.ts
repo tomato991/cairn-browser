@@ -21,7 +21,11 @@ import {
 } from "node:process";
 import { parse } from "acorn";
 import { runDoctor } from "./linux/doctor.js";
+import { runArchiveCli } from "./snapshot-archive.js";
+import { runExportCli } from "./artifact-export.js";
+import { runRecordCli } from "./record-playbook.js";
 import { runRouterCli } from "./router.js";
+import { runScheduleCli } from "./scheduler.js";
 import { runTeleportCli } from "./teleport.js";
 
 import { formatCliLogValue } from "./format.js";
@@ -87,10 +91,18 @@ Commands:
   cairn theme [system|dark|light|aurora|amber|crimson|paper]
                    print or set the browser shell theme
   cairn open [URL] open URL (default: the Cairn home page) in a Chrome window
-  cairn teleport <export|import|inspect|revoke> [options]
+  cairn teleport <export|import|inspect|revoke> [--origin <url>] [--domain <pattern>] [options]
                    zero-plaintext AES-256-GCM session/cookie teleportation
   cairn router <install|doctor|guard> [options]
                    cross-agent 3-tier router & Layer 0 private-surface guard
+  cairn record <compile|list|inspect|delete> [options]
+                   compile action/API traces into zero-plaintext playbooks
+  cairn schedule <add|list|get|pause|resume|remove|next|tick> [options]
+                   cron/@every scheduled runs with write-barrier policy & circuit breaker
+  cairn archive <add|list|get|delete|search|context> [options]
+                   sanitized local snapshot archive with BM25 search & token-budgeted context
+  cairn export --format <html|csv|json|md> [options]
+                   sanitized CSV/HTML/JSON/Markdown artifact export with CSP & formula guard
 
 ego-browser remains an alias for every command above.
 `;
@@ -109,8 +121,12 @@ export const USAGE = `Usage:
   cairn open [URL]
   cairn theme [system|dark|light|aurora|amber|crimson|paper]
   cairn doctor [--json] [--strict]
-  cairn teleport <export|import|inspect|revoke> [options]
+  cairn teleport <export|import|inspect|revoke> [--origin <url>] [--domain <pattern>] [options]
   cairn router <install|doctor|guard> [options]
+  cairn record <compile|list|inspect|delete> [options]
+  cairn schedule <add|list|get|pause|resume|remove|next|tick> [options]
+  cairn archive <add|list|get|delete|search|context> [options]
+  cairn export --format <html|csv|json|md> [options]
 `;
 
 export async function runMain(options: RunMainOptions = {}) {
@@ -235,6 +251,50 @@ export async function runMain(options: RunMainOptions = {}) {
       argv: argv.slice(1),
       stdout,
       stderr,
+      env: process.env,
+    });
+  }
+  if (argv[0] === "record") {
+    return runRecordCli({
+      argv: argv.slice(1),
+      stdout,
+      stderr,
+      ...(options.stdin ? { stdin: options.stdin } : {}),
+      ...(options.stdinText !== undefined
+        ? { stdinText: options.stdinText }
+        : {}),
+      env: process.env,
+    });
+  }
+  if (argv[0] === "schedule") {
+    return runScheduleCli({
+      argv: argv.slice(1),
+      stdout,
+      stderr,
+      env: process.env,
+    });
+  }
+  if (argv[0] === "archive") {
+    return runArchiveCli({
+      argv: argv.slice(1),
+      stdout,
+      stderr,
+      ...(options.stdin ? { stdin: options.stdin } : {}),
+      ...(options.stdinText !== undefined
+        ? { stdinText: options.stdinText }
+        : {}),
+      env: process.env,
+    });
+  }
+  if (argv[0] === "export") {
+    return runExportCli({
+      argv: argv.slice(1),
+      stdout,
+      stderr,
+      ...(options.stdin ? { stdin: options.stdin } : {}),
+      ...(options.stdinText !== undefined
+        ? { stdinText: options.stdinText }
+        : {}),
       env: process.env,
     });
   }
