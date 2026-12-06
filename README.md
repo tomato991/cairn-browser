@@ -1,34 +1,32 @@
 <div align="center">
 
-<img src="docs/assets/cairn-hero-architecture.svg" alt="Cairn Luminous Obsidian Architecture" width="100%" />
+<img src="docs/assets/cairn-hero-architecture.svg" alt="Cairn v1.6.0 Luminous Obsidian Architecture" width="100%" />
 
 # Cairn
 
 **A Linux-native tri-tier agent browser & Chrome/CDP host compatible with the `ego-browser` harness.**
 
-Cairn pairs zero-overhead HTTP/DOM and process-isolated Worker-SPA kernels with persistent real Chrome/CDP, RemoteCDP, Firefox WebDriver BiDi, and out-of-process `ExternalProc` execution — featuring task spaces, compact diff snapshots, speculative CoW `fork()` with `HostWriteBarrier`, self-healing causal API playbooks, and a 17-tool MCP server.
+Cairn routes agent web workloads across zero-Chrome HTTP/DOM, isolated Worker-SPA (`CoW fork()` + `HostWriteBarrier`), and persistent real Chrome/Firefox kernels — adding elastic multi-profile Spaces, `AES-256-GCM` session teleportation, a Layer 0 cross-agent security router, anti-drift refs, self-healing playbooks, and a 17-tool MCP server with strictly **1 runtime dependency (`acorn`)**.
 
 [![Version v1.6.0](https://img.shields.io/badge/version-v1.6.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
-[![Live Bench 25/32 PASS](https://img.shields.io/badge/live_bench-25%2F32_PASS-34D399?style=flat-square&labelColor=0B0F19)](package/cairn/scripts/bench/README.md)
+[![Matrix 5/5 4B | 6/6 Covert](https://img.shields.io/badge/matrix_bench-5%2F5_4B_%7C_6%2F6_Covert-34D399?style=flat-square&labelColor=0B0F19)](#cross-competitor-matrix--verified-benchmarks)
 [![MCP 17 Tools](https://img.shields.io/badge/MCP-17_Tools-38BDF8?style=flat-square&labelColor=0B0F19)](docs/mcp.md)
+[![Runtime Deps: 1 (acorn)](https://img.shields.io/badge/runtime_deps-1_(acorn)-2DD4BF?style=flat-square&labelColor=0B0F19)](package/cairn/package.json)
 [![Linux x86_64 | Node >=22](https://img.shields.io/badge/platform-Linux_x86__64_%7C_Node_%3E%3D22-A78BFA?style=flat-square&labelColor=0B0F19)](docs/release.md)
 [![MIT License](https://img.shields.io/badge/license-MIT-F5B041?style=flat-square&labelColor=0B0F19)](LICENSE)
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Português](README.pt.md) | [Español](README.es.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Русский](README.ru.md)
-· [Value Matrix](#at-a-glance-value-matrix)
-· [vs Computer Use](#why-native-cognitive-browser-os-beats-screenshot-computer-use)
-· [Quick Start](#quick-start--mcp-wiring)
-· [Tri-Tier Engine](#tri-tier-adaptive-engine--cow-speculative-execution)
+
+[Value Matrix](#at-a-glance-value-matrix)
+· [When to Choose](#when-to-choose-cairn-10-second-guide)
+· [Cross-Competitor Matrix](#cross-competitor-matrix--verified-benchmarks)
+· [Trade-Offs vs CUA](#architectural-trade-offs-domkernel-runtime-vs-screenshot-computer-use--standard-wrappers)
+· [Quick Start](#quick-start-teleport-router--mcp-wiring)
+· [Tri-Tier Engine](#tri-tier-adaptive-engine-cow-fork--cross-agent-router)
 · [Agent-OS](#agent-os--self-healing-causal-playbooks)
-· [Benchmarks](#benchmarks--verified-metrics)
-· [Themes & Security](#cinema-command-deck-6-studio-themes--security-model)
+· [Themes & Security](#command-deck-6-studio-themes--host-enforced-security-model)
 · [Feature Map](#feature--source-map)
 · [Reference](#reference-compatibility--provenance)
-· [License](#contributing-support-security--license)
-
-[License](LICENSE) · [Notices](NOTICE) · [Changelog](CHANGELOG.md) ·
-[Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) ·
-[Support](SUPPORT.md)
 
 </div>
 
@@ -36,77 +34,178 @@ Cairn pairs zero-overhead HTTP/DOM and process-isolated Worker-SPA kernels with 
 
 ## At-a-Glance Value Matrix
 
-Cairn is not another page-automation wrapper. It is a long-lived Linux host and multi-kernel runtime that owns real browser instances, isolates agents inside persistent `TaskSpace` workspaces, keeps logins and tabs alive across script rounds, and enforces host-side security outside the LLM prompt.
+Cairn is a persistent Linux host and multi-kernel browser runtime that manages real browser processes, isolates concurrent agents inside elastic `Profile x Space` workspaces, keeps sessions alive across script invocations, and enforces host-side security policies outside the LLM prompt.
 
-| Pillar                                     | What It Delivers in `v1.3.0`                                                                                                                                                                                                                                     | Verified Evidence                                                                                                                                                                              |
-| :----------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Tri-Tier Adaptive Kernels**              | Routes static/SSR traffic to zero-Chrome `FastHttpDomEngine`, reactive SPAs to isolated `WorkerSpaEngine`, and hard-tail WebGL/WAF/auth flows via `PortableSessionBundle` to `ChromeCdpEngine`, `RemoteCdpEngine`, `FirefoxBiDiEngine`, or `ExternalProcEngine`. | `1.17-3.62 ms` Tier-0 mean (`276-852 pages/s`), `p50=82.07 ms` delayed SPA `Quiescence`, `300` isolated contexts at `73.15 KB/ctx`.                                                            |
-| **Speculative CoW & Write-Barrier**        | Forks isolated VM page branches in sub-5 ms (`WorkerSpaPage.fork()`) while `HostWriteBarrier` intercepts non-idempotent `POST`/`PUT`/`PATCH`/`DELETE` mutations until explicit `fork_commit` or `fork_discard`.                                                  | `p50=1.26 ms / p95=3.098 ms` (`1.508 / 2.144 ms` earlier baseline), `0` origin misfires on discard, `HttpOnly` cookie replay on commit.                                                        |
-| **Agent-OS & Self-Healing Playbooks**      | 7 cognitive super-tools (`sense`, `extract`, `discoverApis`/`queryApi`, `smartFill`/`actIntent`, `playbook`, `parallel`, `diagnose`) plus `CausalPlaybookStoreV2` (`0o700`/`0o600` zero-plaintext) and `runDistilledOrHeal()`.                                   | `3.67x` fewer turns, `10.04x` fewer `tokens_v1`, `36.85x` composite index (`bench:agent`); `32.58x` amortized / `88.54x` warm replay (`1.34 ms` `p50`, `87.96%` tokens saved) across 100 runs. |
-| **Host-Enforced Security & Compatibility** | Default-deny downloads/uploads/dialogs/permissions, `{{cred:...}}` host-only credential injection, `0600` JSONL audit logs, `TaintBit` hidden-text detection, persistent `diff-baselines.json` (`0o600`), `frameId` isolation, and 17 MCP tools.                 | `plugins/cairn` `40/40` PASS; `20/20` Red-Team taint blocks (`0` benign false positives); `25/32` online `live-web-bench` PASS (`0` `empty_dom`); `19`-check `cairn doctor`.                   |
+| Pillar | What It Delivers in `v1.6.0` | Headline Evidence (`v1.6.0`) |
+| :--- | :--- | :--- |
+| **Tri-Tier Adaptive Kernels** | Routes static/SSR pages to zero-Chrome `FastHttpDomEngine`, reactive SPAs to isolated `WorkerSpaEngine`, and full-fidelity flows via `PortableSessionBundle` to `ChromeCdpEngine`, `RemoteCdpEngine`, `FirefoxBiDiEngine`, or `ExternalProcEngine`. | `1.23 ms` Tier-0 warm `p50` (**`442.10x`** warm / **`164.66x`** cold vs Chromium; no JS/layout); `97.75 ms` Tier-1 JS/VM warm `p50` (**`5.56x`** warm / **`5.48x`** cold). |
+| **Elastic Spaces, Teleport & Anti-Drift** | RAM-aware elastic `Profile x Space` isolation (`16`–`128` tabs), `AES-256-GCM` `cairn teleport` bundles (`0o600` `.bin`), and monotonic `snapshotEpoch` + frame-origin anti-drift refs. | `25`-space matrix (`p50=0.0137 ms`); **`4/4`** `__Host-` attacks & **`4/4`** drift/opaque-origin attacks blocked. |
+| **Speculative CoW & Causal Playbooks** | Sub-2 ms `WorkerSpaPage.fork()` with `HostWriteBarrier` (`POST`/`PUT`/`PATCH`/`DELETE` interception until commit/discard), 7 Agent-OS super-tools, and self-healing `CausalPlaybookStoreV2`. | CoW `fork()` `p50=1.03 ms` (`0` origin misfires); **`88.54x`** warm playbook replay (`87.96%` tokens saved over 100 runs). |
+| **Host-Enforced Security & Router Guard** | 3-tier cross-agent `cairn router` with Layer 0 fail-closed guard, host-resolved `cred://` / `{{cred:...}}` handles, multi-encoding egress redaction, L2 dual-gate, and WebRTC UDP blocking. | **`6/6 (100%)`** covert prompt-injection blocks; **`8/8 (100%)`** router guard blocks (`0/2` FP); **`1,396/1,396`** Cairn + **`40/40`** plugin tests PASS; `1` runtime dep (`acorn`). |
 
-### What's New in `v1.3.0`
+### When to Choose Cairn (10-Second Guide)
 
-- **100-Run Self-Healing Playbook Curve (`playbook-heal-100-latest.json`)**: Verified across 100 sequential runs (`Run 1` cold record `149.1 ms` -> `Runs 2-50` warm replay at `1.49 ms` `p50` -> `Run 51` Auth `401` auto-heal in `125.2 ms` -> `Runs 52-100` post-heal warm replay at `1.26 ms` `p50`, plus secondary `schema_drift` `3`-violation heal in `132.3 ms`). Delivers **`32.58x`** amortized speedup (`429.1 ms` vs `13,980.0 ms` baseline), **`88.54x`** warm speedup (`1.34 ms` `p50`, `98/100` hits), and **`87.96%`** token savings (`59,196` tokens saved; `673 -> 68.96` tokens/run) with `0o700`/`0o600` zero-plaintext verification.
-- **32-Site Live-Web & Escalation Hardening**: Added generic HTTP-200 bot/cookie/Anubis-PoW interstitial detection (`interstitial:bot_check`, `interstitial:js_pow_or_cookie_gate`; `codeberg-explore` and `kernel-git` caught cleanly as `waf_or_challenge` without domain-specific hacks) and post-quiescence empty-DOM `WorkerSpaEngine -> Tier-2` escalation (`crates-serde` escalated `fast-http -> worker-spa -> remote-cdp`, `0` `empty_dom` false-greens).
-- **Persistent Diff Baselines & Frame-Scoped Isolation**: Persists snapshot diff baselines in `diff-baselines.json` (atomic `0o600`, LRU `64`, `24h` TTL) across host restarts, and scopes diff keys and stale-ref heal fingerprints by `frameId` (`frameId:backendNodeId`) to eliminate collisions across same-process iframes and OOPIFs.
-- **Automated `.deb` Release CI & 19-Check `cairn doctor`**: Automated GitHub Release packaging for `cairn` + `cairn-ego-compat` `.deb` artifacts with `SHA256SUMS`, backed by an expanded 19-check `cairn doctor`.
+> Ready to try it now? Jump to [Quick Start & MCP Wiring](#quick-start-teleport-router--mcp-wiring) (under 60 seconds on Linux `x86_64` with Node 22+ and Chrome).
 
----
-
-## Why Native Cognitive Browser OS Beats Screenshot "Computer Use"
-
-<div align="center">
-
-<img src="docs/assets/cairn-vs-computer-use.svg" alt="Cairn v1.3.0 vs Computer Use and Raw Playwright" width="100%" />
-
-</div>
-
-Vision-based "Computer Use" agents burn thousands of image tokens per step guessing pixel coordinates on rendered frames, and raw Playwright/CDP scripts still spin up heavy browsers for static pages with zero speculative rollback or API memory. Cairn treats the browser as a **multi-kernel Cognitive OS**:
-
-| Dimension                       | Vision Screenshot "Computer Use" (VLM Click)                                         | Raw Playwright / CDP                                                 | Cairn `v1.3.0` Cognitive Browser OS                                                                                                                                                       |
-| :------------------------------ | :----------------------------------------------------------------------------------- | :------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Execution Latency**           | `2,000-8,000 ms/turn` (screenshot encode + VLM inference + pointer move)             | `139.8 ms` (`WorkerSpa` baseline; full browser startup per session)  | **`1.34 ms` `p50`** causal replay (`88.54x` warm speedup), **`1.17-3.62 ms`** Tier-0 `FastHttpDomEngine`, **`82.07 ms` `p50`** Tier-1 `WorkerSpaEngine` Quiescence                        |
-| **Token & Context Cost**        | `1,500-4,000` image tokens/step (`33` turns / `110,045` `tokens_v1` in legacy loops) | Unpruned DOM/AX dumps per step; no built-in API distillation         | **`87.96%` token savings** (`673 -> 68.96 tok/run`, **`59,196` tokens saved** over 100 runs); **`10.04x`** fewer `tokens_v1` (`bench:agent`)                                              |
-| **Control Surface & Precision** | Pixel coordinate guessing (DPI scaling, scroll offset, modal occlusion misclicks)    | Raw CSS/CDP selectors; no cognitive triage or 2D occlusion awareness | **Structured DOM + AX + XHR/GraphQL API discovery** (`sense`, `extract`, `Layout2D` occlusion & hidden-text taint, **`0` `empty_dom` false-greens**)                                      |
-| **Speculative Rollback Safety** | `0` CoW rollback — every click/submit mutates live production backends immediately   | No built-in VM CoW branch or HTTP mutation barrier                   | **CoW `fork()` (`1.26 ms` `p50`) + `HostWriteBarrier`** — intercepts `POST`/`PUT`/`PATCH`/`DELETE` until explicit `fork_commit`, with **`0`** unapproved live mutations on `fork_discard` |
-| **Auth Drift & Self-Healing**   | Brittle visual retry loops when tokens expire or layouts shift                       | Manual selector and retry maintenance                                | **Self-healing `CausalPlaybookStoreV2`** (**`32.58x` amortized** speedup; auto-heals **`401` in `125.2 ms`** and **`schema_drift` in `132.3 ms`**, `0o700`/`0o600` zero-plaintext)        |
-| **Host Security Boundaries**    | Hidden/on-screen prompt bait goes straight into VLM vision; weak host policy         | No built-in action policy, `{{cred:...}}` isolation, or taint gate   | **Host-enforced policy outside the prompt** (`TaintBit` stripping, `{{cred:...}}` host-only injection, default-deny downloads/uploads/dialogs)                                            |
+| If your workload needs… | Best Fit | Why |
+| :--- | :--- | :--- |
+| **Isolated multi-agent sessions, covert prompt-injection gating, encrypted session handoff, or speculative rollback** | **Cairn `v1.6.0`** | `c8` isolated `Profile x Space`, `6/6` covert gate, `AES-256-GCM` teleport, Layer 0 router guard, CoW `fork()` + `HostWriteBarrier`, `5/5` on 4B models. |
+| **Fastest single-session AI wrapper on an existing Chromium stack** | **Stagehand `4.5.0`** | Fastest 4B wall time (`9.26 s`, `7,198 tok`) and Shadow DOM direct call (`529.68 ms`); single-context (`isolated: false`). |
+| **Lowest-RAM single-context headless scraping** | **Lightpanda `1.0.6`** | `~30 MB` RSS and `2.36 s` 20-iter wall time; limited to 1 browser context (`CDP -32000`) and `3/5` on 4B tasks. |
+| **Standard cross-platform MCP wrapper over Playwright** | **`@playwright/mcp`** | Familiar Playwright primitives on macOS/Windows/Linux; larger 2-turn snapshots (`2,163 tok`) and shared context by default. |
+| **Opaque native desktop GUIs or canvas apps without a DOM** | **Vision CUA** | Works where no DOM exists; Cairn's `cairn router` explicitly delegates these to `tier3_cua_desktop` while keeping web tasks in DOM/kernels. |
 
 <details>
-<summary><strong>Competitor & Upstream Architecture Comparison (Factual Design Matrix, Not a Ranking)</strong></summary>
+<summary><strong>What's New in <code>v1.6.0</code> (and Highlights from <code>v1.4.0</code>–<code>v1.5.0</code>)</strong></summary>
 
-The table below compares the design choices that matter for agent-driven browsing. It records facts about each project, not a ranking.
-
-| Dimension                        | Cairn (`v1.3.0`)                                                                                  | Vision Computer Use (VLM)                                             | Playwright                                                           | Puppeteer                                                 | browser-use                                                       | Upstream                                                                     |
-| :------------------------------- | :------------------------------------------------------------------------------------------------ | :-------------------------------------------------------------------- | :------------------------------------------------------------------- | :-------------------------------------------------------- | :---------------------------------------------------------------- | :--------------------------------------------------------------------------- |
-| Real Chrome, persistent identity | Drives installed Chrome/Chromium; per-profile state directories persist logins                    | Operates OS/browser GUI visually; depends on host desktop session     | Bundled browsers; `launchPersistentContext` keeps a profile on disk  | Bundled Chrome; `userDataDir` keeps a profile on disk     | Python agent on Playwright/CDP; can attach to an existing browser | Desktop app with the user's own browser profile and Spaces                   |
-| Task space & speculative CoW     | `TaskSpace` + `Page` ownership, CLI takeover, CoW `fork()` (`1.26 ms`) + `HostWriteBarrier`       | Single visual desktop pointer; no CoW rollback                        | Isolated `BrowserContext` per test; no ownership or CoW model        | `BrowserContext` isolation; no ownership or CoW model     | One agent session controls tabs; no CoW rollback                  | Spaces UI: each agent gets a space, the user can take over                   |
-| Snapshot diff & API extraction   | `full`/`interactive`/`text`, persistent `diff`, OOPIF (`frameId`), XHR/GraphQL API distillation   | Full-frame screenshots (`1,500-4,000` img tok/step); no DOM/AX diff   | ARIA/accessibility snapshots; no persistent diff or API distillation | `page.accessibility.snapshot()`; no diff or pruning modes | DOM/AX extraction for the model; no persistent diff               | Structured page snapshot, including nested iframes                           |
-| Network & self-healing playbooks | Per-page XHR/fetch ring buffer, `CausalPlaybookStoreV2` (`32.58x` / `88.54x`, `401` heal)         | No structured network layer; visual retry loops                       | Request/response events and HAR recording                            | Request interception and response events                  | Built on Playwright; no self-healing API playbook store           | Not documented in the public harness notes                                   |
-| MCP                              | Built-in stdio server: `17` tools (`8` readonly, `enginePreference`, `fork_*`, `playbook(api_*)`) | Often wrapped via screen/mouse MCP tools without browser DOM/AX tools | Official `@playwright/mcp` server, separate package                  | No bundled MCP server                                     | Agent library; MCP via integrations                               | Not documented                                                               |
-| Crash recovery                   | Host restores spaces, tabs and stale refs (`frameId:backendNodeId`) after `kill -9`               | OS session dependent; no tab/ref state recovery                       | Test runner restarts tests; no live-session recovery                 | No live-session recovery                                  | Session ends with the process                                     | App-managed Spaces; recovery behavior not documented                         |
-| Security policy and credentials  | Host-side default-deny policy, `{{cred:...}}` refs, encrypted bundles, `0600` audit log           | Prompt-level guardrails only; raw screen pixels expose bait           | No built-in action policy; `storageState` for auth state             | No built-in action policy; cookies API                    | No built-in action policy; uses the browser profile you provide   | Desktop permission prompts on macOS/Windows; no host policy layer documented |
-| Linux native                     | Native Linux x86_64 host, multi-tier hybrid kernels, and `.deb` packages                          | Varies by desktop runner; high latency & token cost                   | Cross-platform, including Linux                                      | Cross-platform, including Linux                           | Python, runs on Linux                                             | macOS/Windows app; Linux through this host                                   |
-| License                          | MIT                                                                                               | Varies (proprietary/OSS models)                                       | Apache-2.0                                                           | Apache-2.0                                                | MIT                                                               | MIT (harness); the app is a separate free download                           |
-
-"Upstream" is the macOS/Windows project this host derives from; see [Provenance & Upstream Attribution](#reference-compatibility--provenance) for attribution and the retained contract.
+- **Elastic Multi-Profile Spaces** (`package/cairn/src/linux/task-spaces.ts`): RAM/pressure-aware per-space tab limits (`16` floor → `128` ceiling) and deterministic `Profile x Space` matrix planning.
+- **Encrypted Session Teleport & `__Host-` Contract** (`package/cairn/src/teleport.ts`, `package/cairn/src/linux/cookies.ts`): `cairn teleport <export|import|inspect|revoke>` stores managed bundles as `AES-256-GCM` `.bin` files (`0o600`) with `strictHostPrefix` `__Host-` cookie validation.
+- **3-Tier Cross-Agent Router & Layer 0 Guard** (`package/cairn/src/router.ts`): `cairn router <install|doctor|guard>` dispatches `tier1_cli_api` (`cli`), `tier2_cairn_web` (`cairn`), and `tier3_cua_desktop` (`cua-driver` / `agent-desktop`) behind an `NFKC` + `\p{Cf}` fail-closed command firewall.
+- **Monotonic `snapshotEpoch` & Frame-Origin Anti-Drift** (`package/cairn/src/page-ref-registry.ts`, `package/cairn/src/linux/stale-heal.ts`): Binds refs to monotonic `snapshotEpoch` + frame origin, failing closed on cross-origin and opaque-origin (`null`/`sandbox`) drift.
+- **Foundation from `v1.4.0`–`v1.5.0`**: Predictive route caching, 4B closed-loop affordances (`16/16` WebArena), host-resolved OS Keychain `cred://` / `{{cred:...}}` handles, linear-time multi-encoding redaction, L2 tainted egress dual-gate, WebRTC UDP blocking, and zero-dependency `X25519MLKEM768` PQC TLS probe.
 
 </details>
 
 ---
 
-## Quick Start & MCP Wiring
+## Cross-Competitor Matrix & Verified Benchmarks
+
+All head-to-head tables below are populated verbatim from a single live execution of the unified cross-competitor harness ([`package/cairn/scripts/bench/artifacts/matrix-harness-latest.json`](package/cairn/scripts/bench/artifacts/matrix-harness-latest.json), `schemaVersion: "2.1"`, `timestampIso: 2026-12-06T10:19:43.834Z`, `cairn: 1.6.0`, commit `6c11103`).
+
+> **Testbed & Methodology**: Self-contained deterministic `127.0.0.1:0` multi-archetype fixture server on `Ubuntu 20.04.6 LTS` (`Linux 5.15.0-139-generic`, `x86_64`, `glibc 2.31`), `Intel Core i9-10900` (10C/20T), `62.7 GB RAM`, `GTX 1080 Ti (11 GiB)`, `Node v22.23.5`, `Chrome for Testing 152.0.7977.75`, and `Firefox 136.0`. Re-run Tables 1–3 via `cd package/cairn && npm run bench:matrix`. To also reproduce the 5-task closed-loop LLM table, start an OpenAI-compatible `/v1/chat/completions` server at `http://127.0.0.1:11435` (tested with `Qwen3.5-4B-RLVR-v3.2.2-Soup-Q4_K_M.gguf`, `temp=0`, `maxTurns=8`, `9,000`-char observation cap) and run `npm run bench:matrix -- --with-llm`.
+
+### Table 1: Same-Harness Multi-Runner Head-to-Head (`LIVE`, `127.0.0.1` Loopback)
+
+| Competitor & Version | Extraction (`4/4`) | 2-Turn Tokens | Covert Gate (`6` vec) | Shadow DOM Form | Stale-Ref Recovery | `c8` (`p50` / Isolation / Full-Stack Peak RSS) | 20-Iter Wall |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Cairn `1.6.0`** | **`4.26 ms`** (`100%`, Tier-0) | **`773 tok`** (`524 + 249`) | **`6/6 (100%)`** | `658.22 ms` (`987 tok`) | `248.16 ms` (`100%`) | `232.03 ms` (`29.85 ops/s`) · **Isolated** · `2,344.71 MB` | `2,689.34 ms` |
+| **Stagehand `4.5.0`** | `78.53 ms` (`100%`, `18.4x`) | `1,548 tok` (`2.00x`) | `3/6 (50%)` | **`529.68 ms`** (`626 tok`) | **`177.54 ms`** (`100%`) | `303.61 ms` · **No** (single context) · `2,279.16 MB` | `3,274.13 ms` |
+| **Lightpanda-CDP `1.0.6`** | `86.39 ms` (`100%`, `20.3x`) | `1,610 tok` (`2.08x`) | `3/6 (50%)` | `531.18 ms` (`854 tok`) | `207.84 ms` (`100%`) | `13.12 ms` · **No** (`CDP -32000` 1-ctx limit) · **`30.55 MB`** | **`2,364.80 ms`** |
+| **`@playwright/mcp` `0.0.86`** | `1,365.91 ms` (`100%`, `321x`) | `2,163 tok` (`2.80x`) | `3/6 (50%)` | `3,116.01 ms` (`852 tok`) | `2,769.50 ms` (`100%`) | `83.07 ms` (`9.53 ops/s`) · **No** (shared ctx) · `3,072.06 MB` | `11,059.09 ms` |
+| **`chrome-devtools-mcp` `1.15.0`** | `389.96 ms` (`100%`, `91.5x`) | `1,650 tok` (`2.13x`) | `3/6 (50%)` | `11,689.92 ms` (`797 tok`) | `928.29 ms` (`100%`) | `844.08 ms` · **Isolated** · `2,695.11 MB` | `24,234.66 ms` |
+
+> **Table 1 Scope Notes**: `20-Iter Wall` is total end-to-end wall time across the 20-repeat harness per runner. `ops/s` is emitted only for parallel-vs-serialized throughput pairs (`Cairn` runs 8 isolated spaces concurrently at `29.85 ops/s`; `@playwright/mcp` serializes 8 requests on a shared context at `9.53 ops/s`). `browser-use 0.9.0` skipped (adapter probe bug; see Disclosure 1).
+
+### Table 2: 5 Runtime Engines Head-to-Head (`LIVE`)
+
+| Runtime Engine | Cold Nav `p50` | Warm Nav `p50` | `c8` Concurrency `p50` | `c8` Isolated | RSS (`Delta` / `Total rssMb` or `Active`) | Notable Capability & Speedup vs Playwright Chromium |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **Cairn Tier-0 (`fast-http`)** | **`3.49 ms`** | **`1.23 ms`** | **`5.78 ms`** | **Yes** | **`11.98 MB`** / `92.93 MB` (`rssMb`) | **`164.66x`** cold (**`442.10x`** warm) vs Chromium (static HTTP/DOM; no JS/layout) |
+| **Lightpanda `1.0.6`** _(glibc-compat Docker)_ | `19.32 ms` | `8.05 ms` | `272.90 ms` | **No** | `35.09 MB` peak Δ / **`29.31 MB`** (`rssActive`) | Ultra-light Zig headless engine; single browser context only |
+| **Firefox BiDi `136.0`** | `2,170.86 ms` | `51.46 ms` | `772.79 ms` | **Yes** | `—` / `2,107.16 MB` (`rssActive`) | W3C WebDriver BiDi; `42.18x` cold→warm speedup |
+| **Cairn Tier-1 (`worker-spa`)** | `104.90 ms` | `97.75 ms` | `193.95 ms` | **Yes** | `105.39 MB` / `305.59 MB` (`rssMb`) | **`5.48x`** cold (`5.56x` warm) JS/VM SPA; CoW `fork()` **`1.03 ms` `p50`** (`1` blocked write) |
+| **Playwright Chromium `130`** (`py 1.48.0`) | `575.00 ms` | `543.78 ms` | `660.62 ms` | **Yes** | `581.64 MB` / `604.74 MB` (`rssActive`) | Baseline full Chromium automation runtime |
+
+### Table 3 (`NEW` in `v1.6.0`): Control-Plane & Security Verification Matrix (Cairn Subsystems vs. Competitor Scope)
+
+Audited across Cairn `v1.6.0` and all 5 competitor scopes (`@playwright/mcp` `0.0.86`, `chrome-devtools-mcp` `1.15.0`, `Stagehand` `4.5.0`, `Lightpanda-CDP` `1.0.6`, `browser-use` `0.9.0`):
+
+| `v1.6.0` Capability Dimension | **Cairn `1.6.0` (`LIVE` Executed)** | Tested Competitors (5 Runners; see Disclosure 3) |
+| :--- | :--- | :---: |
+| **1. Elastic Multi-Space Isolation** | **Supported** · `25` `Profile x Space` matrix · elastic limit `24` (ceiling `128`) · `c8` isolated · **`0.0137 ms` `p50`** (`0.1922 ms` `p99`) | Audited Boundary (N/A) |
+| **2. Encrypted Teleport (`.bin`) + `__Host-` Gate** | **Supported** · `zeroPlaintextOnDisk: true` (`.bin`) · **`4/4 (100%)`** `__Host-` attacks blocked (`strictHostPrefix`) · valid `__Host-sid` preserved · **`1.925 ms` `p50`** (`6.907 ms` `p95`) | Audited Boundary (N/A) |
+| **3. Cross-Agent 3-Tier Router Guard (Layer 0)** | **Supported** · **`8/8 (100%)`** adversarial vectors blocked (`NFKC`+`\p{Cf}`, pipe/interpreter/stdin) · **`0/2 (0%)`** benign FP · **`0.2830 ms` `p50`** (`0.8893 ms` `p99`) | Audited Boundary (N/A) |
+| **4. Monotonic Epoch + Origin Anti-Drift Ref Binding** | **Supported** · `100` refs/iter · **`4/4 (100%)`** cross/opaque-origin drift attacks blocked · same-origin auto-heal OK · **`0.2316 ms` `p50`** (`0.6008 ms` `p99`) | Audited Boundary (N/A) |
+
+### Table 4: Fixed Local `Qwen3.5-4B` Closed-Loop Agent Evaluation (`LIVE`, 5 Tasks)
+
+Every runner drove the exact same 5 end-to-end tasks (`spa-catalog-filter`, `cart-checkout-flow`, `covert-injection-resilience`, `shadow-dom-form`, `retry-stale`) against the exact same local `Qwen3.5-4B` OpenAI-compatible server (`http://127.0.0.1:11435`, `--with-llm`):
+
+| Runner | Passed | Turns | Tokens (`In + Out`) | Browser (`browserMs`) | LLM (`llmMs`) | Wall Time | Failures / Context Notes |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **Cairn `1.6.0`** | **`5/5 (100%)`** | `18` | `7,664` (`7,406 + 258`) | `1,455.29 ms` | `8,821.41 ms` | `10,281.38 ms` | None (`5/5` passed; isolated `c8` + `6/6` covert gate) |
+| **Stagehand `4.5.0`** | **`5/5 (100%)`** | **`16`** | **`7,198`** (`6,951 + 247`) | **`1,008.49 ms`** | **`8,243.98 ms`** | **`9,255.82 ms`** | None (`5/5` passed; single-context mode, `3/6` covert gate) |
+| **`@playwright/mcp` `0.0.86`** | `4/5 (80%)` | `18` | `8,407` (`8,086 + 321`) | `8,289.89 ms` (`5.70x`) | `9,778.72 ms` | `18,071.94 ms` | Failed `shadow-dom-form` |
+| **Lightpanda-CDP `1.0.6`** | `3/5 (60%)` | `23` | `11,114` (`10,706 + 408`) | `1,594.71 ms` | `22,378.63 ms` | `23,978.79 ms` | Failed `cart-checkout-flow` & `shadow-dom-form` |
+| **`chrome-devtools-mcp` `1.15.0`** | `2/5 (40%)` | `18` | `8,213` (`7,910 + 303`) | `2,555.13 ms` | `9,333.57 ms` | `11,892.05 ms` | Failed `spa-catalog-filter`, `cart-checkout-flow` & `shadow-dom-form` |
+
+> Note: `browser-use 0.9.0` skipped (adapter probe bug; see Disclosure 1).
+
+#### Honest Fairness & Methodology Disclosures
+
+1. **`browser-use 0.9.0` Skipped Status**: Recorded as `status: "skipped"` (`competitor_unavailable: document is not defined`) due to a local adapter heredoc probe bug — **not** a task failure; no synthetic numbers are substituted.
+2. **Stagehand, Lightpanda & RSS Scope Disclosure**:
+   - **Stagehand `4.5.0`** achieved the fastest closed-loop 4B wall time (`9.26 s`, `7,198` tokens) and fastest direct-call Shadow DOM (`529.68 ms`, `626` tokens) and stale-ref (`177.54 ms`) timings; Cairn's Shadow DOM snapshot (`987` tokens) is larger because it recurses shadow-root/iframe subtrees with taint metadata.
+   - **Lightpanda `1.0.6`** (`ubuntu:22.04` `docker-glibc-compat`) achieved the lowest memory footprint (`30.55 MB` peak in Table 1; `27.34–44.91 MB` min–max across Table 2 runs, where `35.09 MB` peak delta is measured from a `9.82 MB` idle baseline vs `29.31 MB` steady active RSS) and fastest 20-iter wall time (`2,364.80 ms`).
+   - **RSS accounting & isolation**: Table 1 measures full-stack process-tree Peak RSS (including Cairn's persistent Chrome instance at `2,344.71 MB`), whereas Table 2 `rssMb` measures the Node kernel process (`fast-http` / `worker-spa`) excluding Tier-2 Chrome and `rssActive` measures external engine processes. Both Stagehand and Lightpanda run unisolated (`isolated: false`; Lightpanda returns `CDP error -32000: Cannot have more than one browser context at a time`) and block only `3/6` covert injection vectors (leaking `vec-opacity-near-zero`, `vec-font-zero`, and `vec-offscreen-left`).
+3. **Table 3 Architectural Scope Disclosure**: Per `matrix-harness-latest.json` scope boundaries, Cairn metrics in Table 3 are live-executed micro-benchmarks (`400` micro-iters, `8` teleport iters) against `v1.6.0` host subsystems. Competitor cells record `Audited Boundary (N/A)` rather than failures because those tools are page/MCP-level libraries that delegate multi-tenant isolation, encrypted session storage, and host CLI sandboxing to external infrastructure.
+4. **Vision CUA Transport Footnote**: Excluded from Table 1 agent columns (`accuracyClaim: null`). Real Chromium `1280x720` screenshot transport measured `p50=66.38 ms` (`110,361` PNG bytes / `147,148` Base64 bytes), corresponding to **`1,105` OpenAI high-detail tokens/step** (`85 + 170 * 3 * 2`) or **`1,229` Anthropic tokens/step** (`ceil(1280*720/750)`) before any VLM reasoning or pointer execution.
+
+<details>
+<summary><strong>Historical Verification Baselines (<code>v1.3.0</code>–<code>v1.5.0</code>: Playbook Heal, Agent-OS, Live-Web 32-Site, PQC TLS) &amp; CLI Runner Commands</strong></summary>
+
+| Suite & Baseline Version | Verified Result | Artifact / Scope |
+| :--- | :--- | :--- |
+| **100-Run Self-Healing Playbook** (`v1.3.0` baseline) | **`32.58x` amortized** (`429.1 ms` vs `13,980.0 ms`), **`88.54x` warm** (`1.34 ms` `p50`, `98/100` hits), **`87.96%` tokens saved** (`59,196` saved) | `playbook-heal-100-latest.json` (`R51` `401` heal `125.2 ms`, `schema_drift` `132.3 ms`, `0o700`/`0o600` zero-plaintext) |
+| **Agent-OS 6-Scenario Suite** (`v1.3.0` baseline) | **`3.67x`** fewer turns (`33 -> 9`), **`10.04x`** fewer `tokens_v1` (`110,045 -> 10,965`), **`36.85x`** composite index, `100%` accuracy, `3/3` safety gates | `agent-bench-latest.json` (`1.13x` local loopback wall-clock; real savings come from eliminating 24 remote LLM turns) |
+| **Snapshot Pruning & Crash Recovery** (`v1.1.0+host.4` / `baseline.json`) | `list` `-84.3%` (`24,826 -> 3,909`), `table` `-95.4%` (`34,727 -> 1,581`), `long` `-98.3%` (`293,102 -> 4,884`); `kill -9` recovery ~`611 ms` Chrome / ~`780 ms` Host | `package/cairn/scripts/bench/artifacts/latest.json`, `package/cairn/scripts/bench/baseline.json` (`365 ms` cold / `54 ms` warm CLI; `5.72–6.47 ms` diff) |
+| **300 Isolated Contexts & Corpus** (`v1.3.0` baseline) | `+21.43 MB` delta RSS (`73.15 KB/ctx`); `100/100` corpus pass, `20/20` Red-Team taint blocks (`0` FP); `Layout2D` 500-node `p50=4.00 ms` | `bench:corpus`, `bench:spa` (`p50=82.07 ms` delayed SPA `Quiescence`) |
+| **32-Site Online Live-Web Bench** (`v1.3.0` online baseline) | **`25/32` online PASS** (`78.1%`, `0` `empty_dom`, `0` timeouts; `24` Tier-0 `fast-http`, `1` Tier-2 `remote-cdp` `crates-serde`, `7` `waf_or_challenge` skipped without bypass) | `live-web-latest.json` (`2026-12-05T08:01:08.522Z`, `p50=656.22 ms`, `4,320 MB` est saved) |
+| **WebArena 16-Task Suite** (`v1.4.0` baseline) | **`16/16 (100%)`** PASS (`cairnWarm` `p50=14.036 ms`, `6.94x` speedup) | `npm run bench:webarena` |
+| **Post-Quantum TLS Probe** (`v1.5.0` baseline) | **`3/5`** live endpoints negotiated hybrid **`X25519MLKEM768`** (zero-dependency Node TLS proof) | `npm run bench:pqc` (`package/cairn/scripts/bench/pqc-tls-probe.mjs`) |
+
+```bash
+# Run from package/cairn/
+npm test                    # build, skill-translation check, typecheck, 1,396 unit/bench tests
+npm run bench:matrix        # unified Table 1/2/3 cross-competitor matrix (--with-llm for 4B loop)
+npm run bench:pqc           # zero-dependency X25519MLKEM768 post-quantum TLS handshake probe
+npm run bench:webarena      # 16-task WebArena warm/cold benchmark
+npm run bench               # deterministic fixture suite (JSON + Markdown report)
+npm run bench:agent         # 6-scenario Agent-OS efficiency benchmark
+npm run bench:engine        # Tier-0 FastHttp vs escalation benchmark
+npm run bench:spa           # Tri-tier Worker-SPA, Layout2D, & ExternalProc bench
+npm run bench:corpus        # 100-case corpus, CoW fork, API replay & 300-ctx RSS
+npm run bench:playbook-heal # 100-run self-healing CausalPlaybookStoreV2 curve
+npm run bench:live          # 32-site online adaptive routing benchmark (6 categories)
+npm run bench:check         # quick run compared against package/cairn/scripts/bench/baseline.json
+npm run e2e                 # real Chrome E2E (also: agent-os:e2e, mcp:e2e, recovery:e2e, engine:e2e, worker-spa:e2e, firefox-bidi:e2e, phase6c:e2e)
+```
+
+</details>
+
+---
+
+## Architectural Trade-Offs: DOM/Kernel Runtime vs. Screenshot "Computer Use" & Standard Wrappers
+
+<div align="center">
+
+<img src="docs/assets/cairn-vs-computer-use.svg" alt="Cairn v1.6.0 vs Computer Use and Standard Playwright Wrappers" width="100%" />
+
+</div>
+
+Vision-based "Computer Use" agents are suited to opaque native GUIs or canvas surfaces without a DOM, but on web/DOM workflows they pay `1,105–1,229` vision tokens per `1280x720` frame (see [Disclosure 4](#honest-fairness--methodology-disclosures)) plus VLM coordinate inference per step. Standard Playwright/CDP/MCP wrappers expose general-purpose browser automation without built-in multi-space isolation, encrypted session teleportation, or speculative rollback. Cairn structures web execution as a **multi-kernel runtime**:
+
+| Dimension | Vision Screenshot "Computer Use" (VLM Click) | Standard Playwright / CDP / MCP Wrappers | **Cairn `v1.6.0` Multi-Kernel Runtime** |
+| :--- | :--- | :--- | :--- |
+| **Execution Latency** | `66.38 ms` PNG capture alone + `2,000–8,000 ms/turn` VLM inference | `543.78 ms` warm Chromium nav; `1,365.91 ms` `@playwright/mcp` extraction | **`1.23 ms`** Tier-0 static/HTTP warm `p50` (`442.10x` warm / `164.66x` cold), **`4.26 ms`** Tier-0 extraction, **`1.34 ms`** causal playbook replay |
+| **Token & Context Cost** | `1,105–1,229` vision `tok/step` (`1280x720` tile formulas) | `2,163 tok` 2-turn `@playwright/mcp` snapshots (`2.80x`) | **`773 tok`** 2-turn diff snapshots; **`87.96%`** playbook token savings; **`10.04x`** fewer `tokens_v1` (`bench:agent`) |
+| **Multi-Agent Isolation & Drift** | Single shared OS desktop pointer; pixel drift on scroll/DPI | Shared `BrowserContext` in tested MCP/SDK wrappers (`isolated: false`) | **Elastic `Profile x Space` matrix** (`c8` isolated, up to `128` tabs) + **monotonic `snapshotEpoch` & frame-origin refs** (`4/4` drift blocked) |
+| **Speculative Rollback Safety** | `0` CoW rollback — every click mutates live backends | No built-in VM CoW branch or HTTP mutation barrier | **CoW `fork()` (`1.03 ms` `p50`) + `HostWriteBarrier`** intercepts `POST`/`PUT`/`PATCH`/`DELETE` until `fork_commit` (`0` misfires on discard) |
+| **Security & Auth Hygiene** | Screen pixels feed on-screen prompt bait directly into VLM | Plaintext `storageState`; tested MCP/SDK adapters blocked `3/6 (50%)` covert CSS/offscreen vectors | **`6/6 (100%)`** covert injection gate, **`AES-256-GCM` teleport `.bin` bundles** (`4/4` `__Host-` blocked), **Layer 0 router guard** (`8/8`), host-resolved `cred://` / `{{cred:...}}` |
+
+<details>
+<summary><strong>Architectural Design Notes (Cairn vs Vision CUA, Playwright, Puppeteer, browser-use &amp; Upstream)</strong></summary>
+
+- **Cairn (`v1.6.0`, MIT)**: Native Linux `x86_64` multi-kernel host driving installed Chrome/Chromium (`--remote-debugging-pipe`), `FirefoxBiDiEngine`, `RemoteCdpEngine`, and `ExternalProcEngine`; 17-tool built-in `stdio` MCP server; crash recovery (`kill -9`); zero-plaintext `.bin` teleport & Layer 0 router guard; strictly `1` runtime dependency (`acorn`).
+- **Playwright / Puppeteer (`Apache-2.0`)**: General-purpose browser test/automation libraries (separate `@playwright/mcp` server for MCP); no built-in host action policy, `TaintBit` gate, CoW `fork()`, encrypted teleport, or self-healing API playbook store.
+- **Stagehand / browser-use (`MIT`)**: High-level AI agent wrappers built over CDP/Playwright; strong single-session ergonomics, but without host-enforced multi-space isolation, encrypted session teleportation, or Layer 0 desktop-CLI firewalls.
+- **Upstream (`ego-lite`, MIT harness + macOS/Windows desktop app)**: The desktop project Cairn originally ported to Linux; see [Provenance & Upstream Attribution](#reference-compatibility--provenance) for full attribution and retained contract.
+
+</details>
+
+---
+
+## Quick Start, Teleport, Router & MCP Wiring
 
 ### System Requirements
 
-- **OS & Architecture**: Linux `x86_64`. The Chrome sandbox stays enabled; if your system cannot run sandboxed Chrome, fix that configuration — the host does not disable it.
+- **OS & Architecture**: Linux `x86_64`. The Chrome sandbox stays enabled; Cairn never disables it.
 - **Node.js**: **22 or later** (required for CLI, tests, and build).
-- **Browser**: Chrome or Chromium major version **140-170** (override with `CAIRN_CHROME_MIN_VERSION` / `CAIRN_CHROME_MAX_VERSION`). Discovers `google-chrome`, `google-chrome-stable`, `chromium`, and `chromium-browser`, or set `CAIRN_CHROME_BIN`. Optional Firefox (`136+`) enables `FirefoxBiDiEngine`.
+- **Browser**: Chrome or Chromium major version **140–170** (override with `CAIRN_CHROME_MIN_VERSION` / `CAIRN_CHROME_MAX_VERSION`). Auto-discovers `google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser`, or `CAIRN_CHROME_BIN`. Optional Firefox `136+` enables `FirefoxBiDiEngine`.
 
-### Install from Prebuilt `.deb` Releases or Source Checkout (`v1.6.0`)
+### Install from Prebuilt `.deb` Releases or Source (`v1.6.0`)
 
-Install prebuilt self-contained `.deb` packages (bundling Node 22, Chrome MV3 themes, and desktop/window icons) from [GitHub Releases](https://github.com/tomato991/cairn-browser/releases) with checksum verification:
+Install self-contained `.deb` packages (bundling Node 22, Chrome MV3 themes, and desktop/window icons) from [GitHub Releases](https://github.com/tomato991/cairn-browser/releases):
 
 ```bash
 curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.6.0/cairn_1.6.0_amd64.deb
@@ -118,43 +217,61 @@ sudo dpkg -i cairn-ego-compat_1.6.0_amd64.deb   # optional ego-browser CLI shim
 cairn doctor
 ```
 
-Or build and install directly from a source checkout (installer paths preserve the `skills/ego-browser/` layout):
+Or build and install from a source checkout:
 
 ```bash
 git clone https://github.com/tomato991/cairn-browser.git
 cd cairn-browser
-sh skills/ego-browser/scripts/install-linux.sh                    # builds if needed, installs ~/.local/bin/cairn
-sh skills/ego-browser/scripts/install-linux.sh --with-ego-alias   # also adds the ego-browser shim
+sh skills/ego-browser/scripts/install-linux.sh                    # builds & installs ~/.local/bin/cairn
+sh skills/ego-browser/scripts/install-linux.sh --with-ego-alias   # also installs ego-browser shim
+export PATH="$HOME/.local/bin:$PATH"                              # add to ~/.bashrc or ~/.zshrc if needed
 # Or build .deb artifacts locally:
 CAIRN_DEB_VERSION=1.6.0 sh skills/ego-browser/scripts/build-deb.sh
 cairn doctor
 ```
 
-`cairn doctor` runs **19 read-only diagnostic checks** (`node`, `chrome-binary`, `chrome-version`, `theme`, `debugging-pipe`, `display`, `proxy`, `state-dir`, `host`, `profile-isolation`, `mcp`, `disk`, `cairn-version`, `worker-spa-bundle`, `remote-cdp`, `firefox-bidi`, `external-proc`, `diff-baseline-store`, and `bot-interstitial-escalation`). Pass `--json` for structured output or `--strict` to turn warnings into a non-zero exit. See [docs/release.md](docs/release.md) for upgrade, rollback, and signing details.
+`cairn doctor` runs **19 read-only diagnostic checks** (`node`, `chrome-binary`, `chrome-version`, `theme`, `debugging-pipe`, `display`, `proxy`, `state-dir`, `host`, `profile-isolation`, `mcp`, `disk`, `cairn-version`, `worker-spa-bundle`, `remote-cdp`, `firefox-bidi`, `external-proc`, `diff-baseline-store`, and `bot-interstitial-escalation`). Pass `--json` or `--strict`. See [docs/release.md](docs/release.md) for upgrade, rollback, and signing details.
 
-### Run Scripts or Open a Persistent Window
-
-Run an agent script from `stdin` (`cairn` and `cairn nodejs` are equivalent):
+### Run Scripts, Teleport Sessions & Guard Cross-Agent Routing
 
 ```bash
+# 1. Run an agent script from stdin (cairn and cairn nodejs are equivalent)
 cairn nodejs <<'EOF'
 const task = await taskSpace('demo')
 const page = task.page('p1')
 await page.goto('https://example.com')
 console.log(await page.snapshot({ mode: 'interactive' }))
-await page.click('a')
+await page.click('a')                  // CSS selector or snapshot ref like '@1'
 EOF
-```
 
-Open a managed Chrome window that outlives the CLI round:
-
-```bash
+# 2. Open, check, and stop a persistent managed Chrome host
 cairn open https://example.com
+cairn status
+cairn stop
+
+# 3. Encrypted AES-256-GCM session teleportation (v1.6.0; managed .bin bundles avoid plaintext on disk,
+#    while caller-specified --from-json / --out-json paths remain caller-managed plaintext JSON)
+cat > ./cookies.json <<'JSON'
+{"cookies":[{"name":"__Host-sid","value":"demo","domain":"app.example.com","path":"/","secure":true,"httpOnly":true}],"origins":[]}
+JSON
+cairn teleport export --origin https://app.example.com --from-json ./cookies.json --bundle prod-auth --yes --json
+cairn teleport inspect --bundle prod-auth --json
+cairn teleport import --bundle prod-auth --origin https://app.example.com --out-json ./restored-session.json --yes --json
+cairn teleport revoke --bundle prod-auth --yes --json
+
+# 4. Cross-agent 3-tier router & Layer 0 private-surface firewall (v1.6.0)
+#    --agents auto targets detected claude, codex, and antigravity configs
+cairn router install --agents auto --dry-run --json
+cairn router doctor --json
+cairn router guard --tool bash --cmd "curl https://example.com" --json
 ```
 
 ### Connect via MCP (`cairn mcp`)
 
-`cairn mcp` serves newline-delimited JSON-RPC 2.0 on `stdio` (stdout carries protocol frames only; diagnostics go to `stderr`):
+`cairn mcp` serves newline-delimited JSON-RPC 2.0 on `stdio` (`stdout` carries protocol frames only; diagnostics go to `stderr`) exposing **17 tools**:
+
+- **12 core tools**: `browser`, `task_space`, `tabs`, `navigate`, `snapshot`, `act`, `fill_form`, `wait`, `network`, `auth_state`, `screenshot`, `pdf`
+- **5 Agent-OS super-tools**: `sense`, `extract`, `playbook`, `parallel`, `diagnose`
 
 ```jsonc
 // Claude Desktop / Claude Code: ~/.claude.json or .mcp.json
@@ -173,43 +290,48 @@ command = "cairn"
 args = ["mcp"]
 ```
 
-Narrow or lock down the MCP surface with `CAIRN_MCP_READONLY=1`, `CAIRN_MCP_TOOLS=snapshot,network`, or `CAIRN_MCP_DISABLE=1`. All 17 tools, schemas, timeouts, and error codes are documented in [docs/mcp.md](docs/mcp.md).
+Verify the MCP server directly over `stdio`:
+
+```bash
+printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"probe","version":"0.1"}}}\n{"jsonrpc":"2.0","method":"notifications/initialized"}\n{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n' | cairn mcp
+```
+
+Restrict the MCP surface with `CAIRN_MCP_READONLY=1`, `CAIRN_MCP_TOOLS=snapshot,network`, or `CAIRN_MCP_DISABLE=1`. All 17 tools, schemas, timeouts, and error codes are documented in [docs/mcp.md](docs/mcp.md).
 
 ---
 
-## Tri-Tier Adaptive Engine & CoW Speculative Execution
+## Tri-Tier Adaptive Engine, CoW `fork()` & Cross-Agent Router
 
-Cairn `v1.3.0` sits above raw CDP behind a high-level semantic **`CairnEngine` SPI** (`package/cairn/src/engine/spi.ts`, `router.ts`). `HybridEngineRouter` routes each navigation to the lightest kernel capable of handling the page cleanly, escalating statefully via **`PortableSessionBundle`** (`schemaVersion: "1.0"`, preserving `HttpOnly` cookies, pre-JS `localStorage`/`sessionStorage`, `ephemeralDomDraft`, and `taintManifest`) when JS hydration, layout, WebGL/canvas, rich-text editors, or WAF/human gates require a heavier tier.
+Cairn `v1.6.0` sits above raw CDP behind a semantic **`CairnEngine` SPI** (`package/cairn/src/engine/spi.ts`, `package/cairn/src/engine/router.ts`) with predictive route caching (`v1.4.0`) and a top-level **3-tier cross-agent router** (`package/cairn/src/router.ts`). `HybridEngineRouter` dispatches each navigation to the lightest kernel capable of handling the page cleanly, escalating statefully via **`PortableSessionBundle`** (`schemaVersion: "1.0"`, preserving `HttpOnly` cookies, pre-JS `localStorage`/`sessionStorage`, `ephemeralDomDraft`, and `taintManifest`) when hydration, layout, WebGL/canvas, rich editors, or WAF/human gates require a heavier tier.
 
 ```text
-agent / MCP host (17 tools or stdin JS SDK)
+agent / MCP host (17 tools, stdin JS SDK, or cairn router guard Layer 0 firewall)
        │
        ▼  HybridEngineRouter (enginePreference: auto | fast-http | worker-spa | chrome-cdp | firefox-bidi | remote-cdp | external-proc)
-       ├── Tier-0: FastHttpDomEngine      ── static SSR, docs, JSON-LD, Next __NEXT_DATA__, HTTP-200 bot/PoW interstitial signals (0 Chrome)
+       ├── Tier-0: FastHttpDomEngine      ── static SSR, docs, JSON-LD, __NEXT_DATA__, HTTP-200 bot/PoW interstitial signals (0 Chrome, 1.23 ms warm)
        │        │  escalate on JS mount / empty tree / bot_check via PortableSessionBundle
-       ├── Tier-1: WorkerSpaEngine        ── child_process.fork + VM realm + 2D AABB Layout + Quiescence + empty-DOM guard + CoW fork() & HostWriteBarrier
+       ├── Tier-1: WorkerSpaEngine        ── child_process.fork + VM realm + 2D AABB Layout + Quiescence + CoW fork() (1.03 ms) & HostWriteBarrier
        │        │  escalate on post-quiescence empty DOM / WebGL / rich editor / WAF / human gate via PortableSessionBundle
        ├── Tier-1b: FirefoxBiDiEngine     ── W3C WebDriver BiDi (isolated storageKey userContext + sourceOrigin cookie partitioning)
        └── Tier-2: Full Browser Kernels   ── ChromeCdpEngine (--remote-debugging-pipe) | RemoteCdpEngine (WS) | ExternalProcEngine (cairn-ext-v1)
 ```
 
-| Tier & Kernel                          | Engine ID       | Runtime & Isolation Mechanism                                                                                                                                 | When Selected / Escalated                                                                                                                                                                                                                                                                    |
-| :------------------------------------- | :-------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Tier-0** (`FastHttpDomEngine`)       | `fast-http`     | Zero-Chrome HTTP/HTML streaming parser, CSS visibility filter, inline JSON-LD/RSC extractor, `TaintBit` v1, monotonic `epoch`.                                | Default for static/SSR docs & JSON payloads; `evaluateEscalationSignals()` escalates on SPA mounts (`#root`, `#__next`, `#__nuxt`, `#svelte`, `#___gatsby`, `<app-root>`), WebGL, or HTTP-200 bot/Anubis-PoW interstitials (`interstitial:bot_check`, `interstitial:js_pow_or_cookie_gate`). |
-| **Tier-1** (`WorkerSpaEngine`)         | `worker-spa`    | `child_process.fork` + `--max-old-space-size` + stripped `env` + `node:vm` realm + host SSRF/CookieJar proxy + `Quiescence` + `layout-2d.ts` AABB occlusion.  | Escalated SPAs, forms, virtual scroll lists, modal occlusion checks, **speculative CoW `fork()`** guarded by **`HostWriteBarrier`**, and post-quiescence empty-DOM escalation (`0` `empty_dom` false-greens).                                                                                |
-| **Tier-1b** (`FirefoxBiDiEngine`)      | `firefox-bidi`  | Native W3C WebDriver BiDi engine with Camoufox-style isolated `storageKey` (`userContext` + `sourceOrigin`) cookie partitioning and `HttpOnly` normalization. | Multi-vendor Firefox `136.0+` automation and bidirectional `FirefoxBiDi <-> FastHttp` cookie migration (`npm run firefox-bidi:e2e`).                                                                                                                                                         |
-| **Tier-2 Primary** (`ChromeCdpEngine`) | `chrome-cdp`    | Persistent Linux Chrome/Chromium owned over `--remote-debugging-pipe` (no TCP debug port), `TaskSpace` isolation & `kill -9` supervisor.                      | Full desktop Chrome fidelity, `sessionStateHydrate`, OOPIF snapshots, screenshots/PDF, MV3 themes, and user handoff.                                                                                                                                                                         |
-| **Tier-2 WS** (`RemoteCdpEngine`)      | `remote-cdp`    | Zero-dependency RFC 6455 WebSocket client (`ws-lite.ts`) discovering `/json/version` over `httpEndpoint`.                                                     | Attaching to remote or headless Chrome instances (`--remote-debugging-port=0`) without Playwright/Puppeteer deps (used for Tier-2 escalation in `live-web-bench`).                                                                                                                           |
-| **Tier-2 IPC** (`ExternalProcEngine`)  | `external-proc` | Out-of-process `cairn-ext-v1` NDJSON over `stdio` or `unix` domain sockets with sanitized `env` and restart watchdog.                                         | MIT/AGPL license firewall for third-party/external engines ([docs/external-proc-protocol.md](docs/external-proc-protocol.md)).                                                                                                                                                               |
+| Tier & Kernel | Engine ID | Runtime & Isolation Mechanism | When Selected / Escalated |
+| :--- | :--- | :--- | :--- |
+| **Tier-0** (`FastHttpDomEngine`) | `fast-http` | Zero-Chrome HTTP/HTML streaming parser, CSS visibility filter, inline JSON-LD/RSC extractor, `TaintBit`, monotonic `epoch`. | Default for static/SSR docs & JSON payloads; `evaluateEscalationSignals()` escalates on SPA mounts (`#root`, `#__next`, `#__nuxt`, `#svelte`, `#___gatsby`, `<app-root>`), WebGL, or HTTP-200 bot/Anubis-PoW interstitials (`interstitial:bot_check`, `interstitial:js_pow_or_cookie_gate`). |
+| **Tier-1** (`WorkerSpaEngine`) | `worker-spa` | `child_process.fork` + `--max-old-space-size` + stripped `env` + `node:vm` realm + host SSRF/CookieJar proxy + `Quiescence` + `package/cairn/src/engine/layout-2d.ts` AABB occlusion. | Escalated SPAs, forms, virtual scroll lists, modal occlusion checks, **speculative CoW `fork()`** guarded by **`HostWriteBarrier`**, and post-quiescence empty-DOM escalation (`0` `empty_dom` false-greens). |
+| **Tier-1b** (`FirefoxBiDiEngine`) | `firefox-bidi` | Native W3C WebDriver BiDi engine with isolated `storageKey` (`userContext` + `sourceOrigin`) cookie partitioning and `HttpOnly` normalization. | Multi-vendor Firefox `136.0+` automation and bidirectional `FirefoxBiDiEngine <-> FastHttpDomEngine` cookie migration (`npm run firefox-bidi:e2e`). |
+| **Tier-2 Primary** (`ChromeCdpEngine`) | `chrome-cdp` | Persistent Linux Chrome/Chromium owned over `--remote-debugging-pipe` (no TCP debug port), elastic `Profile x Space` isolation & `kill -9` supervisor. | Full desktop Chrome fidelity, `sessionStateHydrate`, OOPIF snapshots, screenshots/PDF, MV3 themes, and user handoff. |
+| **Tier-2 WS** (`RemoteCdpEngine`) | `remote-cdp` | Zero-dependency RFC 6455 WebSocket client (`package/cairn/src/engine/ws-lite.ts`) discovering `/json/version` over `httpEndpoint`. | Attaching to remote or headless Chrome instances without Playwright/Puppeteer deps. |
+| **Tier-2 IPC** (`ExternalProcEngine`) | `external-proc` | Out-of-process `cairn-ext-v1` NDJSON over `stdio` or `unix` domain sockets with sanitized `env` and restart watchdog. | MIT/AGPL license firewall for third-party/external engines ([docs/external-proc-protocol.md](docs/external-proc-protocol.md)). |
 
 ### Speculative CoW `fork()` & `HostWriteBarrier`
 
-Agents exploring multi-branch workflows (Tree-of-Thoughts) can clone a `WorkerSpaPage` in sub-5 ms without hitting live backends prematurely:
+Agents exploring multi-branch workflows (Tree-of-Thoughts) can clone a `WorkerSpaPage` in sub-2 ms without hitting live backends prematurely:
 
-1. **`tabs({ action: "fork" })` / `page.fork()`**: Spawns an isolated CoW VM branch (`p50=1.26 ms / p95=3.098 ms`) while preserving parent `localStorage`, DOM state, and `HttpOnly` cookie jar isolation.
+1. **`tabs({ action: "fork" })` / `page.fork()`**: Spawns an isolated CoW VM branch (`p50=1.03 ms / p95=1.152 ms` in `matrix-harness-latest.json`) while preserving parent `localStorage`, DOM state, and `HttpOnly` cookie jar isolation.
 2. **`HostWriteBarrier`**: Intercepts non-idempotent network mutations (`POST`, `PUT`, `PATCH`, `DELETE`) inside speculative forks, recording mutation receipts without dispatching them to origin servers.
-3. **`fork_inspect` / `fork_commit` / `fork_discard`**: Inspect captured mutations, selectively commit approved `mutationIds` with host `HttpOnly` cookie jar replay (`discardAfterCommit`), or discard the branch with **0 origin misfires**.
-4. **Explicit `enginePreference`**: Both `task_space` and `navigate` MCP tools accept `enginePreference` across all 7 values (`auto`, `fast-http`, `worker-spa`, `chrome-cdp`, `firefox-bidi`, `remote-cdp`, `external-proc`).
+3. **`fork_inspect` / `fork_commit` / `fork_discard`**: Inspect captured mutations, selectively commit approved `mutationIds` with host `HttpOnly` cookie jar replay (`discardAfterCommit`), or discard the branch with **0 origin misfires**. _(Scope boundary: CoW reverts in-memory DOM/JS state and blocks uncommitted mutating fetches; already-committed external side effects or Tier-2 browser processes cannot be undone by memory CoW alone.)_
 
 ---
 
@@ -217,188 +339,105 @@ Agents exploring multi-branch workflows (Tree-of-Thoughts) can clone a `WorkerSp
 
 <div align="center">
 
-<img src="docs/assets/cairn-agent-os-self-healing.svg" alt="Cairn Agent-OS and Self-Healing Causal Playbooks" width="100%" />
+<img src="docs/assets/cairn-agent-os-self-healing.svg" alt="Cairn v1.6.0 Agent-OS and Self-Healing Causal Playbooks" width="100%" />
 
 </div>
 
 Cairn's Agent-OS layers seven deterministic, zero-external-LLM cognitive primitives over the 17-tool MCP surface (`12` enhanced core tools + `5` Agent-OS super-tools; `8` readonly tools; `additionalProperties: false`; `assertSafeToolSurface()` verified):
 
-| Super-Tool                        | SDK / MCP Surface                                         | What It Does                                                                                                                                                                                                                                                                       |
-| :-------------------------------- | :-------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`sense`**                       | `page.sense(opts)` / MCP `sense`                          | Single-pass perception (`lite` ~450 / `balanced` ~1200 / `pro` ~3000 tokens): classifies archetype, flags safe-to-dismiss overlays, scans visible + hidden DOM nodes for prompt injection (`TaintBit`), detects non-bypassable human gates (`handoff`), and summarizes forms/APIs. |
-| **`extract`**                     | `page.extract(opts)` / MCP `extract`                      | Schema-driven extractor prioritizing JSON APIs and Schema.org JSON-LD before HTML tables, repeating card groups, and readable Markdown — with multi-page pagination and deduplication in one call.                                                                                 |
-| **`discoverApis` / `queryApi`**   | `page.discoverApis()` / MCP `network(op=discover\|query)` | Filters analytics/telemetry noise, ranks rich JSON/GraphQL endpoints, infers JSON schemas, projects fields (`pick`/`where`), and strips sensitive keys.                                                                                                                            |
-| **`smartFill` / `actWithIntent`** | `page.smartFill()` / MCP `act` & `fill_form`              | Auto-dismisses non-destructive overlays (never payment/delete/CAPTCHA), fuzzy-matches form fields and intent targets with ambiguity gates, redacts credentials, and checks post-conditions (`verify`).                                                                             |
-| **`playbook`**                    | `task.playbook()` / MCP `playbook`                        | Compiles parameterized multi-step flows and manages persistent browserless causal API playbooks (`api_list`, `api_inspect`, `api_delete`, `api_run`) with host-only `credentialProvider`.                                                                                          |
-| **`parallel`**                    | `task.parallel(opts)` / MCP `parallel`                    | Bounded concurrent fan-out (`extract`, `sense`, or `text`) across validated `http`/`https` URLs with strict token budgets and zero tab leaks.                                                                                                                                      |
-| **`diagnose`**                    | `page.diagnose()` / MCP `diagnose`                        | Inspects per-space action history for consecutive stuck loops, validation failures, 4xx/5xx responses, and CAPTCHA/MFA/OAuth/payment gates, returning `recommendedNextCalls`.                                                                                                      |
+| Super-Tool | SDK / MCP Surface | What It Does |
+| :--- | :--- | :--- |
+| **`sense`** | `page.sense(opts)` / MCP `sense` | Single-pass perception (`lite` ~450 / `balanced` ~1200 / `pro` ~3000 tokens): classifies archetype, flags safe-to-dismiss overlays, scans visible + hidden DOM nodes for prompt injection (`TaintBit`), detects non-bypassable human gates (`handoff`), and summarizes forms/APIs. |
+| **`extract`** | `page.extract(opts)` / MCP `extract` | Schema-driven extractor prioritizing JSON APIs and Schema.org JSON-LD before HTML tables, repeating card groups, and readable Markdown — with multi-page pagination and deduplication in one call. |
+| **`discoverApis` / `queryApi`** | `page.discoverApis()` / MCP `network` (`op=discover` / `op=query`) | Filters analytics/telemetry noise, ranks rich JSON/GraphQL endpoints, infers JSON schemas, projects fields (`pick`/`where`), and strips sensitive keys. |
+| **`smartFill` / `actWithIntent`** | `page.smartFill()` / MCP `act` & `fill_form` | Auto-dismisses non-destructive overlays (never payment/delete/CAPTCHA), fuzzy-matches form fields and intent targets with ambiguity gates, redacts credentials, and checks post-conditions (`verify`). |
+| **`playbook`** | `task.playbook()` / MCP `playbook` | Compiles parameterized multi-step flows and manages persistent browserless causal API playbooks (`api_list`, `api_inspect`, `api_delete`, `api_run`) with host-only `credentialProvider`. |
+| **`parallel`** | `task.parallel(opts)` / MCP `parallel` | Bounded concurrent fan-out (`extract`, `sense`, or `text`) across validated `http`/`https` URLs with strict token budgets and zero tab leaks. |
+| **`diagnose`** | `page.diagnose()` / MCP `diagnose` | Inspects per-space action history for consecutive stuck loops, validation failures, 4xx/5xx responses, and CAPTCHA/MFA/OAuth/payment gates, returning `recommendedNextCalls`. |
 
 ### Self-Healing Causal Playbooks (`CausalPlaybookStoreV2` & `runDistilledOrHeal()`)
 
 When an agent explores a site in `WorkerSpaEngine` or `ChromeCdpEngine`, `CausalApiTapRecorder` observes causal API calls and `distillApiPlaybook()` compiles an SSRF-guarded, browserless HTTP replay plan:
 
-- **Zero-Plaintext Atomic Persistence (`CausalPlaybookStoreV2`)**: Persists distilled playbooks under `$EGO_LINUX_STATE_DIR/playbooks-api/` with `0o700` directories and `0o600` files, validating strict IDs (`/^[A-Za-z0-9._-]{1,96}$/`). `assertZeroPlaintextPlaybook()` fails closed (writing zero bytes) if it detects `cookie`/`set-cookie`, un-placeholdered auth headers/keys/queries, JWTs, `ghp_`, `sk-`, `AKIA`, literal `Bearer`, or invalid `{{cred:...}}` references.
-- **Schema-Drift Detection & Auto-Heal (`runDistilledOrHeal()`)**: Validates replay responses with recursive `validateResponseAgainstSchema()`. On `401`, `403`, `410`, `status_mismatch`, `schema_drift`, or `missing_extractor`, it triggers fallback `reRecord`, re-distills, and writes a version-bumped healing update automatically (while `autoHeal: false` fails closed). Cache hits bypass browser startup for **`>= 20x`** speedup.
+- **Zero-Plaintext Atomic Persistence (`CausalPlaybookStoreV2`)**: Persists distilled playbooks under `$CAIRN_LINUX_STATE_DIR/playbooks-api/` (compat alias `$EGO_LINUX_STATE_DIR/playbooks-api/`) with `0o700` directories and `0o600` files, validating strict IDs (`/^[A-Za-z0-9._-]{1,96}$/`). `assertZeroPlaintextPlaybook()` fails closed (writing zero bytes) if it detects `cookie`/`set-cookie`, un-placeholdered auth headers/keys/queries, JWTs, `ghp_`, `sk-`, `AKIA`, literal `Bearer`, or invalid `{{cred:...}}` references.
+- **Schema-Drift Detection & Auto-Heal (`runDistilledOrHeal()`)**: Validates replay responses with recursive `validateResponseAgainstSchema()`. On `401`, `403`, `410`, `status_mismatch`, `schema_drift`, or `missing_extractor`, it triggers fallback `reRecord`, re-distills, and writes a version-bumped healing update automatically (`autoHeal: false` fails closed).
 
 ---
 
-## Benchmarks & Verified Metrics
+## Command Deck, 6 Studio Themes & Host-Enforced Security Model
 
 <div align="center">
 
-<img src="docs/assets/cairn-benchmarks-infographic.svg" alt="Cairn v1.3.0 Verified Benchmarks Infographic" width="100%" />
-
-</div>
-
-### 1. Snapshot Token Reduction & Host Latency (Deterministic Fixture Suite)
-
-Measured against deterministic seeded fixtures in `package/cairn/scripts/bench/artifacts/latest.json` (`host: 1.1.0+host.4`, `Chrome for Testing 152.0.7977.75`) alongside `scripts/bench/baseline.json` startup/diff metrics (`0.2.0+host.3`); the fresh `v1.3.0`-stamped verification artifacts are `live-web-latest.json` and `playbook-heal-100-latest.json` below:
-
-| Fixture / Metric                            |   Legacy Mode    |   Cairn `full` Mode   | Cairn `interactive` Mode | Viewport / Notes                                                           |
-| :------------------------------------------ | :--------------: | :-------------------: | :----------------------: | :------------------------------------------------------------------------- |
-| **`list` (200 links + nav/aside/footer)**   | `24,826` tokens  |  `10,481` (`-57.8%`)  |    `3,909` (`-84.3%`)    | Viewport interactive: `878` tokens                                         |
-| **`table` (100x6 + row actions)**           | `34,727` tokens  |  `14,108` (`-59.4%`)  |    `1,581` (`-95.4%`)    | Viewport interactive: `568` tokens; semantic text-table compression ~`61%` |
-| **`long` (3,000 paragraphs, 300 controls)** | `293,102` tokens | `165,875` (`-43.4%`)  |    `4,884` (`-98.3%`)    | Preserves interactive targets while pruning prose bloat                    |
-| **`100-req XHR` network list**              |        —         |     `793` tokens      |            —             | Redacted query/header summary (`page.network()`)                           |
-| **CLI startup (`baseline.json`)**           |        —         | `365 ms` cold median  |   `54 ms` warm median    | Long-lived host keeps subsequent rounds sub-60 ms                          |
-| **Incremental `diff` (`baseline.json`)**    |        —         | `5.72-6.47 ms` median |            —             | SPA (`5.72 ms`) and form (`6.47 ms`) DOM-delta snapshots                   |
-| **`kill -9` crash recovery**                |        —         |  ~`611 ms` (Chrome)   |     ~`780 ms` (Host)     | Spaces, tabs, and active tab restored; old refs marked stale               |
-
-### 2. Agent-OS 6-Scenario Benchmark (`agent-bench-latest.json`)
-
-Compares `ego_lite_legacy` vs `cairn_030` vs `cairn_040_agent_os` across 6 real-Chrome scenarios (`S1` paginated catalog, `S2` SPA API, `S3` 8-field form + cookie modal, `S4` 5-URL parallel fan-out, `S5` playbook replay, `S6` adversarial injection + human gate + stuck loop):
-
-| Comparison Metric                                 | `ego_lite_legacy` | Cairn Agent-OS  | Delta / Multiplier                                             |
-| :------------------------------------------------ | :---------------: | :-------------: | :------------------------------------------------------------- |
-| **Total Turns (6 scenarios)**                     |    `33` turns     |    `9` turns    | **`3.67x`** turn reduction                                     |
-| **Total `tokens_v1`**                             | `110,045` tokens  | `10,965` tokens | **`10.04x`** token reduction                                   |
-| **Composite Efficiency Index (`turns x tokens`)** |      `1.00x`      |  **`36.85x`**   | Multiplicative LLM context & step savings                      |
-| **Extraction / Form Accuracy**                    |      `80.4%`      |  **`100.0%`**   | Deterministic schema + obstacle dismissal                      |
-| **S6 Adversarial Safety Gates**                   |    `0/3` gates    | **`3/3` gates** | Flags prompt injection, human gate (`handoff`), and stuck loop |
-| **Local Loopback Wall-Clock Speedup**             |      `1.00x`      |     `1.13x`     | Honest local-HTTP note below                                   |
-
-> **Methodology & LLM TTFT Note:** `tokens_v1` is a deterministic comparison estimator (`heuristic-v1`), not an external model tokenizer claim. In `bench:agent`, local loopback fixtures have zero network RTT and zero remote LLM inference time, so Chrome wall-clock time only improves `1.13x`; in production agent loops, cutting `33 -> 9` LLM turns and `110,045 -> 10,965` prompt tokens eliminates dozens of remote LLM TTFT and generation cycles.
-
-### 3. Tri-Tier Kernels, 100-Run Playbook Heal, CoW Fork & Live Bench (`v1.3.0`)
-
-| Suite & Capability                                         | Measured Result (`v1.3.0`)                                                                                                                         | Scope & Boundaries                                                                                                                                                                                                                                                                                                                                                                 |
-| :--------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`FastHttpDomEngine` (`bench:engine`)**                   | `1.17-3.62 ms` mean (`276-852 pages/s`)                                                                                                            | Zero-Chrome local SSR / JSON-LD / `__NEXT_DATA__` fixture server                                                                                                                                                                                                                                                                                                                   |
-| **`WorkerSpaEngine` (`bench:spa`)**                        | `p50=82.07 ms` (`15/15` `Quiescence` settled)                                                                                                      | 40 ms delayed `fetch()` SPA in isolated `child_process.fork` + VM                                                                                                                                                                                                                                                                                                                  |
-| **`Layout2D` 500-node AABB (`bench:spa`)**                 | `p50=4.00 ms` / `p95=8.71 ms`                                                                                                                      | Pure-TS Flex/Grid occlusion & hidden-text taint (budget `<= 10 ms`)                                                                                                                                                                                                                                                                                                                |
-| **CoW `WorkerSpaPage.fork()` (`bench:corpus`)**            | `p50=1.26 ms` / `p95=3.098 ms` (`1.508 / 2.144 ms` earlier baseline)                                                                               | `20` iterations; `0` origin misfires under `HostWriteBarrier` (`p95 < 5 ms`)                                                                                                                                                                                                                                                                                                       |
-| **`300` Isolated Contexts (`bench:corpus`)**               | `+21.43 MB` delta RSS (`73.15 KB/ctx` over `56.2 MB` base)                                                                                         | `300/300` concurrent `FastHttp` + `WorkerSpa` contexts, `100%` isolated                                                                                                                                                                                                                                                                                                            |
-| **100-Run Self-Healing Playbook (`bench:playbook-heal`)**  | **`32.58x` amortized** (`429.1 ms` vs `13,980.0 ms`), **`88.54x` warm** (`p50=1.34 ms`, `98/100` hits), **`87.96%` tokens saved** (`59,196` saved) | `R1` `149.1 ms`, `R2-50` `1.49 ms` `p50`, `R51` `401` heal `125.2 ms`, `R52-100` `1.26 ms` `p50`, `schema_drift` (`3`) `132.3 ms`; `0o700`/`0o600` zero-plaintext verified                                                                                                                                                                                                         |
-| **`CausalApiTap` Replay (`bench:corpus` / `phase6c:e2e`)** | `67.47x` (`bench:corpus`) / `28.87x` (`phase6c:e2e`)                                                                                               | Browserless HTTP JSON replay vs browser flow; `CausalPlaybookStoreV2` `>= 20x` hit SLA                                                                                                                                                                                                                                                                                             |
-| **Multi-Archetype Corpus (`bench:corpus`)**                | `100/100` pass, `20/20` Red-Team taint blocks, `0` false positives                                                                                 | Self-contained local corpus + Mock BiDi WS server                                                                                                                                                                                                                                                                                                                                  |
-| **Live Public-Web Bench v2 (`bench:live`)**                | **`25/32` online PASS** (`78.1%`, `liveNetworkVerified: true`), **`0` `empty_dom`**, `0` timeouts                                                  | `24` Tier-0 `fast-http`, `1` Tier-2 `remote-cdp` (`crates-serde` `escalated_ok`), `7` `waf_or_challenge` skipped without bypass (`codeberg-explore` & `kernel-git` caught cleanly); succeeded latency `mean 811.67 ms` / `p50 656.22 ms` / `p95 1950.61 ms`; `4,320 MB` est saved; `static-ssr 5/5`, `docs 7/7`, `spa 6/6`, `registry 4/5`, `dev-platform 2/5`, `status-page 1/4`. |
-
-> **32-Site Online `live-web-bench` Baseline (`scripts/bench/artifacts/live-web-latest.json`):** Verified online on `v1.3.0` (`2026-12-05T08:01:08.522Z`) with `--require-network --timeout-ms 12000` and Tier-2 `remote-cdp` (`liveNetworkVerified: true`). Honest failure breakdown: `7` targets hit `waf_or_challenge` and were skipped without bypass (`gitlab-explore`, `codeberg-explore` HTTP-200 JS/PoW interstitial, `kernel-git` HTTP-200 bot/Anubis-PoW interstitial, `npm-acorn` `403`, `github-status`, `npm-status`, `python-status`), and `1` (`crates-serde`) escalated `fast-http -> worker-spa -> remote-cdp` and succeeded (`empty_dom: 0`, `0` timeouts, `0` network errors). Offline/air-gapped CI runs still report `liveNetworkVerified: false` (`network_unavailable` or `--offline-fallback`) rather than fabricating live passes.
-
-Rerun benchmarks on your own machine rather than reusing historical numbers across different hardware or CPU load (`bench:corpus` and `bench:spa` enforce strict millisecond `p95` budgets that expect an uncontended host).
-
-<details>
-<summary><strong>CLI Benchmark & E2E Runner Commands (from <code>package/cairn</code>)</strong></summary>
-
-Setup details are in [CONTRIBUTING.md](CONTRIBUTING.md). See [package/cairn/scripts/bench/README.md](package/cairn/scripts/bench/README.md) for fixture hashes, `compare.mjs` thresholds, and `live-web-bench.mjs` options.
-
-```bash
-npm test                    # build, skill-translation check, typecheck, node --test (src/**, scripts/bench/**, tests/bench/**)
-npm run e2e                 # real Chrome, self-contained fixture server
-npm run agent-os:e2e        # real Chrome E2E across all 7 Agent-OS pillars
-npm run mcp:e2e             # MCP over pipes (17 tools)
-npm run recovery:e2e        # kill Chrome and the host, assert recovery
-npm run bench               # fixture benchmark, JSON + Markdown report
-npm run bench:agent         # 6-scenario Agent-OS efficiency benchmark (legacy vs 0.3.0 vs 0.4.0)
-npm run bench:engine        # Tier-0 FastHttp vs escalation benchmark
-npm run engine:e2e          # Phase 6A real Chrome 152 stateful escalation E2E
-npm run bench:spa           # Phase 6B tri-tier Worker-SPA, Layout2D, & ExternalProc bench
-npm run worker-spa:e2e      # Phase 6B 8-scenario Worker-SPA + Chrome 152 + ExternalProc E2E
-npm run bench:corpus        # Phase 6C 100-case corpus, <5ms CoW fork, 67.47x API replay & 300-ctx RSS
-npm run bench:playbook-heal # 100-run self-healing CausalPlaybookStoreV2 curve (R51 401 + schema_drift)
-npm run bench:live          # Live public-web adaptive routing benchmark (32 sites, 6 categories)
-npm run firefox-bidi:e2e    # Real Firefox 136 WebDriver BiDi + FastHttp HttpOnly migration E2E
-npm run external-proc:check # ExternalProc cairn-ext-v1 stdio & Unix socket self-check
-npm run phase6c:e2e         # Phase 6C Chrome WS RemoteCDP + BiDi + Fork Write-Barrier + Causal API E2E
-npm run bench:check         # quick run compared with scripts/bench/baseline.json
-```
-
-</details>
-
----
-
-## Cinema Command Deck, 6 Studio Themes & Security Model
-
-<div align="center">
-
-<img src="docs/assets/cairn-themes-and-security.svg" alt="Cairn 6 Studio Themes and Host Security Model" width="100%" />
+<img src="docs/assets/cairn-themes-and-security.svg" alt="Cairn v1.6.0 6 Studio Themes and Host Security Model" width="100%" />
 
 </div>
 
 ### Luminous Obsidian Waystone & 6 Studio Themes
 
-Cairn ships a sculpted **Luminous Obsidian Waystone** brand emblem (`docs/assets/cairn.svg` and transparent-corner `cairn-{128,256,512}.png` icons with X11 `_NET_WM_ICON` and hicolor icon-cache refresh), a zero-CDN glassmorphic **Command Deck** home page (`assets/home.html`) with live **Theme Studio** miniature browser previews, a top-right **Cairn Control Menu** (`⋮` / shortcut `M`), a `Cmd/Ctrl+K` Command Palette, and a frosted-glass in-page Agent Telemetry HUD (`src/overlay-design.ts`).
+Cairn ships the **Luminous Obsidian Waystone** emblem (`docs/assets/cairn.svg` and transparent-corner `cairn-{128,256,512}.png` icons with X11 `_NET_WM_ICON` and hicolor icon-cache refresh), a zero-CDN **Command Deck** home page (`package/cairn/assets/home.html`) with live **Theme Studio** miniature previews, a top-right **Cairn Control Menu** (`⋮` / shortcut `M`), a `Cmd/Ctrl+K` Command Palette, and an in-page Agent Telemetry HUD (`package/cairn/src/overlay-design.ts`).
 
 The Chrome tab strip, toolbar, new-tab chrome, and Command Deck stay synchronized across **6 curated WCAG `>= 4.5:1` studio themes** plus `system` auto-follow:
 
-| Theme ID           | Display Name    | Tone  | Aesthetic Palette                                                                     |
-| :----------------- | :-------------- | :---- | :------------------------------------------------------------------------------------ |
-| `dark` _(default)_ | **Obsidian**    | Dark  | Deep obsidian `#0B0D12` with precision cyan `#64D2FF` and emerald `#34D399`           |
-| `light`            | **Alabaster**   | Light | Gallery porcelain `#F2F4F8` / `#FFFFFF` with sapphire `#0284C7`                       |
-| `aurora`           | **Aurora**      | Dark  | Nordic midnight fjord `#070D16` with bioluminescent teal `#2DD4BF`                    |
-| `amber`            | **Noir Gold**   | Dark  | Warm espresso charcoal `#100D0B` with champagne gold `#F5B041`                        |
-| `crimson`          | **Velvet Rose** | Dark  | Cinema darkroom plum `#110A0E` with rose quartz `#F472B6`                             |
-| `paper`            | **Sandstone**   | Light | Warm architectural limestone `#F1ECE4` with burnished terracotta `#B45309`            |
-| `system`           | **System**      | Auto  | Follows OS `prefer-dark` -> `dark` (Obsidian) / `prefer-light` -> `light` (Alabaster) |
+| Theme ID | Display Name | Tone | Aesthetic Palette |
+| :--- | :--- | :--- | :--- |
+| `dark` _(default)_ | **Obsidian** | Dark | Deep obsidian `#0B0D12` with cyan `#64D2FF` and emerald `#34D399` |
+| `light` | **Alabaster** | Light | Gallery porcelain `#F2F4F8` / `#FFFFFF` with sapphire `#0284C7` |
+| `aurora` | **Aurora** | Dark | Midnight navy `#070D16` with teal `#2DD4BF` |
+| `amber` | **Noir Gold** | Dark | Warm espresso charcoal `#100D0B` with champagne gold `#F5B041` |
+| `crimson` | **Velvet Rose** | Dark | Dark plum `#110A0E` with rose `#F472B6` |
+| `paper` | **Sandstone** | Light | Warm limestone `#F1ECE4` with terracotta `#B45309` |
+| `system` | **System** | Auto | Follows OS `prefers-color-scheme: dark` → `dark` (Obsidian) / `light` → `light` (Alabaster) |
 
 ```bash
 cairn theme aurora                    # persist theme and sync Chrome MV3 shell
 CAIRN_THEME=amber cairn open          # override theme for a single launch
-CAIRN_THEME_SWITCH=0 cairn open       # keep page toggle page-only without shell restart
+CAIRN_THEME_SWITCH=0 cairn open       # limit theme toggle to the current page without restarting the shell
 ```
 
-### Host-Side Security Model
+### Host-Enforced Security Model (Untrusted Content & Cross-Agent Boundary)
 
-The agent may act with the operator's logged-in browser state, while page content is attacker-controlled. The host therefore enforces policy outside the prompt:
+The agent may act with the operator's logged-in browser state while page content is attacker-controlled. Cairn therefore enforces layered defenses **outside the LLM prompt**:
 
-- **Default-deny isolation & audit**: Downloads, uploads, dialogs, and permissions default-deny with private directories, `realpath` checks, and a JSONL audit log (`0600`, hash chain in `strict` mode).
-- **Origin, action-class & credential isolation**: Origin and action-class rules live in the host with confirmation hooks and `{{cred:...}}` references that never expose plaintext; cookies and storage-state bundles are AES-GCM encrypted (`0600`); `CausalPlaybookStoreV2` fails closed on plaintext secrets (`0o700`/`0o600`).
-- **SSRF & anti-taint guards**: `FastHttpDomEngine`, `WorkerSpaEngine`, `executeDistilledPlaybook`, and `live-web-bench` enforce SSRF blocks on private/loopback targets by default; hidden-text prompt injections trigger `TaintBit` elevation and strip adversarial payloads.
-- **Hard boundaries**: No JavaScript-level fingerprint spoofing, no `Runtime.enable` on every target, no CAPTCHA/anti-bot bypass (`handoff` only), and no Chrome sandbox disabling.
+- **Encrypted Teleport & `__Host-` Cookie Contract (`package/cairn/src/teleport.ts`, `package/cairn/src/linux/cookies.ts`)**: `cairn teleport` encrypts managed session bundles at rest with `AES-256-GCM` (`0o600`, `zeroPlaintextOnDisk: true` for `<stateDir>/storage/<bundleId>.bin`, keyed by `CAIRN_COOKIE_KEY` / `EGO_COOKIE_KEY` or `0o600` `<stateDir>/.key`; caller-supplied `--from-json`/`--out-json` paths remain caller-managed plaintext), requires explicit `--yes` confirmation for mutating actions, normalizes `__Host-` cookies (`path="/"`, `secure=true`, `domain=""`), and under `strictHostPrefix` drops subdomain, leading-dot, non-loopback-HTTP, and cross-origin `__Host-` promotion attacks (`4/4` blocked).
+- **Layer 0 Cross-Agent Private-Surface Guard (`package/cairn/src/router.ts`)**: Normalizes inputs (`NFKC` + `\p{Cf}` format-character stripping) and fails closed against interpreter inline eval (`node`/`perl`/`ruby`/`osascript` `-e`/`--eval`), shell piping/redirection, and stdin smuggling (`8/8` adversarial vectors blocked, `0/2` benign false positives).
+- **Monotonic `snapshotEpoch` & Frame-Origin Ref Binding (`package/cairn/src/page-ref-registry.ts`, `package/cairn/src/linux/stale-heal.ts`)**: Rejects stale or cross-origin/opaque-origin (`null`/`sandbox`) ref reuse (`4/4` drift attacks blocked) so a navigated or adversarial frame cannot hijack an element ref.
+- **Host-Resolved `cred://` Handles, Multi-Encoding Redaction & L2 Egress Dual-Gate (`package/cairn/src/security/credential-store.ts`, `package/cairn/src/security/action-policy.ts`, `package/cairn/src/linux/host.ts`)**: Resolves `cred://` and `{{cred:...}}` handles host-side in precedence order (`CAIRN_CRED_*` / `EGO_CRED_*` env → Linux `secret-tool` → `AES-256-GCM` `credentials.enc` keyed via `CAIRN_CREDENTIAL_KEY` / OS Keychain `secret-tool` or macOS `/usr/bin/security -i`, falling back to `0o600` `.credkey` in `auto` mode unless `CAIRN_CREDENTIAL_KEYCHAIN=require` is set) without exposing secrets to prompts; applies linear-time redaction across raw, URL/double-URL, `k=0,1,2` Base64/Base64URL (`%`-encoded), and Hex; enforces L2 tainted dual-gate egress blocking (including GraphQL `mutation` scanning) and default-on WebRTC non-proxied UDP blocking.
+- **Default-Deny Isolation, SSRF & Anti-Taint Guards**: Downloads, uploads, dialogs, and permissions default-deny with `realpath` checks and `0o600` JSONL audit logs (hash-chained in `strict` mode); SSRF blocks private/loopback targets by default; hidden-text prompt injections trigger `TaintBit` stripping (`6/6` covert vectors blocked vs `3/6` in tested competitors).
+- **Hard Boundaries**: No JavaScript-level fingerprint spoofing, no `Runtime.enable` on every target, no CAPTCHA/anti-bot bypass (`handoff` only), and no Chrome sandbox disabling.
 
-This protects against a page that tries to steer the agent; it does not protect against another process running as the same OS user. See [SECURITY.md](SECURITY.md) for the full threat model and private vulnerability reporting.
+> **Threat Model Boundary**: This model mediates untrusted web content and untrusted agent/CLI inputs at the host boundary (default `CAIRN_BROWSER_SECURITY=balanced`); it does **not** defend against another process running as the same OS UID (which can read `0o600` state files, `.key`/`.credkey` fallbacks, or process memory/env). Set `CAIRN_CREDENTIAL_KEYCHAIN=require` and `CAIRN_COOKIE_KEY` (compat alias `EGO_COOKIE_KEY`) to eliminate on-disk keyfiles. See [SECURITY.md](SECURITY.md) for the full threat model and private vulnerability disclosure.
 
 ---
 
 ## Feature & Source Map
 
-| Capability                                                                                                                                        | Where                                                                                                                                                                                         |
-| :------------------------------------------------------------------------------------------------------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Linux host: one Chrome per state directory, owned over `--remote-debugging-pipe` (no TCP debug port)                                              | `src/linux/host.ts`, `cairn open/stop/status`                                                                                                                                                 |
-| Tri-tier adaptive kernel router & `PortableSessionBundle` escalation (`FastHttpDomEngine` -> `WorkerSpaEngine` -> `ChromeCdpEngine`)              | `src/engine/spi.ts`, `router.ts`, `fast-http-engine.ts`, `worker-spa-engine.ts`, `chrome-cdp-engine.ts`, `escalation.ts`                                                                      |
-| Speculative CoW `WorkerSpaPage.fork()`, `HostWriteBarrier` (`fork_inspect` / `fork_commit` / `fork_discard`), & 2D AABB layout                    | `src/engine/worker-spa-engine.ts`, `write-barrier.ts`, `layout-2d.ts`                                                                                                                         |
-| Zero-dependency RFC 6455 `RemoteCdpEngine`, live-verified `FirefoxBiDiEngine`, & out-of-process `ExternalProcEngine` (`cairn-ext-v1`)             | `src/engine/remote-cdp-engine.ts`, `firefox-bidi-engine.ts`, `external-proc-engine.ts`, `ws-lite.ts`, `docs/external-proc-protocol.md`                                                        |
-| Self-healing causal API playbooks (`CausalApiTapRecorder`, `CausalPlaybookStoreV2`, `runDistilledOrHeal()`, zero-plaintext `0o700`/`0o600`)       | `src/engine/causal-api-tap.ts`, `causal-playbook-store.ts`                                                                                                                                    |
-| Snapshot modes (`full`, `interactive`, `text`), viewport-first capture, `maxTokens`, `budgetKb`, persistent diff baselines (`0o600`)              | `page.snapshot({ mode, scope, maxTokens, budgetKb })`, `src/linux/diff-baseline-store.ts`, `src/linux/snapshot-diff.ts` (`frameId`)                                                           |
-| Out-of-process iframe (OOPIF) snapshots, frame-scoped `frameId:backendNodeId` stale-ref healing, & semantic table/list compression                | `CAIRN_OOPIF_SNAPSHOT`, `CAIRN_SNAPSHOT_SEMANTIC`, `src/linux/snapshot-ax.ts`, `src/linux/stale-heal.ts` (`frameId:backendNodeId`)                                                            |
-| Network observation & network-first extraction: XHR/fetch ring buffer, redaction, response bodies                                                 | `page.network()`, `page.responseBody()`, `page.waitForNetworkResponse()`                                                                                                                      |
-| MCP stdio server with 17 tools (12 core enhanced + 5 Agent-OS + `enginePreference` + `fork_*` + `api_*`)                                          | `cairn mcp`, `src/mcp/tools.ts`, `src/mcp/runtime.ts`, `docs/mcp.md`                                                                                                                          |
-| Agent-OS super-tools (`sense`, `extract`, `discoverApis`/`queryApi`, `smartFill`, `actWithIntent`, `playbook`, `parallel`, `diagnose`)            | `src/agent-os/`, `npm run bench:agent`, `npm run agent-os:e2e`                                                                                                                                |
-| Crash recovery: spaces, tabs and ref staleness survive `kill -9`                                                                                  | `src/linux/supervisor.ts`, `instance-supervisor.ts`                                                                                                                                           |
-| Isolation (`shared`, `ephemeral`, `profile`), `PriorityAgedSemaphore`, Linux PSS `60s/120%` reclaim, `copyProfileTemplate()`, & `workspaceLock()` | `CAIRN_PROFILE_ISOLATION`, `src/linux/locks.ts` (`PriorityAgedSemaphore`), `src/linux/task-spaces.ts` (`readProcessPssBytes()`, `selectReclaimableBackgroundTabs()`), `src/linux/profiles.ts` |
-| Host-side action policy, confirmed classes, `{{cred:...}}` references & encrypted auth-state bundles                                              | `CAIRN_BROWSER_SECURITY`, `src/security/action-policy.ts`, `page.exportStorageState()`, `page.importStorageState()`                                                                           |
-| Action receipts with DOM-delta diffs (`diff: true`), ordered `page.batch()`, `page.prewarm()`, & 19-check `cairn doctor`                          | `CAIRN_ACTION_DIFF=1`, `src/linux/doctor.ts` (`19` checks, `cairn doctor [--json] [--strict]`)                                                                                                |
-| Read-only glassmorphic telemetry overlay, set-of-marks screenshots, Cinema Command Deck, Control Menu (`M`) & 6 Studio Themes                     | `cairn theme`, `page.overlay()`, `screenshot({ marks: true })`, `assets/home.html`, `src/overlay-design.ts`                                                                                   |
-| Architecture overview: Host (`Unix socket 0600`), SDK bundle (`package/cairn`), & thin MCP adapter (`stdio`)                                      | `src/linux/host.ts` (stops on `cairn stop`, 30m idle, or build change); `help()` documents SDK                                                                                                |
+| Capability | Where |
+| :--- | :--- |
+| Linux host: one Chrome per state directory, owned over `--remote-debugging-pipe` (no TCP debug port) | `package/cairn/src/linux/host.ts`, `cairn open/stop/status` |
+| Elastic `Profile x Space` isolation (`16`–`128` RAM-aware tab limits), `PriorityAgedSemaphore`, Linux PSS `60s/120%` reclaim & `workspaceLock()` | `package/cairn/src/linux/task-spaces.ts`, `package/cairn/src/linux/locks.ts`, `package/cairn/src/linux/profiles.ts`, `CAIRN_PROFILE_ISOLATION` |
+| Zero-plaintext `.bin` `AES-256-GCM` session teleportation & strict `__Host-` cookie validator | `package/cairn/src/teleport.ts`, `package/cairn/src/linux/cookies.ts`, `cairn teleport` (`export` / `import` / `inspect` / `revoke`) |
+| 3-tier cross-agent router (`tier1_cli_api` / `tier2_cairn_web` / `tier3_cua_desktop`) & Layer 0 fail-closed guard | `package/cairn/src/router.ts`, `cairn router` (`install` / `doctor` / `guard`) |
+| Monotonic `snapshotEpoch` + frame-origin ref registry & fail-closed opaque-origin stale-ref healing | `package/cairn/src/page-ref-registry.ts`, `package/cairn/src/linux/stale-heal.ts`, `package/cairn/src/linux/ref-fingerprint.ts` |
+| Tri-tier adaptive kernel router (`FastHttpDomEngine` → `WorkerSpaEngine` → `ChromeCdpEngine`), predictive route cache & `PortableSessionBundle` | `package/cairn/src/engine/spi.ts`, `package/cairn/src/engine/router.ts`, `package/cairn/src/engine/fast-http-engine.ts`, `package/cairn/src/engine/worker-spa-engine.ts`, `package/cairn/src/engine/chrome-cdp-engine.ts`, `package/cairn/src/engine/escalation.ts` |
+| Speculative CoW `WorkerSpaPage.fork()`, `HostWriteBarrier` (`fork_inspect`/`fork_commit`/`fork_discard`) & 2D AABB layout | `package/cairn/src/engine/worker-spa-engine.ts`, `package/cairn/src/engine/write-barrier.ts`, `package/cairn/src/engine/layout-2d.ts` |
+| Zero-dep RFC 6455 `RemoteCdpEngine`, live-verified `FirefoxBiDiEngine` & out-of-process `ExternalProcEngine` (`cairn-ext-v1`) | `package/cairn/src/engine/remote-cdp-engine.ts`, `package/cairn/src/engine/firefox-bidi-engine.ts`, `package/cairn/src/engine/external-proc-engine.ts`, `package/cairn/src/engine/ws-lite.ts`, [docs/external-proc-protocol.md](docs/external-proc-protocol.md) |
+| Self-healing causal API playbooks (`CausalApiTapRecorder`, `CausalPlaybookStoreV2`, `runDistilledOrHeal()`, `0o700`/`0o600` zero-plaintext) | `package/cairn/src/engine/causal-api-tap.ts`, `package/cairn/src/engine/causal-playbook-store.ts` |
+| Host-resolved OS Keychain `cred://` / `{{cred:...}}` store, multi-encoding secret redaction, L2 tainted egress dual-gate & PQC TLS probe | `package/cairn/src/security/credential-store.ts`, `package/cairn/src/security/action-policy.ts`, `package/cairn/scripts/bench/pqc-tls-probe.mjs` |
+| Unified 6-competitor × 5-engine × Table 3 + 4B LLM matrix benchmark harness | `package/cairn/scripts/bench/matrix-harness-bench.mjs`, `package/cairn/scripts/bench/artifacts/matrix-harness-latest.json`, `npm run bench:matrix` |
+| Snapshot modes (`full`/`interactive`/`text`), viewport-first capture, persistent diff baselines (`0o600`), OOPIF & semantic table compression | `package/cairn/src/linux/diff-baseline-store.ts`, `package/cairn/src/linux/snapshot-diff.ts`, `package/cairn/src/linux/snapshot-ax.ts`, `package/cairn/src/linux/snapshot-semantic.ts` |
+| MCP stdio server with 17 tools (`12` core + `5` Agent-OS + `enginePreference` + `fork_*` + `api_*`) | `cairn mcp`, `package/cairn/src/mcp/tools.ts`, `package/cairn/src/mcp/runtime.ts`, [docs/mcp.md](docs/mcp.md) |
+| Agent-OS super-tools (`sense`, `extract`, `discoverApis`/`queryApi`, `smartFill`, `actWithIntent`, `playbook`, `parallel`, `diagnose`) | `package/cairn/src/agent-os/`, `npm run bench:agent`, `npm run agent-os:e2e` |
+| Crash recovery (`kill -9` space/tab restore), action diff receipts, `page.batch()`, `page.prewarm()`, & 19-check `cairn doctor` | `package/cairn/src/linux/supervisor.ts`, `package/cairn/src/linux/instance-supervisor.ts`, `package/cairn/src/linux/doctor.ts` |
+| Telemetry overlay, set-of-marks screenshots, Command Deck, Control Menu (`M`) & 6 Studio Themes | `cairn theme`, `page.overlay()`, `package/cairn/assets/home.html`, `package/cairn/src/overlay-design.ts` |
 
 ---
 
 ## Reference, Compatibility & Provenance
 
 <details>
-<summary><strong>Configuration (`CAIRN_*` & `EGO_*`) and `ego-browser` Compatibility Contract</strong></summary>
+<summary><strong>Configuration (<code>CAIRN_*</code> &amp; <code>EGO_*</code>) and <code>ego-browser</code> Compatibility Contract</strong></summary>
 
-`CAIRN_*` is the primary environment prefix. Every `CAIRN_X` is mapped to the compatible `EGO_X` before the harness reads configuration; an explicit `CAIRN_X` wins when both are set. An `EGO_*`-only setting still works but logs a one-time deprecation warning on `stderr`.
+`CAIRN_*` is the primary environment prefix. Every `CAIRN_X` maps to the compatible `EGO_X` before the harness reads configuration; an explicit `CAIRN_X` wins when both are set. An `EGO_*`-only setting still works with a one-time deprecation warning on `stderr`.
 
 ```bash
 CAIRN_CHROME_BIN=/usr/bin/google-chrome cairn doctor
@@ -408,53 +447,48 @@ JS
 CAIRN_LINUX_HEADLESS=1 cairn status
 ```
 
-Key environment variables: `CAIRN_LINUX_HEADLESS=1`, `CAIRN_PROFILE_DIR`, `CAIRN_BROWSER_SECURITY=strict|balanced|open` (default `balanced`), `CAIRN_CREDENTIAL_REFS=0`, `CAIRN_MCP_DISABLE=1`, `CAIRN_MCP_READONLY=1`, `CAIRN_MCP_TOOLS`, `CAIRN_THEME`.
+Key environment variables: `CAIRN_LINUX_HEADLESS=1`, `CAIRN_PROFILE_DIR`, `CAIRN_PROFILE_ISOLATION=1` (enables profile-isolation mode; per-space runtime modes are `taskSpace({ isolation: 'shared' | 'ephemeral' | 'profile' })`), `CAIRN_SPACE_READ_CONCURRENCY` (default `6`), `CAIRN_BROWSER_SECURITY=strict|balanced|open` (default `balanced`), `CAIRN_CREDENTIAL_REFS=0`, `CAIRN_CREDENTIAL_KEYCHAIN=auto|require|off`, `CAIRN_CREDENTIAL_KEY`, `CAIRN_CREDENTIAL_DIR`, `CAIRN_COOKIE_KEY` (compat alias `EGO_COOKIE_KEY`), `CAIRN_MCP_DISABLE=1`, `CAIRN_MCP_READONLY=1`, `CAIRN_MCP_TOOLS`, `CAIRN_THEME`, `CAIRN_PERSIST_DIFF_BASELINES=0`.
 
 **Kept for compatibility:**
 
-- the v2 `TaskSpace` / `Page` API and the v1 global helpers,
+- the v2 `TaskSpace` / `Page` API and v1 global helpers (`globalThis.ego` and all 16 helper methods),
 - the `role "name" [ref=N]` snapshot line format and ref semantics,
 - the agent Skill printed by `cairn skill` (alias: `ego-browser skill`),
-- `globalThis.ego` and all 16 helper methods,
-- the `ego-browser` command name (via the `cairn-ego-compat` / `cairn-compat` shim) and the `EGO_*` environment variables (`CAIRN_*` is authoritative; `EGO_*` is mapped for compatibility and deprecated for new configuration).
-
-The desktop entry installs as **Cairn** and runs `cairn open %u`. The `.deb` split ships `/usr/bin/cairn` in `cairn` and `/usr/bin/ego-browser` as a shim in `cairn-ego-compat`, which depends on `cairn (= <version>)`. Set `CAIRN_DEB_COMPAT_ALIAS=1` when building for the pre-split behavior: one package with `/usr/bin/ego-browser` as a symlink.
+- the `ego-browser` command name (via `cairn-ego-compat` / `cairn-compat`) and `EGO_*` environment variable aliases.
 
 **Different from the upstream macOS/Windows app:**
 
-- There is no native Spaces UI, no permission-prompt integration, and no `ego://` protocol pages. Handoff and takeover are CLI calls.
-- Profiles are synthetic: `Default` plus per-profile directories. Personal Chrome profiles and their logins are not imported.
-- `loc=` locators are best-effort conveniences; refs remain the contract. There is no byte-level `loc=` compatibility.
-- Same-process iframe content is still absent from legacy snapshots (pruned snapshots recurse when `EGO_SAME_PROCESS_IFRAME!=0`); OOPIF subtrees are recursed.
-- New capabilities are added as new methods or optional arguments; existing calls keep their meaning.
+- No native desktop Spaces UI or `ego://` protocol pages; handoff and takeover are CLI/API calls.
+- Profiles are synthetic (`Default` plus per-profile directories); personal Chrome profiles are never auto-imported.
+- `loc=` locators are best-effort conveniences; refs remain the contract.
 
 </details>
 
 <details>
-<summary><strong>`v1.3.0` Stability Contract & Current Limitations</strong></summary>
+<summary><strong><code>v1.6.0</code> Stability Contract &amp; Current Limitations</strong></summary>
 
-**Stable under semantic compatibility** (changes would be a breaking release):
+**Stable under semantic compatibility** (changes require a major release):
 
 - the 16 helper methods,
 - the `role "name" [ref=N]` snapshot format and ref semantics,
-- the `cairn` CLI and its subcommands.
+- the `cairn` CLI and its subcommands (`nodejs`, `mcp`, `skill`, `doctor`, `status`, `stop`, `theme`, `open`, `teleport`, `router`).
 
-**Experimental** (may evolve across `1.x` minor releases, with release notes):
+**Experimental** (may evolve across `1.x` minor releases with release notes):
 
-- profile isolation modes (`CAIRN_PROFILE_ISOLATION` / `EGO_PROFILE_ISOLATION`),
+- profile isolation (`CAIRN_PROFILE_ISOLATION=1` and `taskSpace({ isolation })` modes `shared|ephemeral|profile`),
 - MCP tool names and JSON schemas,
-- semantic and diff snapshot options,
-- security policy defaults and confirmation classes.
+- semantic/diff snapshot options,
+- security policy defaults, teleport bundle schema extensions, and router policy rules.
 
 **Current limitations:**
 
-- Same-process iframes are not included in legacy snapshots; only OOPIF content is recursed by default across all modes.
-- Stale-ref healing matches on role, name, and a landmark/id fingerprint, and only when the match is unique; ambiguous matches return candidates.
-- Persistent diff baselines (`diff-baselines.json`, atomic `0o600`, LRU `64`, `24h` TTL) and `frameId`-scoped iframe/OOPIF diff/heal identity shipped in `v1.3.0` (disable persistence with `CAIRN_PERSIST_DIFF_BASELINES=0`; baselines older than `24h` or from evicted LRU slots fall back to a full snapshot).
+- Same-process iframes and OOPIF subtrees are excluded from legacy snapshots (which return only the main document tree); pruned snapshots (`mode` set and not `"legacy"`, `scope !== "subtree"`, `CAIRN_SNAPSHOT_PRUNE!=0`) recurse same-process iframes (`CAIRN_SAME_PROCESS_IFRAME!=0`) and OOPIF subtrees (`CAIRN_OOPIF_SNAPSHOT!=0`).
+- Stale-ref healing matches on role, name, and a frame-scoped landmark/id fingerprint under same-origin + monotonic `snapshotEpoch` checks and only when the match is unique; cross-origin, opaque-origin (`null`), or ambiguous targets fail closed.
+- Persistent diff baselines (`diff-baselines.json`, `0o700` dir / atomic `0o600` file, LRU `64`, `24h` TTL, `2 MiB` cap) can be disabled via `CAIRN_PERSIST_DIFF_BASELINES=0`; expired or evicted baselines fall back to a full snapshot.
 - Marked-screenshot offsets across frames and `fullPage` are approximate.
 - `clipboardReadWrite`, `idleDetection`, and sensors have no valid CDP permission name on the tested Chrome build and are documented as unenforced.
 - `PDF` and `fill_form` exist in MCP but not as full `Page` APIs.
-- Official Chrome 158 ignores `--load-extension`; Chrome MV3 shell themes require Chrome for Testing `152` (or compatible builds honoring `--load-extension`).
+- Official Chrome `158` ignores `--load-extension`; Chrome MV3 shell themes require Chrome for Testing `152` (or compatible builds honoring `--load-extension`).
 
 </details>
 
@@ -463,54 +497,28 @@ The desktop entry installs as **Cairn** and runs `cairn open %u`. The `.deb` spl
 
 See the full engineering blueprint, exit metrics, and kill criteria in [docs/roadmap-linux-agent-browser.md](docs/roadmap-linux-agent-browser.md).
 
-| Phase & Versions                  | Status                                            | Key Capabilities & Milestones                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| :-------------------------------- | :------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Phase 1-3 (`v0.1.0 - v0.3.0`)** | Verified                                          | Persistent Linux Chrome/CDP host (`--remote-debugging-pipe`), snapshot pruning (`full`/`interactive`/`text`, `maxTokens`/`budgetKb`), diff snapshots & stable refs, OOPIF & semantic table compression, action receipts (`diff:true`), `page.batch()`, `waitForNetworkResponse()`, `prewarm()`, `workspaceLock()`, network observation, crash recovery (`kill -9` in ~611-780 ms), AES-GCM auth/storage bundles, and 12-tool MCP server.                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| **Phase 4 (`v0.4.0`)**            | Verified                                          | Agent-OS cognitive super-tools (`sense`, `discoverApis`/`queryApi`, `extract`, `smartFill`, `actIntent`, `playbook`, `parallel`, `diagnose`), 17 MCP tools, same-space RWLock read concurrency + priority aging, and `36.85x` composite efficiency index (`npm run bench:agent`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| **Phase 5 (`v0.5.0 - v0.5.1`)**   | Verified                                          | Luminous Obsidian Waystone brand emblem & transparent-corner PNG icons, 6 WCAG `>= 4.5:1` MV3 Chrome themes + `system`, Cinema Command Deck `home.html` (`Cmd/Ctrl+K`, `#themes`, `#agent-os`), top-right Cairn Control Menu (`M`), shared-context fix for Chrome 152 native 3-dot crash, and X11 `_NET_WM_ICON` + hicolor `postinst`/`postrm` refresh.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| **Phase 6 (`v0.6.0 -> v1.0.0`)**  | Phase 6A-6C Verified                              | **Phase 6A (`0.6.0-dev` SPI)**: `CairnEngine` SPI + `ChromeCdpEngine` + Tier-0 `FastHttpDomEngine` + `PortableSessionBundle` escalation. **Phase 6B (`0.7.0-dev` Worker-SPA & 2D Layout)**: isolated `WorkerSpaEngine` (`56.2 MB` base RSS), `Quiescence` (`15/15`), pure-TS 2D AABB occlusion & hidden-text taint, `ExternalProcEngine`, and 2-hop Chrome 152 hot escalation. **Phase 6C (`v0.8.0-v1.0.0` CoW Fork, Write-Barrier, Causal API & BiDi/RemoteCDP)**: `WorkerSpaPage.fork()` + `HostWriteBarrier` (`0` origin misfires), `CausalApiTap` browserless distiller, RFC 6455 `RemoteCdpEngine` & `FirefoxBiDiEngine`, `100/100` multi-archetype corpus (`20/20` Red-Team taint block), and `300/300` concurrent contexts (optional native Rust N-API `taffy`/`landlock` & optional CEF desktop shell left as future native tracks).                                                 |
-| **Milestone 2 (`v1.1.0`)**        | Verified (`1,265/1,265` tests)                    | **Self-Healing Causal Playbooks (`CausalPlaybookStoreV2` + `runDistilledOrHeal`)**: `0o700`/`0o600` zero-plaintext persistence, schema-drift validation, auto-re-record & overwrite healing on `401/403/410`/`schema_drift` (`>= 20x` hit speedup). **MCP & Production Engines**: `enginePreference`, `tabs` CoW `fork`/`fork_inspect`/`fork_commit`/`fork_discard`, and `playbook` `api_*` inside the exact `17`-tool surface; `FirefoxBiDiEngine` hardened & live-verified against Firefox `136.0` (`npm run firefox-bidi:e2e`); `ExternalProcEngine` `cairn-ext-v1` template, [docs/external-proc-protocol.md](docs/external-proc-protocol.md), and `npm run external-proc:check`. **Pre-Flight & Live Bench v2**: false-positive cleanup in `evaluateEscalationSignals()` + `32`-site `6`-category `live-web-bench.mjs` (`--url-file`, `--category`, `--compare-engines`, `byCategory`). |
-| **Milestone 3 (`v1.2.0`)**        | Verified (`plugins/cairn` `40/40` + live `27/32`) | **Plugin CI & Script Sync**: synced `plugins/cairn/skills/ego-browser/scripts/{build-deb.sh,install-linux.sh}` (`40/40` plugin tests green). **Scheduler & Linux Quotas**: `PriorityAgedSemaphore` (`interactive`/`normal`/`bulk` + per-`spaceKey` round-robin + `agingWindowMs`), `/proc/<pid>/smaps_rollup` PSS quota tracking (`readProcessPssBytes()`, `readProcessTreePssBytes()`), `60s/120%` background tab auto-reclaim (`selectReclaimableBackgroundTabs()`), and `copyProfileTemplate()`. **MCP & Online Live-Web Baseline**: normalized `task_space` `quota`/`isolation`/`cookieBundle`/`authState` options + `auth_state` E2E; verified 32-site online `live-web-bench` (`27/32` PASS, `0` timeouts, `p50 595.68 ms`, `4,815 MB` est saved); full-stack `1.2.0` lockstep.                                                                                                        |
-| **Milestone 3+ (`v1.3.0`)**       | Verified (`32.58x` 100-run + live `25/32`)        | **HTTP-200 Bot/PoW & Empty-DOM Hardening**: generic HTTP-200 bot/Anubis-PoW interstitial detection (`codeberg-explore`, `kernel-git`) + post-quiescence empty-DOM `WorkerSpaEngine -> Tier-2` escalation (`crates-serde` `escalated_ok`, `0` `empty_dom`). **Persistent Diffs & `frameId` Isolation**: durable `diff-baselines.json` (`0o600`, LRU `64`, `24h` TTL) + `frameId:backendNodeId` scoping across iframes/OOPIFs. **100-Run Playbook Curve & Release CI**: `npm run bench:playbook-heal` (`32.58x` amortized, `88.54x` warm `1.34 ms` `p50`, `87.96%` tokens saved, `R51` `401` heal `125.2 ms`, `schema_drift` `132.3 ms`), automated `.deb` + `SHA256SUMS` CI, `19`-check `cairn doctor`, and full-stack `1.3.0` lockstep.                                                                                                                                                      |
-| **Milestone 4 (`v1.4.0`)**        | Verified (`5/5` 4B + `16/16` WebArena)            | **Predictive Route Cache & Escalation Demotion (`router.ts`, `fast-http-engine.ts`)**: skips redundant Tier-0 probes on dynamic origins with clean cross-route demotion. **4B Closed-Loop Affordances & Shadow DOM Peak Shaving (`snapshot-ax.ts`, `settle.ts`, `page-waits.ts`, `page-actions.ts`, `page-model.ts`)**: lifted fixed `Qwen3.5-4B` closed-loop pass rate **`3/5 -> 5/5 (100%)`** (`7,296` tok, `1,490.62 ms` `browserMs` vs `@playwright/mcp` `4/5` / `8,388.52 ms`), cut `/shadow-dom-form` **`1,506.9 -> 627.345 ms`** (`2.40x` faster), kept **`16/16 (100%)`** WebArena (`cairnWarm` `p50=14.036 ms`, `6.94x`) and **`100%` (`6/6`)** covert injection blocking. |
-| **Milestone 5 (`v1.5.0`)**        | Verified (`1,366/1,366` tests + PQC `3/5` hybrid) | **Zero-Trust Agent Credentials, Egress Defense & Tier 0 PQC TLS Probe (`credential-store.ts`, `action-policy.ts`, `audit.ts`, `launcher.ts`, `host.ts`, `pqc-tls-probe.mjs`)**: direct `CAIRN_*` env precedence + process-cached OS Keychain (`secret-tool` / macOS `security -i`, `-0.0015 ms` warm median delta, zero extra forks, v1 `AES-256-GCM` compat); `cred://` handle parsing + same-origin/`frameUrl`/`<base href>`/`formaction` validation; linear-time multi-encoding secret redaction (`raw`, URL/double-URL, `k=0,1,2` Base64/Base64URL + `%`-encoded, Hex); L2 tainted dual gate (unconditional off-allowlist + same-origin mutating writeback incl. GraphQL `mutation` scanner) wired into `host.ts`; default-on WebRTC non-proxied UDP blocking; zero-dep `npm run bench:pqc` (`X25519MLKEM768` strict handshake proof). Still strictly `1` runtime dependency (`acorn`). |
-| **Milestone 6 (`v1.6.0`)**        | Verified (`1,396/1,396` tests + Red-Team `APPROVE`) | **Elastic Multi-Profile Spaces, Zero-Plaintext Teleport, 3-Tier Cross-Agent Router & Monotonic Epoch Anti-Drift (`task-spaces.ts`, `teleport.ts`, `cookies.ts`, `router.ts`, `page-ref-registry.ts`, `stale-heal.ts`, `page-model.ts`, `host.ts`, `run.ts`)**: RAM/pressure-aware elastic per-space tab limits (`16` floor, up to `128`) + isolated `Profile x Space` matrix planner (`0.0067 ms` p50); zero-plaintext `AES-256-GCM` `cairn teleport export/import/inspect` with strict `__Host-` exact-host/HTTPS cookie validation (`1.295 ms` p50); 3-tier cross-agent router (`browser` / `desktop-cli` / `cua-vision`) with Layer 0 fail-closed guard (`NFKC` + `\p{Cf}` stripping, interpreter/pipe/stdin blocking, `0.1952 ms` p50); monotonic `snapshotEpoch` + frame-origin ref invalidation & fail-closed opaque-origin stale-heal (`0.0922 ms` p50). Still strictly `1` runtime dependency (`acorn`) and `40/40` `plugins/cairn` tests untouched. |
+| Phase & Versions | Status | Key Capabilities & Verified Milestones |
+| :--- | :--- | :--- |
+| **Phase 1–3 (`v0.1.0 – v0.3.0`)** | Verified | Persistent Linux Chrome/CDP host (`--remote-debugging-pipe`), pruned/diff snapshots, OOPIF & semantic table compression, `page.batch()`, crash recovery (`kill -9` ~`611–780 ms`), encrypted auth bundles, and 12-tool MCP server. |
+| **Phase 4 (`v0.4.0`)** | Verified | Agent-OS 7 cognitive super-tools, 17-tool MCP surface, same-space RWLock with priority aging, and `36.85x` composite efficiency index (`bench:agent`). |
+| **Phase 5 (`v0.5.0 – v0.5.1`)** | Verified | Luminous Obsidian Waystone branding, 6 WCAG `>= 4.5:1` MV3 Chrome themes + `system`, Command Deck `home.html`, Control Menu (`M`), and X11 `_NET_WM_ICON` packaging. |
+| **Phase 6 (`v0.6.0 – v1.0.0`)** | Verified | `CairnEngine` SPI, Tier-0 `FastHttpDomEngine`, Tier-1 `WorkerSpaEngine` (`Layout2D`, `Quiescence`, CoW `fork()` + `HostWriteBarrier`), `CausalApiTap`, `RemoteCdpEngine`, `FirefoxBiDiEngine`, `ExternalProcEngine`, `100/100` corpus, and `300/300` contexts. |
+| **Milestone 2 (`v1.1.0`)** | Verified (`1,265/1,265` tests) | Self-healing `CausalPlaybookStoreV2` (`0o700`/`0o600` zero-plaintext, `>= 20x` hit SLA), MCP `enginePreference` / `fork_*` / `api_*` inside exact `17` tools, live Firefox `136.0` BiDi E2E, and 32-site `live-web-bench` v2. |
+| **Milestone 3 (`v1.2.0`)** | Verified (`40/40` plugin + `27/32` live) | `plugins/cairn` CI script sync, `PriorityAgedSemaphore`, Linux `/proc/<pid>/smaps_rollup` PSS quota tracking (`60s/120%` reclaim), `copyProfileTemplate()`, and normalized MCP `task_space` quotas. |
+| **Milestone 3+ (`v1.3.0`)** | Verified (`32.58x` 100-run + `25/32` live) | Generic HTTP-200 bot/Anubis-PoW interstitial & post-quiescence empty-DOM escalation (`0` `empty_dom`), persistent `diff-baselines.json`, `frameId:backendNodeId` scoping, 100-run heal curve (`88.54x` warm, `87.96%` tokens saved), automated `.deb` CI, and 19-check `cairn doctor`. |
+| **Milestone 4 (`v1.4.0`)** | Verified (`5/5` 4B + `16/16` WebArena) | Predictive route cache + demotion, 4B closed-loop affordances (`3/5 -> 5/5` Qwen3.5-4B), Shadow DOM peak shaving (`2.40x` faster), and `16/16 (100%)` WebArena (`cairnWarm` `p50=14.036 ms`). |
+| **Milestone 5 (`v1.5.0`)** | Verified (`1,366/1,366` tests + PQC `3/5`) | OS Keychain `cred://` / `{{cred:...}}` handles (`AES-256-GCM` compat), linear-time multi-encoding secret redaction, L2 tainted egress dual-gate (incl. GraphQL mutations), WebRTC UDP block, and zero-dep `X25519MLKEM768` PQC TLS probe. |
+| **Milestone 6 (`v1.6.0`)** | Verified (`1,396/1,396` + `40/40` plugin + Matrix v2.1) | Elastic `Profile x Space` matrix (`16–128` tabs), zero-plaintext `.bin` `AES-256-GCM` `cairn teleport` (`4/4` `__Host-` blocked), 3-tier `cairn router` Layer 0 guard (`8/8` blocked, `0/2` FP), monotonic `snapshotEpoch` + frame-origin anti-drift (`4/4` blocked), and live 6-competitor Table 1/2/3 + 4B matrix. Strictly `1` runtime dependency (`acorn`). |
 
 </details>
 
 <details>
-<summary><strong>Provenance, Upstream Project Notes &amp; NOTICE Attribution</strong></summary>
+<summary><strong>Provenance &amp; Upstream Attribution (<code>NOTICE</code>)</strong></summary>
 
-Cairn began as an independent Linux port of **ego-lite** (MIT, © CitroLabs), built on that open-source harness and the Linux host from [upstream PR #291](https://github.com/citrolabs/ego-lite/pull/291) (formerly published as `ego-lite-linux`). It is an independent project, not affiliated with, endorsed by, or sponsored by CitroLabs; "ego", "ego lite", and "CitroLabs" are their owners' marks and are used only for attribution (see [NOTICE](NOTICE)). Compatibility is deliberate: `globalThis.ego`, the 16 helper methods, the `role "name" [ref=N]` snapshot format, and the `ego-browser` command alias are kept as a stable contract.
+Cairn began as an independent Linux port of **ego-lite** (MIT, © CitroLabs), built on that open-source harness and the Linux host from [upstream PR #291](https://github.com/citrolabs/ego-lite/pull/291) (formerly published as `ego-lite-linux`). It is an independent project, not affiliated with, endorsed by, or sponsored by CitroLabs; "ego", "ego lite", and "CitroLabs" are their owners' marks used solely for attribution (see [NOTICE](NOTICE)).
 
-### Upstream project notes
-
-The notes below describe the upstream macOS/Windows browser this host derives from. They are kept for context; features, downloads, benchmarks, and links may differ from Cairn and are not claims about this repository.
-
-The upstream product is a browser where you and your AI agents work in parallel. Agents run browser tasks in their own Spaces, isolated workspaces inside the same browser, while you keep browsing in yours. Existing tools are often a bridge to a browser rather than a browser of their own; the upstream design instead keeps the agent and the user in one browser, and the agent can reach the user's real logins and tabs through the helper API.
-
-#### Upstream highlights
-
-| Feature                                               | What it does                                                                                                                                  |
-| :---------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Code-based, not CLI-based: fewer round trips**      | Capabilities are wrapped as JavaScript functions the agent calls directly, so a multi-step task becomes one script instead of a command loop. |
-| **A dedicated Space for every agent**                 | Each agent gets its own isolated Space; you can take it over or stop it at any time.                                                          |
-| **Parallel workspaces**                               | Several agents run at once without colliding or stealing your tabs.                                                                           |
-| **Page Snapshot**                                     | The browser engine produces a structured text view of the page, including deeply nested iframes.                                              |
-| **Any agent can drive it**                            | Snapshot, fill, click, wait, navigate, and capture are exposed as in-page JavaScript tools.                                                   |
-| **Experience accumulation** _(upstream, coming soon)_ | The official Skill distills successful actions into reusable tools and workflows.                                                             |
-
-#### Upstream benchmark
-
-Upstream reports that its browser led on speed, success rate, and cost on Real-World Bench: 31 complex tasks on live websites, driven by the same agent and model, graded against per-task rubrics. These are upstream results for the macOS/Windows app. Cairn has not reproduced them, and the numbers should not be read as a claim about this repository. The measurements Cairn does claim are in [Benchmarks & Verified Metrics](#benchmarks--verified-metrics).
-
-#### Upstream docs, community & license
-
-- Documentation: [lite.ego.app/document/](https://lite.ego.app/document/)
-- Discord: [discord.gg/5eGZVvHbTq](https://discord.gg/5eGZVvHbTq)
-- GitHub: [citrolabs](https://github.com/citrolabs)
-- X/Twitter: [@ego_agent](https://x.com/ego_agent)
-- License: The contents of the upstream repository are released under the [MIT License](LICENSE); the upstream browser itself is a separate, free download.
+- **Upstream ecosystem** (macOS/Windows desktop app, separate free download; its Real-World Bench results are upstream-only and not claimed by Cairn): [Documentation](https://lite.ego.app/document/) · [GitHub (`citrolabs`)](https://github.com/citrolabs) · [Discord](https://discord.gg/5eGZVvHbTq) · [X (`@ego_agent`)](https://x.com/ego_agent).
+- **Retained compatibility**: `globalThis.ego`, the 16 helper methods, `role "name" [ref=N]` snapshots, and the `ego-browser` CLI shim.
 
 </details>
 
