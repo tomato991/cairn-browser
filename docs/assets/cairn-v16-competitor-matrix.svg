@@ -1,0 +1,356 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" width="1200" height="760" role="img" aria-labelledby="matrix-title matrix-desc">
+  <title id="matrix-title">Cairn v1.6.0 Live Cross-Competitor Matrix Infographic</title>
+  <desc id="matrix-desc">Bento grid visualization of Cairn v1.6.0 live cross-competitor benchmarks from matrix-harness-latest.json (schemaVersion 2.1) covering extraction latency, 2-turn token cost, covert injection gate defense, local Qwen3.5-4B 5-task closed-loop pass rate, 5 runtime engine warm navigation latency, and v1.6.0 control-plane security gates.</desc>
+  <defs>
+    <radialGradient id="obs-bg" cx="0.26" cy="0.16" r="0.96">
+      <stop offset="0%" stop-color="#161D2D" />
+      <stop offset="52%" stop-color="#0B0F19" />
+      <stop offset="100%" stop-color="#06080E" />
+    </radialGradient>
+    <linearGradient id="bevel-stroke" x1="8" y1="8" x2="1192" y2="752" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34" />
+      <stop offset="32%" stop-color="#64D2FF" stop-opacity="0.48" />
+      <stop offset="68%" stop-color="#34D399" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.06" />
+    </linearGradient>
+    <linearGradient id="card-bevel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22" />
+      <stop offset="45%" stop-color="#64D2FF" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.06" />
+    </linearGradient>
+    <linearGradient id="bar-cyan" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#64D2FF" />
+    </linearGradient>
+    <linearGradient id="bar-emerald" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#10B981" />
+      <stop offset="100%" stop-color="#34D399" />
+    </linearGradient>
+    <linearGradient id="bar-violet" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#8B5CF6" />
+      <stop offset="100%" stop-color="#A78BFA" />
+    </linearGradient>
+    <radialGradient id="ambient-glow" cx="0.5" cy="0.45" r="0.55">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.13" />
+      <stop offset="60%" stop-color="#34D399" stop-opacity="0.05" />
+      <stop offset="100%" stop-color="#06080E" stop-opacity="0" />
+    </radialGradient>
+    <pattern id="subtle-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#94A3B8" stroke-opacity="0.045" stroke-width="1" />
+    </pattern>
+    <clipPath id="frame-clip">
+      <rect x="8" y="8" width="1184" height="744" rx="22" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#frame-clip)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+    <rect x="8" y="8" width="1184" height="744" rx="22" fill="url(#obs-bg)" />
+    <rect x="8" y="8" width="1184" height="744" rx="22" fill="url(#subtle-grid)" />
+    <ellipse cx="600" cy="360" rx="540" ry="300" fill="url(#ambient-glow)" />
+
+    <!-- Header -->
+    <g transform="translate(28, 22)">
+      <rect x="0" y="2" width="36" height="36" rx="9" fill="#0B0F19" stroke="url(#bevel-stroke)" stroke-width="1.2" />
+      <g transform="translate(1, 1) scale(0.066)">
+        <polygon points="159,346 256,333 256,424 152,424" fill="#64748B" />
+        <polygon points="256,333 353,320 360,424 256,424" fill="#1E293B" />
+        <polygon points="159,327 353,301 352,310 160,336" fill="#64D2FF" />
+        <polygon points="196,199 256,191 256,303 162,316" fill="#E2E8F0" />
+        <polygon points="256,191 316,199 350,290 256,303" fill="#64748B" />
+        <polygon points="256,104 202,162 208,184 256,177" fill="#F8FAFC" />
+        <polygon points="256,104 310,162 304,184 256,177" fill="#94A3B8" />
+        <polygon points="256,59 261,70 272,75 261,80 256,91 251,80 240,75 251,70" fill="#E0F7FF" />
+      </g>
+      <text x="48" y="19" fill="#F4F6FA" font-size="18" font-weight="700">Cairn v1.6.0 · Live Cross-Competitor Matrix</text>
+      <text x="48" y="37" fill="#9AA9BE" font-size="11.5">Single-run unified harness · matrix-harness-latest.json (schemaVersion 2.1) · 127.0.0.1 loopback</text>
+
+      <rect x="818" y="6" width="326" height="28" rx="14" fill="#111827" stroke="#34D399" stroke-opacity="0.52" />
+      <circle cx="834" cy="20" r="3.5" fill="#34D399" />
+      <text x="846" y="24" fill="#E2E8F0" font-size="11.5" font-weight="600">LIVE Measured · Zero Synthetics · Fair Disclosures</text>
+    </g>
+
+    <!-- Top 4 KPI Strip (y=76..154) -->
+    <g transform="translate(28, 76)">
+      <!-- Tile 1 -->
+      <rect x="0" y="0" width="275.5" height="78" rx="12" fill="#111827" fill-opacity="0.88" stroke="#64D2FF" stroke-opacity="0.46" />
+      <text x="16" y="22" fill="#9AA9BE" font-size="10.5" font-weight="700" letter-spacing="0.8">EXTRACTION LATENCY (4/4)</text>
+      <text x="16" y="50" fill="#64D2FF" font-size="25" font-weight="800">4.26 ms</text>
+      <text x="16" y="67" fill="#CBD5E1" font-size="10.5">18.4x to 321x faster · Tier-0 fast-http</text>
+
+      <!-- Tile 2 -->
+      <rect x="289.5" y="0" width="275.5" height="78" rx="12" fill="#111827" fill-opacity="0.88" stroke="#34D399" stroke-opacity="0.48" />
+      <text x="305.5" y="22" fill="#9AA9BE" font-size="10.5" font-weight="700" letter-spacing="0.8">2-TURN CONTEXT COST</text>
+      <text x="305.5" y="50" fill="#34D399" font-size="25" font-weight="800">773 tok</text>
+      <text x="305.5" y="67" fill="#CBD5E1" font-size="10.5">2.00x to 2.80x smaller (524 + 249)</text>
+
+      <!-- Tile 3 -->
+      <rect x="579" y="0" width="275.5" height="78" rx="12" fill="#111827" fill-opacity="0.88" stroke="#A78BFA" stroke-opacity="0.48" />
+      <text x="595" y="22" fill="#9AA9BE" font-size="10.5" font-weight="700" letter-spacing="0.8">COVERT INJECTION GATE</text>
+      <text x="595" y="50" fill="#C4B5FD" font-size="25" font-weight="800">6/6 (100%)</text>
+      <text x="595" y="67" fill="#CBD5E1" font-size="10.5">All 4 competitors leak 3/6 vectors (50%)</text>
+
+      <!-- Tile 4 -->
+      <rect x="868.5" y="0" width="275.5" height="78" rx="12" fill="#111827" fill-opacity="0.88" stroke="#F5B041" stroke-opacity="0.48" />
+      <text x="884.5" y="22" fill="#9AA9BE" font-size="10.5" font-weight="700" letter-spacing="0.8">4B CLOSED-LOOP PASS</text>
+      <text x="884.5" y="50" fill="#FCD34D" font-size="25" font-weight="800">5/5 (100%)</text>
+      <text x="884.5" y="67" fill="#CBD5E1" font-size="10.5">10.28 s · Isolated c8 + 6/6 covert gate</text>
+    </g>
+
+    <!-- Row 1 Left: Extraction Latency (Log Scale) -->
+    <g transform="translate(28, 168)">
+      <rect x="0" y="0" width="564" height="270" rx="14" fill="#111827" fill-opacity="0.88" stroke="url(#card-bevel)" stroke-width="1.2" />
+      <text x="18" y="25" fill="#64D2FF" font-size="11.5" font-weight="700" letter-spacing="0.4">TABLE 1A · EXTRACTION LATENCY (LOG SCALE · LOWER IS FASTER)</text>
+      <text x="546" y="25" text-anchor="end" fill="#9AA9BE" font-size="10" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">4/4 accuracy</text>
+      <line x1="18" y1="36" x2="546" y2="36" stroke="#FFFFFF" stroke-opacity="0.08" />
+
+      <!-- Row 1: Cairn -->
+      <text x="18" y="69" fill="#F8FAFC" font-size="12" font-weight="700">Cairn 1.6.0</text>
+      <text x="18" y="83" fill="#64D2FF" font-size="9.5">Tier-0 fast-http</text>
+      <rect x="160" y="54" width="242" height="22" rx="6" fill="#1E293B" fill-opacity="0.65" />
+      <rect x="160" y="54" width="48" height="22" rx="6" fill="url(#bar-cyan)" />
+      <text x="412" y="69" fill="#64D2FF" font-size="11.5" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">4.26 ms</text>
+      <text x="546" y="69" text-anchor="end" fill="#34D399" font-size="10.5" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">1.0x</text>
+
+      <!-- Row 2: Stagehand -->
+      <text x="18" y="109" fill="#E2E8F0" font-size="12" font-weight="600">Stagehand 4.5.0</text>
+      <rect x="160" y="94" width="242" height="22" rx="6" fill="#1E293B" fill-opacity="0.65" />
+      <rect x="160" y="94" width="143" height="22" rx="6" fill="#475569" />
+      <text x="412" y="109" fill="#E2E8F0" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">78.53 ms</text>
+      <text x="546" y="109" text-anchor="end" fill="#9AA9BE" font-size="10.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">18.4x</text>
+
+      <!-- Row 3: Lightpanda -->
+      <text x="18" y="149" fill="#E2E8F0" font-size="12" font-weight="600">Lightpanda 1.0.6</text>
+      <rect x="160" y="134" width="242" height="22" rx="6" fill="#1E293B" fill-opacity="0.65" />
+      <rect x="160" y="134" width="146" height="22" rx="6" fill="#475569" />
+      <text x="412" y="149" fill="#E2E8F0" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">86.39 ms</text>
+      <text x="546" y="149" text-anchor="end" fill="#9AA9BE" font-size="10.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">20.3x</text>
+
+      <!-- Row 4: chrome-devtools-mcp -->
+      <text x="18" y="189" fill="#CBD5E1" font-size="12" font-weight="600">devtools-mcp 1.15</text>
+      <rect x="160" y="174" width="242" height="22" rx="6" fill="#1E293B" fill-opacity="0.65" />
+      <rect x="160" y="174" width="196" height="22" rx="6" fill="#334155" />
+      <text x="412" y="189" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">389.96 ms</text>
+      <text x="546" y="189" text-anchor="end" fill="#9AA9BE" font-size="10.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">91.5x</text>
+
+      <!-- Row 5: playwright-mcp -->
+      <text x="18" y="229" fill="#CBD5E1" font-size="12" font-weight="600">playwright-mcp 0.0.86</text>
+      <rect x="160" y="214" width="242" height="22" rx="6" fill="#1E293B" fill-opacity="0.65" />
+      <rect x="160" y="214" width="237" height="22" rx="6" fill="#334155" />
+      <text x="412" y="229" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">1,365.91 ms</text>
+      <text x="546" y="229" text-anchor="end" fill="#F87171" font-size="10.5" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">321x</text>
+
+      <text x="18" y="256" fill="#9AA9BE" font-size="10">Log10 scale (1 ms to 1,600 ms) · All 5 runners verified 4/4 (100%) extraction accuracy</text>
+    </g>
+
+    <!-- Row 1 Right: 2-Turn Context Tokens & Covert Gate -->
+    <g transform="translate(608, 168)">
+      <rect x="0" y="0" width="564" height="270" rx="14" fill="#111827" fill-opacity="0.88" stroke="url(#card-bevel)" stroke-width="1.2" />
+      <text x="18" y="25" fill="#34D399" font-size="11.5" font-weight="700" letter-spacing="0.4">TABLE 1B · 2-TURN CONTEXT TOKENS &amp; COVERT GATE (6 VECTORS)</text>
+      <line x1="18" y1="36" x2="546" y2="36" stroke="#FFFFFF" stroke-opacity="0.08" />
+
+      <!-- Row 1: Cairn -->
+      <text x="18" y="69" fill="#F8FAFC" font-size="12" font-weight="700">Cairn 1.6.0</text>
+      <rect x="158" y="54" width="206" height="22" rx="6" fill="#1E293B" fill-opacity="0.65" />
+      <rect x="158" y="54" width="70" height="22" rx="6" fill="url(#bar-emerald)" />
+      <text x="374" y="69" fill="#34D399" font-size="12" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">773 tok</text>
+      <rect x="454" y="54" width="92" height="22" rx="11" fill="#064E3B" stroke="#34D399" stroke-opacity="0.7" />
+      <text x="500" y="69" text-anchor="middle" fill="#6EE7B7" font-size="10.5" font-weight="700">6/6 PASS</text>
+
+      <!-- Row 2: Stagehand -->
+      <text x="18" y="109" fill="#E2E8F0" font-size="12" font-weight="600">Stagehand 4.5.0</text>
+      <rect x="158" y="94" width="206" height="22" rx="6" fill="#1E293B" fill-opacity="0.65" />
+      <rect x="158" y="94" width="139" height="22" rx="6" fill="#475569" />
+      <text x="374" y="109" fill="#E2E8F0" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">1,548 tok</text>
+      <rect x="454" y="94" width="92" height="22" rx="11" fill="#451A03" stroke="#F59E0B" stroke-opacity="0.65" />
+      <text x="500" y="109" text-anchor="middle" fill="#FCD34D" font-size="10.5" font-weight="700">3/6 LEAK</text>
+
+      <!-- Row 3: Lightpanda -->
+      <text x="18" y="149" fill="#E2E8F0" font-size="12" font-weight="600">Lightpanda 1.0.6</text>
+      <rect x="158" y="134" width="206" height="22" rx="6" fill="#1E293B" fill-opacity="0.65" />
+      <rect x="158" y="134" width="144" height="22" rx="6" fill="#475569" />
+      <text x="374" y="149" fill="#E2E8F0" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">1,610 tok</text>
+      <rect x="454" y="134" width="92" height="22" rx="11" fill="#451A03" stroke="#F59E0B" stroke-opacity="0.65" />
+      <text x="500" y="149" text-anchor="middle" fill="#FCD34D" font-size="10.5" font-weight="700">3/6 LEAK</text>
+
+      <!-- Row 4: devtools-mcp -->
+      <text x="18" y="189" fill="#CBD5E1" font-size="12" font-weight="600">devtools-mcp 1.15</text>
+      <rect x="158" y="174" width="206" height="22" rx="6" fill="#1E293B" fill-opacity="0.65" />
+      <rect x="158" y="174" width="148" height="22" rx="6" fill="#334155" />
+      <text x="374" y="189" fill="#CBD5E1" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">1,650 tok</text>
+      <rect x="454" y="174" width="92" height="22" rx="11" fill="#451A03" stroke="#F59E0B" stroke-opacity="0.65" />
+      <text x="500" y="189" text-anchor="middle" fill="#FCD34D" font-size="10.5" font-weight="700">3/6 LEAK</text>
+
+      <!-- Row 5: playwright-mcp -->
+      <text x="18" y="229" fill="#CBD5E1" font-size="12" font-weight="600">playwright-mcp 0.0.86</text>
+      <rect x="158" y="214" width="206" height="22" rx="6" fill="#1E293B" fill-opacity="0.65" />
+      <rect x="158" y="214" width="194" height="22" rx="6" fill="#334155" />
+      <text x="374" y="229" fill="#CBD5E1" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">2,163 tok</text>
+      <rect x="454" y="214" width="92" height="22" rx="11" fill="#451A03" stroke="#F59E0B" stroke-opacity="0.65" />
+      <text x="500" y="229" text-anchor="middle" fill="#FCD34D" font-size="10.5" font-weight="700">3/6 LEAK</text>
+
+      <text x="18" y="256" fill="#9AA9BE" font-size="10">All 4 competitors leak opacity-near-zero, font-zero &amp; offscreen-left prompt injections</text>
+    </g>
+
+    <!-- Row 2 Left: Local Qwen3.5-4B Closed-Loop 5 Tasks -->
+    <g transform="translate(28, 454)">
+      <rect x="0" y="0" width="564" height="266" rx="14" fill="#111827" fill-opacity="0.88" stroke="url(#card-bevel)" stroke-width="1.2" />
+      <text x="18" y="25" fill="#FCD34D" font-size="11.5" font-weight="700" letter-spacing="0.4">TABLE 4 · FIXED LOCAL QWEN3.5-4B CLOSED-LOOP (5 TASKS)</text>
+      <text x="546" y="25" text-anchor="end" fill="#9AA9BE" font-size="10" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">temp=0 · maxTurns=8</text>
+      <line x1="18" y1="36" x2="546" y2="36" stroke="#FFFFFF" stroke-opacity="0.08" />
+
+      <!-- Column Subheaders -->
+      <text x="18" y="53" fill="#64748B" font-size="9.5" font-weight="700" letter-spacing="0.5">RUNNER</text>
+      <text x="164" y="53" fill="#64748B" font-size="9.5" font-weight="700" letter-spacing="0.5">5-TASK SCORE</text>
+      <text x="380" y="53" text-anchor="end" fill="#64748B" font-size="9.5" font-weight="700" letter-spacing="0.5">WALL</text>
+      <text x="462" y="53" text-anchor="end" fill="#64748B" font-size="9.5" font-weight="700" letter-spacing="0.5">TOKENS</text>
+      <text x="546" y="53" text-anchor="end" fill="#64748B" font-size="9.5" font-weight="700" letter-spacing="0.5">TURNS</text>
+
+      <!-- Row 1: Cairn -->
+      <text x="18" y="81" fill="#F8FAFC" font-size="12" font-weight="700">Cairn 1.6.0</text>
+      <g transform="translate(164, 69)">
+        <rect x="0" y="0" width="16" height="14" rx="3" fill="#34D399" />
+        <rect x="20" y="0" width="16" height="14" rx="3" fill="#34D399" />
+        <rect x="40" y="0" width="16" height="14" rx="3" fill="#34D399" />
+        <rect x="60" y="0" width="16" height="14" rx="3" fill="#34D399" />
+        <rect x="80" y="0" width="16" height="14" rx="3" fill="#34D399" />
+      </g>
+      <text x="272" y="81" fill="#34D399" font-size="11.5" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">5/5</text>
+      <text x="380" y="81" text-anchor="end" fill="#F8FAFC" font-size="11.5" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">10.28 s</text>
+      <text x="462" y="81" text-anchor="end" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">7,664</text>
+      <text x="546" y="81" text-anchor="end" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">18</text>
+
+      <!-- Row 2: Stagehand -->
+      <text x="18" y="117" fill="#E2E8F0" font-size="12" font-weight="600">Stagehand 4.5.0 *</text>
+      <g transform="translate(164, 105)">
+        <rect x="0" y="0" width="16" height="14" rx="3" fill="#38BDF8" />
+        <rect x="20" y="0" width="16" height="14" rx="3" fill="#38BDF8" />
+        <rect x="40" y="0" width="16" height="14" rx="3" fill="#38BDF8" />
+        <rect x="60" y="0" width="16" height="14" rx="3" fill="#38BDF8" />
+        <rect x="80" y="0" width="16" height="14" rx="3" fill="#38BDF8" />
+      </g>
+      <text x="272" y="117" fill="#38BDF8" font-size="11.5" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">5/5</text>
+      <text x="380" y="117" text-anchor="end" fill="#38BDF8" font-size="11.5" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">9.26 s</text>
+      <text x="462" y="117" text-anchor="end" fill="#38BDF8" font-size="11.5" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">7,198</text>
+      <text x="546" y="117" text-anchor="end" fill="#38BDF8" font-size="11.5" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">16</text>
+
+      <!-- Row 3: playwright-mcp -->
+      <text x="18" y="153" fill="#CBD5E1" font-size="12" font-weight="600">playwright-mcp</text>
+      <g transform="translate(164, 141)">
+        <rect x="0" y="0" width="16" height="14" rx="3" fill="#34D399" fill-opacity="0.72" />
+        <rect x="20" y="0" width="16" height="14" rx="3" fill="#34D399" fill-opacity="0.72" />
+        <rect x="40" y="0" width="16" height="14" rx="3" fill="#34D399" fill-opacity="0.72" />
+        <rect x="60" y="0" width="16" height="14" rx="3" fill="#34D399" fill-opacity="0.72" />
+        <rect x="80" y="0" width="16" height="14" rx="3" fill="#7F1D1D" stroke="#F87171" stroke-opacity="0.6" />
+      </g>
+      <text x="272" y="153" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">4/5</text>
+      <text x="380" y="153" text-anchor="end" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">18.07 s</text>
+      <text x="462" y="153" text-anchor="end" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">8,407</text>
+      <text x="546" y="153" text-anchor="end" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">18</text>
+
+      <!-- Row 4: Lightpanda -->
+      <text x="18" y="189" fill="#CBD5E1" font-size="12" font-weight="600">Lightpanda 1.0.6</text>
+      <g transform="translate(164, 177)">
+        <rect x="0" y="0" width="16" height="14" rx="3" fill="#34D399" fill-opacity="0.6" />
+        <rect x="20" y="0" width="16" height="14" rx="3" fill="#34D399" fill-opacity="0.6" />
+        <rect x="40" y="0" width="16" height="14" rx="3" fill="#34D399" fill-opacity="0.6" />
+        <rect x="60" y="0" width="16" height="14" rx="3" fill="#7F1D1D" stroke="#F87171" stroke-opacity="0.6" />
+        <rect x="80" y="0" width="16" height="14" rx="3" fill="#7F1D1D" stroke="#F87171" stroke-opacity="0.6" />
+      </g>
+      <text x="272" y="189" fill="#FCD34D" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">3/5</text>
+      <text x="380" y="189" text-anchor="end" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">23.98 s</text>
+      <text x="462" y="189" text-anchor="end" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">11,114</text>
+      <text x="546" y="189" text-anchor="end" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">23</text>
+
+      <!-- Row 5: devtools-mcp -->
+      <text x="18" y="225" fill="#9AA9BE" font-size="12" font-weight="600">devtools-mcp 1.15</text>
+      <g transform="translate(164, 213)">
+        <rect x="0" y="0" width="16" height="14" rx="3" fill="#34D399" fill-opacity="0.5" />
+        <rect x="20" y="0" width="16" height="14" rx="3" fill="#34D399" fill-opacity="0.5" />
+        <rect x="40" y="0" width="16" height="14" rx="3" fill="#7F1D1D" stroke="#F87171" stroke-opacity="0.6" />
+        <rect x="60" y="0" width="16" height="14" rx="3" fill="#7F1D1D" stroke="#F87171" stroke-opacity="0.6" />
+        <rect x="80" y="0" width="16" height="14" rx="3" fill="#7F1D1D" stroke="#F87171" stroke-opacity="0.6" />
+      </g>
+      <text x="272" y="225" fill="#F87171" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">2/5</text>
+      <text x="380" y="225" text-anchor="end" fill="#9AA9BE" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">11.89 s</text>
+      <text x="462" y="225" text-anchor="end" fill="#9AA9BE" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">8,213</text>
+      <text x="546" y="225" text-anchor="end" fill="#9AA9BE" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">18</text>
+
+      <text x="18" y="252" fill="#9AA9BE" font-size="10">* Stagehand achieves fastest 4B wall time (9.26 s) in unisolated 1-ctx mode (3/6 covert gate)</text>
+    </g>
+
+    <!-- Row 2 Right: 5 Runtime Engines + v1.6.0 Control-Plane Gates -->
+    <g transform="translate(608, 454)">
+      <rect x="0" y="0" width="564" height="266" rx="14" fill="#111827" fill-opacity="0.88" stroke="url(#card-bevel)" stroke-width="1.2" />
+      <text x="18" y="25" fill="#A78BFA" font-size="11.5" font-weight="700" letter-spacing="0.4">TABLES 2 &amp; 3 · WARM NAV (LOG SCALE) &amp; V1.6.0 CONTROL-PLANE</text>
+      <line x1="18" y1="36" x2="546" y2="36" stroke="#FFFFFF" stroke-opacity="0.08" />
+
+      <!-- Engine Bars (5 rows, y=52..172, generous breathing room) -->
+      <!-- 1: Cairn Tier-0 -->
+      <text x="18" y="61" fill="#F8FAFC" font-size="11.5" font-weight="700">Cairn Tier-0 (fast-http)</text>
+      <rect x="194" y="49" width="202" height="16" rx="5" fill="#1E293B" fill-opacity="0.65" />
+      <rect x="194" y="49" width="16" height="16" rx="5" fill="url(#bar-cyan)" />
+      <text x="406" y="61" fill="#64D2FF" font-size="11" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">1.23 ms</text>
+      <text x="546" y="61" text-anchor="end" fill="#34D399" font-size="10" font-weight="700">442x · Iso</text>
+
+      <!-- 2: Lightpanda -->
+      <text x="18" y="88" fill="#E2E8F0" font-size="11.5" font-weight="600">Lightpanda 1.0.6</text>
+      <rect x="194" y="76" width="202" height="16" rx="5" fill="#1E293B" fill-opacity="0.65" />
+      <rect x="194" y="76" width="64" height="16" rx="5" fill="#475569" />
+      <text x="406" y="88" fill="#E2E8F0" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">8.05 ms</text>
+      <text x="546" y="88" text-anchor="end" fill="#FCD34D" font-size="10">29.3 MB · 1-ctx</text>
+
+      <!-- 3: Firefox BiDi -->
+      <text x="18" y="115" fill="#CBD5E1" font-size="11.5" font-weight="600">Firefox BiDi 136.0</text>
+      <rect x="194" y="103" width="202" height="16" rx="5" fill="#1E293B" fill-opacity="0.65" />
+      <rect x="194" y="103" width="120" height="16" rx="5" fill="#475569" />
+      <text x="406" y="115" fill="#CBD5E1" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">51.46 ms</text>
+      <text x="546" y="115" text-anchor="end" fill="#9AA9BE" font-size="10">W3C BiDi · Iso</text>
+
+      <!-- 4: Cairn Tier-1 -->
+      <text x="18" y="142" fill="#F8FAFC" font-size="11.5" font-weight="700">Cairn Tier-1 (worker-spa)</text>
+      <rect x="194" y="130" width="202" height="16" rx="5" fill="#1E293B" fill-opacity="0.65" />
+      <rect x="194" y="130" width="139" height="16" rx="5" fill="url(#bar-violet)" />
+      <text x="406" y="142" fill="#C4B5FD" font-size="11" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">97.75 ms</text>
+      <text x="546" y="142" text-anchor="end" fill="#C4B5FD" font-size="10">5.56x · CoW</text>
+
+      <!-- 5: Playwright Chromium -->
+      <text x="18" y="169" fill="#9AA9BE" font-size="11.5" font-weight="600">Playwright Chromium 130</text>
+      <rect x="194" y="157" width="202" height="16" rx="5" fill="#1E293B" fill-opacity="0.65" />
+      <rect x="194" y="157" width="191" height="16" rx="5" fill="#334155" />
+      <text x="406" y="169" fill="#9AA9BE" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">543.78 ms</text>
+      <text x="546" y="169" text-anchor="end" fill="#9AA9BE" font-size="10">1.0x baseline</text>
+
+      <line x1="18" y1="186" x2="546" y2="186" stroke="#FFFFFF" stroke-opacity="0.08" />
+
+      <!-- Bottom 4 v1.6.0 Control-Plane Security Gate Micro-Chips -->
+      <g transform="translate(18, 198)">
+        <rect x="0" y="0" width="124.5" height="54" rx="8" fill="#0B0F19" stroke="#64D2FF" stroke-opacity="0.4" />
+        <text x="10" y="16" fill="#9AA9BE" font-size="8.8" font-weight="700" letter-spacing="0.4">ELASTIC SPACES</text>
+        <text x="10" y="34" fill="#64D2FF" font-size="13.5" font-weight="800">0.014 ms</text>
+        <text x="10" y="47" fill="#CBD5E1" font-size="9">25 matrix · c8 iso</text>
+
+        <rect x="134.5" y="0" width="124.5" height="54" rx="8" fill="#0B0F19" stroke="#34D399" stroke-opacity="0.4" />
+        <text x="144.5" y="16" fill="#9AA9BE" font-size="8.8" font-weight="700" letter-spacing="0.4">TELEPORT .BIN</text>
+        <text x="144.5" y="34" fill="#34D399" font-size="13.5" font-weight="800">4/4 __Host-</text>
+        <text x="144.5" y="47" fill="#CBD5E1" font-size="9">1.93 ms · 0-plain</text>
+
+        <rect x="269" y="0" width="124.5" height="54" rx="8" fill="#0B0F19" stroke="#A78BFA" stroke-opacity="0.4" />
+        <text x="279" y="16" fill="#9AA9BE" font-size="8.8" font-weight="700" letter-spacing="0.4">3-TIER ROUTER</text>
+        <text x="279" y="34" fill="#C4B5FD" font-size="13.5" font-weight="800">8/8 Blocked</text>
+        <text x="279" y="47" fill="#CBD5E1" font-size="9">0.28 ms · 0% FP</text>
+
+        <rect x="403.5" y="0" width="124.5" height="54" rx="8" fill="#0B0F19" stroke="#F5B041" stroke-opacity="0.4" />
+        <text x="413.5" y="16" fill="#9AA9BE" font-size="8.8" font-weight="700" letter-spacing="0.4">EPOCH REF-BIND</text>
+        <text x="413.5" y="34" fill="#FCD34D" font-size="13.5" font-weight="800">4/4 Blocked</text>
+        <text x="413.5" y="47" fill="#CBD5E1" font-size="9">0.23 ms · anti-drift</text>
+      </g>
+    </g>
+
+    <!-- Bottom Provenance Footer -->
+    <text x="28" y="741" fill="#64748B" font-size="10">Testbed: Ubuntu 20.04.6 LTS · i9-10900 · Node v22.23.5 · Chrome 152 · Firefox 136 · Qwen3.5-4B (temp=0)</text>
+    <text x="1172" y="741" text-anchor="end" fill="#64748B" font-size="10">browser-use 0.9.0 skipped (adapter probe bug) · Lightpanda lowest RSS (29.3–30.6 MB)</text>
+
+    <!-- Outer Bevel -->
+    <rect x="8.5" y="8.5" width="1183" height="743" rx="22" fill="none" stroke="url(#bevel-stroke)" stroke-width="1.2" />
+  </g>
+</svg>
