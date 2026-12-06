@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { isIP } from "node:net";
 import { dirname, resolve } from "node:path";
 import { stderr as processStderr, stdout as processStdout } from "node:process";
 import { hostDirectory } from "./linux/client.js";
@@ -20,10 +21,33 @@ export const MAX_TELEPORT_JSON_BYTES = 8 * 1024 * 1024;
 
 export type TeleportAction = "export" | "import" | "inspect" | "revoke";
 
+export type TeleportDomainRule = {
+  raw: string;
+  canonical: string;
+  kind: "exact" | "wildcard";
+  baseDomain: string;
+};
+
+export type TeleportScopeAudit = {
+  cookiesInput: number;
+  cookiesRetained: number;
+  cookiesDropped: number;
+  cookiesDroppedOutOfScope: number;
+  cookiesDroppedHostPrefix: number;
+  cookiesDroppedInvalid: number;
+  storageOriginsInput: number;
+  storageOriginsRetained: number;
+  storageOriginsDropped: number;
+  storageKeysInput: number;
+  storageKeysRetained: number;
+  storageKeysDropped: number;
+};
+
 export type TeleportConfirmInfo = {
   action: "export" | "import" | "revoke";
   bundleId?: string;
   origins?: string[];
+  domains?: string[];
 };
 
 export type TeleportConfirm = (
@@ -45,10 +69,12 @@ export type TeleportExportReceipt = {
   action: "export";
   bundleId: string;
   origins: string[];
+  domains?: string[];
   cookieCount: number;
   storageKeyCount: number;
   bytes: number;
   sha256: string;
+  audit?: TeleportScopeAudit;
 };
 
 export type TeleportImportReceipt = {
@@ -56,12 +82,14 @@ export type TeleportImportReceipt = {
   action: "import";
   bundleId: string;
   origins: string[];
+  domains?: string[];
   cookieCount: number;
   storageKeyCount: number;
   bytes: number;
   sha256: string;
   merge?: boolean;
   outJson?: string;
+  audit?: TeleportScopeAudit;
 };
 
 export type TeleportInspectReceipt = {
@@ -93,7 +121,8 @@ export type TeleportReceipt =
   | TeleportRevokeReceipt;
 
 export type TeleportExportOptions = {
-  origins: readonly string[];
+  origins?: readonly string[];
+  domains?: readonly string[];
   fromJson?: string;
   data?: unknown;
   bundleId?: string;
@@ -107,6 +136,7 @@ export type TeleportExportOptions = {
 export type TeleportImportOptions = {
   bundleId: string;
   origins?: readonly string[];
+  domains?: readonly string[];
   outJson?: string;
   merge?: boolean;
   stateDir?: string;
@@ -135,6 +165,7 @@ export type ParsedTeleportCommand = {
   kind: "command";
   action: TeleportAction;
   origins: string[];
+  domains: string[];
   fromJson?: string;
   outJson?: string;
   bundleId?: string;
@@ -163,8 +194,8 @@ export type RunTeleportCliOptions = {
 };
 
 export const TELEPORT_USAGE = `Usage:
-  cairn teleport export --origin <url> [--origin <url> ...] --from-json <path> [--bundle <id>] [--state-dir <dir>] [--yes] [--json]
-  cairn teleport import --bundle <id> [--origin <url> ...] [--out-json <path>] [--merge] [--state-dir <dir>] [--yes] [--json]
+  cairn teleport export [--origin <url> ...] [--domain <pattern> ...] --from-json <path> [--bundle <id>] [--state-dir <dir>] [--yes] [--json]
+  cairn teleport import --bundle <id> [--origin <url> ...] [--domain <pattern> ...] [--out-json <path>] [--merge] [--state-dir <dir>] [--yes] [--json]
   cairn teleport inspect --bundle <id> [--state-dir <dir>] [--json]
   cairn teleport revoke --bundle <id> [--state-dir <dir>] [--yes] [--json]
 `;
@@ -173,9 +204,165 @@ const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const VALIDATION_ERROR_CODES = new Set([
   "TELEPORT_CONFIRMATION_REQUIRED",
   "TELEPORT_INVALID_ORIGIN",
+  "TELEPORT_INVALID_DOMAIN",
   "TELEPORT_INVALID_ARGUMENT",
   "TELEPORT_PAYLOAD_TOO_LARGE",
   "EGO_INVALID_ARGUMENT",
+]);
+
+const DNS_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const DISALLOWED_HOST_CHARS_RE = /[\s/?#@\\%:*[\]]/;
+
+export const PUBLIC_SUFFIX_BLOCKLIST: ReadonlySet<string> = new Set([
+  // ICANN multi-label ccTLD / gTLD suffixes
+  "co.uk",
+  "org.uk",
+  "gov.uk",
+  "ac.uk",
+  "me.uk",
+  "net.uk",
+  "ltd.uk",
+  "plc.uk",
+  "sch.uk",
+  "com.cn",
+  "net.cn",
+  "org.cn",
+  "gov.cn",
+  "edu.cn",
+  "ac.cn",
+  "mil.cn",
+  "com.au",
+  "net.au",
+  "org.au",
+  "edu.au",
+  "gov.au",
+  "co.jp",
+  "ne.jp",
+  "or.jp",
+  "go.jp",
+  "ac.jp",
+  "ed.jp",
+  "gr.jp",
+  "com.hk",
+  "org.hk",
+  "edu.hk",
+  "gov.hk",
+  "net.hk",
+  "com.tw",
+  "org.tw",
+  "edu.tw",
+  "gov.tw",
+  "net.tw",
+  "idv.tw",
+  "com.sg",
+  "org.sg",
+  "edu.sg",
+  "gov.sg",
+  "net.sg",
+  "co.kr",
+  "or.kr",
+  "ne.kr",
+  "go.kr",
+  "ac.kr",
+  "re.kr",
+  "com.br",
+  "org.br",
+  "net.br",
+  "gov.br",
+  "edu.br",
+  "co.in",
+  "net.in",
+  "org.in",
+  "gov.in",
+  "ac.in",
+  "co.nz",
+  "org.nz",
+  "net.nz",
+  "govt.nz",
+  "ac.nz",
+  "co.za",
+  "org.za",
+  "gov.za",
+  "ac.za",
+  "com.mx",
+  "org.mx",
+  "gob.mx",
+  "edu.mx",
+  "com.tr",
+  "org.tr",
+  "gov.tr",
+  "edu.tr",
+  "com.ar",
+  "org.ar",
+  "gov.ar",
+  "com.ua",
+  "org.ua",
+  "gov.ua",
+  "com.vn",
+  "org.vn",
+  "gov.vn",
+  "edu.vn",
+  "com.my",
+  "org.my",
+  "gov.my",
+  "edu.my",
+  "com.ph",
+  "org.ph",
+  "gov.ph",
+  "co.th",
+  "in.th",
+  "ac.th",
+  "go.th",
+  "co.id",
+  "or.id",
+  "go.id",
+  "ac.id",
+  "web.id",
+  "com.pl",
+  "org.pl",
+  "gov.pl",
+  "com.ru",
+  "org.ru",
+  "net.ru",
+  "co.il",
+  "org.il",
+  "ac.il",
+  "gov.il",
+  "eu.org",
+  // Private multi-tenant PaaS / hosting suffixes
+  "github.io",
+  "gitlab.io",
+  "pages.dev",
+  "workers.dev",
+  "vercel.app",
+  "netlify.app",
+  "herokuapp.com",
+  "appspot.com",
+  "firebaseapp.com",
+  "web.app",
+  "cloudfront.net",
+  "amazonaws.com",
+  "s3.amazonaws.com",
+  "azurewebsites.net",
+  "blob.core.windows.net",
+  "googleapis.com",
+  "googleusercontent.com",
+  "fly.dev",
+  "onrender.com",
+  "railway.app",
+  "ngrok.io",
+  "ngrok-free.app",
+  "trycloudflare.com",
+  "blogspot.com",
+  "wordpress.com",
+  "tumblr.com",
+  "notion.site",
+  // Reserved / local suffixes
+  "localhost",
+  "local",
+  "internal",
+  "arpa",
+  "home.arpa",
 ]);
 
 function teleportError(
@@ -189,29 +376,229 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function normalizeHost(host: string): string {
-  const trimmed = host.trim().replace(/^\./, "").toLowerCase();
-  if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
-    return trimmed.slice(1, -1);
+function stripSingleTrailingDot(value: string): string | null {
+  const stripped = value.endsWith(".") ? value.slice(0, -1) : value;
+  if (!stripped || stripped.endsWith(".") || stripped.includes("..")) {
+    return null;
   }
-  return trimmed;
+  return stripped;
 }
 
-function tryCanonicalOrigin(raw: unknown): string | null {
-  if (typeof raw !== "string" || raw.includes("*")) return null;
+/**
+ * Normalize a DNS hostname via single-trailing-dot removal and UTS #46
+ * Punycode/lowercase conversion (`URL.hostname`). Rejects IP literals and
+ * non-DNS characters.
+ */
+function normalizeAsciiDnsHost(raw: string): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (
+    !trimmed ||
+    trimmed.startsWith(".") ||
+    DISALLOWED_HOST_CHARS_RE.test(trimmed)
+  ) {
+    return null;
+  }
+  const withoutTrailingDot = stripSingleTrailingDot(trimmed);
+  if (!withoutTrailingDot) return null;
+  let hostname: string;
   try {
-    const key = originKey(raw);
-    const parsed = new URL(key);
-    if (parsed.hostname.includes("*") || parsed.hostname.includes("%")) {
-      return null;
-    }
+    const parsed = new URL(`https://${withoutTrailingDot}`);
     if (
-      parsed.protocol === "http:" &&
-      !LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())
+      parsed.port !== "" ||
+      parsed.username !== "" ||
+      parsed.password !== "" ||
+      parsed.pathname !== "/" ||
+      parsed.search !== "" ||
+      parsed.hash !== ""
     ) {
       return null;
     }
-    return key;
+    hostname = parsed.hostname;
+  } catch {
+    return null;
+  }
+  if (
+    !hostname ||
+    hostname.length > 253 ||
+    hostname.includes("%") ||
+    isIP(hostname) !== 0
+  ) {
+    return null;
+  }
+  const labels = hostname.split(".");
+  for (const label of labels) {
+    if (!DNS_LABEL_RE.test(label)) return null;
+  }
+  return hostname;
+}
+
+/**
+ * Normalize a host for origin/cookie matching. Supports IPv4/IPv6 literals as
+ * well as UTS #46 DNS names with optional single trailing dot.
+ */
+function normalizeScopeHost(raw: string): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.startsWith(".") || /[\s/?#@\\%*]/.test(trimmed)) {
+    return null;
+  }
+  const unbracketed =
+    trimmed.startsWith("[") && trimmed.endsWith("]")
+      ? trimmed.slice(1, -1)
+      : trimmed;
+  if (isIP(unbracketed) !== 0) {
+    return unbracketed.toLowerCase();
+  }
+  if (trimmed.includes("[") || trimmed.includes("]") || trimmed.includes(":")) {
+    return null;
+  }
+  return normalizeAsciiDnsHost(trimmed);
+}
+
+/**
+ * Check whether a normalized or raw domain is a single-label TLD or appears in
+ * the static `O(k)` Public Suffix / multi-tenant PaaS blocklist.
+ */
+export function isPublicSuffix(domain: string): boolean {
+  const normalized = normalizeAsciiDnsHost(domain);
+  if (!normalized) return false;
+  if (!normalized.includes(".")) return true;
+  return PUBLIC_SUFFIX_BLOCKLIST.has(normalized);
+}
+
+/**
+ * Parse and validate a `--domain` pattern (`feishu.cn` or `*.feishu.cn`).
+ * Rejects public suffixes, multi-tenant PaaS suffixes, single-label domains,
+ * IP literals, schemes, ports, paths, and malformed wildcards.
+ */
+export function parseTeleportDomainRule(raw: string): TeleportDomainRule {
+  if (typeof raw !== "string") {
+    throw teleportError("TELEPORT_INVALID_DOMAIN", "domain must be a string");
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw teleportError("TELEPORT_INVALID_DOMAIN", "domain must not be empty");
+  }
+  const isWildcard = trimmed.startsWith("*.");
+  const candidate = isWildcard ? trimmed.slice(2) : trimmed;
+  if (!candidate || candidate.includes("*")) {
+    throw teleportError(
+      "TELEPORT_INVALID_DOMAIN",
+      `invalid domain pattern: ${trimmed}`,
+    );
+  }
+  const baseDomain = normalizeAsciiDnsHost(candidate);
+  if (!baseDomain || !baseDomain.includes(".")) {
+    throw teleportError(
+      "TELEPORT_INVALID_DOMAIN",
+      `domain must be a valid multi-label DNS name: ${trimmed}`,
+    );
+  }
+  if (isPublicSuffix(baseDomain)) {
+    throw teleportError(
+      "TELEPORT_INVALID_DOMAIN",
+      `refusing public suffix or multi-tenant domain scope: ${trimmed}`,
+    );
+  }
+  return {
+    raw: trimmed,
+    canonical: isWildcard ? `*.${baseDomain}` : baseDomain,
+    kind: isWildcard ? "wildcard" : "exact",
+    baseDomain,
+  };
+}
+
+/** Validate and deduplicate `--domain` patterns. */
+export function canonicalTeleportDomains(
+  rawDomains: readonly string[],
+): TeleportDomainRule[] {
+  if (!Array.isArray(rawDomains) || rawDomains.length === 0) {
+    throw teleportError(
+      "TELEPORT_INVALID_DOMAIN",
+      "at least one domain is required",
+    );
+  }
+  const seen = new Map<string, TeleportDomainRule>();
+  for (const raw of rawDomains) {
+    const rule = parseTeleportDomainRule(raw);
+    if (!seen.has(rule.canonical)) {
+      seen.set(rule.canonical, rule);
+    }
+  }
+  return Array.from(seen.values());
+}
+
+/** Match a hostname against a single parsed `TeleportDomainRule`. */
+export function hostMatchesTeleportDomain(
+  host: string,
+  rule: TeleportDomainRule,
+): boolean {
+  const normalized = normalizeAsciiDnsHost(host);
+  if (!normalized) return false;
+  if (rule.kind === "exact") {
+    return normalized === rule.baseDomain;
+  }
+  return (
+    normalized.length > rule.baseDomain.length + 1 &&
+    normalized.endsWith(`.${rule.baseDomain}`)
+  );
+}
+
+function hostMatchesWildcardSet(
+  host: string,
+  wildcardSuffixes: ReadonlySet<string>,
+): boolean {
+  if (wildcardSuffixes.size === 0 || !host.includes(".")) return false;
+  // Walk strictly shorter parent suffixes so apex never matches *.apex.
+  let idx = host.indexOf(".");
+  while (idx !== -1) {
+    const suffix = host.slice(idx + 1);
+    if (wildcardSuffixes.has(suffix)) return true;
+    idx = host.indexOf(".", idx + 1);
+  }
+  return false;
+}
+
+function parseCookieOriginOrUrl(
+  raw: string,
+  requireRootOrigin: boolean,
+): {
+  origin: string;
+  normalizedOrigin: string;
+  host: string;
+  protocol: "http:" | "https:";
+} | null {
+  try {
+    const parsed = new URL(raw);
+    if (
+      (parsed.protocol !== "https:" && parsed.protocol !== "http:") ||
+      parsed.username !== "" ||
+      parsed.password !== ""
+    ) {
+      return null;
+    }
+    if (
+      requireRootOrigin &&
+      (parsed.pathname !== "/" || parsed.search !== "" || parsed.hash !== "")
+    ) {
+      return null;
+    }
+    if (parsed.hostname.includes("*") || parsed.hostname.includes("%")) {
+      return null;
+    }
+    const host = normalizeScopeHost(parsed.hostname);
+    if (!host) return null;
+    const rawOrigin = `${parsed.protocol}//${parsed.host}`;
+    const portSuffix = parsed.port ? `:${parsed.port}` : "";
+    const formattedHost = isIP(host) === 6 ? `[${host}]` : host;
+    const normalizedOrigin = `${parsed.protocol}//${formattedHost}${portSuffix}`;
+    return {
+      origin: rawOrigin,
+      normalizedOrigin,
+      host,
+      protocol: parsed.protocol,
+    };
   } catch {
     return null;
   }
@@ -270,94 +657,314 @@ export function canonicalTeleportOrigins(
 
 type StoredCookieRecord = CookieRecord & { origin?: string };
 
-function filterCookiesInternal(
-  cookies: unknown,
-  origins: readonly string[],
-  nowSeconds = Math.floor(Date.now() / 1000),
-): { cookies: CookieRecord[]; storedCookies: StoredCookieRecord[] } {
-  const canonicalOrigins = canonicalTeleportOrigins(origins);
-  if (!Array.isArray(cookies)) {
-    return { cookies: [], storedCookies: [] };
+/**
+ * Filter storage state and cookies against optional explicit `--origin` values
+ * and/or `--domain` rules, returning matched concrete `https://` / loopback
+ * origins, filtered storage/cookies, and exact conservation audit counts.
+ */
+export function filterTeleportScope(input: {
+  storage: StorageState;
+  cookies: unknown;
+  origins?: readonly string[];
+  domains?: readonly string[];
+  nowSeconds?: number;
+}): {
+  origins: string[];
+  storage: StorageState;
+  cookies: CookieRecord[];
+  storedCookies: StoredCookieRecord[];
+  audit: TeleportScopeAudit;
+} {
+  const hasOrigins = Array.isArray(input.origins) && input.origins.length > 0;
+  const hasDomains = Array.isArray(input.domains) && input.domains.length > 0;
+  if (!hasOrigins && !hasDomains) {
+    throw teleportError(
+      "TELEPORT_INVALID_ORIGIN",
+      "at least one origin or domain is required",
+    );
   }
+
+  const canonicalOrigins = hasOrigins
+    ? canonicalTeleportOrigins(input.origins!)
+    : [];
+  const domainRules = hasDomains
+    ? canonicalTeleportDomains(input.domains!)
+    : [];
+  const nowSeconds = input.nowSeconds ?? Math.floor(Date.now() / 1000);
 
   const allowedOriginSet = new Set(canonicalOrigins);
   const originsByHost = new Map<string, string[]>();
+  const explicitHosts = new Set<string>();
   for (const origin of canonicalOrigins) {
-    const host = normalizeHost(new URL(origin).hostname);
+    const host = normalizeScopeHost(new URL(origin).hostname);
+    if (!host) continue;
+    explicitHosts.add(host);
     const list = originsByHost.get(host) ?? [];
     list.push(origin);
     originsByHost.set(host, list);
   }
-  const allowedHosts = Array.from(originsByHost.keys());
 
+  const exactDomainHosts = new Set<string>();
+  const wildcardSuffixes = new Set<string>();
+  for (const rule of domainRules) {
+    if (rule.kind === "exact") {
+      exactDomainHosts.add(rule.baseDomain);
+    } else {
+      wildcardSuffixes.add(rule.baseDomain);
+    }
+  }
+
+  const matchesDomainRules = (host: string): boolean =>
+    exactDomainHosts.has(host) ||
+    hostMatchesWildcardSet(host, wildcardSuffixes);
+
+  // 1. Filter StorageState against explicit origins and https:// domain rules.
+  const inputStorageCounts = redactStorageStateForAudit(input.storage);
+  const matchedStorageOrigins: string[] = [];
+  const concreteOrigins = new Set<string>(canonicalOrigins);
+  const storageOriginsList = Array.isArray(input.storage?.origins)
+    ? input.storage.origins
+    : [];
+  for (const entry of storageOriginsList) {
+    if (!isRecord(entry) || typeof entry.origin !== "string") continue;
+    let key: string;
+    try {
+      key = originKey(entry.origin);
+    } catch {
+      continue;
+    }
+    if (allowedOriginSet.has(key)) {
+      matchedStorageOrigins.push(key);
+      concreteOrigins.add(key);
+      continue;
+    }
+    if (domainRules.length > 0) {
+      const parsed = new URL(key);
+      if (parsed.protocol === "https:") {
+        const dnsHost = normalizeAsciiDnsHost(parsed.hostname);
+        if (dnsHost && matchesDomainRules(dnsHost)) {
+          matchedStorageOrigins.push(key);
+          concreteOrigins.add(key);
+        }
+      }
+    }
+  }
+  const filteredStorage = filterStorageState(
+    input.storage,
+    matchedStorageOrigins,
+  );
+  const retainedStorageCounts = redactStorageStateForAudit(filteredStorage);
+
+  // 2. Filter cookies with strict __Host- non-downgrade and provenance audit.
+  const rawCookieList = Array.isArray(input.cookies) ? input.cookies : [];
   const cleanCookies: CookieRecord[] = [];
   const storedCookies: StoredCookieRecord[] = [];
 
-  for (const raw of cookies) {
-    if (!isRecord(raw)) continue;
+  let cookiesRetained = 0;
+  let cookiesDroppedOutOfScope = 0;
+  let cookiesDroppedHostPrefix = 0;
+  let cookiesDroppedInvalid = 0;
+
+  for (const raw of rawCookieList) {
+    if (
+      !isRecord(raw) ||
+      typeof raw.name !== "string" ||
+      !raw.name ||
+      typeof raw.value !== "string"
+    ) {
+      cookiesDroppedInvalid += 1;
+      continue;
+    }
+    const expires = Number(raw.expires);
+    if (Number.isFinite(expires) && expires > 0 && expires < nowSeconds) {
+      cookiesDroppedInvalid += 1;
+      continue;
+    }
+    if (
+      raw.sameSite &&
+      String(raw.sameSite).toLowerCase() === "none" &&
+      raw.secure !== true
+    ) {
+      cookiesDroppedInvalid += 1;
+      continue;
+    }
+
+    const isHostPrefix = raw.name.startsWith("__Host-");
     const rawDomain = typeof raw.domain === "string" ? raw.domain.trim() : "";
     const rawUrl = typeof raw.url === "string" ? raw.url.trim() : "";
     const rawOrigin = typeof raw.origin === "string" ? raw.origin.trim() : "";
 
-    let explicitOrigin: string | undefined;
+    let parsedOriginInfo: ReturnType<typeof parseCookieOriginOrUrl> | undefined;
     if (rawOrigin) {
-      const parsed = tryCanonicalOrigin(rawOrigin);
-      if (!parsed || !allowedOriginSet.has(parsed)) continue;
-      explicitOrigin = parsed;
-    }
-    if (rawUrl) {
-      let urlOrigin: string | null = null;
-      try {
-        const parsed = new URL(rawUrl);
-        if (
-          (parsed.protocol === "https:" || parsed.protocol === "http:") &&
-          parsed.username === "" &&
-          parsed.password === ""
-        ) {
-          urlOrigin = `${parsed.protocol}//${parsed.host}`;
-        }
-      } catch {
-        urlOrigin = null;
+      const parsed = parseCookieOriginOrUrl(rawOrigin, true);
+      if (!parsed) {
+        cookiesDroppedInvalid += 1;
+        continue;
       }
-      if (!urlOrigin || !allowedOriginSet.has(urlOrigin)) continue;
-      if (explicitOrigin && explicitOrigin !== urlOrigin) continue;
-      explicitOrigin = urlOrigin;
+      parsedOriginInfo = parsed;
     }
 
-    let matchedOrigin = explicitOrigin;
+    let parsedUrlInfo: ReturnType<typeof parseCookieOriginOrUrl> | undefined;
+    if (rawUrl) {
+      const parsed = parseCookieOriginOrUrl(rawUrl, false);
+      if (!parsed) {
+        cookiesDroppedInvalid += 1;
+        continue;
+      }
+      parsedUrlInfo = parsed;
+    }
+
+    if (
+      parsedOriginInfo &&
+      parsedUrlInfo &&
+      parsedOriginInfo.normalizedOrigin !== parsedUrlInfo.normalizedOrigin
+    ) {
+      if (isHostPrefix) cookiesDroppedHostPrefix += 1;
+      else cookiesDroppedInvalid += 1;
+      continue;
+    }
+
+    const explicitInfo = parsedUrlInfo ?? parsedOriginInfo;
+
+    let domainHost: string | undefined;
+    let normalizedDomainField: string | undefined;
+    const hasLeadingDot = rawDomain.startsWith(".");
     if (rawDomain) {
       if (
         rawDomain.includes("*") ||
         rawDomain.includes("/") ||
-        rawDomain.includes(":")
+        rawDomain.includes("\\") ||
+        /\s/.test(rawDomain)
       ) {
+        cookiesDroppedInvalid += 1;
         continue;
       }
-      const domainHost = normalizeHost(rawDomain);
+      const withoutLeadingDot = hasLeadingDot ? rawDomain.slice(1) : rawDomain;
+      if (withoutLeadingDot.startsWith(".")) {
+        cookiesDroppedInvalid += 1;
+        continue;
+      }
+      const normalized = normalizeScopeHost(withoutLeadingDot);
+      if (!normalized) {
+        cookiesDroppedInvalid += 1;
+        continue;
+      }
+      domainHost = normalized;
+      const formattedHost =
+        isIP(normalized) === 6 ? `[${normalized}]` : normalized;
+      normalizedDomainField = hasLeadingDot
+        ? `.${formattedHost}`
+        : formattedHost;
+    } else if (!explicitInfo) {
+      cookiesDroppedInvalid += 1;
+      continue;
+    }
+
+    if (explicitInfo && domainHost && explicitInfo.host !== domainHost) {
+      if (isHostPrefix) cookiesDroppedHostPrefix += 1;
+      else cookiesDroppedInvalid += 1;
+      continue;
+    }
+
+    const targetHost = domainHost ?? explicitInfo!.host;
+    let matchedByExactOrigin = false;
+    let matchedOrigin: string | undefined;
+
+    if (explicitInfo) {
+      const matchedExplicit = allowedOriginSet.has(explicitInfo.origin)
+        ? explicitInfo.origin
+        : allowedOriginSet.has(explicitInfo.normalizedOrigin)
+          ? explicitInfo.normalizedOrigin
+          : undefined;
+      if (matchedExplicit) {
+        matchedByExactOrigin = true;
+        matchedOrigin = matchedExplicit;
+      }
+    } else if (domainHost) {
       const hostOrigins = originsByHost.get(domainHost);
-      if (!hostOrigins || hostOrigins.length === 0) continue;
-      if (explicitOrigin) {
-        const explicitHost = normalizeHost(new URL(explicitOrigin).hostname);
-        if (explicitHost !== domainHost) continue;
-      } else {
+      if (hostOrigins && hostOrigins.length > 0) {
+        matchedByExactOrigin = true;
         matchedOrigin =
           raw.secure === true
             ? (hostOrigins.find((item) => item.startsWith("https://")) ??
               hostOrigins[0])
             : hostOrigins[0];
       }
-    } else if (!matchedOrigin) {
+    }
+
+    const isHttpsOrNoExplicitScheme =
+      !explicitInfo || explicitInfo.protocol === "https:";
+    const isDnsHost = isIP(targetHost) === 0 && targetHost.includes(".");
+    const matchedByExactDomain =
+      isHttpsOrNoExplicitScheme &&
+      isDnsHost &&
+      exactDomainHosts.has(targetHost);
+    const matchedByWildcardDomain =
+      isHttpsOrNoExplicitScheme &&
+      isDnsHost &&
+      hostMatchesWildcardSet(targetHost, wildcardSuffixes);
+
+    if (
+      !matchedByExactOrigin &&
+      !matchedByExactDomain &&
+      !matchedByWildcardDomain
+    ) {
+      cookiesDroppedOutOfScope += 1;
       continue;
     }
 
-    const normalized = normalizeCookieBundle([raw], allowedHosts, nowSeconds, {
-      strictHostPrefix: true,
-    });
-    if (normalized.cookies.length !== 1) continue;
+    // INVARIANT: Wildcard-only --domain must drop all __Host- cookies; exact
+    // --origin or exact --domain still enforces secure !== false & no leading dot.
+    if (isHostPrefix) {
+      if (!matchedByExactOrigin && !matchedByExactDomain) {
+        cookiesDroppedHostPrefix += 1;
+        continue;
+      }
+      if (raw.secure === false || hasLeadingDot) {
+        cookiesDroppedHostPrefix += 1;
+        continue;
+      }
+    }
+
+    if (!matchedOrigin) {
+      matchedOrigin = explicitInfo
+        ? explicitInfo.normalizedOrigin
+        : `https://${targetHost}`;
+    }
+
+    const normalizedRaw: Record<string, unknown> = {
+      ...raw,
+      ...(normalizedDomainField !== undefined
+        ? { domain: normalizedDomainField }
+        : {}),
+      ...(parsedOriginInfo
+        ? { origin: parsedOriginInfo.normalizedOrigin }
+        : {}),
+      ...(parsedUrlInfo
+        ? {
+            url: `${parsedUrlInfo.normalizedOrigin}/`,
+          }
+        : {}),
+    };
+
+    const normalized = normalizeCookieBundle(
+      [normalizedRaw],
+      [targetHost],
+      nowSeconds,
+      { strictHostPrefix: true },
+    );
+    if (normalized.cookies.length !== 1) {
+      if (isHostPrefix) cookiesDroppedHostPrefix += 1;
+      else cookiesDroppedInvalid += 1;
+      continue;
+    }
+
     const clean = normalized.cookies[0];
     cleanCookies.push(clean);
+    cookiesRetained += 1;
+    concreteOrigins.add(matchedOrigin);
     // Preserve origin attribution on host-cleared __Host- cookies inside the
-    // encrypted bundle so subset-origin imports can still enforce strict match.
+    // encrypted bundle so subset-origin/domain imports enforce strict match.
     if (clean.domain === "" && matchedOrigin) {
       storedCookies.push({ ...clean, origin: matchedOrigin });
     } else {
@@ -365,7 +972,38 @@ function filterCookiesInternal(
     }
   }
 
-  return { cookies: cleanCookies, storedCookies };
+  const cookiesDropped =
+    cookiesDroppedOutOfScope + cookiesDroppedHostPrefix + cookiesDroppedInvalid;
+  const resolvedOrigins = hasDomains
+    ? Array.from(concreteOrigins).sort()
+    : canonicalOrigins;
+
+  return {
+    origins: resolvedOrigins,
+    storage: filteredStorage,
+    cookies: cleanCookies,
+    storedCookies,
+    audit: {
+      cookiesInput: rawCookieList.length,
+      cookiesRetained,
+      cookiesDropped,
+      cookiesDroppedOutOfScope,
+      cookiesDroppedHostPrefix,
+      cookiesDroppedInvalid,
+      storageOriginsInput: inputStorageCounts.origins,
+      storageOriginsRetained: retainedStorageCounts.origins,
+      storageOriginsDropped: Math.max(
+        0,
+        inputStorageCounts.origins - retainedStorageCounts.origins,
+      ),
+      storageKeysInput: inputStorageCounts.keys,
+      storageKeysRetained: retainedStorageCounts.keys,
+      storageKeysDropped: Math.max(
+        0,
+        inputStorageCounts.keys - retainedStorageCounts.keys,
+      ),
+    },
+  };
 }
 
 /**
@@ -377,7 +1015,12 @@ export function filterCookiesForOrigins(
   origins: readonly string[],
   nowSeconds = Math.floor(Date.now() / 1000),
 ): CookieRecord[] {
-  return filterCookiesInternal(cookies, origins, nowSeconds).cookies;
+  return filterTeleportScope({
+    storage: { version: 1, origins: [] },
+    cookies,
+    origins,
+    nowSeconds,
+  }).cookies;
 }
 
 function resolveStateDir(
@@ -485,7 +1128,22 @@ function extractInputStorageAndCookies(input: unknown): {
 export async function teleportExport(
   options: TeleportExportOptions,
 ): Promise<TeleportExportReceipt> {
-  const canonicalOrigins = canonicalTeleportOrigins(options.origins);
+  const hasOrigins =
+    Array.isArray(options.origins) && options.origins.length > 0;
+  const hasDomains =
+    Array.isArray(options.domains) && options.domains.length > 0;
+  if (!hasOrigins && !hasDomains) {
+    throw teleportError(
+      "TELEPORT_INVALID_ORIGIN",
+      "at least one origin or domain is required",
+    );
+  }
+  const canonicalOrigins = hasOrigins
+    ? canonicalTeleportOrigins(options.origins!)
+    : [];
+  const canonicalDomains = hasDomains
+    ? canonicalTeleportDomains(options.domains!).map((rule) => rule.canonical)
+    : [];
   const bundleId = options.bundleId ?? randomUUID();
   const store = new StorageStateBundleStore(
     resolveStateDir(options.stateDir, options.env),
@@ -501,7 +1159,12 @@ export async function teleportExport(
   }
 
   await requireConfirmation(
-    { action: "export", bundleId, origins: canonicalOrigins },
+    {
+      action: "export",
+      bundleId,
+      ...(canonicalOrigins.length > 0 ? { origins: canonicalOrigins } : {}),
+      ...(canonicalDomains.length > 0 ? { domains: canonicalDomains } : {}),
+    },
     options.yes,
     options.confirm,
   );
@@ -520,28 +1183,31 @@ export async function teleportExport(
       "teleport input storage state is invalid",
     );
   }
-  const filteredStorage = filterStorageState(validated.state, canonicalOrigins);
-  const { cookies: filteredCookies, storedCookies } = filterCookiesInternal(
-    rawCookies,
-    canonicalOrigins,
-    options.nowSeconds,
-  );
-  const counts = redactStorageStateForAudit(filteredStorage);
+  const scoped = filterTeleportScope({
+    storage: validated.state,
+    cookies: rawCookies,
+    origins: canonicalOrigins,
+    domains: canonicalDomains,
+    nowSeconds: options.nowSeconds,
+  });
+  const counts = redactStorageStateForAudit(scoped.storage);
   const saved = await store.save(
     bundleId,
-    { storage: filteredStorage, cookies: storedCookies },
-    canonicalOrigins,
+    { storage: scoped.storage, cookies: scoped.storedCookies },
+    scoped.origins,
   );
 
   return {
     ok: true,
     action: "export",
     bundleId,
-    origins: canonicalOrigins,
-    cookieCount: filteredCookies.length,
+    origins: scoped.origins,
+    ...(canonicalDomains.length > 0 ? { domains: canonicalDomains } : {}),
+    cookieCount: scoped.cookies.length,
     storageKeyCount: counts.keys,
     bytes: saved.bytes,
     sha256: saved.sha256,
+    ...(canonicalDomains.length > 0 ? { audit: scoped.audit } : {}),
   };
 }
 
@@ -558,6 +1224,10 @@ export async function teleportImport(
     options.origins && options.origins.length > 0
       ? canonicalTeleportOrigins(options.origins)
       : undefined;
+  const requestedDomains =
+    options.domains && options.domains.length > 0
+      ? canonicalTeleportDomains(options.domains).map((rule) => rule.canonical)
+      : undefined;
   const store = new StorageStateBundleStore(
     resolveStateDir(options.stateDir, options.env),
   );
@@ -568,14 +1238,13 @@ export async function teleportImport(
       action: "import",
       bundleId: options.bundleId,
       ...(requestedOrigins ? { origins: requestedOrigins } : {}),
+      ...(requestedDomains ? { domains: requestedDomains } : {}),
     },
     options.yes,
     options.confirm,
   );
 
   const loaded = await store.load(options.bundleId);
-  const targetOrigins =
-    requestedOrigins ?? canonicalTeleportOrigins(loaded.origins);
   const validated = validateStorageState(loaded.storage);
   if (!validated.state) {
     throw teleportError(
@@ -584,12 +1253,45 @@ export async function teleportImport(
     );
   }
 
-  const filteredStorage = filterStorageState(validated.state, targetOrigins);
-  const filteredCookies = filterCookiesForOrigins(
-    loaded.cookies,
-    targetOrigins,
-    options.nowSeconds,
-  );
+  let targetOrigins: string[];
+  let filteredStorage: StorageState;
+  let filteredCookies: CookieRecord[];
+  let audit: TeleportScopeAudit | undefined;
+
+  if (requestedDomains) {
+    const scoped = filterTeleportScope({
+      storage: validated.state,
+      cookies: loaded.cookies,
+      origins: requestedOrigins,
+      domains: requestedDomains,
+      nowSeconds: options.nowSeconds,
+    });
+    targetOrigins = scoped.origins;
+    filteredStorage = scoped.storage;
+    filteredCookies = scoped.cookies;
+    audit = scoped.audit;
+  } else if (requestedOrigins) {
+    targetOrigins = requestedOrigins;
+    filteredStorage = filterStorageState(validated.state, targetOrigins);
+    filteredCookies = filterCookiesForOrigins(
+      loaded.cookies,
+      targetOrigins,
+      options.nowSeconds,
+    );
+  } else if (loaded.origins.length === 0) {
+    targetOrigins = [];
+    filteredStorage = { version: 1, origins: [] };
+    filteredCookies = [];
+  } else {
+    targetOrigins = canonicalTeleportOrigins(loaded.origins);
+    filteredStorage = filterStorageState(validated.state, targetOrigins);
+    filteredCookies = filterCookiesForOrigins(
+      loaded.cookies,
+      targetOrigins,
+      options.nowSeconds,
+    );
+  }
+
   const counts = redactStorageStateForAudit(filteredStorage);
   const merge = options.merge === true;
 
@@ -625,12 +1327,14 @@ export async function teleportImport(
     action: "import",
     bundleId: options.bundleId,
     origins: targetOrigins,
+    ...(requestedDomains ? { domains: requestedDomains } : {}),
     cookieCount: filteredCookies.length,
     storageKeyCount: counts.keys,
     bytes: loaded.bytes,
     sha256: loaded.sha256,
     ...(merge ? { merge: true } : {}),
     ...(outJsonPath ? { outJson: outJsonPath } : {}),
+    ...(audit ? { audit } : {}),
   };
 }
 
@@ -721,6 +1425,7 @@ export function parseTeleportArgs(argv: readonly string[]): ParsedTeleportArgs {
   }
 
   const origins: string[] = [];
+  const domains: string[] = [];
   let fromJson: string | undefined;
   let outJson: string | undefined;
   let bundleId: string | undefined;
@@ -791,6 +1496,25 @@ export function parseTeleportArgs(argv: readonly string[]): ParsedTeleportArgs {
         return { kind: "error", message: res.error, json: jsonRequested };
       }
       origins.push(res.value);
+      i = res.nextIndex;
+      continue;
+    }
+    if (arg === "--domain" || arg.startsWith("--domain=")) {
+      if (sub !== "export" && sub !== "import") {
+        return {
+          kind: "error",
+          message: `--domain is not valid for teleport ${sub}`,
+          json: jsonRequested,
+        };
+      }
+      const inline = arg.startsWith("--domain=")
+        ? arg.slice("--domain=".length)
+        : undefined;
+      const res = takeValue("--domain", inline, i);
+      if ("error" in res) {
+        return { kind: "error", message: res.error, json: jsonRequested };
+      }
+      domains.push(res.value);
       i = res.nextIndex;
       continue;
     }
@@ -882,6 +1606,7 @@ export function parseTeleportArgs(argv: readonly string[]): ParsedTeleportArgs {
     kind: "command",
     action: sub,
     origins,
+    domains,
     fromJson,
     outJson,
     bundleId,
@@ -896,7 +1621,11 @@ function formatReceiptText(receipt: TeleportReceipt): string {
   if (receipt.action === "revoke") {
     return `cairn teleport revoke: bundle=${receipt.bundleId} revoked=true\n`;
   }
-  return `cairn teleport ${receipt.action}: bundle=${receipt.bundleId} origins=${receipt.origins.join(",")} cookies=${receipt.cookieCount} storageKeys=${receipt.storageKeyCount} bytes=${receipt.bytes} sha256=${receipt.sha256}\n`;
+  const domainsPart =
+    "domains" in receipt && receipt.domains && receipt.domains.length > 0
+      ? ` domains=${receipt.domains.join(",")}`
+      : "";
+  return `cairn teleport ${receipt.action}: bundle=${receipt.bundleId} origins=${receipt.origins.join(",")}${domainsPart} cookies=${receipt.cookieCount} storageKeys=${receipt.storageKeyCount} bytes=${receipt.bytes} sha256=${receipt.sha256}\n`;
 }
 
 export async function runTeleportCli(
@@ -927,6 +1656,7 @@ export async function runTeleportCli(
     if (parsed.action === "export") {
       receipt = await teleportExport({
         origins: parsed.origins,
+        ...(parsed.domains.length > 0 ? { domains: parsed.domains } : {}),
         fromJson: parsed.fromJson,
         bundleId: parsed.bundleId,
         stateDir: parsed.stateDir,
@@ -938,6 +1668,7 @@ export async function runTeleportCli(
       receipt = await teleportImport({
         bundleId: parsed.bundleId!,
         ...(parsed.origins.length > 0 ? { origins: parsed.origins } : {}),
+        ...(parsed.domains.length > 0 ? { domains: parsed.domains } : {}),
         outJson: parsed.outJson,
         merge: parsed.merge,
         stateDir: parsed.stateDir,
