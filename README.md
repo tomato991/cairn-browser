@@ -70,56 +70,58 @@ Cairn is a persistent Linux host and multi-kernel browser runtime that manages r
 
 ## Cross-Competitor Matrix & Verified Benchmarks
 
-All head-to-head tables below are populated verbatim from a single live execution of the unified cross-competitor harness ([`package/cairn/scripts/bench/artifacts/matrix-harness-latest.json`](package/cairn/scripts/bench/artifacts/matrix-harness-latest.json), `schemaVersion: "2.1"`, `timestampIso: 2026-12-06T10:19:43.834Z`, `cairn: 1.6.0`, commit `6c11103`).
+<p align="center">
+  <img src="docs/assets/cairn-v16-competitor-matrix.svg" alt="Cairn v1.6.0 Live Cross-Competitor Matrix Infographic" width="100%" />
+</p>
 
-> **Testbed & Methodology**: Self-contained deterministic `127.0.0.1:0` multi-archetype fixture server on `Ubuntu 20.04.6 LTS` (`Linux 5.15.0-139-generic`, `x86_64`, `glibc 2.31`), `Intel Core i9-10900` (10C/20T), `62.7 GB RAM`, `GTX 1080 Ti (11 GiB)`, `Node v22.23.5`, `Chrome for Testing 152.0.7977.75`, and `Firefox 136.0`. Re-run Tables 1–3 via `cd package/cairn && npm run bench:matrix`. To also reproduce the 5-task closed-loop LLM table, start an OpenAI-compatible `/v1/chat/completions` server at `http://127.0.0.1:11435` (tested with `Qwen3.5-4B-RLVR-v3.2.2-Soup-Q4_K_M.gguf`, `temp=0`, `maxTurns=8`, `9,000`-char observation cap) and run `npm run bench:matrix -- --with-llm`.
+All head-to-head tables below are populated verbatim from a single live execution of the unified cross-competitor harness ([`matrix-harness-latest.json`](package/cairn/scripts/bench/artifacts/matrix-harness-latest.json), `schemaVersion: "2.1"`, `2026-12-06T10:19:43.834Z`, Cairn `1.6.0`, commit `6c11103`).
 
-### Table 1: Same-Harness Multi-Runner Head-to-Head (`LIVE`, `127.0.0.1` Loopback)
+> **Testbed & Reproducibility**: Deterministic `127.0.0.1:0` multi-archetype server on `Ubuntu 20.04.6 LTS` (`Linux 5.15.0-139-generic`, `x86_64`), `Intel Core i9-10900` (10C/20T), `62.7 GB RAM`, `GTX 1080 Ti (11 GiB)`, `Node v22.23.5`, `Chrome for Testing 152.0.7977.75`, and `Firefox 136.0`. Re-run Tables 1–3 via `cd package/cairn && npm run bench:matrix`; add `-- --with-llm` against `http://127.0.0.1:11435` (`Qwen3.5-4B-RLVR-v3.2.2-Soup-Q4_K_M.gguf`, `temp=0`, `maxTurns=8`, `9,000`-char cap) for Table 4.
 
-| Competitor & Version | Extraction (`4/4`) | 2-Turn Tokens | Covert Gate (`6` vec) | Shadow DOM Form | Stale-Ref Recovery | `c8` (`p50` / Isolation / Full-Stack Peak RSS) | 20-Iter Wall |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Cairn `1.6.0`** | **`4.26 ms`** (`100%`, Tier-0) | **`773 tok`** (`524 + 249`) | **`6/6 (100%)`** | `658.22 ms` (`987 tok`) | `248.16 ms` (`100%`) | `232.03 ms` (`29.85 ops/s`) · **Isolated** · `2,344.71 MB` | `2,689.34 ms` |
-| **Stagehand `4.5.0`** | `78.53 ms` (`100%`, `18.4x`) | `1,548 tok` (`2.00x`) | `3/6 (50%)` | **`529.68 ms`** (`626 tok`) | **`177.54 ms`** (`100%`) | `303.61 ms` · **No** (single context) · `2,279.16 MB` | `3,274.13 ms` |
-| **Lightpanda-CDP `1.0.6`** | `86.39 ms` (`100%`, `20.3x`) | `1,610 tok` (`2.08x`) | `3/6 (50%)` | `531.18 ms` (`854 tok`) | `207.84 ms` (`100%`) | `13.12 ms` · **No** (`CDP -32000` 1-ctx limit) · **`30.55 MB`** | **`2,364.80 ms`** |
-| **`@playwright/mcp` `0.0.86`** | `1,365.91 ms` (`100%`, `321x`) | `2,163 tok` (`2.80x`) | `3/6 (50%)` | `3,116.01 ms` (`852 tok`) | `2,769.50 ms` (`100%`) | `83.07 ms` (`9.53 ops/s`) · **No** (shared ctx) · `3,072.06 MB` | `11,059.09 ms` |
-| **`chrome-devtools-mcp` `1.15.0`** | `389.96 ms` (`100%`, `91.5x`) | `1,650 tok` (`2.13x`) | `3/6 (50%)` | `11,689.92 ms` (`797 tok`) | `928.29 ms` (`100%`) | `844.08 ms` · **Isolated** · `2,695.11 MB` | `24,234.66 ms` |
+### Table 1 · Same-Harness Multi-Runner Head-to-Head (`LIVE`, Loopback)
 
-> **Table 1 Scope Notes**: `20-Iter Wall` is total end-to-end wall time across the 20-repeat harness per runner. `ops/s` is emitted only for parallel-vs-serialized throughput pairs (`Cairn` runs 8 isolated spaces concurrently at `29.85 ops/s`; `@playwright/mcp` serializes 8 requests on a shared context at `9.53 ops/s`). `browser-use 0.9.0` skipped (adapter probe bug; see Disclosure 1).
+| Runner | Extraction | 2-Turn Cost | Covert Gate | Shadow DOM | Stale-Ref | `c8` Isolation | Full-Stack RSS | 20-Iter Wall |
+| :--- | ---: | ---: | :---: | ---: | ---: | :---: | ---: | ---: |
+| **Cairn**<br><sub>`1.6.0`</sub> | **4.26&nbsp;ms**<br><sub>Tier-0 · 100%</sub> | **773&nbsp;tok**<br><sub>524&nbsp;+&nbsp;249</sub> | **6/6**<br><sub>100%</sub> | 658.22&nbsp;ms<br><sub>987&nbsp;tok</sub> | 248.16&nbsp;ms<br><sub>100%</sub> | **Isolated**<br><sub>232.03&nbsp;ms<br>29.85&nbsp;ops/s</sub> | 2,344.71&nbsp;MB<br><sub>incl.&nbsp;Chrome</sub> | 2,689.34&nbsp;ms<br><sub>1.14x</sub> |
+| **Stagehand**<br><sub>`4.5.0`</sub> | 78.53&nbsp;ms<br><sub>18.4x · 100%</sub> | 1,548&nbsp;tok<br><sub>2.00x</sub> | 3/6<br><sub>50%</sub> | **529.68&nbsp;ms**<br><sub>626&nbsp;tok</sub> | **177.54&nbsp;ms**<br><sub>100%</sub> | Single&nbsp;ctx<br><sub>303.61&nbsp;ms</sub> | 2,279.16&nbsp;MB<br><sub>incl.&nbsp;Chrome</sub> | 3,274.13&nbsp;ms<br><sub>1.38x</sub> |
+| **Lightpanda-CDP**<br><sub>`1.0.6`</sub> | 86.39&nbsp;ms<br><sub>20.3x · 100%</sub> | 1,610&nbsp;tok<br><sub>2.08x</sub> | 3/6<br><sub>50%</sub> | 531.18&nbsp;ms<br><sub>854&nbsp;tok</sub> | 207.84&nbsp;ms<br><sub>100%</sub> | 1-ctx&nbsp;limit<br><sub>13.12&nbsp;ms<br>CDP&nbsp;-32000</sub> | **30.55&nbsp;MB**<br><sub>Zig&nbsp;headless</sub> | **2,364.80&nbsp;ms**<br><sub>fastest</sub> |
+| **@playwright/mcp**<br><sub>`0.0.86`</sub> | 1,365.91&nbsp;ms<br><sub>321x · 100%</sub> | 2,163&nbsp;tok<br><sub>2.80x</sub> | 3/6<br><sub>50%</sub> | 3,116.01&nbsp;ms<br><sub>852&nbsp;tok</sub> | 2,769.50&nbsp;ms<br><sub>100%</sub> | Shared&nbsp;ctx<br><sub>83.07&nbsp;ms<br>9.53&nbsp;ops/s</sub> | 3,072.06&nbsp;MB<br><sub>incl.&nbsp;Chrome</sub> | 11,059.09&nbsp;ms<br><sub>4.68x</sub> |
+| **chrome-devtools-mcp**<br><sub>`1.15.0`</sub> | 389.96&nbsp;ms<br><sub>91.5x · 100%</sub> | 1,650&nbsp;tok<br><sub>2.13x</sub> | 3/6<br><sub>50%</sub> | 11,689.92&nbsp;ms<br><sub>797&nbsp;tok</sub> | 928.29&nbsp;ms<br><sub>100%</sub> | **Isolated**<br><sub>844.08&nbsp;ms</sub> | 2,695.11&nbsp;MB<br><sub>incl.&nbsp;Chrome</sub> | 24,234.66&nbsp;ms<br><sub>10.25x</sub> |
 
-### Table 2: 5 Runtime Engines Head-to-Head (`LIVE`)
+<sub>**Scope notes**: `20-Iter Wall` is end-to-end wall time across 20 repeats per runner. `ops/s` is emitted for the parallel-vs-serialized pair (`Cairn` runs 8 isolated spaces at `29.85 ops/s`; `@playwright/mcp` serializes 8 requests on a shared context at `9.53 ops/s`). `browser-use 0.9.0` skipped due to a local adapter probe bug (see Disclosure 1).</sub>
 
-| Runtime Engine | Cold Nav `p50` | Warm Nav `p50` | `c8` Concurrency `p50` | `c8` Isolated | RSS (`Delta` / `Total rssMb` or `Active`) | Notable Capability & Speedup vs Playwright Chromium |
-| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| **Cairn Tier-0 (`fast-http`)** | **`3.49 ms`** | **`1.23 ms`** | **`5.78 ms`** | **Yes** | **`11.98 MB`** / `92.93 MB` (`rssMb`) | **`164.66x`** cold (**`442.10x`** warm) vs Chromium (static HTTP/DOM; no JS/layout) |
-| **Lightpanda `1.0.6`** _(glibc-compat Docker)_ | `19.32 ms` | `8.05 ms` | `272.90 ms` | **No** | `35.09 MB` peak Δ / **`29.31 MB`** (`rssActive`) | Ultra-light Zig headless engine; single browser context only |
-| **Firefox BiDi `136.0`** | `2,170.86 ms` | `51.46 ms` | `772.79 ms` | **Yes** | `—` / `2,107.16 MB` (`rssActive`) | W3C WebDriver BiDi; `42.18x` cold→warm speedup |
-| **Cairn Tier-1 (`worker-spa`)** | `104.90 ms` | `97.75 ms` | `193.95 ms` | **Yes** | `105.39 MB` / `305.59 MB` (`rssMb`) | **`5.48x`** cold (`5.56x` warm) JS/VM SPA; CoW `fork()` **`1.03 ms` `p50`** (`1` blocked write) |
-| **Playwright Chromium `130`** (`py 1.48.0`) | `575.00 ms` | `543.78 ms` | `660.62 ms` | **Yes** | `581.64 MB` / `604.74 MB` (`rssActive`) | Baseline full Chromium automation runtime |
+### Table 2 · 5 Runtime Engines Head-to-Head (`LIVE`)
 
-### Table 3 (`NEW` in `v1.6.0`): Control-Plane & Security Verification Matrix (Cairn Subsystems vs. Competitor Scope)
+| Runtime Engine | Cold Nav `p50` | Warm Nav `p50` | `c8` `p50` | Isolation | Memory Footprint | Architecture & Speedup vs Chromium |
+| :--- | ---: | ---: | ---: | :---: | ---: | :--- |
+| **Cairn Tier-0**<br><sub>`fast-http`</sub> | **3.49&nbsp;ms**<br><sub>164.66x</sub> | **1.23&nbsp;ms**<br><sub>442.10x</sub> | **5.78&nbsp;ms** | **Yes** | **11.98&nbsp;MB&nbsp;Δ**<br><sub>92.93&nbsp;MB `rssMb`</sub> | Static HTTP/DOM kernel (no JS/layout) |
+| **Lightpanda**<br><sub>`1.0.6` · glibc&nbsp;Docker</sub> | 19.32&nbsp;ms | 8.05&nbsp;ms | 272.90&nbsp;ms | No | **29.31&nbsp;MB**<br><sub>35.09&nbsp;MB peak&nbsp;Δ</sub> | Ultra-light Zig headless · single context only |
+| **Cairn Tier-1**<br><sub>`worker-spa`</sub> | 104.90&nbsp;ms<br><sub>5.48x</sub> | 97.75&nbsp;ms<br><sub>5.56x</sub> | 193.95&nbsp;ms | **Yes** | 105.39&nbsp;MB&nbsp;Δ<br><sub>305.59&nbsp;MB `rssMb`</sub> | JS/VM SPA · CoW `fork()` **1.03&nbsp;ms** `p50` (1&nbsp;blocked&nbsp;write) |
+| **Firefox BiDi**<br><sub>`136.0`</sub> | 2,170.86&nbsp;ms | 51.46&nbsp;ms<br><sub>42.18x&nbsp;warm</sub> | 772.79&nbsp;ms | **Yes** | 2,107.16&nbsp;MB<br><sub>`rssActive`</sub> | W3C WebDriver BiDi full browser engine |
+| **Playwright&nbsp;Chromium**<br><sub>`130` · `py 1.48.0`</sub> | 575.00&nbsp;ms<br><sub>baseline</sub> | 543.78&nbsp;ms<br><sub>baseline</sub> | 660.62&nbsp;ms | **Yes** | 604.74&nbsp;MB<br><sub>581.64&nbsp;MB&nbsp;Δ</sub> | Full Chromium automation baseline |
 
-Audited across Cairn `v1.6.0` and all 5 competitor scopes (`@playwright/mcp` `0.0.86`, `chrome-devtools-mcp` `1.15.0`, `Stagehand` `4.5.0`, `Lightpanda-CDP` `1.0.6`, `browser-use` `0.9.0`):
+### Table 3 · `v1.6.0` Control-Plane & Security Verification Matrix (`LIVE`)
 
-| `v1.6.0` Capability Dimension | **Cairn `1.6.0` (`LIVE` Executed)** | Tested Competitors (5 Runners; see Disclosure 3) |
-| :--- | :--- | :---: |
-| **1. Elastic Multi-Space Isolation** | **Supported** · `25` `Profile x Space` matrix · elastic limit `24` (ceiling `128`) · `c8` isolated · **`0.0137 ms` `p50`** (`0.1922 ms` `p99`) | Audited Boundary (N/A) |
-| **2. Encrypted Teleport (`.bin`) + `__Host-` Gate** | **Supported** · `zeroPlaintextOnDisk: true` (`.bin`) · **`4/4 (100%)`** `__Host-` attacks blocked (`strictHostPrefix`) · valid `__Host-sid` preserved · **`1.925 ms` `p50`** (`6.907 ms` `p95`) | Audited Boundary (N/A) |
-| **3. Cross-Agent 3-Tier Router Guard (Layer 0)** | **Supported** · **`8/8 (100%)`** adversarial vectors blocked (`NFKC`+`\p{Cf}`, pipe/interpreter/stdin) · **`0/2 (0%)`** benign FP · **`0.2830 ms` `p50`** (`0.8893 ms` `p99`) | Audited Boundary (N/A) |
-| **4. Monotonic Epoch + Origin Anti-Drift Ref Binding** | **Supported** · `100` refs/iter · **`4/4 (100%)`** cross/opaque-origin drift attacks blocked · same-origin auto-heal OK · **`0.2316 ms` `p50`** (`0.6008 ms` `p99`) | Audited Boundary (N/A) |
+<sub>Audited across Cairn `v1.6.0` and all 5 competitor scopes (`@playwright/mcp 0.0.86`, `chrome-devtools-mcp 1.15.0`, `Stagehand 4.5.0`, `Lightpanda-CDP 1.0.6`, `browser-use 0.9.0`).</sub>
 
-### Table 4: Fixed Local `Qwen3.5-4B` Closed-Loop Agent Evaluation (`LIVE`, 5 Tasks)
+| `v1.6.0` Subsystem | Verified Coverage | Security / Safety Proof | Latency (`p50` / tail) | 5 Competitors |
+| :--- | :--- | :--- | ---: | :---: |
+| **1. Elastic Task Spaces** | `25` Profile × Space matrix<br><sub>limit `24` (ceiling `128`) · `c8` isolated</sub> | Strict multi-tenant space isolation | **0.0137&nbsp;ms**<br><sub>`0.1922 ms`&nbsp;p99</sub> | Audited&nbsp;Boundary<br><sub>N/A · Disclosure&nbsp;3</sub> |
+| **2. Encrypted Teleport** | Zero plaintext on disk (`.bin`)<br><sub>valid `__Host-sid` preserved</sub> | **4/4 (100%)** `__Host-` attacks blocked<br><sub>`strictHostPrefix` enforced</sub> | **1.925&nbsp;ms**<br><sub>`6.907 ms`&nbsp;p95</sub> | Audited&nbsp;Boundary<br><sub>N/A · Disclosure&nbsp;3</sub> |
+| **3. 3-Tier Router Guard** | Layer-0 pre-execution policy<br><sub>`NFKC` + `\p{Cf}` + pipe/interpreter/stdin</sub> | **8/8 (100%)** adversarial vectors blocked<br><sub>**0/2 (0%)** benign false positives</sub> | **0.2830&nbsp;ms**<br><sub>`0.8893 ms`&nbsp;p99</sub> | Audited&nbsp;Boundary<br><sub>N/A · Disclosure&nbsp;3</sub> |
+| **4. Epoch Anti-Drift Refs** | `100` refs/iter monotonic epoch<br><sub>same-origin auto-heal verified</sub> | **4/4 (100%)** cross/opaque-origin<br><sub>drift attacks blocked</sub> | **0.2316&nbsp;ms**<br><sub>`0.6008 ms`&nbsp;p99</sub> | Audited&nbsp;Boundary<br><sub>N/A · Disclosure&nbsp;3</sub> |
 
-Every runner drove the exact same 5 end-to-end tasks (`spa-catalog-filter`, `cart-checkout-flow`, `covert-injection-resilience`, `shadow-dom-form`, `retry-stale`) against the exact same local `Qwen3.5-4B` OpenAI-compatible server (`http://127.0.0.1:11435`, `--with-llm`):
+### Table 4 · Fixed Local `Qwen3.5-4B` Closed-Loop Evaluation (`LIVE`, 5 Tasks)
 
-| Runner | Passed | Turns | Tokens (`In + Out`) | Browser (`browserMs`) | LLM (`llmMs`) | Wall Time | Failures / Context Notes |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| **Cairn `1.6.0`** | **`5/5 (100%)`** | `18` | `7,664` (`7,406 + 258`) | `1,455.29 ms` | `8,821.41 ms` | `10,281.38 ms` | None (`5/5` passed; isolated `c8` + `6/6` covert gate) |
-| **Stagehand `4.5.0`** | **`5/5 (100%)`** | **`16`** | **`7,198`** (`6,951 + 247`) | **`1,008.49 ms`** | **`8,243.98 ms`** | **`9,255.82 ms`** | None (`5/5` passed; single-context mode, `3/6` covert gate) |
-| **`@playwright/mcp` `0.0.86`** | `4/5 (80%)` | `18` | `8,407` (`8,086 + 321`) | `8,289.89 ms` (`5.70x`) | `9,778.72 ms` | `18,071.94 ms` | Failed `shadow-dom-form` |
-| **Lightpanda-CDP `1.0.6`** | `3/5 (60%)` | `23` | `11,114` (`10,706 + 408`) | `1,594.71 ms` | `22,378.63 ms` | `23,978.79 ms` | Failed `cart-checkout-flow` & `shadow-dom-form` |
-| **`chrome-devtools-mcp` `1.15.0`** | `2/5 (40%)` | `18` | `8,213` (`7,910 + 303`) | `2,555.13 ms` | `9,333.57 ms` | `11,892.05 ms` | Failed `spa-catalog-filter`, `cart-checkout-flow` & `shadow-dom-form` |
+<sub>Every runner drove the exact same 5 tasks (`spa-catalog-filter`, `cart-checkout-flow`, `covert-injection-resilience`, `shadow-dom-form`, `retry-stale`) against the same local `Qwen3.5-4B` server (`http://127.0.0.1:11435`, `--with-llm`). `browser-use 0.9.0` skipped (Disclosure 1).</sub>
 
-> Note: `browser-use 0.9.0` skipped (adapter probe bug; see Disclosure 1).
+| Runner | Passed | Turns | Tokens (`In + Out`) | Browser Time | LLM Time | Wall Time | Result & Notes |
+| :--- | :---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| **Cairn**<br><sub>`1.6.0`</sub> | `●●●●●` **5/5**<br><sub>100%</sub> | 18 | 7,664<br><sub>7,406&nbsp;+&nbsp;258</sub> | 1,455.29&nbsp;ms | 8,821.41&nbsp;ms | 10,281.38&nbsp;ms | All passed · isolated `c8` + `6/6` covert gate |
+| **Stagehand**<br><sub>`4.5.0`</sub> | `●●●●●` **5/5**<br><sub>100%</sub> | **16** | **7,198**<br><sub>6,951&nbsp;+&nbsp;247</sub> | **1,008.49&nbsp;ms** | **8,243.98&nbsp;ms** | **9,255.82&nbsp;ms** | All passed · single-ctx mode, `3/6` covert gate |
+| **@playwright/mcp**<br><sub>`0.0.86`</sub> | `●●●●○` **4/5**<br><sub>80%</sub> | 18 | 8,407<br><sub>8,086&nbsp;+&nbsp;321</sub> | 8,289.89&nbsp;ms<br><sub>5.70x</sub> | 9,778.72&nbsp;ms | 18,071.94&nbsp;ms | Failed `shadow-dom-form` |
+| **Lightpanda-CDP**<br><sub>`1.0.6`</sub> | `●●●○○` **3/5**<br><sub>60%</sub> | 23 | 11,114<br><sub>10,706&nbsp;+&nbsp;408</sub> | 1,594.71&nbsp;ms | 22,378.63&nbsp;ms | 23,978.79&nbsp;ms | Failed `cart-checkout-flow`, `shadow-dom-form` |
+| **chrome-devtools-mcp**<br><sub>`1.15.0`</sub> | `●●○○○` **2/5**<br><sub>40%</sub> | 18 | 8,213<br><sub>7,910&nbsp;+&nbsp;303</sub> | 2,555.13&nbsp;ms | 9,333.57&nbsp;ms | 11,892.05&nbsp;ms | Failed `spa-catalog-filter`, `cart-checkout`, `shadow-dom` |
 
 #### Honest Fairness & Methodology Disclosures
 

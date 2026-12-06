@@ -403,6 +403,12 @@ test("docs/assets SVGs stay version-locked with zero stale telemetry, CDNs, or e
       />R51</,
       /\+schema_drift probe: 132\.3ms/,
     ],
+    "cairn-v16-competitor-matrix.svg": [
+      /4\.26 ms/,
+      /773 tok/,
+      /6\/6 PASS/,
+      /schemaVersion 2\.1/,
+    ],
     "cairn-themes-and-security.svg": [
       /Control Menu/,
       /HostWriteBarrier/,
