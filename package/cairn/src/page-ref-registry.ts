@@ -3,7 +3,7 @@ import type { RefFingerprint } from "./linux/ref-fingerprint.js";
 
 const MAX_INVALIDATED_REFS_PER_TARGET = 10_000;
 
-type SnapshotRef = {
+export type SnapshotRef = {
   refId?: string | number;
   backendNodeId?: number;
   frameId?: string;
@@ -11,15 +11,29 @@ type SnapshotRef = {
   role?: string;
   name?: string;
   documentId?: string;
+  snapshotEpoch?: number;
+  origin?: string;
   fingerprint?: RefFingerprint;
 };
 
-type StoredRef = SnapshotRef & {
+export type StoredRef = SnapshotRef & {
   refId: string;
   active: boolean;
-  staleReason?: "restarted";
+  staleReason?: "restarted" | "origin_changed";
 };
-export type PageRefState = { nextRef: number; refs: StoredRef[] };
+export type PageRefState = {
+  nextRef: number;
+  snapshotEpoch?: number;
+  refs: StoredRef[];
+};
+export type RefMeta = {
+  refId: string;
+  snapshotEpoch?: number;
+  origin?: string;
+  documentId?: string;
+  active: boolean;
+  staleReason?: "restarted" | "origin_changed";
+};
 
 /** Public Page refs retain node identity even when native snapshot ids restart. */
 export class PageRefRegistry {
@@ -54,6 +68,51 @@ export class PageRefRegistry {
     this.#rebuild(targetId);
   }
 
+  currentEpoch(targetId: string): number {
+    assertTargetId(targetId);
+    return this.#states.get(targetId)?.snapshotEpoch ?? 0;
+  }
+
+  getRefMeta(targetId: string, refId: string): RefMeta | null {
+    const ref = this.getRef(targetId, refId);
+    if (!ref) return null;
+    return {
+      refId: ref.refId,
+      ...(ref.snapshotEpoch !== undefined
+        ? { snapshotEpoch: ref.snapshotEpoch }
+        : {}),
+      ...(ref.origin !== undefined ? { origin: ref.origin } : {}),
+      ...(ref.documentId !== undefined ? { documentId: ref.documentId } : {}),
+      active: ref.active,
+      ...(ref.staleReason !== undefined
+        ? { staleReason: ref.staleReason }
+        : {}),
+    };
+  }
+
+  invalidateChangedOrigins(
+    targetId: string,
+    origins: Map<string, string>,
+  ): boolean {
+    assertTargetId(targetId);
+    const state = this.#states.get(targetId);
+    if (!state) return false;
+    let changed = false;
+    for (const ref of state.refs) {
+      if (!ref.active) continue;
+      const refOrigin = normalizeRefOrigin(ref.origin);
+      if (!refOrigin) continue;
+      const currentOrigin = normalizeRefOrigin(origins.get(ref.frameId ?? ""));
+      if (currentOrigin && currentOrigin !== refOrigin) {
+        ref.active = false;
+        ref.staleReason = "origin_changed";
+        changed = true;
+      }
+    }
+    if (changed) this.#rebuild(targetId);
+    return changed;
+  }
+
   invalidateChangedDocuments(
     targetId: string,
     documents: Map<string, string>,
@@ -81,6 +140,10 @@ export class PageRefRegistry {
   ): RefMap {
     assertTargetId(targetId);
     const state = this.#states.get(targetId) || { nextRef: 1, refs: [] };
+    const snapshotEpoch = (state.snapshotEpoch ?? 0) + 1;
+    if (!Number.isSafeInteger(snapshotEpoch))
+      throw new Error("Page snapshot epoch exhausted");
+    state.snapshotEpoch = snapshotEpoch;
     const byIdentity = new Map(
       state.refs
         .filter((ref) => ref.frameProvenance !== "unknown")
@@ -121,6 +184,7 @@ export class PageRefRegistry {
         (previous?.documentId === ref.documentId
           ? previous?.fingerprint
           : undefined);
+      const normalizedOrigin = normalizeRefOrigin(ref.origin);
       const stored: StoredRef = {
         refId,
         backendNodeId: ref.backendNodeId,
@@ -129,6 +193,8 @@ export class PageRefRegistry {
         frameId: ref.frameId,
         frameProvenance: ref.frameProvenance,
         documentId: ref.documentId,
+        snapshotEpoch,
+        ...(normalizedOrigin !== undefined ? { origin: normalizedOrigin } : {}),
         active: true,
         ...(fingerprint ? { fingerprint } : {}),
       };
@@ -216,6 +282,9 @@ export function validatePageRefState(value: unknown): PageRefState {
     !state ||
     !Number.isSafeInteger(state.nextRef) ||
     state.nextRef < 1 ||
+    (state.snapshotEpoch !== undefined &&
+      (!Number.isSafeInteger(state.snapshotEpoch) ||
+        state.snapshotEpoch < 0)) ||
     !Array.isArray(state.refs) ||
     state.refs.some((ref) => {
       if (
@@ -227,11 +296,14 @@ export function validatePageRefState(value: unknown): PageRefState {
         !Number.isSafeInteger(ref.backendNodeId) ||
         ref.backendNodeId! <= 0 ||
         typeof ref.active !== "boolean" ||
-        ![undefined, "restarted"].includes(ref.staleReason) ||
+        ![undefined, "restarted", "origin_changed"].includes(ref.staleReason) ||
+        (ref.snapshotEpoch !== undefined &&
+          (!Number.isSafeInteger(ref.snapshotEpoch) ||
+            ref.snapshotEpoch < 0)) ||
         ![undefined, "page", "frame", "unknown"].includes(
           ref.frameProvenance,
         ) ||
-        [ref.frameId, ref.documentId, ref.role, ref.name].some(
+        [ref.frameId, ref.documentId, ref.role, ref.name, ref.origin].some(
           (value) => value !== undefined && typeof value !== "string",
         ) ||
         !isValidFingerprint(ref.fingerprint)
@@ -281,6 +353,77 @@ export function pageRefDocumentId(
   return ref.frameProvenance === "unknown"
     ? JSON.stringify([...documents].sort(([a], [b]) => a.localeCompare(b)))
     : documents.get(ref.frameId || "");
+}
+
+export function normalizeRefOrigin(
+  raw: string | undefined,
+): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      parsed.origin !== "null"
+    ) {
+      return parsed.origin;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+export function parseEpochRef(
+  input: string,
+): { refId: string; expectedEpoch?: number } | null {
+  if (typeof input !== "string") return null;
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  const epochMatch = /^@?e([1-9]\d*):([1-9]\d*)$/.exec(trimmed);
+  if (epochMatch) {
+    const expectedEpoch = Number(epochMatch[1]);
+    if (!Number.isSafeInteger(expectedEpoch) || expectedEpoch < 1) return null;
+    return { refId: epochMatch[2], expectedEpoch };
+  }
+  const legacyMatch = /^(?:@|ref=)?([1-9]\d*)$/.exec(trimmed);
+  if (legacyMatch) return { refId: legacyMatch[1] };
+  return null;
+}
+
+export function verifyRefEpochAndOrigin(
+  meta: RefMeta | null | undefined,
+  opts: {
+    currentEpoch?: number;
+    currentOrigin?: string;
+    expectedEpoch?: number;
+  } = {},
+):
+  | { ok: true }
+  | {
+      ok: false;
+      reason: "missing" | "inactive" | "epoch_mismatch" | "origin_changed";
+    } {
+  if (!meta) return { ok: false, reason: "missing" };
+  const expectedOrigin = normalizeRefOrigin(meta.origin);
+  const currentOrigin = normalizeRefOrigin(opts.currentOrigin);
+  if (
+    meta.staleReason === "origin_changed" ||
+    (meta.origin !== undefined && expectedOrigin === undefined) ||
+    (opts.currentOrigin !== undefined &&
+      (currentOrigin === undefined || expectedOrigin !== currentOrigin))
+  ) {
+    return { ok: false, reason: "origin_changed" };
+  }
+  if (!meta.active) return { ok: false, reason: "inactive" };
+  if (opts.expectedEpoch !== undefined) {
+    const refEpoch = meta.snapshotEpoch;
+    if (refEpoch === undefined || refEpoch !== opts.expectedEpoch) {
+      return { ok: false, reason: "epoch_mismatch" };
+    }
+  }
+  return { ok: true };
 }
 
 function assertTargetId(targetId: string): void {

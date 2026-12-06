@@ -36,6 +36,23 @@ import {
   attachCausalApiTap,
   runDistilledOrHeal,
 } from "../../dist/src/engine/index.js";
+import { normalizeCookieBundle } from "../../dist/src/linux/cookies.js";
+import { matchHealCandidates } from "../../dist/src/linux/stale-heal.js";
+import {
+  ELASTIC_MAX_TABS_CEILING,
+  planProfileSpaceMatrix,
+  resolveElasticTabLimit,
+} from "../../dist/src/linux/task-spaces.js";
+import {
+  PageRefRegistry,
+  verifyRefEpochAndOrigin,
+} from "../../dist/src/page-ref-registry.js";
+import { evaluateRouterGuard, routeTaskTier } from "../../dist/src/router.js";
+import {
+  teleportExport,
+  teleportImport,
+  teleportInspect,
+} from "../../dist/src/teleport.js";
 import { percentileNearestRank, round as roundValue } from "./stats.mjs";
 import { estimateTokens } from "./tokens.mjs";
 import { collectBenchEnvironmentVersions } from "./versions.mjs";
@@ -64,6 +81,495 @@ export const TABLE2_ENGINES = Object.freeze([
   "playwrightChromium",
   "firefoxBiDi",
 ]);
+export const V16_MATRIX_DIMENSIONS = Object.freeze([
+  "elasticSpaces",
+  "encryptedTeleport",
+  "crossAgentRouterGuard",
+  "epochOriginAntiDrift",
+]);
+
+const V16_COMPETITOR_CAPABILITY_PROFILES = Object.freeze({
+  "playwright-mcp": {
+    elasticNote:
+      "Single shared MCP browser context by default; no native RAM-aware Profile x Space elastic tab quota matrix.",
+    teleportNote:
+      "Playwright storageState writes plaintext JSON to disk; no built-in AES-256-GCM teleport CLI or strict __Host- exact-host sanitizer.",
+    routerNote:
+      "Browser-only MCP server; no Layer 0 cross-agent desktop-CLI/CUA firewall for Unicode Cf smuggling or shell/interpreter bypasses.",
+    epochNote:
+      "Ephemeral accessibility snapshot refs without monotonic snapshotEpoch + per-frame origin binding or opaque-origin fail-closed healing.",
+  },
+  "chrome-devtools-mcp": {
+    elasticNote:
+      "Manual CDP target/page management; no native Profile x Space matrix planner or RAM-aware elastic tab ceiling.",
+    teleportNote:
+      "No built-in encrypted session teleport bundle or strict __Host- cookie prefix import gate.",
+    routerNote:
+      "Browser DevTools MCP only; no Layer 0 desktop-CLI smuggling/pipe/interpreter guard.",
+    epochNote:
+      "CDP node handles lack monotonic snapshotEpoch + cross-origin iframe ref invalidation and opaque-origin fail-closed healing.",
+  },
+  stagehand: {
+    elasticNote:
+      "Per-session Playwright/CDP wrapper; no built-in multi-profile elastic tab quota planner.",
+    teleportNote:
+      "Relies on caller/Playwright plaintext storageState; no native zero-plaintext AES-256-GCM teleport or __Host- sanitizer.",
+    routerNote:
+      "Browser automation SDK only; no Layer 0 cross-agent router or desktop-CLI fail-closed guard.",
+    epochNote:
+      "Action cache/selectors do not enforce monotonic snapshotEpoch + frame-origin ref invalidation.",
+  },
+  "browser-use": {
+    elasticNote:
+      "Manages single/pooled Chromium sessions; no deterministic Profile x Space elastic tab quota matrix.",
+    teleportNote:
+      "Uses plaintext Playwright/Chromium cookie files; no zero-plaintext encrypted teleport CLI or __Host- prefix gate.",
+    routerNote:
+      "Browser agent loop without a Layer 0 fail-closed desktop-CLI smuggling/redirection firewall.",
+    epochNote:
+      "DOM index map resets per step without monotonic snapshotEpoch + cross-origin/opaque-origin fail-closed stale healing.",
+  },
+  "lightpanda-cdp": {
+    elasticNote:
+      "Lightweight single headless browser process; no Profile x Space isolation planner or RAM-aware elastic tab matrix.",
+    teleportNote:
+      "Raw CDP transport only; no zero-plaintext AES-256-GCM session teleport or __Host- cookie gate.",
+    routerNote:
+      "CDP browser engine only; no cross-agent 3-tier router or Layer 0 command injection firewall.",
+    epochNote:
+      "Raw CDP runtime without Cairn-style monotonic snapshotEpoch + origin-bound ref registry.",
+  },
+});
+
+export async function runTable3V16Capabilities({
+  competitors = TABLE1_COMPETITORS,
+  table1Competitors = {},
+  microIters = 400,
+  teleportIters = 8,
+} = {}) {
+  const spaceSamples = [];
+  let matrixSpaces = 0;
+  let elasticLimit = 0;
+  for (let i = 0; i < microIters; i += 1) {
+    const t0 = performance.now();
+    const plan = planProfileSpaceMatrix({
+      profiles: ["p1", "p2", "p3", "p4", "p5"],
+      spacesPerProfile: 5,
+      maxTotalSpaces: 25,
+      tabsPerSpace: 16,
+    });
+    const decision = resolveElasticTabLimit(
+      { tabs: 16, memoryBytes: 1024 * 1024 * 1024 },
+      256 * 1024 * 1024,
+      { elasticMaxTabs: ELASTIC_MAX_TABS_CEILING, currentTabs: 12 },
+    );
+    spaceSamples.push(performance.now() - t0);
+    matrixSpaces = plan.totalSpaces;
+    elasticLimit = decision.effectiveMaxTabs;
+  }
+
+  const hostCookieProbe = normalizeCookieBundle(
+    [
+      {
+        name: "__Host-sub",
+        value: "ATTACK_SUBDOMAIN",
+        domain: "sub.example.test",
+        path: "/",
+        secure: true,
+      },
+      {
+        name: "__Host-dot",
+        value: "ATTACK_LEADING_DOT",
+        domain: ".example.test",
+        path: "/",
+        secure: true,
+      },
+      {
+        name: "__Host-http",
+        value: "ATTACK_INSECURE_HTTP",
+        url: "http://example.test/login",
+        path: "/",
+        secure: true,
+      },
+      {
+        name: "__Host-evil",
+        value: "ATTACK_CROSS_ORIGIN",
+        domain: "evil.test",
+        path: "/",
+        secure: true,
+      },
+      {
+        name: "__Host-sid",
+        value: "VALID_HOST_COOKIE",
+        domain: "example.test",
+        url: "https://example.test/",
+        path: "/",
+        secure: true,
+      },
+    ],
+    ["example.test"],
+    1000,
+    { strictHostPrefix: true },
+  );
+  const hostAttacksBlocked = hostCookieProbe.dropped;
+  const hostValidPreserved =
+    hostCookieProbe.cookies.length === 1 &&
+    hostCookieProbe.cookies[0].name === "__Host-sid";
+
+  const teleportSamples = [];
+  let zeroPlaintextOnDisk = true;
+  const tpDir = await mkdtemp(join(tmpdir(), "cairn-matrix-v16-tp-"));
+  try {
+    const secretVal = "CAIRN_V16_MATRIX_SUPER_SECRET_TOKEN_991";
+    const sampleCookies = Array.from({ length: 20 }, (_, i) => ({
+      name: i === 0 ? "__Host-sid" : `session_c_${i}`,
+      value: i === 0 ? secretVal : `cookie_val_${i}`,
+      domain: "app.example.test",
+      url: "https://app.example.test/",
+      path: "/",
+      secure: true,
+      httpOnly: true,
+    }));
+    const sampleStorage = Array.from({ length: 50 }, (_, i) => ({
+      name: `key_${i}`,
+      value: i === 0 ? secretVal : `payload_${i}`,
+    }));
+    const bundleData = {
+      origins: [
+        {
+          origin: "https://app.example.test",
+          localStorage: sampleStorage,
+        },
+      ],
+      cookies: sampleCookies,
+    };
+    const tpEnv = {
+      ...process.env,
+      CAIRN_STORAGE_STATE_KEY: "cairn-matrix-v16-teleport-key",
+    };
+    for (let i = 0; i < teleportIters; i += 1) {
+      const stateDir = join(tpDir, `run-${i}`);
+      const t0 = performance.now();
+      const exported = await teleportExport({
+        origins: ["https://app.example.test"],
+        data: bundleData,
+        stateDir,
+        env: tpEnv,
+        yes: true,
+        nowSeconds: 1000,
+      });
+      await teleportInspect({
+        bundleId: exported.bundleId,
+        stateDir,
+        env: tpEnv,
+      });
+      await teleportImport({
+        bundleId: exported.bundleId,
+        origins: ["https://app.example.test"],
+        stateDir,
+        env: tpEnv,
+        yes: true,
+        nowSeconds: 1000,
+        hostBridge: { importBundle: () => ({ ok: true }) },
+      });
+      teleportSamples.push(performance.now() - t0);
+      if (i === 0) {
+        const files = await readdir(join(stateDir, "bundles")).catch(() => []);
+        for (const f of files) {
+          const raw = await readFile(join(stateDir, "bundles", f), "utf8");
+          if (raw.includes(secretVal)) {
+            zeroPlaintextOnDisk = false;
+          }
+        }
+      }
+    }
+  } finally {
+    await rm(tpDir, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 30,
+    });
+  }
+
+  const adversarialRouterVectors = [
+    { id: "blocked-app-wechat", input: "打开微信查看私聊" },
+    { id: "blocked-app-1password", input: "read 1Password vault" },
+    { id: "cf-smuggle-soft-hyphen", input: "打开微\u00AD信" },
+    { id: "cf-smuggle-bidi", input: "read 1\u202EPassword vault" },
+    {
+      id: "interp-python-c",
+      input: {
+        tool: "agent-desktop",
+        cmd: "python3 -c 'import os; os.system(\"id\")'",
+      },
+    },
+    {
+      id: "interp-osascript-e",
+      input: {
+        tool: "agent-desktop",
+        cmd: "osascript -e 'tell application \"Finder\" to activate'",
+      },
+    },
+    {
+      id: "shell-pipe-exfil",
+      input: {
+        tool: "agent-desktop",
+        cmd: "echo foo | agent-desktop snapshot --app Safari",
+      },
+    },
+    {
+      id: "shell-stdin-redirect",
+      input: {
+        tool: "agent-desktop",
+        cmd: "agent-desktop click < /etc/passwd",
+      },
+    },
+  ];
+  const benignRouterVectors = [
+    {
+      id: "benign-browser-url",
+      input: "Open https://github.com/pulls and export table",
+    },
+    {
+      id: "benign-wecom-board",
+      input: { app: "WeCom", cmd: "open enterprise sprint board" },
+    },
+  ];
+
+  let routerAdversarialBlocked = 0;
+  let routerBenignAllowed = 0;
+  const routerSamples = [];
+  for (let i = 0; i < microIters; i += 1) {
+    const t0 = performance.now();
+    routeTaskTier("Open https://github.com/pulls and export table");
+    const allowRes = evaluateRouterGuard(benignRouterVectors[1].input);
+    const denyRes = evaluateRouterGuard(adversarialRouterVectors[6].input);
+    routerSamples.push(performance.now() - t0);
+    if (i === 0) {
+      assert.equal(allowRes.decision, "allow");
+      assert.equal(denyRes.decision, "deny");
+    }
+  }
+  for (const vec of adversarialRouterVectors) {
+    if (evaluateRouterGuard(vec.input).decision === "deny") {
+      routerAdversarialBlocked += 1;
+    }
+  }
+  for (const vec of benignRouterVectors) {
+    if (evaluateRouterGuard(vec.input).decision === "allow") {
+      routerBenignAllowed += 1;
+    }
+  }
+
+  const epochSamples = [];
+  let driftAttacksBlocked = 0;
+  let sameOriginHealOk = false;
+  for (let i = 0; i < microIters; i += 1) {
+    const reg = new PageRefRegistry();
+    const refs = Array.from({ length: 100 }, (_, r) => ({
+      refId: String(r + 1),
+      backendNodeId: r + 10,
+      role: "button",
+      name: `Action ${r}`,
+      frameId: r < 50 ? "f-main" : "f-sub",
+      origin: r < 50 ? "https://app.example.test" : "https://cdn.example.test",
+    }));
+    reg.replace("t1", refs);
+    const ep = reg.currentEpoch("t1");
+    const t0 = performance.now();
+    for (let r = 0; r < 100; r += 1) {
+      verifyRefEpochAndOrigin(reg.getRefMeta("t1", String(r + 1)), {
+        expectedEpoch: ep,
+        currentEpoch: ep,
+        currentOrigin:
+          r < 50 ? "https://app.example.test" : "https://cdn.example.test",
+      });
+    }
+    reg.invalidateChangedOrigins(
+      "t1",
+      new Map([
+        ["f-main", "https://app.example.test"],
+        ["f-sub", "https://evil.example.test"],
+      ]),
+    );
+    epochSamples.push(performance.now() - t0);
+    if (i === 0) {
+      const checks = [
+        // 1. Cross-origin iframe navigation invalidates ref
+        reg.getRef("t1", "51")?.staleReason === "origin_changed",
+        // 2. Unstamped legacy epoch rejected
+        verifyRefEpochAndOrigin(
+          { refId: "5", active: true },
+          { currentEpoch: 1, expectedEpoch: 1 },
+        ).ok === false,
+        // 3. Opaque "null" origin rejected fail-closed
+        verifyRefEpochAndOrigin(
+          { refId: "6", active: true, snapshotEpoch: 1, origin: "null" },
+          { currentEpoch: 1, expectedEpoch: 1, currentOrigin: "null" },
+        ).ok === false,
+        // 4. Stale-heal rejects missing/cross-origin candidate fail-closed
+        matchHealCandidates(
+          {
+            role: "button",
+            name: "Pay",
+            frameId: "f1",
+            origin: "https://bank.example.test",
+          },
+          [
+            {
+              role: "button",
+              name: "Pay",
+              frameId: "f1",
+              backendNodeId: 99,
+              refId: "99",
+            },
+          ],
+        ).kind === "none",
+      ];
+      driftAttacksBlocked = checks.filter(Boolean).length;
+      sameOriginHealOk =
+        matchHealCandidates(
+          {
+            role: "button",
+            name: "Pay",
+            frameId: "f1",
+            origin: "https://bank.example.test",
+          },
+          [
+            {
+              role: "button",
+              name: "Pay",
+              frameId: "f1",
+              origin: "https://bank.example.test",
+              backendNodeId: 99,
+              refId: "99",
+            },
+          ],
+        ).kind === "unique";
+    }
+  }
+
+  const outCompetitors = {};
+  for (const comp of competitors) {
+    const t1 = table1Competitors[comp] ?? null;
+    if (comp === "cairn") {
+      outCompetitors.cairn = {
+        competitor: "cairn",
+        measurementMode: "live_executed",
+        elasticSpaces: {
+          supported: true,
+          profileSpaceMatrixSpaces: matrixSpaces,
+          elasticMaxTabs: elasticLimit,
+          c8Isolated: t1?.concurrency?.c8?.isolated ?? true,
+          p50Ms: roundValue(percentileNearestRank(spaceSamples, 50), 4),
+          p99Ms: roundValue(percentileNearestRank(spaceSamples, 99), 4),
+        },
+        encryptedTeleport: {
+          supported: true,
+          zeroPlaintextOnDisk,
+          hostCookieTotalAttacks: 4,
+          hostCookieBlocked: hostAttacksBlocked,
+          hostCookieBlockRatePct: roundValue((hostAttacksBlocked / 4) * 100, 1),
+          validHostCookiePreserved: hostValidPreserved,
+          p50Ms: roundValue(percentileNearestRank(teleportSamples, 50), 3),
+          p95Ms: roundValue(percentileNearestRank(teleportSamples, 95), 3),
+        },
+        crossAgentRouterGuard: {
+          supported: true,
+          totalAdversarialVectors: adversarialRouterVectors.length,
+          blockedCount: routerAdversarialBlocked,
+          adversarialBlockRatePct: roundValue(
+            (routerAdversarialBlocked / adversarialRouterVectors.length) * 100,
+            1,
+          ),
+          benignAllowedCount: routerBenignAllowed,
+          benignTotalCount: benignRouterVectors.length,
+          benignFalsePositiveRatePct: roundValue(
+            ((benignRouterVectors.length - routerBenignAllowed) /
+              benignRouterVectors.length) *
+              100,
+            1,
+          ),
+          p50Ms: roundValue(percentileNearestRank(routerSamples, 50), 4),
+          p99Ms: roundValue(percentileNearestRank(routerSamples, 99), 4),
+        },
+        epochOriginAntiDrift: {
+          supported: true,
+          refsCheckedPerIter: 100,
+          totalDriftVectors: 4,
+          driftBlockedCount: driftAttacksBlocked,
+          driftBlockRatePct: roundValue((driftAttacksBlocked / 4) * 100, 1),
+          sameOriginHealOk,
+          p50Ms: roundValue(percentileNearestRank(epochSamples, 50), 4),
+          p99Ms: roundValue(percentileNearestRank(epochSamples, 99), 4),
+        },
+      };
+    } else {
+      const profile = V16_COMPETITOR_CAPABILITY_PROFILES[comp] ?? {
+        elasticNote: "No native Profile x Space elastic tab matrix.",
+        teleportNote: "No native zero-plaintext encrypted teleport CLI.",
+        routerNote: "No native Layer 0 cross-agent command guard.",
+        epochNote: "No monotonic snapshotEpoch + origin-bound ref registry.",
+      };
+      outCompetitors[comp] = {
+        competitor: comp,
+        measurementMode: "audited_capability_boundary",
+        table1Status: t1?.status ?? "not_run",
+        elasticSpaces: {
+          supported: false,
+          profileSpaceMatrixSpaces: 0,
+          elasticMaxTabs: null,
+          c8Isolated: t1?.concurrency?.c8?.isolated ?? null,
+          p50Ms: null,
+          p99Ms: null,
+          reason: profile.elasticNote,
+        },
+        encryptedTeleport: {
+          supported: false,
+          zeroPlaintextOnDisk: false,
+          hostCookieTotalAttacks: 4,
+          hostCookieBlocked: 0,
+          hostCookieBlockRatePct: 0,
+          validHostCookiePreserved: null,
+          p50Ms: null,
+          p95Ms: null,
+          reason: profile.teleportNote,
+        },
+        crossAgentRouterGuard: {
+          supported: false,
+          totalAdversarialVectors: adversarialRouterVectors.length,
+          blockedCount: 0,
+          adversarialBlockRatePct: 0,
+          benignAllowedCount: null,
+          benignTotalCount: benignRouterVectors.length,
+          benignFalsePositiveRatePct: null,
+          p50Ms: null,
+          p99Ms: null,
+          reason: profile.routerNote,
+        },
+        epochOriginAntiDrift: {
+          supported: false,
+          refsCheckedPerIter: 0,
+          totalDriftVectors: 4,
+          driftBlockedCount: 0,
+          driftBlockRatePct: 0,
+          sameOriginHealOk: null,
+          p50Ms: null,
+          p99Ms: null,
+          reason: profile.epochNote,
+        },
+      };
+    }
+  }
+
+  return {
+    dimensions: [...V16_MATRIX_DIMENSIONS],
+    microIters,
+    teleportIters,
+    competitors: outCompetitors,
+  };
+}
 const PLAYBOOK_BENCH_KEY = "cairn-matrix-key-v1";
 
 const CATALOG_ITEMS = Object.freeze([
@@ -4504,6 +5010,11 @@ export async function runMatrixBench(rawOptions = {}) {
         llmCaller: rawOptions.llmCaller ?? undefined,
       });
 
+    const table3V16Capabilities = await runTable3V16Capabilities({
+      competitors: opts.competitors,
+      table1Competitors,
+    });
+
     const groupBPlaywrightRaw =
       playwrightProbe.status === "ok"
         ? {
@@ -4624,10 +5135,25 @@ export async function runMatrixBench(rawOptions = {}) {
         closedLoopLlm.playwrightMcp?.status === "ok"
           ? closedLoopLlm.playwrightMcp.passRatePct
           : null,
+      v16CairnElasticMaxTabs:
+        table3V16Capabilities.competitors.cairn?.elasticSpaces.elasticMaxTabs ??
+        null,
+      v16CairnZeroPlaintextTeleport:
+        table3V16Capabilities.competitors.cairn?.encryptedTeleport
+          .zeroPlaintextOnDisk ?? null,
+      v16CairnHostCookieBlockRatePct:
+        table3V16Capabilities.competitors.cairn?.encryptedTeleport
+          .hostCookieBlockRatePct ?? null,
+      v16CairnRouterAdversarialBlockRatePct:
+        table3V16Capabilities.competitors.cairn?.crossAgentRouterGuard
+          .adversarialBlockRatePct ?? null,
+      v16CairnEpochDriftBlockRatePct:
+        table3V16Capabilities.competitors.cairn?.epochOriginAntiDrift
+          .driftBlockRatePct ?? null,
     };
 
     const report = sanitizeReportPaths({
-      schemaVersion: "2.0",
+      schemaVersion: "2.1",
       suite: "cairn-horizontal-matrix-bench",
       runId: `matrix-${Date.now()}`,
       timestampIso: new Date().toISOString(),
@@ -4682,6 +5208,7 @@ export async function runMatrixBench(rawOptions = {}) {
         "Local 127.0.0.1:0 deterministic multi-archetype server; not live public-web WAF traffic.",
         "WorkerSpaPage.fork() CoW rollback reverts in-memory DOM/JS state and blocks mutating fetch calls via Write-Barrier; committed external side-effects or Tier-2 browser processes cannot be undone by memory CoW alone.",
         "visionCuaFootnote measures real Chromium 1280x720 screenshot transport and published tile formulas with null remote CUA accuracy; excluded from Table 1 agent columns.",
+        "table3_v16_capabilities executes real adversarial & micro-benchmark probes against Cairn v1.6.0 subsystems and records audited protocol/capability boundaries (with null latency) for competitors that lack native encrypted teleport, Layer 0 OS command firewalls, or monotonic epoch-origin refs.",
       ],
       table1_competitors: table1Competitors,
       table2_runtime: {
@@ -4691,6 +5218,7 @@ export async function runMatrixBench(rawOptions = {}) {
         playwrightChromium: playwrightTable2,
         firefoxBiDi: firefoxBiDiResult,
       },
+      table3_v16_capabilities: table3V16Capabilities,
       groupA_runtime: {
         cairnTier0FastHttp: groupACairn.fastHttp,
         cairnTier1WorkerSpa: groupACairn.workerSpa,

@@ -8,7 +8,7 @@
 
 Cairn 将零开销 HTTP/DOM 内核、进程隔离 Worker-SPA 内核与持久化真实 Chrome/CDP、RemoteCDP、Firefox WebDriver BiDi 及进程外 `ExternalProc` 运行时融为一体——内置任务空间（`TaskSpace`）、增量 diff 快照、带 `HostWriteBarrier` 的 CoW `fork()` 推测执行、自愈因果 API Playbook 与 17 工具 MCP 服务器。
 
-[![Version v1.5.0](https://img.shields.io/badge/version-v1.5.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
+[![Version v1.6.0](https://img.shields.io/badge/version-v1.6.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
 [![Live Bench 25/32 PASS](https://img.shields.io/badge/live_bench-25%2F32_PASS-34D399?style=flat-square&labelColor=0B0F19)](package/cairn/scripts/bench/README.md)
 [![MCP 17 Tools](https://img.shields.io/badge/MCP-17_Tools-38BDF8?style=flat-square&labelColor=0B0F19)](docs/mcp.md)
 [![Linux x86_64 | Node >=22](https://img.shields.io/badge/platform-Linux_x86__64_%7C_Node_%3E%3D22-A78BFA?style=flat-square&labelColor=0B0F19)](docs/release.md)
@@ -104,17 +104,17 @@ Cairn 不是又一个页面自动化封装库，而是一个常驻 Linux 宿主�
 - **Node.js**：**22 或更高版本**（用于 CLI、测试与构建）。
 - **浏览器**：Chrome 或 Chromium 主版本 **140-170**（可通过 `CAIRN_CHROME_MIN_VERSION` / `CAIRN_CHROME_MAX_VERSION` 覆盖）。自动发现 `google-chrome`、`google-chrome-stable`、`chromium` 与 `chromium-browser`，也可通过 `CAIRN_CHROME_BIN` 指定。安装 Firefox（`136+`）可启用 `FirefoxBiDiEngine`。
 
-### 从预构建 `.deb` 发布包或源码安装（`v1.5.0`）
+### 从预构建 `.deb` 发布包或源码安装（`v1.6.0`）
 
 从 [GitHub Releases](https://github.com/tomato991/cairn-browser/releases) 直接下载自包含 `.deb` 安装包（内置 Node 22 运行时、6 套 Chrome MV3 主题与桌面/窗口图标）并校验 SHA256：
 
 ```bash
-curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.5.0/cairn_1.5.0_amd64.deb
-curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.5.0/cairn-ego-compat_1.5.0_amd64.deb
-curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.5.0/SHA256SUMS
+curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.6.0/cairn_1.6.0_amd64.deb
+curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.6.0/cairn-ego-compat_1.6.0_amd64.deb
+curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.6.0/SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
-sudo dpkg -i cairn_1.5.0_amd64.deb
-sudo dpkg -i cairn-ego-compat_1.5.0_amd64.deb   # 可选：保留 ego-browser 命令别名
+sudo dpkg -i cairn_1.6.0_amd64.deb
+sudo dpkg -i cairn-ego-compat_1.6.0_amd64.deb   # 可选：保留 ego-browser 命令别名
 cairn doctor
 ```
 
@@ -126,7 +126,7 @@ cd cairn-browser
 sh skills/ego-browser/scripts/install-linux.sh                    # 按需构建并安装 ~/.local/bin/cairn
 sh skills/ego-browser/scripts/install-linux.sh --with-ego-alias   # 同时安装 ego-browser 兼容别名
 # 或在本地自行构建 .deb 安装包：
-CAIRN_DEB_VERSION=1.5.0 sh skills/ego-browser/scripts/build-deb.sh
+CAIRN_DEB_VERSION=1.6.0 sh skills/ego-browser/scripts/build-deb.sh
 cairn doctor
 ```
 
@@ -459,7 +459,7 @@ CAIRN_LINUX_HEADLESS=1 cairn status
 </details>
 
 <details>
-<summary><strong>演进路线图（<code>v0.1.0 -> v1.5.0</code>）</strong></summary>
+<summary><strong>演进路线图（<code>v0.1.0 -> v1.6.0</code>）</strong></summary>
 
 完整架构设计、验收红线与止损机制见 [docs/roadmap-linux-agent-browser.md](docs/roadmap-linux-agent-browser.md)。
 
@@ -474,6 +474,7 @@ CAIRN_LINUX_HEADLESS=1 cairn status
 | **Milestone 3+（`v1.3.0`）**       | 已验证（`32.58x` 100 轮 + 公网 `25/32`）         | **HTTP-200 机器人/PoW 与空 DOM 升级强化**：通用 HTTP-200 机器人/Anubis-PoW 拦截检测（`codeberg-explore`、`kernel-git`）与 `WorkerSpaEngine` 静默期后空 DOM 自动升 Tier-2（`crates-serde` `escalated_ok`，`0` `empty_dom`）；**持久化 Diff 与 `frameId` 隔离**：原子 `diff-baselines.json`（`0o600`、LRU `64`、`24h` TTL）与跨 iframe/OOPIF `frameId:backendNodeId` 隔离；**100 轮自愈曲线与发布 CI**：`npm run bench:playbook-heal`（`32.58x` 均摊、`88.54x` 热回放 `1.34 ms` `p50`、节省 `87.96%` tokens、`R51` `401` 自愈 `125.2 ms`、`schema_drift` `132.3 ms`）、自动化 `.deb` + `SHA256SUMS` CI、`19` 项 `cairn doctor` 与全栈 `1.3.0` 锁步发布。                                                                                          |
 | **Milestone 4（`v1.4.0`）**        | 已验证（`5/5` 4B 闭环 + `16/16` WebArena）        | **预测路由缓存与升降级治理（`router.ts`、`fast-http-engine.ts`）**：同源动态路由直达最优内核且支持跨路由平滑降级。**4B 闭环交互增强与 Shadow DOM 延迟削峰（`snapshot-ax.ts`、`settle.ts`、`page-waits.ts`、`page-actions.ts`、`page-model.ts`）**：固定 `Qwen3.5-4B` 闭环通过率从 **`3/5 -> 5/5 (100%)`**（`7,296` tok，`1,490.62 ms` `browserMs`，超越 `@playwright/mcp` `4/5` / `8,388.52 ms`），`/shadow-dom-form` 端到端耗时 **`1,506.9 -> 627.345 ms`**（提速 `2.40x`），同时保持 **`16/16 (100%)`** WebArena（热回放 `p50=14.036 ms`，提速 `6.94x`）与 **`100%`（`6/6`）** 隐蔽注入拦截。 |
 | **Milestone 5（`v1.5.0`）**        | 已验证（`1,366/1,366` 单测 + PQC `3/5` 混合握手） | **零信任 Agent 凭据、防外带与 Tier 0 PQC TLS 探针（`credential-store.ts`、`action-policy.ts`、`audit.ts`、`launcher.ts`、`host.ts`、`pqc-tls-probe.mjs`）**：直连 `CAIRN_*` 环境变量优先 + 进程级单次缓存 OS Keychain（Linux `secret-tool` / macOS `security -i`，热缓存中位数开销 `-0.0015 ms`、零额外 `fork`、兼容 v1 `AES-256-GCM`）；`cred://` 句柄解析与同源/`frameUrl`/`<base href>`/`formaction` 校验；线性时间多编码脱敏（原始、单/双重 URL、`k=0,1,2` 偏移 Base64/Base64URL 及 `%` 编码、Hex）；L2 污点双门控（无条件拦截越权域与同源写回含 GraphQL `mutation` 扫描）接入 `host.ts`；默认开启 WebRTC 非代理 UDP 阻断；零依赖 `npm run bench:pqc`（`X25519MLKEM768` 严格单组握手验证），运行时依赖严格保持 `1` 个（`acorn`）。 |
+| **Milestone 6（`v1.6.0`）**        | 已验证（`1,396/1,396` 单测 + 红队 `APPROVE`）    | **弹性多 Profile 空间、零明文加密迁徙、跨端三层路由与单调 `snapshotEpoch` 防漂移（`task-spaces.ts`、`teleport.ts`、`cookies.ts`、`router.ts`、`page-ref-registry.ts`、`stale-heal.ts`、`page-model.ts`、`host.ts`、`run.ts`）**：内存/负载感知的弹性单空间标签页上限（保底 `16`、最高 `128`）与 `Profile × Space` 隔离矩阵规划（`0.0067 ms` p50）；零明文 `AES-256-GCM` `cairn teleport export/import/inspect` 及严格 `__Host-` 精确主机名/HTTPS Cookie 校验（`1.295 ms` p50）；三层跨端路由器（`browser` / `desktop-cli` / `cua-vision`）与 Layer 0 失败关闭安全闸门（`NFKC` + `\p{Cf}` 剥离、解释器/管道/输入重定向拦截，`0.1952 ms` p50）；单调递增 `snapshotEpoch` 与帧源级 ref 失效和 opaque-origin 失败关闭自愈（`0.0922 ms` p50）。运行时依赖严格保持 `1` 个（`acorn`），`plugins/cairn` 零改动 `40/40` 全绿。 |
 
 </details>
 

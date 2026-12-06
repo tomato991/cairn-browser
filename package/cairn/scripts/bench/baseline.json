@@ -165,70 +165,70 @@
     "form": {
       "full_page": {
         "legacy": {
-          "chars": 2899,
-          "bytes": 2899,
+          "chars": 2894,
+          "bytes": 2894,
           "lines": 91,
           "refs": 70,
-          "tokens_v1": 1051,
-          "tokens_b4": 725
+          "tokens_v1": 1056,
+          "tokens_b4": 724
         },
         "full": {
-          "chars": 1698,
-          "bytes": 1698,
+          "chars": 1756,
+          "bytes": 1756,
           "lines": 54,
           "refs": 54,
-          "tokens_v1": 687,
-          "tokens_b4": 425
+          "tokens_v1": 726,
+          "tokens_b4": 439
         },
         "interactive": {
-          "chars": 731,
-          "bytes": 731,
+          "chars": 788,
+          "bytes": 788,
           "lines": 25,
           "refs": 25,
-          "tokens_v1": 348,
-          "tokens_b4": 183
+          "tokens_v1": 386,
+          "tokens_b4": 197
         },
         "text": {
-          "chars": 1138,
-          "bytes": 1138,
+          "chars": 1195,
+          "bytes": 1195,
           "lines": 37,
           "refs": 35,
-          "tokens_v1": 521,
-          "tokens_b4": 285
+          "tokens_v1": 559,
+          "tokens_b4": 299
         }
       },
       "only_within_viewport": {
         "legacy": {
-          "chars": 2549,
-          "bytes": 2549,
+          "chars": 2544,
+          "bytes": 2544,
           "lines": 85,
           "refs": 64,
-          "tokens_v1": 976,
-          "tokens_b4": 638
+          "tokens_v1": 981,
+          "tokens_b4": 636
         },
         "full": {
-          "chars": 1493,
-          "bytes": 1493,
+          "chars": 1540,
+          "bytes": 1540,
           "lines": 50,
           "refs": 49,
-          "tokens_v1": 646,
-          "tokens_b4": 374
+          "tokens_v1": 680,
+          "tokens_b4": 385
         },
         "interactive": {
-          "chars": 632,
-          "bytes": 632,
+          "chars": 678,
+          "bytes": 678,
           "lines": 22,
           "refs": 21,
-          "tokens_v1": 317,
-          "tokens_b4": 158
+          "tokens_v1": 350,
+          "tokens_b4": 170
         },
         "text": {
-          "chars": 947,
-          "bytes": 947,
+          "chars": 993,
+          "bytes": 993,
           "lines": 32,
           "refs": 31,
-          "tokens_v1": 459,
-          "tokens_b4": 237
+          "tokens_v1": 492,
+          "tokens_b4": 249
         }
       }
     },

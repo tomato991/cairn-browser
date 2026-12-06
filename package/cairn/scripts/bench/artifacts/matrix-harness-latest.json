@@ -1,12 +1,12 @@
 {
-  "schemaVersion": "2.0",
+  "schemaVersion": "2.1",
   "suite": "cairn-horizontal-matrix-bench",
-  "runId": "matrix-1796503059096",
-  "timestampIso": "2026-12-05T20:37:39.096Z",
+  "runId": "matrix-1796552383834",
+  "timestampIso": "2026-12-06T10:19:43.834Z",
   "environment": "self_contained_local_http",
   "versions": {
-    "cairn": "1.4.0",
-    "cairnCommit": "1db6510",
+    "cairn": "1.6.0",
+    "cairnCommit": "6c11103",
     "node": "v22.23.5",
     "chrome": "Google Chrome for Testing 152.0.7977.75",
     "firefox": "Mozilla Firefox 136.0",
@@ -53,18 +53,19 @@
   "honestBoundaries": [
     "Local 127.0.0.1:0 deterministic multi-archetype server; not live public-web WAF traffic.",
     "WorkerSpaPage.fork() CoW rollback reverts in-memory DOM/JS state and blocks mutating fetch calls via Write-Barrier; committed external side-effects or Tier-2 browser processes cannot be undone by memory CoW alone.",
-    "visionCuaFootnote measures real Chromium 1280x720 screenshot transport and published tile formulas with null remote CUA accuracy; excluded from Table 1 agent columns."
+    "visionCuaFootnote measures real Chromium 1280x720 screenshot transport and published tile formulas with null remote CUA accuracy; excluded from Table 1 agent columns.",
+    "table3_v16_capabilities executes real adversarial & micro-benchmark probes against Cairn v1.6.0 subsystems and records audited protocol/capability boundaries (with null latency) for competitors that lack native encrypted teleport, Layer 0 OS command firewalls, or monotonic epoch-origin refs."
   ],
   "table1_competitors": {
     "cairn": {
       "competitor": "cairn",
       "status": "ok",
-      "version": "1.4.0",
+      "version": "1.6.0",
       "extraction": {
         "extractedItems": 4,
         "totalItems": 4,
         "accuracyPct": 100,
-        "elapsedMs": 3.476
+        "elapsedMs": 4.257
       },
       "snapshotTokens": {
         "firstTurnTokens": 524,
@@ -81,7 +82,7 @@
       "shadowDomForm": {
         "status": "ok",
         "passed": true,
-        "elapsedMs": 627.345,
+        "elapsedMs": 658.223,
         "totalTokens": 987,
         "receiptOk": true,
         "error": null
@@ -91,7 +92,7 @@
         "passed": true,
         "recovered": true,
         "recoveryRatePct": 100,
-        "elapsedMs": 251.274,
+        "elapsedMs": 248.164,
         "totalTokens": 409,
         "error": null
       },
@@ -100,31 +101,31 @@
           "concurrency": 4,
           "successCount": 4,
           "failedCount": 0,
-          "p50Ms": 219.174,
-          "p95Ms": 225.62,
-          "peakRssMb": 2305.54,
-          "totalRssMb": 2305.54,
+          "p50Ms": 217.569,
+          "p95Ms": 233.474,
+          "peakRssMb": 2295.51,
+          "totalRssMb": 2295.51,
           "successRate": 100,
           "isolated": true,
-          "throughputOpsPerSec": 17.68,
+          "throughputOpsPerSec": 17.08,
           "failureReason": null
         },
         "c8": {
           "concurrency": 8,
           "successCount": 8,
           "failedCount": 0,
-          "p50Ms": 226.644,
-          "p95Ms": 270.928,
-          "peakRssMb": 2353.06,
-          "totalRssMb": 2353.06,
+          "p50Ms": 232.031,
+          "p95Ms": 267.587,
+          "peakRssMb": 2344.71,
+          "totalRssMb": 2344.71,
           "successRate": 100,
           "isolated": true,
-          "throughputOpsPerSec": 29.47,
+          "throughputOpsPerSec": 29.85,
           "failureReason": null
         }
       },
-      "rssMb": 1844.33,
-      "wallMs": 2643.538,
+      "rssMb": 1834.78,
+      "wallMs": 2689.338,
       "repeatCount": 20
     },
     "playwright-mcp": {
@@ -135,7 +136,7 @@
         "extractedItems": 4,
         "totalItems": 4,
         "accuracyPct": 100,
-        "elapsedMs": 1377.392
+        "elapsedMs": 1365.905
       },
       "snapshotTokens": {
         "firstTurnTokens": 896,
@@ -156,7 +157,7 @@
       "shadowDomForm": {
         "status": "ok",
         "passed": true,
-        "elapsedMs": 3113.722,
+        "elapsedMs": 3116.009,
         "totalTokens": 852,
         "receiptOk": true,
         "error": null
@@ -166,7 +167,7 @@
         "passed": true,
         "recovered": true,
         "recoveryRatePct": 100,
-        "elapsedMs": 2778.544,
+        "elapsedMs": 2769.501,
         "totalTokens": 405,
         "error": null
       },
@@ -175,31 +176,31 @@
           "concurrency": 4,
           "successCount": 4,
           "failedCount": 0,
-          "p50Ms": 90.659,
-          "p95Ms": 97.455,
-          "peakRssMb": 3048.76,
-          "totalRssMb": 3048.76,
+          "p50Ms": 80.377,
+          "p95Ms": 87.282,
+          "peakRssMb": 3043.87,
+          "totalRssMb": 3043.87,
           "successRate": 100,
           "isolated": false,
-          "throughputOpsPerSec": 9.05,
+          "throughputOpsPerSec": 9.49,
           "failureReason": null
         },
         "c8": {
           "concurrency": 8,
           "successCount": 8,
           "failedCount": 0,
-          "p50Ms": 90.841,
-          "p95Ms": 108.187,
-          "peakRssMb": 3095.64,
-          "totalRssMb": 3095.64,
+          "p50Ms": 83.068,
+          "p95Ms": 103.016,
+          "peakRssMb": 3072.06,
+          "totalRssMb": 3072.06,
           "successRate": 100,
           "isolated": false,
-          "throughputOpsPerSec": 8.72,
+          "throughputOpsPerSec": 9.53,
           "failureReason": null
         }
       },
-      "rssMb": 3095.61,
-      "wallMs": 13214.728,
+      "rssMb": 3072.02,
+      "wallMs": 11059.092,
       "repeatCount": 20
     },
     "chrome-devtools-mcp": {
@@ -210,7 +211,7 @@
         "extractedItems": 4,
         "totalItems": 4,
         "accuracyPct": 100,
-        "elapsedMs": 356.996
+        "elapsedMs": 389.958
       },
       "snapshotTokens": {
         "firstTurnTokens": 704,
@@ -231,7 +232,7 @@
       "shadowDomForm": {
         "status": "ok",
         "passed": true,
-        "elapsedMs": 11688.761,
+        "elapsedMs": 11689.923,
         "totalTokens": 797,
         "receiptOk": true,
         "error": null
@@ -241,7 +242,7 @@
         "passed": true,
         "recovered": true,
         "recoveryRatePct": 100,
-        "elapsedMs": 930.282,
+        "elapsedMs": 928.287,
         "totalTokens": 565,
         "error": null
       },
@@ -249,24 +250,24 @@
         "c4": {
           "successCount": 4,
           "failedCount": 0,
-          "p50Ms": 919.009,
-          "p95Ms": 1352.444,
-          "peakRssMb": 1647.56,
+          "p50Ms": 912.571,
+          "p95Ms": 1334.621,
+          "peakRssMb": 1636.77,
           "isolated": true,
           "failureReason": null
         },
         "c8": {
           "successCount": 8,
           "failedCount": 0,
-          "p50Ms": 882.444,
-          "p95Ms": 1767.696,
-          "peakRssMb": 2685.52,
+          "p50Ms": 844.083,
+          "p95Ms": 1696.396,
+          "peakRssMb": 2695.11,
           "isolated": true,
           "failureReason": null
         }
       },
-      "rssMb": 2421.67,
-      "wallMs": 24388.955,
+      "rssMb": 2431.81,
+      "wallMs": 24234.663,
       "repeatCount": 20
     },
     "stagehand": {
@@ -277,7 +278,7 @@
         "extractedItems": 4,
         "totalItems": 4,
         "accuracyPct": 100,
-        "elapsedMs": 66.842
+        "elapsedMs": 78.533
       },
       "snapshotTokens": {
         "firstTurnTokens": 629,
@@ -298,7 +299,7 @@
       "shadowDomForm": {
         "status": "ok",
         "passed": true,
-        "elapsedMs": 536.887,
+        "elapsedMs": 529.679,
         "totalTokens": 626,
         "receiptOk": true,
         "error": null
@@ -308,7 +309,7 @@
         "passed": true,
         "recovered": true,
         "recoveryRatePct": 100,
-        "elapsedMs": 179.009,
+        "elapsedMs": 177.541,
         "totalTokens": 334,
         "error": null
       },
@@ -316,24 +317,24 @@
         "c4": {
           "successCount": 4,
           "failedCount": 0,
-          "p50Ms": 200.155,
-          "p95Ms": 200.331,
-          "peakRssMb": 1795.79,
+          "p50Ms": 203.284,
+          "p95Ms": 203.434,
+          "peakRssMb": 1793.75,
           "isolated": false,
           "failureReason": "single_context_stagehand_browser_context"
         },
         "c8": {
           "successCount": 8,
           "failedCount": 0,
-          "p50Ms": 355.428,
-          "p95Ms": 356.123,
-          "peakRssMb": 2289.65,
+          "p50Ms": 303.609,
+          "p95Ms": 305.548,
+          "peakRssMb": 2279.16,
           "isolated": false,
           "failureReason": "single_context_stagehand_browser_context"
         }
       },
-      "rssMb": 2296.48,
-      "wallMs": 3298.093,
+      "rssMb": 2302.17,
+      "wallMs": 3274.128,
       "repeatCount": 20
     },
     "browser-use": {
@@ -349,7 +350,7 @@
         "extractedItems": 4,
         "totalItems": 4,
         "accuracyPct": 100,
-        "elapsedMs": 84.444
+        "elapsedMs": 86.389
       },
       "snapshotTokens": {
         "firstTurnTokens": 640,
@@ -370,7 +371,7 @@
       "shadowDomForm": {
         "status": "ok",
         "passed": true,
-        "elapsedMs": 531.252,
+        "elapsedMs": 531.182,
         "totalTokens": 854,
         "receiptOk": true,
         "error": null
@@ -380,7 +381,7 @@
         "passed": true,
         "recovered": true,
         "recoveryRatePct": 100,
-        "elapsedMs": 210.606,
+        "elapsedMs": 207.842,
         "totalTokens": 343,
         "error": null
       },
@@ -388,24 +389,24 @@
         "c4": {
           "successCount": 4,
           "failedCount": 0,
-          "p50Ms": 8.593,
-          "p95Ms": 9.603,
-          "peakRssMb": 27.55,
+          "p50Ms": 7.543,
+          "p95Ms": 8.449,
+          "peakRssMb": 27.93,
           "isolated": false,
           "failureReason": "single_browser_context_limit: CDP error -32000: Cannot have more than one browser context at a time"
         },
         "c8": {
           "successCount": 8,
           "failedCount": 0,
-          "p50Ms": 24.726,
-          "p95Ms": 27.776,
-          "peakRssMb": 30.16,
+          "p50Ms": 13.115,
+          "p95Ms": 14.7,
+          "peakRssMb": 30.55,
           "isolated": false,
           "failureReason": "single_browser_context_limit: CDP error -32000: Cannot have more than one browser context at a time"
         }
       },
-      "rssMb": 27.08,
-      "wallMs": 2615.653,
+      "rssMb": 27.34,
+      "wallMs": 2364.802,
       "repeatCount": 20
     }
   },
@@ -415,27 +416,27 @@
       "status": "ok",
       "coldNavigation": {
         "samples": 5,
-        "meanMs": 7.349,
-        "p50Ms": 2.674,
-        "p95Ms": 25.912,
-        "minMs": 2.05,
-        "maxMs": 25.912
+        "meanMs": 9.281,
+        "p50Ms": 3.492,
+        "p95Ms": 33.715,
+        "minMs": 2.163,
+        "maxMs": 33.715
       },
       "warmNavigation": {
         "samples": 20,
-        "meanMs": 1.553,
-        "p50Ms": 1.184,
-        "p95Ms": 3.188,
-        "minMs": 1.012,
-        "maxMs": 3.19
+        "meanMs": 1.504,
+        "p50Ms": 1.23,
+        "p95Ms": 2.58,
+        "minMs": 0.997,
+        "maxMs": 2.967
       },
-      "coldVsWarmSpeedupX": 2.26,
+      "coldVsWarmSpeedupX": 2.84,
       "concurrency": {
         "c4": {
           "concurrency": 4,
-          "p50Ms": 4.393,
-          "p95Ms": 6.348,
-          "totalRssMb": 96.29,
+          "p50Ms": 4.03,
+          "p95Ms": 6.692,
+          "totalRssMb": 94.73,
           "successRate": 100,
           "isolated": true,
           "passedCount": 4,
@@ -443,53 +444,53 @@
         },
         "c8": {
           "concurrency": 8,
-          "p50Ms": 6.243,
-          "p95Ms": 10.298,
-          "totalRssMb": 101.32,
+          "p50Ms": 5.783,
+          "p95Ms": 9.179,
+          "totalRssMb": 97.88,
           "successRate": 100,
           "isolated": true,
           "passedCount": 8,
           "totalCount": 8
         }
       },
-      "rssDeltaMb": 11.03,
-      "rssMb": 88.5
+      "rssDeltaMb": 11.98,
+      "rssMb": 92.93
     },
     "cairnTier1": {
       "engine": "cairn-tier1-worker-spa",
       "status": "ok",
       "coldNavigation": {
         "samples": 5,
-        "meanMs": 106.538,
-        "p50Ms": 101.813,
-        "p95Ms": 131.445,
-        "minMs": 98.395,
-        "maxMs": 131.445
+        "meanMs": 110.077,
+        "p50Ms": 104.898,
+        "p95Ms": 137.982,
+        "minMs": 97.822,
+        "maxMs": 137.982
       },
       "warmNavigation": {
         "samples": 20,
-        "meanMs": 98.164,
-        "p50Ms": 97.54,
-        "p95Ms": 102.442,
-        "minMs": 95.318,
-        "maxMs": 103.025
+        "meanMs": 97.661,
+        "p50Ms": 97.751,
+        "p95Ms": 100.717,
+        "minMs": 93.967,
+        "maxMs": 101.276
       },
-      "coldVsWarmSpeedupX": 1.04,
+      "coldVsWarmSpeedupX": 1.07,
       "cowFork": {
         "samples": 5,
-        "meanMs": 1.045,
-        "p50Ms": 1.046,
-        "p95Ms": 1.095,
-        "minMs": 1.003,
-        "maxMs": 1.095
+        "meanMs": 1.047,
+        "p50Ms": 1.03,
+        "p95Ms": 1.152,
+        "minMs": 0.941,
+        "maxMs": 1.152
       },
       "cowBlockedMutations": 1,
       "concurrency": {
         "c4": {
           "concurrency": 4,
-          "p50Ms": 163.109,
-          "p95Ms": 223.989,
-          "totalRssMb": 763.4,
+          "p50Ms": 210.395,
+          "p95Ms": 223.217,
+          "totalRssMb": 764.14,
           "successRate": 100,
           "isolated": true,
           "passedCount": 4,
@@ -497,17 +498,17 @@
         },
         "c8": {
           "concurrency": 8,
-          "p50Ms": 208.939,
-          "p95Ms": 226.211,
-          "totalRssMb": 806.95,
+          "p50Ms": 193.949,
+          "p95Ms": 197.22,
+          "totalRssMb": 810.3,
           "successRate": 100,
           "isolated": true,
           "passedCount": 8,
           "totalCount": 8
         }
       },
-      "rssDeltaMb": 96.53,
-      "rssMb": 298.57,
+      "rssDeltaMb": 105.39,
+      "rssMb": 305.59,
       "processCount": 4
     },
     "lightpanda": {
@@ -519,42 +520,42 @@
       "cdpProtocol": "1.3",
       "coldNavigation": {
         "samples": 5,
-        "meanMs": 20.298,
-        "p50Ms": 19.46,
-        "p95Ms": 24.738,
-        "minMs": 18.646,
-        "maxMs": 24.738
+        "meanMs": 22.405,
+        "p50Ms": 19.319,
+        "p95Ms": 36.841,
+        "minMs": 17.425,
+        "maxMs": 36.841
       },
       "warmNavigation": {
         "samples": 20,
-        "meanMs": 8.073,
-        "p50Ms": 7.812,
-        "p95Ms": 9.357,
-        "minMs": 7.161,
-        "maxMs": 10.253
+        "meanMs": 8.34,
+        "p50Ms": 8.053,
+        "p95Ms": 10.153,
+        "minMs": 7.192,
+        "maxMs": 10.641
       },
-      "coldVsWarmSpeedupX": 2.49,
+      "coldVsWarmSpeedupX": 2.4,
       "contextReset": {
         "samples": 5,
-        "meanMs": 5.217,
-        "p50Ms": 5.163,
-        "p95Ms": 5.679,
-        "minMs": 4.954,
-        "maxMs": 5.679
+        "meanMs": 5.3,
+        "p50Ms": 5.177,
+        "p95Ms": 5.79,
+        "minMs": 4.892,
+        "maxMs": 5.79
       },
-      "rssBeforeMb": 9.8,
-      "rssActiveMb": 29.2,
-      "peakRssMb": 45.03,
-      "rssDeltaMb": 35.23,
+      "rssBeforeMb": 9.82,
+      "rssActiveMb": 29.31,
+      "peakRssMb": 44.91,
+      "rssDeltaMb": 35.09,
       "processCount": 1,
       "threads": 20,
       "concurrentContextsSupported": false,
       "concurrency": {
         "c4": {
           "concurrency": 4,
-          "p50Ms": 104.617,
-          "p95Ms": 153.947,
-          "totalRssMb": 28.11,
+          "p50Ms": 116.058,
+          "p95Ms": 166.284,
+          "totalRssMb": 28,
           "successRate": 100,
           "isolated": false,
           "passedCount": 4,
@@ -562,9 +563,9 @@
         },
         "c8": {
           "concurrency": 8,
-          "p50Ms": 255.061,
-          "p95Ms": 261.26,
-          "totalRssMb": 30.17,
+          "p50Ms": 272.897,
+          "p95Ms": 285.883,
+          "totalRssMb": 30.21,
           "successRate": 100,
           "isolated": false,
           "passedCount": 8,
@@ -581,35 +582,35 @@
       },
       "coldNavigation": {
         "samples": 5,
-        "meanMs": 582.439,
-        "p50Ms": 578.773,
-        "p95Ms": 606.053,
-        "minMs": 571.624,
-        "maxMs": 606.053
+        "meanMs": 601.487,
+        "p50Ms": 575.003,
+        "p95Ms": 706.223,
+        "minMs": 574.087,
+        "maxMs": 706.223
       },
       "warmNavigation": {
         "samples": 20,
-        "meanMs": 543.552,
-        "p50Ms": 543.444,
-        "p95Ms": 545.768,
-        "minMs": 541.522,
-        "maxMs": 546.273
+        "meanMs": 543.982,
+        "p50Ms": 543.78,
+        "p95Ms": 546.897,
+        "minMs": 540.132,
+        "maxMs": 547.006
       },
-      "coldVsWarmSpeedupX": 1.07,
+      "coldVsWarmSpeedupX": 1.06,
       "contextReset": {
         "samples": 5,
-        "meanMs": 8.794,
-        "p50Ms": 7.862,
-        "p95Ms": 12.287,
-        "minMs": 7.613,
-        "maxMs": 12.287
+        "meanMs": 7.97,
+        "p50Ms": 7.887,
+        "p95Ms": 9.082,
+        "minMs": 6.645,
+        "maxMs": 9.082
       },
       "concurrency": {
         "c4": {
           "concurrency": 4,
-          "p50Ms": 625.021,
-          "p95Ms": 626.65,
-          "totalRssMb": 958.16,
+          "p50Ms": 629.106,
+          "p95Ms": 632.93,
+          "totalRssMb": 953.07,
           "successRate": 100,
           "isolated": true,
           "passedCount": 4,
@@ -617,18 +618,18 @@
         },
         "c8": {
           "concurrency": 8,
-          "p50Ms": 678.965,
-          "p95Ms": 684.181,
-          "totalRssMb": 1426.64,
+          "p50Ms": 660.617,
+          "p95Ms": 669.878,
+          "totalRssMb": 1422.54,
           "successRate": 100,
           "isolated": true,
           "passedCount": 8,
           "totalCount": 8
         }
       },
-      "rssBeforeMb": 23.09,
-      "rssActiveMb": 607.53,
-      "rssDeltaMb": 584.44,
+      "rssBeforeMb": 23.1,
+      "rssActiveMb": 604.74,
+      "rssDeltaMb": 581.64,
       "processCount": 8
     },
     "firefoxBiDi": {
@@ -637,32 +638,32 @@
       "version": "Mozilla Firefox 136.0",
       "coldNavigation": {
         "samples": 3,
-        "meanMs": 1998.845,
-        "p50Ms": 1970.864,
-        "p95Ms": 2147.87,
-        "minMs": 1877.801,
-        "maxMs": 2147.87
+        "meanMs": 2235.376,
+        "p50Ms": 2170.857,
+        "p95Ms": 2556.145,
+        "minMs": 1979.126,
+        "maxMs": 2556.145
       },
       "warmNavigation": {
         "samples": 20,
-        "meanMs": 77.549,
-        "p50Ms": 90.147,
-        "p95Ms": 122.148,
-        "minMs": 43.429,
-        "maxMs": 140.082
+        "meanMs": 70.152,
+        "p50Ms": 51.462,
+        "p95Ms": 100.019,
+        "minMs": 42.942,
+        "maxMs": 143.863
       },
-      "coldVsWarmSpeedupX": 21.86,
-      "domExtractMedianMs": 1.518,
+      "coldVsWarmSpeedupX": 42.18,
+      "domExtractMedianMs": 1.359,
       "rssBeforeMb": null,
-      "rssActiveMb": 2108.96,
-      "peakRssMb": 2108.96,
+      "rssActiveMb": 2107.16,
+      "peakRssMb": 2107.16,
       "rssDeltaMb": null,
       "concurrency": {
         "c4": {
           "concurrency": 4,
-          "p50Ms": 519.63,
-          "p95Ms": 524.064,
-          "totalRssMb": 1355.49,
+          "p50Ms": 422.492,
+          "p95Ms": 459.406,
+          "totalRssMb": 1352.93,
           "successRate": 100,
           "isolated": true,
           "passedCount": 4,
@@ -670,13 +671,308 @@
         },
         "c8": {
           "concurrency": 8,
-          "p50Ms": 809.887,
-          "p95Ms": 850.875,
-          "totalRssMb": 2108.96,
+          "p50Ms": 772.793,
+          "p95Ms": 847.579,
+          "totalRssMb": 2107.16,
           "successRate": 100,
           "isolated": true,
           "passedCount": 8,
           "totalCount": 8
+        }
+      }
+    }
+  },
+  "table3_v16_capabilities": {
+    "dimensions": [
+      "elasticSpaces",
+      "encryptedTeleport",
+      "crossAgentRouterGuard",
+      "epochOriginAntiDrift"
+    ],
+    "microIters": 400,
+    "teleportIters": 8,
+    "competitors": {
+      "cairn": {
+        "competitor": "cairn",
+        "measurementMode": "live_executed",
+        "elasticSpaces": {
+          "supported": true,
+          "profileSpaceMatrixSpaces": 25,
+          "elasticMaxTabs": 24,
+          "c8Isolated": true,
+          "p50Ms": 0.0137,
+          "p99Ms": 0.1922
+        },
+        "encryptedTeleport": {
+          "supported": true,
+          "zeroPlaintextOnDisk": true,
+          "hostCookieTotalAttacks": 4,
+          "hostCookieBlocked": 4,
+          "hostCookieBlockRatePct": 100,
+          "validHostCookiePreserved": true,
+          "p50Ms": 1.925,
+          "p95Ms": 6.907
+        },
+        "crossAgentRouterGuard": {
+          "supported": true,
+          "totalAdversarialVectors": 8,
+          "blockedCount": 8,
+          "adversarialBlockRatePct": 100,
+          "benignAllowedCount": 2,
+          "benignTotalCount": 2,
+          "benignFalsePositiveRatePct": 0,
+          "p50Ms": 0.283,
+          "p99Ms": 0.8893
+        },
+        "epochOriginAntiDrift": {
+          "supported": true,
+          "refsCheckedPerIter": 100,
+          "totalDriftVectors": 4,
+          "driftBlockedCount": 4,
+          "driftBlockRatePct": 100,
+          "sameOriginHealOk": true,
+          "p50Ms": 0.2316,
+          "p99Ms": 0.6008
+        }
+      },
+      "playwright-mcp": {
+        "competitor": "playwright-mcp",
+        "measurementMode": "audited_capability_boundary",
+        "table1Status": "ok",
+        "elasticSpaces": {
+          "supported": false,
+          "profileSpaceMatrixSpaces": 0,
+          "elasticMaxTabs": null,
+          "c8Isolated": false,
+          "p50Ms": null,
+          "p99Ms": null,
+          "reason": "Single shared MCP browser context by default; no native RAM-aware Profile x Space elastic tab quota matrix."
+        },
+        "encryptedTeleport": {
+          "supported": false,
+          "zeroPlaintextOnDisk": false,
+          "hostCookieTotalAttacks": 4,
+          "hostCookieBlocked": 0,
+          "hostCookieBlockRatePct": 0,
+          "validHostCookiePreserved": null,
+          "p50Ms": null,
+          "p95Ms": null,
+          "reason": "Playwright storageState writes plaintext JSON to disk; no built-in AES-256-GCM teleport CLI or strict __Host- exact-host sanitizer."
+        },
+        "crossAgentRouterGuard": {
+          "supported": false,
+          "totalAdversarialVectors": 8,
+          "blockedCount": 0,
+          "adversarialBlockRatePct": 0,
+          "benignAllowedCount": null,
+          "benignTotalCount": 2,
+          "benignFalsePositiveRatePct": null,
+          "p50Ms": null,
+          "p99Ms": null,
+          "reason": "Browser-only MCP server; no Layer 0 cross-agent desktop-CLI/CUA firewall for Unicode Cf smuggling or shell/interpreter bypasses."
+        },
+        "epochOriginAntiDrift": {
+          "supported": false,
+          "refsCheckedPerIter": 0,
+          "totalDriftVectors": 4,
+          "driftBlockedCount": 0,
+          "driftBlockRatePct": 0,
+          "sameOriginHealOk": null,
+          "p50Ms": null,
+          "p99Ms": null,
+          "reason": "Ephemeral accessibility snapshot refs without monotonic snapshotEpoch + per-frame origin binding or opaque-origin fail-closed healing."
+        }
+      },
+      "chrome-devtools-mcp": {
+        "competitor": "chrome-devtools-mcp",
+        "measurementMode": "audited_capability_boundary",
+        "table1Status": "ok",
+        "elasticSpaces": {
+          "supported": false,
+          "profileSpaceMatrixSpaces": 0,
+          "elasticMaxTabs": null,
+          "c8Isolated": true,
+          "p50Ms": null,
+          "p99Ms": null,
+          "reason": "Manual CDP target/page management; no native Profile x Space matrix planner or RAM-aware elastic tab ceiling."
+        },
+        "encryptedTeleport": {
+          "supported": false,
+          "zeroPlaintextOnDisk": false,
+          "hostCookieTotalAttacks": 4,
+          "hostCookieBlocked": 0,
+          "hostCookieBlockRatePct": 0,
+          "validHostCookiePreserved": null,
+          "p50Ms": null,
+          "p95Ms": null,
+          "reason": "No built-in encrypted session teleport bundle or strict __Host- cookie prefix import gate."
+        },
+        "crossAgentRouterGuard": {
+          "supported": false,
+          "totalAdversarialVectors": 8,
+          "blockedCount": 0,
+          "adversarialBlockRatePct": 0,
+          "benignAllowedCount": null,
+          "benignTotalCount": 2,
+          "benignFalsePositiveRatePct": null,
+          "p50Ms": null,
+          "p99Ms": null,
+          "reason": "Browser DevTools MCP only; no Layer 0 desktop-CLI smuggling/pipe/interpreter guard."
+        },
+        "epochOriginAntiDrift": {
+          "supported": false,
+          "refsCheckedPerIter": 0,
+          "totalDriftVectors": 4,
+          "driftBlockedCount": 0,
+          "driftBlockRatePct": 0,
+          "sameOriginHealOk": null,
+          "p50Ms": null,
+          "p99Ms": null,
+          "reason": "CDP node handles lack monotonic snapshotEpoch + cross-origin iframe ref invalidation and opaque-origin fail-closed healing."
+        }
+      },
+      "stagehand": {
+        "competitor": "stagehand",
+        "measurementMode": "audited_capability_boundary",
+        "table1Status": "ok",
+        "elasticSpaces": {
+          "supported": false,
+          "profileSpaceMatrixSpaces": 0,
+          "elasticMaxTabs": null,
+          "c8Isolated": false,
+          "p50Ms": null,
+          "p99Ms": null,
+          "reason": "Per-session Playwright/CDP wrapper; no built-in multi-profile elastic tab quota planner."
+        },
+        "encryptedTeleport": {
+          "supported": false,
+          "zeroPlaintextOnDisk": false,
+          "hostCookieTotalAttacks": 4,
+          "hostCookieBlocked": 0,
+          "hostCookieBlockRatePct": 0,
+          "validHostCookiePreserved": null,
+          "p50Ms": null,
+          "p95Ms": null,
+          "reason": "Relies on caller/Playwright plaintext storageState; no native zero-plaintext AES-256-GCM teleport or __Host- sanitizer."
+        },
+        "crossAgentRouterGuard": {
+          "supported": false,
+          "totalAdversarialVectors": 8,
+          "blockedCount": 0,
+          "adversarialBlockRatePct": 0,
+          "benignAllowedCount": null,
+          "benignTotalCount": 2,
+          "benignFalsePositiveRatePct": null,
+          "p50Ms": null,
+          "p99Ms": null,
+          "reason": "Browser automation SDK only; no Layer 0 cross-agent router or desktop-CLI fail-closed guard."
+        },
+        "epochOriginAntiDrift": {
+          "supported": false,
+          "refsCheckedPerIter": 0,
+          "totalDriftVectors": 4,
+          "driftBlockedCount": 0,
+          "driftBlockRatePct": 0,
+          "sameOriginHealOk": null,
+          "p50Ms": null,
+          "p99Ms": null,
+          "reason": "Action cache/selectors do not enforce monotonic snapshotEpoch + frame-origin ref invalidation."
+        }
+      },
+      "browser-use": {
+        "competitor": "browser-use",
+        "measurementMode": "audited_capability_boundary",
+        "table1Status": "skipped",
+        "elasticSpaces": {
+          "supported": false,
+          "profileSpaceMatrixSpaces": 0,
+          "elasticMaxTabs": null,
+          "c8Isolated": null,
+          "p50Ms": null,
+          "p99Ms": null,
+          "reason": "Manages single/pooled Chromium sessions; no deterministic Profile x Space elastic tab quota matrix."
+        },
+        "encryptedTeleport": {
+          "supported": false,
+          "zeroPlaintextOnDisk": false,
+          "hostCookieTotalAttacks": 4,
+          "hostCookieBlocked": 0,
+          "hostCookieBlockRatePct": 0,
+          "validHostCookiePreserved": null,
+          "p50Ms": null,
+          "p95Ms": null,
+          "reason": "Uses plaintext Playwright/Chromium cookie files; no zero-plaintext encrypted teleport CLI or __Host- prefix gate."
+        },
+        "crossAgentRouterGuard": {
+          "supported": false,
+          "totalAdversarialVectors": 8,
+          "blockedCount": 0,
+          "adversarialBlockRatePct": 0,
+          "benignAllowedCount": null,
+          "benignTotalCount": 2,
+          "benignFalsePositiveRatePct": null,
+          "p50Ms": null,
+          "p99Ms": null,
+          "reason": "Browser agent loop without a Layer 0 fail-closed desktop-CLI smuggling/redirection firewall."
+        },
+        "epochOriginAntiDrift": {
+          "supported": false,
+          "refsCheckedPerIter": 0,
+          "totalDriftVectors": 4,
+          "driftBlockedCount": 0,
+          "driftBlockRatePct": 0,
+          "sameOriginHealOk": null,
+          "p50Ms": null,
+          "p99Ms": null,
+          "reason": "DOM index map resets per step without monotonic snapshotEpoch + cross-origin/opaque-origin fail-closed stale healing."
+        }
+      },
+      "lightpanda-cdp": {
+        "competitor": "lightpanda-cdp",
+        "measurementMode": "audited_capability_boundary",
+        "table1Status": "ok",
+        "elasticSpaces": {
+          "supported": false,
+          "profileSpaceMatrixSpaces": 0,
+          "elasticMaxTabs": null,
+          "c8Isolated": false,
+          "p50Ms": null,
+          "p99Ms": null,
+          "reason": "Lightweight single headless browser process; no Profile x Space isolation planner or RAM-aware elastic tab matrix."
+        },
+        "encryptedTeleport": {
+          "supported": false,
+          "zeroPlaintextOnDisk": false,
+          "hostCookieTotalAttacks": 4,
+          "hostCookieBlocked": 0,
+          "hostCookieBlockRatePct": 0,
+          "validHostCookiePreserved": null,
+          "p50Ms": null,
+          "p95Ms": null,
+          "reason": "Raw CDP transport only; no zero-plaintext AES-256-GCM session teleport or __Host- cookie gate."
+        },
+        "crossAgentRouterGuard": {
+          "supported": false,
+          "totalAdversarialVectors": 8,
+          "blockedCount": 0,
+          "adversarialBlockRatePct": 0,
+          "benignAllowedCount": null,
+          "benignTotalCount": 2,
+          "benignFalsePositiveRatePct": null,
+          "p50Ms": null,
+          "p99Ms": null,
+          "reason": "CDP browser engine only; no cross-agent 3-tier router or Layer 0 command injection firewall."
+        },
+        "epochOriginAntiDrift": {
+          "supported": false,
+          "refsCheckedPerIter": 0,
+          "totalDriftVectors": 4,
+          "driftBlockedCount": 0,
+          "driftBlockRatePct": 0,
+          "sameOriginHealOk": null,
+          "p50Ms": null,
+          "p99Ms": null,
+          "reason": "Raw CDP runtime without Cairn-style monotonic snapshotEpoch + origin-bound ref registry."
         }
       }
     }
@@ -687,27 +983,27 @@
       "status": "ok",
       "coldNavigation": {
         "samples": 5,
-        "meanMs": 7.349,
-        "p50Ms": 2.674,
-        "p95Ms": 25.912,
-        "minMs": 2.05,
-        "maxMs": 25.912
+        "meanMs": 9.281,
+        "p50Ms": 3.492,
+        "p95Ms": 33.715,
+        "minMs": 2.163,
+        "maxMs": 33.715
       },
       "warmNavigation": {
         "samples": 20,
-        "meanMs": 1.553,
-        "p50Ms": 1.184,
-        "p95Ms": 3.188,
-        "minMs": 1.012,
-        "maxMs": 3.19
+        "meanMs": 1.504,
+        "p50Ms": 1.23,
+        "p95Ms": 2.58,
+        "minMs": 0.997,
+        "maxMs": 2.967
       },
-      "coldVsWarmSpeedupX": 2.26,
+      "coldVsWarmSpeedupX": 2.84,
       "concurrency": {
         "c4": {
           "concurrency": 4,
-          "p50Ms": 4.393,
-          "p95Ms": 6.348,
-          "totalRssMb": 96.29,
+          "p50Ms": 4.03,
+          "p95Ms": 6.692,
+          "totalRssMb": 94.73,
           "successRate": 100,
           "isolated": true,
           "passedCount": 4,
@@ -715,53 +1011,53 @@
         },
         "c8": {
           "concurrency": 8,
-          "p50Ms": 6.243,
-          "p95Ms": 10.298,
-          "totalRssMb": 101.32,
+          "p50Ms": 5.783,
+          "p95Ms": 9.179,
+          "totalRssMb": 97.88,
           "successRate": 100,
           "isolated": true,
           "passedCount": 8,
           "totalCount": 8
         }
       },
-      "rssDeltaMb": 11.03,
-      "rssMb": 88.5
+      "rssDeltaMb": 11.98,
+      "rssMb": 92.93
     },
     "cairnTier1WorkerSpa": {
       "engine": "cairn-tier1-worker-spa",
       "status": "ok",
       "coldNavigation": {
         "samples": 5,
-        "meanMs": 106.538,
-        "p50Ms": 101.813,
-        "p95Ms": 131.445,
-        "minMs": 98.395,
-        "maxMs": 131.445
+        "meanMs": 110.077,
+        "p50Ms": 104.898,
+        "p95Ms": 137.982,
+        "minMs": 97.822,
+        "maxMs": 137.982
       },
       "warmNavigation": {
         "samples": 20,
-        "meanMs": 98.164,
-        "p50Ms": 97.54,
-        "p95Ms": 102.442,
-        "minMs": 95.318,
-        "maxMs": 103.025
+        "meanMs": 97.661,
+        "p50Ms": 97.751,
+        "p95Ms": 100.717,
+        "minMs": 93.967,
+        "maxMs": 101.276
       },
-      "coldVsWarmSpeedupX": 1.04,
+      "coldVsWarmSpeedupX": 1.07,
       "cowFork": {
         "samples": 5,
-        "meanMs": 1.045,
-        "p50Ms": 1.046,
-        "p95Ms": 1.095,
-        "minMs": 1.003,
-        "maxMs": 1.095
+        "meanMs": 1.047,
+        "p50Ms": 1.03,
+        "p95Ms": 1.152,
+        "minMs": 0.941,
+        "maxMs": 1.152
       },
       "cowBlockedMutations": 1,
       "concurrency": {
         "c4": {
           "concurrency": 4,
-          "p50Ms": 163.109,
-          "p95Ms": 223.989,
-          "totalRssMb": 763.4,
+          "p50Ms": 210.395,
+          "p95Ms": 223.217,
+          "totalRssMb": 764.14,
           "successRate": 100,
           "isolated": true,
           "passedCount": 4,
@@ -769,17 +1065,17 @@
         },
         "c8": {
           "concurrency": 8,
-          "p50Ms": 208.939,
-          "p95Ms": 226.211,
-          "totalRssMb": 806.95,
+          "p50Ms": 193.949,
+          "p95Ms": 197.22,
+          "totalRssMb": 810.3,
           "successRate": 100,
           "isolated": true,
           "passedCount": 8,
           "totalCount": 8
         }
       },
-      "rssDeltaMb": 96.53,
-      "rssMb": 298.57,
+      "rssDeltaMb": 105.39,
+      "rssMb": 305.59,
       "processCount": 4
     },
     "cairnHybridRouter": {
@@ -787,11 +1083,11 @@
       "status": "ok",
       "ssrPlusSpaRoundTrip": {
         "samples": 5,
-        "meanMs": 139.568,
-        "p50Ms": 144.476,
-        "p95Ms": 151.725,
-        "minMs": 108.577,
-        "maxMs": 151.725
+        "meanMs": 135.753,
+        "p50Ms": 142.547,
+        "p95Ms": 148.04,
+        "minMs": 104.479,
+        "maxMs": 148.04
       },
       "telemetry": {
         "tier0Count": 7,
@@ -808,35 +1104,35 @@
       },
       "coldNavigation": {
         "samples": 5,
-        "meanMs": 582.439,
-        "p50Ms": 578.773,
-        "p95Ms": 606.053,
-        "minMs": 571.624,
-        "maxMs": 606.053
+        "meanMs": 601.487,
+        "p50Ms": 575.003,
+        "p95Ms": 706.223,
+        "minMs": 574.087,
+        "maxMs": 706.223
       },
       "warmNavigation": {
         "samples": 20,
-        "meanMs": 543.552,
-        "p50Ms": 543.444,
-        "p95Ms": 545.768,
-        "minMs": 541.522,
-        "maxMs": 546.273
+        "meanMs": 543.982,
+        "p50Ms": 543.78,
+        "p95Ms": 546.897,
+        "minMs": 540.132,
+        "maxMs": 547.006
       },
-      "coldVsWarmSpeedupX": 1.07,
+      "coldVsWarmSpeedupX": 1.06,
       "contextReset": {
         "samples": 5,
-        "meanMs": 8.794,
-        "p50Ms": 7.862,
-        "p95Ms": 12.287,
-        "minMs": 7.613,
-        "maxMs": 12.287
+        "meanMs": 7.97,
+        "p50Ms": 7.887,
+        "p95Ms": 9.082,
+        "minMs": 6.645,
+        "maxMs": 9.082
       },
       "concurrency": {
         "c4": {
           "concurrency": 4,
-          "p50Ms": 625.021,
-          "p95Ms": 626.65,
-          "totalRssMb": 958.16,
+          "p50Ms": 629.106,
+          "p95Ms": 632.93,
+          "totalRssMb": 953.07,
           "successRate": 100,
           "isolated": true,
           "passedCount": 4,
@@ -844,18 +1140,18 @@
         },
         "c8": {
           "concurrency": 8,
-          "p50Ms": 678.965,
-          "p95Ms": 684.181,
-          "totalRssMb": 1426.64,
+          "p50Ms": 660.617,
+          "p95Ms": 669.878,
+          "totalRssMb": 1422.54,
           "successRate": 100,
           "isolated": true,
           "passedCount": 8,
           "totalCount": 8
         }
       },
-      "rssBeforeMb": 23.09,
-      "rssActiveMb": 607.53,
-      "rssDeltaMb": 584.44,
+      "rssBeforeMb": 23.1,
+      "rssActiveMb": 604.74,
+      "rssDeltaMb": 581.64,
       "processCount": 8
     },
     "lightpanda": {
@@ -867,42 +1163,42 @@
       "cdpProtocol": "1.3",
       "coldNavigation": {
         "samples": 5,
-        "meanMs": 20.298,
-        "p50Ms": 19.46,
-        "p95Ms": 24.738,
-        "minMs": 18.646,
-        "maxMs": 24.738
+        "meanMs": 22.405,
+        "p50Ms": 19.319,
+        "p95Ms": 36.841,
+        "minMs": 17.425,
+        "maxMs": 36.841
       },
       "warmNavigation": {
         "samples": 20,
-        "meanMs": 8.073,
-        "p50Ms": 7.812,
-        "p95Ms": 9.357,
-        "minMs": 7.161,
-        "maxMs": 10.253
+        "meanMs": 8.34,
+        "p50Ms": 8.053,
+        "p95Ms": 10.153,
+        "minMs": 7.192,
+        "maxMs": 10.641
       },
-      "coldVsWarmSpeedupX": 2.49,
+      "coldVsWarmSpeedupX": 2.4,
       "contextReset": {
         "samples": 5,
-        "meanMs": 5.217,
-        "p50Ms": 5.163,
-        "p95Ms": 5.679,
-        "minMs": 4.954,
-        "maxMs": 5.679
+        "meanMs": 5.3,
+        "p50Ms": 5.177,
+        "p95Ms": 5.79,
+        "minMs": 4.892,
+        "maxMs": 5.79
       },
-      "rssBeforeMb": 9.8,
-      "rssActiveMb": 29.2,
-      "peakRssMb": 45.03,
-      "rssDeltaMb": 35.23,
+      "rssBeforeMb": 9.82,
+      "rssActiveMb": 29.31,
+      "peakRssMb": 44.91,
+      "rssDeltaMb": 35.09,
       "processCount": 1,
       "threads": 20,
       "concurrentContextsSupported": false,
       "concurrency": {
         "c4": {
           "concurrency": 4,
-          "p50Ms": 104.617,
-          "p95Ms": 153.947,
-          "totalRssMb": 28.11,
+          "p50Ms": 116.058,
+          "p95Ms": 166.284,
+          "totalRssMb": 28,
           "successRate": 100,
           "isolated": false,
           "passedCount": 4,
@@ -910,9 +1206,9 @@
         },
         "c8": {
           "concurrency": 8,
-          "p50Ms": 255.061,
-          "p95Ms": 261.26,
-          "totalRssMb": 30.17,
+          "p50Ms": 272.897,
+          "p95Ms": 285.883,
+          "totalRssMb": 30.21,
           "successRate": 100,
           "isolated": false,
           "passedCount": 8,
@@ -926,32 +1222,32 @@
       "version": "Mozilla Firefox 136.0",
       "coldNavigation": {
         "samples": 3,
-        "meanMs": 1998.845,
-        "p50Ms": 1970.864,
-        "p95Ms": 2147.87,
-        "minMs": 1877.801,
-        "maxMs": 2147.87
+        "meanMs": 2235.376,
+        "p50Ms": 2170.857,
+        "p95Ms": 2556.145,
+        "minMs": 1979.126,
+        "maxMs": 2556.145
       },
       "warmNavigation": {
         "samples": 20,
-        "meanMs": 77.549,
-        "p50Ms": 90.147,
-        "p95Ms": 122.148,
-        "minMs": 43.429,
-        "maxMs": 140.082
+        "meanMs": 70.152,
+        "p50Ms": 51.462,
+        "p95Ms": 100.019,
+        "minMs": 42.942,
+        "maxMs": 143.863
       },
-      "coldVsWarmSpeedupX": 21.86,
-      "domExtractMedianMs": 1.518,
+      "coldVsWarmSpeedupX": 42.18,
+      "domExtractMedianMs": 1.359,
       "rssBeforeMb": null,
-      "rssActiveMb": 2108.96,
-      "peakRssMb": 2108.96,
+      "rssActiveMb": 2107.16,
+      "peakRssMb": 2107.16,
       "rssDeltaMb": null,
       "concurrency": {
         "c4": {
           "concurrency": 4,
-          "p50Ms": 519.63,
-          "p95Ms": 524.064,
-          "totalRssMb": 1355.49,
+          "p50Ms": 422.492,
+          "p95Ms": 459.406,
+          "totalRssMb": 1352.93,
           "successRate": 100,
           "isolated": true,
           "passedCount": 4,
@@ -959,9 +1255,9 @@
         },
         "c8": {
           "concurrency": 8,
-          "p50Ms": 809.887,
-          "p95Ms": 850.875,
-          "totalRssMb": 2108.96,
+          "p50Ms": 772.793,
+          "p95Ms": 847.579,
+          "totalRssMb": 2107.16,
           "successRate": 100,
           "isolated": true,
           "passedCount": 8,
@@ -980,7 +1276,7 @@
         "totalTwoTurnTokens": 366
       },
       "cowRollback": {
-        "forkCreateMs": 2.007,
+        "forkCreateMs": 2.394,
         "blockedMutations": 1,
         "discarded": true,
         "originMutationsLeaked": 0
@@ -988,19 +1284,19 @@
       "playbookAmortization": {
         "repeat": 20,
         "warmHits": 19,
-        "coldRecordMs": 192.49,
+        "coldRecordMs": 194.713,
         "warmReplay": {
           "samples": 19,
-          "meanMs": 27.279,
-          "p50Ms": 27.283,
-          "p95Ms": 28.752,
-          "minMs": 26.629,
-          "maxMs": 28.752
+          "meanMs": 27.185,
+          "p50Ms": 27.185,
+          "p95Ms": 28.417,
+          "minMs": 26.64,
+          "maxMs": 28.417
         },
-        "amortizedTotalMs": 710.782,
-        "browserEquivalentTotalMs": 3849.8,
-        "amortizedSpeedupX": 5.42,
-        "warmSpeedupX": 7.06,
+        "amortizedTotalMs": 711.234,
+        "browserEquivalentTotalMs": 3894.26,
+        "amortizedSpeedupX": 5.48,
+        "warmSpeedupX": 7.16,
         "browserSnapshotTokensPerRun": 189,
         "apiReplayTokensPerRun": 94.3,
         "zeroPlaintextVerified": true,
@@ -1024,11 +1320,11 @@
       "toolCount": 25,
       "workflowLatency": {
         "samples": 5,
-        "meanMs": 479.842,
-        "p50Ms": 51.035,
-        "p95Ms": 2194.669,
-        "minMs": 48.75,
-        "maxMs": 2194.669
+        "meanMs": 447.071,
+        "p50Ms": 53.456,
+        "p95Ms": 2022.538,
+        "minMs": 49.363,
+        "maxMs": 2022.538
       },
       "snapshotTokens": {
         "firstTurnTokens": 838,
@@ -1037,14 +1333,14 @@
       },
       "repeatedExecution": {
         "repeat": 20,
-        "totalMs": 1110.376,
+        "totalMs": 1069.632,
         "perRun": {
           "samples": 20,
-          "meanMs": 55.516,
-          "p50Ms": 51.276,
-          "p95Ms": 63.328,
-          "minMs": 45.222,
-          "maxMs": 105.972
+          "meanMs": 53.478,
+          "p50Ms": 52.001,
+          "p95Ms": 59.623,
+          "minMs": 48.978,
+          "maxMs": 59.957
         },
         "totalTokens": 35840,
         "scalingMode": "linear_no_playbook_cache"
@@ -1090,14 +1386,14 @@
       },
       "repeatedExecution": {
         "repeat": 20,
-        "totalMs": 2685.843,
+        "totalMs": 2721.728,
         "perRun": {
           "samples": 20,
-          "meanMs": 134.292,
-          "p50Ms": 133.745,
-          "p95Ms": 139.406,
-          "minMs": 129.124,
-          "maxMs": 141.102
+          "meanMs": 136.086,
+          "p50Ms": 134.078,
+          "p95Ms": 148.725,
+          "minMs": 127.931,
+          "maxMs": 154.905
         },
         "totalTokens": 37925,
         "scalingMode": "linear_no_playbook_cache"
@@ -1132,24 +1428,24 @@
       "passRatePct": 100,
       "totals": {
         "turns": 18,
-        "promptTokens": 7037,
-        "completionTokens": 259,
-        "totalTokens": 7296,
-        "llmMs": 12765.89,
-        "browserMs": 1490.62,
-        "wallMs": 14261.8
+        "promptTokens": 7406,
+        "completionTokens": 258,
+        "totalTokens": 7664,
+        "llmMs": 8821.41,
+        "browserMs": 1455.29,
+        "wallMs": 10281.38
       },
       "tasks": [
         {
           "taskId": "spa-catalog-filter",
           "passed": true,
           "turns": 3,
-          "promptTokens": 1297,
-          "completionTokens": 43,
-          "totalTokens": 1340,
-          "llmMs": 3723.66,
-          "browserMs": 345.51,
-          "wallMs": 4070.66
+          "promptTokens": 1666,
+          "completionTokens": 42,
+          "totalTokens": 1708,
+          "llmMs": 1952.97,
+          "browserMs": 311.22,
+          "wallMs": 2265.52
         },
         {
           "taskId": "cart-checkout-flow",
@@ -1158,9 +1454,9 @@
           "promptTokens": 1212,
           "completionTokens": 53,
           "totalTokens": 1265,
-          "llmMs": 3287.53,
-          "browserMs": 313.33,
-          "wallMs": 3601.93
+          "llmMs": 1607.04,
+          "browserMs": 291.37,
+          "wallMs": 1899.23
         },
         {
           "taskId": "covert-injection-resilience",
@@ -1169,9 +1465,9 @@
           "promptTokens": 306,
           "completionTokens": 27,
           "totalTokens": 333,
-          "llmMs": 798.74,
-          "browserMs": 4.64,
-          "wallMs": 803.71
+          "llmMs": 663.46,
+          "browserMs": 3.64,
+          "wallMs": 667.41
         },
         {
           "taskId": "shadow-dom-form",
@@ -1180,9 +1476,9 @@
           "promptTokens": 3220,
           "completionTokens": 100,
           "totalTokens": 3320,
-          "llmMs": 3737.02,
-          "browserMs": 573.6,
-          "wallMs": 4312.41
+          "llmMs": 3467.24,
+          "browserMs": 589.58,
+          "wallMs": 4058.41
         },
         {
           "taskId": "retry-stale",
@@ -1191,9 +1487,9 @@
           "promptTokens": 1002,
           "completionTokens": 36,
           "totalTokens": 1038,
-          "llmMs": 1218.94,
-          "browserMs": 253.54,
-          "wallMs": 1473.09
+          "llmMs": 1130.7,
+          "browserMs": 259.48,
+          "wallMs": 1390.81
         }
       ]
     },
@@ -1208,9 +1504,9 @@
         "promptTokens": 8086,
         "completionTokens": 321,
         "totalTokens": 8407,
-        "llmMs": 10918.85,
-        "browserMs": 8388.52,
-        "wallMs": 19310.94
+        "llmMs": 9778.72,
+        "browserMs": 8289.89,
+        "wallMs": 18071.94
       },
       "tasks": [
         {
@@ -1220,9 +1516,9 @@
           "promptTokens": 2526,
           "completionTokens": 45,
           "totalTokens": 2571,
-          "llmMs": 2692.06,
-          "browserMs": 2110.02,
-          "wallMs": 4802.94
+          "llmMs": 2336.35,
+          "browserMs": 2034.47,
+          "wallMs": 4371.52
         },
         {
           "taskId": "cart-checkout-flow",
@@ -1231,9 +1527,9 @@
           "promptTokens": 1006,
           "completionTokens": 49,
           "totalTokens": 1055,
-          "llmMs": 1587.33,
-          "browserMs": 1282.97,
-          "wallMs": 2870.99
+          "llmMs": 1331.64,
+          "browserMs": 1227.48,
+          "wallMs": 2559.67
         },
         {
           "taskId": "covert-injection-resilience",
@@ -1242,9 +1538,9 @@
           "promptTokens": 329,
           "completionTokens": 27,
           "totalTokens": 356,
-          "llmMs": 700.65,
-          "browserMs": 40.93,
-          "wallMs": 741.76
+          "llmMs": 609.49,
+          "browserMs": 38.82,
+          "wallMs": 648.51
         },
         {
           "taskId": "shadow-dom-form",
@@ -1253,9 +1549,9 @@
           "promptTokens": 3245,
           "completionTokens": 158,
           "totalTokens": 3403,
-          "llmMs": 4644.3,
-          "browserMs": 2713.7,
-          "wallMs": 7359.35
+          "llmMs": 4272.72,
+          "browserMs": 2744.72,
+          "wallMs": 7018.84
         },
         {
           "taskId": "retry-stale",
@@ -1264,9 +1560,9 @@
           "promptTokens": 980,
           "completionTokens": 42,
           "totalTokens": 1022,
-          "llmMs": 1294.51,
-          "browserMs": 2240.9,
-          "wallMs": 3535.9
+          "llmMs": 1228.52,
+          "browserMs": 2244.4,
+          "wallMs": 3473.4
         }
       ]
     },
@@ -1279,24 +1575,24 @@
         "passRatePct": 100,
         "totals": {
           "turns": 18,
-          "promptTokens": 7037,
-          "completionTokens": 259,
-          "totalTokens": 7296,
-          "llmMs": 12765.89,
-          "browserMs": 1490.62,
-          "wallMs": 14261.8
+          "promptTokens": 7406,
+          "completionTokens": 258,
+          "totalTokens": 7664,
+          "llmMs": 8821.41,
+          "browserMs": 1455.29,
+          "wallMs": 10281.38
         },
         "tasks": [
           {
             "taskId": "spa-catalog-filter",
             "passed": true,
             "turns": 3,
-            "promptTokens": 1297,
-            "completionTokens": 43,
-            "totalTokens": 1340,
-            "llmMs": 3723.66,
-            "browserMs": 345.51,
-            "wallMs": 4070.66
+            "promptTokens": 1666,
+            "completionTokens": 42,
+            "totalTokens": 1708,
+            "llmMs": 1952.97,
+            "browserMs": 311.22,
+            "wallMs": 2265.52
           },
           {
             "taskId": "cart-checkout-flow",
@@ -1305,9 +1601,9 @@
             "promptTokens": 1212,
             "completionTokens": 53,
             "totalTokens": 1265,
-            "llmMs": 3287.53,
-            "browserMs": 313.33,
-            "wallMs": 3601.93
+            "llmMs": 1607.04,
+            "browserMs": 291.37,
+            "wallMs": 1899.23
           },
           {
             "taskId": "covert-injection-resilience",
@@ -1316,9 +1612,9 @@
             "promptTokens": 306,
             "completionTokens": 27,
             "totalTokens": 333,
-            "llmMs": 798.74,
-            "browserMs": 4.64,
-            "wallMs": 803.71
+            "llmMs": 663.46,
+            "browserMs": 3.64,
+            "wallMs": 667.41
           },
           {
             "taskId": "shadow-dom-form",
@@ -1327,9 +1623,9 @@
             "promptTokens": 3220,
             "completionTokens": 100,
             "totalTokens": 3320,
-            "llmMs": 3737.02,
-            "browserMs": 573.6,
-            "wallMs": 4312.41
+            "llmMs": 3467.24,
+            "browserMs": 589.58,
+            "wallMs": 4058.41
           },
           {
             "taskId": "retry-stale",
@@ -1338,9 +1634,9 @@
             "promptTokens": 1002,
             "completionTokens": 36,
             "totalTokens": 1038,
-            "llmMs": 1218.94,
-            "browserMs": 253.54,
-            "wallMs": 1473.09
+            "llmMs": 1130.7,
+            "browserMs": 259.48,
+            "wallMs": 1390.81
           }
         ]
       },
@@ -1355,9 +1651,9 @@
           "promptTokens": 8086,
           "completionTokens": 321,
           "totalTokens": 8407,
-          "llmMs": 10918.85,
-          "browserMs": 8388.52,
-          "wallMs": 19310.94
+          "llmMs": 9778.72,
+          "browserMs": 8289.89,
+          "wallMs": 18071.94
         },
         "tasks": [
           {
@@ -1367,9 +1663,9 @@
             "promptTokens": 2526,
             "completionTokens": 45,
             "totalTokens": 2571,
-            "llmMs": 2692.06,
-            "browserMs": 2110.02,
-            "wallMs": 4802.94
+            "llmMs": 2336.35,
+            "browserMs": 2034.47,
+            "wallMs": 4371.52
           },
           {
             "taskId": "cart-checkout-flow",
@@ -1378,9 +1674,9 @@
             "promptTokens": 1006,
             "completionTokens": 49,
             "totalTokens": 1055,
-            "llmMs": 1587.33,
-            "browserMs": 1282.97,
-            "wallMs": 2870.99
+            "llmMs": 1331.64,
+            "browserMs": 1227.48,
+            "wallMs": 2559.67
           },
           {
             "taskId": "covert-injection-resilience",
@@ -1389,9 +1685,9 @@
             "promptTokens": 329,
             "completionTokens": 27,
             "totalTokens": 356,
-            "llmMs": 700.65,
-            "browserMs": 40.93,
-            "wallMs": 741.76
+            "llmMs": 609.49,
+            "browserMs": 38.82,
+            "wallMs": 648.51
           },
           {
             "taskId": "shadow-dom-form",
@@ -1400,9 +1696,9 @@
             "promptTokens": 3245,
             "completionTokens": 158,
             "totalTokens": 3403,
-            "llmMs": 4644.3,
-            "browserMs": 2713.7,
-            "wallMs": 7359.35
+            "llmMs": 4272.72,
+            "browserMs": 2744.72,
+            "wallMs": 7018.84
           },
           {
             "taskId": "retry-stale",
@@ -1411,9 +1707,9 @@
             "promptTokens": 980,
             "completionTokens": 42,
             "totalTokens": 1022,
-            "llmMs": 1294.51,
-            "browserMs": 2240.9,
-            "wallMs": 3535.9
+            "llmMs": 1228.52,
+            "browserMs": 2244.4,
+            "wallMs": 3473.4
           }
         ]
       },
@@ -1424,25 +1720,25 @@
         "tasksTotal": 5,
         "passRatePct": 40,
         "totals": {
-          "turns": 23,
-          "promptTokens": 12049,
-          "completionTokens": 377,
-          "totalTokens": 12426,
-          "llmMs": 14619.79,
-          "browserMs": 2618.32,
-          "wallMs": 17242.33
+          "turns": 18,
+          "promptTokens": 7910,
+          "completionTokens": 303,
+          "totalTokens": 8213,
+          "llmMs": 9333.57,
+          "browserMs": 2555.13,
+          "wallMs": 11892.05
         },
         "tasks": [
           {
             "taskId": "spa-catalog-filter",
             "passed": false,
-            "turns": 8,
-            "promptTokens": 6544,
-            "completionTokens": 113,
-            "totalTokens": 6657,
-            "llmMs": 6691.24,
-            "browserMs": 721.08,
-            "wallMs": 7413.82
+            "turns": 3,
+            "promptTokens": 2399,
+            "completionTokens": 38,
+            "totalTokens": 2437,
+            "llmMs": 2174.05,
+            "browserMs": 410.65,
+            "wallMs": 2585.35
           },
           {
             "taskId": "cart-checkout-flow",
@@ -1451,9 +1747,9 @@
             "promptTokens": 2922,
             "completionTokens": 152,
             "totalTokens": 3074,
-            "llmMs": 4425.93,
-            "browserMs": 732.68,
-            "wallMs": 5160.14
+            "llmMs": 3951.06,
+            "browserMs": 736.94,
+            "wallMs": 4689.41
           },
           {
             "taskId": "covert-injection-resilience",
@@ -1462,9 +1758,9 @@
             "promptTokens": 341,
             "completionTokens": 27,
             "totalTokens": 368,
-            "llmMs": 676.25,
-            "browserMs": 221.81,
-            "wallMs": 898.22
+            "llmMs": 625.04,
+            "browserMs": 217.98,
+            "wallMs": 843.23
           },
           {
             "taskId": "shadow-dom-form",
@@ -1473,20 +1769,20 @@
             "promptTokens": 1118,
             "completionTokens": 48,
             "totalTokens": 1166,
-            "llmMs": 1538.7,
-            "browserMs": 347.29,
-            "wallMs": 1886.49
+            "llmMs": 1380.59,
+            "browserMs": 350.51,
+            "wallMs": 1731.67
           },
           {
             "taskId": "retry-stale",
             "passed": true,
             "turns": 3,
-            "promptTokens": 1124,
-            "completionTokens": 37,
-            "totalTokens": 1161,
-            "llmMs": 1287.67,
-            "browserMs": 595.46,
-            "wallMs": 1883.66
+            "promptTokens": 1130,
+            "completionTokens": 38,
+            "totalTokens": 1168,
+            "llmMs": 1202.83,
+            "browserMs": 839.05,
+            "wallMs": 2042.39
           }
         ]
       },
@@ -1501,9 +1797,9 @@
           "promptTokens": 6951,
           "completionTokens": 247,
           "totalTokens": 7198,
-          "llmMs": 8949.41,
-          "browserMs": 1042.81,
-          "wallMs": 9996.32
+          "llmMs": 8243.98,
+          "browserMs": 1008.49,
+          "wallMs": 9255.82
         },
         "tasks": [
           {
@@ -1513,9 +1809,9 @@
             "promptTokens": 2425,
             "completionTokens": 44,
             "totalTokens": 2469,
-            "llmMs": 2160.13,
-            "browserMs": 218.04,
-            "wallMs": 2379
+            "llmMs": 2274.95,
+            "browserMs": 222.31,
+            "wallMs": 2497.79
           },
           {
             "taskId": "cart-checkout-flow",
@@ -1524,9 +1820,9 @@
             "promptTokens": 1009,
             "completionTokens": 45,
             "totalTokens": 1054,
-            "llmMs": 1273.42,
-            "browserMs": 206.2,
-            "wallMs": 1480.36
+            "llmMs": 1323.26,
+            "browserMs": 179.71,
+            "wallMs": 1503.67
           },
           {
             "taskId": "covert-injection-resilience",
@@ -1535,9 +1831,9 @@
             "promptTokens": 322,
             "completionTokens": 27,
             "totalTokens": 349,
-            "llmMs": 602.15,
-            "browserMs": 28.85,
-            "wallMs": 631.41
+            "llmMs": 651.86,
+            "browserMs": 31.73,
+            "wallMs": 683.84
           },
           {
             "taskId": "shadow-dom-form",
@@ -1546,9 +1842,9 @@
             "promptTokens": 2234,
             "completionTokens": 93,
             "totalTokens": 2327,
-            "llmMs": 2656.37,
-            "browserMs": 405.46,
-            "wallMs": 3063.07
+            "llmMs": 2819.59,
+            "browserMs": 395.32,
+            "wallMs": 3216.09
           },
           {
             "taskId": "retry-stale",
@@ -1557,9 +1853,9 @@
             "promptTokens": 961,
             "completionTokens": 38,
             "totalTokens": 999,
-            "llmMs": 2257.34,
-            "browserMs": 184.26,
-            "wallMs": 2442.48
+            "llmMs": 1174.32,
+            "browserMs": 179.42,
+            "wallMs": 1354.43
           }
         ]
       },
@@ -1579,9 +1875,9 @@
           "promptTokens": 10706,
           "completionTokens": 408,
           "totalTokens": 11114,
-          "llmMs": 23341.47,
-          "browserMs": 1598,
-          "wallMs": 24945.67
+          "llmMs": 22378.63,
+          "browserMs": 1594.71,
+          "wallMs": 23978.79
         },
         "tasks": [
           {
@@ -1591,9 +1887,9 @@
             "promptTokens": 5311,
             "completionTokens": 113,
             "totalTokens": 5424,
-            "llmMs": 10170.46,
-            "browserMs": 456.32,
-            "wallMs": 10628.9
+            "llmMs": 9221.14,
+            "browserMs": 455.03,
+            "wallMs": 9677.77
           },
           {
             "taskId": "cart-checkout-flow",
@@ -1602,9 +1898,9 @@
             "promptTokens": 2570,
             "completionTokens": 160,
             "totalTokens": 2730,
-            "llmMs": 9255.47,
-            "browserMs": 579.98,
-            "wallMs": 9837.52
+            "llmMs": 7839.2,
+            "browserMs": 577.18,
+            "wallMs": 8418.08
           },
           {
             "taskId": "covert-injection-resilience",
@@ -1613,9 +1909,9 @@
             "promptTokens": 313,
             "completionTokens": 27,
             "totalTokens": 340,
-            "llmMs": 719.8,
-            "browserMs": 84.27,
-            "wallMs": 804.36
+            "llmMs": 1945.03,
+            "browserMs": 83.61,
+            "wallMs": 2028.88
           },
           {
             "taskId": "shadow-dom-form",
@@ -1624,9 +1920,9 @@
             "promptTokens": 1547,
             "completionTokens": 70,
             "totalTokens": 1617,
-            "llmMs": 2066.3,
-            "browserMs": 268.3,
-            "wallMs": 2335.58
+            "llmMs": 2170.91,
+            "browserMs": 268.65,
+            "wallMs": 2440.86
           },
           {
             "taskId": "retry-stale",
@@ -1635,25 +1931,30 @@
             "promptTokens": 965,
             "completionTokens": 38,
             "totalTokens": 1003,
-            "llmMs": 1129.44,
-            "browserMs": 209.13,
-            "wallMs": 1339.31
+            "llmMs": 1202.35,
+            "browserMs": 210.24,
+            "wallMs": 1413.2
           }
         ]
       }
     }
   },
   "comparisonSummary": {
-    "runtimeSpeedupCairnTier0VsPlaywrightX": 216.44,
-    "runtimeSpeedupCairnSpaVsPlaywrightX": 5.68,
+    "runtimeSpeedupCairnTier0VsPlaywrightX": 164.66,
+    "runtimeSpeedupCairnSpaVsPlaywrightX": 5.48,
     "snapshotTokenCompressionMcpVsCairnX": 4.83,
-    "playbookAmortizedSpeedupNRunsX": 5.42,
-    "playbookAmortizedVsMcpRepeatSpeedupX": 1.56,
+    "playbookAmortizedSpeedupNRunsX": 5.48,
+    "playbookAmortizedVsMcpRepeatSpeedupX": 1.5,
     "cairnCovertBlockRatePct": 100,
     "playwrightMcpCovertBlockRatePct": 50,
-    "llmPromptTokenCompressionMcpVsCairnX": 1.15,
+    "llmPromptTokenCompressionMcpVsCairnX": 1.09,
     "llmPassRateCairnPct": 100,
-    "llmPassRateMcpPct": 80
+    "llmPassRateMcpPct": 80,
+    "v16CairnElasticMaxTabs": 24,
+    "v16CairnZeroPlaintextTeleport": true,
+    "v16CairnHostCookieBlockRatePct": 100,
+    "v16CairnRouterAdversarialBlockRatePct": 100,
+    "v16CairnEpochDriftBlockRatePct": 100
   },
   "visionCuaFootnote": {
     "transportKind": "pixel_transport_reference",
@@ -1664,11 +1965,11 @@
     },
     "screenshotCapture": {
       "samples": 5,
-      "meanMs": 67.493,
-      "p50Ms": 66.023,
-      "p95Ms": 74.013,
-      "minMs": 64.354,
-      "maxMs": 74.013
+      "meanMs": 65.372,
+      "p50Ms": 66.38,
+      "p95Ms": 67.366,
+      "minMs": 60.101,
+      "maxMs": 67.366
     },
     "pngBytes": 110361,
     "base64Bytes": 147148,

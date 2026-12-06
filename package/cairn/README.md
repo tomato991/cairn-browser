@@ -1,4 +1,4 @@
-# Cairn (`v1.5.0` Cognitive Runtime & Node Helper SDK)
+# Cairn (`v1.6.0` Cognitive Runtime & Node Helper SDK)
 
 Cairn is a Linux-native, multi-kernel cognitive browser OS and persistent
 Chrome/CDP host compatible with the `ego-browser` harness. It pairs zero-Chrome
@@ -78,7 +78,7 @@ document/frame.
 10. `profile-isolation` (`CAIRN_PROFILE_ISOLATION`)
 11. `mcp` (stdio MCP bundle availability)
 12. `disk` (free disk space thresholds)
-13. `cairn-version` (Cairn CLI version `1.5.0` and host protocol alignment)
+13. `cairn-version` (Cairn CLI version `1.6.0` and host protocol alignment)
 14. `worker-spa-bundle` (`dist/out/worker-spa-runtime.js` readability and non-zero size)
 15. `remote-cdp` (`CAIRN_REMOTE_CDP_URL` / `CAIRN_REMOTE_CDP_ENDPOINT`)
 16. `firefox-bidi` (`CAIRN_BIDI_ENDPOINT` / `CAIRN_FIREFOX_BIN` or passive `PATH` version probe)
@@ -288,7 +288,7 @@ different spaces so failures and receipts stay unambiguous.
 ```text
 src/
   index.ts                 CLI entry & command router (cairn, mcp, doctor, theme, open, status, stop, skill)
-  version.ts               CAIRN_VERSION (1.5.0)
+  version.ts               CAIRN_VERSION (1.6.0)
   env-compat.ts            CAIRN_* -> EGO_* prefix alias & deprecation warning layer
   run.ts                   stdin/eval runner; injects SDK helpers and executes agent scripts
   helpers.ts               public v1/v2 helper surface (re-exports + glue)

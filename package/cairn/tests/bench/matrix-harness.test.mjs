@@ -568,4 +568,23 @@ test("Table 1 & Table 2 evaluate all 6 competitors and 5 engines cleanly with de
     100,
   );
   assert.ok(llmCalls > 0);
+  assert.ok(report.table3_v16_capabilities);
+  assert.deepEqual(Object.keys(report.table3_v16_capabilities.competitors), [
+    ...TABLE1_COMPETITORS,
+  ]);
+  const cairnV16 = report.table3_v16_capabilities.competitors.cairn;
+  assert.equal(cairnV16.measurementMode, "live_executed");
+  assert.equal(cairnV16.elasticSpaces.supported, true);
+  assert.equal(cairnV16.elasticSpaces.profileSpaceMatrixSpaces, 25);
+  assert.equal(cairnV16.encryptedTeleport.zeroPlaintextOnDisk, true);
+  assert.equal(cairnV16.encryptedTeleport.hostCookieBlockRatePct, 100);
+  assert.equal(cairnV16.crossAgentRouterGuard.adversarialBlockRatePct, 100);
+  assert.equal(cairnV16.crossAgentRouterGuard.benignFalsePositiveRatePct, 0);
+  assert.equal(cairnV16.epochOriginAntiDrift.driftBlockRatePct, 100);
+  assert.equal(cairnV16.epochOriginAntiDrift.sameOriginHealOk, true);
+  assert.equal(
+    report.table3_v16_capabilities.competitors["playwright-mcp"]
+      .encryptedTeleport.zeroPlaintextOnDisk,
+    false,
+  );
 });
