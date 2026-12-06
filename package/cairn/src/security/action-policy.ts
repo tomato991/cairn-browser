@@ -227,6 +227,7 @@ export function redactCredentialRefs(text: string): string {
 export type FormOriginInput = {
   pageUrl: string;
   frameUrl?: string;
+  baseUrl?: string;
   formAction?: string;
   submitterFormAction?: string;
   allowedOrigins?: readonly string[];
@@ -280,6 +281,44 @@ export function validateFormSubmitOrigin(
       };
     }
   }
+  let effectiveBase = input.pageUrl.trim();
+  if (input.baseUrl !== undefined) {
+    if (typeof input.baseUrl !== "string") {
+      return {
+        allowed: false,
+        pageOrigin,
+        targetOrigin: null,
+        reason: "invalid_base_url",
+      };
+    }
+    const baseTrimmed = input.baseUrl.trim();
+    if (baseTrimmed.length > MAX_URL_LEN) {
+      return {
+        allowed: false,
+        pageOrigin,
+        targetOrigin: null,
+        reason: "invalid_base_url",
+      };
+    }
+    if (baseTrimmed.length > 0) {
+      let baseOrigin: string | null = null;
+      try {
+        const resolvedBase = new URL(baseTrimmed, effectiveBase);
+        baseOrigin = normalizeHttpOrigin(resolvedBase.href);
+        if (baseOrigin) effectiveBase = resolvedBase.href;
+      } catch {
+        baseOrigin = null;
+      }
+      if (!baseOrigin) {
+        return {
+          allowed: false,
+          pageOrigin,
+          targetOrigin: null,
+          reason: "invalid_base_url",
+        };
+      }
+    }
+  }
   const sub =
     typeof input.submitterFormAction === "string"
       ? input.submitterFormAction.trim()
@@ -297,7 +336,7 @@ export function validateFormSubmitOrigin(
   }
   let targetOrigin: string | null = null;
   try {
-    const resolved = new URL(rawAction, input.pageUrl.trim());
+    const resolved = new URL(rawAction, effectiveBase);
     targetOrigin = normalizeHttpOrigin(resolved.href);
   } catch {
     targetOrigin = null;
@@ -357,10 +396,8 @@ export const MIN_SECRET_REDACT_BYTES = 8;
 
 type PreparedSecret = {
   raw: string;
-  b64Padded: string;
-  b64Unpadded: string;
-  b64UrlPadded: string;
-  b64UrlUnpadded: string;
+  b64Variants: string[];
+  b64UrlVariants: string[];
   hexLower: string;
 };
 
@@ -380,14 +417,29 @@ function prepareSecrets(secrets: readonly string[]): PreparedSecret[] {
     seen.add(s);
     const b64Padded = buf.toString("base64");
     const b64Unpadded = b64Padded.replace(/=+$/, "");
-    const b64UrlPadded = b64Padded.replace(/\+/g, "-").replace(/\//g, "_");
-    const b64UrlUnpadded = b64Unpadded.replace(/\+/g, "-").replace(/\//g, "_");
+    const b64Prefix0 = b64Padded.slice(0, Math.floor((buf.byteLength * 8) / 6));
+    const b64Set = new Set<string>();
+    for (const v of [b64Padded, b64Unpadded, b64Prefix0]) {
+      if (v.length >= MIN_SECRET_REDACT_BYTES) b64Set.add(v);
+    }
+    // Include byte-offset alignment shifts (k = 1, 2) so secrets embedded at
+    // non-multiple-of-3 boundaries in Base64 payloads are still caught.
+    for (const k of [1, 2] as const) {
+      const shifted = Buffer.concat([Buffer.alloc(k), buf]).toString("base64");
+      const inner = shifted.slice(
+        k + 1,
+        Math.floor(((k + buf.byteLength) * 8) / 6),
+      );
+      if (inner.length >= MIN_SECRET_REDACT_BYTES) b64Set.add(inner);
+    }
+    const b64Variants = [...b64Set];
+    const b64UrlSet = new Set<string>(
+      b64Variants.map((v) => v.replace(/\+/g, "-").replace(/\//g, "_")),
+    );
     out.push({
       raw: s,
-      b64Padded,
-      b64Unpadded,
-      b64UrlPadded,
-      b64UrlUnpadded,
+      b64Variants,
+      b64UrlVariants: [...b64UrlSet],
       hexLower: buf.toString("hex"),
     });
   }
@@ -539,20 +591,34 @@ export function findEncodedSecret(
   }
 
   for (const s of prepared) {
-    if (text.includes(s.b64Padded) || text.includes(s.b64Unpadded)) {
+    if (
+      s.b64Variants.some(
+        (v) => text.includes(v) || d1NoPlus.includes(v) || d2NoPlus.includes(v),
+      )
+    ) {
       return { encoding: "base64" };
     }
   }
 
   for (const s of prepared) {
-    if (text.includes(s.b64UrlPadded) || text.includes(s.b64UrlUnpadded)) {
+    if (
+      s.b64UrlVariants.some(
+        (v) => text.includes(v) || d1NoPlus.includes(v) || d2NoPlus.includes(v),
+      )
+    ) {
       return { encoding: "base64url" };
     }
   }
 
   const lower = asciiHexLower(text);
+  const d1Lower = asciiHexLower(d1NoPlus);
+  const d2Lower = asciiHexLower(d2NoPlus);
   for (const s of prepared) {
-    if (lower.includes(s.hexLower)) {
+    if (
+      lower.includes(s.hexLower) ||
+      d1Lower.includes(s.hexLower) ||
+      d2Lower.includes(s.hexLower)
+    ) {
       return { encoding: "hex" };
     }
   }
@@ -637,17 +703,36 @@ export function redactSecretValues(
         )
       : d2NoPlus;
 
+  const d1Lower: DecodedWithMap = {
+    decoded: asciiHexLower(d1NoPlus.decoded),
+    starts: d1NoPlus.starts,
+    ends: d1NoPlus.ends,
+  };
+  const d2Lower: DecodedWithMap = {
+    decoded: asciiHexLower(d2NoPlus.decoded),
+    starts: d2NoPlus.starts,
+    ends: d2NoPlus.ends,
+  };
+
   for (const s of prepared) {
     collectSubstringSpans(text, s.raw, spans);
     collectMappedSpans(d1NoPlus, s.raw, spans);
     if (d1WithPlus !== d1NoPlus) collectMappedSpans(d1WithPlus, s.raw, spans);
     collectMappedSpans(d2NoPlus, s.raw, spans);
     if (d2WithPlus !== d2NoPlus) collectMappedSpans(d2WithPlus, s.raw, spans);
-    collectSubstringSpans(text, s.b64Padded, spans);
-    collectSubstringSpans(text, s.b64Unpadded, spans);
-    collectSubstringSpans(text, s.b64UrlPadded, spans);
-    collectSubstringSpans(text, s.b64UrlUnpadded, spans);
+    for (const v of s.b64Variants) {
+      collectSubstringSpans(text, v, spans);
+      collectMappedSpans(d1NoPlus, v, spans);
+      collectMappedSpans(d2NoPlus, v, spans);
+    }
+    for (const v of s.b64UrlVariants) {
+      collectSubstringSpans(text, v, spans);
+      collectMappedSpans(d1NoPlus, v, spans);
+      collectMappedSpans(d2NoPlus, v, spans);
+    }
     collectSubstringSpans(lower, s.hexLower, spans);
+    collectMappedSpans(d1Lower, s.hexLower, spans);
+    collectMappedSpans(d2Lower, s.hexLower, spans);
   }
 
   if (spans.length === 0) return text;
@@ -832,27 +917,101 @@ export function parsePolicyFile(json: unknown): {
   return { rules, errors };
 }
 
-function stripGraphQLLeading(doc: string): string {
-  let s = doc.replace(/^\uFEFF/, "");
-  for (;;) {
-    s = s.replace(/^[\s,]+/, "");
-    if (s.startsWith("#")) {
-      const nl = s.search(/[\r\n]/);
-      if (nl === -1) return "";
-      s = s.slice(nl + 1);
-      continue;
-    }
-    break;
-  }
-  return s;
+function isGraphQLNameStart(code: number): boolean {
+  return (
+    code === 95 || (code >= 65 && code <= 90) || (code >= 97 && code <= 122)
+  );
 }
 
+function isGraphQLNameContinue(code: number): boolean {
+  return isGraphQLNameStart(code) || (code >= 48 && code <= 57);
+}
+
+function isGraphQLIgnored(ch: string): boolean {
+  return ch === "," || ch === "\uFEFF" || /\s/.test(ch);
+}
+
+// Linear-time top-level GraphQL scanner: ignores `#` comments, `,`, whitespace,
+// and string/block-string literals, and detects top-level `mutation` operations
+// at definition boundaries (depth 0) even after leading fragments/queries.
 function isGraphQLMutationDocument(doc: unknown): boolean {
   if (typeof doc !== "string" || doc.length === 0) return false;
-  return /^mutation(?=$|[\s{(])/.test(stripGraphQLLeading(doc));
+  let i = 0;
+  let depth = 0;
+  let atDefinitionStart = true;
+  while (i < doc.length) {
+    const ch = doc[i];
+    if (isGraphQLIgnored(ch)) {
+      i += 1;
+      continue;
+    }
+    if (ch === "#") {
+      while (i < doc.length && doc[i] !== "\n" && doc[i] !== "\r") i += 1;
+      continue;
+    }
+    if (ch === '"') {
+      if (doc.startsWith('"""', i)) {
+        i += 3;
+        while (i < doc.length) {
+          if (doc[i] === "\\" && doc.startsWith('\\"""', i)) {
+            i += 4;
+            continue;
+          }
+          if (doc.startsWith('"""', i)) {
+            i += 3;
+            break;
+          }
+          i += 1;
+        }
+      } else {
+        i += 1;
+        while (i < doc.length) {
+          if (doc[i] === "\\") {
+            i += 2;
+            continue;
+          }
+          if (doc[i] === '"' || doc[i] === "\n" || doc[i] === "\r") {
+            i += 1;
+            break;
+          }
+          i += 1;
+        }
+      }
+      if (depth === 0) atDefinitionStart = false;
+      continue;
+    }
+    if (ch === "{") {
+      depth += 1;
+      atDefinitionStart = false;
+      i += 1;
+      continue;
+    }
+    if (ch === "}") {
+      if (depth > 0) depth -= 1;
+      if (depth === 0) atDefinitionStart = true;
+      i += 1;
+      continue;
+    }
+    const code = doc.charCodeAt(i);
+    if (isGraphQLNameStart(code)) {
+      const start = i;
+      i += 1;
+      while (i < doc.length && isGraphQLNameContinue(doc.charCodeAt(i))) {
+        i += 1;
+      }
+      if (depth === 0 && atDefinitionStart) {
+        if (doc.slice(start, i) === "mutation") return true;
+        atDefinitionStart = false;
+      }
+      continue;
+    }
+    if (depth === 0) atDefinitionStart = false;
+    i += 1;
+  }
+  return false;
 }
 
-/** Detects GraphQL `mutation` operations in JSON, batch arrays, raw GraphQL bodies, or `GET ?query=`. */
+/** Detects GraphQL `mutation` operations in JSON, batch arrays, raw GraphQL, form-urlencoded, or `GET ?query=`. */
 export function isGraphQLMutation(input: {
   method?: string;
   url?: string;
@@ -896,25 +1055,20 @@ export function isGraphQLMutation(input: {
       } catch {
         // Not valid JSON; fall through to raw GraphQL check.
       }
+    } else if (/(?:^|&)query=/.test(trimmed)) {
+      const params = new URLSearchParams(trimmed);
+      for (const query of params.getAll("query")) {
+        if (isGraphQLMutationDocument(query)) return true;
+      }
     }
     if (isGraphQLMutationDocument(trimmed)) return true;
   }
   return false;
 }
 
-function hasNonEmptyUrlQuery(url: string | undefined): boolean {
-  if (typeof url !== "string" || url.length === 0) return false;
-  try {
-    return new URL(url, "https://localhost").search.length > 1;
-  } catch {
-    const q = url.indexOf("?");
-    return q !== -1 && q < url.length - 1;
-  }
-}
-
 const MUTATING_HTTP_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-/** Cross-origin, off-allowlist payload, and mutating writeback escalation under taint. */
+/** Cross-origin, off-allowlist, and mutating writeback escalation under taint. */
 export function escalateForTaint(input: {
   action: ActionClass;
   fromOrigin: string;
@@ -934,11 +1088,15 @@ export function escalateForTaint(input: {
   if (input.tier === "open") return "allow";
 
   const escalated: Decision = input.tier === "strict" ? "deny" : "confirm";
+  const normFrom =
+    normalizeHttpOrigin(fromOrigin) ?? truncateOrigin(fromOrigin);
+  const normTo = normalizeHttpOrigin(toOrigin) ?? truncateOrigin(toOrigin);
 
-  if (
-    (action === "navigate" || action === "submit" || action === "upload") &&
-    truncateOrigin(fromOrigin) !== truncateOrigin(toOrigin)
-  ) {
+  const crossOriginAction =
+    input.tier === "strict"
+      ? action !== "read"
+      : action === "navigate" || action === "submit" || action === "upload";
+  if (crossOriginAction && normFrom !== normTo) {
     return escalated;
   }
 
@@ -965,11 +1123,7 @@ export function escalateForTaint(input: {
     const toAllowed = !hasTo || (toNorm !== null && allowed.has(toNorm));
     const urlAllowed = !hasUrl || (urlNorm !== null && allowed.has(urlNorm));
     const inAllowlist = (hasTo || hasUrl) && toAllowed && urlAllowed;
-    const carriesPayload =
-      input.hasPayload === true ||
-      (typeof input.body === "string" && input.body.length > 0) ||
-      hasNonEmptyUrlQuery(input.url);
-    if (!inAllowlist && carriesPayload) {
+    if (!inAllowlist) {
       return escalated;
     }
   }

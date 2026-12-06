@@ -244,6 +244,17 @@ test("audit redacts cred:// handles, {{cred:...}} refs, and encoded active secre
     assert.ok(!raw.includes("corp.api_key"));
     assert.ok(raw.includes("cred://***"));
     assert.ok(raw.includes("[redacted]"));
+
+    const pctB64 = encodeURIComponent(b64Secret);
+    const pctRedacted = redactEntry(
+      {
+        action: "egress",
+        reason: `pct=${pctB64}`,
+      },
+      homedir(),
+      [secret],
+    );
+    assert.equal(pctRedacted.reason, "pct=[redacted]");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
