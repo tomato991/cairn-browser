@@ -7,6 +7,24 @@ Cairn releases follow SemVer (`1.0.0+`; previously `0.N.M`). The harness API and
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
+## 1.5.0 - 2026-12-06
+
+- **Zero-Trust Credential Vault & Process-Cached OS Keychain (`src/security/credential-store.ts`, `src/security/credential-store.test.mjs`)**:
+  - Added direct `CAIRN_*` precedence over `EGO_*` (`CAIRN_CREDENTIAL_DIR`, `CAIRN_CREDENTIAL_KEY`, `CAIRN_CRED_*`, `CAIRN_CREDENTIAL_KEYCHAIN`) so programmatic SDK callers bypassing CLI `applyCairnEnvAliases()` resolve consistently while preserving byte-identical v1 `AES-256-GCM` (`AAD = "${service}.${field}"`) ciphertext compatibility.
+  - Added bounded (`<= 64` LRU) process-level `Promise<Buffer | null>` master-key memoization (`clearCredentialKeyCache()`), keyed with SHA-256 of `DBUS_SESSION_BUS_ADDRESS` and env keys, coalescing concurrent lookups while evicting `null` / rejected results so transient keychain locks recover cleanly. Isolated warm paired median overhead: **`-0.0015 ms`** (`p10=-0.0213 ms`, `p90=+0.0248 ms`, zero extra forks across `200` warm lookups).
+  - Added optional OS keychain master-key backing (`keychain: "auto" | "require" | "off"`): Linux `secret-tool` (stdin store + immediate `0 ms` fast-skip in `auto` when `DBUS_SESSION_BUS_ADDRESS` is unset) and macOS `/usr/bin/security` (`security -i` stdin store keeping master key out of `argv`/`ps`), with fail-closed `require` semantics.
+- **`cred://` Handles, Same-Origin Form/Frame Binding, Multi-Encoding Redaction & L1/L2 Egress Defense (`src/security/action-policy.ts`, `src/security/audit.ts`, `src/linux/host.ts`, `src/page-model.ts`)**:
+  - Extended `parseCredentialRef` and `redactCredentialRefs` to accept and mask `cred://service.field` and single-segment `cred://alias` (normalized to `{ service: alias, field: "default" }`) alongside `{{cred:service.field}}`, rejecting userinfo, port, path, query, fragment, `..`, and oversize segments.
+  - Added `normalizeHttpOrigin` and `validateFormSubmitOrigin` enforcing strict `http(s)` same-origin across `pageUrl`, optional `frameUrl`, optional `baseUrl` (`<base href>` hijack defense), `formAction`, and `submitterFormAction` (`<button formaction>` override defense), plus fail-closed `allowedOrigins`.
+  - Added linear-time `findEncodedSecret`, `redactSecretValues`, and L1 `inspectEgressPayload` covering raw, single/double URL-encoding (with safe UTF-16 span mapping resilient to malformed `%ZZ` and `+` spaces), Base64 & RFC 4648 §5 Base64URL (`k = 0, 1, 2` byte-offset alignment shifts + `%`-encoded forms), and case-insensitive Hex for secrets `>= 8` UTF-8 bytes; wired credential ref & optional `activeSecrets` redaction into `audit.ts` before 256-char truncation.
+  - Added linear-time top-level GraphQL `isGraphQLMutation` scanner (skipping `#` comments, `,`, strings/block strings, leading fragments, duplicate `?query=` HPP, and `application/x-www-form-urlencoded` bodies) and extended `escalateForTaint` L2 dual gate (unconditional off-allowlist escalation under taint incl. GET path exfil, same-origin mutating writeback defense `POST`/`PUT`/`PATCH`/`DELETE`/GraphQL `mutation`, canonical origin comparison, strict cross-origin escalation for all `action !== "read"`, plus `PolicyRule.allowTaintedEgress`); wired `escalateForTaint` directly into `host.ts` (`requireAction`).
+- **Default-On WebRTC Non-Proxied UDP Protection (`src/linux/launcher.ts`, `src/linux/launcher.test.mjs`)**:
+  - Emits `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` and `--enforce-webrtc-ip-permission-check` unconditionally by default (outside `if (antiDetect)`), with explicit opt-out via `CAIRN_WEBRTC_ALLOW_NON_PROXIED_UDP=1` (overriding `EGO_WEBRTC_ALLOW_NON_PROXIED_UDP`).
+- **Zero-Dependency Tier 0 PQC TLS Hybrid Probe (`scripts/bench/pqc-tls-probe.mjs`, `npm run bench:pqc`, `scripts/bench/artifacts/pqc-tls-probe-latest.json`)**:
+  - Kept runtime `dependencies` strictly at **1** (`acorn: ^8.16.0`). Added zero-dep `X25519MLKEM768` probe handling Node `22.23.5` / OpenSSL `3.5.9` `getEphemeralKeyInfo() === {}` quirk via strict single-group `ecdhCurve: "X25519MLKEM768"` handshake proof; verified live across 5 public sites via HTTP `CONNECT` proxy (`3 pass` `X25519MLKEM768`, `2 skip` `server_classical_only`, `0 fail`, zero host-path leakage).
+- **Red-Team Verification (`docs/rfc-v1.5-zero-trust-security.md`)**:
+  - Co-designed and blindly audited with AGY Gemini Bridge (`4 Carbon`, `High`): 3 P1 bypasses & 2 P2 items caught on initial audit (`BLOCK`), patched, and re-verified (`APPROVE`). Full suite: `1,366/1,366 PASS` (`0` fail, `0` skip).
+
 ## 1.4.0 - 2026-12-06
 
 - **Predictive Routing Cache & Escalation Demotion (`src/engine/router.ts`, `src/engine/fast-http-engine.ts`, `src/engine/hybrid-router.test.mjs`)**:

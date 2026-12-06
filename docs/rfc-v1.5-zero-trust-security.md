@@ -3,7 +3,7 @@
 - **Version:** `1.5.0`
 - **Date:** `2026-12-06`
 - **Branch:** `feat/v1.5-zero-trust-security` (base: `181cc7b`, `v1.4.0`)
-- **Status:** `DESIGN_READY / UNVERIFIED`
+- **Status:** `VERIFIED (Local — Pending Authorized Release Push)`
 - **Co-Design:** Antigravity Coordinator + AGY Gemini Bridge (`4 Carbon`, `High`) — 2-round Red vs Blue adversarial debate (`architecture_20261206_012105_4d959c`, `architecture_20261206_012651_d9c638`) + Stage 2 contract freeze (`architecture_20261206_071111_10a941`)
 
 ---
@@ -213,7 +213,7 @@ Direct source forensics (`package/cairn/src/`) and live runtime verification est
 
 ## 4. Parallel Swarm File Ownership (Disjoint, Isolated Git Worktrees)
 
-Because the conversation workspace (`/home/liangweiyu/Downloads/ego-browser-v2.2.1`) is not a git repo, each write worker runs in a dedicated git worktree created off `feat/v1.5-zero-trust-security`:
+Because the parent conversation workspace is not a git repo, each write worker runs in a dedicated git worktree created off `feat/v1.5-zero-trust-security`:
 
 | Worker | Model | Worktree / Branch | Exclusive Files |
 | :--- | :--- | :--- | :--- |
@@ -260,10 +260,20 @@ All paths above are relative to `package/cairn/`. **Zero file overlap across wor
 
 ---
 
-## 7. Verification Status (To Be Filled in Stage 5)
+## 7. Verification Status (Verified 2026-12-06)
 
-- **State:** `DESIGN_READY / UNVERIFIED`
-- **Live PQC Probe Artifact:** _pending_
-- **Live Web Baseline Artifact:** _pending_
-- **Full Test Suite:** _pending_
-- **Carbon High Blind Audit:** _pending_
+- **State:** `VERIFIED (Local — Pending Authorized Release Push)`
+- **Runtime Dependencies:** strictly `1` (`{ "acorn": "^8.16.0" }`).
+- **Warm Key-Cache Overhead (isolated 200 paired interleaved ops):** median `kc - env = -0.0015 ms` (`p10 = -0.0213 ms`, `p90 = +0.0248 ms`, strictly `1` keychain fork on cold prime and `0` extra forks across `200` warm reads; beats `<= 0.05 ms` gate). Warm full file decrypt + cached key throughput: `0.1105 ms/op` (`1,000` ops in `110.49 ms`).
+- **Tier 0 Local Baseline (`engine-bench.mjs` `/ssr-docs`, 20 iters):** `meanMs = 2.58 ms` (`totalElapsedMs = 100.61 ms`, RSS `71.53 -> 95.11 MB`).
+- **Live PQC TLS Probe Artifact (`package/cairn/scripts/bench/artifacts/pqc-tls-probe-latest.json`, `2,658 B`, zero host paths):** Node `22.23.5` / OpenSSL `3.5.9` via `http://127.0.0.1:7890` (`http-connect-tunnel`, `mitmDetected: false`, `mlKemKeygenSupported: false`): **`3 pass` / `2 skip` / `0 fail`** — `pq.cloudflareresearch.com` (`491.83 ms`), `cloudflare.com` (`237.797 ms`), `example.com` (`495.978 ms`) all `pass` `X25519MLKEM768` (`evidence: "strict-group-handshake"`, `traceKex: "X25519MLKEM768"`, `TLS_AES_256_GCM_SHA384`); `github.com` (`442.325 ms`) and `en.wikipedia.org` (`386.62 ms`) honestly `skip` (`server_classical_only`, `X25519`).
+- **Bounded Live Public-Web Smoke (6 URLs, direct Tier-0 `fast-http`, `timeout=5000 ms`, preserved original 32-URL `live-web-latest.json` untouched):** preflight `2/2 ok` (`example.com` `683.33 ms`, `iana.org` `1,205.43 ms`); **`3/6 ok`** (`example` `228.67 ms`, `rfc-editor-9110` `2,590.72 ms` / `6,490` nodes, `iana-reserved` `181.75 ms` / `125` nodes); `3/6 network_error` (`wikipedia-web-browser`, `hacker-news`, `lobsters` — direct `fetch()` without proxy in local network). Zero host paths in JSON output.
+- **Full Test Suite:** `npm run style:check && npm test` (incl. `build`, `check:skill-translation`, `typecheck`, `assets.test.mjs` version lockstep) — `1,366 / 1,366 PASS` (`0` fail, `0` skip; `+35` new tests over v1.4.0's `1,331`).
+- **Independent Swarm Verifier (`verifier-v15`, `gemini-4-hydrogen-high`):** `VERIFIED` across all 3 isolated slices (`#284`, `#287`), post-merge wiring (`#290`), and P1/P2 audit delta fixes (`#296`). `unslop_scan.py`: `0` findings on every range.
+- **Carbon High Blind Audit (`4 Carbon`, `High`):**
+  - Round 1 (`blind_audit_20261206_073728_2cbecb`): **`BLOCK`** — identified 3 P1 bypasses (`Base64 k=1,2` alignment shift & `%`-encoded Base64; GraphQL `mutation#c`/comma/leading-fragment/`form-urlencoded`; `escalateForTaint` strict cross-origin `download` & unconditional off-allowlist path exfil) + 2 P2 items (`KEY_CACHE` permanent `null` + coarse D-Bus key; optional `<base href>` `baseUrl`). All fixed in `3da0be9` and `d6ad9e3` (note: `credentialEnvName` `.`/`-`/`_` mapping kept unchanged for backward compat).
+  - Round 2 delta sign-off (`blind_audit_20261206_074701_333273`): **`APPROVE`** — all previous P1/P2 items **CLOSED**, **None** new P0/P1 bugs.
+- **Honest Deferred Gaps (v1.6.0 / v2.0.0):**
+  1. CDP network/socket-layer wiring of `inspectEgressPayload` for WebRTC data channels, DNS/prefetch hints, and service workers.
+  2. Live browser-side `<base href>` DOM mutation tracking and `fetch`/`sendBeacon` form-equivalent hooks.
+  3. V8 immutable string heap zeroization, Windows keychain backend, OS-level `bwrap`/`Seatbelt` sandboxes (`v1.6.0`), and native `ml-kem-768` envelope encryption (`v2.0.0`).
