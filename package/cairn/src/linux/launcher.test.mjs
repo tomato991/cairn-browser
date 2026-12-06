@@ -136,7 +136,6 @@ test("chrome arguments include stability flags and a final about:blank", () => {
 test("anti-detection flags are on by default and opt out together", () => {
   const flags = [
     "--disable-blink-features=AutomationControlled",
-    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
     "--window-size=1920,1080",
   ];
   for (const headless of [true, false]) {
@@ -157,6 +156,11 @@ test("anti-detection flags are on by default and opt out together", () => {
   });
   for (const flag of flags) assert.ok(!off.includes(flag), flag);
   assert.ok(!off.includes("--ozone-override-screen-size=1920,1080"));
+  // WebRTC protection stays enabled even when anti-detection is disabled.
+  assert.ok(
+    off.includes("--force-webrtc-ip-handling-policy=disable_non_proxied_udp"),
+  );
+  assert.ok(off.includes("--enforce-webrtc-ip-permission-check"));
   // GPU capability is controlled separately from fingerprint flags.
   assert.ok(off.includes("--enable-gpu"));
 });
@@ -452,4 +456,36 @@ test("binary classification distinguishes CfT, Chromium and official Chrome", ()
     ),
     "system",
   );
+});
+
+test("WebRTC non-proxied UDP protection is default-on and respects CAIRN/EGO opt-out precedence", () => {
+  const webrtcFlags = [
+    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+    "--enforce-webrtc-ip-permission-check",
+  ];
+  const defaultArgs = chromeArguments("/tmp/p", true, {
+    EGO_LINUX_HEADLESS: "1",
+  });
+  for (const flag of webrtcFlags) assert.ok(defaultArgs.includes(flag), flag);
+
+  const cairnOptOut = chromeArguments("/tmp/p", true, {
+    EGO_LINUX_HEADLESS: "1",
+    CAIRN_WEBRTC_ALLOW_NON_PROXIED_UDP: "1",
+  });
+  for (const flag of webrtcFlags) assert.ok(!cairnOptOut.includes(flag), flag);
+
+  const egoOptOut = chromeArguments("/tmp/p", false, {
+    DISPLAY: ":1",
+    EGO_WEBRTC_ALLOW_NON_PROXIED_UDP: "1",
+  });
+  for (const flag of webrtcFlags) assert.ok(!egoOptOut.includes(flag), flag);
+
+  const cairnOverridesEgo = chromeArguments("/tmp/p", true, {
+    EGO_LINUX_HEADLESS: "1",
+    CAIRN_WEBRTC_ALLOW_NON_PROXIED_UDP: "0",
+    EGO_WEBRTC_ALLOW_NON_PROXIED_UDP: "1",
+  });
+  for (const flag of webrtcFlags) {
+    assert.ok(cairnOverridesEgo.includes(flag), flag);
+  }
 });
