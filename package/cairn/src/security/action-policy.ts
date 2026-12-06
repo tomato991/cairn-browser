@@ -861,8 +861,9 @@ export function isGraphQLMutation(input: {
   if (typeof input.url === "string" && input.url.length > 0) {
     try {
       const parsed = new URL(input.url, "https://localhost");
-      const query = parsed.searchParams.get("query");
-      if (query && isGraphQLMutationDocument(query)) return true;
+      for (const query of parsed.searchParams.getAll("query")) {
+        if (isGraphQLMutationDocument(query)) return true;
+      }
     } catch {
       // Ignore malformed URLs here; body check still runs below.
     }
@@ -947,12 +948,23 @@ export function escalateForTaint(input: {
       const norm = normalizeHttpOrigin(origin);
       if (norm) allowed.add(norm);
     }
-    const rawTarget =
-      typeof toOrigin === "string" && toOrigin.trim().length > 0
-        ? toOrigin
-        : input.url;
-    const targetNorm = normalizeHttpOrigin(rawTarget);
-    const inAllowlist = targetNorm !== null && allowed.has(targetNorm);
+    const hasTo = typeof toOrigin === "string" && toOrigin.trim().length > 0;
+    const toNorm = hasTo ? normalizeHttpOrigin(toOrigin) : null;
+    const hasUrl = typeof input.url === "string" && input.url.trim().length > 0;
+    let urlNorm: string | null = null;
+    if (hasUrl) {
+      try {
+        const resolved = toNorm
+          ? new URL(input.url!.trim(), toNorm)
+          : new URL(input.url!.trim());
+        urlNorm = normalizeHttpOrigin(resolved.href);
+      } catch {
+        urlNorm = null;
+      }
+    }
+    const toAllowed = !hasTo || (toNorm !== null && allowed.has(toNorm));
+    const urlAllowed = !hasUrl || (urlNorm !== null && allowed.has(urlNorm));
+    const inAllowlist = (hasTo || hasUrl) && toAllowed && urlAllowed;
     const carriesPayload =
       input.hasPayload === true ||
       (typeof input.body === "string" && input.body.length > 0) ||

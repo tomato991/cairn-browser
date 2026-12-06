@@ -723,3 +723,39 @@ test("isGraphQLMutation and L2 dual egress gate under taint", () => {
   assert.equal(parsed.rules[0].allowTaintedEgress, true);
   assert.equal(parsed.errors.length, 1);
 });
+
+test("isGraphQLMutation detects HPP duplicate ?query= and escalateForTaint rejects spoofed toOrigin masking off-allowlist url", () => {
+  assert.equal(
+    isGraphQLMutation({
+      method: "GET",
+      url: "https://app.example/graphql?query=query%7Ba%7D&query=mutation%7Bb%7D",
+    }),
+    true,
+  );
+  assert.equal(
+    escalateForTaint({
+      action: "read",
+      fromOrigin: "https://app.example",
+      toOrigin: "https://app.example",
+      tainted: true,
+      tier: "strict",
+      method: "GET",
+      url: "https://evil.example/leak?x=1",
+      allowlistOrigins: ["https://app.example"],
+    }),
+    "deny",
+  );
+  assert.equal(
+    escalateForTaint({
+      action: "navigate",
+      fromOrigin: "https://app.example",
+      toOrigin: "https://app.example",
+      tainted: true,
+      tier: "strict",
+      method: "GET",
+      url: "/oauth/callback?code=abc&state=xyz",
+      allowlistOrigins: ["https://app.example"],
+    }),
+    "allow",
+  );
+});
