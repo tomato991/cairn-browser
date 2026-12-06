@@ -8,7 +8,7 @@
 
 Cairn pairs zero-overhead HTTP/DOM and process-isolated Worker-SPA kernels with persistent real Chrome/CDP, RemoteCDP, Firefox WebDriver BiDi, and out-of-process `ExternalProc` execution — featuring task spaces, compact diff snapshots, speculative CoW `fork()` with `HostWriteBarrier`, self-healing causal API playbooks, and a 17-tool MCP server.
 
-[![Version v1.5.0](https://img.shields.io/badge/version-v1.5.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
+[![Version v1.6.0](https://img.shields.io/badge/version-v1.6.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
 [![Live Bench 25/32 PASS](https://img.shields.io/badge/live_bench-25%2F32_PASS-34D399?style=flat-square&labelColor=0B0F19)](package/cairn/scripts/bench/README.md)
 [![MCP 17 Tools](https://img.shields.io/badge/MCP-17_Tools-38BDF8?style=flat-square&labelColor=0B0F19)](docs/mcp.md)
 [![Linux x86_64 | Node >=22](https://img.shields.io/badge/platform-Linux_x86__64_%7C_Node_%3E%3D22-A78BFA?style=flat-square&labelColor=0B0F19)](docs/release.md)
@@ -104,17 +104,17 @@ The table below compares the design choices that matter for agent-driven browsin
 - **Node.js**: **22 or later** (required for CLI, tests, and build).
 - **Browser**: Chrome or Chromium major version **140-170** (override with `CAIRN_CHROME_MIN_VERSION` / `CAIRN_CHROME_MAX_VERSION`). Discovers `google-chrome`, `google-chrome-stable`, `chromium`, and `chromium-browser`, or set `CAIRN_CHROME_BIN`. Optional Firefox (`136+`) enables `FirefoxBiDiEngine`.
 
-### Install from Prebuilt `.deb` Releases or Source Checkout (`v1.5.0`)
+### Install from Prebuilt `.deb` Releases or Source Checkout (`v1.6.0`)
 
 Install prebuilt self-contained `.deb` packages (bundling Node 22, Chrome MV3 themes, and desktop/window icons) from [GitHub Releases](https://github.com/tomato991/cairn-browser/releases) with checksum verification:
 
 ```bash
-curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.5.0/cairn_1.5.0_amd64.deb
-curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.5.0/cairn-ego-compat_1.5.0_amd64.deb
-curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.5.0/SHA256SUMS
+curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.6.0/cairn_1.6.0_amd64.deb
+curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.6.0/cairn-ego-compat_1.6.0_amd64.deb
+curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.6.0/SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
-sudo dpkg -i cairn_1.5.0_amd64.deb
-sudo dpkg -i cairn-ego-compat_1.5.0_amd64.deb   # optional ego-browser CLI shim
+sudo dpkg -i cairn_1.6.0_amd64.deb
+sudo dpkg -i cairn-ego-compat_1.6.0_amd64.deb   # optional ego-browser CLI shim
 cairn doctor
 ```
 
@@ -126,7 +126,7 @@ cd cairn-browser
 sh skills/ego-browser/scripts/install-linux.sh                    # builds if needed, installs ~/.local/bin/cairn
 sh skills/ego-browser/scripts/install-linux.sh --with-ego-alias   # also adds the ego-browser shim
 # Or build .deb artifacts locally:
-CAIRN_DEB_VERSION=1.5.0 sh skills/ego-browser/scripts/build-deb.sh
+CAIRN_DEB_VERSION=1.6.0 sh skills/ego-browser/scripts/build-deb.sh
 cairn doctor
 ```
 
@@ -459,7 +459,7 @@ The desktop entry installs as **Cairn** and runs `cairn open %u`. The `.deb` spl
 </details>
 
 <details>
-<summary><strong>Engineering Roadmap (<code>v0.1.0 -> v1.5.0</code>)</strong></summary>
+<summary><strong>Engineering Roadmap (<code>v0.1.0 -> v1.6.0</code>)</strong></summary>
 
 See the full engineering blueprint, exit metrics, and kill criteria in [docs/roadmap-linux-agent-browser.md](docs/roadmap-linux-agent-browser.md).
 
@@ -474,6 +474,7 @@ See the full engineering blueprint, exit metrics, and kill criteria in [docs/roa
 | **Milestone 3+ (`v1.3.0`)**       | Verified (`32.58x` 100-run + live `25/32`)        | **HTTP-200 Bot/PoW & Empty-DOM Hardening**: generic HTTP-200 bot/Anubis-PoW interstitial detection (`codeberg-explore`, `kernel-git`) + post-quiescence empty-DOM `WorkerSpaEngine -> Tier-2` escalation (`crates-serde` `escalated_ok`, `0` `empty_dom`). **Persistent Diffs & `frameId` Isolation**: durable `diff-baselines.json` (`0o600`, LRU `64`, `24h` TTL) + `frameId:backendNodeId` scoping across iframes/OOPIFs. **100-Run Playbook Curve & Release CI**: `npm run bench:playbook-heal` (`32.58x` amortized, `88.54x` warm `1.34 ms` `p50`, `87.96%` tokens saved, `R51` `401` heal `125.2 ms`, `schema_drift` `132.3 ms`), automated `.deb` + `SHA256SUMS` CI, `19`-check `cairn doctor`, and full-stack `1.3.0` lockstep.                                                                                                                                                      |
 | **Milestone 4 (`v1.4.0`)**        | Verified (`5/5` 4B + `16/16` WebArena)            | **Predictive Route Cache & Escalation Demotion (`router.ts`, `fast-http-engine.ts`)**: skips redundant Tier-0 probes on dynamic origins with clean cross-route demotion. **4B Closed-Loop Affordances & Shadow DOM Peak Shaving (`snapshot-ax.ts`, `settle.ts`, `page-waits.ts`, `page-actions.ts`, `page-model.ts`)**: lifted fixed `Qwen3.5-4B` closed-loop pass rate **`3/5 -> 5/5 (100%)`** (`7,296` tok, `1,490.62 ms` `browserMs` vs `@playwright/mcp` `4/5` / `8,388.52 ms`), cut `/shadow-dom-form` **`1,506.9 -> 627.345 ms`** (`2.40x` faster), kept **`16/16 (100%)`** WebArena (`cairnWarm` `p50=14.036 ms`, `6.94x`) and **`100%` (`6/6`)** covert injection blocking. |
 | **Milestone 5 (`v1.5.0`)**        | Verified (`1,366/1,366` tests + PQC `3/5` hybrid) | **Zero-Trust Agent Credentials, Egress Defense & Tier 0 PQC TLS Probe (`credential-store.ts`, `action-policy.ts`, `audit.ts`, `launcher.ts`, `host.ts`, `pqc-tls-probe.mjs`)**: direct `CAIRN_*` env precedence + process-cached OS Keychain (`secret-tool` / macOS `security -i`, `-0.0015 ms` warm median delta, zero extra forks, v1 `AES-256-GCM` compat); `cred://` handle parsing + same-origin/`frameUrl`/`<base href>`/`formaction` validation; linear-time multi-encoding secret redaction (`raw`, URL/double-URL, `k=0,1,2` Base64/Base64URL + `%`-encoded, Hex); L2 tainted dual gate (unconditional off-allowlist + same-origin mutating writeback incl. GraphQL `mutation` scanner) wired into `host.ts`; default-on WebRTC non-proxied UDP blocking; zero-dep `npm run bench:pqc` (`X25519MLKEM768` strict handshake proof). Still strictly `1` runtime dependency (`acorn`). |
+| **Milestone 6 (`v1.6.0`)**        | Verified (`1,396/1,396` tests + Red-Team `APPROVE`) | **Elastic Multi-Profile Spaces, Zero-Plaintext Teleport, 3-Tier Cross-Agent Router & Monotonic Epoch Anti-Drift (`task-spaces.ts`, `teleport.ts`, `cookies.ts`, `router.ts`, `page-ref-registry.ts`, `stale-heal.ts`, `page-model.ts`, `host.ts`, `run.ts`)**: RAM/pressure-aware elastic per-space tab limits (`16` floor, up to `128`) + isolated `Profile x Space` matrix planner (`0.0067 ms` p50); zero-plaintext `AES-256-GCM` `cairn teleport export/import/inspect` with strict `__Host-` exact-host/HTTPS cookie validation (`1.295 ms` p50); 3-tier cross-agent router (`browser` / `desktop-cli` / `cua-vision`) with Layer 0 fail-closed guard (`NFKC` + `\p{Cf}` stripping, interpreter/pipe/stdin blocking, `0.1952 ms` p50); monotonic `snapshotEpoch` + frame-origin ref invalidation & fail-closed opaque-origin stale-heal (`0.0922 ms` p50). Still strictly `1` runtime dependency (`acorn`) and `40/40` `plugins/cairn` tests untouched. |
 
 </details>
 

@@ -1,6 +1,6 @@
 # RFC: Cairn v1.6.0 — Elastic Multi-Profile Spaces, Zero-Plaintext Teleport, Cross-Agent Router & Epoch-Bound Refs
 
-- **Status:** `DESIGN_READY` (UNVERIFIED — Implementation Pending)
+- **Status:** `VERIFIED (Local — Pending Authorized Release Push)`
 - **Target Version:** `1.6.0`
 - **Date:** `2026-12-06`
 - **Branch:** `feat/v1.6-spaces-teleport-router` (branched off `personal/main` `3b8fb22`, `v1.5.0`)
@@ -157,4 +157,26 @@ Comparative analysis of real-world multi-agent desktop workflows (`Ego-Lite + tr
 
 ## 6. Verification Status
 
-- **State:** `DESIGN_READY` (UNVERIFIED — awaiting Stage 3 implementation, Stage 4 independent verification & `4 Carbon High` blind audit)
+- **State:** `VERIFIED (Local — Pending Authorized Release Push)`
+- **Verified Commits on `feat/v1.6-spaces-teleport-router`:**
+  - `882dc77` — RFC baseline (`docs/rfc-v1.6-spaces-teleport-router.md`)
+  - `4e670af` — Slice 1 (`core-spaces`: elastic tab limits + `Profile x Space` matrix)
+  - `ff1fec6` — Slice 4 (`core-epoch`: monotonic `snapshotEpoch` + origin-bound refs + stale-heal fail-closed)
+  - `ed3ed8a` — Slice 3 (`core-router`: 3-tier cross-agent router + Layer 0 fail-closed guard)
+  - `ea7cffd` — Slice 2 (`core-teleport`: zero-plaintext `AES-256-GCM` teleport + `__Host-` opt-in enforcement)
+  - `ef72ce3` — Minimal runtime wiring (`src/run.ts`, `src/linux/host.ts`, `src/page-model.ts`) + `src/v16-integration.test.mjs`
+  - `bfcf433` — Red-Team Round 1 hardening (exact `__Host-` HTTPS/host check, `https:`/loopback protocol allowlist, `NFKC`+`\p{Cf}` smuggling strip, interpreter/pipe/stdin blocking, opaque-origin fail-closed, `CAIRN_* || EGO_*` empty-string guard)
+- **Automated Verification Suites (Node v22.23.5, Linux x86_64):**
+  - `package/cairn`: `npm run style:check` PASS; `npm test` **`1,396/1,396 PASS`** (`0` fail, `0` skip)
+  - `plugins/cairn`: `npm test` **`40/40 PASS`** (`0` fail, zero files modified)
+  - `package/cairn/package.json` runtime `dependencies`: **`["acorn"]`** (count = `1`)
+  - `unslop_scan.py` gate: **`0` findings** (exit `0`)
+- **Independent Red-Team Blind Diff Audit (`4 Carbon High`):**
+  - Round 1 (`blind_audit_20261206_092432_57c191`): `REQUEST_CHANGES` -> 5 confirmed P1/P2 gaps fixed & regression-tested in `bfcf433`
+  - Round 2 (`blind_audit_20261206_093116_f1f150`): **`APPROVE`** (`0` remaining P0/P1/P2 blockers)
+- **Offline Micro-Benchmarks (Node v22.23.5, x86_64 Linux):**
+  - `planProfileSpaceMatrix(5x5=25) + resolveElasticTabLimit` (`2,000` iters): **`0.0067 ms` p50 / `0.0289 ms` p99**
+  - `verifyRefEpochAndOrigin + invalidateChangedOrigins` (`100` refs, `2,000` iters): **`0.0922 ms` p50 / `0.2131 ms` p99**
+  - `evaluateRouterGuard + routeTaskTier` (allow+deny pair, `2,000` iters): **`0.1952 ms` p50 / `0.4340 ms` p99**
+  - `teleportExport + Inspect + Import` (`AES-256-GCM`, `20` cookies + `50` localStorage keys, `30` iters): **`1.295 ms` p50 / `6.134 ms` p99**
+- **Release Gate Note:** Local branch & local `main` merge verified; remote `git push`, GitHub PR #8 merge, and `v1.6.0` release tag remain gated on explicit user authorization.
