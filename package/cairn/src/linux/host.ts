@@ -24,6 +24,7 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import {
   decideAction,
+  escalateForTaint,
   parsePolicyFile,
   type PolicyRule,
 } from "../security/action-policy.js";
@@ -3072,7 +3073,10 @@ export class LinuxHost {
     action: any,
     toOriginInput?: string,
   ): Promise<void> {
-    if (process.env.EGO_ACTION_POLICY === "0") return;
+    if (
+      (process.env.CAIRN_ACTION_POLICY ?? process.env.EGO_ACTION_POLICY) === "0"
+    )
+      return;
     const space = this.spaces.require(spaceId, false);
     if (!space) return;
     let toOrigin = this.spaceOrigin(spaceId);
@@ -3088,18 +3092,38 @@ export class LinuxHost {
       rules: this.actionRules,
     });
     const cross = this.taintedFrom(spaceId, toOrigin);
-    if (
-      decision.decision === "allow" &&
-      cross.length &&
-      ["navigate", "submit", "upload"].includes(action)
-    ) {
-      await this.confirmDecision({
-        spaceId,
+    if (decision.decision === "allow" && cross.length) {
+      const taintDecision = escalateForTaint({
         action,
-        origin: toOrigin,
-        reason: `tainted ${cross[0]} -> ${toOrigin}`,
+        fromOrigin: cross[0],
+        toOrigin,
+        tainted: true,
+        tier: this.policy.tier as any,
       });
-      return;
+      if (taintDecision === "confirm") {
+        await this.confirmDecision({
+          spaceId,
+          action,
+          origin: toOrigin,
+          reason: `tainted ${cross[0]} -> ${toOrigin}`,
+        });
+        return;
+      }
+      if (taintDecision === "deny") {
+        const reason = `tainted ${cross[0]} -> ${toOrigin}`;
+        await this.auditWrite({
+          taskSpace: spaceId,
+          action: "policy.action",
+          ...(toOrigin ? { origin: toOrigin } : {}),
+          decision: "deny",
+          reason,
+          result: { ok: false, action, by: "taint" },
+        });
+        throw Object.assign(new Error(`action denied: ${reason}`), {
+          error_code: "EGO_POLICY_DENIED",
+          details: { reason: "taint", action },
+        });
+      }
     }
     if (decision.decision === "allow") {
       await this.auditWrite({
