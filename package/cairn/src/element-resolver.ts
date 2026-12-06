@@ -5,10 +5,7 @@ import {
 } from "./driver/action-target.js";
 
 type ElementActionability =
-  | "visible"
-  | "enabled"
-  | "pointer"
-  | "pointer-enabled";
+  "visible" | "enabled" | "pointer" | "pointer-enabled";
 type PageRuntimeContext = {
   sessionId: string;
   frameId?: string;

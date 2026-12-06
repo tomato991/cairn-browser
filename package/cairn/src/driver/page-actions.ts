@@ -236,11 +236,7 @@ const FILL_VERIFICATION_ATTEMPTS = 5;
 const FILL_VERIFICATION_INTERVAL_MS = 50;
 const AUTO_SCROLL_ATTEMPTS = 6;
 type FillOutcome =
-  | "exact"
-  | "equivalent"
-  | "transformed"
-  | "appended"
-  | "unchanged";
+  "exact" | "equivalent" | "transformed" | "appended" | "unchanged";
 
 /** Click an element through one explicit target session and Page ref map. */
 export async function clickInPage(

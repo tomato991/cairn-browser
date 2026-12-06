@@ -20,8 +20,7 @@ export type JsonRpcMessage = {
 };
 
 export type FrameParseResult =
-  | { ok: true; message: JsonRpcMessage }
-  | { ok: false; response: object };
+  { ok: true; message: JsonRpcMessage } | { ok: false; response: object };
 
 export class FrameReader {
   private buffer = "";

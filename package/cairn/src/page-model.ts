@@ -574,8 +574,7 @@ type PageFetchPayload = {
 };
 
 type PageFetchResult =
-  | (PageFetchResponse & { bodyBase64?: string })
-  | { fetchError: string };
+  (PageFetchResponse & { bodyBase64?: string }) | { fetchError: string };
 
 type PageTarget = {
   spaceId: number;
@@ -816,8 +815,7 @@ export type PageOverlayResult =
     }
   | { shown: false; reason: string };
 export type PageClearOverlayResult =
-  | { cleared: true }
-  | { cleared: false; reason: string };
+  { cleared: true } | { cleared: false; reason: string };
 
 function overlayUnsupportedError() {
   return Object.assign(
@@ -3659,8 +3657,7 @@ class Page {
       const page = await this.#resolve();
       let injected: Map<string, string[]> | undefined;
       let markInfo:
-        | { count: number; truncated?: boolean; note?: string }
-        | undefined;
+        { count: number; truncated?: boolean; note?: string } | undefined;
       try {
         if (marks) {
           const prepared = await this.#withPage(page, ({ sessionId }) =>

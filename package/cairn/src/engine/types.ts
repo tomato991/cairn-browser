@@ -46,11 +46,7 @@ export type EscalationReason =
   | "explicit";
 
 export type TaintSource =
-  | "network-3p"
-  | "url-param"
-  | "cross-origin-msg"
-  | "user-input"
-  | "dom-hidden";
+  "network-3p" | "url-param" | "cross-origin-msg" | "user-input" | "dom-hidden";
 
 export interface TaintLabel {
   source: TaintSource;
@@ -130,10 +126,7 @@ export interface BoundingBox {
 }
 
 export type QuiescenceReason =
-  | "settled"
-  | "timeout"
-  | "aborted"
-  | "not_applicable";
+  "settled" | "timeout" | "aborted" | "not_applicable";
 
 export interface QuiescenceMetrics {
   waitedMs: number;
@@ -198,13 +191,7 @@ export interface EngineSnapshotResult {
 }
 
 export type SemanticActionKind =
-  | "click"
-  | "fill"
-  | "select"
-  | "check"
-  | "submit"
-  | "press"
-  | "scroll";
+  "click" | "fill" | "select" | "check" | "submit" | "press" | "scroll";
 
 export interface SemanticActionCommand {
   kind: SemanticActionKind;

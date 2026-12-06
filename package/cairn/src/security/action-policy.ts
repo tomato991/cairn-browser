@@ -385,12 +385,7 @@ export function validateFormSubmitOrigin(
 }
 
 export type EgressEncoding =
-  | "raw"
-  | "url"
-  | "double-url"
-  | "base64"
-  | "base64url"
-  | "hex";
+  "raw" | "url" | "double-url" | "base64" | "base64url" | "hex";
 
 export const MIN_SECRET_REDACT_BYTES = 8;
 

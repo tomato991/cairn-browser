@@ -183,8 +183,7 @@ export type WorkerToHostMessage =
   | WorkerTelemetryMessage;
 
 export type HostToWorkerMessage =
-  | WorkerCommandMessage
-  | WorkerHostFetchResponse;
+  WorkerCommandMessage | WorkerHostFetchResponse;
 
 export interface WorkerNavigateResultInternal extends EngineNavigateResult {
   nonHttpOnlyCookieUpdates?: Array<{
