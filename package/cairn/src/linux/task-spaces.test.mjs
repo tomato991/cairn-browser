@@ -1,7 +1,16 @@
 // Vendored from citrolabs/ego-lite PR #291 (MIT). See NOTICE.
 import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { LinuxTaskSpaces } from "../../dist/src/linux/task-spaces.js";
+import { createProfile } from "../../dist/src/linux/profiles.js";
+import {
+  LinuxTaskSpaces,
+  discoverProfiles,
+  planProfileSpaceMatrix,
+  planTabSpillover,
+} from "../../dist/src/linux/task-spaces.js";
 
 function fixture() {
   const calls = [];
@@ -42,4 +51,157 @@ test("unknown profile is rejected before creating a context", async () => {
     error_code: "EGO_PROFILE_NOT_FOUND",
   });
   assert.equal(calls.length, 0);
+});
+
+test("discoverProfiles puts Default first, sorts disk profiles, skips default, and survives missing dir", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cairn-discover-"));
+  const missingEnv = { HOME: root, EGO_PROFILE_DIR: join(root, "missing") };
+  try {
+    const empty = await discoverProfiles(missingEnv);
+    assert.deepEqual(empty.profiles, [
+      {
+        id: "Default",
+        name: "Isolated Linux sessions",
+        isDefault: true,
+        kind: "default",
+      },
+    ]);
+
+    const profileRoot = join(root, "profiles");
+    const env = { HOME: root, EGO_PROFILE_DIR: profileRoot };
+    await createProfile("zebra", env);
+    await createProfile("alpha", env);
+    await mkdir(join(profileRoot, "default"), { recursive: true });
+    await writeFile(
+      join(profileRoot, "default", "meta.json"),
+      JSON.stringify({ name: "default", createdAt: 1 }),
+    );
+
+    const discovered = await discoverProfiles(env);
+    assert.equal(discovered.profiles.length, 3);
+    assert.deepEqual(discovered.profiles[0], {
+      id: "Default",
+      name: "Isolated Linux sessions",
+      isDefault: true,
+      kind: "default",
+    });
+    assert.equal(discovered.profiles[1].id, "alpha");
+    assert.equal(discovered.profiles[1].isDefault, false);
+    assert.equal(discovered.profiles[1].kind, "profile");
+    assert.equal(typeof discovered.profiles[1].createdAt, "number");
+    assert.equal(discovered.profiles[2].id, "zebra");
+    assert.equal(
+      discovered.profiles.filter((p) => p.id.toLowerCase() === "default")
+        .length,
+      1,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("planProfileSpaceMatrix builds deterministic matrix, deduplicates profiles, and enforces caps", () => {
+  const plan = planProfileSpaceMatrix({
+    profiles: ["Default", "work", "Default", " research ", "shop", "dev"],
+    spacesPerProfile: 5,
+    tabsPerSpace: 16,
+  });
+  assert.equal(plan.totalSpaces, 25);
+  assert.equal(plan.slots.length, 25);
+  assert.equal(plan.truncated, false);
+  assert.equal(plan.slots[0].profileId, "Default");
+  assert.equal(plan.slots[0].isolation, "shared");
+  assert.equal(plan.slots[0].slotIndex, 0);
+  assert.equal(plan.slots[0].spaceName, "Default-space-1");
+  assert.equal(plan.slots[0].quota.tabs, 16);
+  assert.equal(plan.slots[5].profileId, "work");
+  assert.equal(plan.slots[5].isolation, "profile");
+  assert.equal(plan.slots[5].spaceName, "work-space-1");
+
+  const defaultCap = planProfileSpaceMatrix({
+    profiles: ["Default", "a", "b", "c", "d", "e", "f"],
+    spacesPerProfile: 5,
+  });
+  assert.equal(defaultCap.totalSpaces, 32);
+  assert.equal(defaultCap.truncated, true);
+  assert.equal(defaultCap.slots[0].quota.tabs, 8);
+
+  const ceilingCap = planProfileSpaceMatrix({
+    profiles: ["p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9"],
+    spacesPerProfile: 8,
+    maxTotalSpaces: 100,
+    tabsPerSpace: 99,
+  });
+  assert.equal(ceilingCap.totalSpaces, 64);
+  assert.equal(ceilingCap.truncated, true);
+  assert.equal(ceilingCap.slots[0].quota.tabs, 24);
+
+  assert.throws(
+    () =>
+      planProfileSpaceMatrix({
+        profiles: ["Default"],
+        spacesPerProfile: 0,
+      }),
+    { error_code: "EGO_INVALID_ARGUMENT" },
+  );
+  assert.throws(
+    () =>
+      planProfileSpaceMatrix({
+        profiles: ["Default"],
+        spacesPerProfile: 1,
+        maxTotalSpaces: 0,
+      }),
+    { error_code: "EGO_INVALID_ARGUMENT" },
+  );
+  assert.throws(
+    () =>
+      planProfileSpaceMatrix({
+        profiles: ["Default", " "],
+        spacesPerProfile: 1,
+      }),
+    { error_code: "EGO_INVALID_ARGUMENT" },
+  );
+});
+
+test("planTabSpillover reuses target, spills to least-loaded same-profile sibling, or requests new space", () => {
+  const reuse = planTabSpillover(
+    [
+      { id: 1, profileId: "work", tabCount: 5, effectiveMaxTabs: 12 },
+      { id: 2, profileId: "work", tabCount: 1, effectiveMaxTabs: 12 },
+    ],
+    1,
+  );
+  assert.equal(reuse.action, "reuse");
+  assert.equal(reuse.spaceId, 1);
+
+  const spilloverExisting = planTabSpillover(
+    [
+      { id: 1, profileId: "work", tabCount: 12, effectiveMaxTabs: 12 },
+      { id: 2, profileId: "personal", tabCount: 0, effectiveMaxTabs: 16 },
+      { id: 3, profileId: "work", tabCount: 8, effectiveMaxTabs: 12 },
+      { id: 4, profileId: "work", tabCount: 3, effectiveMaxTabs: 12 },
+      { id: 5, profileId: "work", tabCount: 3, effectiveMaxTabs: 16 },
+    ],
+    1,
+  );
+  assert.equal(spilloverExisting.action, "spillover_existing");
+  assert.equal(spilloverExisting.spaceId, 5);
+
+  const spilloverNew = planTabSpillover(
+    [
+      { id: 1, profileId: "work", tabCount: 12, effectiveMaxTabs: 12 },
+      { id: 2, profileId: "personal", tabCount: 1, effectiveMaxTabs: 16 },
+      { id: 3, profileId: "work", tabCount: 16, effectiveMaxTabs: 16 },
+    ],
+    1,
+  );
+  assert.equal(spilloverNew.action, "spillover_new");
+  assert.equal(spilloverNew.spaceId, undefined);
+
+  const missingTarget = planTabSpillover(
+    [{ id: 1, profileId: "work", tabCount: 1, effectiveMaxTabs: 12 }],
+    999,
+  );
+  assert.equal(missingTarget.action, "spillover_new");
+  assert.equal(missingTarget.spaceId, undefined);
 });
