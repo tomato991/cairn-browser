@@ -348,60 +348,189 @@ Restrict the MCP surface with `CAIRN_MCP_READONLY=1`, `CAIRN_MCP_TOOLS=snapshot,
 ## Real-World Community Playbooks (ego-lite Ecosystem -> Cairn v1.7.0 Upgrades)
 
 <p align="center">
-  <img src="docs/assets/cairn-community-playbooks.svg" alt="Cairn v1.7.0 Community Playbooks &amp; Production Use Cases" width="100%" />
+  <img src="docs/assets/cairn-24-scenarios-landscape.svg" alt="Cairn v1.7.0 24 Real-World Community Playbooks Across 6 Verticals" width="100%" />
 </p>
 
-Developers across X, Chinese AI Agent communities, and CI teams adopt `ego-browser` / `ego-lite` patterns to escape brittle empty-profile automation and slow VLM screenshot loops, then upgrade to **Cairn `v1.7.0`** when workloads move into Linux servers, multi-tenant sessions, or unattended production schedules (`ego-browser` remains a drop-in CLI alias for `cairn`).
+Across X (Chinese and global AI Agent circles) and terminal coding-agent communities (**Claude Code**, **Codex**, **Cursor**, **OpenClaw**, **Antigravity**), builders use `ego-lite` / `ego-browser` workflows to turn closed, API-less, authenticated web apps into programmable local pipelines—avoiding brittle empty-profile scripts and expensive VLM screenshot loops. When these workflows scale onto Linux servers, multi-account operations, or unattended cron schedules, **Cairn `v1.7.0`** provides a drop-in Zero-Trust upgrade (`ego-browser` remains an identical CLI alias for `cairn`) with domain-scoped session isolation, covert prompt-injection scrubbing, and deterministic replay.
 
-### Why Developers Adopt `ego-lite` & Upgrade to Cairn `v1.7.0`
+### Top 8 High-ROI Community Spotlight Scenarios
+
+| Rank & ID | Scenario & Community Hook | Why Local Authenticated Spaces Matter | Cairn `v1.7.0` Zero-Trust Upgrade |
+| :--- | :--- | :--- | :--- |
+| **#1 `[S21]`** | **Web-Only AI Media Batch Queue** (`Jimeng` / `Kling` / `Midjourney` / `Suno`) | Many creative AI tools expose web-only credit queues without public APIs; manual prompt pasting breaks batch iteration. | Parallel isolated `taskSpace()` tabs track job queues concurrently; `await task.handOff()` pauses for account checks and `task.finish({ keep })` retains completed download tabs. |
+| **#2 `[S01]`** | **X Bookmarks -> Local BM25+ / Obsidian Vault** (`X` / `Markdown`) | Thousands of saved posts sit trapped behind X login walls; public APIs charge steep tiers or miss thread context. | `cairn teleport --domain x.com` imports only `x.com` auth + `6/6` covert injection gate scrubs hostile replies + `cairn archive` builds searchable BM25+ `@snap_<hex>` memory. |
+| **#3 `[S09]`** | **10-Space SaaS Cold-Start Directory Submissions** (Launch directories / Forms) | Indie hackers spend hours repeating product metadata across 50+ launch directories with inconsistent fields. | `c8 Profile x Space` isolation (`29.85 ops/s`) fills draft fields in parallel; `HostWriteBarrier` + `task.handOff()` require explicit human approval before final submit. |
+| **#4 `[S17]`** | **Claude Code / Codex Live Frontend Self-Test & Fix Loop** (`localhost` / Staging) | Coding agents stall on blind code edits or slow desktop screenshot CUA loops that cannot run natively on Linux CI. | Native Linux `x86_64` `cairn nodejs` / `ego-browser nodejs` interactive snapshots (`773 tok` 2-turn extraction) + `cairn record compile` regression playbooks (`1,441/1,441` verified tests). |
+| **#5 `[S16]`** | **Month-End Multi-Portal Invoice Pull & Safe CSV Reconcile** (`Stripe` / Cloud / Ad Portals) | Finance teams log into 6–10 billing consoles monthly; raw scraped buyer/vendor notes can trigger Excel CSV formula injection. | Domain-scoped `cairn teleport --domain` least-privilege billing auth + `cairn export --format csv --strict-csv-numbers --bom` (RFC-4180 formula neutralization) + CSP-hardened HTML reports. |
+| **#6 `[S03]`** | **Xiaohongshu Top Notes & Comment Pain-Point Clustering** (`Xiaohongshu` / `RedNote`) | High-signal consumer pain points live inside logged-in comment threads and dynamically loaded note cards. | Scoped domain auth keeps personal cookies isolated + `6/6` covert prompt-injection shield strips adversarial comment text + structured export for local clustering. |
+| **#7 `[S20]`** | **Recruiting Multi-Keyword Screening & Shortlist Briefs** (`BOSS Zhipin` / `LinkedIn` / `Wellfound`) | Founders and hiring managers open dozens of authenticated candidate tabs manually across multiple search queries. | Isolated `taskSpace()` tabs extract structured candidate briefs in one `cairn nodejs` batch; human-in-the-loop review gates any outbound outreach via `task.handOff()`. |
+| **#8 `[S05]`** | **Polymarket Odds & X/Reddit Sentiment Cross-Briefing** (`Polymarket` + `X` + `Reddit`) | Prediction markets move alongside niche social chatter, requiring frequent read-only cross-checks without accidental trades. | FastHttpDom Tier-0 (`1.23 ms` warm `p50`) for public market JSON/HTML + `cairn schedule add --policy read-only` fail-closed write locks + step/timeout circuit breakers. |
+
+### 6-Vertical Coverage Matrix (`[S01]`–`[S24]`)
+
+| Vertical | Representative Platforms | Core Auth / DOM Challenge | Primary Cairn `v1.7.0` Capabilities |
+| :--- | :--- | :--- | :--- |
+| **01 // Social Growth & Creator Matrix** (`S01`–`S04`) | `X`, `Xiaohongshu`, `WeChat MP`, `Zhihu`, `Jike`, `Substack` | Login-gated feeds, nested Shadow DOM rich-text editors, adversarial prompt injection in public comments. | `cairn teleport --domain`, `6/6` covert injection shield, `@N` Shadow DOM/OOPIF refs, `HostWriteBarrier`, `task.handOff()`. |
+| **02 // Finance, Quant & Web3 Research** (`S05`–`S08`) | `Polymarket`, `Xueqiu`, `Eastmoney`, `TradingView`, `SEC EDGAR`, `CNINFO`, `Dune`, `DeBank`, `Arkham` | Mixed static filings + heavy SPA tables, strict zero-accidental-order guarantees, recurring unattended sweeps. | `FastHttpDomEngine` Tier-0 (`1.23 ms`), `WorkerSpaEngine` Tier-1, `cairn schedule --policy read-only`, `DiffBaselineStore`, `cairn archive`. |
+| **03 // Indie Hacker, SaaS Growth & SEO** (`S09`–`S12`) | Launch directories, `X`, `LinkedIn`, `Product Hunt`, `HN`, `Reddit`, `GSC`, `Stripe`, `PostHog`, `Vercel` | Repetitive multi-portal forms, cross-site cookie bleed across concurrent profiles, recurring morning KPI sweeps. | `c8 Profile x Space` (`29.85 ops/s`), `WorkerSpaEngine` CoW `fork()` (`1.03 ms`), `cairn record` (`88.54x` warm replay), `cairn schedule`. |
+| **04 // Cross-Border E-Commerce & Ops** (`S13`–`S16`) | `Amazon`, `Shopee`, `1688`, `Shopify`, custom ERPs, `Stripe`, ad/cloud billing portals | Multi-storefront SKU tracking, brittle legacy ERP forms, untrusted buyer-note cells in reconciled spreadsheets. | Parallel `taskSpace()`, `HostWriteBarrier`, `cairn export --format csv --strict-csv-numbers --bom`, zero-external-link CSP HTML. |
+| **05 // Dev, Coding-Agent QA & Recruiting** (`S17`–`S20`) | `localhost`, staging apps, `GitHub`, legacy intranets, cloud consoles, `BOSS Zhipin`, `LinkedIn`, `Wellfound` | Linux CI/headless parity, flaky UI regressions without public APIs, credential leakage in saved automation scripts. | Linux `x86_64` native runtime, `cairn nodejs` / `ego-browser nodejs`, `DiffBaselineStore`, `cairn record` (`{{cred:...}}`), `1,441/1,441` verified tests. |
+| **06 // Enterprise, Life & Web-Only AI Media** (`S21`–`S24`) | `Jimeng`, `Kling`, `Midjourney`, `Suno`, `Feishu`, `Notion`, `Linear`, `Jira`, travel portals, `ArXiv`, `Scholar`, `IEEE`, `CNKI` | API-less media queues, campus/corporate SSO walls, stateful checkout/approval handoffs that must preserve tabs. | `cairn archive` (BM25+ CJK/Latin `@snap_<hex>`), `task.handOff()` + `takeOverTaskSpace()`, `task.finish({ keep })`, zero-plaintext bundles. |
+
+### Full 24-Scenario Community Playbook Catalog (`[S01]`–`[S24]`)
+
+Expand any vertical below to inspect all 24 non-overlapping `[COMMUNITY WORKFLOW]` blueprints and their corresponding Cairn `v1.7.0` Zero-Trust controls:
+
+<details>
+<summary><strong>01 // Social Growth &amp; Creator Matrix ([S01]-[S04]: X Bookmarks Vault, KOL Radar, Xiaohongshu Mining, Multi-Platform Draft Sync)</strong></summary>
+
+| ID & Scenario | Community Workflow & Pain Solved | Cairn `v1.7.0` Zero-Trust Upgrade |
+| :--- | :--- | :--- |
+| **`[S01]` X Bookmarks -> Local BM25+ / Obsidian Knowledge Vault** `[TOP]` | Periodically pulls newly bookmarked X threads and quoted links from an authorized session into structured local Markdown notes, rescuing insights locked behind login walls. | `cairn teleport --domain x.com` isolates `x.com` cookies from all other sites + `6/6` covert injection scrubbing + `cairn archive` BM25+ CJK/Latin indexing with `--max-tokens` `@snap_<hex>` recall. |
+| **`[S02]` X KOL Timeline Radar & Human-Gated Reply Draft Queue** | Scans a curated watchlist of domain KOLs, extracts trending discussions, and drafts context-aware reply candidates without risking autonomous spam posting. | Single-batch `cairn nodejs` interactive snapshots (`773 tok`) + `HostWriteBarrier` blocks unapproved write requests + `await task.handOff()` pauses for human review before any reply is sent. |
+| **`[S03]` Xiaohongshu Top Notes & Comment Pain-Point Clustering** `[TOP]` | Extracts high-engagement note copy and reader comment threads on Xiaohongshu to surface recurring product complaints and content angles. | Scoped domain teleport protects non-target sessions + covert prompt-injection gate cleans hidden comment baits + `cairn export --format csv --strict-csv-numbers` outputs safe clustering sheets. |
+| **`[S04]` Multi-Platform Rich-Text Draft Sync** (`WeChat MP` / `Zhihu` / `Jike` / `Substack`) | Populates title, summary, and formatted body drafts across multiple creator backends whose nested Shadow DOM editors break naive selectors. | `@N` refs traverse Shadow DOM and OOPIFs reliably + `HostWriteBarrier` prevents premature publish + `await task.handOff()` hands live draft tabs to the author for final publish confirmation. |
+
+</details>
+
+<details>
+<summary><strong>02 // Finance, Quant &amp; Web3 Research ([S05]-[S08]: Polymarket Sentiment, Xueqiu/TradingView Brief, EDGAR/CNINFO Diff, Dune/DeBank Tables)</strong></summary>
+
+| ID & Scenario | Community Workflow & Pain Solved | Cairn `v1.7.0` Zero-Trust Upgrade |
+| :--- | :--- | :--- |
+| **`[S05]` Polymarket Odds & X/Reddit Sentiment Cross-Briefing** `[TOP]` | Pairs live prediction-market implied probabilities with authenticated X and Reddit narrative velocity to produce a morning divergence digest. | Tier-0 `FastHttpDomEngine` (`1.23 ms` warm `p50`) reads public market pages with zero Chrome overhead + `cairn schedule add --policy read-only` enforces fail-closed read-only sweeps. |
+| **`[S06]` Xueqiu / Eastmoney / TradingView Watchlist & Chart Snapshot Brief** | Collects logged-in watchlist movements, earnings calendar notes, and indicator states across equity portals into a single structured pre-market brief. | Isolated per-domain sessions avoid mixing brokerage and forum cookies + `cairn archive` stores dated research snapshots searchable by ticker or CJK keyword. |
+| **`[S07]` SEC EDGAR (10-K/10-Q/8-K) & CNINFO Filing Diff Screening** | Monitors corporate disclosures across US SEC EDGAR and China CNINFO portals, highlighting new risk-factor paragraphs or guidance revisions. | FastHttpDom Tier-0 streaming parser handles static/SSR filing pages rapidly + `DiffBaselineStore` tracks structural section deltas + `cairn export --format html` generates offline CSP review reports. |
+| **`[S08]` Authenticated Dune / DeBank / Arkham Dashboard Table Extraction** | Pulls structured wallet-flow and protocol metric tables from logged-in Web3 analytics dashboards that gate CSV downloads behind higher subscription tiers. | `WorkerSpaEngine` / Tier-2 authenticated Space reads rendered table rows in one script batch + `cairn export --format csv --strict-csv-numbers` preserves numeric precision safely. |
+
+</details>
+
+<details>
+<summary><strong>03 // Indie Hacker, SaaS Growth &amp; SEO ([S09]-[S12]: 10-Space Directory Launch, Lead Enrichment, PH/HN/Reddit Mining, Founder Morning Pulse)</strong></summary>
+
+| ID & Scenario | Community Workflow & Pain Solved | Cairn `v1.7.0` Zero-Trust Upgrade |
+| :--- | :--- | :--- |
+| **`[S09]` 10-Space SaaS Cold-Start Directory Submissions** `[TOP]` | Opens parallel isolated Spaces to pre-fill product name, tagline, pricing, and links across launch directories instead of repeating form entry manually. | `c8 Profile x Space` isolation (`29.85 ops/s`) prevents cross-site session contamination + `cairn record compile` stores reusable zero-plaintext form playbooks (`88.54x` warm replay) + `task.handOff()` gates final submit. |
+| **`[S10]` Parallel X / LinkedIn Lead Enrichment & CRM Sync** | Enriches inbound signups or target accounts by reading public/authenticated bios and recent posts across X and LinkedIn before drafting CRM notes. | Concurrent `taskSpace()` isolation + `WorkerSpaEngine` CoW `fork()` (`1.03 ms` `p50`) for rapid branch evaluation + `cairn export --format csv --strict-csv-numbers` for clean CRM import. |
+| **`[S11]` Product Hunt / HN / Reddit Unmet-Needs & Review Mining** | Aggregates launch comments, Show HN critiques, and niche subreddit complaints to map competitor gaps and feature requests. | Tier-0/1 lightweight extraction lowers token footprint (`773 tok` measured 2-turn extraction) + `6/6` covert injection shield sanitizes community threads before local `cairn archive` indexing. |
+| **`[S12]` Solo-Founder Morning Pulse** (`GSC` + `Stripe` + `PostHog` + `Vercel`) | Checks search impressions, MRR/churn, activation funnels, and deployment health across four authenticated SaaS dashboards in one morning run. | `cairn schedule add --policy read-only` orchestrates bounded sweeps (`--max-steps`, `--timeout-ms`) across scoped Spaces + `cairn export --format html` builds a single self-contained daily brief. |
+
+</details>
+
+<details>
+<summary><strong>04 // Cross-Border E-Commerce &amp; Ops ([S13]-[S16]: SKU Price/Stock Watch, ERP Draft Fill, 1-3 Star Review QA, Month-End Invoice Reconcile)</strong></summary>
+
+| ID & Scenario | Community Workflow & Pain Solved | Cairn `v1.7.0` Zero-Trust Upgrade |
+| :--- | :--- | :--- |
+| **`[S13]` Amazon / Shopee / 1688 Parallel SKU Price & Stock Watch** | Monitors competitor SKU pricing, Buy Box changes, and wholesale 1688 supplier stock across storefronts without opening dozens of heavy browser windows. | Parallel isolated `taskSpace()` runs + `cairn schedule add --policy read-only` enforces zero accidental cart/order mutations + `DiffBaselineStore` flags price or stock-status deltas. |
+| **`[S14]` Local Spec Doc -> Shopify / Custom ERP Draft Form Fill** | Reads structured product specs from local JSON/Markdown files and populates Shopify or legacy custom ERP listing forms as saved drafts. | `cairn nodejs` batches multi-field entry cleanly + `HostWriteBarrier` blocks premature live publishing + `await task.handOff()` leaves draft tabs ready for merchant sign-off. |
+| **`[S15]` Multi-Channel 1–3 Star Review Clustering & Factory QA Sheet** | Collects negative storefront reviews across channels, groups defect themes (packaging, sizing, hardware faults), and produces a factory QA action sheet. | `6/6` covert prompt-injection shield neutralizes untrusted buyer text + `cairn export --format csv --strict-csv-numbers --bom` opens cleanly in Excel with zero formula-injection risk. |
+| **`[S16]` Month-End Multi-Portal Invoice Pull & Safe CSV/HTML Reconciliation** `[TOP]` | Navigates authorized billing consoles (Stripe, ad accounts, cloud vendors) to compile monthly invoice ledgers and cross-check payout totals. | Domain-scoped `cairn teleport --domain` limits credential blast radius per portal + `cairn export --format csv --strict-csv-numbers` & strict CSP HTML reports provide tamper-resistant audit artifacts. |
+
+</details>
+
+<details>
+<summary><strong>05 // Dev, Coding-Agent QA &amp; Recruiting ([S17]-[S20]: Coding-Agent Self-Test Loop, GitHub Flaky Forensics, Legacy Console Audits, Recruiting Screening)</strong></summary>
+
+| ID & Scenario | Community Workflow & Pain Solved | Cairn `v1.7.0` Zero-Trust Upgrade |
+| :--- | :--- | :--- |
+| **`[S17]` Claude Code / Codex / Cursor / Antigravity Live Frontend Self-Test & Fix Loop** `[TOP]` | Gives terminal coding agents direct visibility into live `localhost` / staging DOM states, form flows, and console errors so they can verify UI fixes autonomously. | Native Linux `x86_64` headless & headed execution (no macOS-only wrapper), compact `@N` interactive snapshots instead of PNG loops, and `cairn record` zero-plaintext regression playbooks (`1,441/1,441` verified tests). |
+| **`[S18]` Authenticated GitHub Cross-Repo Issue & Flaky-Test Forensics** | Traverses private GitHub Issues, PR review threads, and CI failure logs across multiple org repos when REST/GraphQL tokens are restricted or incomplete. | `cairn teleport --domain github.com` scopes GitHub auth cleanly + `cairn archive` indexes sanitized failure traces for fast local `@snap_<hex>` cross-repo debugging. |
+| **`[S19]` Legacy Intranet & No-API Cloud Console Audits with Persistent Diff Baselines** | Audits internal enterprise consoles, IAM policy tables, or legacy ERP status pages that expose no public API and change layout silently. | `DiffBaselineStore` (`diff-baselines.json`) detects unexpected UI/config drift + `cairn record compile --cred-style template` compiles zero-plaintext `{{cred:...}}` playbooks for repeat audits. |
+| **`[S20]` Recruiting Multi-Keyword Screening & Shortlist Briefs** (`BOSS Zhipin` / `LinkedIn` / `Wellfound`) `[TOP]` | Searches multiple role/skill combinations across authenticated recruiting portals and compiles standardized candidate comparison sheets for hiring managers. | Parallel isolated `taskSpace()` sweeps + `HostWriteBarrier` / read-only guard prevents accidental candidate messages + `cairn export --format html` builds clean internal hiring review packets. |
+
+</details>
+
+<details>
+<summary><strong>06 // Enterprise, Life &amp; Web-Only AI Media ([S21]-[S24]: AI Media Batch Queue, Feishu/Notion/Jira Sync, Travel/Ticket Handoff, Campus SSO Papers)</strong></summary>
+
+| ID & Scenario | Community Workflow & Pain Solved | Cairn `v1.7.0` Zero-Trust Upgrade |
+| :--- | :--- | :--- |
+| **`[S21]` Web-Only AI Media Batch Queue** (`Jimeng` / `Kling` / `Midjourney` / `Suno`) `[TOP]` | Drives web-only generative image, video, and audio studios from a local prompt queue, polling render completion across tabs without manual copy-paste. | Multi-Space `taskSpace()` manages concurrent creative studios without cookie cross-talk + `await task.handOff()` handles login/credit confirmation + `task.finish({ keep })` preserves finished asset tabs. |
+| **`[S22]` Feishu / Notion / Linear / Jira Cross-System Weekly Sync** | Synthesizes sprint status, blocked tickets, and doc updates across authenticated enterprise workspaces into a unified weekly engineering report. | Scoped per-domain auth + `cairn archive` sanitizes and indexes cross-system notes with BM25+ CJK/Latin search + `--max-tokens` context assembly keeps LLM summaries accurate and compact. |
+| **`[S23]` Multi-Space Travel / Ticket Watch & Human-in-the-Loop Checkout** | Compares routes, fare classes, and hotel availability across logged-in booking portals concurrently, stopping right before payment or passenger confirmation. | `cairn schedule add --policy read-only` runs safe fare checks + `HostWriteBarrier` prevents unauthorized bookings + `await task.handOff()` and `takeOverTaskSpace()` transfer the live tab for human checkout. |
+| **`[S24]` Campus SSO ArXiv / Google Scholar / IEEE / CNKI Paper Screening & Archive** | Screens literature behind institutional SSO portals, extracts abstracts and key tables, and builds an offline, citation-ready local research library. | Domain-scoped authenticated session + `6/6` injection sanitization + `cairn archive` BM25+ local vault with `@snap_<hex>` pointers and offline CSP HTML reading packs. |
+
+</details>
+
+### Architectural Upgrade Deep-Dive: Why Developers Upgrade from `ego-lite` to Cairn `v1.7.0`
+
+<p align="center">
+  <img src="docs/assets/cairn-community-playbooks.svg" alt="Cairn v1.7.0 Community Playbooks Architecture &amp; Zero-Trust Upgrade Flow" width="100%" />
+</p>
+
+> **Solving the #1 Security Concern in Chinese & Global Developer Forums**: A recurring critique of "import your whole Chrome profile" browser agents is **blast radius**—handing an autonomous LLM loop every cookie in your daily browser exposes personal banking, primary email, corporate SSO, and cloud billing sessions to a single prompt-injection payload or misbehaving script. **Cairn `v1.7.0`** eliminates full-profile exposure natively via three composable boundaries:
+> 1. **`cairn teleport --domain <host>`** — PSL-guarded `AES-256-GCM` single-domain cookie slicing (`__Host-` non-downgrade, zero plaintext on disk) so an `x.com` or `github.com` Space never sees your banking or cloud cookies.
+> 2. **`HostWriteBarrier`** — Physically intercepts non-idempotent network mutations (`POST`/`PUT`/`PATCH`/`DELETE`) inside speculative CoW branches and guarded tasks until an approved commit or `task.handOff()`.
+> 3. **`cairn schedule --policy read-only|barrier-commit`** — Enforces fail-closed write locks plus `--max-steps` and `--timeout-ms` circuit breakers on unattended recurring jobs.
 
 | Architectural Dimension | Raw Playwright MCP / Screenshot CUA | `ego-lite` + `ego-browser` Paradigm | Cairn `v1.7.0` Zero-Trust Linux Upgrade |
 | :--- | :--- | :--- | :--- |
-| **Login State & Anti-Bot Friction** | Ephemeral empty profiles trigger repeated 2FA/slider walls; cloud sandbox IPs face strict bot blocks. | Imports existing browser session state so agents operate inside authenticated tabs with real fingerprints. | Adds PSL-guarded `AES-256-GCM` `cairn teleport --domain` slicing (`__Host-` non-downgrade, zero plaintext on disk) plus native Linux `x86_64` runtime. |
+| **Authorized Session Continuity & Blast Radius** | Ephemeral empty profiles lose user-owned logins and repeatedly interrupt work; full-profile imports risk over-privileged cookie blast radius. | Reuses user-owned authenticated sessions inside real browser tabs and supports live human handoff for 2FA/QR prompts. | Adds PSL-guarded `AES-256-GCM` `cairn teleport --domain` single-domain slicing (`__Host-` non-downgrade, zero plaintext on disk), `task.handOff()` for interactive gates, and native Linux `x86_64` runtime. |
 | **Human-Agent Concurrency & Isolation** | Multi-instance Chromium stacks consume heavy RAM, or desktop CUA steals mouse/keyboard focus. | In-process `TaskSpace` concurrency runs in background tabs without stealing human cursor focus. | Enforces `Profile x Space` (`c8`) isolation (`232.03 ms`, `29.85 ops/s`), `WorkerSpaEngine` CoW `fork()` (`1.03 ms` `p50`), and `HostWriteBarrier` instead of shared `browserContextId` cookies. |
 | **Batch Execution vs. Per-Step Round Trips** | One LLM `tool_call` per click/type stalls multi-step forms behind serial network/model round trips. | Batches multi-step DOM flows inside a single `ego-browser nodejs <<'EOF'` heredoc script. | Routes lightweight flows through Tier-0 (`1.23 ms` warm `p50`) / Tier-1 (`97.75 ms` warm `p50`) and compiles traces via `cairn record` into zero-plaintext self-healing playbooks (`88.54x` warm replay). |
 | **Semantic Snapshots vs. Raw HTML/Screenshots** | Raw HTML bloats prompts; Vision CUA transports `1,105`–`1,229` image tokens/step (`p50=66.38 ms` PNG transport) before VLM reasoning. | Compact accessibility/text snapshots with `@N` refs traverse Shadow DOM and cross-origin iframes. | Delivers `773 tok` 2-turn extraction (`[MEASURED]`, `matrix-harness-latest.json`), `6/6 (100%)` covert prompt-injection scrubbing, `cairn archive` BM25+ memory, and `cairn export` CSP/RFC-4180 outputs. |
 
-### 10 Community Playbooks Matrix (`[S01]`–`[S10]`)
+### 6 Verified Copy-Pasteable Starter Recipes
 
-| ID & Scenario | Community Pain Solved | Cairn `v1.7.0` Zero-Trust Upgrade |
-| :--- | :--- | :--- |
-| **`[S01]` Social & Competitor Pulse** (`X` / `Xiaohongshu` / `Jike`) | Anonymous scrapers hit login walls; public comment threads hide adversarial prompt-injection text. | `cairn teleport --domain x.com` scopes auth to one domain + **`6/6` covert injection gate** strips hidden baits + Tier-0/1 `<2 ms` reads. |
-| **`[S02]` Multi-Space Lead & Talent Radar** (`X` + `GitHub` + `LinkedIn`) | Serial profile lookups stall; single shared browser contexts leak cross-site cookies across tasks. | Parallel `taskSpace()` (`c8` isolated `29.85 ops/s`) + isolated storage keys per Space + `WorkerSpaEngine` CoW `fork()`. |
-| **`[S03]` Coding Agent UI Auto-QA** (`Claude Code` / `Codex` / `Cursor` / `Antigravity`) | Frontend verification relies on slow VLM screenshot loops or macOS-locked desktop wrappers. | Native Linux `cairn nodejs` / `ego-browser nodejs` text snapshots + `cairn record` zero-plaintext regression playbooks (`1,441/1,441` verified tests). |
-| **`[S04]` Cross-Platform Publishing & Forms** (`WeChat` / `Zhihu` / `X Articles`) | Nested `Shadow DOM` and rich-text editors break plain selectors; prompt-only guardrails risk accidental publish. | `@N` Shadow DOM / OOPIF refs + `HostWriteBarrier` blocks unapproved mutations + `await task.handOff()` before final human publish. |
-| **`[S05]` E-Commerce & Finance Reconciliation** (`Shopify` / `Stripe` / Invoices) | Cross-origin billing portals resist basic DOM scripts; exported buyer notes can trigger Excel CSV formula RCE. | `cairn teleport --domain` least-privilege billing auth + `cairn export --format csv --strict-csv-numbers` + CSP-hardened HTML reports. |
-| **`[S06]` SSO Private Knowledge RAG** (`Feishu` / `Notion` / Research / Legal) | Public web search cannot reach SSO-gated RFCs or journals; raw scrapes poison local vector/BM25 stores. | Authenticated Space extraction piped into `cairn archive` (covert-injection sanitizer + BM25+ CJK/Latin search + `--max-tokens` `@snap_<hex>` context). |
-| **`[S07]` Guarded Cron Briefings & Sweeps** (`OpenClaw` / `Cron` Pricing & Stock) | External `crontab` + raw agent loops lack write locks and can click destructive UI buttons if a page mutates. | `cairn schedule add --policy read-only` with per-job `spaceId`, `barrier-commit` fail-closed gate, and `maxSteps` / `timeoutMs` breakers. |
-| **`[S08]` 2FA / CAPTCHA Human Handoff** (SMS / Slider / QR Login Relay) | Fully headless scripts abort on interactive 2FA/CAPTCHAs; copying full Chrome profiles across Linux hosts is unsafe. | `await task.handOff()` + `takeOverTaskSpace()` live DOM resume, paired with encrypted `cairn teleport --domain` bundle transfer. |
-| **`[S09]` Local Site Learnings Reuse** (`skills/ego-browser/learnings/{x-com,github,google}`) | Agents waste turns rediscovering complex admin DOM layouts; ad-hoc helper scripts often hardcode secrets. | Compatible with `skills/ego-browser/learnings` + `cairn record compile` compiles traces into `{{cred:...}}` zero-plaintext self-healing playbooks. |
-| **`[S10]` Stateful Ticket & Queue Debugging** (Checkout / Approvals / Ops Queues) | Headless runners destroy browser state on failure, leaving engineers without live tabs or offline audit evidence. | `await task.finish({ keep: ['p1'] })` preserves anomalous tabs for human takeover + `cairn export --format html` saves zero-external-link CSP audit snapshots. |
+Every command, flag, and JS helper below is verified against Cairn `v1.7.0` source (`ego-browser` works identically as a drop-in alias):
 
-### 4 Copy-Pasteable Starter Recipes
-
-All commands below use verified `cairn` CLI flags and JS helpers (`ego-browser` works identically as a drop-in alias):
-
-1. **Logged-In Pulse & Scoped Session Teleport (`[S01]` / `[S08]`)**
+1. **X Bookmarks & Logged-In Social Pulse -> Scoped Teleport + Local BM25+ Archive (`[S01]` / `[S02]`)**
 
 ```bash
-# Slice only x.com cookies into an encrypted .bin bundle (zero plaintext on disk)
+# Slice ONLY x.com cookies into an encrypted .bin bundle (zero plaintext on disk)
 cairn teleport export --domain x.com --from-json ./cookies.json --bundle x-pulse --yes --json
 cairn teleport import --bundle x-pulse --domain x.com --out-json ./x-session.json --yes --json
 
-# Run a single-batch interactive snapshot scan inside an isolated Space
+# Pull an interactive snapshot from your authorized X bookmarks tab in one batch
 cairn nodejs <<'EOF'
 const task = await taskSpace('x-pulse')
 const page = task.page('p1')
-await page.goto('https://x.com/home')
+await page.goto('https://x.com/i/bookmarks')
 console.log(await page.snapshot({ mode: 'interactive' }))
 await task.finish({ keep: [] })
 EOF
+
+# Archive the extracted notes into local BM25+ memory for Obsidian / RAG recall
+cairn archive add --space x-vault --url https://x.com/i/bookmarks --title "X Bookmarks Digest" --from-file ./bookmarks.md --tag x-bookmarks --json
+cairn archive search --space x-vault --query "agent workflow" --snippet --json
 ```
 
-2. **Coding Agent UI Auto-QA & Zero-Plaintext Playbook Compile (`[S03]` / `[S09]`)**
+2. **Parallel Multi-Space Batch Workflow (SaaS Directories / Web-Only AI Media Queue) with Human Handoff (`[S09]` / `[S21]`)**
 
 ```bash
-# Run headless UI verification on Linux via the drop-in ego-browser alias
+# Run isolated concurrent Spaces without cross-site cookie bleed; pause for human approval
+cairn nodejs <<'EOF'
+const [dirSpace, mediaSpace] = await Promise.all([
+  taskSpace('saas-directory-batch'),
+  taskSpace('ai-media-queue'),
+])
+
+const dirPage = dirSpace.page('p1')
+const mediaPage = mediaSpace.page('p1')
+
+await Promise.all([
+  dirPage.goto('https://directory.example.com/submit'),
+  mediaPage.goto('https://studio.example.com/create'),
+])
+
+console.log('DIR:', await dirPage.snapshot({ mode: 'interactive' }))
+console.log('MEDIA:', await mediaPage.snapshot({ mode: 'interactive' }))
+
+// Pause before final submit or paid credit generation so a human approves live
+await dirSpace.handOff()
+await mediaSpace.handOff()
+
+// Keep the media queue tab open to inspect finished renders; close the directory tab
+await dirSpace.finish({ keep: [] })
+await mediaSpace.finish({ keep: ['p1'] })
+EOF
+```
+
+3. **Coding Agent Live Frontend Auto-QA & Zero-Plaintext Playbook Compile (`[S17]` / `[S19]`)**
+
+```bash
+# Run native Linux UI verification via the drop-in ego-browser alias (zero VLM PNG loop)
 ego-browser nodejs <<'EOF'
 const task = await taskSpace('ui-qa')
 const page = task.page('p1')
@@ -410,43 +539,60 @@ console.log(await page.snapshot({ mode: 'interactive' }))
 await task.finish({ keep: [] })
 EOF
 
-# Distill a recorded trace into a secret-scrubbed self-healing playbook
+# Distill a recorded trace into a secret-scrubbed ({{cred:...}}) self-healing playbook
 cairn record compile --from-json ./trace.json --id checkout-qa --origin http://localhost:5173 --service local-app --cred-style template --json
+cairn record list --json
 cairn record inspect --id checkout-qa --json
 ```
 
-3. **Guarded Cron Briefings & Safe Finance CSV/HTML Export (`[S05]` / `[S07]`)**
+4. **Guarded Read-Only Cron Sweeps (Polymarket / Pricing) & Safe Finance CSV/HTML Export (`[S05]` / `[S13]` / `[S16]`)**
 
 ```bash
-# Schedule a read-only Space sweep with step and timeout circuit breakers
-cairn schedule add --name daily-pricing --expr "30 8 * * *" --space market-watch --policy read-only --playbook sync-pricing --max-steps 25 --timeout-ms 30000 --json
+# Schedule a fail-closed read-only sweep with strict step and timeout circuit breakers
+cairn schedule add --name morning-market-watch --expr "30 8 * * *" --space market-watch --policy read-only --playbook sync-pricing --max-steps 25 --timeout-ms 30000 --json
+cairn schedule list --json
 cairn schedule tick --dry-run --json
 
-# Export reconciled rows with RFC-4180 formula neutralization and strict CSP HTML
+# Export reconciled invoices/prices with RFC-4180 formula neutralization and strict CSP HTML
 cairn export --format csv --from-json ./orders.json --strict-csv-numbers --bom --out ./reconcile.csv --json
 cairn export --format html --from-json ./orders.json --title "Reconciliation Report" --linkify --out ./reconcile.html --json
 ```
 
-4. **SSO Private Knowledge Archive & 2FA/Publish Human Handoff (`[S04]` / `[S06]` / `[S10]`)**
+5. **SSO Enterprise & Academic Knowledge Archive with Token-Budgeted `@snap_<hex>` Context (`[S06]` / `[S22]` / `[S24]`)**
 
 ```bash
-# Index sanitized internal snapshots and assemble token-budgeted @snap_<hex> context
-cairn archive add --space research --url https://docs.example.com/rfc --title "Internal RFC" --from-file ./rfc.md --tag rfc --json
-cairn archive search --space research --query "rate limit" --snippet --json
-cairn archive context --space research --query "rate limit" --max-tokens 2000 --json
+# Index sanitized SSO docs or academic papers into an isolated BM25+ Space vault
+cairn archive add --space research-sso --url https://docs.example.com/weekly-rfc --title "Weekly Architecture & Paper Notes" --from-file ./notes.md --tag sso-digest --json
+cairn archive list --space research-sso --json
+cairn archive search --space research-sso --query "isolation boundary" --snippet --json
 
-# Pause for human final approval or 2FA, keeping anomalous tabs when needed
+# Assemble a bounded @snap_<hex> context payload ready for downstream LLM synthesis
+cairn archive context --space research-sso --query "isolation boundary" --max-tokens 2000 --json
+```
+
+6. **2FA / Checkout / Publish Human-in-the-Loop Handoff & Anomaly Tab Retention (`[S04]` / `[S14]` / `[S23]`)**
+
+```bash
+# Pause whenever interactive 2FA, QR login, final publish, or checkout payment is required
 cairn nodejs <<'EOF'
-const task = await taskSpace('publish-or-triage')
+const task = await taskSpace('checkout-or-publish')
 const page = task.page('p1')
 await page.goto('https://app.example.com/draft')
+console.log(await page.snapshot({ mode: 'interactive' }))
+
+// Transfer live control to the human operator for 2FA, review, or final checkout
 await task.handOff()
+
+// Resume the same Space programmatically if further read-only verification is needed
+const resumed = await takeOverTaskSpace('checkout-or-publish')
 const hasAnomaly = false
-await task.finish({ keep: hasAnomaly ? ['p1'] : [] })
+await resumed.finish({ keep: hasAnomaly ? ['p1'] : [] })
 EOF
 ```
 
-> **Honest Source Scope Note**: The 10 community playbooks (`[S01]`–`[S10]`) synthesize publicly shared developer workflows across X (Chinese and English AI Agent threads), upstream `ego-lite` docs and built-in site learnings (`skills/ego-browser/learnings/{x-com,github,google}`), and technical reviews. All Cairn quantitative numbers cited above remain strictly bound to `[MEASURED]` harness artifacts ([`matrix-harness-latest.json`](package/cairn/scripts/bench/artifacts/matrix-harness-latest.json)) and `1,441/1,441` verified `v1.7.0` tests; unmeasured third-party commercial claims are never presented as Cairn benchmarks.
+> **Honest Source Scope & Authorized-Session Boundary Note**:
+> - **`[COMMUNITY WORKFLOW]` vs. Cairn `[MEASURED]`**: The 24 community playbooks (`[S01]`–`[S24]`) synthesize publicly shared developer workflows from X (Chinese and global AI Agent communities), upstream `ego-lite` docs and site learnings (`skills/ego-browser/learnings/{x-com,github,google}`), and public technical discussions. Every quantitative Cairn figure cited in this section (Tier-0 `1.23 ms`, Tier-1 `97.75 ms`, CoW `fork()` `1.03 ms`, `c8` `29.85 ops/s`, `773 tok`, `6/6` covert injection shield, `88.54x` warm replay, `1,441/1,441` verified `v1.7.0` tests) is strictly bound to `[MEASURED]` repository artifacts ([`matrix-harness-latest.json`](package/cairn/scripts/bench/artifacts/matrix-harness-latest.json)); unmeasured third-party RAM or speedup claims are never presented as Cairn benchmarks.
+> - **Authorized-Session & Human-in-the-Loop Boundary**: Cairn does not defeat or bypass CAPTCHAs, Cloudflare Turnstile, proof-of-work challenges, or site anti-bot controls. All workflows operate strictly on user-owned authorized sessions within each platform's permitted scope, and pause cleanly via `await task.handOff()` whenever interactive verification, 2FA, QR login, final publishing, or checkout payment requires human action.
 
 ---
 

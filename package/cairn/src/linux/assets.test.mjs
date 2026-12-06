@@ -432,6 +432,18 @@ test("docs/assets SVGs stay version-locked with zero stale telemetry, CDNs, or e
       /cairn export/,
       /ego-browser/,
     ],
+    "cairn-24-scenarios-landscape.svg": [
+      /24 Real-World/,
+      /S01/,
+      /S21/,
+      /S24/,
+      /cairn teleport --domain/,
+      /cairn schedule/,
+      /cairn record/,
+      /cairn export/,
+      /cairn archive/,
+      /1,441\/1,441/,
+    ],
   };
 
   for (const [file, requiredPatterns] of Object.entries(diagramContracts)) {
