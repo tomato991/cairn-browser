@@ -5,22 +5,32 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { normalizeCookieBundle, type CookieRecord } from "../linux/cookies.js";
 import {
-  validateStorageState,
-  type StorageState,
-} from "../security/storage-state.js";
+  BoundedNetworkLog,
+  JsonRpcWsTransport,
+  assemblePortableSessionBundle,
+  buildActionOutcome,
+  buildEscalationOutcome,
+  disposeEngineContexts,
+  exportContextBundle,
+  extractDomAndStoragePageFn,
+  formatResponseBodyResult,
+  importContextBundle,
+  navigateNewPageOrClose,
+  parseDocumentCookieFallback,
+  resolveTargetCssPath,
+  toBoundedDomDraft,
+  validateHydrationBundle,
+  type RpcEventListener,
+} from "./cdp-shared.js";
 import {
   buildStorageInjectorScript,
   replayDomDraftScriptFn,
 } from "./chrome-cdp-engine.js";
-import { evaluateEscalationSignals } from "./fast-http-engine.js";
 import {
   actDomPageFn,
   assertEndpointUrl,
   assertNavigationUrl,
   buildSemanticSnapshotResult,
-  extractDomAndStoragePageFn,
-  parseDocumentCookieFallback,
-  parseTargetRef,
   snapshotDomPageFn,
   type RawDomSnapshotPayload,
 } from "./remote-cdp-engine.js";
@@ -39,7 +49,6 @@ import type {
   EngineNetworkEntry,
   EngineSnapshotOptions,
   EngineSnapshotResult,
-  EphemeralDomDraft,
   EscalationSentinelResult,
   FirefoxBiDiOptions,
   PortableSessionBundle,
@@ -49,8 +58,6 @@ import type {
 import { WsLiteClient } from "./ws-lite.js";
 
 const DEFAULT_TIMEOUT_MS = 15_000;
-const MAX_DIRTY_INPUTS = 200;
-const MAX_NETWORK_ENTRIES = 500;
 const MAX_STDERR_TAIL_BYTES = 4096;
 
 export const FIREFOX_BIDI_CAPABILITIES: EngineCapabilities = Object.freeze({
@@ -262,133 +269,38 @@ function normalizeCookieSameSiteFromBiDi(
   return undefined;
 }
 
-interface PendingBiDiRpc {
-  resolve: (value: any) => void;
-  reject: (err: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
-}
-
-type BiDiEventListener = (method: string, params: Record<string, any>) => void;
-
-class BiDiWsTransport {
-  readonly #ws: WsLiteClient;
-  readonly #defaultTimeoutMs: number;
-  readonly #pending = new Map<number, PendingBiDiRpc>();
-  readonly #listeners = new Set<BiDiEventListener>();
-  #nextId = 1;
-  #closed = false;
-
+class BiDiWsTransport extends JsonRpcWsTransport {
   constructor(ws: WsLiteClient, defaultTimeoutMs: number) {
-    this.#ws = ws;
-    this.#defaultTimeoutMs = defaultTimeoutMs;
-
-    ws.on("message", (data: string | Buffer) => {
-      const text = Buffer.isBuffer(data) ? data.toString("utf8") : data;
-      let msg: any;
-      try {
-        msg = JSON.parse(text);
-      } catch {
-        return;
-      }
-      if (typeof msg?.id === "number") {
-        const pending = this.#pending.get(msg.id);
-        if (!pending) return;
-        this.#pending.delete(msg.id);
-        clearTimeout(pending.timer);
-
-        if (msg.type === "error" || msg.error) {
-          const errCode = String(
-            msg.error?.code ?? msg.error ?? "unknown_error",
-          );
-          const errMsg = String(
-            msg.message ?? msg.error?.message ?? "WebDriver BiDi RPC error",
-          );
-          pending.reject(new BiDiRpcError(errCode, errMsg));
-        } else {
-          pending.resolve(msg.result ?? {});
-        }
-        return;
-      }
-
-      if (
+    super(ws, defaultTimeoutMs, {
+      label: "Firefox BiDi",
+      callLabel: "BiDi",
+      parseError: (msg) =>
+        msg.type === "error" || msg.error
+          ? new BiDiRpcError(
+              String(msg.error?.code ?? msg.error ?? "unknown_error"),
+              String(
+                msg.message ?? msg.error?.message ?? "WebDriver BiDi RPC error",
+              ),
+            )
+          : null,
+      extractEventKey: (msg) =>
         (msg?.type === "event" || msg?.method) &&
         typeof msg?.method === "string"
-      ) {
-        for (const listener of this.#listeners) {
-          try {
-            listener(msg.method, msg.params ?? {});
-          } catch {}
-        }
-      }
-    });
-
-    ws.on("close", () => {
-      this.#rejectAllPending(new Error("Firefox BiDi WebSocket closed"));
-    });
-    ws.on("error", (err) => {
-      this.#rejectAllPending(
-        err instanceof Error ? err : new Error(String(err)),
-      );
+          ? "__all__"
+          : null,
     });
   }
 
-  get isOpen(): boolean {
-    return !this.#closed && this.#ws.isOpen;
+  onEvent(listener: RpcEventListener): () => void {
+    return this.onKeyedEvent("__all__", listener);
   }
 
-  onEvent(listener: BiDiEventListener): () => void {
-    this.#listeners.add(listener);
-    return () => {
-      this.#listeners.delete(listener);
-    };
-  }
-
-  async call<T = any>(
+  call<T = any>(
     method: string,
     params: Record<string, unknown> = {},
-    timeoutMs = this.#defaultTimeoutMs,
+    timeoutMs?: number,
   ): Promise<T> {
-    if (!this.isOpen) {
-      throw new Error(`Firefox BiDi transport is closed (calling ${method})`);
-    }
-    const id = this.#nextId++;
-    return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.#pending.delete(id);
-        reject(
-          new Error(`BiDi call "${method}" timed out after ${timeoutMs}ms`),
-        );
-      }, timeoutMs);
-      timer.unref?.();
-
-      this.#pending.set(id, { resolve, reject, timer });
-      try {
-        this.#ws.sendText(JSON.stringify({ id, method, params }));
-      } catch (err) {
-        this.#pending.delete(id);
-        clearTimeout(timer);
-        reject(err instanceof Error ? err : new Error(String(err)));
-      }
-    });
-  }
-
-  async close(): Promise<void> {
-    if (this.#closed) return;
-    this.#closed = true;
-    this.#rejectAllPending(new Error("Firefox BiDi transport closed"));
-    this.#listeners.clear();
-    await this.#ws.close().catch(() => {
-      this.#ws.terminate();
-    });
-  }
-
-  #rejectAllPending(err: Error): void {
-    this.#closed = true;
-    for (const [id, pending] of this.#pending) {
-      clearTimeout(pending.timer);
-      pending.reject(err);
-      this.#pending.delete(id);
-    }
+    return this.request<T>(method, params, timeoutMs);
   }
 }
 
@@ -467,8 +379,7 @@ export class FirefoxBiDiPage implements CairnEnginePage {
   readonly #options: FirefoxBiDiOptions;
   readonly #proxyBindingId?: string;
   readonly #epochHistory = new Map<number, SemanticNode[]>();
-  readonly #networkMap = new Map<string, EngineNetworkEntry>();
-  readonly #networkOrder: string[] = [];
+  readonly #networkLog = new BoundedNetworkLog();
   readonly #unlisten: () => void;
 
   #epoch = 0;
@@ -535,7 +446,7 @@ export class FirefoxBiDiPage implements CairnEnginePage {
       const res = params.response ?? {};
       const reqId = String(req.request ?? params.requestId ?? "");
       if (!reqId) return;
-      const existing = this.#networkMap.get(reqId);
+      const existing = this.#networkLog.get(reqId);
       const status = typeof res.status === "number" ? res.status : undefined;
       const mime =
         typeof res.mimeType === "string" ? res.mimeType : existing?.mime;
@@ -567,7 +478,7 @@ export class FirefoxBiDiPage implements CairnEnginePage {
       const req = params.request ?? {};
       const reqId = String(req.request ?? params.requestId ?? "");
       if (!reqId) return;
-      const existing = this.#networkMap.get(reqId);
+      const existing = this.#networkLog.get(reqId);
       this.#recordNetworkEntry({
         id: reqId,
         method: String(req.method ?? existing?.method ?? "GET"),
@@ -579,56 +490,41 @@ export class FirefoxBiDiPage implements CairnEnginePage {
   }
 
   #recordNetworkEntry(entry: EngineNetworkEntry): void {
-    if (!this.#networkMap.has(entry.id)) {
-      this.#networkOrder.push(entry.id);
-      while (this.#networkOrder.length > MAX_NETWORK_ENTRIES) {
-        const oldest = this.#networkOrder.shift();
-        if (oldest) this.#networkMap.delete(oldest);
-      }
-    }
-    this.#networkMap.set(entry.id, entry);
+    this.#networkLog.record(entry);
   }
 
-  async #evalScript<T = unknown>(expression: string): Promise<T> {
+  async #evalBiDi<T = unknown>(
+    method: "script.evaluate" | "script.callFunction",
+    params: Record<string, unknown>,
+  ): Promise<T> {
     const res = await this.#transport.call<{
       type?: string;
       result?: unknown;
       exceptionDetails?: { text?: string };
-    }>("script.evaluate", {
-      expression,
+    }>(method, {
+      ...params,
       target: { context: this.#browsingContextId },
       awaitPromise: true,
       resultOwnership: "none",
     });
     if (res?.type === "exception") {
-      throw new Error(
-        res.exceptionDetails?.text || "BiDi script.evaluate exception",
-      );
+      throw new Error(res.exceptionDetails?.text || `BiDi ${method} exception`);
     }
     return unwrapBiDiRemoteValue(res?.result ?? res) as T;
+  }
+
+  async #evalScript<T = unknown>(expression: string): Promise<T> {
+    return this.#evalBiDi<T>("script.evaluate", { expression });
   }
 
   async #callFunction<T = unknown>(
     fnDeclaration: string,
     args: unknown[] = [],
   ): Promise<T> {
-    const res = await this.#transport.call<{
-      type?: string;
-      result?: unknown;
-      exceptionDetails?: { text?: string };
-    }>("script.callFunction", {
+    return this.#evalBiDi<T>("script.callFunction", {
       functionDeclaration: fnDeclaration,
       arguments: args.map((a) => wrapBiDiLocalValue(a)),
-      target: { context: this.#browsingContextId },
-      awaitPromise: true,
-      resultOwnership: "none",
     });
-    if (res?.type === "exception") {
-      throw new Error(
-        res.exceptionDetails?.text || "BiDi script.callFunction exception",
-      );
-    }
-    return unwrapBiDiRemoteValue(res?.result ?? res) as T;
   }
 
   async url(): Promise<string> {
@@ -717,12 +613,12 @@ export class FirefoxBiDiPage implements CairnEnginePage {
   async act(cmd: SemanticActionCommand): Promise<EngineActionOutcome> {
     this.#assertOpen();
     const startedAt = performance.now();
-    const refNum = parseTargetRef(cmd.target);
-    let cssPath: string | undefined;
-    if (refNum !== undefined) {
-      const history = this.#epochHistory.get(this.#epoch);
-      cssPath = history?.find((n) => n.ref === refNum)?.cssPath;
-    }
+    const { refNum, cssPath } = resolveTargetCssPath(
+      cmd.target,
+      this.#epoch,
+      this.#epochHistory,
+    );
+    let fallbackUrl = this.#lastUrl;
 
     if (cmd.kind === "click") {
       const located = await this.#callFunction<{
@@ -768,14 +664,14 @@ export class FirefoxBiDiPage implements CairnEnginePage {
       );
 
       if (!located?.found) {
-        return {
-          ok: false,
-          engine: this.engineKind,
-          url: located?.url || this.#lastUrl,
-          epoch: this.#epoch,
-          detail: located?.detail ?? `Target not found: ${cmd.target}`,
-          elapsedMs: Math.max(0, Math.round(performance.now() - startedAt)),
-        };
+        return buildActionOutcome(
+          this.engineKind,
+          false,
+          located?.url || this.#lastUrl,
+          this.#epoch,
+          startedAt,
+          located?.detail ?? `Target not found: ${cmd.target}`,
+        );
       }
 
       await this.#transport.call("input.performActions", {
@@ -793,21 +689,8 @@ export class FirefoxBiDiPage implements CairnEnginePage {
           },
         ],
       });
-
-      this.#epoch += 1;
-      const currentUrl = await this.url().catch(
-        () => located.url || this.#lastUrl,
-      );
-      return {
-        ok: true,
-        engine: this.engineKind,
-        url: currentUrl,
-        epoch: this.#epoch,
-        elapsedMs: Math.max(0, Math.round(performance.now() - startedAt)),
-      };
-    }
-
-    if (cmd.kind === "press") {
+      fallbackUrl = located.url || this.#lastUrl;
+    } else if (cmd.kind === "press") {
       const keyStr = String(cmd.key ?? cmd.value ?? "Enter");
       const bidiKey = mapBiDiKeyValue(keyStr);
       await this.#callFunction(actDomPageFn.toString(), [
@@ -827,44 +710,35 @@ export class FirefoxBiDiPage implements CairnEnginePage {
           },
         ],
       });
+    } else {
+      const res = await this.#callFunction<{
+        ok: boolean;
+        detail?: string;
+        url?: string;
+      }>(actDomPageFn.toString(), [{ cmd, cssPath, refNum }]);
 
-      this.#epoch += 1;
-      const currentUrl = await this.url().catch(() => this.#lastUrl);
-      return {
-        ok: true,
-        engine: this.engineKind,
-        url: currentUrl,
-        epoch: this.#epoch,
-        elapsedMs: Math.max(0, Math.round(performance.now() - startedAt)),
-      };
-    }
-
-    const res = await this.#callFunction<{
-      ok: boolean;
-      detail?: string;
-      url?: string;
-    }>(actDomPageFn.toString(), [{ cmd, cssPath, refNum }]);
-
-    if (!res?.ok) {
-      return {
-        ok: false,
-        engine: this.engineKind,
-        url: res?.url || this.#lastUrl,
-        epoch: this.#epoch,
-        detail: res?.detail ?? "Action failed",
-        elapsedMs: Math.max(0, Math.round(performance.now() - startedAt)),
-      };
+      if (!res?.ok) {
+        return buildActionOutcome(
+          this.engineKind,
+          false,
+          res?.url || this.#lastUrl,
+          this.#epoch,
+          startedAt,
+          res?.detail ?? "Action failed",
+        );
+      }
+      fallbackUrl = res?.url || this.#lastUrl;
     }
 
     this.#epoch += 1;
-    const currentUrl = await this.url().catch(() => res?.url || this.#lastUrl);
-    return {
-      ok: true,
-      engine: this.engineKind,
-      url: currentUrl,
-      epoch: this.#epoch,
-      elapsedMs: Math.max(0, Math.round(performance.now() - startedAt)),
-    };
+    const currentUrl = await this.url().catch(() => fallbackUrl);
+    return buildActionOutcome(
+      this.engineKind,
+      true,
+      currentUrl,
+      this.#epoch,
+      startedAt,
+    );
   }
 
   async evaluate<T = unknown>(
@@ -888,19 +762,12 @@ export class FirefoxBiDiPage implements CairnEnginePage {
     limit?: number;
   }): Promise<{ entries: EngineNetworkEntry[] }> {
     this.#assertOpen();
-    const limit = Math.max(1, opts?.limit ?? 100);
-    const ids = this.#networkOrder.slice(-limit);
-    const entries: EngineNetworkEntry[] = [];
-    for (const id of ids) {
-      const item = this.#networkMap.get(id);
-      if (item) entries.push({ ...item });
-    }
-    return { entries };
+    return this.#networkLog.list(opts?.limit ?? 100);
   }
 
   async responseBody(id: string, opts?: { maxBytes?: number }) {
     this.#assertOpen();
-    const entry = this.#networkMap.get(id);
+    const entry = this.#networkLog.get(id);
     const dataRes = await this.#transport
       .call<{ bytes?: { type?: string; value?: string } }>("network.getData", {
         request: id,
@@ -919,38 +786,13 @@ export class FirefoxBiDiPage implements CairnEnginePage {
       };
     }
 
-    let buf =
-      rawBytes.type === "base64"
-        ? Buffer.from(rawBytes.value, "base64")
-        : Buffer.from(rawBytes.value, "utf8");
-    const totalBytes = buf.length;
-    let truncated = false;
-    if (
-      opts?.maxBytes !== undefined &&
-      opts.maxBytes >= 0 &&
-      buf.length > opts.maxBytes
-    ) {
-      buf = buf.subarray(0, opts.maxBytes);
-      truncated = true;
-    }
-    const text = buf.toString("utf8");
-    let json: unknown;
-    if (!truncated && entry?.mime?.toLowerCase().includes("json")) {
-      try {
-        json = JSON.parse(text);
-      } catch {}
-    }
-
-    return {
+    return formatResponseBodyResult(
       id,
-      mime: entry?.mime,
-      status: entry?.status,
-      body: text,
-      text,
-      ...(json !== undefined ? { json } : {}),
-      bytes: totalBytes,
-      truncated,
-    };
+      rawBytes.value,
+      rawBytes.type === "base64",
+      entry,
+      opts?.maxBytes,
+    );
   }
 
   async inspectEscalation(): Promise<EscalationSentinelResult> {
@@ -958,17 +800,12 @@ export class FirefoxBiDiPage implements CairnEnginePage {
     const raw = await this.#callFunction<RawDomSnapshotPayload>(
       snapshotDomPageFn.toString(),
     ).catch(() => undefined);
-    const result = evaluateEscalationSignals({
-      url: raw?.url || this.#lastUrl,
-      status: this.#lastStatus,
-      html: raw?.cleanText || "",
-    });
-    return {
-      ...result,
-      recommendedTarget: result.shouldEscalate
-        ? result.recommendedTarget
-        : "firefox-bidi",
-    };
+    return buildEscalationOutcome(
+      raw?.url || this.#lastUrl,
+      this.#lastStatus,
+      raw?.cleanText || "",
+      "firefox-bidi",
+    );
   }
 
   async dehydrate(): Promise<PortableSessionBundle> {
@@ -1035,79 +872,37 @@ export class FirefoxBiDiPage implements CairnEnginePage {
       );
     }
 
-    const { cookies } = normalizeCookieBundle(rawCookies);
-
-    let storage: StorageState = { version: 1, origins: [] };
-    if (
-      extracted?.origin &&
-      (extracted.origin.startsWith("http://") ||
-        extracted.origin.startsWith("https://"))
-    ) {
-      const validated = validateStorageState({
-        version: 1,
-        origins: [
-          {
-            origin: extracted.origin,
-            localStorage: extracted.localStorage ?? [],
-            ...(extracted.sessionStorage?.length
-              ? { sessionStorage: extracted.sessionStorage }
-              : {}),
-          },
-        ],
-      });
-      if (validated.state) {
-        storage = validated.state;
-      }
-    }
-
-    return {
-      schemaVersion: "1.0",
+    return assemblePortableSessionBundle({
       sourceEngine: this.engineKind,
-      timestampMs: Date.now(),
       currentUrl,
-      ...(extracted?.referrer ? { referrer: extracted.referrer } : {}),
-      ...(this.#proxyBindingId ? { proxyBindingId: this.#proxyBindingId } : {}),
-      historyStack: [{ url: currentUrl, title }],
-      viewport: extracted?.viewport ?? {
-        width: 1280,
-        height: 720,
-        deviceScaleFactor: 1,
-        userAgent: "",
-      },
-      cookies,
-      storage,
-      ephemeralDomDraft: extracted?.ephemeralDomDraft ?? {
-        scrollPosition: { x: 0, y: 0 },
-        dirtyInputs: [],
-      },
-      taintManifest: [],
-    };
+      title,
+      rawCookies,
+      extracted,
+      proxyBindingId: this.#proxyBindingId,
+    });
   }
 
   async hydrate(bundle: PortableSessionBundle): Promise<void> {
     this.#assertOpen();
-    if (!bundle || bundle.schemaVersion !== "1.0") {
-      throw new Error(
-        `Unsupported PortableSessionBundle schemaVersion: ${String((bundle as any)?.schemaVersion)}`,
-      );
-    }
-
-    const parsedUrl = assertNavigationUrl(
-      bundle.currentUrl,
-      this.#options,
-      false,
+    const { parsedUrl, storageState } = validateHydrationBundle(bundle, (u) =>
+      assertNavigationUrl(u, this.#options, false),
     );
-    const validatedStorage = validateStorageState(bundle.storage);
-    if (!validatedStorage.state) {
-      throw new Error(
-        `Invalid storage state in bundle: ${validatedStorage.errors.join("; ")}`,
-      );
-    }
 
     const { cookies: normalizedCookies } = normalizeCookieBundle(
       bundle.cookies ?? [],
     );
     const isHttpsTarget = parsedUrl.protocol === "https:";
+    const cookiePartitions: Record<string, unknown>[] = [
+      { type: "storageKey", userContext: this.#userContextId },
+      { type: "context", context: this.#browsingContextId },
+      {
+        type: "storageKey",
+        userContext: this.#userContextId,
+        ...(parsedUrl.origin && parsedUrl.origin !== "null"
+          ? { sourceOrigin: parsedUrl.origin }
+          : {}),
+      },
+    ];
     for (const cookie of normalizedCookies) {
       if (cookie.secure === true && !isHttpsTarget) continue;
       const sameSite = mapBiDiSameSite(cookie.sameSite);
@@ -1125,39 +920,23 @@ export class FirefoxBiDiPage implements CairnEnginePage {
           ? { expiry: Math.floor(cookie.expires) }
           : {}),
       };
-      try {
-        await this.#transport.call("storage.setCookie", {
-          cookie: bidiCookie,
-          partition: {
-            type: "storageKey",
-            userContext: this.#userContextId,
-          },
-        });
-      } catch {
+      let lastErr: unknown;
+      for (const partition of cookiePartitions) {
         try {
           await this.#transport.call("storage.setCookie", {
             cookie: bidiCookie,
-            partition: { type: "context", context: this.#browsingContextId },
+            partition,
           });
-        } catch {
-          await this.#transport.call("storage.setCookie", {
-            cookie: bidiCookie,
-            partition: {
-              type: "storageKey",
-              userContext: this.#userContextId,
-              ...(parsedUrl.origin && parsedUrl.origin !== "null"
-                ? { sourceOrigin: parsedUrl.origin }
-                : {}),
-            },
-          });
+          lastErr = undefined;
+          break;
+        } catch (err) {
+          lastErr = err;
         }
       }
+      if (lastErr !== undefined) throw lastErr;
     }
 
-    const { script } = buildStorageInjectorScript(
-      validatedStorage.state,
-      parsedUrl.href,
-    );
+    const { script } = buildStorageInjectorScript(storageState, parsedUrl.href);
 
     let preloadScriptId: string | undefined;
     if (script) {
@@ -1183,21 +962,8 @@ export class FirefoxBiDiPage implements CairnEnginePage {
       }
     }
 
-    const draft = bundle.ephemeralDomDraft;
-    if (
-      draft &&
-      (draft.dirtyInputs?.length > 0 ||
-        draft.focusedSelector ||
-        draft.scrollPosition?.x ||
-        draft.scrollPosition?.y)
-    ) {
-      const boundedDraft: EphemeralDomDraft = {
-        scrollPosition: draft.scrollPosition ?? { x: 0, y: 0 },
-        ...(draft.focusedSelector
-          ? { focusedSelector: draft.focusedSelector }
-          : {}),
-        dirtyInputs: (draft.dirtyInputs ?? []).slice(0, MAX_DIRTY_INPUTS),
-      };
+    const boundedDraft = toBoundedDomDraft(bundle.ephemeralDomDraft);
+    if (boundedDraft) {
       await this.#callFunction(replayDomDraftScriptFn.toString(), [
         boundedDraft,
       ]);
@@ -1303,15 +1069,7 @@ export class FirefoxBiDiContext implements CairnEngineContext {
         this.#ctxOptions?.proxyBindingId ?? this.#engineOptions.proxyBindingId,
     });
     this.#pages.set(pageId, page);
-
-    if (url) {
-      try {
-        await page.navigate(url);
-      } catch (err) {
-        await page.close().catch(() => {});
-        throw err;
-      }
-    }
+    await navigateNewPageOrClose(page, url);
     return page;
   }
 
@@ -1320,26 +1078,11 @@ export class FirefoxBiDiContext implements CairnEngineContext {
   }
 
   async exportBundle(pageId?: string): Promise<PortableSessionBundle> {
-    const target = pageId
-      ? this.#pages.get(pageId)
-      : this.#pages.values().next().value;
-    if (!target) {
-      throw new Error(
-        `FirefoxBiDiContext.exportBundle: page not found (${pageId ?? "default"})`,
-      );
-    }
-    return target.dehydrate();
+    return exportContextBundle(this.#pages, "FirefoxBiDiContext", pageId);
   }
 
   async importBundle(bundle: PortableSessionBundle): Promise<FirefoxBiDiPage> {
-    const page = await this.newPage();
-    try {
-      await page.hydrate(bundle);
-      return page;
-    } catch (err) {
-      await page.close().catch(() => {});
-      throw err;
-    }
+    return importContextBundle<FirefoxBiDiPage>(this, bundle);
   }
 
   async close(): Promise<void> {
@@ -1737,18 +1480,12 @@ export class FirefoxBiDiEngine implements CairnEngine {
   async dispose(): Promise<void> {
     if (this.#disposed) return;
     this.#disposed = true;
-    const contexts = Array.from(this.#contexts.values());
-    for (const ctx of contexts) {
-      await ctx.close().catch(() => {});
-    }
-    this.#contexts.clear();
-    if (this.#transport) {
-      if (this.#transport.isOpen) {
-        await this.#transport.call("session.end", {}, 1_500).catch(() => {});
+    await disposeEngineContexts(this.#contexts, this.#transport, async (t) => {
+      if (t.isOpen) {
+        await t.call("session.end", {}, 1_500);
       }
-      await this.#transport.close().catch(() => {});
-      this.#transport = null;
-    }
+    });
+    this.#transport = null;
     await this.#killSpawnedProcess();
   }
 }
