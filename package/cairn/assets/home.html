@@ -14,14 +14,18 @@
       };
       var choice = "system";
       var fromQuery = null;
+      var isApp = false;
       try {
+        var params = new URLSearchParams(location.search);
+        isApp = (params.get("shell") || "").trim().toLowerCase() === "app";
         var requested = (
-          new URLSearchParams(location.search).get("theme") || ""
+          params.get("theme") || ""
         )
           .trim()
           .toLowerCase();
         if (VALID[requested] && requested !== "system") fromQuery = requested;
       } catch (error) {}
+      document.documentElement.setAttribute("data-shell", isApp ? "app" : "browser");
       if (fromQuery) {
         choice = fromQuery;
         try {
@@ -537,15 +541,16 @@
       flex-direction: column;
       min-width: 0;
       overflow: auto;
-      padding: 28px 34px 24px;
+      padding: 16px 28px 24px;
     }
     .content {
       display: flex;
       flex-direction: column;
       flex: 1;
-      gap: 28px;
+      gap: 24px;
       width: 100%;
       max-width: 1280px;
+      min-width: 0;
       min-height: 100%;
       margin: 0 auto;
     }
@@ -553,26 +558,237 @@
       display: flex;
       flex-direction: column;
       gap: 24px;
+      min-width: 0;
     }
     .view:not([hidden]) {
       animation: viewEnter 240ms var(--ease) both;
     }
 
-    /* Persistent Top Utility Bar & Cairn Control Menu */
+    /* Sticky Unified Cairn Shell Header */
     .utility-bar {
-      position: relative;
-      z-index: 30;
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      width: 100%;
+      min-width: 0;
+      padding: 10px 14px;
+      border: 1px solid var(--glass-border);
+      border-radius: 16px;
+      background: color-mix(in srgb, var(--panel) 92%, transparent);
+      backdrop-filter: blur(24px) saturate(170%);
+      -webkit-backdrop-filter: blur(24px) saturate(170%);
+      box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
+    }
+    .shell-bar-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 14px;
-      flex-wrap: wrap;
+      gap: 10px;
+      width: 100%;
+      min-width: 0;
+    }
+    .shell-brand-nav {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex-shrink: 0;
+    }
+    .shell-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 36px;
+      padding: 4px 10px 4px 6px;
+      border: 1px solid var(--glass-border);
+      border-radius: 10px;
+      background: var(--raised);
+      color: var(--text);
+      font: 600 13px/1 var(--font-ui);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: border-color 180ms var(--ease), background-color 180ms var(--ease);
+    }
+    .shell-brand:hover {
+      border-color: var(--accent);
+      background: var(--card-hover);
+    }
+    .shell-brand img {
+      display: block;
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+    }
+    .shell-version-chip {
+      padding: 2px 6px;
+      border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--accent) 14%, transparent);
+      color: var(--accent-text);
+      font: 600 10.5px/1 var(--font-mono);
+    }
+    .shell-view-pills {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 3px;
+      border: 1px solid var(--glass-border);
+      border-radius: 10px;
+      background: var(--raised);
+      flex-shrink: 0;
+    }
+    .shell-view-pill {
+      min-height: 28px;
+      padding: 5px 9px;
+      border: 1px solid transparent;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--muted);
+      font: 600 11.5px/1 var(--font-ui);
+      white-space: nowrap;
+      cursor: pointer;
+      transition: color 160ms var(--ease), background-color 160ms var(--ease), border-color 160ms var(--ease);
+    }
+    .shell-view-pill:hover {
+      color: var(--text);
+    }
+    .shell-view-pill[aria-current="page"] {
+      background: var(--panel);
+      border-color: color-mix(in srgb, var(--accent) 40%, var(--glass-border));
+      color: var(--text);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+    }
+    .shell-omnibox {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 1 1 220px;
+      min-width: 0;
+      min-height: 38px;
+      padding: 3px 4px 3px 10px;
+      border: 1px solid var(--glass-border);
+      border-radius: 11px;
+      background: color-mix(in srgb, var(--bg) 76%, transparent);
+      transition: border-color 180ms var(--ease), box-shadow 180ms var(--ease);
+    }
+    .shell-omnibox:hover {
+      border-color: var(--muted);
+    }
+    .shell-omnibox:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 26%, transparent);
+    }
+    .shell-omnibox-icon {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+      fill: none;
+      stroke: var(--accent-text);
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    #header-url-input {
+      flex: 1 1 100px;
+      min-width: 0;
+      width: 100%;
+      height: 30px;
+      padding: 0 4px;
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      font: 400 13px/1.3 var(--font-ui);
+    }
+    #header-url-input:focus {
+      outline: none;
+    }
+    #header-url-input::placeholder {
+      color: var(--muted);
+    }
+    .shell-launch-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      min-height: 30px;
+      padding: 0 11px;
+      border: 1px solid var(--accent-fill);
+      border-radius: 8px;
+      background: var(--accent-fill);
+      color: var(--accent-ink);
+      font: 600 12px/1 var(--font-ui);
+      white-space: nowrap;
+      cursor: pointer;
+      transition: filter 160ms var(--ease), transform 140ms var(--ease);
+    }
+    .shell-launch-btn:hover {
+      filter: brightness(1.08);
     }
     .top-actions {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      margin-left: auto;
+      gap: 6px;
+      flex-shrink: 0;
+      margin-left: 0;
+    }
+    .shell-action-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      flex-shrink: 0;
+      min-height: 36px;
+      padding: 0 10px;
+      border: 1px solid var(--glass-border);
+      border-radius: 10px;
+      background: var(--panel);
+      color: var(--text);
+      font: 500 12px/1 var(--font-ui);
+      white-space: nowrap;
+      cursor: pointer;
+      transition: border-color 180ms var(--ease), background-color 180ms var(--ease), color 180ms var(--ease);
+    }
+    .shell-action-btn:hover {
+      border-color: var(--accent);
+      background: var(--card-hover);
+      color: var(--accent-text);
+    }
+    .shell-action-btn svg {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .shell-theme-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: var(--accent);
+      border: 1px solid color-mix(in srgb, var(--text) 24%, transparent);
+    }
+    .shell-telemetry-strip {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      width: 100%;
+      min-width: 0;
+      padding-top: 8px;
+      border-top: 1px solid var(--divider);
+    }
+    .shell-telemetry-strip .state {
+      padding: 4px 9px;
+      border-radius: 8px;
+      font-size: 11.5px;
+      gap: 6px;
     }
 
     /* Hero & Top Header */
@@ -658,25 +874,26 @@
     .cmdk-pill {
       display: inline-flex;
       align-items: center;
-      gap: 10px;
-      min-height: 38px;
-      padding: 6px 12px;
+      gap: 5px;
+      flex-shrink: 0;
+      min-height: 28px;
+      padding: 3px 7px;
       border: 1px solid var(--glass-border);
-      border-radius: 10px;
+      border-radius: 7px;
       background: var(--panel);
       color: var(--text);
-      font: 500 13px/1 var(--font-ui);
+      font: 500 11.5px/1 var(--font-ui);
+      white-space: nowrap;
       cursor: pointer;
-      transition: border-color 180ms var(--ease), background-color 180ms var(--ease), transform 180ms var(--ease);
+      transition: border-color 180ms var(--ease), background-color 180ms var(--ease);
     }
     .cmdk-pill:hover {
       border-color: var(--accent);
       background: var(--card-hover);
-      transform: translateY(-1px);
     }
     .cmdk-pill svg {
-      width: 15px;
-      height: 15px;
+      width: 13px;
+      height: 13px;
       fill: none;
       stroke: var(--accent-text);
       stroke-width: 1.7;
@@ -699,12 +916,13 @@
       position: relative;
       display: inline-flex;
       align-items: center;
+      flex-shrink: 0;
     }
     .btn.icon-menu-btn {
-      min-width: 40px;
-      width: 40px;
-      min-height: 38px;
-      height: 38px;
+      min-width: 36px;
+      width: 36px;
+      min-height: 36px;
+      height: 36px;
       padding: 0;
       border-radius: 10px;
       background: var(--panel);
@@ -748,6 +966,8 @@
       right: 0;
       width: 328px;
       max-width: calc(100vw - 24px);
+      max-height: calc(100vh - 76px);
+      overflow-y: auto;
       z-index: 80;
       padding: 10px;
       border-radius: 16px;
@@ -972,6 +1192,9 @@
       gap: 18px;
       align-items: stretch;
     }
+    .deck-top-grid > * {
+      min-width: 0;
+    }
     .command {
       display: flex;
       flex-direction: column;
@@ -1001,7 +1224,7 @@
       text-transform: uppercase;
       color: var(--muted);
     }
-    .input-row { display: flex; gap: 10px; }
+    .input-row { display: flex; gap: 10px; min-width: 0; }
     .input-row input {
       flex: 1;
       min-width: 0;
@@ -1832,6 +2055,61 @@
       font-size: 13.5px;
     }
 
+    /* About Cairn Dialog */
+    dialog.about-dialog {
+      width: min(440px, calc(100vw - 32px));
+      margin: 14vh auto auto;
+      padding: 18px 20px;
+      border-radius: 18px;
+      color: var(--text);
+    }
+    dialog.about-dialog::backdrop {
+      background: var(--scrim);
+      backdrop-filter: blur(6px);
+    }
+    .about-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--divider);
+    }
+    .about-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+    .about-brand img {
+      display: block;
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+    }
+    .about-head h2 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+    .about-sub {
+      margin: 2px 0 0;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .about-meta {
+      margin: 12px 0;
+    }
+    .about-note {
+      margin: 0;
+      padding-top: 10px;
+      border-top: 1px solid var(--divider);
+      font: 500 11.5px/1.4 var(--font-mono);
+      color: var(--muted);
+      text-align: center;
+    }
+
     /* Footer */
     .statusbar {
       display: flex;
@@ -1848,10 +2126,17 @@
     .statusbar .theme-status { color: var(--accent-text); font-weight: 600; }
 
     @media (max-width: 1080px) {
+      .shell-view-pills { display: none; }
       .deck-top-grid { grid-template-columns: 1fr; }
       .bento-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .bento-span-2, .bento-span-1 { grid-column: span 1; }
       .cli-grid { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 760px) {
+      .shell-bar-row { flex-wrap: wrap; }
+      .shell-omnibox { order: 3; flex-basis: 100%; }
+      .shell-action-label { display: none; }
     }
 
     @media (max-width: 640px) {
@@ -1959,213 +2244,273 @@
   <main class="main">
     <div class="content">
       <header class="utility-bar" aria-label="Workspace control bar">
-        <div class="top-badges" aria-label="Runtime status badges">
+        <div class="shell-bar-row">
+          <div class="shell-brand-nav">
+            <button class="shell-brand" type="button" data-jump-view="overview" aria-label="Cairn Overview">
+              <img src="./cairn.svg" width="22" height="22" alt="Cairn">
+              <span>Cairn</span>
+              <span class="shell-version-chip">v1.8.0</span>
+            </button>
+
+            <nav class="shell-view-pills" aria-label="Shell workspace views">
+              <button class="shell-view-pill" type="button" data-shell-view="overview" aria-current="page">Overview</button>
+              <button class="shell-view-pill" type="button" data-shell-view="agent-os">Agent-OS</button>
+              <button class="shell-view-pill" type="button" data-shell-view="themes">Themes</button>
+              <button class="shell-view-pill" type="button" data-shell-view="architecture">Arch</button>
+              <button class="shell-view-pill" type="button" data-shell-view="security">Security</button>
+            </nav>
+          </div>
+
+          <form class="shell-omnibox" id="header-open-form" role="search" aria-label="Target URL or command launcher">
+            <svg class="shell-omnibox-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="8.5"/>
+              <path d="M3.8 12h16.4M12 3.5a13 13 0 0 1 0 17M12 3.5a13 13 0 0 0 0 17"/>
+            </svg>
+            <input id="header-url-input" type="text" placeholder="Enter URL or search command (Ctrl+K)..." aria-label="Target URL or command" autocomplete="off" spellcheck="false">
+            <button class="cmdk-pill" type="button" id="cmdk-trigger" aria-haspopup="dialog" aria-controls="cmdk-dialog" aria-label="Command Palette (Ctrl+K)" title="Command Palette (Ctrl+K)">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>
+              </svg>
+              <kbd>Ctrl+K</kbd>
+            </button>
+            <button class="shell-launch-btn" type="submit">Launch</button>
+          </form>
+
+          <div class="top-actions">
+            <button class="shell-action-btn" type="button" id="new-window-btn" title="Open a new normal browser window">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/>
+                <path d="M3.5 9h17M12 12.5v4M10 14.5h4"/>
+              </svg>
+              <span class="shell-action-label">New Window</span>
+            </button>
+
+            <button class="shell-action-btn" type="button" id="header-theme-btn" title="Open Theme Studio (3)">
+              <span class="shell-theme-dot" aria-hidden="true"></span>
+              <span class="shell-action-label" id="header-theme-label">Theme</span>
+            </button>
+
+            <div class="app-menu-wrap" id="app-menu-wrap">
+              <button
+                class="btn icon-menu-btn"
+                type="button"
+                id="app-menu-btn"
+                aria-label="Cairn Control Menu"
+                aria-haspopup="menu"
+                aria-expanded="false"
+                aria-controls="app-menu-popover"
+                title="Cairn Menu (M)"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="5.5" r="1.8"/>
+                  <circle cx="12" cy="12" r="1.8"/>
+                  <circle cx="12" cy="18.5" r="1.8"/>
+                </svg>
+              </button>
+
+              <div
+                class="app-menu glass"
+                id="app-menu-popover"
+                role="menu"
+                aria-label="Cairn Control Menu"
+                hidden
+              >
+                <div class="app-menu-section">
+                  <div class="app-menu-head">
+                    <span class="app-menu-label">Studio Theme</span>
+                    <span class="app-menu-meta" id="app-menu-theme-name">System Auto</span>
+                  </div>
+                  <div class="app-menu-orbs" role="group" aria-label="Studio Theme">
+                    <button class="app-menu-orb" type="button" data-theme-choice="system" aria-label="Theme: System" title="System" aria-pressed="false">
+                      <span class="app-menu-orb-dot orb-system" aria-hidden="true"></span>
+                    </button>
+                    <button class="app-menu-orb" type="button" data-theme-choice="dark" aria-label="Theme: Obsidian" title="Obsidian" aria-pressed="false">
+                      <span class="app-menu-orb-dot orb-dark" aria-hidden="true"></span>
+                    </button>
+                    <button class="app-menu-orb" type="button" data-theme-choice="light" aria-label="Theme: Alabaster" title="Alabaster" aria-pressed="false">
+                      <span class="app-menu-orb-dot orb-light" aria-hidden="true"></span>
+                    </button>
+                    <button class="app-menu-orb" type="button" data-theme-choice="aurora" aria-label="Theme: Aurora" title="Aurora" aria-pressed="false">
+                      <span class="app-menu-orb-dot orb-aurora" aria-hidden="true"></span>
+                    </button>
+                    <button class="app-menu-orb" type="button" data-theme-choice="amber" aria-label="Theme: Noir Gold" title="Noir Gold" aria-pressed="false">
+                      <span class="app-menu-orb-dot orb-amber" aria-hidden="true"></span>
+                    </button>
+                    <button class="app-menu-orb" type="button" data-theme-choice="crimson" aria-label="Theme: Velvet Rose" title="Velvet Rose" aria-pressed="false">
+                      <span class="app-menu-orb-dot orb-crimson" aria-hidden="true"></span>
+                    </button>
+                    <button class="app-menu-orb" type="button" data-theme-choice="paper" aria-label="Theme: Sandstone" title="Sandstone" aria-pressed="false">
+                      <span class="app-menu-orb-dot orb-paper" aria-hidden="true"></span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="app-menu-sep" role="separator"></div>
+
+                <div class="app-menu-section">
+                  <div class="app-menu-head">
+                    <span class="app-menu-label">Cognitive Tier</span>
+                    <span class="app-menu-meta" id="app-menu-tier-name">1200 tok</span>
+                  </div>
+                  <div class="app-menu-tier" role="group" aria-label="Cognitive Tier">
+                    <button class="app-menu-tier-btn" type="button" data-profile-choice="lite" aria-pressed="false">Lite 450</button>
+                    <button class="app-menu-tier-btn" type="button" data-profile-choice="balanced" aria-pressed="true">Balanced 1200</button>
+                    <button class="app-menu-tier-btn" type="button" data-profile-choice="pro" aria-pressed="false">Pro 3000</button>
+                  </div>
+                </div>
+
+                <div class="app-menu-sep" role="separator"></div>
+
+                <div class="app-menu-section">
+                  <div class="app-menu-head">
+                    <span class="app-menu-label">Workspace Views</span>
+                  </div>
+                  <div class="app-menu-list">
+                    <button class="app-menu-item" type="button" role="menuitem" data-menu-view="overview" aria-current="page">
+                      <span class="app-menu-item-main">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/>
+                          <rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/>
+                          <rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/>
+                          <rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/>
+                        </svg>
+                        <span>Overview</span>
+                      </span>
+                      <kbd>1</kbd>
+                    </button>
+                    <button class="app-menu-item" type="button" role="menuitem" data-menu-view="agent-os">
+                      <span class="app-menu-item-main">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M12 3 4.5 7.5v9L12 21l7.5-4.5v-9L12 3z"/>
+                          <path d="M4.5 7.5 12 12l7.5-4.5"/>
+                          <path d="M12 12v9"/>
+                        </svg>
+                        <span>Agent-OS Studio</span>
+                      </span>
+                      <kbd>2</kbd>
+                    </button>
+                    <button class="app-menu-item" type="button" role="menuitem" data-menu-view="themes">
+                      <span class="app-menu-item-main">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <circle cx="12" cy="12" r="8.5"/>
+                          <circle cx="12" cy="8.5" r="1.4"/>
+                          <circle cx="15.5" cy="12" r="1.4"/>
+                          <circle cx="9.2" cy="14.5" r="1.4"/>
+                        </svg>
+                        <span>Theme Studio</span>
+                      </span>
+                      <kbd>3</kbd>
+                    </button>
+                    <button class="app-menu-item" type="button" role="menuitem" data-menu-view="architecture">
+                      <span class="app-menu-item-main">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <rect x="3.5" y="4.5" width="6" height="5" rx="1.2"/>
+                          <rect x="14.5" y="4.5" width="6" height="5" rx="1.2"/>
+                          <rect x="9" y="14.5" width="6" height="5" rx="1.2"/>
+                          <path d="M9.5 7h5M6.5 9.5v2.5h11V9.5M12 12v2.5"/>
+                        </svg>
+                        <span>Architecture</span>
+                      </span>
+                      <kbd>4</kbd>
+                    </button>
+                    <button class="app-menu-item" type="button" role="menuitem" data-menu-view="security">
+                      <span class="app-menu-item-main">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M12 3 5 6v6c0 4.3 3 7.8 7 9 4-1.2 7-4.7 7-9V6l-7-3z"/>
+                          <path d="m9.2 12.2 2 2 3.8-4"/>
+                        </svg>
+                        <span>Security</span>
+                      </span>
+                      <kbd>5</kbd>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="app-menu-sep" role="separator"></div>
+
+                <div class="app-menu-section">
+                  <div class="app-menu-head">
+                    <span class="app-menu-label">Power Actions</span>
+                  </div>
+                  <div class="app-menu-list">
+                    <button class="app-menu-item" type="button" role="menuitem" data-menu-action="cmdk">
+                      <span class="app-menu-item-main">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>
+                        </svg>
+                        <span>Command Palette</span>
+                      </span>
+                      <kbd>Ctrl+K</kbd>
+                    </button>
+                    <button class="app-menu-item" type="button" role="menuitem" data-menu-action="new-window">
+                      <span class="app-menu-item-main">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/>
+                          <path d="M3.5 9h17M12 12.5v4M10 14.5h4"/>
+                        </svg>
+                        <span>New Browser Window</span>
+                      </span>
+                      <span class="app-menu-hint">Window</span>
+                    </button>
+                    <button class="app-menu-item" type="button" role="menuitem" data-menu-action="copy-mcp">
+                      <span class="app-menu-item-main">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <rect x="9" y="9" width="11" height="11" rx="2"/>
+                          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                        </svg>
+                        <span>Copy MCP Config</span>
+                      </span>
+                      <span class="app-menu-hint" data-menu-feedback="JSON">JSON</span>
+                    </button>
+                    <button class="app-menu-item" type="button" role="menuitem" data-menu-action="copy-doctor">
+                      <span class="app-menu-item-main">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M4 17l6-6-6-6"/>
+                          <path d="M12 19h8"/>
+                        </svg>
+                        <span>Copy cairn doctor</span>
+                      </span>
+                      <span class="app-menu-hint" data-menu-feedback="CLI">CLI</span>
+                    </button>
+                    <button class="app-menu-item" type="button" role="menuitem" data-menu-action="copy-theme">
+                      <span class="app-menu-item-main">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5c0-1.1-.8-1.9-1.9-1.9h-1.8a2.2 2.2 0 0 1-2.2-2.2V6.2c0-1.5-1.1-2.7-2.6-2.7z"/>
+                        </svg>
+                        <span>Copy Theme CLI</span>
+                      </span>
+                      <span class="app-menu-hint" data-menu-feedback="CLI">CLI</span>
+                    </button>
+                    <button class="app-menu-item" type="button" role="menuitem" data-menu-action="about-cairn">
+                      <span class="app-menu-item-main">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <circle cx="12" cy="12" r="9"/>
+                          <path d="M12 16v-4M12 8.5h.01"/>
+                        </svg>
+                        <span>About Cairn</span>
+                      </span>
+                      <span class="app-menu-hint">v1.8.0</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="app-menu-sep" role="separator"></div>
+
+                <div class="app-menu-foot">
+                  <span>Cairn 1.8.0 &middot; Shared Context &middot; Local-only</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="shell-telemetry-strip" aria-label="Runtime status badges">
           <div class="state chip chip-success" id="badge-host"><span class="dot"></span><span id="badge-host-text">Host ready</span></div>
           <div class="state chip chip-info" id="badge-agentos"><span class="dot"></span><span id="badge-agentos-text">Agent-OS 1.8.0</span></div>
           <div class="state chip chip-info" id="badge-profile"><span class="dot"></span><span id="badge-profile-text">Profile: Balanced</span></div>
           <div class="state chip chip-warn" id="badge-policy"><span class="dot"></span><span id="badge-policy-text">Policy: balanced</span></div>
-        </div>
-
-        <div class="top-actions">
-          <button class="cmdk-pill" type="button" id="cmdk-trigger" aria-haspopup="dialog" aria-controls="cmdk-dialog">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>
-            </svg>
-            <span>Command Palette</span>
-            <kbd>Ctrl+K</kbd>
-          </button>
-
-          <div class="app-menu-wrap" id="app-menu-wrap">
-            <button
-              class="btn icon-menu-btn"
-              type="button"
-              id="app-menu-btn"
-              aria-label="Cairn Control Menu"
-              aria-haspopup="menu"
-              aria-expanded="false"
-              aria-controls="app-menu-popover"
-              title="Cairn Menu (M)"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="12" cy="5.5" r="1.8"/>
-                <circle cx="12" cy="12" r="1.8"/>
-                <circle cx="12" cy="18.5" r="1.8"/>
-              </svg>
-            </button>
-
-            <div
-              class="app-menu glass"
-              id="app-menu-popover"
-              role="menu"
-              aria-label="Cairn Control Menu"
-              hidden
-            >
-              <div class="app-menu-section">
-                <div class="app-menu-head">
-                  <span class="app-menu-label">Studio Theme</span>
-                  <span class="app-menu-meta" id="app-menu-theme-name">System Auto</span>
-                </div>
-                <div class="app-menu-orbs" role="group" aria-label="Studio Theme">
-                  <button class="app-menu-orb" type="button" data-theme-choice="system" aria-label="Theme: System" title="System" aria-pressed="false">
-                    <span class="app-menu-orb-dot orb-system" aria-hidden="true"></span>
-                  </button>
-                  <button class="app-menu-orb" type="button" data-theme-choice="dark" aria-label="Theme: Obsidian" title="Obsidian" aria-pressed="false">
-                    <span class="app-menu-orb-dot orb-dark" aria-hidden="true"></span>
-                  </button>
-                  <button class="app-menu-orb" type="button" data-theme-choice="light" aria-label="Theme: Alabaster" title="Alabaster" aria-pressed="false">
-                    <span class="app-menu-orb-dot orb-light" aria-hidden="true"></span>
-                  </button>
-                  <button class="app-menu-orb" type="button" data-theme-choice="aurora" aria-label="Theme: Aurora" title="Aurora" aria-pressed="false">
-                    <span class="app-menu-orb-dot orb-aurora" aria-hidden="true"></span>
-                  </button>
-                  <button class="app-menu-orb" type="button" data-theme-choice="amber" aria-label="Theme: Noir Gold" title="Noir Gold" aria-pressed="false">
-                    <span class="app-menu-orb-dot orb-amber" aria-hidden="true"></span>
-                  </button>
-                  <button class="app-menu-orb" type="button" data-theme-choice="crimson" aria-label="Theme: Velvet Rose" title="Velvet Rose" aria-pressed="false">
-                    <span class="app-menu-orb-dot orb-crimson" aria-hidden="true"></span>
-                  </button>
-                  <button class="app-menu-orb" type="button" data-theme-choice="paper" aria-label="Theme: Sandstone" title="Sandstone" aria-pressed="false">
-                    <span class="app-menu-orb-dot orb-paper" aria-hidden="true"></span>
-                  </button>
-                </div>
-              </div>
-
-              <div class="app-menu-sep" role="separator"></div>
-
-              <div class="app-menu-section">
-                <div class="app-menu-head">
-                  <span class="app-menu-label">Cognitive Tier</span>
-                  <span class="app-menu-meta" id="app-menu-tier-name">1200 tok</span>
-                </div>
-                <div class="app-menu-tier" role="group" aria-label="Cognitive Tier">
-                  <button class="app-menu-tier-btn" type="button" data-profile-choice="lite" aria-pressed="false">Lite 450</button>
-                  <button class="app-menu-tier-btn" type="button" data-profile-choice="balanced" aria-pressed="true">Balanced 1200</button>
-                  <button class="app-menu-tier-btn" type="button" data-profile-choice="pro" aria-pressed="false">Pro 3000</button>
-                </div>
-              </div>
-
-              <div class="app-menu-sep" role="separator"></div>
-
-              <div class="app-menu-section">
-                <div class="app-menu-head">
-                  <span class="app-menu-label">Workspace Views</span>
-                </div>
-                <div class="app-menu-list">
-                  <button class="app-menu-item" type="button" role="menuitem" data-menu-view="overview" aria-current="page">
-                    <span class="app-menu-item-main">
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/>
-                        <rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/>
-                        <rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/>
-                        <rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/>
-                      </svg>
-                      <span>Overview</span>
-                    </span>
-                    <kbd>1</kbd>
-                  </button>
-                  <button class="app-menu-item" type="button" role="menuitem" data-menu-view="agent-os">
-                    <span class="app-menu-item-main">
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M12 3 4.5 7.5v9L12 21l7.5-4.5v-9L12 3z"/>
-                        <path d="M4.5 7.5 12 12l7.5-4.5"/>
-                        <path d="M12 12v9"/>
-                      </svg>
-                      <span>Agent-OS Studio</span>
-                    </span>
-                    <kbd>2</kbd>
-                  </button>
-                  <button class="app-menu-item" type="button" role="menuitem" data-menu-view="themes">
-                    <span class="app-menu-item-main">
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <circle cx="12" cy="12" r="8.5"/>
-                        <circle cx="12" cy="8.5" r="1.4"/>
-                        <circle cx="15.5" cy="12" r="1.4"/>
-                        <circle cx="9.2" cy="14.5" r="1.4"/>
-                      </svg>
-                      <span>Theme Studio</span>
-                    </span>
-                    <kbd>3</kbd>
-                  </button>
-                  <button class="app-menu-item" type="button" role="menuitem" data-menu-view="architecture">
-                    <span class="app-menu-item-main">
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <rect x="3.5" y="4.5" width="6" height="5" rx="1.2"/>
-                        <rect x="14.5" y="4.5" width="6" height="5" rx="1.2"/>
-                        <rect x="9" y="14.5" width="6" height="5" rx="1.2"/>
-                        <path d="M9.5 7h5M6.5 9.5v2.5h11V9.5M12 12v2.5"/>
-                      </svg>
-                      <span>Architecture</span>
-                    </span>
-                    <kbd>4</kbd>
-                  </button>
-                  <button class="app-menu-item" type="button" role="menuitem" data-menu-view="security">
-                    <span class="app-menu-item-main">
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M12 3 5 6v6c0 4.3 3 7.8 7 9 4-1.2 7-4.7 7-9V6l-7-3z"/>
-                        <path d="m9.2 12.2 2 2 3.8-4"/>
-                      </svg>
-                      <span>Security</span>
-                    </span>
-                    <kbd>5</kbd>
-                  </button>
-                </div>
-              </div>
-
-              <div class="app-menu-sep" role="separator"></div>
-
-              <div class="app-menu-section">
-                <div class="app-menu-head">
-                  <span class="app-menu-label">Power Actions</span>
-                </div>
-                <div class="app-menu-list">
-                  <button class="app-menu-item" type="button" role="menuitem" data-menu-action="cmdk">
-                    <span class="app-menu-item-main">
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>
-                      </svg>
-                      <span>Command Palette</span>
-                    </span>
-                    <kbd>Ctrl+K</kbd>
-                  </button>
-                  <button class="app-menu-item" type="button" role="menuitem" data-menu-action="copy-mcp">
-                    <span class="app-menu-item-main">
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <rect x="9" y="9" width="11" height="11" rx="2"/>
-                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-                      </svg>
-                      <span>Copy MCP Config</span>
-                    </span>
-                    <span class="app-menu-hint" data-menu-feedback="JSON">JSON</span>
-                  </button>
-                  <button class="app-menu-item" type="button" role="menuitem" data-menu-action="copy-doctor">
-                    <span class="app-menu-item-main">
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M4 17l6-6-6-6"/>
-                        <path d="M12 19h8"/>
-                      </svg>
-                      <span>Copy cairn doctor</span>
-                    </span>
-                    <span class="app-menu-hint" data-menu-feedback="CLI">CLI</span>
-                  </button>
-                  <button class="app-menu-item" type="button" role="menuitem" data-menu-action="copy-theme">
-                    <span class="app-menu-item-main">
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5c0-1.1-.8-1.9-1.9-1.9h-1.8a2.2 2.2 0 0 1-2.2-2.2V6.2c0-1.5-1.1-2.7-2.6-2.7z"/>
-                      </svg>
-                      <span>Copy Theme CLI</span>
-                    </span>
-                    <span class="app-menu-hint" data-menu-feedback="CLI">CLI</span>
-                  </button>
-                </div>
-              </div>
-
-              <div class="app-menu-sep" role="separator"></div>
-
-              <div class="app-menu-foot">
-                <span>Cairn 1.8.0 &middot; Shared Context &middot; Local-only</span>
-              </div>
-            </div>
-          </div>
+          <div class="state chip chip-info" id="hdr-chrome"><span class="dot"></span><span id="hdr-chrome-text">Chrome CDP</span></div>
+          <div class="state chip chip-info" id="hdr-shell"><span class="dot"></span><span id="hdr-shell-text">Browser Tab</span></div>
         </div>
       </header>
 
@@ -2815,14 +3160,52 @@
     <div class="cmdk-list" id="cmdk-list" role="listbox" aria-label="Commands"></div>
   </dialog>
 
+  <dialog id="about-dialog" class="about-dialog glass" role="dialog" aria-modal="true" aria-labelledby="about-dialog-title">
+    <div class="about-head">
+      <div class="about-brand">
+        <img src="./cairn.svg" width="32" height="32" alt="Cairn">
+        <div>
+          <h2 id="about-dialog-title">Cairn</h2>
+          <p class="about-sub">Autonomous Browser Engine &middot; v1.8.0</p>
+        </div>
+      </div>
+      <button class="cmdk-close" type="button" id="about-close" aria-label="Close About dialog">Esc</button>
+    </div>
+    <dl class="about-meta">
+      <div class="row"><dt>Version</dt><dd>v1.8.0</dd></div>
+      <div class="row"><dt>Chrome / CDP</dt><dd id="about-chrome">&mdash;</dd></div>
+      <div class="row"><dt>Shell Mode</dt><dd id="about-shell">Browser Tab</dd></div>
+      <div class="row"><dt>Runtime</dt><dd>MIT &middot; Local-only</dd></div>
+    </dl>
+    <p class="about-note">Cairn 1.8.0 &middot; Shared Context &middot; Local-only</p>
+  </dialog>
+
   <script>
     (function () {
       var params = new URLSearchParams(location.search);
+      var isAppShell = (params.get("shell") || "").trim().toLowerCase() === "app";
+      var shellModeLabel = isAppShell ? "App Shell" : "Browser Tab";
       ["chrome", "sessions", "uptime"].forEach(function (key) {
         var node = document.getElementById("t-" + key);
         if (!node) return;
         node.textContent = (params.get(key) || "").trim() || "\u2014";
       });
+      var chromeValue = (params.get("chrome") || "").trim();
+      var hdrChromeText = document.getElementById("hdr-chrome-text");
+      if (hdrChromeText) {
+        hdrChromeText.textContent = chromeValue ? "Chrome " + chromeValue : "Chrome CDP";
+      }
+      var hdrShell = document.getElementById("hdr-shell");
+      var hdrShellText = document.getElementById("hdr-shell-text");
+      if (hdrShellText) hdrShellText.textContent = shellModeLabel;
+      if (hdrShell && isAppShell) {
+        hdrShell.classList.remove("chip-info");
+        hdrShell.classList.add("chip-success");
+      }
+      var aboutChrome = document.getElementById("about-chrome");
+      if (aboutChrome) aboutChrome.textContent = chromeValue || "Chrome CDP";
+      var aboutShell = document.getElementById("about-shell");
+      if (aboutShell) aboutShell.textContent = shellModeLabel;
 
       var root = document.documentElement;
       var THEME_KEY = "cairn-theme";
@@ -2955,6 +3338,10 @@
         if (appMenuThemeName) {
           appMenuThemeName.textContent = THEME_SHORT_LABELS[choice] || THEME_LABELS[choice] || choice;
         }
+        var headerThemeLabel = document.getElementById("header-theme-label");
+        if (headerThemeLabel) {
+          headerThemeLabel.textContent = THEME_SHORT_LABELS[resolved] || "Theme";
+        }
 
         var value = document.getElementById("t-theme");
         if (value) {
@@ -3075,6 +3462,9 @@
       var navButtons = Array.prototype.slice.call(
         document.querySelectorAll(".nav-item[data-view]"),
       );
+      var shellViewButtons = Array.prototype.slice.call(
+        document.querySelectorAll(".shell-view-pill[data-shell-view]"),
+      );
 
       function setView(name, updateHash) {
         var resolved = VIEW_ALIASES[name] || name;
@@ -3084,6 +3474,13 @@
         });
         navButtons.forEach(function (button) {
           if (button.dataset.view === resolved) {
+            button.setAttribute("aria-current", "page");
+          } else {
+            button.removeAttribute("aria-current");
+          }
+        });
+        shellViewButtons.forEach(function (button) {
+          if (button.dataset.shellView === resolved) {
             button.setAttribute("aria-current", "page");
           } else {
             button.removeAttribute("aria-current");
@@ -3106,6 +3503,19 @@
           setView(button.dataset.view, true);
         });
       });
+
+      shellViewButtons.forEach(function (button) {
+        button.addEventListener("click", function () {
+          setView(button.dataset.shellView, true);
+        });
+      });
+
+      var headerThemeBtn = document.getElementById("header-theme-btn");
+      if (headerThemeBtn) {
+        headerThemeBtn.addEventListener("click", function () {
+          setView("themes", true);
+        });
+      }
 
       Array.prototype.slice
         .call(document.querySelectorAll("[data-jump-view]"))
@@ -3665,6 +4075,101 @@
         });
       });
 
+      var headerOpenForm = document.getElementById("header-open-form");
+      var headerUrlInput = document.getElementById("header-url-input");
+      var newWindowBtn = document.getElementById("new-window-btn");
+      var aboutDialog = document.getElementById("about-dialog");
+      var aboutClose = document.getElementById("about-close");
+      var aboutReturnFocus = null;
+
+      function normalizeExternalUrl(raw) {
+        var value = (raw || "").trim();
+        if (!value) return null;
+        if (/^https?:\/\//i.test(value)) return value;
+        if (/^(?:localhost|127\.0\.0\.1|\[::1\]):\d+(?:[/?#]|$)/i.test(value)) {
+          return "http://" + value;
+        }
+        if (/^[a-z][a-z0-9+.-]*:/i.test(value)) return null;
+        return "https://" + value;
+      }
+
+      function launchExternalUrl(raw, options) {
+        var opts = options || {};
+        var target = opts.allowBlank && raw === "about:blank" ? "about:blank" : normalizeExternalUrl(raw);
+        if (!target) {
+          showThemeStatus("Blocked unsupported URL scheme (use http:// or https://)");
+          return false;
+        }
+        if (isAppShell || opts.newWindow) {
+          // NOTE: Per HTML spec, noopener always returns null; never fall back to location.href.
+          window.open(target, "_blank", "noopener,noreferrer");
+          showThemeStatus(
+            target === "about:blank"
+              ? "Opened new browser window"
+              : "Opened " + target + " in browser window",
+          );
+          return true;
+        }
+        location.href = target;
+        return true;
+      }
+
+      function isAboutOpen() {
+        return Boolean(aboutDialog && aboutDialog.hasAttribute("open"));
+      }
+
+      function openAbout(triggerEl) {
+        if (!aboutDialog) return;
+        closeAppMenu(false);
+        aboutReturnFocus = triggerEl || document.activeElement;
+        if (typeof aboutDialog.showModal === "function") {
+          if (!aboutDialog.open) aboutDialog.showModal();
+        } else {
+          aboutDialog.setAttribute("open", "");
+        }
+        if (aboutClose) aboutClose.focus();
+      }
+
+      function closeAbout() {
+        if (!aboutDialog) return;
+        if (typeof aboutDialog.close === "function" && aboutDialog.open) {
+          aboutDialog.close();
+        } else {
+          aboutDialog.removeAttribute("open");
+        }
+        if (aboutReturnFocus && typeof aboutReturnFocus.focus === "function") {
+          aboutReturnFocus.focus();
+        }
+        aboutReturnFocus = null;
+      }
+
+      if (aboutClose) {
+        aboutClose.addEventListener("click", function () {
+          closeAbout();
+        });
+      }
+      if (aboutDialog) {
+        aboutDialog.addEventListener("cancel", function (event) {
+          event.preventDefault();
+          closeAbout();
+        });
+        aboutDialog.addEventListener("click", function (event) {
+          if (event.target === aboutDialog) closeAbout();
+        });
+        aboutDialog.addEventListener("keydown", function (event) {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            closeAbout();
+          }
+        });
+      }
+
+      if (newWindowBtn) {
+        newWindowBtn.addEventListener("click", function () {
+          launchExternalUrl("about:blank", { allowBlank: true, newWindow: true });
+        });
+      }
+
       Array.prototype.slice
         .call(appMenuPopover ? appMenuPopover.querySelectorAll("[data-menu-action]") : [])
         .forEach(function (button) {
@@ -3673,6 +4178,11 @@
             if (action === "cmdk") {
               closeAppMenu(false);
               openCmdk(appMenuBtn);
+            } else if (action === "new-window") {
+              closeAppMenu(false);
+              launchExternalUrl("about:blank", { allowBlank: true, newWindow: true });
+            } else if (action === "about-cairn") {
+              openAbout(appMenuBtn);
             } else if (action === "copy-mcp") {
               copyMenuWithFeedback('{"mcpServers":{"cairn":{"command":"cairn","args":["mcp"]}}}', button);
             } else if (action === "copy-doctor") {
@@ -3790,11 +4300,25 @@
       document.addEventListener("keydown", function (event) {
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
           event.preventDefault();
+          if (isAboutOpen()) closeAbout();
           if (isCmdkOpen()) closeCmdk();
           else openCmdk(document.activeElement);
           return;
         }
-        if (isCmdkOpen()) return;
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "l") {
+          event.preventDefault();
+          if (isCmdkOpen()) closeCmdk();
+          if (isAboutOpen()) closeAbout();
+          closeAppMenu(false);
+          if (headerUrlInput) {
+            headerUrlInput.focus();
+            if (typeof headerUrlInput.select === "function") {
+              headerUrlInput.select();
+            }
+          }
+          return;
+        }
+        if (isCmdkOpen() || isAboutOpen()) return;
         if (event.key === "Escape" && isAppMenuOpen()) {
           event.preventDefault();
           closeAppMenu(true);
@@ -3817,6 +4341,21 @@
         }
       });
 
+      if (headerOpenForm) {
+        headerOpenForm.addEventListener("submit", function (event) {
+          event.preventDefault();
+          var value = headerUrlInput ? headerUrlInput.value.trim() : "";
+          if (!value) {
+            if (headerUrlInput) headerUrlInput.focus();
+            return;
+          }
+          if (launchExternalUrl(value) && isAppShell && headerUrlInput) {
+            headerUrlInput.value = "";
+            headerUrlInput.blur();
+          }
+        });
+      }
+
       var openForm = document.getElementById("open-form");
       if (openForm) {
         openForm.addEventListener("submit", function (event) {
@@ -3824,14 +4363,9 @@
           var input = document.getElementById("url-input");
           var value = input ? input.value.trim() : "";
           if (!value) return;
-          if (/^https?:\/\//i.test(value)) {
-            location.href = value;
-            return;
+          if (launchExternalUrl(value) && isAppShell && input) {
+            input.value = "";
           }
-          if (/^[a-z][a-z0-9+.-]*:/i.test(value)) {
-            return;
-          }
-          location.href = "https://" + value;
         });
       }
     })();
