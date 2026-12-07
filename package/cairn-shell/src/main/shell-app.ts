@@ -81,6 +81,16 @@ let controlServer: ControlServer | null = null;
 let persistence: ShellPersistence | null = null;
 let pendingThemeWrite: Promise<void> = Promise.resolve();
 let isQuitting = false;
+let closingNotified = false;
+let signalShutdown = false;
+let pendingCloseFlush = false;
+
+function notifyHostUserClosing(reason: string): void {
+  if (closingNotified || signalShutdown || !controlServer?.hasConnectedClients()) return;
+  closingNotified = true;
+  pendingCloseFlush = true;
+  controlServer.emitEvent("shellClosingByUser", { reason });
+}
 
 async function bootstrap(): Promise<void> {
   await app.whenReady();
@@ -203,11 +213,16 @@ async function bootstrap(): Promise<void> {
   } else tabManager.newTabFromUi(homeUrl, "default");
 }
 
-app.on("window-all-closed", () => app.quit());
+app.on("window-all-closed", () => {
+  notifyHostUserClosing("window-all-closed");
+  app.quit();
+});
 app.on("before-quit", (event) => {
   if (isQuitting) return;
   event.preventDefault(); isQuitting = true;
-  void Promise.allSettled([controlServer?.close(), persistence?.flush(), pendingThemeWrite]).finally(() => app.exit(0));
+  if (!signalShutdown) notifyHostUserClosing("window-all-closed");
+  const flush = pendingCloseFlush ? new Promise<void>((resolve) => setTimeout(resolve, 25)) : Promise.resolve();
+  void flush.then(() => Promise.allSettled([controlServer?.close(), persistence?.flush(), pendingThemeWrite])).finally(() => app.exit(0));
 });
-for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => app.quit());
-void bootstrap().catch((err) => { console.error("[cairn-shell] fatal bootstrap error:", err); process.exitCode = 1; app.quit(); });
+for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { signalShutdown = true; app.quit(); });
+void bootstrap().catch((err) => { console.error("[cairn-shell] fatal bootstrap error:", err); signalShutdown = true; process.exitCode = 1; app.quit(); });

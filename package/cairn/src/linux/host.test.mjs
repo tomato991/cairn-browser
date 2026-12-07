@@ -15,7 +15,10 @@ import {
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LinuxHost } from "../../dist/src/linux/host.js";
+import {
+  LinuxHost,
+  shouldAutoRecoverChrome,
+} from "../../dist/src/linux/host.js";
 import { HOST_VERSION } from "../../dist/src/linux/host-version.js";
 import { openChromeAppSocket } from "../../dist/src/linux/launcher.js";
 import { homeUrl } from "../../dist/src/linux/assets.js";
@@ -2169,4 +2172,227 @@ test("strict security tier and EGO_STORAGE_STATE=0 reject persistAuth and spaceA
     await rm(dir1, { recursive: true, force: true });
     await rm(dir2, { recursive: true, force: true });
   }
+});
+
+test("shouldAutoRecoverChrome disables headed auto-respawn by default and honors userClosed and env overrides", () => {
+  assert.equal(
+    shouldAutoRecoverChrome({ headless: false, env: {}, reason: "pipe" }),
+    false,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: false,
+      env: {},
+      exitCode: 1,
+      signal: "SIGKILL",
+      reason: "exit",
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: false,
+      env: { CAIRN_AUTO_RESTART: "1" },
+      exitCode: 1,
+      reason: "exit",
+    }),
+    true,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: false,
+      env: { CAIRN_AUTO_RESTART: "1" },
+      userClosed: true,
+      exitCode: 1,
+      reason: "exit",
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: false,
+      env: { CAIRN_AUTO_RESTART: "1" },
+      exitCode: 0,
+      signal: null,
+      reason: "exit",
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({ headless: true, env: {}, reason: "pipe" }),
+    true,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: true,
+      env: {},
+      exitCode: null,
+      signal: "SIGKILL",
+      reason: "exit",
+    }),
+    true,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: true,
+      env: {},
+      exitCode: 1,
+      reason: "exit",
+    }),
+    true,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: true,
+      env: { CAIRN_AUTO_RESTART: "0" },
+      exitCode: 1,
+      reason: "exit",
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: true,
+      env: { EGO_AUTO_RESTART: "0" },
+      reason: "pipe",
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: true,
+      env: {},
+      userClosed: true,
+      exitCode: 1,
+      reason: "exit",
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: true,
+      env: {},
+      exitCode: 0,
+      signal: null,
+      reason: "exit",
+    }),
+    false,
+  );
+});
+
+test("LinuxHost tracks shellClosingByUser from ShellControlBridge and resets it on restartChrome", async () => {
+  let emitBridgeEvent;
+  const fakeBridge = {
+    isConnected: () => true,
+    onEvent(handler) {
+      emitBridgeEvent = handler;
+      return () => {};
+    },
+    close() {},
+  };
+  const makeChrome = () => ({
+    headless: false,
+    shellMode: "native",
+    bridge: {
+      async call(method) {
+        if (method === "Target.getTargets") return { targetInfos: [] };
+        return {};
+      },
+    },
+    async close() {},
+  });
+  const host = new LinuxHost(makeChrome(), "", { shellBridge: fakeBridge });
+  assert.equal(host.isUserClosed(), false);
+  emitBridgeEvent("shellClosingByUser", { reason: "window-all-closed" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(host.isUserClosed(), true);
+  await host.restartChrome(makeChrome(), "theme");
+  assert.equal(host.isUserClosed(), false);
+  await host.shutdownCleanup(true);
+});
+
+test("openWindow in native shell mode reuses initial shell window unless newWindow is requested", async () => {
+  const createTabCalls = [];
+  const targets = [];
+  let seq = 0;
+  const fakeBridge = {
+    isConnected: () => true,
+    onEvent: () => () => {},
+    close() {},
+    async createTab(params) {
+      createTabCalls.push(params);
+      const tabId = `tab-${++seq}`;
+      const correlationId = `corr-${seq}`;
+      const targetId = `target-${seq}`;
+      const info = {
+        targetId,
+        type: "page",
+        browserContextId: "ctx-default",
+        url: `about:blank#__cairn_corr=${correlationId}`,
+      };
+      targets.push(info);
+      queueMicrotask(() =>
+        chrome.bridge.onEvent({
+          method: "Target.targetCreated",
+          params: { targetInfo: info },
+        }),
+      );
+      return {
+        tabId,
+        correlationId,
+        windowId: 1,
+        partition: "persist:cairn-default",
+      };
+    },
+    async bindTarget() {
+      return { ok: true };
+    },
+    async setSpaceState() {
+      return { ok: true };
+    },
+    async activateTab() {
+      return { activated: true };
+    },
+    async focusWindow() {
+      return { focused: true };
+    },
+  };
+  const chrome = {
+    headless: false,
+    shellMode: "native",
+    bridge: {
+      async call(method, params) {
+        if (method === "Target.getTargets") return { targetInfos: targets };
+        if (method === "Target.attachToTarget")
+          return { sessionId: `session-${++seq}` };
+        if (method === "Target.getTargetInfo")
+          return {
+            targetInfo: targets.find((t) => t.targetId === params.targetId),
+          };
+        return {};
+      },
+    },
+    async close() {},
+  };
+  const host = new LinuxHost(chrome, "", { shellBridge: fakeBridge });
+  const socket = new EventEmitter();
+  socket.write = () => {};
+  socket.destroyed = false;
+  const client = host.add(socket);
+
+  await host.enqueue(client, {
+    method: "openWindow",
+    spaceId: null,
+    args: [{ url: "about:blank" }],
+  });
+  await host.enqueue(client, {
+    method: "openWindow",
+    spaceId: null,
+    args: [{ url: "https://example.com/2", newWindow: true }],
+  });
+
+  assert.equal(createTabCalls.length, 2);
+  assert.equal(createTabCalls[0].newWindow, false);
+  assert.equal(createTabCalls[1].newWindow, true);
+  await host.shutdownCleanup(true);
 });
