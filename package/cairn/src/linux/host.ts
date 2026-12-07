@@ -172,6 +172,19 @@ function sanitizeStartupId(startupId: unknown): string {
   return cleaned || "-";
 }
 
+function sanitizeLogUrl(raw: string): string {
+  try {
+    const parsed = new URL(raw);
+    parsed.username = "";
+    parsed.password = "";
+    parsed.search = "";
+    parsed.hash = "";
+    return parsed.toString().slice(0, 160);
+  } catch {
+    return raw.split(/[?#]/, 1)[0].slice(0, 160);
+  }
+}
+
 function normalizeWindowUrl(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed || trimmed.startsWith("-")) {
@@ -1033,6 +1046,7 @@ export class LinuxHost {
     let space = info.browserContextId
       ? this.spaces.findByContext(info.browserContextId)
       : undefined;
+    const spaceExisted = Boolean(space);
     if (!space) {
       const owner =
         this.tabOwner.get(info.targetId) ??
@@ -1237,13 +1251,19 @@ export class LinuxHost {
         url,
       );
       if (!usedSocket) {
+        console.error(
+          `[cairn-host] openSharedAppTarget fallback=openChromeAppWindow url=${sanitizeLogUrl(url)}`,
+        );
         try {
           await openChromeAppWindow(
             this.chrome.binary,
             this.chrome.profileDir,
             url,
           );
-        } catch {
+        } catch (err: any) {
+          console.error(
+            `[cairn-host] openSharedAppTarget fallback_failed error=${String(err?.message ?? err).slice(0, 160)}`,
+          );
           return undefined;
         }
       }
@@ -1327,16 +1347,31 @@ export class LinuxHost {
           stdio: ["pipe", "ignore", "ignore"],
         });
         this.x11Helper = child;
-        child.once("exit", () => {
+        child.once("exit", (code, signal) => {
+          const expected = this.x11Helper !== child;
           if (this.x11Helper === child) this.x11Helper = undefined;
+          if (!expected) {
+            console.error(
+              `[cairn-host] x11-helper exited unexpectedly code=${code ?? "null"} signal=${signal ?? "none"}`,
+            );
+          }
         });
-        child.once("error", () => {
+        child.once("error", (err) => {
+          const expected = this.x11Helper !== child;
           if (this.x11Helper === child) this.x11Helper = undefined;
+          if (!expected) {
+            console.error(
+              `[cairn-host] x11-helper error=${String(err?.message ?? err).slice(0, 160)}`,
+            );
+          }
         });
         child.stdin?.on("error", () => {
           if (this.x11Helper === child) this.x11Helper = undefined;
         });
-      } catch {
+      } catch (err: any) {
+        console.error(
+          `[cairn-host] x11-helper spawn_failed error=${String(err?.message ?? err).slice(0, 160)}`,
+        );
         return;
       }
     }
@@ -1361,6 +1396,7 @@ export class LinuxHost {
     mode: "focus" | "app" | "browser";
     focused?: boolean;
   }> {
+    const startedMs = Date.now();
     const payload =
       rawPayload && typeof rawPayload === "object"
         ? (rawPayload as Record<string, any>)
@@ -1401,6 +1437,7 @@ export class LinuxHost {
             item.isolation !== "shared",
         )
       : undefined;
+    const spaceExisted = Boolean(space);
     if (!space) {
       const sharedAllowed =
         process.env.EGO_ISOLATION_SHARED !== "0" &&
@@ -1472,16 +1509,19 @@ export class LinuxHost {
     const livePages = (await this.targetsFor(space.id)).filter(
       (t: any) => t.type === "page",
     );
+    const attachablePages = livePages.filter(
+      (t: any) => t.attached !== false && this.targets.has(t.targetId),
+    );
     const sid = sanitizeStartupId(payload.startupId);
     const iconDisabled =
       Boolean(payload.iconDisabled) || process.env.CAIRN_WINDOW_ICON === "0";
 
-    if (!normalizedUrl && !payload.newWindow && livePages.length > 0) {
+    if (!normalizedUrl && !payload.newWindow && attachablePages.length > 0) {
       const activeId = this.active.get(space.id);
       const activePage =
         (activeId
-          ? livePages.find((t: any) => t.targetId === activeId)
-          : undefined) ?? livePages[0];
+          ? attachablePages.find((t: any) => t.targetId === activeId)
+          : undefined) ?? attachablePages[0];
       const targetId = activePage.targetId as string;
       const sessionId = await this.attachAx(targetId);
       if (
@@ -1505,13 +1545,16 @@ export class LinuxHost {
           )
           .catch(() => {});
       }
+      this.sendX11HelperCommand(`ACTIVATE ${sid}\n`);
       await this.chrome.bridge
         .call("Page.bringToFront", {}, sessionId)
         .catch(() => {});
-      this.sendX11HelperCommand(`ACTIVATE ${sid}\n`);
       this.active.set(space.id, targetId);
       this.touchTab(targetId);
       this.persistSoon();
+      console.error(
+        `[cairn-host] openWindow resolution=focus mode=focus elapsedMs=${Date.now() - startedMs} url=${sanitizeLogUrl(target)}`,
+      );
       return {
         url: target,
         headless: this.chrome.headless,
@@ -1534,6 +1577,13 @@ export class LinuxHost {
         if (!iconDisabled) {
           this.sendX11HelperCommand(`APPLY ${sid}\n`);
         }
+        const resolution =
+          !normalizedUrl && !payload.newWindow && spaceExisted
+            ? "reopen"
+            : "new";
+        console.error(
+          `[cairn-host] openWindow resolution=${resolution} mode=app elapsedMs=${Date.now() - startedMs} url=${sanitizeLogUrl(target)}`,
+        );
         return {
           url: target,
           headless: this.chrome.headless,
@@ -1545,10 +1595,10 @@ export class LinuxHost {
 
     const needNewWindow =
       !this.chrome.headless &&
-      (!livePages.length ||
+      (!attachablePages.length ||
         Boolean(payload.newWindow) ||
         (!isHome &&
-          livePages.every(
+          attachablePages.every(
             (t: any) =>
               isBundledHomeUrl(t.url, homeUrl()) &&
               String(t.url).includes("shell=app"),
@@ -1559,6 +1609,11 @@ export class LinuxHost {
     if (!iconDisabled) {
       this.sendX11HelperCommand(`APPLY ${sid}\n`);
     }
+    const resolution =
+      !normalizedUrl && !payload.newWindow && spaceExisted ? "reopen" : "new";
+    console.error(
+      `[cairn-host] openWindow resolution=${resolution} mode=browser elapsedMs=${Date.now() - startedMs} url=${sanitizeLogUrl(target)}`,
+    );
     return {
       url: target,
       headless: this.chrome.headless,
@@ -2439,6 +2494,7 @@ export class LinuxHost {
     }
     if (event.method === "Target.targetDestroyed") {
       this.targets.delete(event.params.targetId);
+      this.targetChrome.delete(event.params?.targetId);
       this.axSessions.delete(event.params.targetId);
       this.overridden.delete(event.params.targetId);
       this.spaEpoch.delete(event.params.targetId);
@@ -5719,6 +5775,9 @@ export async function runLinuxHost(directory: string) {
   };
   const onCrash = (reason: string, error?: Error) => {
     if (stopping || recovering || crashTimer) return;
+    console.error(
+      `[cairn-host] chrome closed unexpectedly reason=${reason} error=${String(error?.message ?? "").slice(0, 160)}`,
+    );
     host?.beginRecovery();
     crashTimer = setTimeout(() => {
       crashTimer = undefined;

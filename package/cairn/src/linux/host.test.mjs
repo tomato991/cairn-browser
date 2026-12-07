@@ -1079,13 +1079,20 @@ test("openChromeAppSocket sends ProcessSingleton START wire format and falls bac
 
     let receivedPayload = "";
     let serverBehavior = "ack";
-    const server = createServer((conn) => {
+    const conns = new Set();
+    const server = createServer({ allowHalfOpen: true }, (conn) => {
+      conns.add(conn);
+      conn.on("close", () => conns.delete(conn));
       const chunks = [];
       conn.on("data", (chunk) => chunks.push(chunk));
       conn.on("end", () => {
         receivedPayload = Buffer.concat(chunks).toString("utf8");
         if (serverBehavior === "ack") {
           conn.end("ACK\0");
+        } else if (serverBehavior === "delayed-ack") {
+          setTimeout(() => {
+            if (!conn.destroyed) conn.end("ACK\0");
+          }, 100);
         } else if (serverBehavior === "nak") {
           conn.end("NAK\0");
         }
@@ -1118,7 +1125,17 @@ test("openChromeAppSocket sends ProcessSingleton START wire format and falls bac
         await openChromeAppSocket(profileDir, binary, url, 20),
         false,
       );
+
+      // Default timeout waits well past 30ms (handles slow ACK) and times out near 500ms.
+      serverBehavior = "delayed-ack";
+      assert.equal(await openChromeAppSocket(profileDir, binary, url), true);
+
+      serverBehavior = "hang";
+      const hangStart = Date.now();
+      assert.equal(await openChromeAppSocket(profileDir, binary, url), false);
+      assert.ok(Date.now() - hangStart >= 400);
     } finally {
+      for (const conn of conns) conn.destroy();
       await new Promise((resolve) => server.close(() => resolve()));
     }
   } finally {
@@ -1294,6 +1311,171 @@ test("openWindow creates shared Cairn space, focuses existing page, and opens ne
     } finally {
       await new Promise((resolve) => server.close(() => resolve()));
     }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("openWindow skips detached or destroyed targets instead of focusing dying windows", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-attachable-"));
+  try {
+    const profileDir = join(dir, "profile");
+    await mkdir(profileDir, { recursive: true });
+    const sockFile = join(dir, "singleton.sock");
+    await symlink(sockFile, join(profileDir, "SingletonSocket"));
+
+    const targets = [];
+    let seq = 0;
+    const chrome = {
+      headless: false,
+      binary: "/usr/bin/google-chrome",
+      profileDir,
+      bridge: {
+        async call(method, params = {}) {
+          if (method === "Target.createTarget") {
+            const target = {
+              targetId: `tab-${++seq}`,
+              browserContextId: params.browserContextId ?? "default-ctx",
+              url: params.url,
+              type: "page",
+            };
+            targets.push(target);
+            return { targetId: target.targetId };
+          }
+          if (method === "Target.getTargets") return { targetInfos: targets };
+          if (method === "Target.attachToTarget")
+            return { sessionId: `session-${++seq}` };
+          return {};
+        },
+      },
+    };
+    const host = new LinuxHost(chrome, "");
+    const socket = new EventEmitter();
+    socket.write = () => {};
+    socket.destroyed = false;
+    const client = host.add(socket);
+    const call = (method, spaceId = null, args = []) =>
+      host.enqueue(client, { method, spaceId, args });
+
+    const server = createServer((conn) => {
+      const chunks = [];
+      conn.on("data", (chunk) => chunks.push(chunk));
+      conn.on("end", () => {
+        const text = Buffer.concat(chunks).toString("utf8");
+        const appArg = text
+          .split("\0")
+          .find((part) => part.startsWith("--app="));
+        const info = {
+          targetId: `app-${++seq}`,
+          browserContextId: "default-ctx",
+          type: "page",
+          url: appArg ? appArg.slice("--app=".length) : "about:blank",
+        };
+        targets.push(info);
+        chrome.bridge.onEvent({
+          method: "Target.targetCreated",
+          params: { targetInfo: info },
+        });
+        conn.end("ACK\0");
+      });
+    });
+    await new Promise((resolve) => server.listen(sockFile, resolve));
+
+    try {
+      const first = await call("openWindow", null, [{ theme: "dark" }]);
+      assert.equal(first.mode, "app");
+
+      // Closing window may report attached: false before Target.targetDestroyed arrives.
+      targets[0].attached = false;
+      const reopened = await call("openWindow", null, [{ theme: "dark" }]);
+      assert.equal(reopened.mode, "app");
+      assert.notEqual(reopened.targetId, first.targetId);
+
+      // With one detached target and one live target, openWindow focuses the live target.
+      const focused = await call("openWindow", null, [{ theme: "dark" }]);
+      assert.equal(focused.mode, "focus");
+      assert.equal(focused.targetId, reopened.targetId);
+
+      // Removing the live target on targetDestroyed leaves only the detached one, so it reopens.
+      const idx = targets.findIndex((t) => t.targetId === reopened.targetId);
+      targets.splice(idx, 1);
+      chrome.bridge.onEvent({
+        method: "Target.targetDestroyed",
+        params: { targetId: reopened.targetId },
+      });
+      const third = await call("openWindow", null, [{ theme: "dark" }]);
+      assert.equal(third.mode, "app");
+      assert.notEqual(third.targetId, first.targetId);
+      assert.notEqual(third.targetId, reopened.targetId);
+    } finally {
+      await new Promise((resolve) => server.close(() => resolve()));
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("Target.targetDestroyed clears targetChrome ownership for profile spaces", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-targetchrome-"));
+  try {
+    const f = fixture(false, dir);
+    f.chrome.process = { exitCode: null, signalCode: null };
+    await f.host.bootstrap({
+      version: 1,
+      hostInstanceId: "prev",
+      generation: 1,
+      tier: "standard",
+      nextId: 2,
+      savedAt: Date.now(),
+      counters: { downloadTotal: 0, downloadDenied: 0 },
+      restartTimestamps: [],
+      spaces: [
+        {
+          id: 1,
+          name: "ProfileSpace",
+          ownership: "agent",
+          createdBy: "linux",
+          profileId: "Default",
+          profileName: "Default",
+          chromeId: "default",
+          createdAt: Date.now(),
+          isolation: "profile",
+          instanceId: "sp-prof-1",
+          quota: {
+            tabs: 8,
+            memoryBytes: 1024 * 1024 * 1024,
+            downloadBytes: 500 * 1024 * 1024,
+            taskMs: 1800000,
+            idleMs: 600000,
+          },
+          lockIds: [],
+          epoch: 1,
+          tabs: [],
+        },
+      ],
+    });
+
+    const info = {
+      targetId: "prof-tab-1",
+      type: "page",
+      url: "https://example.com/",
+    };
+    f.targets.push(info);
+    f.chrome.bridge.onEvent({
+      method: "Target.targetCreated",
+      params: { targetInfo: info },
+    });
+    assert.deepEqual(
+      (await f.call(f.a, "listTabs", 1)).tabs.map((t) => t.targetId),
+      ["prof-tab-1"],
+    );
+
+    // Even if Target.getTargets retains a stale entry, targetDestroyed clears targetChrome.
+    f.chrome.bridge.onEvent({
+      method: "Target.targetDestroyed",
+      params: { targetId: "prof-tab-1" },
+    });
+    assert.equal((await f.call(f.a, "listTabs", 1)).tabs.length, 0);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
