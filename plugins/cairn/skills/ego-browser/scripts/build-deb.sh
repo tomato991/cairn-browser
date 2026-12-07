@@ -1,12 +1,14 @@
 #!/bin/sh
-# Build the self-contained Cairn Linux .debs for the CLI and desktop entry.
+# Build the self-contained Cairn Linux .deb for the CLI and desktop entry.
 #
 #   sh skills/ego-browser/scripts/build-deb.sh
 #   CAIRN_DEB_VERSION=0.2.3 sh skills/ego-browser/scripts/build-deb.sh
 #
 # By default the package version comes from package/cairn/package.json, and
-# two packages are written:
+# only the primary package is written:
 #   cairn_<version>_amd64.deb              installs /usr/bin/cairn
+#
+# Set CAIRN_DEB_BUILD_COMPAT=1 to also build the opt-in legacy shim:
 #   cairn-ego-compat_<version>_amd64.deb   installs /usr/bin/ego-browser as a
 #                                          shim that execs cairn, and depends
 #                                          on the matching cairn version.
@@ -26,6 +28,7 @@ NODE_SRC=${CAIRN_NODE_SRC:-${EGO_NODE_SRC:-$HOME/.local/node22}}
 NODE_BIN=${CAIRN_NODE_BIN:-${EGO_NODE_BIN:-$NODE_SRC/bin/node}}
 PACKAGE_JSON="$PKG_DIR/package.json"
 COMPAT_ALIAS=${CAIRN_DEB_COMPAT_ALIAS:-${EGO_DEB_COMPAT_ALIAS:-0}}
+BUILD_COMPAT=${CAIRN_DEB_BUILD_COMPAT:-${EGO_DEB_BUILD_COMPAT:-0}}
 ICON_SVG="$REPO_DIR/docs/assets/cairn.svg"
 ASSETS_DIR="$REPO_DIR/package/cairn/assets"
 
@@ -79,6 +82,16 @@ mkdir -p "$PKG/opt/cairn/lib" \
 
 cp -a "$NODE_SRC" "$PKG/opt/cairn/node"
 cp -a "$PKG_DIR/dist/out" "$PKG/opt/cairn/lib/out"
+# Chrome writes 0600 Cached Theme.pak files into loaded theme directories at runtime;
+# strip them from the staged package and enforce world-readable asset permissions.
+if [ -d "$PKG/opt/cairn/lib/out/assets" ]; then
+	find "$PKG/opt/cairn/lib/out/assets" -name "Cached Theme.pak" -delete
+	chmod -R u+rwX,go+rX,go-w "$PKG/opt/cairn/lib/out/assets"
+fi
+if [ -d "$PKG/opt/cairn/lib/out/bin" ]; then
+	chmod 0755 "$PKG/opt/cairn/lib/out/bin"
+	find "$PKG/opt/cairn/lib/out/bin" -type f -exec chmod 0755 {} +
+fi
 cp "$ICON_SVG" "$PKG/usr/share/icons/hicolor/scalable/apps/cairn.svg"
 for icon_size in 128 256 512; do
 	cp "$ASSETS_DIR/cairn-${icon_size}.png" \
@@ -118,6 +131,11 @@ case "${1:-}" in
 	;;
 esac
 
+if [ "${1:-}" = "open" ] && [ -x "$HOME_DIR/lib/out/bin/cairn-fast-open" ]; then
+	export CAIRN_NODE_BIN="$NODE_BIN" CAIRN_CLI_JS="$CLI"
+	exec "$HOME_DIR/lib/out/bin/cairn-fast-open" "$@"
+fi
+
 exec "$NODE_BIN" "$CLI" "$@"
 WRAPPER
 chmod 0755 "$PKG/usr/bin/cairn"
@@ -130,14 +148,19 @@ cat >"$PKG/usr/share/applications/cairn.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
 Name=Cairn
-Comment=Browser automation runtime for AI agents (ego-browser compatible)
+Comment=Linux-native AI agent browser runtime
 Exec=/usr/bin/cairn open %u
 Icon=cairn
 Terminal=false
 Categories=Network;WebBrowser;
 MimeType=x-scheme-handler/http;x-scheme-handler/https;
-StartupNotify=true
+StartupNotify=false
 StartupWMClass=Cairn
+Actions=new-window;
+
+[Desktop Action new-window]
+Name=New Window
+Exec=/usr/bin/cairn open %u
 DESKTOP
 chmod 0644 "$PKG/usr/share/applications/cairn.desktop" \
 	"$PKG/usr/share/icons/hicolor/scalable/apps/cairn.svg" \
@@ -185,10 +208,9 @@ Priority: optional
 Depends: libc6 (>= 2.31), ca-certificates
 Recommends: google-chrome-stable | chromium
 Homepage: https://github.com/tomato991/cairn-browser
-Description: Cairn, a Linux Chrome/CDP host compatible with the ego-browser harness
+Description: Cairn, a Linux-native AI agent browser runtime and Chrome/CDP host
  cairn drives Chrome over the Chrome DevTools Protocol for AI agents,
  exposing a compact snapshot/ref workflow with task spaces and site skills.
- Install the cairn-ego-compat package to keep the ego-browser command name.
  .
  This package bundles its own Node.js 22 runtime and the harness build
  under /opt/cairn, so it does not depend on the system Node.js.
@@ -254,7 +276,7 @@ mkdir -p "$(dirname "$OUT")"
 dpkg-deb --build --root-owner-group "$PKG" "$OUT" >/dev/null
 log "Built $OUT ($(du -h "$OUT" | cut -f1))"
 
-if [ "$COMPAT_ALIAS" != "1" ]; then
+if [ "$COMPAT_ALIAS" != "1" ] && [ "$BUILD_COMPAT" = "1" ]; then
 	COMPAT_PKG="$WORK/compat-pkg"
 	mkdir -p "$COMPAT_PKG/usr/bin" \
 		"$COMPAT_PKG/usr/share/doc/cairn-ego-compat" \

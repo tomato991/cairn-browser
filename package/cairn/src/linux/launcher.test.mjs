@@ -4,7 +4,9 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  readFile,
   rm,
+  stat,
   symlink,
   writeFile,
 } from "node:fs/promises";
@@ -13,16 +15,20 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { createServer } from "node:net";
 import {
+  CHROME_DECLUTTER_PREFS,
   cftChromeCandidates,
   chromeArguments,
   classifyChromeBinary,
   clearStaleSingleton,
+  declutterEnabled,
   detectLocalProxy,
   findChrome,
   needsProxyDetection,
+  openChromeAppWindow,
   proxyCandidates,
   resolveHeadless,
   resolveProxyArgs,
+  seedChromePreferences,
 } from "../../dist/src/linux/launcher.js";
 
 async function makeExecutable(root, relative) {
@@ -487,5 +493,137 @@ test("WebRTC non-proxied UDP protection is default-on and respects CAIRN/EGO opt
   });
   for (const flag of webrtcFlags) {
     assert.ok(cairnOverridesEgo.includes(flag), flag);
+  }
+});
+
+test("declutter flags are enabled by default and disabled by CAIRN/EGO_CHROME_DECLUTTER=0", () => {
+  assert.equal(declutterEnabled({}), true);
+  assert.equal(declutterEnabled({ CAIRN_CHROME_DECLUTTER: "0" }), false);
+  assert.equal(declutterEnabled({ EGO_CHROME_DECLUTTER: "0" }), false);
+  assert.equal(
+    declutterEnabled({
+      CAIRN_CHROME_DECLUTTER: "1",
+      EGO_CHROME_DECLUTTER: "0",
+    }),
+    true,
+  );
+
+  const declutterFlags = [
+    "--disable-sync",
+    "--disable-session-crashed-bubble",
+    "--disable-features=Translate,LensOverlay,SidePanelPinning,ChromeWhatsNewUI,PasswordManagerOnboarding",
+  ];
+  const headed = chromeArguments("/tmp/p", false, { DISPLAY: ":1" });
+  for (const flag of declutterFlags) assert.ok(headed.includes(flag), flag);
+  assert.ok(headed.includes("--no-startup-window"));
+  assert.equal(headed.at(-1), "about:blank");
+
+  for (const offEnv of [
+    { DISPLAY: ":1", CAIRN_CHROME_DECLUTTER: "0" },
+    { DISPLAY: ":1", EGO_CHROME_DECLUTTER: "0" },
+  ]) {
+    const off = chromeArguments("/tmp/p", false, offEnv);
+    for (const flag of declutterFlags) assert.ok(!off.includes(flag), flag);
+    assert.ok(off.includes("--no-startup-window"));
+    assert.equal(off.at(-1), "about:blank");
+  }
+});
+
+test("seedChromePreferences seeds fresh profiles, deep-merges safely, and tolerates malformed JSON", async () => {
+  const profile = await mkdtemp(join(tmpdir(), "cairn-prefs-"));
+  try {
+    await seedChromePreferences(profile, {});
+    const prefsPath = join(profile, "Default", "Preferences");
+    const info = await stat(prefsPath);
+    assert.equal(info.mode & 0o777, 0o600);
+    const fresh = JSON.parse(await readFile(prefsPath, "utf8"));
+    assert.deepEqual(fresh, CHROME_DECLUTTER_PREFS);
+
+    await writeFile(
+      prefsPath,
+      JSON.stringify({
+        extensions: { settings: { keep: { state: 1 } } },
+        browser: {
+          theme: { color_scheme: 2 },
+          window_placement: { maximized: false, left: 40 },
+          check_default_browser: true,
+        },
+        profile: {
+          content_settings: { exceptions: { notifications: {} } },
+          exit_type: "Crashed",
+        },
+      }),
+    );
+    await seedChromePreferences(profile, {});
+    const merged = JSON.parse(await readFile(prefsPath, "utf8"));
+    assert.deepEqual(merged.extensions, { settings: { keep: { state: 1 } } });
+    assert.deepEqual(merged.browser.theme, { color_scheme: 2 });
+    assert.deepEqual(merged.browser.window_placement, {
+      maximized: false,
+      left: 40,
+    });
+    assert.equal(merged.browser.has_seen_welcome_page, true);
+    assert.equal(merged.browser.check_default_browser, false);
+    assert.deepEqual(merged.profile.content_settings, {
+      exceptions: { notifications: {} },
+    });
+    assert.equal(merged.profile.exit_type, "Normal");
+    assert.equal(merged.profile.exited_cleanly, true);
+    assert.equal(merged.bookmark_bar.show_on_all_tabs, false);
+
+    await writeFile(prefsPath, "{not valid json");
+    await seedChromePreferences(profile, {});
+    const recovered = JSON.parse(await readFile(prefsPath, "utf8"));
+    assert.deepEqual(recovered, CHROME_DECLUTTER_PREFS);
+  } finally {
+    await rm(profile, { recursive: true, force: true });
+  }
+});
+
+test("openChromeAppWindow validates URLs and forwards --app launch args", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-app-win-"));
+  try {
+    const argsLog = join(dir, "args.txt");
+    const okBin = join(dir, "chrome-ok");
+    await writeFile(
+      okBin,
+      `#!/bin/sh\nprintf '%s\\n' "$@" > "${argsLog}"\nexit 0\n`,
+    );
+    await chmod(okBin, 0o755);
+
+    for (const badUrl of [
+      "-bad",
+      "--app=https://evil.example",
+      "javascript:alert(1)",
+      "data:text/html,hi",
+      "",
+    ]) {
+      await assert.rejects(
+        openChromeAppWindow(okBin, join(dir, "prof"), badUrl),
+        /invalid app window URL/i,
+      );
+    }
+
+    await openChromeAppWindow(
+      okBin,
+      join(dir, "prof"),
+      "https://example.com/path?a=1",
+    );
+    const recorded = (await readFile(argsLog, "utf8")).trim().split("\n");
+    assert.deepEqual(recorded, [
+      `--user-data-dir=${join(dir, "prof")}`,
+      "--class=Cairn",
+      "--app=https://example.com/path?a=1",
+    ]);
+
+    const failBin = join(dir, "chrome-fail");
+    await writeFile(failBin, "#!/bin/sh\necho boom >&2\nexit 2\n");
+    await chmod(failBin, 0o755);
+    await assert.rejects(
+      openChromeAppWindow(failBin, join(dir, "prof"), "about:blank"),
+      /code=2.*boom/,
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });

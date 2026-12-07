@@ -1,18 +1,55 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { execFile } from "node:child_process";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import { createServer } from "node:net";
+import { endianness, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { openLinuxWindow, openTargetUrl } from "../../dist/src/linux/index.js";
+import { promisify } from "node:util";
+import {
+  openLinuxWindow,
+  openTargetUrl,
+  resolveOpenMode,
+} from "../../dist/src/linux/index.js";
+import { HOST_VERSION } from "../../dist/src/linux/host-version.js";
 import { runMain } from "../../dist/src/run.js";
+
+const execFileAsync = promisify(execFile);
+const pkgRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
+const fastOpenBin = join(pkgRoot, "dist", "out", "bin", "cairn-fast-open");
+const x11HelperBin = join(pkgRoot, "dist", "out", "bin", "cairn-x11-helper");
+const argbIconPath = join(pkgRoot, "dist", "out", "assets", "cairn-128.argb");
 
 function fixture(spaces = [], options = {}) {
   const calls = [];
   const client = {
-    headless: true,
+    headless: options.headless ?? true,
     chromeVersion: "158.0.8127.36",
     startedAt: Date.now() - 65_000,
     async call(method, spaceId, args) {
+      if (method === "openWindow") {
+        if (options.openWindow !== undefined) {
+          calls.push({ method, spaceId, args });
+          return typeof options.openWindow === "function"
+            ? options.openWindow(args)
+            : options.openWindow;
+        }
+        if (options.recordOpenWindow) {
+          calls.push({ method, spaceId, args });
+        }
+        const error = new Error("unknown method: openWindow");
+        error.error_code = "EGO_UNKNOWN_METHOD";
+        throw error;
+      }
       calls.push({ method, spaceId, args });
       if (method === "setTheme")
         return {
@@ -31,6 +68,10 @@ function fixture(spaces = [], options = {}) {
         return { id: 42, name: "Cairn", ownership: "agent", isolation };
       }
       if (method === "closeTaskSpace") return `${spaceId} task space closed.`;
+      if (method === "openAppWindow") {
+        if (options.openAppWindowError) throw options.openAppWindowError;
+        return { targetId: "app-1", mode: "app" };
+      }
       if (method === "createTab") return { targetId: "tab-1" };
       if (method === "listTabs") {
         if (options.tabsBySpace && spaceId in options.tabsBySpace)
@@ -139,7 +180,10 @@ test("open creates the task space and closes its placeholder tab", async () => {
     assert.match(home.searchParams.get("theme"), /^(light|dark)$/);
     assert.equal(home.searchParams.get("sessions"), "2");
     assert.match(home.searchParams.get("uptime"), /^\d{2}:\d{2}:\d{2}$/);
-    assert.deepEqual(calls[1].args, ["Cairn", { isolation: "shared" }]);
+    assert.deepEqual(calls[1].args, [
+      "Cairn",
+      { isolation: "shared", deferInitialTab: true },
+    ]);
     assert.deepEqual(calls[4].args, [
       { method: "Target.closeTarget", params: { targetId: "tab-0" } },
     ]);
@@ -247,7 +291,10 @@ test("open falls back cleanly to ephemeral when EGO_POLICY_DENIED is returned", 
       "close",
     ],
   );
-  assert.deepEqual(calls[1].args, ["Cairn", { isolation: "shared" }]);
+  assert.deepEqual(calls[1].args, [
+    "Cairn",
+    { isolation: "shared", deferInitialTab: true },
+  ]);
   assert.deepEqual(calls[2].args, ["Cairn"]);
   assert.equal(calls[3].spaceId, 42);
 
@@ -292,7 +339,10 @@ test("open migrates a legacy ephemeral Cairn space to shared when empty", async 
       "close",
     ],
   );
-  assert.deepEqual(calls[1].args, ["Cairn", { isolation: "shared" }]);
+  assert.deepEqual(calls[1].args, [
+    "Cairn",
+    { isolation: "shared", deferInitialTab: true },
+  ]);
   assert.equal(calls[2].spaceId, 5);
   assert.equal(calls[3].spaceId, 5);
   assert.equal(calls[4].spaceId, 42);
@@ -377,4 +427,296 @@ test("open rejects extra arguments before starting a host", async () => {
   });
   assert.equal(code, 2);
   assert.match(stderr, /cairn open \[URL\]/);
+});
+
+test("resolveOpenMode honors CAIRN_OPEN_MODE > EGO_OPEN_MODE > auto", () => {
+  assert.equal(resolveOpenMode({}), "auto");
+  assert.equal(resolveOpenMode({ EGO_OPEN_MODE: "app" }), "app");
+  assert.equal(
+    resolveOpenMode({ CAIRN_OPEN_MODE: "browser", EGO_OPEN_MODE: "app" }),
+    "browser",
+  );
+  assert.equal(resolveOpenMode({ CAIRN_OPEN_MODE: "invalid" }), "auto");
+});
+
+test("headed open routes home to openAppWindow with shell=app and respects mode overrides", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "cairn-open-headed-"));
+  const shared = [
+    { id: 7, name: "Cairn", ownership: "agent", isolation: "shared" },
+  ];
+  try {
+    const homeAuto = fixture(shared, { headless: false });
+    await openLinuxWindow(undefined, homeAuto.connect, {
+      EGO_LINUX_STATE_DIR: directory,
+    });
+    const appCall = homeAuto.calls.find((c) => c.method === "openAppWindow");
+    assert.ok(appCall);
+    assert.equal(new URL(appCall.args[0]).searchParams.get("shell"), "app");
+
+    const homeBrowser = fixture(shared, { headless: false });
+    await openLinuxWindow(undefined, homeBrowser.connect, {
+      EGO_LINUX_STATE_DIR: directory,
+      CAIRN_OPEN_MODE: "browser",
+    });
+    const tabCall = homeBrowser.calls.find((c) => c.method === "createTab");
+    assert.ok(tabCall);
+    assert.equal(new URL(tabCall.args[0]).searchParams.has("shell"), false);
+    assert.ok(!homeBrowser.calls.some((c) => c.method === "openAppWindow"));
+
+    const extAuto = fixture(shared, { headless: false });
+    await openLinuxWindow("example.com", extAuto.connect, {
+      EGO_LINUX_STATE_DIR: directory,
+    });
+    assert.deepEqual(
+      extAuto.calls.filter((c) => c.method === "createTab").map((c) => c.args),
+      [["https://example.com"]],
+    );
+
+    const extApp = fixture(shared, { headless: false });
+    await openLinuxWindow("example.com", extApp.connect, {
+      EGO_LINUX_STATE_DIR: directory,
+      CAIRN_OPEN_MODE: "app",
+    });
+    assert.deepEqual(
+      extApp.calls
+        .filter((c) => c.method === "openAppWindow")
+        .map((c) => c.args),
+      [["https://example.com"]],
+    );
+
+    const oldHostErr = Object.assign(new Error("unknown method"), {
+      error_code: "EGO_INVALID_ARGUMENT",
+    });
+    const fallback = fixture(shared, {
+      headless: false,
+      openAppWindowError: oldHostErr,
+    });
+    await openLinuxWindow(undefined, fallback.connect, {
+      EGO_LINUX_STATE_DIR: directory,
+    });
+    assert.deepEqual(
+      fallback.calls.map((c) => c.method),
+      ["listTaskSpaces", "openAppWindow", "createTab", "close"],
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true }).catch(() => {});
+  }
+});
+
+test("openLinuxWindow uses openWindow RPC fast path and falls back on EGO_UNKNOWN_METHOD", async () => {
+  const fast = fixture([], {
+    headless: false,
+    openWindow: (args) => ({
+      url: args[0].url ?? "file:///home.html",
+      headless: false,
+      mode: "app",
+    }),
+  });
+  const res = await openLinuxWindow(
+    "example.com",
+    fast.connect,
+    {
+      CAIRN_OPEN_MODE: "app",
+      CAIRN_HOME: "0",
+      CAIRN_WINDOW_ICON: "0",
+      DISPLAY: ":99",
+      DESKTOP_STARTUP_ID: "cairn-1_TIME1234",
+      CAIRN_THEME: "aurora",
+    },
+    { newWindow: true },
+  );
+  assert.deepEqual(res, { url: "example.com", headless: false });
+  assert.deepEqual(
+    fast.calls.map((c) => c.method),
+    ["openWindow", "close"],
+  );
+  assert.deepEqual(fast.calls[0].args, [
+    {
+      url: "example.com",
+      newWindow: true,
+      mode: "app",
+      homeDisabled: true,
+      iconDisabled: true,
+      display: ":99",
+      startupId: "cairn-1_TIME1234",
+      themeRequested: "aurora",
+      theme: "aurora",
+    },
+  ]);
+
+  const compat = fixture(
+    [{ id: 7, name: "Cairn", ownership: "agent", isolation: "shared" }],
+    { recordOpenWindow: true },
+  );
+  const compatRes = await openLinuxWindow("example.com", compat.connect);
+  assert.deepEqual(compatRes, { url: "https://example.com", headless: true });
+  assert.deepEqual(
+    compat.calls.map((c) => c.method),
+    ["openWindow", "listTaskSpaces", "createTab", "close"],
+  );
+});
+
+test("cairn open rejects --browser + --app conflict even with --new-window", async () => {
+  let stderr = "";
+  const code = await runMain({
+    argv: ["open", "--new-window", "--browser", "--app"],
+    stdout: { write() {} },
+    stderr: {
+      write(chunk) {
+        stderr += chunk;
+      },
+    },
+    stdinText: "",
+  });
+  assert.equal(code, 2);
+  assert.match(
+    stderr,
+    /cairn open \[URL\] \[--browser\|--app\] \[--new-window\]/,
+  );
+});
+
+test("native binaries and baked cairn-128.argb icon are built cleanly", async () => {
+  const fastStat = await stat(fastOpenBin);
+  assert.ok(fastStat.isFile());
+  assert.ok(fastStat.size < 15360, `expected <15KB, got ${fastStat.size}`);
+  assert.ok((fastStat.mode & 0o111) !== 0);
+
+  const helperStat = await stat(x11HelperBin);
+  assert.ok(helperStat.isFile());
+  assert.ok((helperStat.mode & 0o111) !== 0);
+
+  const argb = await readFile(argbIconPath);
+  assert.equal(argb.length, (2 + 128 * 128) * 4);
+  const readU32 =
+    endianness() === "BE"
+      ? (off) => argb.readUInt32BE(off)
+      : (off) => argb.readUInt32LE(off);
+  assert.equal(readU32(0), 128);
+  assert.equal(readU32(4), 128);
+});
+
+test("cairn-fast-open falls back cleanly on missing socket and succeeds against mock host.sock", async () => {
+  const work = await mkdtemp(join(tmpdir(), "cairn-fast-open-"));
+  const fallbackScript = join(work, "fallback.mjs");
+  await writeFile(
+    fallbackScript,
+    'process.stdout.write("FB:" + JSON.stringify(process.argv.slice(2)) + "\\n");\n',
+    "utf8",
+  );
+
+  try {
+    const missingEnv = {
+      PATH: process.env.PATH ?? "",
+      DISPLAY: ":99",
+      CAIRN_LINUX_STATE_DIR: join(work, "missing-state"),
+      CAIRN_NODE_BIN: process.execPath,
+      CAIRN_CLI_JS: fallbackScript,
+    };
+    const fbMissing = await execFileAsync(
+      fastOpenBin,
+      ["open", "--new-window", "--app", "example.com"],
+      { env: missingEnv },
+    );
+    assert.equal(fbMissing.stderr, "");
+    assert.equal(
+      fbMissing.stdout,
+      'FB:["open","--new-window","--app","example.com"]\n',
+    );
+
+    const hostDir = join(work, "state", "7a07dcbada7a");
+    await mkdir(hostDir, { recursive: true, mode: 0o700 });
+    await chmod(hostDir, 0o700);
+    const sockPath = join(hostDir, "host.sock");
+
+    const received = [];
+    let headlessReply = false;
+    const server = createServer((conn) => {
+      let buf = "";
+      conn.setEncoding("utf8");
+      conn.on("data", (chunk) => {
+        buf += chunk;
+        let idx;
+        while ((idx = buf.indexOf("\n")) >= 0) {
+          const msg = JSON.parse(buf.slice(0, idx));
+          buf = buf.slice(idx + 1);
+          received.push(msg);
+          if (msg.method === "hello") {
+            conn.write(
+              JSON.stringify({
+                id: msg.id,
+                result: {
+                  instanceId: "mock-1",
+                  hostVersion: HOST_VERSION,
+                  headless: headlessReply,
+                },
+              }) + "\n",
+            );
+          } else if (msg.method === "openWindow") {
+            conn.write(
+              JSON.stringify({
+                id: msg.id,
+                result: {
+                  url: 'https://example.com/?q="a"\\b',
+                  headless: false,
+                  mode: msg.args[0].mode,
+                },
+              }) + "\n",
+            );
+          }
+        }
+      });
+    });
+    await new Promise((resolve) => server.listen(sockPath, resolve));
+
+    try {
+      const okEnv = {
+        PATH: process.env.PATH ?? "",
+        DISPLAY: ":99",
+        DESKTOP_STARTUP_ID: "cairn-desktop_TIME4242",
+        CAIRN_HOME: "0",
+        CAIRN_WINDOW_ICON: "0",
+        CAIRN_LINUX_STATE_DIR: join(work, "state"),
+        CAIRN_NODE_BIN: process.execPath,
+        CAIRN_CLI_JS: fallbackScript,
+      };
+      const okRes = await execFileAsync(
+        fastOpenBin,
+        ["open", "--new-window", "--app", "example.com"],
+        { env: okEnv },
+      );
+      assert.equal(okRes.stderr, "");
+      assert.equal(okRes.stdout, 'Opened https://example.com/?q="a"\\b\n');
+      assert.equal(received.length, 2);
+      assert.equal(received[0].method, "hello");
+      assert.equal(received[1].method, "openWindow");
+      assert.deepEqual(received[1].args, [
+        {
+          url: "example.com",
+          newWindow: true,
+          mode: "app",
+          homeDisabled: true,
+          iconDisabled: true,
+          display: ":99",
+          startupId: "cairn-desktop_TIME4242",
+        },
+      ]);
+
+      // Falls back cleanly when host reports headless=true or CAIRN_THEME is set.
+      headlessReply = true;
+      const fbHeadless = await execFileAsync(fastOpenBin, ["open"], {
+        env: okEnv,
+      });
+      assert.equal(fbHeadless.stdout, 'FB:["open"]\n');
+
+      headlessReply = false;
+      const fbTheme = await execFileAsync(fastOpenBin, ["open"], {
+        env: { ...okEnv, CAIRN_THEME: "light" },
+      });
+      assert.equal(fbTheme.stdout, 'FB:["open"]\n');
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  } finally {
+    await rm(work, { recursive: true, force: true }).catch(() => {});
+  }
 });

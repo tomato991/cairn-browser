@@ -162,7 +162,6 @@ jobs:
           CAIRN_NODE_BIN="$node_bin" \
           CAIRN_DEB_VERSION="$deb_version" \
           CAIRN_DEB_OUT="$GITHUB_WORKSPACE/release/cairn_${deb_version}_amd64.deb" \
-          CAIRN_DEB_COMPAT_OUT="$GITHUB_WORKSPACE/release/cairn-ego-compat_${deb_version}_amd64.deb" \
           sh skills/ego-browser/scripts/build-deb.sh
       - name: Generate SHA256SUMS
         if: steps.release.outputs.supported == 'true'
@@ -175,7 +174,6 @@ jobs:
             sha256sum \
               "ego-browser-${release_tag}.zip" \
               "cairn_${deb_version}_amd64.deb" \
-              "cairn-ego-compat_${deb_version}_amd64.deb" \
               > SHA256SUMS
           )
       - name: Create release
@@ -195,7 +193,6 @@ jobs:
           artifacts=(
             "$release_dir/ego-browser-${release_tag}.zip"
             "$release_dir/cairn_${deb_version}_amd64.deb"
-            "$release_dir/cairn-ego-compat_${deb_version}_amd64.deb"
             "$release_dir/SHA256SUMS"
           )
           notes_file="$(mktemp)"
