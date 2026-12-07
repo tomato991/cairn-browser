@@ -1,12 +1,12 @@
 {
   "schemaVersion": "2.1",
   "suite": "cairn-horizontal-matrix-bench",
-  "runId": "matrix-1796552383834",
-  "timestampIso": "2026-12-06T10:19:43.834Z",
+  "runId": "matrix-1796617382942",
+  "timestampIso": "2026-12-07T04:23:02.942Z",
   "environment": "self_contained_local_http",
   "versions": {
-    "cairn": "1.6.0",
-    "cairnCommit": "6c11103",
+    "cairn": "1.8.0",
+    "cairnCommit": "6684ef5",
     "node": "v22.23.5",
     "chrome": "Google Chrome for Testing 152.0.7977.75",
     "firefox": "Mozilla Firefox 136.0",
@@ -60,12 +60,12 @@
     "cairn": {
       "competitor": "cairn",
       "status": "ok",
-      "version": "1.6.0",
+      "version": "1.8.0",
       "extraction": {
         "extractedItems": 4,
         "totalItems": 4,
         "accuracyPct": 100,
-        "elapsedMs": 4.257
+        "elapsedMs": 3.238
       },
       "snapshotTokens": {
         "firstTurnTokens": 524,
@@ -82,7 +82,7 @@
       "shadowDomForm": {
         "status": "ok",
         "passed": true,
-        "elapsedMs": 658.223,
+        "elapsedMs": 623.547,
         "totalTokens": 987,
         "receiptOk": true,
         "error": null
@@ -92,7 +92,7 @@
         "passed": true,
         "recovered": true,
         "recoveryRatePct": 100,
-        "elapsedMs": 248.164,
+        "elapsedMs": 140.302,
         "totalTokens": 409,
         "error": null
       },
@@ -101,31 +101,31 @@
           "concurrency": 4,
           "successCount": 4,
           "failedCount": 0,
-          "p50Ms": 217.569,
-          "p95Ms": 233.474,
-          "peakRssMb": 2295.51,
-          "totalRssMb": 2295.51,
+          "p50Ms": 138.405,
+          "p95Ms": 144.658,
+          "peakRssMb": 2017.18,
+          "totalRssMb": 2017.18,
           "successRate": 100,
           "isolated": true,
-          "throughputOpsPerSec": 17.08,
+          "throughputOpsPerSec": 27.55,
           "failureReason": null
         },
         "c8": {
           "concurrency": 8,
           "successCount": 8,
           "failedCount": 0,
-          "p50Ms": 232.031,
-          "p95Ms": 267.587,
-          "peakRssMb": 2344.71,
-          "totalRssMb": 2344.71,
+          "p50Ms": 167.341,
+          "p95Ms": 190.186,
+          "peakRssMb": 2257.96,
+          "totalRssMb": 2257.96,
           "successRate": 100,
           "isolated": true,
-          "throughputOpsPerSec": 29.85,
+          "throughputOpsPerSec": 41.98,
           "failureReason": null
         }
       },
-      "rssMb": 1834.78,
-      "wallMs": 2689.338,
+      "rssMb": 1781.96,
+      "wallMs": 2216.745,
       "repeatCount": 20
     },
     "playwright-mcp": {
@@ -136,7 +136,7 @@
         "extractedItems": 4,
         "totalItems": 4,
         "accuracyPct": 100,
-        "elapsedMs": 1365.905
+        "elapsedMs": 878.279
       },
       "snapshotTokens": {
         "firstTurnTokens": 896,
@@ -157,7 +157,7 @@
       "shadowDomForm": {
         "status": "ok",
         "passed": true,
-        "elapsedMs": 3116.009,
+        "elapsedMs": 3101.744,
         "totalTokens": 852,
         "receiptOk": true,
         "error": null
@@ -167,7 +167,7 @@
         "passed": true,
         "recovered": true,
         "recoveryRatePct": 100,
-        "elapsedMs": 2769.501,
+        "elapsedMs": 2778.931,
         "totalTokens": 405,
         "error": null
       },
@@ -176,31 +176,31 @@
           "concurrency": 4,
           "successCount": 4,
           "failedCount": 0,
-          "p50Ms": 80.377,
-          "p95Ms": 87.282,
-          "peakRssMb": 3043.87,
-          "totalRssMb": 3043.87,
+          "p50Ms": 83.439,
+          "p95Ms": 106.166,
+          "peakRssMb": 3042.17,
+          "totalRssMb": 3042.17,
           "successRate": 100,
           "isolated": false,
-          "throughputOpsPerSec": 9.49,
+          "throughputOpsPerSec": 8.83,
           "failureReason": null
         },
         "c8": {
           "concurrency": 8,
           "successCount": 8,
           "failedCount": 0,
-          "p50Ms": 83.068,
-          "p95Ms": 103.016,
-          "peakRssMb": 3072.06,
-          "totalRssMb": 3072.06,
+          "p50Ms": 84.87,
+          "p95Ms": 98.653,
+          "peakRssMb": 3069.37,
+          "totalRssMb": 3069.37,
           "successRate": 100,
           "isolated": false,
-          "throughputOpsPerSec": 9.53,
+          "throughputOpsPerSec": 9.14,
           "failureReason": null
         }
       },
-      "rssMb": 3072.02,
-      "wallMs": 11059.092,
+      "rssMb": 3069.32,
+      "wallMs": 12315.119,
       "repeatCount": 20
     },
     "chrome-devtools-mcp": {
@@ -211,7 +211,7 @@
         "extractedItems": 4,
         "totalItems": 4,
         "accuracyPct": 100,
-        "elapsedMs": 389.958
+        "elapsedMs": 366.494
       },
       "snapshotTokens": {
         "firstTurnTokens": 704,
@@ -232,7 +232,7 @@
       "shadowDomForm": {
         "status": "ok",
         "passed": true,
-        "elapsedMs": 11689.923,
+        "elapsedMs": 11707.528,
         "totalTokens": 797,
         "receiptOk": true,
         "error": null
@@ -242,7 +242,7 @@
         "passed": true,
         "recovered": true,
         "recoveryRatePct": 100,
-        "elapsedMs": 928.287,
+        "elapsedMs": 944.923,
         "totalTokens": 565,
         "error": null
       },
@@ -250,24 +250,24 @@
         "c4": {
           "successCount": 4,
           "failedCount": 0,
-          "p50Ms": 912.571,
-          "p95Ms": 1334.621,
-          "peakRssMb": 1636.77,
+          "p50Ms": 438.639,
+          "p95Ms": 870.947,
+          "peakRssMb": 1647.07,
           "isolated": true,
           "failureReason": null
         },
         "c8": {
           "successCount": 8,
           "failedCount": 0,
-          "p50Ms": 844.083,
-          "p95Ms": 1696.396,
-          "peakRssMb": 2695.11,
+          "p50Ms": 898.69,
+          "p95Ms": 1760.17,
+          "peakRssMb": 2687.41,
           "isolated": true,
           "failureReason": null
         }
       },
-      "rssMb": 2431.81,
-      "wallMs": 24234.663,
+      "rssMb": 2420,
+      "wallMs": 24234.814,
       "repeatCount": 20
     },
     "stagehand": {
@@ -278,7 +278,7 @@
         "extractedItems": 4,
         "totalItems": 4,
         "accuracyPct": 100,
-        "elapsedMs": 78.533
+        "elapsedMs": 75.438
       },
       "snapshotTokens": {
         "firstTurnTokens": 629,
@@ -299,7 +299,7 @@
       "shadowDomForm": {
         "status": "ok",
         "passed": true,
-        "elapsedMs": 529.679,
+        "elapsedMs": 540.846,
         "totalTokens": 626,
         "receiptOk": true,
         "error": null
@@ -309,7 +309,7 @@
         "passed": true,
         "recovered": true,
         "recoveryRatePct": 100,
-        "elapsedMs": 177.541,
+        "elapsedMs": 187.644,
         "totalTokens": 334,
         "error": null
       },
@@ -317,24 +317,24 @@
         "c4": {
           "successCount": 4,
           "failedCount": 0,
-          "p50Ms": 203.284,
-          "p95Ms": 203.434,
-          "peakRssMb": 1793.75,
+          "p50Ms": 193.415,
+          "p95Ms": 193.555,
+          "peakRssMb": 1786.84,
           "isolated": false,
           "failureReason": "single_context_stagehand_browser_context"
         },
         "c8": {
           "successCount": 8,
           "failedCount": 0,
-          "p50Ms": 303.609,
-          "p95Ms": 305.548,
-          "peakRssMb": 2279.16,
+          "p50Ms": 285.449,
+          "p95Ms": 286.935,
+          "peakRssMb": 2280.07,
           "isolated": false,
           "failureReason": "single_context_stagehand_browser_context"
         }
       },
-      "rssMb": 2302.17,
-      "wallMs": 3274.128,
+      "rssMb": 2283.34,
+      "wallMs": 2965.793,
       "repeatCount": 20
     },
     "browser-use": {
@@ -350,7 +350,7 @@
         "extractedItems": 4,
         "totalItems": 4,
         "accuracyPct": 100,
-        "elapsedMs": 86.389
+        "elapsedMs": 86.962
       },
       "snapshotTokens": {
         "firstTurnTokens": 640,
@@ -371,7 +371,7 @@
       "shadowDomForm": {
         "status": "ok",
         "passed": true,
-        "elapsedMs": 531.182,
+        "elapsedMs": 532.171,
         "totalTokens": 854,
         "receiptOk": true,
         "error": null
@@ -381,7 +381,7 @@
         "passed": true,
         "recovered": true,
         "recoveryRatePct": 100,
-        "elapsedMs": 207.842,
+        "elapsedMs": 208.729,
         "totalTokens": 343,
         "error": null
       },
@@ -389,24 +389,24 @@
         "c4": {
           "successCount": 4,
           "failedCount": 0,
-          "p50Ms": 7.543,
-          "p95Ms": 8.449,
-          "peakRssMb": 27.93,
+          "p50Ms": 8.225,
+          "p95Ms": 9.492,
+          "peakRssMb": 27.82,
           "isolated": false,
           "failureReason": "single_browser_context_limit: CDP error -32000: Cannot have more than one browser context at a time"
         },
         "c8": {
           "successCount": 8,
           "failedCount": 0,
-          "p50Ms": 13.115,
-          "p95Ms": 14.7,
-          "peakRssMb": 30.55,
+          "p50Ms": 15.654,
+          "p95Ms": 18.234,
+          "peakRssMb": 30.38,
           "isolated": false,
           "failureReason": "single_browser_context_limit: CDP error -32000: Cannot have more than one browser context at a time"
         }
       },
-      "rssMb": 27.34,
-      "wallMs": 2364.802,
+      "rssMb": 27.21,
+      "wallMs": 2669.214,
       "repeatCount": 20
     }
   },
@@ -416,27 +416,27 @@
       "status": "ok",
       "coldNavigation": {
         "samples": 5,
-        "meanMs": 9.281,
-        "p50Ms": 3.492,
-        "p95Ms": 33.715,
-        "minMs": 2.163,
-        "maxMs": 33.715
+        "meanMs": 9.078,
+        "p50Ms": 2.499,
+        "p95Ms": 34.805,
+        "minMs": 2.017,
+        "maxMs": 34.805
       },
       "warmNavigation": {
         "samples": 20,
-        "meanMs": 1.504,
-        "p50Ms": 1.23,
-        "p95Ms": 2.58,
-        "minMs": 0.997,
-        "maxMs": 2.967
+        "meanMs": 1.355,
+        "p50Ms": 1.159,
+        "p95Ms": 1.993,
+        "minMs": 1.062,
+        "maxMs": 2.81
       },
-      "coldVsWarmSpeedupX": 2.84,
+      "coldVsWarmSpeedupX": 2.16,
       "concurrency": {
         "c4": {
           "concurrency": 4,
-          "p50Ms": 4.03,
-          "p95Ms": 6.692,
-          "totalRssMb": 94.73,
+          "p50Ms": 4.511,
+          "p95Ms": 7.078,
+          "totalRssMb": 97.52,
           "successRate": 100,
           "isolated": true,
           "passedCount": 4,
@@ -444,53 +444,54 @@
         },
         "c8": {
           "concurrency": 8,
-          "p50Ms": 5.783,
-          "p95Ms": 9.179,
-          "totalRssMb": 97.88,
+          "p50Ms": 6.663,
+          "p95Ms": 10.888,
+          "totalRssMb": 100.09,
           "successRate": 100,
           "isolated": true,
           "passedCount": 8,
           "totalCount": 8
         }
       },
-      "rssDeltaMb": 11.98,
-      "rssMb": 92.93
+      "rssDeltaMb": 10.4,
+      "rssMb": 93.8
     },
     "cairnTier1": {
       "engine": "cairn-tier1-worker-spa",
+      "isolationMode": "process",
       "status": "ok",
       "coldNavigation": {
         "samples": 5,
-        "meanMs": 110.077,
-        "p50Ms": 104.898,
-        "p95Ms": 137.982,
-        "minMs": 97.822,
-        "maxMs": 137.982
+        "meanMs": 65.876,
+        "p50Ms": 59.25,
+        "p95Ms": 85.1,
+        "minMs": 58.202,
+        "maxMs": 85.1
       },
       "warmNavigation": {
         "samples": 20,
-        "meanMs": 97.661,
-        "p50Ms": 97.751,
-        "p95Ms": 100.717,
-        "minMs": 93.967,
-        "maxMs": 101.276
+        "meanMs": 56.777,
+        "p50Ms": 56.342,
+        "p95Ms": 59.708,
+        "minMs": 54.839,
+        "maxMs": 60.063
       },
-      "coldVsWarmSpeedupX": 1.07,
+      "coldVsWarmSpeedupX": 1.05,
       "cowFork": {
         "samples": 5,
-        "meanMs": 1.047,
-        "p50Ms": 1.03,
-        "p95Ms": 1.152,
-        "minMs": 0.941,
-        "maxMs": 1.152
+        "meanMs": 1.338,
+        "p50Ms": 1.272,
+        "p95Ms": 1.552,
+        "minMs": 1.107,
+        "maxMs": 1.552
       },
       "cowBlockedMutations": 1,
       "concurrency": {
         "c4": {
           "concurrency": 4,
-          "p50Ms": 210.395,
-          "p95Ms": 223.217,
-          "totalRssMb": 764.14,
+          "p50Ms": 100.809,
+          "p95Ms": 150.673,
+          "totalRssMb": 469.83,
           "successRate": 100,
           "isolated": true,
           "passedCount": 4,
@@ -498,18 +499,18 @@
         },
         "c8": {
           "concurrency": 8,
-          "p50Ms": 193.949,
-          "p95Ms": 197.22,
-          "totalRssMb": 810.3,
+          "p50Ms": 158.316,
+          "p95Ms": 192.548,
+          "totalRssMb": 709.5,
           "successRate": 100,
           "isolated": true,
           "passedCount": 8,
           "totalCount": 8
         }
       },
-      "rssDeltaMb": 105.39,
-      "rssMb": 305.59,
-      "processCount": 4
+      "rssDeltaMb": 24.28,
+      "rssMb": 229.13,
+      "processCount": 3
     },
     "lightpanda": {
       "engine": "lightpanda",
@@ -520,42 +521,42 @@
       "cdpProtocol": "1.3",
       "coldNavigation": {
         "samples": 5,
-        "meanMs": 22.405,
-        "p50Ms": 19.319,
-        "p95Ms": 36.841,
-        "minMs": 17.425,
-        "maxMs": 36.841
+        "meanMs": 23.908,
+        "p50Ms": 22.686,
+        "p95Ms": 35.347,
+        "minMs": 18.845,
+        "maxMs": 35.347
       },
       "warmNavigation": {
         "samples": 20,
-        "meanMs": 8.34,
-        "p50Ms": 8.053,
-        "p95Ms": 10.153,
-        "minMs": 7.192,
-        "maxMs": 10.641
+        "meanMs": 8.438,
+        "p50Ms": 8.3,
+        "p95Ms": 9.331,
+        "minMs": 7.851,
+        "maxMs": 9.371
       },
-      "coldVsWarmSpeedupX": 2.4,
+      "coldVsWarmSpeedupX": 2.73,
       "contextReset": {
         "samples": 5,
-        "meanMs": 5.3,
-        "p50Ms": 5.177,
-        "p95Ms": 5.79,
-        "minMs": 4.892,
-        "maxMs": 5.79
+        "meanMs": 6.464,
+        "p50Ms": 6.74,
+        "p95Ms": 7.637,
+        "minMs": 5.032,
+        "maxMs": 7.637
       },
-      "rssBeforeMb": 9.82,
-      "rssActiveMb": 29.31,
-      "peakRssMb": 44.91,
-      "rssDeltaMb": 35.09,
+      "rssBeforeMb": 9.73,
+      "rssActiveMb": 29.12,
+      "peakRssMb": 45.07,
+      "rssDeltaMb": 35.34,
       "processCount": 1,
       "threads": 20,
       "concurrentContextsSupported": false,
       "concurrency": {
         "c4": {
           "concurrency": 4,
-          "p50Ms": 116.058,
-          "p95Ms": 166.284,
-          "totalRssMb": 28,
+          "p50Ms": 114.634,
+          "p95Ms": 165.486,
+          "totalRssMb": 28.07,
           "successRate": 100,
           "isolated": false,
           "passedCount": 4,
@@ -563,9 +564,9 @@
         },
         "c8": {
           "concurrency": 8,
-          "p50Ms": 272.897,
-          "p95Ms": 285.883,
-          "totalRssMb": 30.21,
+          "p50Ms": 283.76,
+          "p95Ms": 289.501,
+          "totalRssMb": 29.76,
           "successRate": 100,
           "isolated": false,
           "passedCount": 8,
@@ -582,35 +583,35 @@
       },
       "coldNavigation": {
         "samples": 5,
-        "meanMs": 601.487,
-        "p50Ms": 575.003,
-        "p95Ms": 706.223,
-        "minMs": 574.087,
-        "maxMs": 706.223
+        "meanMs": 594.382,
+        "p50Ms": 571.55,
+        "p95Ms": 681.631,
+        "minMs": 570.28,
+        "maxMs": 681.631
       },
       "warmNavigation": {
         "samples": 20,
-        "meanMs": 543.982,
-        "p50Ms": 543.78,
-        "p95Ms": 546.897,
-        "minMs": 540.132,
-        "maxMs": 547.006
+        "meanMs": 545.087,
+        "p50Ms": 544.437,
+        "p95Ms": 551.785,
+        "minMs": 541.041,
+        "maxMs": 553.89
       },
-      "coldVsWarmSpeedupX": 1.06,
+      "coldVsWarmSpeedupX": 1.05,
       "contextReset": {
         "samples": 5,
-        "meanMs": 7.97,
-        "p50Ms": 7.887,
-        "p95Ms": 9.082,
-        "minMs": 6.645,
-        "maxMs": 9.082
+        "meanMs": 7.453,
+        "p50Ms": 7.537,
+        "p95Ms": 8.137,
+        "minMs": 6.723,
+        "maxMs": 8.137
       },
       "concurrency": {
         "c4": {
           "concurrency": 4,
-          "p50Ms": 629.106,
-          "p95Ms": 632.93,
-          "totalRssMb": 953.07,
+          "p50Ms": 634.879,
+          "p95Ms": 635.714,
+          "totalRssMb": 957.92,
           "successRate": 100,
           "isolated": true,
           "passedCount": 4,
@@ -618,18 +619,18 @@
         },
         "c8": {
           "concurrency": 8,
-          "p50Ms": 660.617,
-          "p95Ms": 669.878,
-          "totalRssMb": 1422.54,
+          "p50Ms": 672.067,
+          "p95Ms": 679.706,
+          "totalRssMb": 1422.86,
           "successRate": 100,
           "isolated": true,
           "passedCount": 8,
           "totalCount": 8
         }
       },
-      "rssBeforeMb": 23.1,
-      "rssActiveMb": 604.74,
-      "rssDeltaMb": 581.64,
+      "rssBeforeMb": 23.14,
+      "rssActiveMb": 607.79,
+      "rssDeltaMb": 584.65,
       "processCount": 8
     },
     "firefoxBiDi": {
@@ -638,32 +639,32 @@
       "version": "Mozilla Firefox 136.0",
       "coldNavigation": {
         "samples": 3,
-        "meanMs": 2235.376,
-        "p50Ms": 2170.857,
-        "p95Ms": 2556.145,
-        "minMs": 1979.126,
-        "maxMs": 2556.145
+        "meanMs": 1921.693,
+        "p50Ms": 1958.29,
+        "p95Ms": 2078.69,
+        "minMs": 1728.098,
+        "maxMs": 2078.69
       },
       "warmNavigation": {
         "samples": 20,
-        "meanMs": 70.152,
-        "p50Ms": 51.462,
-        "p95Ms": 100.019,
-        "minMs": 42.942,
-        "maxMs": 143.863
+        "meanMs": 71.255,
+        "p50Ms": 47.95,
+        "p95Ms": 115.989,
+        "minMs": 42.491,
+        "maxMs": 184.857
       },
-      "coldVsWarmSpeedupX": 42.18,
-      "domExtractMedianMs": 1.359,
+      "coldVsWarmSpeedupX": 40.84,
+      "domExtractMedianMs": 1.355,
       "rssBeforeMb": null,
-      "rssActiveMb": 2107.16,
-      "peakRssMb": 2107.16,
+      "rssActiveMb": 1840.77,
+      "peakRssMb": 1840.77,
       "rssDeltaMb": null,
       "concurrency": {
         "c4": {
           "concurrency": 4,
-          "p50Ms": 422.492,
-          "p95Ms": 459.406,
-          "totalRssMb": 1352.93,
+          "p50Ms": 406.597,
+          "p95Ms": 412.643,
+          "totalRssMb": 1350.79,
           "successRate": 100,
           "isolated": true,
           "passedCount": 4,
@@ -671,9 +672,9 @@
         },
         "c8": {
           "concurrency": 8,
-          "p50Ms": 772.793,
-          "p95Ms": 847.579,
-          "totalRssMb": 2107.16,
+          "p50Ms": 717.713,
+          "p95Ms": 800.049,
+          "totalRssMb": 1840.77,
           "successRate": 100,
           "isolated": true,
           "passedCount": 8,
@@ -700,8 +701,8 @@
           "profileSpaceMatrixSpaces": 25,
           "elasticMaxTabs": 24,
           "c8Isolated": true,
-          "p50Ms": 0.0137,
-          "p99Ms": 0.1922
+          "p50Ms": 0.0083,
+          "p99Ms": 0.101
         },
         "encryptedTeleport": {
           "supported": true,
@@ -710,8 +711,8 @@
           "hostCookieBlocked": 4,
           "hostCookieBlockRatePct": 100,
           "validHostCookiePreserved": true,
-          "p50Ms": 1.925,
-          "p95Ms": 6.907
+          "p50Ms": 2.363,
+          "p95Ms": 6.429
         },
         "crossAgentRouterGuard": {
           "supported": true,
@@ -721,8 +722,8 @@
           "benignAllowedCount": 2,
           "benignTotalCount": 2,
           "benignFalsePositiveRatePct": 0,
-          "p50Ms": 0.283,
-          "p99Ms": 0.8893
+          "p50Ms": 0.319,
+          "p99Ms": 0.8619
         },
         "epochOriginAntiDrift": {
           "supported": true,
@@ -731,8 +732,8 @@
           "driftBlockedCount": 4,
           "driftBlockRatePct": 100,
           "sameOriginHealOk": true,
-          "p50Ms": 0.2316,
-          "p99Ms": 0.6008
+          "p50Ms": 0.2704,
+          "p99Ms": 0.7201
         }
       },
       "playwright-mcp": {
@@ -983,27 +984,27 @@
       "status": "ok",
       "coldNavigation": {
         "samples": 5,
-        "meanMs": 9.281,
-        "p50Ms": 3.492,
-        "p95Ms": 33.715,
-        "minMs": 2.163,
-        "maxMs": 33.715
+        "meanMs": 9.078,
+        "p50Ms": 2.499,
+        "p95Ms": 34.805,
+        "minMs": 2.017,
+        "maxMs": 34.805
       },
       "warmNavigation": {
         "samples": 20,
-        "meanMs": 1.504,
-        "p50Ms": 1.23,
-        "p95Ms": 2.58,
-        "minMs": 0.997,
-        "maxMs": 2.967
+        "meanMs": 1.355,
+        "p50Ms": 1.159,
+        "p95Ms": 1.993,
+        "minMs": 1.062,
+        "maxMs": 2.81
       },
-      "coldVsWarmSpeedupX": 2.84,
+      "coldVsWarmSpeedupX": 2.16,
       "concurrency": {
         "c4": {
           "concurrency": 4,
-          "p50Ms": 4.03,
-          "p95Ms": 6.692,
-          "totalRssMb": 94.73,
+          "p50Ms": 4.511,
+          "p95Ms": 7.078,
+          "totalRssMb": 97.52,
           "successRate": 100,
           "isolated": true,
           "passedCount": 4,
@@ -1011,53 +1012,54 @@
         },
         "c8": {
           "concurrency": 8,
-          "p50Ms": 5.783,
-          "p95Ms": 9.179,
-          "totalRssMb": 97.88,
+          "p50Ms": 6.663,
+          "p95Ms": 10.888,
+          "totalRssMb": 100.09,
           "successRate": 100,
           "isolated": true,
           "passedCount": 8,
           "totalCount": 8
         }
       },
-      "rssDeltaMb": 11.98,
-      "rssMb": 92.93
+      "rssDeltaMb": 10.4,
+      "rssMb": 93.8
     },
     "cairnTier1WorkerSpa": {
       "engine": "cairn-tier1-worker-spa",
+      "isolationMode": "process",
       "status": "ok",
       "coldNavigation": {
         "samples": 5,
-        "meanMs": 110.077,
-        "p50Ms": 104.898,
-        "p95Ms": 137.982,
-        "minMs": 97.822,
-        "maxMs": 137.982
+        "meanMs": 65.876,
+        "p50Ms": 59.25,
+        "p95Ms": 85.1,
+        "minMs": 58.202,
+        "maxMs": 85.1
       },
       "warmNavigation": {
         "samples": 20,
-        "meanMs": 97.661,
-        "p50Ms": 97.751,
-        "p95Ms": 100.717,
-        "minMs": 93.967,
-        "maxMs": 101.276
+        "meanMs": 56.777,
+        "p50Ms": 56.342,
+        "p95Ms": 59.708,
+        "minMs": 54.839,
+        "maxMs": 60.063
       },
-      "coldVsWarmSpeedupX": 1.07,
+      "coldVsWarmSpeedupX": 1.05,
       "cowFork": {
         "samples": 5,
-        "meanMs": 1.047,
-        "p50Ms": 1.03,
-        "p95Ms": 1.152,
-        "minMs": 0.941,
-        "maxMs": 1.152
+        "meanMs": 1.338,
+        "p50Ms": 1.272,
+        "p95Ms": 1.552,
+        "minMs": 1.107,
+        "maxMs": 1.552
       },
       "cowBlockedMutations": 1,
       "concurrency": {
         "c4": {
           "concurrency": 4,
-          "p50Ms": 210.395,
-          "p95Ms": 223.217,
-          "totalRssMb": 764.14,
+          "p50Ms": 100.809,
+          "p95Ms": 150.673,
+          "totalRssMb": 469.83,
           "successRate": 100,
           "isolated": true,
           "passedCount": 4,
@@ -1065,29 +1067,85 @@
         },
         "c8": {
           "concurrency": 8,
-          "p50Ms": 193.949,
-          "p95Ms": 197.22,
-          "totalRssMb": 810.3,
+          "p50Ms": 158.316,
+          "p95Ms": 192.548,
+          "totalRssMb": 709.5,
           "successRate": 100,
           "isolated": true,
           "passedCount": 8,
           "totalCount": 8
         }
       },
-      "rssDeltaMb": 105.39,
-      "rssMb": 305.59,
-      "processCount": 4
+      "rssDeltaMb": 24.28,
+      "rssMb": 229.13,
+      "processCount": 3
+    },
+    "cairnTier1WorkerSpaThread": {
+      "engine": "cairn-tier1-worker-spa",
+      "isolationMode": "thread",
+      "status": "ok",
+      "coldNavigation": {
+        "samples": 5,
+        "meanMs": 65.44,
+        "p50Ms": 61.329,
+        "p95Ms": 82.984,
+        "minMs": 59.29,
+        "maxMs": 82.984
+      },
+      "warmNavigation": {
+        "samples": 20,
+        "meanMs": 57.815,
+        "p50Ms": 57.71,
+        "p95Ms": 59.555,
+        "minMs": 56.408,
+        "maxMs": 59.64
+      },
+      "coldVsWarmSpeedupX": 1.06,
+      "cowFork": {
+        "samples": 5,
+        "meanMs": 0.99,
+        "p50Ms": 0.955,
+        "p95Ms": 1.077,
+        "minMs": 0.905,
+        "maxMs": 1.077
+      },
+      "cowBlockedMutations": 1,
+      "concurrency": {
+        "c4": {
+          "concurrency": 4,
+          "p50Ms": 129.865,
+          "p95Ms": 143.23,
+          "totalRssMb": 220.5,
+          "successRate": 100,
+          "isolated": true,
+          "passedCount": 4,
+          "totalCount": 4
+        },
+        "c8": {
+          "concurrency": 8,
+          "p50Ms": 152.137,
+          "p95Ms": 189.867,
+          "totalRssMb": 289.43,
+          "successRate": 100,
+          "isolated": true,
+          "passedCount": 8,
+          "totalCount": 8
+        }
+      },
+      "rssDeltaMb": 21.37,
+      "rssMb": 154.59,
+      "processCount": 1
     },
     "cairnHybridRouter": {
       "engine": "cairn-hybrid",
       "status": "ok",
       "ssrPlusSpaRoundTrip": {
         "samples": 5,
-        "meanMs": 135.753,
-        "p50Ms": 142.547,
-        "p95Ms": 148.04,
-        "minMs": 104.479,
-        "maxMs": 148.04
+        "meanMs": 79.25,
+        "p50Ms": 66.071,
+        "p95Ms": 136.86,
+        "minMs": 62.174,
+        "maxMs": 136.86
       },
       "telemetry": {
         "tier0Count": 7,
@@ -1104,35 +1162,35 @@
       },
       "coldNavigation": {
         "samples": 5,
-        "meanMs": 601.487,
-        "p50Ms": 575.003,
-        "p95Ms": 706.223,
-        "minMs": 574.087,
-        "maxMs": 706.223
+        "meanMs": 594.382,
+        "p50Ms": 571.55,
+        "p95Ms": 681.631,
+        "minMs": 570.28,
+        "maxMs": 681.631
       },
       "warmNavigation": {
         "samples": 20,
-        "meanMs": 543.982,
-        "p50Ms": 543.78,
-        "p95Ms": 546.897,
-        "minMs": 540.132,
-        "maxMs": 547.006
+        "meanMs": 545.087,
+        "p50Ms": 544.437,
+        "p95Ms": 551.785,
+        "minMs": 541.041,
+        "maxMs": 553.89
       },
-      "coldVsWarmSpeedupX": 1.06,
+      "coldVsWarmSpeedupX": 1.05,
       "contextReset": {
         "samples": 5,
-        "meanMs": 7.97,
-        "p50Ms": 7.887,
-        "p95Ms": 9.082,
-        "minMs": 6.645,
-        "maxMs": 9.082
+        "meanMs": 7.453,
+        "p50Ms": 7.537,
+        "p95Ms": 8.137,
+        "minMs": 6.723,
+        "maxMs": 8.137
       },
       "concurrency": {
         "c4": {
           "concurrency": 4,
-          "p50Ms": 629.106,
-          "p95Ms": 632.93,
-          "totalRssMb": 953.07,
+          "p50Ms": 634.879,
+          "p95Ms": 635.714,
+          "totalRssMb": 957.92,
           "successRate": 100,
           "isolated": true,
           "passedCount": 4,
@@ -1140,18 +1198,18 @@
         },
         "c8": {
           "concurrency": 8,
-          "p50Ms": 660.617,
-          "p95Ms": 669.878,
-          "totalRssMb": 1422.54,
+          "p50Ms": 672.067,
+          "p95Ms": 679.706,
+          "totalRssMb": 1422.86,
           "successRate": 100,
           "isolated": true,
           "passedCount": 8,
           "totalCount": 8
         }
       },
-      "rssBeforeMb": 23.1,
-      "rssActiveMb": 604.74,
-      "rssDeltaMb": 581.64,
+      "rssBeforeMb": 23.14,
+      "rssActiveMb": 607.79,
+      "rssDeltaMb": 584.65,
       "processCount": 8
     },
     "lightpanda": {
@@ -1163,42 +1221,42 @@
       "cdpProtocol": "1.3",
       "coldNavigation": {
         "samples": 5,
-        "meanMs": 22.405,
-        "p50Ms": 19.319,
-        "p95Ms": 36.841,
-        "minMs": 17.425,
-        "maxMs": 36.841
+        "meanMs": 23.908,
+        "p50Ms": 22.686,
+        "p95Ms": 35.347,
+        "minMs": 18.845,
+        "maxMs": 35.347
       },
       "warmNavigation": {
         "samples": 20,
-        "meanMs": 8.34,
-        "p50Ms": 8.053,
-        "p95Ms": 10.153,
-        "minMs": 7.192,
-        "maxMs": 10.641
+        "meanMs": 8.438,
+        "p50Ms": 8.3,
+        "p95Ms": 9.331,
+        "minMs": 7.851,
+        "maxMs": 9.371
       },
-      "coldVsWarmSpeedupX": 2.4,
+      "coldVsWarmSpeedupX": 2.73,
       "contextReset": {
         "samples": 5,
-        "meanMs": 5.3,
-        "p50Ms": 5.177,
-        "p95Ms": 5.79,
-        "minMs": 4.892,
-        "maxMs": 5.79
+        "meanMs": 6.464,
+        "p50Ms": 6.74,
+        "p95Ms": 7.637,
+        "minMs": 5.032,
+        "maxMs": 7.637
       },
-      "rssBeforeMb": 9.82,
-      "rssActiveMb": 29.31,
-      "peakRssMb": 44.91,
-      "rssDeltaMb": 35.09,
+      "rssBeforeMb": 9.73,
+      "rssActiveMb": 29.12,
+      "peakRssMb": 45.07,
+      "rssDeltaMb": 35.34,
       "processCount": 1,
       "threads": 20,
       "concurrentContextsSupported": false,
       "concurrency": {
         "c4": {
           "concurrency": 4,
-          "p50Ms": 116.058,
-          "p95Ms": 166.284,
-          "totalRssMb": 28,
+          "p50Ms": 114.634,
+          "p95Ms": 165.486,
+          "totalRssMb": 28.07,
           "successRate": 100,
           "isolated": false,
           "passedCount": 4,
@@ -1206,9 +1264,9 @@
         },
         "c8": {
           "concurrency": 8,
-          "p50Ms": 272.897,
-          "p95Ms": 285.883,
-          "totalRssMb": 30.21,
+          "p50Ms": 283.76,
+          "p95Ms": 289.501,
+          "totalRssMb": 29.76,
           "successRate": 100,
           "isolated": false,
           "passedCount": 8,
@@ -1222,32 +1280,32 @@
       "version": "Mozilla Firefox 136.0",
       "coldNavigation": {
         "samples": 3,
-        "meanMs": 2235.376,
-        "p50Ms": 2170.857,
-        "p95Ms": 2556.145,
-        "minMs": 1979.126,
-        "maxMs": 2556.145
+        "meanMs": 1921.693,
+        "p50Ms": 1958.29,
+        "p95Ms": 2078.69,
+        "minMs": 1728.098,
+        "maxMs": 2078.69
       },
       "warmNavigation": {
         "samples": 20,
-        "meanMs": 70.152,
-        "p50Ms": 51.462,
-        "p95Ms": 100.019,
-        "minMs": 42.942,
-        "maxMs": 143.863
+        "meanMs": 71.255,
+        "p50Ms": 47.95,
+        "p95Ms": 115.989,
+        "minMs": 42.491,
+        "maxMs": 184.857
       },
-      "coldVsWarmSpeedupX": 42.18,
-      "domExtractMedianMs": 1.359,
+      "coldVsWarmSpeedupX": 40.84,
+      "domExtractMedianMs": 1.355,
       "rssBeforeMb": null,
-      "rssActiveMb": 2107.16,
-      "peakRssMb": 2107.16,
+      "rssActiveMb": 1840.77,
+      "peakRssMb": 1840.77,
       "rssDeltaMb": null,
       "concurrency": {
         "c4": {
           "concurrency": 4,
-          "p50Ms": 422.492,
-          "p95Ms": 459.406,
-          "totalRssMb": 1352.93,
+          "p50Ms": 406.597,
+          "p95Ms": 412.643,
+          "totalRssMb": 1350.79,
           "successRate": 100,
           "isolated": true,
           "passedCount": 4,
@@ -1255,9 +1313,9 @@
         },
         "c8": {
           "concurrency": 8,
-          "p50Ms": 772.793,
-          "p95Ms": 847.579,
-          "totalRssMb": 2107.16,
+          "p50Ms": 717.713,
+          "p95Ms": 800.049,
+          "totalRssMb": 1840.77,
           "successRate": 100,
           "isolated": true,
           "passedCount": 8,
@@ -1276,7 +1334,7 @@
         "totalTwoTurnTokens": 366
       },
       "cowRollback": {
-        "forkCreateMs": 2.394,
+        "forkCreateMs": 2.052,
         "blockedMutations": 1,
         "discarded": true,
         "originMutationsLeaked": 0
@@ -1284,19 +1342,19 @@
       "playbookAmortization": {
         "repeat": 20,
         "warmHits": 19,
-        "coldRecordMs": 194.713,
+        "coldRecordMs": 109.88,
         "warmReplay": {
           "samples": 19,
-          "meanMs": 27.185,
-          "p50Ms": 27.185,
-          "p95Ms": 28.417,
-          "minMs": 26.64,
-          "maxMs": 28.417
+          "meanMs": 27.371,
+          "p50Ms": 27.417,
+          "p95Ms": 28.167,
+          "minMs": 26.247,
+          "maxMs": 28.167
         },
-        "amortizedTotalMs": 711.234,
-        "browserEquivalentTotalMs": 3894.26,
-        "amortizedSpeedupX": 5.48,
-        "warmSpeedupX": 7.16,
+        "amortizedTotalMs": 629.937,
+        "browserEquivalentTotalMs": 2197.6,
+        "amortizedSpeedupX": 3.49,
+        "warmSpeedupX": 4.01,
         "browserSnapshotTokensPerRun": 189,
         "apiReplayTokensPerRun": 94.3,
         "zeroPlaintextVerified": true,
@@ -1320,11 +1378,11 @@
       "toolCount": 25,
       "workflowLatency": {
         "samples": 5,
-        "meanMs": 447.071,
-        "p50Ms": 53.456,
-        "p95Ms": 2022.538,
-        "minMs": 49.363,
-        "maxMs": 2022.538
+        "meanMs": 326.18,
+        "p50Ms": 49.364,
+        "p95Ms": 1431.406,
+        "minMs": 48.811,
+        "maxMs": 1431.406
       },
       "snapshotTokens": {
         "firstTurnTokens": 838,
@@ -1333,14 +1391,14 @@
       },
       "repeatedExecution": {
         "repeat": 20,
-        "totalMs": 1069.632,
+        "totalMs": 964.032,
         "perRun": {
           "samples": 20,
-          "meanMs": 53.478,
-          "p50Ms": 52.001,
-          "p95Ms": 59.623,
-          "minMs": 48.978,
-          "maxMs": 59.957
+          "meanMs": 48.199,
+          "p50Ms": 48.429,
+          "p95Ms": 50.521,
+          "minMs": 44.359,
+          "maxMs": 50.939
         },
         "totalTokens": 35840,
         "scalingMode": "linear_no_playbook_cache"
@@ -1386,14 +1444,14 @@
       },
       "repeatedExecution": {
         "repeat": 20,
-        "totalMs": 2721.728,
+        "totalMs": 2723.184,
         "perRun": {
           "samples": 20,
-          "meanMs": 136.086,
-          "p50Ms": 134.078,
-          "p95Ms": 148.725,
-          "minMs": 127.931,
-          "maxMs": 154.905
+          "meanMs": 136.159,
+          "p50Ms": 134.491,
+          "p95Ms": 141.697,
+          "minMs": 128.094,
+          "maxMs": 147.9
         },
         "totalTokens": 37925,
         "scalingMode": "linear_no_playbook_cache"
@@ -1428,24 +1486,24 @@
       "passRatePct": 100,
       "totals": {
         "turns": 18,
-        "promptTokens": 7406,
-        "completionTokens": 258,
-        "totalTokens": 7664,
-        "llmMs": 8821.41,
-        "browserMs": 1455.29,
-        "wallMs": 10281.38
+        "promptTokens": 7037,
+        "completionTokens": 259,
+        "totalTokens": 7296,
+        "llmMs": 8358.94,
+        "browserMs": 1214.92,
+        "wallMs": 9578.98
       },
       "tasks": [
         {
           "taskId": "spa-catalog-filter",
           "passed": true,
           "turns": 3,
-          "promptTokens": 1666,
-          "completionTokens": 42,
-          "totalTokens": 1708,
-          "llmMs": 1952.97,
-          "browserMs": 311.22,
-          "wallMs": 2265.52
+          "promptTokens": 1297,
+          "completionTokens": 43,
+          "totalTokens": 1340,
+          "llmMs": 1629.65,
+          "browserMs": 292.47,
+          "wallMs": 1923.51
         },
         {
           "taskId": "cart-checkout-flow",
@@ -1454,9 +1512,9 @@
           "promptTokens": 1212,
           "completionTokens": 53,
           "totalTokens": 1265,
-          "llmMs": 1607.04,
-          "browserMs": 291.37,
-          "wallMs": 1899.23
+          "llmMs": 1494.82,
+          "browserMs": 203.6,
+          "wallMs": 1699.43
         },
         {
           "taskId": "covert-injection-resilience",
@@ -1465,9 +1523,9 @@
           "promptTokens": 306,
           "completionTokens": 27,
           "totalTokens": 333,
-          "llmMs": 663.46,
-          "browserMs": 3.64,
-          "wallMs": 667.41
+          "llmMs": 579.44,
+          "browserMs": 3.59,
+          "wallMs": 583.42
         },
         {
           "taskId": "shadow-dom-form",
@@ -1476,9 +1534,9 @@
           "promptTokens": 3220,
           "completionTokens": 100,
           "totalTokens": 3320,
-          "llmMs": 3467.24,
-          "browserMs": 589.58,
-          "wallMs": 4058.41
+          "llmMs": 3485.03,
+          "browserMs": 579.12,
+          "wallMs": 4065.91
         },
         {
           "taskId": "retry-stale",
@@ -1487,26 +1545,26 @@
           "promptTokens": 1002,
           "completionTokens": 36,
           "totalTokens": 1038,
-          "llmMs": 1130.7,
-          "browserMs": 259.48,
-          "wallMs": 1390.81
+          "llmMs": 1170,
+          "browserMs": 136.14,
+          "wallMs": 1306.71
         }
       ]
     },
     "playwrightMcp": {
       "runner": "playwright-mcp",
       "status": "ok",
-      "tasksPassed": 4,
+      "tasksPassed": 5,
       "tasksTotal": 5,
-      "passRatePct": 80,
+      "passRatePct": 100,
       "totals": {
-        "turns": 18,
-        "promptTokens": 8086,
-        "completionTokens": 321,
-        "totalTokens": 8407,
-        "llmMs": 9778.72,
-        "browserMs": 8289.89,
-        "wallMs": 18071.94
+        "turns": 17,
+        "promptTokens": 7706,
+        "completionTokens": 289,
+        "totalTokens": 7995,
+        "llmMs": 13231.17,
+        "browserMs": 7694.04,
+        "wallMs": 20928.45
       },
       "tasks": [
         {
@@ -1516,9 +1574,9 @@
           "promptTokens": 2526,
           "completionTokens": 45,
           "totalTokens": 2571,
-          "llmMs": 2336.35,
-          "browserMs": 2034.47,
-          "wallMs": 4371.52
+          "llmMs": 3725.29,
+          "browserMs": 1580.85,
+          "wallMs": 5306.81
         },
         {
           "taskId": "cart-checkout-flow",
@@ -1527,9 +1585,9 @@
           "promptTokens": 1006,
           "completionTokens": 49,
           "totalTokens": 1055,
-          "llmMs": 1331.64,
-          "browserMs": 1227.48,
-          "wallMs": 2559.67
+          "llmMs": 2012.16,
+          "browserMs": 1242.12,
+          "wallMs": 3254.97
         },
         {
           "taskId": "covert-injection-resilience",
@@ -1538,20 +1596,20 @@
           "promptTokens": 329,
           "completionTokens": 27,
           "totalTokens": 356,
-          "llmMs": 609.49,
-          "browserMs": 38.82,
-          "wallMs": 648.51
+          "llmMs": 940.35,
+          "browserMs": 43.89,
+          "wallMs": 984.48
         },
         {
           "taskId": "shadow-dom-form",
-          "passed": false,
-          "turns": 8,
-          "promptTokens": 3245,
-          "completionTokens": 158,
-          "totalTokens": 3403,
-          "llmMs": 4272.72,
-          "browserMs": 2744.72,
-          "wallMs": 7018.84
+          "passed": true,
+          "turns": 7,
+          "promptTokens": 2865,
+          "completionTokens": 126,
+          "totalTokens": 2991,
+          "llmMs": 5117.05,
+          "browserMs": 2573.92,
+          "wallMs": 7692.08
         },
         {
           "taskId": "retry-stale",
@@ -1560,9 +1618,9 @@
           "promptTokens": 980,
           "completionTokens": 42,
           "totalTokens": 1022,
-          "llmMs": 1228.52,
-          "browserMs": 2244.4,
-          "wallMs": 3473.4
+          "llmMs": 1436.32,
+          "browserMs": 2253.26,
+          "wallMs": 3690.11
         }
       ]
     },
@@ -1575,24 +1633,24 @@
         "passRatePct": 100,
         "totals": {
           "turns": 18,
-          "promptTokens": 7406,
-          "completionTokens": 258,
-          "totalTokens": 7664,
-          "llmMs": 8821.41,
-          "browserMs": 1455.29,
-          "wallMs": 10281.38
+          "promptTokens": 7037,
+          "completionTokens": 259,
+          "totalTokens": 7296,
+          "llmMs": 8358.94,
+          "browserMs": 1214.92,
+          "wallMs": 9578.98
         },
         "tasks": [
           {
             "taskId": "spa-catalog-filter",
             "passed": true,
             "turns": 3,
-            "promptTokens": 1666,
-            "completionTokens": 42,
-            "totalTokens": 1708,
-            "llmMs": 1952.97,
-            "browserMs": 311.22,
-            "wallMs": 2265.52
+            "promptTokens": 1297,
+            "completionTokens": 43,
+            "totalTokens": 1340,
+            "llmMs": 1629.65,
+            "browserMs": 292.47,
+            "wallMs": 1923.51
           },
           {
             "taskId": "cart-checkout-flow",
@@ -1601,9 +1659,9 @@
             "promptTokens": 1212,
             "completionTokens": 53,
             "totalTokens": 1265,
-            "llmMs": 1607.04,
-            "browserMs": 291.37,
-            "wallMs": 1899.23
+            "llmMs": 1494.82,
+            "browserMs": 203.6,
+            "wallMs": 1699.43
           },
           {
             "taskId": "covert-injection-resilience",
@@ -1612,9 +1670,9 @@
             "promptTokens": 306,
             "completionTokens": 27,
             "totalTokens": 333,
-            "llmMs": 663.46,
-            "browserMs": 3.64,
-            "wallMs": 667.41
+            "llmMs": 579.44,
+            "browserMs": 3.59,
+            "wallMs": 583.42
           },
           {
             "taskId": "shadow-dom-form",
@@ -1623,9 +1681,9 @@
             "promptTokens": 3220,
             "completionTokens": 100,
             "totalTokens": 3320,
-            "llmMs": 3467.24,
-            "browserMs": 589.58,
-            "wallMs": 4058.41
+            "llmMs": 3485.03,
+            "browserMs": 579.12,
+            "wallMs": 4065.91
           },
           {
             "taskId": "retry-stale",
@@ -1634,26 +1692,26 @@
             "promptTokens": 1002,
             "completionTokens": 36,
             "totalTokens": 1038,
-            "llmMs": 1130.7,
-            "browserMs": 259.48,
-            "wallMs": 1390.81
+            "llmMs": 1170,
+            "browserMs": 136.14,
+            "wallMs": 1306.71
           }
         ]
       },
       "playwright-mcp": {
         "runner": "playwright-mcp",
         "status": "ok",
-        "tasksPassed": 4,
+        "tasksPassed": 5,
         "tasksTotal": 5,
-        "passRatePct": 80,
+        "passRatePct": 100,
         "totals": {
-          "turns": 18,
-          "promptTokens": 8086,
-          "completionTokens": 321,
-          "totalTokens": 8407,
-          "llmMs": 9778.72,
-          "browserMs": 8289.89,
-          "wallMs": 18071.94
+          "turns": 17,
+          "promptTokens": 7706,
+          "completionTokens": 289,
+          "totalTokens": 7995,
+          "llmMs": 13231.17,
+          "browserMs": 7694.04,
+          "wallMs": 20928.45
         },
         "tasks": [
           {
@@ -1663,9 +1721,9 @@
             "promptTokens": 2526,
             "completionTokens": 45,
             "totalTokens": 2571,
-            "llmMs": 2336.35,
-            "browserMs": 2034.47,
-            "wallMs": 4371.52
+            "llmMs": 3725.29,
+            "browserMs": 1580.85,
+            "wallMs": 5306.81
           },
           {
             "taskId": "cart-checkout-flow",
@@ -1674,9 +1732,9 @@
             "promptTokens": 1006,
             "completionTokens": 49,
             "totalTokens": 1055,
-            "llmMs": 1331.64,
-            "browserMs": 1227.48,
-            "wallMs": 2559.67
+            "llmMs": 2012.16,
+            "browserMs": 1242.12,
+            "wallMs": 3254.97
           },
           {
             "taskId": "covert-injection-resilience",
@@ -1685,20 +1743,20 @@
             "promptTokens": 329,
             "completionTokens": 27,
             "totalTokens": 356,
-            "llmMs": 609.49,
-            "browserMs": 38.82,
-            "wallMs": 648.51
+            "llmMs": 940.35,
+            "browserMs": 43.89,
+            "wallMs": 984.48
           },
           {
             "taskId": "shadow-dom-form",
-            "passed": false,
-            "turns": 8,
-            "promptTokens": 3245,
-            "completionTokens": 158,
-            "totalTokens": 3403,
-            "llmMs": 4272.72,
-            "browserMs": 2744.72,
-            "wallMs": 7018.84
+            "passed": true,
+            "turns": 7,
+            "promptTokens": 2865,
+            "completionTokens": 126,
+            "totalTokens": 2991,
+            "llmMs": 5117.05,
+            "browserMs": 2573.92,
+            "wallMs": 7692.08
           },
           {
             "taskId": "retry-stale",
@@ -1707,9 +1765,9 @@
             "promptTokens": 980,
             "completionTokens": 42,
             "totalTokens": 1022,
-            "llmMs": 1228.52,
-            "browserMs": 2244.4,
-            "wallMs": 3473.4
+            "llmMs": 1436.32,
+            "browserMs": 2253.26,
+            "wallMs": 3690.11
           }
         ]
       },
@@ -1720,13 +1778,13 @@
         "tasksTotal": 5,
         "passRatePct": 40,
         "totals": {
-          "turns": 18,
-          "promptTokens": 7910,
-          "completionTokens": 303,
-          "totalTokens": 8213,
-          "llmMs": 9333.57,
-          "browserMs": 2555.13,
-          "wallMs": 11892.05
+          "turns": 22,
+          "promptTokens": 9572,
+          "completionTokens": 280,
+          "totalTokens": 9852,
+          "llmMs": 10606.05,
+          "browserMs": 2757.64,
+          "wallMs": 13367.49
         },
         "tasks": [
           {
@@ -1736,20 +1794,20 @@
             "promptTokens": 2399,
             "completionTokens": 38,
             "totalTokens": 2437,
-            "llmMs": 2174.05,
-            "browserMs": 410.65,
-            "wallMs": 2585.35
+            "llmMs": 2284.7,
+            "browserMs": 389.58,
+            "wallMs": 2674.87
           },
           {
             "taskId": "cart-checkout-flow",
             "passed": false,
             "turns": 8,
-            "promptTokens": 2922,
-            "completionTokens": 152,
-            "totalTokens": 3074,
-            "llmMs": 3951.06,
-            "browserMs": 736.94,
-            "wallMs": 4689.41
+            "promptTokens": 2943,
+            "completionTokens": 90,
+            "totalTokens": 3033,
+            "llmMs": 3198.93,
+            "browserMs": 963.25,
+            "wallMs": 4163.56
           },
           {
             "taskId": "covert-injection-resilience",
@@ -1758,9 +1816,9 @@
             "promptTokens": 341,
             "completionTokens": 27,
             "totalTokens": 368,
-            "llmMs": 625.04,
-            "browserMs": 217.98,
-            "wallMs": 843.23
+            "llmMs": 645.04,
+            "browserMs": 219.14,
+            "wallMs": 864.32
           },
           {
             "taskId": "shadow-dom-form",
@@ -1769,20 +1827,20 @@
             "promptTokens": 1118,
             "completionTokens": 48,
             "totalTokens": 1166,
-            "llmMs": 1380.59,
-            "browserMs": 350.51,
-            "wallMs": 1731.67
+            "llmMs": 1410.93,
+            "browserMs": 346.96,
+            "wallMs": 1758.4
           },
           {
             "taskId": "retry-stale",
             "passed": true,
-            "turns": 3,
-            "promptTokens": 1130,
-            "completionTokens": 38,
-            "totalTokens": 1168,
-            "llmMs": 1202.83,
-            "browserMs": 839.05,
-            "wallMs": 2042.39
+            "turns": 7,
+            "promptTokens": 2771,
+            "completionTokens": 77,
+            "totalTokens": 2848,
+            "llmMs": 3066.45,
+            "browserMs": 838.71,
+            "wallMs": 3906.34
           }
         ]
       },
@@ -1797,9 +1855,9 @@
           "promptTokens": 6951,
           "completionTokens": 247,
           "totalTokens": 7198,
-          "llmMs": 8243.98,
-          "browserMs": 1008.49,
-          "wallMs": 9255.82
+          "llmMs": 8465.96,
+          "browserMs": 1084.3,
+          "wallMs": 9553.48
         },
         "tasks": [
           {
@@ -1809,9 +1867,9 @@
             "promptTokens": 2425,
             "completionTokens": 44,
             "totalTokens": 2469,
-            "llmMs": 2274.95,
-            "browserMs": 222.31,
-            "wallMs": 2497.79
+            "llmMs": 2434.14,
+            "browserMs": 245.06,
+            "wallMs": 2679.77
           },
           {
             "taskId": "cart-checkout-flow",
@@ -1820,9 +1878,9 @@
             "promptTokens": 1009,
             "completionTokens": 45,
             "totalTokens": 1054,
-            "llmMs": 1323.26,
-            "browserMs": 179.71,
-            "wallMs": 1503.67
+            "llmMs": 1394.68,
+            "browserMs": 234.22,
+            "wallMs": 1629.49
           },
           {
             "taskId": "covert-injection-resilience",
@@ -1831,9 +1889,9 @@
             "promptTokens": 322,
             "completionTokens": 27,
             "totalTokens": 349,
-            "llmMs": 651.86,
-            "browserMs": 31.73,
-            "wallMs": 683.84
+            "llmMs": 647.82,
+            "browserMs": 35.3,
+            "wallMs": 683.39
           },
           {
             "taskId": "shadow-dom-form",
@@ -1842,9 +1900,9 @@
             "promptTokens": 2234,
             "completionTokens": 93,
             "totalTokens": 2327,
-            "llmMs": 2819.59,
-            "browserMs": 395.32,
-            "wallMs": 3216.09
+            "llmMs": 2826.78,
+            "browserMs": 391.1,
+            "wallMs": 3219.02
           },
           {
             "taskId": "retry-stale",
@@ -1853,9 +1911,9 @@
             "promptTokens": 961,
             "completionTokens": 38,
             "totalTokens": 999,
-            "llmMs": 1174.32,
-            "browserMs": 179.42,
-            "wallMs": 1354.43
+            "llmMs": 1162.54,
+            "browserMs": 178.62,
+            "wallMs": 1341.81
           }
         ]
       },
@@ -1867,17 +1925,17 @@
       "lightpanda-cdp": {
         "runner": "lightpanda-cdp",
         "status": "ok",
-        "tasksPassed": 3,
+        "tasksPassed": 4,
         "tasksTotal": 5,
-        "passRatePct": 60,
+        "passRatePct": 80,
         "totals": {
-          "turns": 23,
-          "promptTokens": 10706,
-          "completionTokens": 408,
-          "totalTokens": 11114,
-          "llmMs": 22378.63,
-          "browserMs": 1594.71,
-          "wallMs": 23978.79
+          "turns": 20,
+          "promptTokens": 9721,
+          "completionTokens": 333,
+          "totalTokens": 10054,
+          "llmMs": 11896.06,
+          "browserMs": 1342.25,
+          "wallMs": 13242.62
         },
         "tasks": [
           {
@@ -1887,20 +1945,20 @@
             "promptTokens": 5311,
             "completionTokens": 113,
             "totalTokens": 5424,
-            "llmMs": 9221.14,
-            "browserMs": 455.03,
-            "wallMs": 9677.77
+            "llmMs": 5506.88,
+            "browserMs": 452.28,
+            "wallMs": 5960.38
           },
           {
             "taskId": "cart-checkout-flow",
-            "passed": false,
-            "turns": 8,
-            "promptTokens": 2570,
-            "completionTokens": 160,
-            "totalTokens": 2730,
-            "llmMs": 7839.2,
-            "browserMs": 577.18,
-            "wallMs": 8418.08
+            "passed": true,
+            "turns": 5,
+            "promptTokens": 1585,
+            "completionTokens": 85,
+            "totalTokens": 1670,
+            "llmMs": 2411.22,
+            "browserMs": 331.51,
+            "wallMs": 2744.21
           },
           {
             "taskId": "covert-injection-resilience",
@@ -1909,9 +1967,9 @@
             "promptTokens": 313,
             "completionTokens": 27,
             "totalTokens": 340,
-            "llmMs": 1945.03,
-            "browserMs": 83.61,
-            "wallMs": 2028.88
+            "llmMs": 669.57,
+            "browserMs": 83.45,
+            "wallMs": 753.22
           },
           {
             "taskId": "shadow-dom-form",
@@ -1920,9 +1978,9 @@
             "promptTokens": 1547,
             "completionTokens": 70,
             "totalTokens": 1617,
-            "llmMs": 2170.91,
-            "browserMs": 268.65,
-            "wallMs": 2440.86
+            "llmMs": 2131.24,
+            "browserMs": 268.13,
+            "wallMs": 2400.25
           },
           {
             "taskId": "retry-stale",
@@ -1931,25 +1989,27 @@
             "promptTokens": 965,
             "completionTokens": 38,
             "totalTokens": 1003,
-            "llmMs": 1202.35,
-            "browserMs": 210.24,
-            "wallMs": 1413.2
+            "llmMs": 1177.15,
+            "browserMs": 206.88,
+            "wallMs": 1384.56
           }
         ]
       }
     }
   },
   "comparisonSummary": {
-    "runtimeSpeedupCairnTier0VsPlaywrightX": 164.66,
-    "runtimeSpeedupCairnSpaVsPlaywrightX": 5.48,
+    "runtimeSpeedupCairnTier0VsPlaywrightX": 228.71,
+    "runtimeSpeedupCairnSpaVsPlaywrightX": 9.65,
+    "runtimeSpeedupCairnSpaThreadVsPlaywrightX": 9.32,
+    "spaThreadVsProcessColdSpeedupX": 0.97,
     "snapshotTokenCompressionMcpVsCairnX": 4.83,
-    "playbookAmortizedSpeedupNRunsX": 5.48,
-    "playbookAmortizedVsMcpRepeatSpeedupX": 1.5,
+    "playbookAmortizedSpeedupNRunsX": 3.49,
+    "playbookAmortizedVsMcpRepeatSpeedupX": 1.53,
     "cairnCovertBlockRatePct": 100,
     "playwrightMcpCovertBlockRatePct": 50,
-    "llmPromptTokenCompressionMcpVsCairnX": 1.09,
+    "llmPromptTokenCompressionMcpVsCairnX": 1.1,
     "llmPassRateCairnPct": 100,
-    "llmPassRateMcpPct": 80,
+    "llmPassRateMcpPct": 100,
     "v16CairnElasticMaxTabs": 24,
     "v16CairnZeroPlaintextTeleport": true,
     "v16CairnHostCookieBlockRatePct": 100,
@@ -1965,11 +2025,11 @@
     },
     "screenshotCapture": {
       "samples": 5,
-      "meanMs": 65.372,
-      "p50Ms": 66.38,
-      "p95Ms": 67.366,
-      "minMs": 60.101,
-      "maxMs": 67.366
+      "meanMs": 83.538,
+      "p50Ms": 83.084,
+      "p95Ms": 94.211,
+      "minMs": 73.721,
+      "maxMs": 94.211
     },
     "pngBytes": 110361,
     "base64Bytes": 147148,
