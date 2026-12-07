@@ -1,10 +1,25 @@
-import { normalizeCookieBundle, type CookieRecord } from "../linux/cookies.js";
-import {
-  validateStorageState,
-  type StorageItem,
-  type StorageState,
-} from "../security/storage-state.js";
 import { estimateTokens, truncateSnapshotName } from "../snapshot-tokens.js";
+import {
+  BoundedNetworkLog,
+  JsonRpcWsTransport,
+  assemblePortableSessionBundle,
+  buildActionOutcome,
+  buildEscalationOutcome,
+  disposeEngineContexts,
+  exportContextBundle,
+  extractDomAndStoragePageFn,
+  formatResponseBodyResult,
+  importContextBundle,
+  injectCdpCookiesAndPreJs,
+  navigateNewPageOrClose,
+  parseDocumentCookieFallback,
+  parseTargetRef,
+  readFirstNonEmptyCookies,
+  resolveTargetCssPath,
+  toBoundedDomDraft,
+  validateHydrationBundle,
+  type RpcEventListener,
+} from "./cdp-shared.js";
 import {
   buildStorageInjectorScript,
   replayDomDraftScriptFn,
@@ -22,7 +37,6 @@ import type {
   EngineNavigateOpts,
 } from "./spi.js";
 import type {
-  DirtyInputDraft,
   EngineActionOutcome,
   EngineCapabilities,
   EngineKind,
@@ -30,7 +44,6 @@ import type {
   EngineNetworkEntry,
   EngineSnapshotOptions,
   EngineSnapshotResult,
-  EphemeralDomDraft,
   EscalationSentinelResult,
   PortableSessionBundle,
   RemoteCdpOptions,
@@ -40,10 +53,14 @@ import type {
 } from "./types.js";
 import { discoverJsonEndpoint, WsLiteClient } from "./ws-lite.js";
 
+export {
+  extractDomAndStoragePageFn,
+  parseDocumentCookieFallback,
+  parseTargetRef,
+};
+
 const DEFAULT_TIMEOUT_MS = 15_000;
-const MAX_DIRTY_INPUTS = 200;
 const MAX_EPOCH_HISTORY = 16;
-const MAX_NETWORK_ENTRIES = 500;
 
 const METADATA_HOSTNAMES = new Set([
   "169.254.169.254",
@@ -597,242 +614,6 @@ export function snapshotDomPageFn(): RawDomSnapshotPayload {
   };
 }
 
-/**
- * Shared browser-side `PortableSessionBundle` state extractor mirroring
- * `chrome-cdp-engine.ts` `extractDomAndStorageFn`.
- */
-export function extractDomAndStoragePageFn(): {
-  url: string;
-  origin: string;
-  title: string;
-  referrer: string;
-  viewport: {
-    width: number;
-    height: number;
-    deviceScaleFactor: number;
-    userAgent: string;
-  };
-  localStorage: StorageItem[];
-  sessionStorage: StorageItem[];
-  documentCookie: string;
-  ephemeralDomDraft: EphemeralDomDraft;
-} {
-  const readStorage = (store: Storage | undefined): StorageItem[] => {
-    const items: StorageItem[] = [];
-    if (!store) return items;
-    try {
-      for (let i = 0; i < store.length; i += 1) {
-        const key = store.key(i);
-        if (typeof key !== "string") continue;
-        const val = store.getItem(key);
-        if (typeof val === "string") {
-          items.push({ name: key, value: val });
-        }
-      }
-    } catch {}
-    return items;
-  };
-
-  const cssPathFor = (el: Element): string => {
-    if (el.id) return `#${el.id}`;
-    const parts: string[] = [];
-    let cur: Element | null = el;
-    while (cur && cur.nodeType === 1 && cur !== document.documentElement) {
-      let sel = cur.tagName.toLowerCase();
-      if (cur.id) {
-        parts.unshift(`#${cur.id}`);
-        break;
-      }
-      const parent = cur.parentElement;
-      if (parent) {
-        const siblings = Array.from(parent.children).filter(
-          (c) => c.tagName === cur!.tagName,
-        );
-        if (siblings.length > 1) {
-          sel += `:nth-of-type(${siblings.indexOf(cur) + 1})`;
-        }
-      }
-      parts.unshift(sel);
-      cur = parent;
-    }
-    return parts.join(" > ");
-  };
-
-  const labelFor = (el: Element): string | undefined => {
-    const aria = el.getAttribute("aria-label");
-    if (aria) return aria.trim();
-    const id = el.getAttribute("id");
-    if (id) {
-      const explicit = document.querySelector(`label[for="${id}"]`);
-      if (explicit?.textContent) return explicit.textContent.trim();
-    }
-    const parentLabel = el.closest("label");
-    if (parentLabel?.textContent) return parentLabel.textContent.trim();
-    return undefined;
-  };
-
-  const dirtyInputs: DirtyInputDraft[] = [];
-  const controls = Array.from(
-    document.querySelectorAll(
-      'input, textarea, select, [contenteditable="true"]',
-    ),
-  );
-  for (const el of controls) {
-    const tag = el.tagName.toLowerCase();
-    const typeAttr = (el.getAttribute("type") || "text").toLowerCase();
-    const autocomplete = (el.getAttribute("autocomplete") || "").toLowerCase();
-    const nameAttr = el.getAttribute("name") || undefined;
-    const isSensitive =
-      typeAttr === "password" ||
-      autocomplete.includes("password") ||
-      autocomplete === "cc-number" ||
-      autocomplete === "cc-csc";
-
-    if (el.getAttribute("contenteditable") === "true") {
-      const text = el.textContent || "";
-      if (text.length > 0) {
-        dirtyInputs.push({
-          stableAnchor: {
-            ...(el.id ? { id: el.id } : {}),
-            ...(nameAttr ? { name: nameAttr } : {}),
-            ...(el.getAttribute("role")
-              ? { role: el.getAttribute("role")! }
-              : {}),
-            ...(labelFor(el) ? { labelText: labelFor(el) } : {}),
-            cssPath: cssPathFor(el),
-          },
-          inputType: "contenteditable",
-          value: text,
-          ...(isSensitive ? { isSensitive: true } : {}),
-        });
-      }
-      continue;
-    }
-
-    if (tag === "input" && (typeAttr === "checkbox" || typeAttr === "radio")) {
-      const inp = el as HTMLInputElement;
-      if (inp.checked !== inp.defaultChecked || inp.checked) {
-        dirtyInputs.push({
-          stableAnchor: {
-            ...(el.id ? { id: el.id } : {}),
-            ...(nameAttr ? { name: nameAttr } : {}),
-            role: typeAttr,
-            ...(labelFor(el) ? { labelText: labelFor(el) } : {}),
-            cssPath: cssPathFor(el),
-          },
-          inputType: typeAttr,
-          value: inp.checked,
-        });
-      }
-      continue;
-    }
-
-    if (tag === "select") {
-      const sel = el as HTMLSelectElement;
-      const changed = Array.from(sel.options).some(
-        (opt) => opt.selected !== opt.defaultSelected,
-      );
-      if (changed || sel.selectedIndex > 0) {
-        const value = sel.multiple
-          ? Array.from(sel.selectedOptions).map((o) => o.value)
-          : sel.value;
-        dirtyInputs.push({
-          stableAnchor: {
-            ...(el.id ? { id: el.id } : {}),
-            ...(nameAttr ? { name: nameAttr } : {}),
-            role: "combobox",
-            ...(labelFor(el) ? { labelText: labelFor(el) } : {}),
-            cssPath: cssPathFor(el),
-          },
-          inputType: "select",
-          value,
-        });
-      }
-      continue;
-    }
-
-    if (tag === "input" || tag === "textarea") {
-      const inp = el as HTMLInputElement | HTMLTextAreaElement;
-      if (inp.value !== inp.defaultValue || inp.value.length > 0) {
-        dirtyInputs.push({
-          stableAnchor: {
-            ...(el.id ? { id: el.id } : {}),
-            ...(nameAttr ? { name: nameAttr } : {}),
-            role: tag === "textarea" ? "textbox" : typeAttr,
-            ...(labelFor(el) ? { labelText: labelFor(el) } : {}),
-            cssPath: cssPathFor(el),
-          },
-          inputType: "text",
-          value: inp.value,
-          ...(isSensitive ? { isSensitive: true } : {}),
-        });
-      }
-    }
-  }
-
-  const active = document.activeElement;
-  const focusedSelector =
-    active && active !== document.body && active !== document.documentElement
-      ? cssPathFor(active)
-      : undefined;
-
-  return {
-    url: window.location?.href || "",
-    origin: window.location?.origin || "",
-    title: document.title || "",
-    referrer: document.referrer || "",
-    viewport: {
-      width: window.innerWidth || 1280,
-      height: window.innerHeight || 720,
-      deviceScaleFactor: window.devicePixelRatio || 1,
-      userAgent: navigator.userAgent || "",
-    },
-    localStorage: readStorage(window.localStorage),
-    sessionStorage: readStorage(window.sessionStorage),
-    documentCookie: document.cookie || "",
-    ephemeralDomDraft: {
-      ...(focusedSelector ? { focusedSelector } : {}),
-      scrollPosition: {
-        x: window.scrollX || 0,
-        y: window.scrollY || 0,
-      },
-      dirtyInputs,
-    },
-  };
-}
-
-export function parseDocumentCookieFallback(
-  rawCookie: string,
-  url: string,
-): CookieRecord[] {
-  if (!rawCookie) return [];
-  let domain = "";
-  try {
-    domain = new URL(url).hostname;
-  } catch {
-    return [];
-  }
-  const cookies: CookieRecord[] = [];
-  for (const part of rawCookie.split(";")) {
-    const idx = part.indexOf("=");
-    if (idx <= 0) continue;
-    const name = part.slice(0, idx).trim();
-    const value = part.slice(idx + 1).trim();
-    if (!name) continue;
-    cookies.push({ name, value, domain, path: "/" });
-  }
-  return cookies;
-}
-
-export function parseTargetRef(target: string): number | undefined {
-  const m = /^(?:\[ref=@?(\d+)\]|ref=@?(\d+)|@e(\d+)|e(\d+)|(\d+))$/i.exec(
-    target.trim(),
-  );
-  if (!m) return undefined;
-  const raw = m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5];
-  return raw ? Number(raw) : undefined;
-}
-
 export function actDomPageFn(payload: {
   cmd: SemanticActionCommand;
   cssPath?: string;
@@ -878,19 +659,8 @@ export function actDomPageFn(payload: {
     return null;
   };
 
-  if (cmd.kind === "scroll" && !cmd.target) {
-    const delta = Number(cmd.value ?? 500);
-    window.scrollBy(0, Number.isFinite(delta) ? delta : 500);
-    return { ok: true, url: window.location?.href || "" };
-  }
-
-  const el = findElement();
-  if (!el) {
-    if (cmd.kind === "scroll") {
-      const delta = Number(cmd.value ?? 500);
-      window.scrollBy(0, Number.isFinite(delta) ? delta : 500);
-      return { ok: true, url: window.location?.href || "" };
-    }
+  const el = cmd.kind === "scroll" && !cmd.target ? null : findElement();
+  if (!el && cmd.kind !== "scroll") {
     return {
       ok: false,
       detail: `Target not found: ${cmd.target}`,
@@ -898,7 +668,7 @@ export function actDomPageFn(payload: {
     };
   }
 
-  if (typeof (el as HTMLElement).scrollIntoView === "function") {
+  if (el && typeof (el as HTMLElement).scrollIntoView === "function") {
     try {
       (el as HTMLElement).scrollIntoView({ block: "center", inline: "center" });
     } catch {}
@@ -911,37 +681,39 @@ export function actDomPageFn(payload: {
 
   switch (cmd.kind) {
     case "click": {
-      if (typeof (el as HTMLElement).focus === "function") {
-        (el as HTMLElement).focus();
+      const targetEl = el!;
+      if (typeof (targetEl as HTMLElement).focus === "function") {
+        (targetEl as HTMLElement).focus();
       }
-      if (typeof (el as HTMLElement).click === "function") {
-        (el as HTMLElement).click();
+      if (typeof (targetEl as HTMLElement).click === "function") {
+        (targetEl as HTMLElement).click();
       } else {
-        el.dispatchEvent(
+        targetEl.dispatchEvent(
           new MouseEvent("click", { bubbles: true, cancelable: true }),
         );
       }
       return { ok: true, url: window.location?.href || "" };
     }
     case "fill": {
+      const targetEl = el!;
       const nextVal = String(cmd.value ?? "");
-      if (el.getAttribute("contenteditable") === "true") {
-        el.textContent = nextVal;
-        el.dispatchEvent(new Event("input", { bubbles: true }));
+      if (targetEl.getAttribute("contenteditable") === "true") {
+        targetEl.textContent = nextVal;
+        targetEl.dispatchEvent(new Event("input", { bubbles: true }));
         return { ok: true, url: window.location?.href || "" };
       }
       const proto =
-        el.tagName === "TEXTAREA"
+        targetEl.tagName === "TEXTAREA"
           ? window.HTMLTextAreaElement.prototype
           : window.HTMLInputElement.prototype;
       const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
-      if (setter) setter.call(el, nextVal);
-      else (el as HTMLInputElement).value = nextVal;
-      const tracker = (el as any)._valueTracker;
+      if (setter) setter.call(targetEl, nextVal);
+      else (targetEl as HTMLInputElement).value = nextVal;
+      const tracker = (targetEl as any)._valueTracker;
       if (tracker && typeof tracker.setValue === "function") {
         tracker.setValue(nextVal === "" ? "__cairn_prev__" : "");
       }
-      dispatchInputChange(el);
+      dispatchInputChange(targetEl);
       return { ok: true, url: window.location?.href || "" };
     }
     case "select": {
@@ -977,33 +749,41 @@ export function actDomPageFn(payload: {
       return { ok: true, url: window.location?.href || "" };
     }
     case "submit": {
+      const targetEl = el!;
       const form =
-        el.tagName === "FORM"
-          ? (el as HTMLFormElement)
-          : (el.closest("form") as HTMLFormElement | null);
+        targetEl.tagName === "FORM"
+          ? (targetEl as HTMLFormElement)
+          : (targetEl.closest("form") as HTMLFormElement | null);
       if (form) {
         if (typeof form.requestSubmit === "function") {
           form.requestSubmit(
-            el.tagName === "BUTTON" || el.tagName === "INPUT"
-              ? (el as HTMLElement)
+            targetEl.tagName === "BUTTON" || targetEl.tagName === "INPUT"
+              ? (targetEl as HTMLElement)
               : undefined,
           );
         } else {
           form.submit();
         }
-      } else if (typeof (el as HTMLElement).click === "function") {
-        (el as HTMLElement).click();
+      } else if (typeof (targetEl as HTMLElement).click === "function") {
+        (targetEl as HTMLElement).click();
       }
       return { ok: true, url: window.location?.href || "" };
     }
     case "press": {
-      if (typeof (el as HTMLElement).focus === "function") {
-        (el as HTMLElement).focus();
+      const targetEl = el!;
+      if (typeof (targetEl as HTMLElement).focus === "function") {
+        (targetEl as HTMLElement).focus();
       }
       const key = String(cmd.key ?? cmd.value ?? "Enter");
-      el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
-      el.dispatchEvent(new KeyboardEvent("keypress", { key, bubbles: true }));
-      el.dispatchEvent(new KeyboardEvent("keyup", { key, bubbles: true }));
+      targetEl.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true }),
+      );
+      targetEl.dispatchEvent(
+        new KeyboardEvent("keypress", { key, bubbles: true }),
+      );
+      targetEl.dispatchEvent(
+        new KeyboardEvent("keyup", { key, bubbles: true }),
+      );
       return { ok: true, url: window.location?.href || "" };
     }
     case "scroll": {
@@ -1151,145 +931,43 @@ export function buildSemanticSnapshotResult(opts: {
   };
 }
 
-interface PendingCdpRpc {
-  resolve: (value: any) => void;
-  reject: (err: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
-}
-
-type CdpEventListener = (method: string, params: Record<string, any>) => void;
-
-class CdpWsTransport {
-  readonly #ws: WsLiteClient;
-  readonly #defaultTimeoutMs: number;
-  readonly #pending = new Map<number, PendingCdpRpc>();
-  readonly #sessionListeners = new Map<string, Set<CdpEventListener>>();
-  #nextId = 1;
-  #closed = false;
-
+class CdpWsTransport extends JsonRpcWsTransport {
   constructor(ws: WsLiteClient, defaultTimeoutMs: number) {
-    this.#ws = ws;
-    this.#defaultTimeoutMs = defaultTimeoutMs;
-
-    ws.on("message", (data: string | Buffer) => {
-      const text = Buffer.isBuffer(data) ? data.toString("utf8") : data;
-      let msg: any;
-      try {
-        msg = JSON.parse(text);
-      } catch {
-        return;
-      }
-      if (typeof msg?.id === "number") {
-        const pending = this.#pending.get(msg.id);
-        if (!pending) return;
-        this.#pending.delete(msg.id);
-        clearTimeout(pending.timer);
-        if (msg.error) {
-          pending.reject(
-            new CdpRpcError(
+    super(ws, defaultTimeoutMs, {
+      label: "Remote CDP",
+      callLabel: "CDP",
+      parseError: (msg) =>
+        msg.error
+          ? new CdpRpcError(
               Number(msg.error.code ?? -32000),
               String(msg.error.message ?? "CDP RPC error"),
-            ),
-          );
-        } else {
-          pending.resolve(msg.result ?? {});
-        }
-        return;
-      }
-      if (typeof msg?.method === "string") {
-        const key = msg.sessionId ? String(msg.sessionId) : "__browser__";
-        const listeners = this.#sessionListeners.get(key);
-        if (listeners) {
-          for (const listener of listeners) {
-            try {
-              listener(msg.method, msg.params ?? {});
-            } catch {}
-          }
-        }
-      }
-    });
-
-    ws.on("close", () => {
-      this.#rejectAllPending(new Error("Remote CDP WebSocket closed"));
-    });
-    ws.on("error", (err) => {
-      this.#rejectAllPending(
-        err instanceof Error ? err : new Error(String(err)),
-      );
+            )
+          : null,
+      extractEventKey: (msg) =>
+        typeof msg?.method === "string"
+          ? msg.sessionId
+            ? String(msg.sessionId)
+            : "__browser__"
+          : null,
     });
   }
 
-  get isOpen(): boolean {
-    return !this.#closed && this.#ws.isOpen;
+  onSessionEvent(sessionId: string, listener: RpcEventListener): () => void {
+    return this.onKeyedEvent(sessionId, listener);
   }
 
-  onSessionEvent(sessionId: string, listener: CdpEventListener): () => void {
-    let set = this.#sessionListeners.get(sessionId);
-    if (!set) {
-      set = new Set();
-      this.#sessionListeners.set(sessionId, set);
-    }
-    set.add(listener);
-    return () => {
-      set?.delete(listener);
-      if (set && set.size === 0) {
-        this.#sessionListeners.delete(sessionId);
-      }
-    };
-  }
-
-  async call<T = any>(
+  call<T = any>(
     method: string,
     params: Record<string, unknown> = {},
     sessionId?: string,
-    timeoutMs = this.#defaultTimeoutMs,
+    timeoutMs?: number,
   ): Promise<T> {
-    if (!this.isOpen) {
-      throw new Error(`Remote CDP transport is closed (calling ${method})`);
-    }
-    const id = this.#nextId++;
-    const payload: Record<string, unknown> = { id, method, params };
-    if (sessionId) {
-      payload.sessionId = sessionId;
-    }
-
-    return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.#pending.delete(id);
-        reject(
-          new Error(`CDP call "${method}" timed out after ${timeoutMs}ms`),
-        );
-      }, timeoutMs);
-      timer.unref?.();
-
-      this.#pending.set(id, { resolve, reject, timer });
-      try {
-        this.#ws.sendText(JSON.stringify(payload));
-      } catch (err) {
-        this.#pending.delete(id);
-        clearTimeout(timer);
-        reject(err instanceof Error ? err : new Error(String(err)));
-      }
-    });
-  }
-
-  async close(): Promise<void> {
-    if (this.#closed) return;
-    this.#closed = true;
-    this.#rejectAllPending(new Error("Remote CDP transport closed"));
-    this.#sessionListeners.clear();
-    await this.#ws.close().catch(() => {
-      this.#ws.terminate();
-    });
-  }
-
-  #rejectAllPending(err: Error): void {
-    this.#closed = true;
-    for (const [id, pending] of this.#pending) {
-      clearTimeout(pending.timer);
-      pending.reject(err);
-      this.#pending.delete(id);
-    }
+    return this.request<T>(
+      method,
+      params,
+      timeoutMs,
+      sessionId ? { sessionId } : undefined,
+    );
   }
 }
 
@@ -1305,8 +983,7 @@ export class RemoteCdpPage implements CairnEnginePage {
   readonly #options: RemoteCdpOptions;
   readonly #proxyBindingId?: string;
   readonly #epochHistory = new Map<number, SemanticNode[]>();
-  readonly #networkMap = new Map<string, EngineNetworkEntry>();
-  readonly #networkOrder: string[] = [];
+  readonly #networkLog = new BoundedNetworkLog();
   readonly #loadWaiters = new Set<() => void>();
   readonly #domLoadWaiters = new Set<() => void>();
   readonly #unlisten: () => void;
@@ -1385,7 +1062,7 @@ export class RemoteCdpPage implements CairnEnginePage {
     if (method === "Network.responseReceived") {
       const reqId = String(params.requestId ?? "");
       if (!reqId) return;
-      const existing = this.#networkMap.get(reqId);
+      const existing = this.#networkLog.get(reqId);
       const status =
         typeof params.response?.status === "number"
           ? params.response.status
@@ -1412,7 +1089,7 @@ export class RemoteCdpPage implements CairnEnginePage {
     if (method === "Network.loadingFinished") {
       const reqId = String(params.requestId ?? "");
       this.#inflightRequests = Math.max(0, this.#inflightRequests - 1);
-      const existing = this.#networkMap.get(reqId);
+      const existing = this.#networkLog.get(reqId);
       if (existing) {
         existing.finished = true;
         if (typeof params.encodedDataLength === "number") {
@@ -1424,7 +1101,7 @@ export class RemoteCdpPage implements CairnEnginePage {
     if (method === "Network.loadingFailed") {
       const reqId = String(params.requestId ?? "");
       this.#inflightRequests = Math.max(0, this.#inflightRequests - 1);
-      const existing = this.#networkMap.get(reqId);
+      const existing = this.#networkLog.get(reqId);
       if (existing) {
         existing.finished = true;
         existing.error = String(params.errorText ?? "loading failed");
@@ -1433,14 +1110,7 @@ export class RemoteCdpPage implements CairnEnginePage {
   }
 
   #recordNetworkEntry(entry: EngineNetworkEntry): void {
-    if (!this.#networkMap.has(entry.id)) {
-      this.#networkOrder.push(entry.id);
-      while (this.#networkOrder.length > MAX_NETWORK_ENTRIES) {
-        const oldest = this.#networkOrder.shift();
-        if (oldest) this.#networkMap.delete(oldest);
-      }
-    }
-    this.#networkMap.set(entry.id, entry);
+    this.#networkLog.record(entry);
   }
 
   async #evalRaw<T = unknown>(expression: string): Promise<T> {
@@ -1603,12 +1273,11 @@ export class RemoteCdpPage implements CairnEnginePage {
   async act(cmd: SemanticActionCommand): Promise<EngineActionOutcome> {
     this.#assertOpen();
     const startedAt = performance.now();
-    const refNum = parseTargetRef(cmd.target);
-    let cssPath: string | undefined;
-    if (refNum !== undefined) {
-      const history = this.#epochHistory.get(this.#epoch);
-      cssPath = history?.find((n) => n.ref === refNum)?.cssPath;
-    }
+    const { refNum, cssPath } = resolveTargetCssPath(
+      cmd.target,
+      this.#epoch,
+      this.#epochHistory,
+    );
 
     const res = await this.#evalRaw<{
       ok: boolean;
@@ -1619,25 +1288,25 @@ export class RemoteCdpPage implements CairnEnginePage {
     );
 
     if (!res?.ok) {
-      return {
-        ok: false,
-        engine: this.engineKind,
-        url: res?.url || this.#lastUrl,
-        epoch: this.#epoch,
-        detail: res?.detail ?? "Action failed",
-        elapsedMs: Math.max(0, Math.round(performance.now() - startedAt)),
-      };
+      return buildActionOutcome(
+        this.engineKind,
+        false,
+        res?.url || this.#lastUrl,
+        this.#epoch,
+        startedAt,
+        res?.detail ?? "Action failed",
+      );
     }
 
     this.#epoch += 1;
     const currentUrl = await this.url().catch(() => res?.url || this.#lastUrl);
-    return {
-      ok: true,
-      engine: this.engineKind,
-      url: currentUrl,
-      epoch: this.#epoch,
-      elapsedMs: Math.max(0, Math.round(performance.now() - startedAt)),
-    };
+    return buildActionOutcome(
+      this.engineKind,
+      true,
+      currentUrl,
+      this.#epoch,
+      startedAt,
+    );
   }
 
   async evaluate<T = unknown>(
@@ -1672,19 +1341,12 @@ export class RemoteCdpPage implements CairnEnginePage {
     limit?: number;
   }): Promise<{ entries: EngineNetworkEntry[] }> {
     this.#assertOpen();
-    const limit = Math.max(1, opts?.limit ?? 100);
-    const ids = this.#networkOrder.slice(-limit);
-    const entries: EngineNetworkEntry[] = [];
-    for (const id of ids) {
-      const item = this.#networkMap.get(id);
-      if (item) entries.push({ ...item });
-    }
-    return { entries };
+    return this.#networkLog.list(opts?.limit ?? 100);
   }
 
   async responseBody(id: string, opts?: { maxBytes?: number }) {
     this.#assertOpen();
-    const entry = this.#networkMap.get(id);
+    const entry = this.#networkLog.get(id);
     const res = await this.#transport
       .call<{
         body?: string;
@@ -1695,38 +1357,13 @@ export class RemoteCdpPage implements CairnEnginePage {
     if (!res || typeof res.body !== "string") {
       return { id, mime: entry?.mime, status: entry?.status };
     }
-
-    let buf = res.base64Encoded
-      ? Buffer.from(res.body, "base64")
-      : Buffer.from(res.body, "utf8");
-    const totalBytes = buf.length;
-    let truncated = false;
-    if (
-      opts?.maxBytes !== undefined &&
-      opts.maxBytes >= 0 &&
-      buf.length > opts.maxBytes
-    ) {
-      buf = buf.subarray(0, opts.maxBytes);
-      truncated = true;
-    }
-    const text = buf.toString("utf8");
-    let json: unknown;
-    if (!truncated && entry?.mime?.toLowerCase().includes("json")) {
-      try {
-        json = JSON.parse(text);
-      } catch {}
-    }
-
-    return {
+    return formatResponseBodyResult(
       id,
-      mime: entry?.mime,
-      status: entry?.status,
-      body: text,
-      text,
-      ...(json !== undefined ? { json } : {}),
-      bytes: totalBytes,
-      truncated,
-    };
+      res.body,
+      Boolean(res.base64Encoded),
+      entry,
+      opts?.maxBytes,
+    );
   }
 
   async inspectEscalation(): Promise<EscalationSentinelResult> {
@@ -1734,17 +1371,12 @@ export class RemoteCdpPage implements CairnEnginePage {
     const raw = await this.#evalRaw<RawDomSnapshotPayload>(
       `(${snapshotDomPageFn.toString()})()`,
     ).catch(() => undefined);
-    const result = evaluateEscalationSignals({
-      url: raw?.url || this.#lastUrl,
-      status: this.#lastStatus,
-      html: raw?.cleanText || "",
-    });
-    return {
-      ...result,
-      recommendedTarget: result.shouldEscalate
-        ? result.recommendedTarget
-        : "remote-cdp",
-    };
+    return buildEscalationOutcome(
+      raw?.url || this.#lastUrl,
+      this.#lastStatus,
+      raw?.cleanText || "",
+      "remote-cdp",
+    );
   }
 
   async dehydrate(): Promise<PortableSessionBundle> {
@@ -1756,49 +1388,41 @@ export class RemoteCdpPage implements CairnEnginePage {
     const currentUrl = extracted?.url || this.#lastUrl;
     const title = extracted?.title || this.#lastTitle;
 
-    let rawCookies: unknown[] = [];
-    try {
-      const netRes = await this.#transport.call<{ cookies?: unknown[] }>(
-        "Network.getAllCookies",
-        {},
-        this.#sessionId,
-      );
-      if (Array.isArray(netRes?.cookies)) {
-        rawCookies = netRes.cookies;
-      }
-    } catch {}
-    if (rawCookies.length === 0) {
-      try {
-        const storageRes = await this.#transport.call<{ cookies?: unknown[] }>(
-          "Storage.getCookies",
-          { browserContextId: this.#context.browserContextId },
-        );
-        if (Array.isArray(storageRes?.cookies)) {
-          rawCookies = storageRes.cookies;
-        }
-      } catch {
-        try {
-          const fallbackRes = await this.#transport.call<{
-            cookies?: unknown[];
-          }>("Storage.getCookies", {}, this.#sessionId);
-          if (Array.isArray(fallbackRes?.cookies)) {
-            rawCookies = fallbackRes.cookies;
-          }
-        } catch {}
-      }
-    }
-    if (rawCookies.length === 0 && currentUrl.startsWith("http")) {
-      try {
-        const urlCookies = await this.#transport.call<{ cookies?: unknown[] }>(
-          "Network.getCookies",
-          { urls: [currentUrl] },
-          this.#sessionId,
-        );
-        if (Array.isArray(urlCookies?.cookies)) {
-          rawCookies = urlCookies.cookies;
-        }
-      } catch {}
-    }
+    let rawCookies = await readFirstNonEmptyCookies([
+      async () =>
+        (
+          await this.#transport.call<{ cookies?: unknown[] }>(
+            "Network.getAllCookies",
+            {},
+            this.#sessionId,
+          )
+        )?.cookies,
+      async () =>
+        (
+          await this.#transport.call<{ cookies?: unknown[] }>(
+            "Storage.getCookies",
+            { browserContextId: this.#context.browserContextId },
+          )
+        )?.cookies,
+      async () =>
+        (
+          await this.#transport.call<{ cookies?: unknown[] }>(
+            "Storage.getCookies",
+            {},
+            this.#sessionId,
+          )
+        )?.cookies,
+      async () =>
+        currentUrl.startsWith("http")
+          ? (
+              await this.#transport.call<{ cookies?: unknown[] }>(
+                "Network.getCookies",
+                { urls: [currentUrl] },
+                this.#sessionId,
+              )
+            )?.cookies
+          : undefined,
+    ]);
     if (rawCookies.length === 0) {
       rawCookies = parseDocumentCookieFallback(
         extracted?.documentCookie || "",
@@ -1806,141 +1430,38 @@ export class RemoteCdpPage implements CairnEnginePage {
       );
     }
 
-    const { cookies } = normalizeCookieBundle(rawCookies);
-
-    let storage: StorageState = { version: 1, origins: [] };
-    if (
-      extracted?.origin &&
-      (extracted.origin.startsWith("http://") ||
-        extracted.origin.startsWith("https://"))
-    ) {
-      const validated = validateStorageState({
-        version: 1,
-        origins: [
-          {
-            origin: extracted.origin,
-            localStorage: extracted.localStorage ?? [],
-            ...(extracted.sessionStorage?.length
-              ? { sessionStorage: extracted.sessionStorage }
-              : {}),
-          },
-        ],
-      });
-      if (validated.state) {
-        storage = validated.state;
-      }
-    }
-
-    return {
-      schemaVersion: "1.0",
+    return assemblePortableSessionBundle({
       sourceEngine: this.engineKind,
-      timestampMs: Date.now(),
       currentUrl,
-      ...(extracted?.referrer ? { referrer: extracted.referrer } : {}),
-      ...(this.#proxyBindingId ? { proxyBindingId: this.#proxyBindingId } : {}),
-      historyStack: [{ url: currentUrl, title }],
-      viewport: extracted?.viewport ?? {
-        width: 1280,
-        height: 720,
-        deviceScaleFactor: 1,
-        userAgent: "",
-      },
-      cookies,
-      storage,
-      ephemeralDomDraft: extracted?.ephemeralDomDraft ?? {
-        scrollPosition: { x: 0, y: 0 },
-        dirtyInputs: [],
-      },
-      taintManifest: [],
-    };
+      title,
+      rawCookies,
+      extracted,
+      proxyBindingId: this.#proxyBindingId,
+    });
   }
 
   async hydrate(bundle: PortableSessionBundle): Promise<void> {
     this.#assertOpen();
-    if (!bundle || bundle.schemaVersion !== "1.0") {
-      throw new Error(
-        `Unsupported PortableSessionBundle schemaVersion: ${String((bundle as any)?.schemaVersion)}`,
-      );
-    }
-
-    const parsedUrl = assertNavigationUrl(
-      bundle.currentUrl,
-      this.#options,
-      false,
+    const { parsedUrl, storageState } = validateHydrationBundle(bundle, (u) =>
+      assertNavigationUrl(u, this.#options, false),
     );
-    const validatedStorage = validateStorageState(bundle.storage);
-    if (!validatedStorage.state) {
-      throw new Error(
-        `Invalid storage state in bundle: ${validatedStorage.errors.join("; ")}`,
-      );
-    }
 
     const cdpCookies = sanitizeCookiesForCdp(
       bundle.cookies ?? [],
       parsedUrl.href,
     );
-    const { script } = buildStorageInjectorScript(
-      validatedStorage.state,
-      parsedUrl.href,
-    );
+    const { script } = buildStorageInjectorScript(storageState, parsedUrl.href);
 
-    if (cdpCookies.length > 0) {
-      try {
-        await this.#transport.call(
-          "Network.setCookies",
-          { cookies: cdpCookies },
-          this.#sessionId,
-        );
-      } catch {
-        await this.#transport.call(
-          "Storage.setCookies",
-          { cookies: cdpCookies },
-          this.#sessionId,
-        );
-      }
-    }
+    await injectCdpCookiesAndPreJs({
+      cdpCall: (method, params) =>
+        this.#transport.call(method, params, this.#sessionId),
+      cdpCookies: cdpCookies as unknown as Record<string, unknown>[],
+      preJsScript: script,
+      navigateFn: () => this.navigate(parsedUrl.href, { waitUntil: "load" }),
+    });
 
-    let scriptIdentifier: string | undefined;
-    if (script) {
-      const reg = await this.#transport.call<{ identifier?: string }>(
-        "Page.addScriptToEvaluateOnNewDocument",
-        { source: script },
-        this.#sessionId,
-      );
-      if (typeof reg?.identifier === "string" && reg.identifier.length > 0) {
-        scriptIdentifier = reg.identifier;
-      }
-    }
-
-    try {
-      await this.navigate(parsedUrl.href, { waitUntil: "load" });
-    } finally {
-      if (scriptIdentifier) {
-        await this.#transport
-          .call(
-            "Page.removeScriptToEvaluateOnNewDocument",
-            { identifier: scriptIdentifier },
-            this.#sessionId,
-          )
-          .catch(() => {});
-      }
-    }
-
-    const draft = bundle.ephemeralDomDraft;
-    if (
-      draft &&
-      (draft.dirtyInputs?.length > 0 ||
-        draft.focusedSelector ||
-        draft.scrollPosition?.x ||
-        draft.scrollPosition?.y)
-    ) {
-      const boundedDraft: EphemeralDomDraft = {
-        scrollPosition: draft.scrollPosition ?? { x: 0, y: 0 },
-        ...(draft.focusedSelector
-          ? { focusedSelector: draft.focusedSelector }
-          : {}),
-        dirtyInputs: (draft.dirtyInputs ?? []).slice(0, MAX_DIRTY_INPUTS),
-      };
+    const boundedDraft = toBoundedDomDraft(bundle.ephemeralDomDraft);
+    if (boundedDraft) {
       await this.#evalRaw(
         `(${replayDomDraftScriptFn.toString()})(${JSON.stringify(boundedDraft)})`,
       );
@@ -2064,15 +1585,7 @@ export class RemoteCdpContext implements CairnEngineContext {
       proxyBindingId: this.#ctxOptions?.proxyBindingId,
     });
     this.#pages.set(pageId, page);
-
-    if (url) {
-      try {
-        await page.navigate(url);
-      } catch (err) {
-        await page.close().catch(() => {});
-        throw err;
-      }
-    }
+    await navigateNewPageOrClose(page, url);
     return page;
   }
 
@@ -2081,26 +1594,11 @@ export class RemoteCdpContext implements CairnEngineContext {
   }
 
   async exportBundle(pageId?: string): Promise<PortableSessionBundle> {
-    const target = pageId
-      ? this.#pages.get(pageId)
-      : this.#pages.values().next().value;
-    if (!target) {
-      throw new Error(
-        `RemoteCdpContext.exportBundle: page not found (${pageId ?? "default"})`,
-      );
-    }
-    return target.dehydrate();
+    return exportContextBundle(this.#pages, "RemoteCdpContext", pageId);
   }
 
   async importBundle(bundle: PortableSessionBundle): Promise<RemoteCdpPage> {
-    const page = await this.newPage();
-    try {
-      await page.hydrate(bundle);
-      return page;
-    } catch (err) {
-      await page.close().catch(() => {});
-      throw err;
-    }
+    return importContextBundle<RemoteCdpPage>(this, bundle);
   }
 
   async close(): Promise<void> {
@@ -2326,14 +1824,7 @@ export class RemoteCdpEngine implements CairnEngine {
   async dispose(): Promise<void> {
     if (this.#disposed) return;
     this.#disposed = true;
-    const contexts = Array.from(this.#contexts.values());
-    for (const ctx of contexts) {
-      await ctx.close().catch(() => {});
-    }
-    this.#contexts.clear();
-    if (this.#transport) {
-      await this.#transport.close().catch(() => {});
-      this.#transport = null;
-    }
+    await disposeEngineContexts(this.#contexts, this.#transport);
+    this.#transport = null;
   }
 }
