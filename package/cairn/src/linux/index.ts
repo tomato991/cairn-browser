@@ -51,6 +51,7 @@ export type HomeTelemetry = {
   chrome?: string;
   sessions?: number;
   uptime?: string;
+  shell?: "app";
 };
 
 function homeQuery(telemetry: HomeTelemetry): string {
@@ -62,7 +63,23 @@ function homeQuery(telemetry: HomeTelemetry): string {
     params.set("sessions", String(telemetry.sessions));
   const uptime = telemetry.uptime?.trim();
   if (uptime) params.set("uptime", uptime);
+  if (telemetry.shell) params.set("shell", telemetry.shell);
   return `?${params.toString()}`;
+}
+
+export type OpenMode = "auto" | "app" | "browser";
+
+/** Resolve window presentation mode: CAIRN_OPEN_MODE > EGO_OPEN_MODE > "auto". */
+export function resolveOpenMode(
+  env: NodeJS.ProcessEnv = process.env,
+): OpenMode {
+  const raw = (
+    env.CAIRN_OPEN_MODE?.trim() ||
+    env.EGO_OPEN_MODE?.trim() ||
+    "auto"
+  ).toLowerCase();
+  if (raw === "app" || raw === "browser") return raw;
+  return "auto";
 }
 
 /**
@@ -212,6 +229,10 @@ export async function openLinuxWindow(
         }
       }
     }
+    const mode = resolveOpenMode(env);
+    const isHome = !url?.trim() && Boolean(homeUrl(env));
+    const useAppShell =
+      !client.headless && (mode === "app" || (mode === "auto" && isHome));
     let target: string;
     if (url?.trim()) target = openTargetUrl(url);
     else if (homeUrl(env)) {
@@ -224,9 +245,20 @@ export async function openLinuxWindow(
         uptime: client.startedAt
           ? formatUptime(Date.now() - client.startedAt)
           : undefined,
+        shell: useAppShell ? "app" : undefined,
       });
     } else target = "about:blank";
-    const tab = await client.call("createTab", space.id, [target]);
+    let tab: { targetId?: string } | undefined;
+    if (useAppShell) {
+      try {
+        tab = await client.call("openAppWindow", space.id, [target]);
+      } catch (error: any) {
+        if (error?.error_code !== "EGO_INVALID_ARGUMENT") throw error;
+        tab = await client.call("createTab", space.id, [target]);
+      }
+    } else {
+      tab = await client.call("createTab", space.id, [target]);
+    }
     setWindowIcon(Boolean(client.headless), env);
     if (created) {
       // A fresh space comes with a placeholder tab; close it so the menu opens

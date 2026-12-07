@@ -2,10 +2,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EventEmitter } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LinuxHost } from "../../dist/src/linux/host.js";
+import { homeUrl } from "../../dist/src/linux/assets.js";
 function fixture(headless = false, stateDir = "") {
   const calls = [];
   const targets = [];
@@ -902,5 +904,122 @@ test("memory >= 120% quota reclaims only >=60s idle background tabs, preserves a
     if (savedQuotaEnv === undefined) delete process.env.EGO_QUOTA;
     else process.env.EGO_QUOTA = savedQuotaEnv;
     await rm(stateDir, { recursive: true, force: true });
+  }
+});
+
+test("openAppWindow validates schemes, falls back headless, and opens shared app shell when headed", async () => {
+  const headless = fixture(true);
+  const hSpace = await headless.call(headless.a, "createTaskSpace", null, [
+    "Cairn",
+    { isolation: "shared" },
+  ]);
+  for (const bad of ["javascript:alert(1)", "data:text/html,x", "-bad", 123]) {
+    await assert.rejects(
+      headless.call(headless.a, "openAppWindow", hSpace.id, [bad]),
+      { error_code: "EGO_INVALID_ARGUMENT" },
+    );
+  }
+  const hRes = await headless.call(headless.a, "openAppWindow", hSpace.id, [
+    "https://example.com",
+  ]);
+  assert.equal(hRes.mode, "browser");
+  assert.ok(hRes.targetId);
+
+  const dir = await mkdtemp(join(tmpdir(), "cairn-host-app-"));
+  try {
+    const okBin = join(dir, "chrome-ok");
+    const launchedFlag = join(dir, "launched");
+    await writeFile(okBin, `#!/bin/sh\ntouch "${launchedFlag}"\nexit 0\n`);
+    await chmod(okBin, 0o755);
+
+    const targets = [];
+    const attachedTargets = [];
+    let seq = 0;
+    const chrome = {
+      headless: false,
+      binary: okBin,
+      profileDir: join(dir, "profile"),
+      bridge: {
+        async call(method, params = {}) {
+          if (method === "Target.createBrowserContext")
+            return { browserContextId: `ctx-${++seq}` };
+          if (method === "Target.createTarget") {
+            const target = {
+              targetId: `tab-${++seq}`,
+              browserContextId: params.browserContextId,
+              url: params.url,
+              type: "page",
+            };
+            targets.push(target);
+            return { targetId: target.targetId };
+          }
+          if (method === "Target.getTargets") {
+            if (
+              existsSync(launchedFlag) &&
+              !targets.some((t) => t.targetId === "app-win-1")
+            ) {
+              targets.push({
+                targetId: "app-win-1",
+                browserContextId: "default-ctx",
+                type: "page",
+                url: "https://example.com/app",
+              });
+            }
+            return { targetInfos: targets };
+          }
+          if (method === "Target.attachToTarget") {
+            attachedTargets.push(params.targetId);
+            return { sessionId: `session-${++seq}` };
+          }
+          return {};
+        },
+      },
+    };
+    const host = new LinuxHost(chrome, "");
+    const socket = new EventEmitter();
+    socket.write = () => {};
+    socket.destroyed = false;
+    const client = host.add(socket);
+    const call = (method, spaceId = null, args = []) =>
+      host.enqueue(client, { method, spaceId, args });
+
+    const shared = await call("createTaskSpace", null, [
+      "Cairn",
+      { isolation: "shared" },
+    ]);
+    const opened = await call("openAppWindow", shared.id, [
+      "https://example.com/app",
+    ]);
+    assert.deepEqual(opened, { targetId: "app-win-1", mode: "app" });
+
+    // Shared-context home.html tabs report Chrome's real default browserContextId
+    // rather than ""; Target.targetInfoChanged must still attach AX/Page events.
+    const home = homeUrl();
+    assert.ok(home);
+    chrome.bridge.onEvent({
+      method: "Target.targetInfoChanged",
+      params: {
+        targetInfo: {
+          targetId: "shared-home-1",
+          browserContextId: "default-ctx",
+          type: "page",
+          url: `${home}?shell=app&theme=dark`,
+        },
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.ok(attachedTargets.includes("shared-home-1"));
+
+    const failBin = join(dir, "chrome-fail");
+    await writeFile(failBin, "#!/bin/sh\nexit 1\n");
+    await chmod(failBin, 0o755);
+    chrome.binary = failBin;
+    const fallback = await call("openAppWindow", shared.id, [
+      "https://example.com/fallback",
+    ]);
+    assert.equal(fallback.mode, "browser");
+    assert.ok(fallback.targetId);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });

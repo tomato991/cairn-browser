@@ -3,13 +3,17 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { openLinuxWindow, openTargetUrl } from "../../dist/src/linux/index.js";
+import {
+  openLinuxWindow,
+  openTargetUrl,
+  resolveOpenMode,
+} from "../../dist/src/linux/index.js";
 import { runMain } from "../../dist/src/run.js";
 
 function fixture(spaces = [], options = {}) {
   const calls = [];
   const client = {
-    headless: true,
+    headless: options.headless ?? true,
     chromeVersion: "158.0.8127.36",
     startedAt: Date.now() - 65_000,
     async call(method, spaceId, args) {
@@ -31,6 +35,10 @@ function fixture(spaces = [], options = {}) {
         return { id: 42, name: "Cairn", ownership: "agent", isolation };
       }
       if (method === "closeTaskSpace") return `${spaceId} task space closed.`;
+      if (method === "openAppWindow") {
+        if (options.openAppWindowError) throw options.openAppWindowError;
+        return { targetId: "app-1", mode: "app" };
+      }
       if (method === "createTab") return { targetId: "tab-1" };
       if (method === "listTabs") {
         if (options.tabsBySpace && spaceId in options.tabsBySpace)
@@ -377,4 +385,78 @@ test("open rejects extra arguments before starting a host", async () => {
   });
   assert.equal(code, 2);
   assert.match(stderr, /cairn open \[URL\]/);
+});
+
+test("resolveOpenMode honors CAIRN_OPEN_MODE > EGO_OPEN_MODE > auto", () => {
+  assert.equal(resolveOpenMode({}), "auto");
+  assert.equal(resolveOpenMode({ EGO_OPEN_MODE: "app" }), "app");
+  assert.equal(
+    resolveOpenMode({ CAIRN_OPEN_MODE: "browser", EGO_OPEN_MODE: "app" }),
+    "browser",
+  );
+  assert.equal(resolveOpenMode({ CAIRN_OPEN_MODE: "invalid" }), "auto");
+});
+
+test("headed open routes home to openAppWindow with shell=app and respects mode overrides", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "cairn-open-headed-"));
+  const shared = [
+    { id: 7, name: "Cairn", ownership: "agent", isolation: "shared" },
+  ];
+  try {
+    const homeAuto = fixture(shared, { headless: false });
+    await openLinuxWindow(undefined, homeAuto.connect, {
+      EGO_LINUX_STATE_DIR: directory,
+    });
+    const appCall = homeAuto.calls.find((c) => c.method === "openAppWindow");
+    assert.ok(appCall);
+    assert.equal(new URL(appCall.args[0]).searchParams.get("shell"), "app");
+
+    const homeBrowser = fixture(shared, { headless: false });
+    await openLinuxWindow(undefined, homeBrowser.connect, {
+      EGO_LINUX_STATE_DIR: directory,
+      CAIRN_OPEN_MODE: "browser",
+    });
+    const tabCall = homeBrowser.calls.find((c) => c.method === "createTab");
+    assert.ok(tabCall);
+    assert.equal(new URL(tabCall.args[0]).searchParams.has("shell"), false);
+    assert.ok(!homeBrowser.calls.some((c) => c.method === "openAppWindow"));
+
+    const extAuto = fixture(shared, { headless: false });
+    await openLinuxWindow("example.com", extAuto.connect, {
+      EGO_LINUX_STATE_DIR: directory,
+    });
+    assert.deepEqual(
+      extAuto.calls.filter((c) => c.method === "createTab").map((c) => c.args),
+      [["https://example.com"]],
+    );
+
+    const extApp = fixture(shared, { headless: false });
+    await openLinuxWindow("example.com", extApp.connect, {
+      EGO_LINUX_STATE_DIR: directory,
+      CAIRN_OPEN_MODE: "app",
+    });
+    assert.deepEqual(
+      extApp.calls
+        .filter((c) => c.method === "openAppWindow")
+        .map((c) => c.args),
+      [["https://example.com"]],
+    );
+
+    const oldHostErr = Object.assign(new Error("unknown method"), {
+      error_code: "EGO_INVALID_ARGUMENT",
+    });
+    const fallback = fixture(shared, {
+      headless: false,
+      openAppWindowError: oldHostErr,
+    });
+    await openLinuxWindow(undefined, fallback.connect, {
+      EGO_LINUX_STATE_DIR: directory,
+    });
+    assert.deepEqual(
+      fallback.calls.map((c) => c.method),
+      ["listTaskSpaces", "openAppWindow", "createTab", "close"],
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true }).catch(() => {});
+  }
 });

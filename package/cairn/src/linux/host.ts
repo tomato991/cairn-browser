@@ -47,7 +47,9 @@ import {
 import {
   classifyChromeBinary,
   clearStaleSingleton,
+  isSafeWindowUrl,
   launchChrome,
+  openChromeAppWindow,
   type ChromeInstance,
 } from "./launcher.js";
 import { BrowserWatchdog, RestartPolicy, SupervisorLog } from "./supervisor.js";
@@ -127,6 +129,24 @@ import {
 } from "../security/policy.js";
 import { AuditLog, redactPath } from "../security/audit.js";
 import { runtimeStateDir } from "../env.js";
+
+export function isBundledHomeUrl(
+  url: unknown,
+  home: string | undefined,
+): boolean {
+  if (typeof url !== "string" || !url || !home) return false;
+  try {
+    const target = new URL(url);
+    const base = new URL(home);
+    return (
+      target.protocol === base.protocol &&
+      target.host === base.host &&
+      target.pathname === base.pathname
+    );
+  } catch {
+    return false;
+  }
+}
 
 export type SpaceRequestKind = "read" | "write";
 export type SpacePriority = "interactive" | "normal" | "bulk";
@@ -955,9 +975,17 @@ export class LinuxHost {
     let space = info.browserContextId
       ? this.spaces.findByContext(info.browserContextId)
       : undefined;
-    if (!space && info.openerId) {
-      const owner = this.tabOwner.get(info.openerId);
-      if (owner !== undefined) space = this.spaces.require(owner, false);
+    if (!space) {
+      const owner =
+        this.tabOwner.get(info.targetId) ??
+        (info.openerId ? this.tabOwner.get(info.openerId) : undefined);
+      if (owner !== undefined) {
+        try {
+          space = this.spaces.require(owner, false);
+        } catch {
+          space = undefined;
+        }
+      }
     }
     if (!space && this.currentChromeId !== DEFAULT_PROFILE)
       space = this.spaces
@@ -1069,6 +1097,84 @@ export class LinuxHost {
     this.persistSoon();
   }
 
+  private async createBrowserTabTarget(
+    space: { id: number; isolation?: string; browserContextId: string },
+    url: string,
+  ): Promise<{ targetId: string }> {
+    const result = await this.chrome.bridge.call("Target.createTarget", {
+      url,
+      ...(space.isolation === "shared"
+        ? {}
+        : { browserContextId: space.browserContextId }),
+    });
+    if (space.isolation === "shared")
+      this.tabOwner.set(result.targetId, space.id);
+    this.active.set(space.id, result.targetId);
+    this.touchTab(result.targetId);
+    this.persistSoon();
+    return result;
+  }
+
+  private async openSharedAppTarget(
+    url: string,
+  ): Promise<{ targetId: string; info: any } | undefined> {
+    if (!this.chrome.profileDir || !this.chrome.binary) return undefined;
+    const knownIds = new Set<string>();
+    for (const [id, info] of this.targets) {
+      if (info?.type === "page") knownIds.add(id);
+    }
+    const before = await this.chrome.bridge
+      .call("Target.getTargets", {})
+      .catch(() => undefined);
+    for (const info of before?.targetInfos ?? []) {
+      if (info?.type === "page" && info.targetId) knownIds.add(info.targetId);
+    }
+    try {
+      await openChromeAppWindow(
+        this.chrome.binary,
+        this.chrome.profileDir,
+        url,
+      );
+    } catch {
+      return undefined;
+    }
+    const home = homeUrl();
+    const pickNewTarget = (candidates: Iterable<any>) => {
+      let fallback: any;
+      for (const info of candidates) {
+        if (
+          info?.type !== "page" ||
+          !info.targetId ||
+          knownIds.has(info.targetId)
+        )
+          continue;
+        if (info.url === url || isBundledHomeUrl(info.url, home)) return info;
+        fallback ??= info;
+      }
+      return fallback;
+    };
+    const deadline = Date.now() + 2500;
+    while (Date.now() <= deadline) {
+      let found = pickNewTarget(this.targets.values());
+      if (!found) {
+        const res = await this.chrome.bridge
+          .call("Target.getTargets", {})
+          .catch(() => undefined);
+        const list = res?.targetInfos ?? [];
+        for (const info of list) {
+          if (info?.targetId) {
+            this.targets.set(info.targetId, info);
+            this.targetChrome.set(info.targetId, this.currentChromeId);
+          }
+        }
+        found = pickNewTarget(list);
+      }
+      if (found) return { targetId: found.targetId, info: found };
+      await new Promise<void>((resolve) => setTimeout(resolve, 50));
+    }
+    return undefined;
+  }
+
   private async recreateSpaces(spaces: PersistedSpace[]): Promise<{
     mapping: Record<string, string>;
   }> {
@@ -1139,34 +1245,54 @@ export class LinuxHost {
             .sort((a, b) => a.ordinal - b.ordinal)
             .slice(0, 20)) {
             try {
+              const tabUrl = tab.url || "about:blank";
+              const restoreAsAppShell =
+                !this.chrome.headless &&
+                Boolean(this.chrome.profileDir) &&
+                saved.isolation === "shared" &&
+                isBundledHomeUrl(tabUrl, homeUrl()) &&
+                (() => {
+                  try {
+                    return new URL(tabUrl).searchParams.get("shell") === "app";
+                  } catch {
+                    return false;
+                  }
+                })();
+              const appTarget = restoreAsAppShell
+                ? await this.openSharedAppTarget(tabUrl)
+                : undefined;
               const createTarget = () =>
                 this.chrome.bridge.call(
                   "Target.createTarget",
                   {
-                    url: tab.url || "about:blank",
+                    url: tabUrl,
                     ...(browserContextId ? { browserContextId } : {}),
                   },
                   undefined,
                   10_000,
                 );
-              const created = profileInstance
-                ? await this.chromeContext.run(
-                    {
-                      chrome: profileInstance.chrome,
-                      chromeId: saved.profileId!,
-                    },
-                    createTarget,
-                  )
-                : await createTarget();
+              const created = appTarget
+                ? { targetId: appTarget.targetId }
+                : profileInstance
+                  ? await this.chromeContext.run(
+                      {
+                        chrome: profileInstance.chrome,
+                        chromeId: saved.profileId!,
+                      },
+                      createTarget,
+                    )
+                  : await createTarget();
               if (created?.targetId) {
                 mapping[tab.targetId] = created.targetId;
                 if (profileInstance)
                   this.targetChrome.set(created.targetId, saved.profileId!);
                 if (saved.isolation === "shared")
                   this.tabOwner.set(created.targetId, saved.id);
+                if (appTarget)
+                  void this.attachAx(created.targetId).catch(() => {});
                 tabs.set(created.targetId, {
                   ordinal: tab.ordinal,
-                  url: tab.url || "about:blank",
+                  url: tabUrl,
                   title: tab.title || "",
                 });
                 this.touchTab(created.targetId);
@@ -1881,13 +2007,18 @@ export class LinuxHost {
         }
       }
     }
-    if (event.method === "Target.targetCreated") {
-      if (
-        info?.type === "page" &&
-        this.spaces.findByContext(info.browserContextId) &&
-        this.prewarm
-      )
-        void this.attachAx(info.targetId).catch(() => {});
+    if (
+      event.method === "Target.targetCreated" ||
+      event.method === "Target.targetInfoChanged"
+    ) {
+      if (info?.type === "page" && !this.axSessions.has(info.targetId)) {
+        const shouldAttach =
+          (event.method === "Target.targetCreated" &&
+            Boolean(this.spaces.findByContext(info.browserContextId)) &&
+            this.prewarm) ||
+          isBundledHomeUrl(info.url, homeUrl());
+        if (shouldAttach) void this.attachAx(info.targetId).catch(() => {});
+      }
     } else if (event.method === "Target.detachedFromTarget") {
       for (const [targetId, sessionId] of this.axSessions)
         if (sessionId === event.params.sessionId) {
@@ -4728,18 +4859,35 @@ export class LinuxHost {
         const space = this.spaces.require(spaceId);
         if (typeof args[0] !== "string") invalid("Tab URL must be a string");
         await this.enforceQuota(spaceId, "tabs");
-        const result = await this.chrome.bridge.call("Target.createTarget", {
-          url: args[0],
-          ...(space.isolation === "shared"
-            ? {}
-            : { browserContextId: space.browserContextId }),
-        });
-        if (space.isolation === "shared")
-          this.tabOwner.set(result.targetId, spaceId);
-        this.active.set(spaceId, result.targetId);
-        this.touchTab(result.targetId);
-        this.persistSoon();
-        return result;
+        return this.createBrowserTabTarget(space, args[0]);
+      }
+      case "openAppWindow": {
+        const space = this.spaces.require(spaceId);
+        if (typeof args[0] !== "string" || !isSafeWindowUrl(args[0])) {
+          invalid(
+            "App window URL must use http://, https://, file://, or about:blank",
+          );
+        }
+        const url = args[0];
+        await this.enforceQuota(spaceId, "tabs");
+        if (
+          !this.chrome.headless &&
+          this.chrome.profileDir &&
+          space.isolation === "shared"
+        ) {
+          const appTarget = await this.openSharedAppTarget(url);
+          if (appTarget) {
+            this.tabOwner.set(appTarget.targetId, spaceId);
+            this.active.set(spaceId, appTarget.targetId);
+            this.touchTab(appTarget.targetId);
+            this.noteTarget(appTarget.info);
+            void this.attachAx(appTarget.targetId).catch(() => {});
+            this.persistSoon();
+            return { targetId: appTarget.targetId, mode: "app" };
+          }
+        }
+        const result = await this.createBrowserTabTarget(space, url);
+        return { targetId: result.targetId, mode: "browser" };
       }
       case "cdp": {
         const epoch = this.epochs.get(spaceId) ?? 0;

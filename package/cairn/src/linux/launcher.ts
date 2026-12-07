@@ -3,7 +3,17 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createConnection } from "node:net";
 import { accessSync, constants, readdirSync } from "node:fs";
-import { mkdir, mkdtemp, readlink, rm, unlink } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readlink,
+  rename,
+  rm,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, isAbsolute } from "node:path";
 import type { Readable, Writable } from "node:stream";
@@ -148,7 +158,171 @@ export interface ChromeInstance {
   headless: boolean;
   /** Absolute path of the executable that was actually launched. */
   binary: string;
+  /** Chrome user-data-dir path for this instance. */
+  profileDir?: string;
   close(): Promise<void>;
+}
+
+/** Chrome declutter flags and preference seeding are on by default; =0 disables. */
+export function declutterEnabled(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return (
+    (env.CAIRN_CHROME_DECLUTTER ?? env.EGO_CHROME_DECLUTTER ?? "1") !== "0"
+  );
+}
+
+export const CHROME_DECLUTTER_PREFS = {
+  bookmark_bar: { show_on_all_tabs: false },
+  credentials_enable_service: false,
+  credentials_enable_autosignin: false,
+  autofill: { profile_enabled: false, credit_card_enabled: false },
+  translate: { enabled: false },
+  signin: { allowed: false, allowed_on_next_startup: false },
+  browser: { has_seen_welcome_page: true, check_default_browser: false },
+  profile: {
+    exit_type: "Normal",
+    exited_cleanly: true,
+    password_manager_leak_detection: false,
+  },
+} as const;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function deepMergePrefs(
+  target: Record<string, unknown>,
+  overlay: Record<string, unknown>,
+): Record<string, unknown> {
+  const result: Record<string, unknown> = { ...target };
+  for (const [key, value] of Object.entries(overlay)) {
+    if (isPlainObject(value) && isPlainObject(result[key])) {
+      result[key] = deepMergePrefs(result[key], value);
+    } else {
+      result[key] = isPlainObject(value) ? deepMergePrefs({}, value) : value;
+    }
+  }
+  return result;
+}
+
+/**
+ * Atomically seed Chrome Default/Preferences with declutter settings without
+ * clobbering extensions, browser.theme, browser.window_placement, or
+ * profile.content_settings.
+ */
+export async function seedChromePreferences(
+  profileDir: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  if (!declutterEnabled(env)) return;
+  const defaultDir = join(profileDir, "Default");
+  await mkdir(defaultDir, { recursive: true, mode: 0o700 });
+  const prefsPath = join(defaultDir, "Preferences");
+  let existing: Record<string, unknown> = {};
+  try {
+    const raw = await readFile(prefsPath, "utf8");
+    const parsed: unknown = JSON.parse(raw);
+    if (isPlainObject(parsed)) existing = parsed;
+  } catch {
+    // Missing or malformed Preferences JSON is non-fatal; seed a clean object.
+  }
+  const merged = deepMergePrefs(
+    existing,
+    CHROME_DECLUTTER_PREFS as unknown as Record<string, unknown>,
+  );
+  const tmpPath = join(
+    defaultDir,
+    `.Preferences.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`,
+  );
+  try {
+    await writeFile(tmpPath, JSON.stringify(merged, null, 2) + "\n", {
+      mode: 0o600,
+    });
+    await chmod(tmpPath, 0o600);
+    await rename(tmpPath, prefsPath);
+  } catch (error) {
+    await unlink(tmpPath).catch(() => {});
+    throw error;
+  }
+}
+
+export function isSafeWindowUrl(url: unknown): url is string {
+  if (typeof url !== "string" || !url || url.startsWith("-")) return false;
+  if (/[\r\n\0]/.test(url)) return false;
+  if (url === "about:blank") return true;
+  if (!/^(?:https?|file):\/\//i.test(url)) return false;
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === "http:" ||
+      parsed.protocol === "https:" ||
+      parsed.protocol === "file:"
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Ask the running Chrome session (matching `profileDir`) to open an App-Shell
+ * window (`--app=<url>`) with `WM_CLASS=Cairn`.
+ */
+export function openChromeAppWindow(
+  binary: string,
+  profileDir: string,
+  url: string,
+  env: NodeJS.ProcessEnv = process.env,
+  timeoutMs = 5000,
+): Promise<void> {
+  if (!isSafeWindowUrl(url)) {
+    return Promise.reject(
+      new Error(
+        "Refusing invalid app window URL; expected http://, https://, file://, or about:blank",
+      ),
+    );
+  }
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      binary,
+      [`--user-data-dir=${profileDir}`, "--class=Cairn", `--app=${url}`],
+      { stdio: ["ignore", "pipe", "pipe"], env },
+    );
+    let stderr = "";
+    let settled = false;
+    child.stdout?.on("data", () => {});
+    child.stderr?.on("data", (chunk) => {
+      stderr = (stderr + chunk).slice(-2000);
+    });
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill("SIGTERM");
+      reject(new Error(`openChromeAppWindow timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+    timer.unref?.();
+    child.once("error", (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.once("exit", (code, signal) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (code === 0) {
+        resolve();
+        return;
+      }
+      const detail = stderr.trim();
+      reject(
+        new Error(
+          `openChromeAppWindow failed (code=${code ?? "null"}, signal=${signal ?? "none"})${detail ? `: ${detail}` : ""}`,
+        ),
+      );
+    });
+  });
 }
 
 // `<-loopback>` must come first: Chrome 158 drops the implicit loopback
@@ -329,6 +503,13 @@ export function chromeArguments(
     "--disable-backgrounding-occluded-windows",
     "--disable-component-update",
     "--disable-domain-reliability",
+    ...(declutterEnabled(env)
+      ? [
+          "--disable-sync",
+          "--disable-session-crashed-bubble",
+          "--disable-features=Translate,LensOverlay,SidePanelPinning,ChromeWhatsNewUI,PasswordManagerOnboarding",
+        ]
+      : []),
     ...(headless
       ? [
           "--headless=new",
@@ -421,6 +602,9 @@ export async function launchChrome(
     await mkdir(profile, { recursive: true, mode: 0o700 });
     await clearStaleSingleton(profile);
   }
+  if (declutterEnabled(env)) {
+    await seedChromePreferences(profile, env);
+  }
   const child = spawn(
     executable,
     chromeArguments(profile, headless, env, detected, {
@@ -470,5 +654,12 @@ export async function launchChrome(
       `Could not start sandboxed Chrome: ${error.message}. ${stderr}`,
     );
   }
-  return { process: child, bridge, headless, binary: executable, close };
+  return {
+    process: child,
+    bridge,
+    headless,
+    binary: executable,
+    profileDir: profile,
+    close,
+  };
 }
