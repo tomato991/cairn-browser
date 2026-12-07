@@ -292,6 +292,7 @@ export interface LayoutComputationResult {
 }
 
 export interface WorkerSpaOptions {
+  isolationMode?: "process" | "thread";
   poolSize?: number;
   maxWorkers?: number;
   maxOldSpaceMb?: number;
