@@ -159,8 +159,12 @@ try {
     ),
   );
   assert.equal(security.foreign.error_code, "EGO_WEB_CONTENTS_UNAVAILABLE");
-  assert.equal(security.escape.id, 1);
-  assert.equal(security.escape.error.error_code, "EGO_CDP_SEND_FAILED");
+  if (security.escape.error_code) {
+    assert.equal(security.escape.error_code, "EGO_POLICY_DENIED");
+  } else {
+    assert.equal(security.escape.id, 1);
+    assert.equal(security.escape.error.error_code, "EGO_CDP_SEND_FAILED");
+  }
   if (headed) {
     const handoff = result(
       await run(
