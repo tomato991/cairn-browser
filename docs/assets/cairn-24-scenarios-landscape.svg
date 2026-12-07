@@ -1,13 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 880" width="1200" height="880" role="img" aria-labelledby="landscape-title landscape-desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1364" width="1200" height="1364" role="img" aria-labelledby="landscape-title landscape-desc">
   <title id="landscape-title">Cairn v1.7.0 24 Real-World Community Playbooks Across 6 Verticals</title>
-  <desc id="landscape-desc">Luminous Obsidian landscape infographic organizing 24 real-world X Chinese and global ego-lite community browser-agent playbooks (S01 through S24) across 6 industry verticals, upgraded with Cairn v1.7.0 Zero-Trust Linux production controls including cairn teleport --domain, cairn schedule, cairn record, cairn export, cairn archive, HostWriteBarrier, and 1,441/1,441 verified tests.</desc>
+  <desc id="landscape-desc">Luminous Obsidian landscape infographic organizing 24 real-world X Chinese and global ego-lite community browser-agent playbooks (S01 through S24) across 6 industry verticals, visualizing 56 color-coded compound Cairn v1.7.0 advantages across Security &amp; Isolation, Speed &amp; Concurrency, Ops/Data/Memory, and Human Control &amp; DOM, including cairn teleport --domain, cairn schedule, cairn record, cairn export, cairn archive, HostWriteBarrier, and 1,441/1,441 verified tests.</desc>
   <defs>
     <radialGradient id="obs-bg" cx="0.26" cy="0.16" r="0.96">
       <stop offset="0%" stop-color="#151C2B" />
       <stop offset="52%" stop-color="#0B0D12" />
       <stop offset="100%" stop-color="#06080D" />
     </radialGradient>
-    <linearGradient id="bevel-stroke" x1="8" y1="8" x2="1192" y2="872" gradientUnits="userSpaceOnUse">
+    <linearGradient id="bevel-stroke" x1="8" y1="8" x2="1192" y2="1356" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.32" />
       <stop offset="30%" stop-color="#38BDF8" stop-opacity="0.46" />
       <stop offset="68%" stop-color="#34D399" stop-opacity="0.20" />
@@ -40,16 +40,16 @@
       <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#94A3B8" stroke-opacity="0.042" stroke-width="1" />
     </pattern>
     <clipPath id="frame-clip">
-      <rect x="8" y="8" width="1184" height="864" rx="22" />
+      <rect x="8" y="8" width="1184" height="1348" rx="22" />
     </clipPath>
   </defs>
 
   <g clip-path="url(#frame-clip)" font-family="'IBM Plex Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif">
-    <rect x="8" y="8" width="1184" height="864" rx="22" fill="url(#obs-bg)" />
-    <rect x="8" y="8" width="1184" height="864" rx="22" fill="url(#subtle-grid)" />
-    <ellipse cx="600" cy="430" rx="560" ry="340" fill="url(#ambient-glow)" />
+    <rect x="8" y="8" width="1184" height="1348" rx="22" fill="url(#obs-bg)" />
+    <rect x="8" y="8" width="1184" height="1348" rx="22" fill="url(#subtle-grid)" />
+    <ellipse cx="600" cy="680" rx="560" ry="520" fill="url(#ambient-glow)" />
 
-    <!-- Header (y=0..92) -->
+    <!-- Header (y=18..86) -->
     <g transform="translate(24, 18)">
       <!-- Cairn Mark -->
       <rect x="0" y="4" width="54" height="54" rx="13" fill="#0B0F19" stroke="url(#bevel-stroke)" stroke-width="1.3" />
@@ -70,248 +70,453 @@
 
       <!-- Title & Subtitle -->
       <text x="68" y="44" fill="#F8FAFC" font-size="21" font-weight="700" letter-spacing="0.2">24 Real-World Community Playbooks Across 6 Verticals</text>
-      <text x="68" y="64" fill="#94A3B8" font-size="12">From X Chinese &amp; Global ego-lite Workflows to Zero-Trust Linux Production (drop-in ego-browser alias)</text>
+      <text x="68" y="64" fill="#94A3B8" font-size="12">Every Case Visualized with Compound Cairn v1.7.0 Zero-Trust, Speed, Ops &amp; Human-Control Advantages</text>
 
       <!-- Right Status Pill -->
       <rect x="896" y="14" width="256" height="34" rx="17" fill="#0A201B" fill-opacity="0.92" stroke="#34D399" stroke-opacity="0.52" stroke-width="1.1" />
       <circle cx="914" cy="31" r="4" fill="#34D399" />
-      <text x="927" y="35" fill="#A7F3D0" font-size="10.8" font-weight="700" letter-spacing="0.45" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">6 VERTICALS  |  8 TOP PICKS</text>
+      <text x="927" y="35" fill="#A7F3D0" font-size="10.8" font-weight="700" letter-spacing="0.45" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">24 CASES  |  56 ADVANTAGE PILLS</text>
     </g>
 
-    <line x1="24" y1="94" x2="1176" y2="94" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1" />
+    <!-- 4-Pillar Color Legend Bar (y=96..126) -->
+    <g>
+      <rect x="205" y="95" width="790" height="32" rx="16" fill="#0B111E" fill-opacity="0.9" stroke="#1E293B" stroke-width="1" />
+      <rect x="223" y="100" width="186" height="22" rx="11" fill="#082431" stroke="#06B6D4" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="234" cy="111" r="3.5" fill="#06B6D4" />
+      <text x="243" y="114.5" fill="#67E8F9" font-size="10.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">SEC: Security &amp; Isolation</text>
+      <rect x="423" y="100" width="180" height="22" rx="11" fill="#291D0A" stroke="#F59E0B" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="434" cy="111" r="3.5" fill="#F59E0B" />
+      <text x="443" y="114.5" fill="#FCD34D" font-size="10.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">SPD: Speed &amp; Concurrency</text>
+      <rect x="617" y="100" width="173" height="22" rx="11" fill="#08261E" stroke="#10B981" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="628" cy="111" r="3.5" fill="#10B981" />
+      <text x="637" y="114.5" fill="#6EE7B7" font-size="10.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">OPS: Ops, Data &amp; Memory</text>
+      <rect x="804" y="100" width="173" height="22" rx="11" fill="#1E1336" stroke="#8B5CF6" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="815" cy="111" r="3.5" fill="#8B5CF6" />
+      <text x="824" y="114.5" fill="#C4B5FD" font-size="10.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">UX: Human Control &amp; DOM</text>
+    </g>
 
-    <!-- =================================================================== -->
-    <!-- ROW 1 (y=108): Card 1 (Cyan) & Card 2 (Emerald)                     -->
-    <!-- =================================================================== -->
+    <line x1="24" y1="136" x2="1176" y2="136" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1" />
 
-    <!-- Card 1: Cyan #38bdf8 -->
-    <g transform="translate(24, 108)">
-      <rect x="0" y="0" width="564" height="216" rx="14" fill="#11141C" fill-opacity="0.95" stroke="#38BDF8" stroke-opacity="0.45" stroke-width="1.25" />
-      <rect x="14" y="14" width="4" height="24" rx="2" fill="#38BDF8" />
-      <text x="26" y="31" fill="#38BDF8" font-size="12.5" font-weight="700" letter-spacing="0.45" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">01 // SOCIAL GROWTH &amp; CREATOR MATRIX (S01-S04)</text>
-      <line x1="14" y1="48" x2="550" y2="48" stroke="#FFFFFF" stroke-opacity="0.08" />
+    <!-- Vertical 01 // SOCIAL GROWTH & CREATOR MATRIX (S01-S04) -->
+    <g transform="translate(24, 146)">
+      <rect x="0" y="0" width="564" height="368" rx="14" fill="#11141C" fill-opacity="0.95" stroke="#38BDF8" stroke-opacity="0.45" stroke-width="1.25" />
+      <rect x="14" y="12" width="4" height="22" rx="2" fill="#38BDF8" />
+      <text x="26" y="28" fill="#38BDF8" font-size="12.5" font-weight="700" letter-spacing="0.45" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">01 // SOCIAL GROWTH &amp; CREATOR MATRIX (S01-S04)</text>
+      <line x1="14" y1="46" x2="550" y2="46" stroke="#FFFFFF" stroke-opacity="0.08" />
 
       <!-- S01 [TOP] -->
-      <rect x="16" y="59" width="36" height="19" rx="5" fill="#0B2235" stroke="#38BDF8" stroke-opacity="0.5" />
-      <text x="34" y="72.5" text-anchor="middle" fill="#7DD3FC" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S01</text>
-      <rect x="58" y="59" width="38" height="19" rx="5" fill="#2A1F0B" stroke="#FBBF24" stroke-opacity="0.65" />
-      <text x="77" y="72" text-anchor="middle" fill="#FDE68A" font-size="9.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">TOP</text>
-      <text x="106" y="72.5" fill="#F1F5F9" font-size="11.5" font-weight="600">X Bookmarks -&gt; Local BM25+ / Obsidian Knowledge Vault</text>
+      <rect x="14" y="54" width="536" height="70" rx="10" fill="#172033" stroke="#334155" stroke-width="1" />
+      <rect x="14" y="60" width="2.5" height="58" rx="1.25" fill="#FBBF24" />
+      <rect x="24" y="62" width="36" height="19" rx="5" fill="#0B2235" stroke="#38BDF8" stroke-opacity="0.55" />
+      <text x="42" y="75" text-anchor="middle" fill="#7DD3FC" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S01</text>
+      <text x="68" y="75" fill="#F8FAFC" font-size="11.5" font-weight="700">X Bookmarks -&gt; Local BM25+ / Obsidian Knowledge Vault</text>
+      <rect x="496" y="62" width="44" height="18" rx="4" fill="#2A1F0B" stroke="#FBBF24" stroke-opacity="0.72" />
+      <text x="518" y="74.5" text-anchor="middle" fill="#FDE68A" font-size="9.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">TOP</text>
+      <text x="24" y="104.5" fill="#64748B" font-size="9.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN</text>
+      <rect x="68" y="91" width="134" height="20" rx="10" fill="#082431" stroke="#06B6D4" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="78" cy="101" r="3" fill="#06B6D4" />
+      <text x="86" y="104.5" fill="#67E8F9" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">teleport --domain</text>
+      <rect x="210" y="91" width="71" height="20" rx="10" fill="#291D0A" stroke="#F59E0B" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="220" cy="101" r="3" fill="#F59E0B" />
+      <text x="228" y="104.5" fill="#FCD34D" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">773 tok</text>
+      <rect x="289" y="91" width="108" height="20" rx="10" fill="#08261E" stroke="#10B981" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="299" cy="101" r="3" fill="#10B981" />
+      <text x="307" y="104.5" fill="#6EE7B7" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">archive BM25+</text>
 
       <!-- S02 -->
-      <rect x="16" y="85" width="36" height="19" rx="5" fill="#0B2235" stroke="#38BDF8" stroke-opacity="0.35" />
-      <text x="34" y="98.5" text-anchor="middle" fill="#7DD3FC" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S02</text>
-      <text x="106" y="98.5" fill="#CBD5E1" font-size="11.5">KOL Timeline Radar &amp; Human-Gated Reply Draft Queue</text>
+      <rect x="14" y="132" width="536" height="70" rx="10" fill="#0F141F" stroke="#1E293B" stroke-width="1" />
+      <rect x="24" y="140" width="36" height="19" rx="5" fill="#0B2235" stroke="#38BDF8" stroke-opacity="0.35" />
+      <text x="42" y="153" text-anchor="middle" fill="#7DD3FC" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S02</text>
+      <text x="68" y="153" fill="#E2E8F0" font-size="11.5" font-weight="500">KOL Timeline Radar &amp; Human-Gated Reply Draft Queue</text>
+      <text x="24" y="182.5" fill="#64748B" font-size="9.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN</text>
+      <rect x="68" y="169" width="140" height="20" rx="10" fill="#08261E" stroke="#10B981" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="78" cy="179" r="3" fill="#10B981" />
+      <text x="86" y="182.5" fill="#6EE7B7" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">schedule read-only</text>
+      <rect x="216" y="169" width="83" height="20" rx="10" fill="#1E1336" stroke="#8B5CF6" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="226" cy="179" r="3" fill="#8B5CF6" />
+      <text x="234" y="182.5" fill="#C4B5FD" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">handOff()</text>
 
       <!-- S03 [TOP] -->
-      <rect x="16" y="111" width="36" height="19" rx="5" fill="#0B2235" stroke="#38BDF8" stroke-opacity="0.5" />
-      <text x="34" y="124.5" text-anchor="middle" fill="#7DD3FC" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S03</text>
-      <rect x="58" y="111" width="38" height="19" rx="5" fill="#2A1F0B" stroke="#FBBF24" stroke-opacity="0.65" />
-      <text x="77" y="124" text-anchor="middle" fill="#FDE68A" font-size="9.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">TOP</text>
-      <text x="106" y="124.5" fill="#F1F5F9" font-size="11.5" font-weight="600">Xiaohongshu Top Notes &amp; Comment Pain-Point Clustering</text>
+      <rect x="14" y="210" width="536" height="70" rx="10" fill="#172033" stroke="#334155" stroke-width="1" />
+      <rect x="14" y="216" width="2.5" height="58" rx="1.25" fill="#FBBF24" />
+      <rect x="24" y="218" width="36" height="19" rx="5" fill="#0B2235" stroke="#38BDF8" stroke-opacity="0.55" />
+      <text x="42" y="231" text-anchor="middle" fill="#7DD3FC" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S03</text>
+      <text x="68" y="231" fill="#F8FAFC" font-size="11.5" font-weight="700">Xiaohongshu Top Notes &amp; Comment Pain-Point Clustering</text>
+      <rect x="496" y="218" width="44" height="18" rx="4" fill="#2A1F0B" stroke="#FBBF24" stroke-opacity="0.72" />
+      <text x="518" y="230.5" text-anchor="middle" fill="#FDE68A" font-size="9.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">TOP</text>
+      <text x="24" y="260.5" fill="#64748B" font-size="9.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN</text>
+      <rect x="68" y="247" width="89" height="20" rx="10" fill="#082431" stroke="#06B6D4" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="78" cy="257" r="3" fill="#06B6D4" />
+      <text x="86" y="260.5" fill="#67E8F9" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">6/6 Shield</text>
+      <rect x="165" y="247" width="71" height="20" rx="10" fill="#291D0A" stroke="#F59E0B" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="175" cy="257" r="3" fill="#F59E0B" />
+      <text x="183" y="260.5" fill="#FCD34D" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">773 tok</text>
+      <rect x="244" y="247" width="102" height="20" rx="10" fill="#08261E" stroke="#10B981" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="254" cy="257" r="3" fill="#10B981" />
+      <text x="262" y="260.5" fill="#6EE7B7" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">RFC-4180 CSV</text>
 
       <!-- S04 -->
-      <rect x="16" y="137" width="36" height="19" rx="5" fill="#0B2235" stroke="#38BDF8" stroke-opacity="0.35" />
-      <text x="34" y="150.5" text-anchor="middle" fill="#7DD3FC" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S04</text>
-      <text x="106" y="150.5" fill="#CBD5E1" font-size="11.5">Multi-Platform Rich-Text Draft Sync (WeChat/Zhihu/Jike)</text>
-
-      <!-- Footer Pill -->
-      <rect x="16" y="172" width="532" height="30" rx="8" fill="#0B192C" stroke="#38BDF8" stroke-opacity="0.38" />
-      <text x="282" y="191" text-anchor="middle" fill="#7DD3FC" font-size="10.3" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">cairn teleport --domain  |  6/6 Injection Shield  |  task.handOff()</text>
+      <rect x="14" y="288" width="536" height="70" rx="10" fill="#0F141F" stroke="#1E293B" stroke-width="1" />
+      <rect x="24" y="296" width="36" height="19" rx="5" fill="#0B2235" stroke="#38BDF8" stroke-opacity="0.35" />
+      <text x="42" y="309" text-anchor="middle" fill="#7DD3FC" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S04</text>
+      <text x="68" y="309" fill="#E2E8F0" font-size="11.5" font-weight="500">Multi-Platform Rich-Text Draft Sync (WeChat/Zhihu/Jike)</text>
+      <text x="24" y="338.5" fill="#64748B" font-size="9.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN</text>
+      <rect x="68" y="325" width="127" height="20" rx="10" fill="#082431" stroke="#06B6D4" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="78" cy="335" r="3" fill="#06B6D4" />
+      <text x="86" y="338.5" fill="#67E8F9" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">HostWriteBarrier</text>
+      <rect x="203" y="325" width="127" height="20" rx="10" fill="#1E1336" stroke="#8B5CF6" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="213" cy="335" r="3" fill="#8B5CF6" />
+      <text x="221" y="338.5" fill="#C4B5FD" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">Shadow DOM/OOPIF</text>
     </g>
 
-    <!-- Card 2: Emerald #34d399 -->
-    <g transform="translate(612, 108)">
-      <rect x="0" y="0" width="564" height="216" rx="14" fill="#11141C" fill-opacity="0.95" stroke="#34D399" stroke-opacity="0.45" stroke-width="1.25" />
-      <rect x="14" y="14" width="4" height="24" rx="2" fill="#34D399" />
-      <text x="26" y="31" fill="#34D399" font-size="12.5" font-weight="700" letter-spacing="0.45" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">02 // FINANCE, QUANT &amp; WEB3 RESEARCH (S05-S08)</text>
-      <line x1="14" y1="48" x2="550" y2="48" stroke="#FFFFFF" stroke-opacity="0.08" />
+    <!-- Vertical 02 // FINANCE, QUANT & WEB3 RESEARCH (S05-S08) -->
+    <g transform="translate(612, 146)">
+      <rect x="0" y="0" width="564" height="368" rx="14" fill="#11141C" fill-opacity="0.95" stroke="#34D399" stroke-opacity="0.45" stroke-width="1.25" />
+      <rect x="14" y="12" width="4" height="22" rx="2" fill="#34D399" />
+      <text x="26" y="28" fill="#34D399" font-size="12.5" font-weight="700" letter-spacing="0.45" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">02 // FINANCE, QUANT &amp; WEB3 RESEARCH (S05-S08)</text>
+      <line x1="14" y1="46" x2="550" y2="46" stroke="#FFFFFF" stroke-opacity="0.08" />
 
       <!-- S05 [TOP] -->
-      <rect x="16" y="59" width="36" height="19" rx="5" fill="#0A251F" stroke="#34D399" stroke-opacity="0.5" />
-      <text x="34" y="72.5" text-anchor="middle" fill="#6EE7B7" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S05</text>
-      <rect x="58" y="59" width="38" height="19" rx="5" fill="#2A1F0B" stroke="#FBBF24" stroke-opacity="0.65" />
-      <text x="77" y="72" text-anchor="middle" fill="#FDE68A" font-size="9.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">TOP</text>
-      <text x="106" y="72.5" fill="#F1F5F9" font-size="11.5" font-weight="600">Polymarket Odds &amp; X/Reddit Sentiment Cross-Briefing</text>
+      <rect x="14" y="54" width="536" height="70" rx="10" fill="#172033" stroke="#334155" stroke-width="1" />
+      <rect x="14" y="60" width="2.5" height="58" rx="1.25" fill="#FBBF24" />
+      <rect x="24" y="62" width="36" height="19" rx="5" fill="#0A251F" stroke="#34D399" stroke-opacity="0.55" />
+      <text x="42" y="75" text-anchor="middle" fill="#6EE7B7" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S05</text>
+      <text x="68" y="75" fill="#F8FAFC" font-size="11.5" font-weight="700">Polymarket Odds &amp; X/Reddit Sentiment Cross-Briefing</text>
+      <rect x="496" y="62" width="44" height="18" rx="4" fill="#2A1F0B" stroke="#FBBF24" stroke-opacity="0.72" />
+      <text x="518" y="74.5" text-anchor="middle" fill="#FDE68A" font-size="9.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">TOP</text>
+      <text x="24" y="104.5" fill="#64748B" font-size="9.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN</text>
+      <rect x="68" y="91" width="108" height="20" rx="10" fill="#291D0A" stroke="#F59E0B" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="78" cy="101" r="3" fill="#F59E0B" />
+      <text x="86" y="104.5" fill="#FCD34D" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">Tier-0 1.23ms</text>
+      <rect x="184" y="91" width="89" height="20" rx="10" fill="#082431" stroke="#06B6D4" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="194" cy="101" r="3" fill="#06B6D4" />
+      <text x="202" y="104.5" fill="#67E8F9" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">6/6 Shield</text>
+      <rect x="281" y="91" width="140" height="20" rx="10" fill="#08261E" stroke="#10B981" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="291" cy="101" r="3" fill="#10B981" />
+      <text x="299" y="104.5" fill="#6EE7B7" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">schedule read-only</text>
 
       <!-- S06 -->
-      <rect x="16" y="85" width="36" height="19" rx="5" fill="#0A251F" stroke="#34D399" stroke-opacity="0.35" />
-      <text x="34" y="98.5" text-anchor="middle" fill="#6EE7B7" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S06</text>
-      <text x="106" y="98.5" fill="#CBD5E1" font-size="11.5">Xueqiu / TradingView Watchlist &amp; Chart Snapshot Brief</text>
+      <rect x="14" y="132" width="536" height="70" rx="10" fill="#0F141F" stroke="#1E293B" stroke-width="1" />
+      <rect x="24" y="140" width="36" height="19" rx="5" fill="#0A251F" stroke="#34D399" stroke-opacity="0.35" />
+      <text x="42" y="153" text-anchor="middle" fill="#6EE7B7" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S06</text>
+      <text x="68" y="153" fill="#E2E8F0" font-size="11.5" font-weight="500">Xueqiu / TradingView Watchlist &amp; Chart Snapshot Brief</text>
+      <text x="24" y="182.5" fill="#64748B" font-size="9.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN</text>
+      <rect x="68" y="169" width="134" height="20" rx="10" fill="#082431" stroke="#06B6D4" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="78" cy="179" r="3" fill="#06B6D4" />
+      <text x="86" y="182.5" fill="#67E8F9" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">teleport --domain</text>
+      <rect x="210" y="169" width="108" height="20" rx="10" fill="#08261E" stroke="#10B981" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="220" cy="179" r="3" fill="#10B981" />
+      <text x="228" y="182.5" fill="#6EE7B7" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">archive BM25+</text>
 
       <!-- S07 -->
-      <rect x="16" y="111" width="36" height="19" rx="5" fill="#0A251F" stroke="#34D399" stroke-opacity="0.35" />
-      <text x="34" y="124.5" text-anchor="middle" fill="#6EE7B7" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S07</text>
-      <text x="106" y="124.5" fill="#CBD5E1" font-size="11.5">SEC EDGAR (10-K/10-Q) &amp; CNINFO Filing Diff Screening</text>
+      <rect x="14" y="210" width="536" height="70" rx="10" fill="#0F141F" stroke="#1E293B" stroke-width="1" />
+      <rect x="24" y="218" width="36" height="19" rx="5" fill="#0A251F" stroke="#34D399" stroke-opacity="0.35" />
+      <text x="42" y="231" text-anchor="middle" fill="#6EE7B7" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S07</text>
+      <text x="68" y="231" fill="#E2E8F0" font-size="11.5" font-weight="500">SEC EDGAR (10-K/10-Q) &amp; CNINFO Filing Diff Screening</text>
+      <text x="24" y="260.5" fill="#64748B" font-size="9.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN</text>
+      <rect x="68" y="247" width="108" height="20" rx="10" fill="#291D0A" stroke="#F59E0B" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="78" cy="257" r="3" fill="#F59E0B" />
+      <text x="86" y="260.5" fill="#FCD34D" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">Tier-0 1.23ms</text>
+      <rect x="184" y="247" width="134" height="20" rx="10" fill="#08261E" stroke="#10B981" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="194" cy="257" r="3" fill="#10B981" />
+      <text x="202" y="260.5" fill="#6EE7B7" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">DiffBaselineStore</text>
 
       <!-- S08 -->
-      <rect x="16" y="137" width="36" height="19" rx="5" fill="#0A251F" stroke="#34D399" stroke-opacity="0.35" />
-      <text x="34" y="150.5" text-anchor="middle" fill="#6EE7B7" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S08</text>
-      <text x="106" y="150.5" fill="#CBD5E1" font-size="11.5">Authenticated Dune / DeBank / Arkham Table Extraction</text>
-
-      <!-- Footer Pill -->
-      <rect x="16" y="172" width="532" height="30" rx="8" fill="#08201B" stroke="#34D399" stroke-opacity="0.38" />
-      <text x="282" y="191" text-anchor="middle" fill="#6EE7B7" font-size="10.3" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">FastHttpDom Tier-0 (1.23 ms)  |  cairn schedule --policy read-only</text>
+      <rect x="14" y="288" width="536" height="70" rx="10" fill="#0F141F" stroke="#1E293B" stroke-width="1" />
+      <rect x="24" y="296" width="36" height="19" rx="5" fill="#0A251F" stroke="#34D399" stroke-opacity="0.35" />
+      <text x="42" y="309" text-anchor="middle" fill="#6EE7B7" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S08</text>
+      <text x="68" y="309" fill="#E2E8F0" font-size="11.5" font-weight="500">Authenticated Dune / DeBank / Arkham Table Extraction</text>
+      <text x="24" y="338.5" fill="#64748B" font-size="9.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN</text>
+      <rect x="68" y="325" width="115" height="20" rx="10" fill="#291D0A" stroke="#F59E0B" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="78" cy="335" r="3" fill="#F59E0B" />
+      <text x="86" y="338.5" fill="#FCD34D" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">Tier-1 97.75ms</text>
+      <rect x="191" y="325" width="102" height="20" rx="10" fill="#08261E" stroke="#10B981" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="201" cy="335" r="3" fill="#10B981" />
+      <text x="209" y="338.5" fill="#6EE7B7" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">RFC-4180 CSV</text>
     </g>
 
-    <!-- =================================================================== -->
-    <!-- ROW 2 (y=340): Card 3 (Amber) & Card 4 (Violet)                     -->
-    <!-- =================================================================== -->
-
-    <!-- Card 3: Amber #fbbf24 -->
-    <g transform="translate(24, 340)">
-      <rect x="0" y="0" width="564" height="216" rx="14" fill="#11141C" fill-opacity="0.95" stroke="#FBBF24" stroke-opacity="0.45" stroke-width="1.25" />
-      <rect x="14" y="14" width="4" height="24" rx="2" fill="#FBBF24" />
-      <text x="26" y="31" fill="#FBBF24" font-size="12.5" font-weight="700" letter-spacing="0.45" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">03 // INDIE HACKER, SAAS GROWTH &amp; SEO (S09-S12)</text>
-      <line x1="14" y1="48" x2="550" y2="48" stroke="#FFFFFF" stroke-opacity="0.08" />
+    <!-- Vertical 03 // INDIE HACKER, SAAS GROWTH & SEO (S09-S12) -->
+    <g transform="translate(24, 530)">
+      <rect x="0" y="0" width="564" height="368" rx="14" fill="#11141C" fill-opacity="0.95" stroke="#FBBF24" stroke-opacity="0.45" stroke-width="1.25" />
+      <rect x="14" y="12" width="4" height="22" rx="2" fill="#FBBF24" />
+      <text x="26" y="28" fill="#FBBF24" font-size="12.5" font-weight="700" letter-spacing="0.45" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">03 // INDIE HACKER, SAAS GROWTH &amp; SEO (S09-S12)</text>
+      <line x1="14" y1="46" x2="550" y2="46" stroke="#FFFFFF" stroke-opacity="0.08" />
 
       <!-- S09 [TOP] -->
-      <rect x="16" y="59" width="36" height="19" rx="5" fill="#291E0D" stroke="#FBBF24" stroke-opacity="0.5" />
-      <text x="34" y="72.5" text-anchor="middle" fill="#FDE68A" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S09</text>
-      <rect x="58" y="59" width="38" height="19" rx="5" fill="#2A1F0B" stroke="#FBBF24" stroke-opacity="0.65" />
-      <text x="77" y="72" text-anchor="middle" fill="#FDE68A" font-size="9.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">TOP</text>
-      <text x="106" y="72.5" fill="#F1F5F9" font-size="11.5" font-weight="600">10-Space SaaS Cold-Start Directory Submissions</text>
+      <rect x="14" y="54" width="536" height="70" rx="10" fill="#172033" stroke="#334155" stroke-width="1" />
+      <rect x="14" y="60" width="2.5" height="58" rx="1.25" fill="#FBBF24" />
+      <rect x="24" y="62" width="36" height="19" rx="5" fill="#291E0D" stroke="#FBBF24" stroke-opacity="0.55" />
+      <text x="42" y="75" text-anchor="middle" fill="#FDE68A" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S09</text>
+      <text x="68" y="75" fill="#F8FAFC" font-size="11.5" font-weight="700">10-Space SaaS Cold-Start Directory Submissions</text>
+      <rect x="496" y="62" width="44" height="18" rx="4" fill="#2A1F0B" stroke="#FBBF24" stroke-opacity="0.72" />
+      <text x="518" y="74.5" text-anchor="middle" fill="#FDE68A" font-size="9.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">TOP</text>
+      <text x="24" y="104.5" fill="#64748B" font-size="9.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN</text>
+      <rect x="68" y="91" width="115" height="20" rx="10" fill="#291D0A" stroke="#F59E0B" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="78" cy="101" r="3" fill="#F59E0B" />
+      <text x="86" y="104.5" fill="#FCD34D" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">c8 29.85 ops/s</text>
+      <rect x="191" y="91" width="108" height="20" rx="10" fill="#291D0A" stroke="#F59E0B" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="201" cy="101" r="3" fill="#F59E0B" />
+      <text x="209" y="104.5" fill="#FCD34D" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">88.54x Replay</text>
+      <rect x="307" y="91" width="83" height="20" rx="10" fill="#1E1336" stroke="#8B5CF6" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="317" cy="101" r="3" fill="#8B5CF6" />
+      <text x="325" y="104.5" fill="#C4B5FD" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">handOff()</text>
 
       <!-- S10 -->
-      <rect x="16" y="85" width="36" height="19" rx="5" fill="#291E0D" stroke="#FBBF24" stroke-opacity="0.35" />
-      <text x="34" y="98.5" text-anchor="middle" fill="#FDE68A" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S10</text>
-      <text x="106" y="98.5" fill="#CBD5E1" font-size="11.5">Parallel X / LinkedIn Lead Enrichment &amp; CRM Entry</text>
+      <rect x="14" y="132" width="536" height="70" rx="10" fill="#0F141F" stroke="#1E293B" stroke-width="1" />
+      <rect x="24" y="140" width="36" height="19" rx="5" fill="#291E0D" stroke="#FBBF24" stroke-opacity="0.35" />
+      <text x="42" y="153" text-anchor="middle" fill="#FDE68A" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S10</text>
+      <text x="68" y="153" fill="#E2E8F0" font-size="11.5" font-weight="500">Parallel X / LinkedIn Lead Enrichment &amp; CRM Entry</text>
+      <text x="24" y="182.5" fill="#64748B" font-size="9.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN</text>
+      <rect x="68" y="169" width="134" height="20" rx="10" fill="#291D0A" stroke="#F59E0B" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="78" cy="179" r="3" fill="#F59E0B" />
+      <text x="86" y="182.5" fill="#FCD34D" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CoW fork() 1.03ms</text>
+      <rect x="210" y="169" width="102" height="20" rx="10" fill="#08261E" stroke="#10B981" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="220" cy="179" r="3" fill="#10B981" />
+      <text x="228" y="182.5" fill="#6EE7B7" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">RFC-4180 CSV</text>
 
       <!-- S11 -->
-      <rect x="16" y="111" width="36" height="19" rx="5" fill="#291E0D" stroke="#FBBF24" stroke-opacity="0.35" />
-      <text x="34" y="124.5" text-anchor="middle" fill="#FDE68A" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S11</text>
-      <text x="106" y="124.5" fill="#CBD5E1" font-size="11.5">Product Hunt / HN / Reddit Unmet-Needs Review Mining</text>
+      <rect x="14" y="210" width="536" height="70" rx="10" fill="#0F141F" stroke="#1E293B" stroke-width="1" />
+      <rect x="24" y="218" width="36" height="19" rx="5" fill="#291E0D" stroke="#FBBF24" stroke-opacity="0.35" />
+      <text x="42" y="231" text-anchor="middle" fill="#FDE68A" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S11</text>
+      <text x="68" y="231" fill="#E2E8F0" font-size="11.5" font-weight="500">Product Hunt / HN / Reddit Unmet-Needs Review Mining</text>
+      <text x="24" y="260.5" fill="#64748B" font-size="9.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN</text>
+      <rect x="68" y="247" width="89" height="20" rx="10" fill="#082431" stroke="#06B6D4" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="78" cy="257" r="3" fill="#06B6D4" />
+      <text x="86" y="260.5" fill="#67E8F9" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">6/6 Shield</text>
+      <rect x="165" y="247" width="108" height="20" rx="10" fill="#08261E" stroke="#10B981" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="175" cy="257" r="3" fill="#10B981" />
+      <text x="183" y="260.5" fill="#6EE7B7" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">archive BM25+</text>
 
       <!-- S12 -->
-      <rect x="16" y="137" width="36" height="19" rx="5" fill="#291E0D" stroke="#FBBF24" stroke-opacity="0.35" />
-      <text x="34" y="150.5" text-anchor="middle" fill="#FDE68A" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S12</text>
-      <text x="106" y="150.5" fill="#CBD5E1" font-size="11.5">Solo-Founder Morning Pulse (GSC + Stripe + PostHog + Vercel)</text>
-
-      <!-- Footer Pill -->
-      <rect x="16" y="172" width="532" height="30" rx="8" fill="#211709" stroke="#FBBF24" stroke-opacity="0.38" />
-      <text x="282" y="191" text-anchor="middle" fill="#FDE68A" font-size="10.3" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">c8 Profile x Space (29.85 ops/s)  |  cairn record (88.54x replay)</text>
+      <rect x="14" y="288" width="536" height="70" rx="10" fill="#0F141F" stroke="#1E293B" stroke-width="1" />
+      <rect x="24" y="296" width="36" height="19" rx="5" fill="#291E0D" stroke="#FBBF24" stroke-opacity="0.35" />
+      <text x="42" y="309" text-anchor="middle" fill="#FDE68A" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S12</text>
+      <text x="68" y="309" fill="#E2E8F0" font-size="11.5" font-weight="500">Solo-Founder Morning Pulse (GSC + Stripe + PostHog + Vercel)</text>
+      <text x="24" y="338.5" fill="#64748B" font-size="9.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN</text>
+      <rect x="68" y="325" width="140" height="20" rx="10" fill="#08261E" stroke="#10B981" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="78" cy="335" r="3" fill="#10B981" />
+      <text x="86" y="338.5" fill="#6EE7B7" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">schedule read-only</text>
+      <rect x="216" y="325" width="77" height="20" rx="10" fill="#08261E" stroke="#10B981" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="226" cy="335" r="3" fill="#10B981" />
+      <text x="234" y="338.5" fill="#6EE7B7" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CSP HTML</text>
     </g>
 
-    <!-- Card 4: Violet #a78bfa -->
-    <g transform="translate(612, 340)">
-      <rect x="0" y="0" width="564" height="216" rx="14" fill="#11141C" fill-opacity="0.95" stroke="#A78BFA" stroke-opacity="0.45" stroke-width="1.25" />
-      <rect x="14" y="14" width="4" height="24" rx="2" fill="#A78BFA" />
-      <text x="26" y="31" fill="#C4B5FD" font-size="12.5" font-weight="700" letter-spacing="0.45" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">04 // CROSS-BORDER E-COMMERCE &amp; OPS (S13-S16)</text>
-      <line x1="14" y1="48" x2="550" y2="48" stroke="#FFFFFF" stroke-opacity="0.08" />
+    <!-- Vertical 04 // CROSS-BORDER E-COMMERCE & OPS (S13-S16) -->
+    <g transform="translate(612, 530)">
+      <rect x="0" y="0" width="564" height="368" rx="14" fill="#11141C" fill-opacity="0.95" stroke="#A78BFA" stroke-opacity="0.45" stroke-width="1.25" />
+      <rect x="14" y="12" width="4" height="22" rx="2" fill="#A78BFA" />
+      <text x="26" y="28" fill="#C4B5FD" font-size="12.5" font-weight="700" letter-spacing="0.45" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">04 // CROSS-BORDER E-COMMERCE &amp; OPS (S13-S16)</text>
+      <line x1="14" y1="46" x2="550" y2="46" stroke="#FFFFFF" stroke-opacity="0.08" />
 
       <!-- S13 -->
-      <rect x="16" y="59" width="36" height="19" rx="5" fill="#1D1635" stroke="#A78BFA" stroke-opacity="0.35" />
-      <text x="34" y="72.5" text-anchor="middle" fill="#DDD6FE" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S13</text>
-      <text x="106" y="72.5" fill="#CBD5E1" font-size="11.5">Amazon / Shopee / 1688 Parallel SKU Price &amp; Stock Watch</text>
+      <rect x="14" y="54" width="536" height="70" rx="10" fill="#0F141F" stroke="#1E293B" stroke-width="1" />
+      <rect x="24" y="62" width="36" height="19" rx="5" fill="#1D1635" stroke="#A78BFA" stroke-opacity="0.35" />
+      <text x="42" y="75" text-anchor="middle" fill="#DDD6FE" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S13</text>
+      <text x="68" y="75" fill="#E2E8F0" font-size="11.5" font-weight="500">Amazon / Shopee / 1688 Parallel SKU Price &amp; Stock Watch</text>
+      <text x="24" y="104.5" fill="#64748B" font-size="9.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN</text>
+      <rect x="68" y="91" width="140" height="20" rx="10" fill="#08261E" stroke="#10B981" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="78" cy="101" r="3" fill="#10B981" />
+      <text x="86" y="104.5" fill="#6EE7B7" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">schedule read-only</text>
+      <rect x="216" y="91" width="134" height="20" rx="10" fill="#08261E" stroke="#10B981" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="226" cy="101" r="3" fill="#10B981" />
+      <text x="234" y="104.5" fill="#6EE7B7" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">DiffBaselineStore</text>
 
       <!-- S14 -->
-      <rect x="16" y="85" width="36" height="19" rx="5" fill="#1D1635" stroke="#A78BFA" stroke-opacity="0.35" />
-      <text x="34" y="98.5" text-anchor="middle" fill="#DDD6FE" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S14</text>
-      <text x="106" y="98.5" fill="#CBD5E1" font-size="11.5">Local Spec Doc -&gt; Shopify / Custom ERP Draft Form Fill</text>
+      <rect x="14" y="132" width="536" height="70" rx="10" fill="#0F141F" stroke="#1E293B" stroke-width="1" />
+      <rect x="24" y="140" width="36" height="19" rx="5" fill="#1D1635" stroke="#A78BFA" stroke-opacity="0.35" />
+      <text x="42" y="153" text-anchor="middle" fill="#DDD6FE" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S14</text>
+      <text x="68" y="153" fill="#E2E8F0" font-size="11.5" font-weight="500">Local Spec Doc -&gt; Shopify / Custom ERP Draft Form Fill</text>
+      <text x="24" y="182.5" fill="#64748B" font-size="9.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN</text>
+      <rect x="68" y="169" width="127" height="20" rx="10" fill="#082431" stroke="#06B6D4" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="78" cy="179" r="3" fill="#06B6D4" />
+      <text x="86" y="182.5" fill="#67E8F9" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">HostWriteBarrier</text>
+      <rect x="203" y="169" width="83" height="20" rx="10" fill="#1E1336" stroke="#8B5CF6" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="213" cy="179" r="3" fill="#8B5CF6" />
+      <text x="221" y="182.5" fill="#C4B5FD" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">handOff()</text>
 
       <!-- S15 -->
-      <rect x="16" y="111" width="36" height="19" rx="5" fill="#1D1635" stroke="#A78BFA" stroke-opacity="0.35" />
-      <text x="34" y="124.5" text-anchor="middle" fill="#DDD6FE" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S15</text>
-      <text x="106" y="124.5" fill="#CBD5E1" font-size="11.5">Multi-Channel 1-3 Star Review Cluster &amp; Factory QA Sheet</text>
+      <rect x="14" y="210" width="536" height="70" rx="10" fill="#0F141F" stroke="#1E293B" stroke-width="1" />
+      <rect x="24" y="218" width="36" height="19" rx="5" fill="#1D1635" stroke="#A78BFA" stroke-opacity="0.35" />
+      <text x="42" y="231" text-anchor="middle" fill="#DDD6FE" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S15</text>
+      <text x="68" y="231" fill="#E2E8F0" font-size="11.5" font-weight="500">Multi-Channel 1-3 Star Review Cluster &amp; Factory QA Sheet</text>
+      <text x="24" y="260.5" fill="#64748B" font-size="9.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN</text>
+      <rect x="68" y="247" width="89" height="20" rx="10" fill="#082431" stroke="#06B6D4" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="78" cy="257" r="3" fill="#06B6D4" />
+      <text x="86" y="260.5" fill="#67E8F9" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">6/6 Shield</text>
+      <rect x="165" y="247" width="102" height="20" rx="10" fill="#08261E" stroke="#10B981" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="175" cy="257" r="3" fill="#10B981" />
+      <text x="183" y="260.5" fill="#6EE7B7" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">RFC-4180 CSV</text>
 
       <!-- S16 [TOP] -->
-      <rect x="16" y="137" width="36" height="19" rx="5" fill="#1D1635" stroke="#A78BFA" stroke-opacity="0.5" />
-      <text x="34" y="150.5" text-anchor="middle" fill="#DDD6FE" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S16</text>
-      <rect x="58" y="137" width="38" height="19" rx="5" fill="#2A1F0B" stroke="#FBBF24" stroke-opacity="0.65" />
-      <text x="77" y="150" text-anchor="middle" fill="#FDE68A" font-size="9.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">TOP</text>
-      <text x="106" y="150.5" fill="#F1F5F9" font-size="11.5" font-weight="600">Month-End Multi-Portal Invoice Pull &amp; Safe CSV Reconcile</text>
-
-      <!-- Footer Pill -->
-      <rect x="16" y="172" width="532" height="30" rx="8" fill="#17122B" stroke="#A78BFA" stroke-opacity="0.38" />
-      <text x="282" y="191" text-anchor="middle" fill="#DDD6FE" font-size="10.3" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">cairn export --strict-csv-numbers  |  CSP HTML  |  HostWriteBarrier</text>
+      <rect x="14" y="288" width="536" height="70" rx="10" fill="#172033" stroke="#334155" stroke-width="1" />
+      <rect x="14" y="294" width="2.5" height="58" rx="1.25" fill="#FBBF24" />
+      <rect x="24" y="296" width="36" height="19" rx="5" fill="#1D1635" stroke="#A78BFA" stroke-opacity="0.55" />
+      <text x="42" y="309" text-anchor="middle" fill="#DDD6FE" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S16</text>
+      <text x="68" y="309" fill="#F8FAFC" font-size="11.5" font-weight="700">Month-End Multi-Portal Invoice Pull &amp; Safe CSV Reconcile</text>
+      <rect x="496" y="296" width="44" height="18" rx="4" fill="#2A1F0B" stroke="#FBBF24" stroke-opacity="0.72" />
+      <text x="518" y="308.5" text-anchor="middle" fill="#FDE68A" font-size="9.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">TOP</text>
+      <text x="24" y="338.5" fill="#64748B" font-size="9.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN</text>
+      <rect x="68" y="325" width="115" height="20" rx="10" fill="#082431" stroke="#06B6D4" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="78" cy="335" r="3" fill="#06B6D4" />
+      <text x="86" y="338.5" fill="#67E8F9" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">Zero-Plaintext</text>
+      <rect x="191" y="325" width="108" height="20" rx="10" fill="#291D0A" stroke="#F59E0B" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="201" cy="335" r="3" fill="#F59E0B" />
+      <text x="209" y="338.5" fill="#FCD34D" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">88.54x Replay</text>
+      <rect x="307" y="325" width="102" height="20" rx="10" fill="#08261E" stroke="#10B981" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="317" cy="335" r="3" fill="#10B981" />
+      <text x="325" y="338.5" fill="#6EE7B7" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">RFC-4180 CSV</text>
     </g>
 
-    <!-- =================================================================== -->
-    <!-- ROW 3 (y=572): Card 5 (Teal) & Card 6 (Rose)                        -->
-    <!-- =================================================================== -->
-
-    <!-- Card 5: Teal #2dd4bf -->
-    <g transform="translate(24, 572)">
-      <rect x="0" y="0" width="564" height="216" rx="14" fill="#11141C" fill-opacity="0.95" stroke="#2DD4BF" stroke-opacity="0.45" stroke-width="1.25" />
-      <rect x="14" y="14" width="4" height="24" rx="2" fill="#2DD4BF" />
-      <text x="26" y="31" fill="#2DD4BF" font-size="12.5" font-weight="700" letter-spacing="0.45" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">05 // DEV, CODING-AGENT QA &amp; RECRUITING (S17-S20)</text>
-      <line x1="14" y1="48" x2="550" y2="48" stroke="#FFFFFF" stroke-opacity="0.08" />
+    <!-- Vertical 05 // DEV, CODING-AGENT QA & RECRUITING (S17-S20) -->
+    <g transform="translate(24, 914)">
+      <rect x="0" y="0" width="564" height="368" rx="14" fill="#11141C" fill-opacity="0.95" stroke="#2DD4BF" stroke-opacity="0.45" stroke-width="1.25" />
+      <rect x="14" y="12" width="4" height="22" rx="2" fill="#2DD4BF" />
+      <text x="26" y="28" fill="#2DD4BF" font-size="12.5" font-weight="700" letter-spacing="0.45" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">05 // DEV, CODING-AGENT QA &amp; RECRUITING (S17-S20)</text>
+      <line x1="14" y1="46" x2="550" y2="46" stroke="#FFFFFF" stroke-opacity="0.08" />
 
       <!-- S17 [TOP] -->
-      <rect x="16" y="59" width="36" height="19" rx="5" fill="#0B2524" stroke="#2DD4BF" stroke-opacity="0.5" />
-      <text x="34" y="72.5" text-anchor="middle" fill="#5EEAD4" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S17</text>
-      <rect x="58" y="59" width="38" height="19" rx="5" fill="#2A1F0B" stroke="#FBBF24" stroke-opacity="0.65" />
-      <text x="77" y="72" text-anchor="middle" fill="#FDE68A" font-size="9.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">TOP</text>
-      <text x="106" y="72.5" fill="#F1F5F9" font-size="11.5" font-weight="600">Claude Code / Codex Live Frontend Self-Test &amp; Fix Loop</text>
+      <rect x="14" y="54" width="536" height="70" rx="10" fill="#172033" stroke="#334155" stroke-width="1" />
+      <rect x="14" y="60" width="2.5" height="58" rx="1.25" fill="#FBBF24" />
+      <rect x="24" y="62" width="36" height="19" rx="5" fill="#0B2524" stroke="#2DD4BF" stroke-opacity="0.55" />
+      <text x="42" y="75" text-anchor="middle" fill="#5EEAD4" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S17</text>
+      <text x="68" y="75" fill="#F8FAFC" font-size="11.5" font-weight="700">Claude Code / Codex Live Frontend Self-Test &amp; Fix Loop</text>
+      <rect x="496" y="62" width="44" height="18" rx="4" fill="#2A1F0B" stroke="#FBBF24" stroke-opacity="0.72" />
+      <text x="518" y="74.5" text-anchor="middle" fill="#FDE68A" font-size="9.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">TOP</text>
+      <text x="24" y="104.5" fill="#64748B" font-size="9.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN</text>
+      <rect x="68" y="91" width="102" height="20" rx="10" fill="#08261E" stroke="#10B981" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="78" cy="101" r="3" fill="#10B981" />
+      <text x="86" y="104.5" fill="#6EE7B7" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">Linux Native</text>
+      <rect x="178" y="91" width="71" height="20" rx="10" fill="#291D0A" stroke="#F59E0B" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="188" cy="101" r="3" fill="#F59E0B" />
+      <text x="196" y="104.5" fill="#FCD34D" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">773 tok</text>
+      <rect x="257" y="91" width="127" height="20" rx="10" fill="#1E1336" stroke="#8B5CF6" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="267" cy="101" r="3" fill="#8B5CF6" />
+      <text x="275" y="104.5" fill="#C4B5FD" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">Shadow DOM/OOPIF</text>
 
       <!-- S18 -->
-      <rect x="16" y="85" width="36" height="19" rx="5" fill="#0B2524" stroke="#2DD4BF" stroke-opacity="0.35" />
-      <text x="34" y="98.5" text-anchor="middle" fill="#5EEAD4" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S18</text>
-      <text x="106" y="98.5" fill="#CBD5E1" font-size="11.5">Authenticated GitHub Cross-Repo Issue &amp; Flaky Forensics</text>
+      <rect x="14" y="132" width="536" height="70" rx="10" fill="#0F141F" stroke="#1E293B" stroke-width="1" />
+      <rect x="24" y="140" width="36" height="19" rx="5" fill="#0B2524" stroke="#2DD4BF" stroke-opacity="0.35" />
+      <text x="42" y="153" text-anchor="middle" fill="#5EEAD4" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S18</text>
+      <text x="68" y="153" fill="#E2E8F0" font-size="11.5" font-weight="500">Authenticated GitHub Cross-Repo Issue &amp; Flaky Forensics</text>
+      <text x="24" y="182.5" fill="#64748B" font-size="9.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN</text>
+      <rect x="68" y="169" width="134" height="20" rx="10" fill="#082431" stroke="#06B6D4" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="78" cy="179" r="3" fill="#06B6D4" />
+      <text x="86" y="182.5" fill="#67E8F9" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">teleport --domain</text>
+      <rect x="210" y="169" width="108" height="20" rx="10" fill="#08261E" stroke="#10B981" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="220" cy="179" r="3" fill="#10B981" />
+      <text x="228" y="182.5" fill="#6EE7B7" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">archive BM25+</text>
 
       <!-- S19 -->
-      <rect x="16" y="111" width="36" height="19" rx="5" fill="#0B2524" stroke="#2DD4BF" stroke-opacity="0.35" />
-      <text x="34" y="124.5" text-anchor="middle" fill="#5EEAD4" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S19</text>
-      <text x="106" y="124.5" fill="#CBD5E1" font-size="11.5">Legacy Intranet / No-API Console Audits &amp; Diff Baselines</text>
+      <rect x="14" y="210" width="536" height="70" rx="10" fill="#0F141F" stroke="#1E293B" stroke-width="1" />
+      <rect x="24" y="218" width="36" height="19" rx="5" fill="#0B2524" stroke="#2DD4BF" stroke-opacity="0.35" />
+      <text x="42" y="231" text-anchor="middle" fill="#5EEAD4" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S19</text>
+      <text x="68" y="231" fill="#E2E8F0" font-size="11.5" font-weight="500">Legacy Intranet / No-API Console Audits &amp; Diff Baselines</text>
+      <text x="24" y="260.5" fill="#64748B" font-size="9.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN</text>
+      <rect x="68" y="247" width="115" height="20" rx="10" fill="#082431" stroke="#06B6D4" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="78" cy="257" r="3" fill="#06B6D4" />
+      <text x="86" y="260.5" fill="#67E8F9" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">Zero-Plaintext</text>
+      <rect x="191" y="247" width="134" height="20" rx="10" fill="#08261E" stroke="#10B981" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="201" cy="257" r="3" fill="#10B981" />
+      <text x="209" y="260.5" fill="#6EE7B7" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">DiffBaselineStore</text>
 
       <!-- S20 [TOP] -->
-      <rect x="16" y="137" width="36" height="19" rx="5" fill="#0B2524" stroke="#2DD4BF" stroke-opacity="0.5" />
-      <text x="34" y="150.5" text-anchor="middle" fill="#5EEAD4" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S20</text>
-      <rect x="58" y="137" width="38" height="19" rx="5" fill="#2A1F0B" stroke="#FBBF24" stroke-opacity="0.65" />
-      <text x="77" y="150" text-anchor="middle" fill="#FDE68A" font-size="9.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">TOP</text>
-      <text x="106" y="150.5" fill="#F1F5F9" font-size="11.5" font-weight="600">Recruiting Multi-Keyword Screening &amp; Shortlist Briefs</text>
-
-      <!-- Footer Pill -->
-      <rect x="16" y="172" width="532" height="30" rx="8" fill="#081E1E" stroke="#2DD4BF" stroke-opacity="0.38" />
-      <text x="282" y="191" text-anchor="middle" fill="#99F6E4" font-size="10.3" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">Linux x86_64 Native  |  DiffBaselineStore  |  1,441/1,441 PASS</text>
+      <rect x="14" y="288" width="536" height="70" rx="10" fill="#172033" stroke="#334155" stroke-width="1" />
+      <rect x="14" y="294" width="2.5" height="58" rx="1.25" fill="#FBBF24" />
+      <rect x="24" y="296" width="36" height="19" rx="5" fill="#0B2524" stroke="#2DD4BF" stroke-opacity="0.55" />
+      <text x="42" y="309" text-anchor="middle" fill="#5EEAD4" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S20</text>
+      <text x="68" y="309" fill="#F8FAFC" font-size="11.5" font-weight="700">Recruiting Multi-Keyword Screening &amp; Shortlist Briefs</text>
+      <rect x="496" y="296" width="44" height="18" rx="4" fill="#2A1F0B" stroke="#FBBF24" stroke-opacity="0.72" />
+      <text x="518" y="308.5" text-anchor="middle" fill="#FDE68A" font-size="9.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">TOP</text>
+      <text x="24" y="338.5" fill="#64748B" font-size="9.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN</text>
+      <rect x="68" y="325" width="89" height="20" rx="10" fill="#082431" stroke="#06B6D4" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="78" cy="335" r="3" fill="#06B6D4" />
+      <text x="86" y="338.5" fill="#67E8F9" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">6/6 Shield</text>
+      <rect x="165" y="325" width="127" height="20" rx="10" fill="#082431" stroke="#06B6D4" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="175" cy="335" r="3" fill="#06B6D4" />
+      <text x="183" y="338.5" fill="#67E8F9" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">HostWriteBarrier</text>
+      <rect x="300" y="325" width="77" height="20" rx="10" fill="#08261E" stroke="#10B981" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="310" cy="335" r="3" fill="#10B981" />
+      <text x="318" y="338.5" fill="#6EE7B7" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CSP HTML</text>
     </g>
 
-    <!-- Card 6: Rose #fb7185 -->
-    <g transform="translate(612, 572)">
-      <rect x="0" y="0" width="564" height="216" rx="14" fill="#11141C" fill-opacity="0.95" stroke="#FB7185" stroke-opacity="0.45" stroke-width="1.25" />
-      <rect x="14" y="14" width="4" height="24" rx="2" fill="#FB7185" />
-      <text x="26" y="31" fill="#FDA4AF" font-size="12.5" font-weight="700" letter-spacing="0.45" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">06 // ENTERPRISE, LIFE &amp; WEB-ONLY AI MEDIA (S21-S24)</text>
-      <line x1="14" y1="48" x2="550" y2="48" stroke="#FFFFFF" stroke-opacity="0.08" />
+    <!-- Vertical 06 // ENTERPRISE, LIFE & WEB-ONLY AI MEDIA (S21-S24) -->
+    <g transform="translate(612, 914)">
+      <rect x="0" y="0" width="564" height="368" rx="14" fill="#11141C" fill-opacity="0.95" stroke="#FB7185" stroke-opacity="0.45" stroke-width="1.25" />
+      <rect x="14" y="12" width="4" height="22" rx="2" fill="#FB7185" />
+      <text x="26" y="28" fill="#FDA4AF" font-size="12.5" font-weight="700" letter-spacing="0.45" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">06 // ENTERPRISE, LIFE &amp; WEB-ONLY AI MEDIA (S21-S24)</text>
+      <line x1="14" y1="46" x2="550" y2="46" stroke="#FFFFFF" stroke-opacity="0.08" />
 
       <!-- S21 [TOP] -->
-      <rect x="16" y="59" width="36" height="19" rx="5" fill="#2A111A" stroke="#FB7185" stroke-opacity="0.5" />
-      <text x="34" y="72.5" text-anchor="middle" fill="#FDA4AF" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S21</text>
-      <rect x="58" y="59" width="38" height="19" rx="5" fill="#2A1F0B" stroke="#FBBF24" stroke-opacity="0.65" />
-      <text x="77" y="72" text-anchor="middle" fill="#FDE68A" font-size="9.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">TOP</text>
-      <text x="106" y="72.5" fill="#F1F5F9" font-size="11.5" font-weight="600">Web-Only AI Media Queue (Jimeng / Kling / MJ / Suno)</text>
+      <rect x="14" y="54" width="536" height="70" rx="10" fill="#172033" stroke="#334155" stroke-width="1" />
+      <rect x="14" y="60" width="2.5" height="58" rx="1.25" fill="#FBBF24" />
+      <rect x="24" y="62" width="36" height="19" rx="5" fill="#2A111A" stroke="#FB7185" stroke-opacity="0.55" />
+      <text x="42" y="75" text-anchor="middle" fill="#FDA4AF" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S21</text>
+      <text x="68" y="75" fill="#F8FAFC" font-size="11.5" font-weight="700">Web-Only AI Media Queue (Jimeng / Kling / MJ / Suno)</text>
+      <rect x="496" y="62" width="44" height="18" rx="4" fill="#2A1F0B" stroke="#FBBF24" stroke-opacity="0.72" />
+      <text x="518" y="74.5" text-anchor="middle" fill="#FDE68A" font-size="9.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">TOP</text>
+      <text x="24" y="104.5" fill="#64748B" font-size="9.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN</text>
+      <rect x="68" y="91" width="134" height="20" rx="10" fill="#082431" stroke="#06B6D4" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="78" cy="101" r="3" fill="#06B6D4" />
+      <text x="86" y="104.5" fill="#67E8F9" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">teleport --domain</text>
+      <rect x="210" y="91" width="83" height="20" rx="10" fill="#1E1336" stroke="#8B5CF6" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="220" cy="101" r="3" fill="#8B5CF6" />
+      <text x="228" y="104.5" fill="#C4B5FD" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">handOff()</text>
+      <rect x="301" y="91" width="102" height="20" rx="10" fill="#1E1336" stroke="#8B5CF6" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="311" cy="101" r="3" fill="#8B5CF6" />
+      <text x="319" y="104.5" fill="#C4B5FD" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">finish(keep)</text>
 
       <!-- S22 -->
-      <rect x="16" y="85" width="36" height="19" rx="5" fill="#2A111A" stroke="#FB7185" stroke-opacity="0.35" />
-      <text x="34" y="98.5" text-anchor="middle" fill="#FDA4AF" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S22</text>
-      <text x="106" y="98.5" fill="#CBD5E1" font-size="11.5">Feishu / Notion / Linear / Jira Cross-System Weekly Sync</text>
+      <rect x="14" y="132" width="536" height="70" rx="10" fill="#0F141F" stroke="#1E293B" stroke-width="1" />
+      <rect x="24" y="140" width="36" height="19" rx="5" fill="#2A111A" stroke="#FB7185" stroke-opacity="0.35" />
+      <text x="42" y="153" text-anchor="middle" fill="#FDA4AF" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S22</text>
+      <text x="68" y="153" fill="#E2E8F0" font-size="11.5" font-weight="500">Feishu / Notion / Linear / Jira Cross-System Weekly Sync</text>
+      <text x="24" y="182.5" fill="#64748B" font-size="9.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN</text>
+      <rect x="68" y="169" width="127" height="20" rx="10" fill="#082431" stroke="#06B6D4" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="78" cy="179" r="3" fill="#06B6D4" />
+      <text x="86" y="182.5" fill="#67E8F9" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">HostWriteBarrier</text>
+      <rect x="203" y="169" width="108" height="20" rx="10" fill="#08261E" stroke="#10B981" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="213" cy="179" r="3" fill="#10B981" />
+      <text x="221" y="182.5" fill="#6EE7B7" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">archive BM25+</text>
 
       <!-- S23 -->
-      <rect x="16" y="111" width="36" height="19" rx="5" fill="#2A111A" stroke="#FB7185" stroke-opacity="0.35" />
-      <text x="34" y="124.5" text-anchor="middle" fill="#FDA4AF" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S23</text>
-      <text x="106" y="124.5" fill="#CBD5E1" font-size="11.5">Multi-Space Travel / Ticket Watch &amp; Handoff Checkout</text>
+      <rect x="14" y="210" width="536" height="70" rx="10" fill="#0F141F" stroke="#1E293B" stroke-width="1" />
+      <rect x="24" y="218" width="36" height="19" rx="5" fill="#2A111A" stroke="#FB7185" stroke-opacity="0.35" />
+      <text x="42" y="231" text-anchor="middle" fill="#FDA4AF" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S23</text>
+      <text x="68" y="231" fill="#E2E8F0" font-size="11.5" font-weight="500">Multi-Space Travel / Ticket Watch &amp; Handoff Checkout</text>
+      <text x="24" y="260.5" fill="#64748B" font-size="9.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN</text>
+      <rect x="68" y="247" width="127" height="20" rx="10" fill="#082431" stroke="#06B6D4" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="78" cy="257" r="3" fill="#06B6D4" />
+      <text x="86" y="260.5" fill="#67E8F9" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">HostWriteBarrier</text>
+      <rect x="203" y="247" width="83" height="20" rx="10" fill="#1E1336" stroke="#8B5CF6" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="213" cy="257" r="3" fill="#8B5CF6" />
+      <text x="221" y="260.5" fill="#C4B5FD" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">handOff()</text>
 
       <!-- S24 -->
-      <rect x="16" y="137" width="36" height="19" rx="5" fill="#2A111A" stroke="#FB7185" stroke-opacity="0.35" />
-      <text x="34" y="150.5" text-anchor="middle" fill="#FDA4AF" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S24</text>
-      <text x="106" y="150.5" fill="#CBD5E1" font-size="11.5">Campus SSO ArXiv / Scholar / IEEE / CNKI Paper Archive</text>
-
-      <!-- Footer Pill -->
-      <rect x="16" y="172" width="532" height="30" rx="8" fill="#220D15" stroke="#FB7185" stroke-opacity="0.38" />
-      <text x="282" y="191" text-anchor="middle" fill="#FECDD3" font-size="10.1" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">cairn archive (BM25+ @snap_)  |  task.finish({ keep })  |  Zero-Plaintext</text>
+      <rect x="14" y="288" width="536" height="70" rx="10" fill="#0F141F" stroke="#1E293B" stroke-width="1" />
+      <rect x="24" y="296" width="36" height="19" rx="5" fill="#2A111A" stroke="#FB7185" stroke-opacity="0.35" />
+      <text x="42" y="309" text-anchor="middle" fill="#FDA4AF" font-size="10.2" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">S24</text>
+      <text x="68" y="309" fill="#E2E8F0" font-size="11.5" font-weight="500">Campus SSO ArXiv / Scholar / IEEE / CNKI Paper Archive</text>
+      <text x="24" y="338.5" fill="#64748B" font-size="9.2" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN</text>
+      <rect x="68" y="325" width="89" height="20" rx="10" fill="#082431" stroke="#06B6D4" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="78" cy="335" r="3" fill="#06B6D4" />
+      <text x="86" y="338.5" fill="#67E8F9" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">6/6 Shield</text>
+      <rect x="165" y="325" width="108" height="20" rx="10" fill="#08261E" stroke="#10B981" stroke-opacity="0.72" stroke-width="1" />
+      <circle cx="175" cy="335" r="3" fill="#10B981" />
+      <text x="183" y="338.5" fill="#6EE7B7" font-size="9.6" font-weight="600" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">archive BM25+</text>
     </g>
 
-    <!-- Bottom Verified Footer Bar (y=806..860) -->
-    <g transform="translate(24, 806)">
-      <rect x="0" y="0" width="1152" height="54" rx="12" fill="#0D1422" fill-opacity="0.95" stroke="url(#footer-bevel)" stroke-width="1.25" />
-      <circle cx="22" cy="27" r="4.5" fill="#34D399" />
-      <text x="38" y="31" fill="#CBD5E1" font-size="11.2" font-weight="600">
+    <!-- Bottom Verified Footer Bar (y=1296..1346) -->
+    <g transform="translate(24, 1296)">
+      <rect x="0" y="0" width="1152" height="50" rx="12" fill="#0D1422" fill-opacity="0.95" stroke="url(#footer-bevel)" stroke-width="1.25" />
+      <circle cx="22" cy="25" r="4.5" fill="#34D399" />
+      <text x="38" y="29" fill="#CBD5E1" font-size="11.2" font-weight="600">
         <tspan fill="#34D399" font-weight="700">CAIRN v1.7.0 [MEASURED]:</tspan>
-        <tspan> Tier-0 1.23 ms  |  CoW fork() 1.03 ms  |  c8 29.85 ops/s  |  773 tok  |  6/6 Injection Shield  |  88.54x Replay  |  </tspan>
+        <tspan> Tier-0 1.23 ms  |  CoW fork() 1.03 ms  |  c8 29.85 ops/s  |  773 tok  |  6/6 Shield  |  88.54x Replay  |  </tspan>
         <tspan fill="#7DD3FC" font-weight="700">1,441/1,441 Tests</tspan>
       </text>
     </g>
 
     <!-- Outer Top-Lit Bevel Frame -->
-    <rect x="9" y="9" width="1182" height="862" rx="21" fill="none" stroke="url(#bevel-stroke)" stroke-width="2" />
+    <rect x="9" y="9" width="1182" height="1346" rx="21" fill="none" stroke="url(#bevel-stroke)" stroke-width="2" />
   </g>
 </svg>
