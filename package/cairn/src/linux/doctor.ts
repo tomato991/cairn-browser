@@ -21,6 +21,7 @@ import {
   chromeArguments,
   classifyChromeBinary,
   findChrome,
+  isBundledChromeBinary,
   proxyCandidates,
 } from "./launcher.js";
 import { themeDirectory, themeEnabled } from "./assets.js";
@@ -901,7 +902,7 @@ export async function collectDoctorChecks(
   let versionText: string | null = null;
   if (binary) versionText = deps.chromeVersionText(binary);
   const channel = classifyChromeBinary(binary, versionText);
-  const channelLabel =
+  const baseChannelLabel =
     channel === "cft"
       ? "Chrome for Testing"
       : channel === "chromium"
@@ -909,6 +910,10 @@ export async function collectDoctorChecks(
         : channel === "system"
           ? "official Chrome"
           : "no binary";
+  const channelLabel =
+    channel !== "none" && isBundledChromeBinary(binary)
+      ? `bundled ${baseChannelLabel}`
+      : baseChannelLabel;
   push(
     "chrome-binary",
     binary ? "ok" : "fail",
