@@ -1,10 +1,20 @@
+import {
+  assemblePortableSessionBundle,
+  buildActionOutcome,
+  exportContextBundle,
+  extractDomAndStoragePageFn,
+  importContextBundle,
+  injectCdpCookiesAndPreJs,
+  parseDocumentCookieFallback,
+  toBoundedDomDraft,
+  validateHydrationBundle,
+} from "./cdp-shared.js";
 import { cdp as defaultCdp } from "../cdp-eval.js";
 import { taskSpace } from "../helpers.js";
 import { normalizeCookieBundle, type CookieRecord } from "../linux/cookies.js";
 import {
   filterStorageState,
   validateStorageState,
-  type StorageItem,
   type StorageState,
 } from "../security/storage-state.js";
 import type {
@@ -31,7 +41,6 @@ import type {
 
 const MAX_COOKIES_PER_HYDRATE = 500;
 const MAX_COOKIE_VALUE_BYTES = 8192;
-const MAX_DIRTY_INPUTS = 200;
 const FORBIDDEN_STORAGE_KEYS = new Set([
   "__proto__",
   "constructor",
@@ -577,227 +586,6 @@ export function replayDomDraftScriptFn(draft: EphemeralDomDraft): {
   return { replayed, scrollRestored, focusRestored };
 }
 
-function extractDomAndStorageFn(): {
-  url: string;
-  origin: string;
-  title: string;
-  referrer: string;
-  viewport: {
-    width: number;
-    height: number;
-    deviceScaleFactor: number;
-    userAgent: string;
-  };
-  localStorage: StorageItem[];
-  sessionStorage: StorageItem[];
-  documentCookie: string;
-  ephemeralDomDraft: EphemeralDomDraft;
-} {
-  const readStorage = (store: Storage | undefined): StorageItem[] => {
-    const items: StorageItem[] = [];
-    if (!store) return items;
-    try {
-      for (let i = 0; i < store.length; i++) {
-        const key = store.key(i);
-        if (typeof key !== "string") continue;
-        const val = store.getItem(key);
-        if (typeof val === "string") {
-          items.push({ name: key, value: val });
-        }
-      }
-    } catch {}
-    return items;
-  };
-
-  const cssPathFor = (el: Element): string => {
-    if (el.id) return `#${el.id}`;
-    const parts: string[] = [];
-    let cur: Element | null = el;
-    while (cur && cur.nodeType === 1 && cur !== document.documentElement) {
-      let sel = cur.tagName.toLowerCase();
-      if (cur.id) {
-        sel = `#${cur.id}`;
-        parts.unshift(sel);
-        break;
-      }
-      const parent = cur.parentElement;
-      if (parent) {
-        const siblings = Array.from(parent.children).filter(
-          (c) => c.tagName === cur!.tagName,
-        );
-        if (siblings.length > 1) {
-          sel += `:nth-of-type(${siblings.indexOf(cur) + 1})`;
-        }
-      }
-      parts.unshift(sel);
-      cur = parent;
-    }
-    return parts.join(" > ");
-  };
-
-  const labelFor = (el: Element): string | undefined => {
-    const aria = el.getAttribute("aria-label");
-    if (aria) return aria.trim();
-    const id = el.getAttribute("id");
-    if (id) {
-      const explicit = document.querySelector(`label[for="${id}"]`);
-      if (explicit?.textContent) return explicit.textContent.trim();
-    }
-    const parentLabel = el.closest("label");
-    if (parentLabel?.textContent) return parentLabel.textContent.trim();
-    return undefined;
-  };
-
-  const dirtyInputs: DirtyInputDraft[] = [];
-  const controls = Array.from(
-    document.querySelectorAll(
-      'input, textarea, select, [contenteditable="true"]',
-    ),
-  );
-  for (const el of controls) {
-    const tag = el.tagName.toLowerCase();
-    const typeAttr = (el.getAttribute("type") || "text").toLowerCase();
-    const autocomplete = (el.getAttribute("autocomplete") || "").toLowerCase();
-    const nameAttr = el.getAttribute("name") || undefined;
-    const isSensitive =
-      typeAttr === "password" ||
-      autocomplete.includes("password") ||
-      autocomplete === "cc-number" ||
-      autocomplete === "cc-csc";
-
-    if (el.getAttribute("contenteditable") === "true") {
-      const text = el.textContent || "";
-      if (text.length > 0) {
-        dirtyInputs.push({
-          stableAnchor: {
-            ...(el.id ? { id: el.id } : {}),
-            ...(nameAttr ? { name: nameAttr } : {}),
-            ...(el.getAttribute("role")
-              ? { role: el.getAttribute("role")! }
-              : {}),
-            ...(labelFor(el) ? { labelText: labelFor(el) } : {}),
-            cssPath: cssPathFor(el),
-          },
-          inputType: "contenteditable",
-          value: text,
-          ...(isSensitive ? { isSensitive: true } : {}),
-        });
-      }
-      continue;
-    }
-
-    if (tag === "input" && (typeAttr === "checkbox" || typeAttr === "radio")) {
-      const inp = el as HTMLInputElement;
-      if (inp.checked !== inp.defaultChecked || inp.checked) {
-        dirtyInputs.push({
-          stableAnchor: {
-            ...(el.id ? { id: el.id } : {}),
-            ...(nameAttr ? { name: nameAttr } : {}),
-            role: typeAttr,
-            ...(labelFor(el) ? { labelText: labelFor(el) } : {}),
-            cssPath: cssPathFor(el),
-          },
-          inputType: typeAttr,
-          value: inp.checked,
-        });
-      }
-      continue;
-    }
-
-    if (tag === "select") {
-      const sel = el as HTMLSelectElement;
-      const changed = Array.from(sel.options).some(
-        (opt) => opt.selected !== opt.defaultSelected,
-      );
-      if (changed || sel.selectedIndex > 0) {
-        const value = sel.multiple
-          ? Array.from(sel.selectedOptions).map((o) => o.value)
-          : sel.value;
-        dirtyInputs.push({
-          stableAnchor: {
-            ...(el.id ? { id: el.id } : {}),
-            ...(nameAttr ? { name: nameAttr } : {}),
-            role: "combobox",
-            ...(labelFor(el) ? { labelText: labelFor(el) } : {}),
-            cssPath: cssPathFor(el),
-          },
-          inputType: "select",
-          value,
-        });
-      }
-      continue;
-    }
-
-    if (tag === "input" || tag === "textarea") {
-      const inp = el as HTMLInputElement | HTMLTextAreaElement;
-      if (inp.value !== inp.defaultValue || inp.value.length > 0) {
-        dirtyInputs.push({
-          stableAnchor: {
-            ...(el.id ? { id: el.id } : {}),
-            ...(nameAttr ? { name: nameAttr } : {}),
-            role: tag === "textarea" ? "textbox" : typeAttr,
-            ...(labelFor(el) ? { labelText: labelFor(el) } : {}),
-            cssPath: cssPathFor(el),
-          },
-          inputType: "text",
-          value: inp.value,
-          ...(isSensitive ? { isSensitive: true } : {}),
-        });
-      }
-    }
-  }
-
-  const active = document.activeElement;
-  const focusedSelector =
-    active && active !== document.body && active !== document.documentElement
-      ? cssPathFor(active)
-      : undefined;
-
-  return {
-    url: window.location?.href || "",
-    origin: window.location?.origin || "",
-    title: document.title || "",
-    referrer: document.referrer || "",
-    viewport: {
-      width: window.innerWidth || 1280,
-      height: window.innerHeight || 720,
-      deviceScaleFactor: window.devicePixelRatio || 1,
-      userAgent: navigator.userAgent || "",
-    },
-    localStorage: readStorage(window.localStorage),
-    sessionStorage: readStorage(window.sessionStorage),
-    documentCookie: document.cookie || "",
-    ephemeralDomDraft: {
-      ...(focusedSelector ? { focusedSelector } : {}),
-      scrollPosition: {
-        x: window.scrollX || 0,
-        y: window.scrollY || 0,
-      },
-      dirtyInputs,
-    },
-  };
-}
-
-function parseDocumentCookies(rawCookie: string, url: string): CookieRecord[] {
-  if (!rawCookie) return [];
-  let domain = "";
-  try {
-    domain = new URL(url).hostname;
-  } catch {
-    return [];
-  }
-  const cookies: CookieRecord[] = [];
-  for (const part of rawCookie.split(";")) {
-    const idx = part.indexOf("=");
-    if (idx <= 0) continue;
-    const name = part.slice(0, idx).trim();
-    const value = part.slice(idx + 1).trim();
-    if (!name) continue;
-    cookies.push({ name, value, domain, path: "/" });
-  }
-  return cookies;
-}
-
 function parseSnapshotTextToNodes(text: string): SemanticNode[] {
   const nodes: SemanticNode[] = [];
   const lines = text.split(/\r?\n/);
@@ -994,13 +782,13 @@ export class ChromeCdpPage implements CairnEnginePage {
     }
     this.#epoch += 1;
     const currentUrl = await this.#rawPage.url().catch(() => "");
-    return {
-      ok: true,
-      engine: this.engineKind,
-      url: currentUrl,
-      epoch: this.#epoch,
-      elapsedMs: Math.max(0, Math.round(performance.now() - startedAt)),
-    };
+    return buildActionOutcome(
+      this.engineKind,
+      true,
+      currentUrl,
+      this.#epoch,
+      startedAt,
+    );
   }
 
   async evaluate<T = unknown>(expression: string, arg?: unknown): Promise<T> {
@@ -1028,8 +816,8 @@ export class ChromeCdpPage implements CairnEnginePage {
 
   async dehydrate(): Promise<PortableSessionBundle> {
     const extracted = await evalInPage<
-      ReturnType<typeof extractDomAndStorageFn>
-    >(this.#rawPage, extractDomAndStorageFn);
+      ReturnType<typeof extractDomAndStoragePageFn>
+    >(this.#rawPage, extractDomAndStoragePageFn);
 
     const currentUrl =
       extracted?.url || (await this.#rawPage.url().catch(() => "about:blank"));
@@ -1061,7 +849,7 @@ export class ChromeCdpPage implements CairnEnginePage {
             rawCookies = storageCookies.cookies;
           }
         } catch {
-          rawCookies = parseDocumentCookies(
+          rawCookies = parseDocumentCookieFallback(
             extracted?.documentCookie || "",
             currentUrl,
           );
@@ -1076,53 +864,14 @@ export class ChromeCdpPage implements CairnEnginePage {
       await this.#egoRuntime.cookieBundleExport({}).catch(() => {});
     }
 
-    const { cookies } = normalizeCookieBundle(rawCookies);
-
-    let storage: StorageState = { version: 1, origins: [] };
-    if (
-      extracted?.origin &&
-      (extracted.origin.startsWith("http://") ||
-        extracted.origin.startsWith("https://"))
-    ) {
-      const validated = validateStorageState({
-        version: 1,
-        origins: [
-          {
-            origin: extracted.origin,
-            localStorage: extracted.localStorage ?? [],
-            ...(extracted.sessionStorage?.length
-              ? { sessionStorage: extracted.sessionStorage }
-              : {}),
-          },
-        ],
-      });
-      if (validated.state) {
-        storage = validated.state;
-      }
-    }
-
-    return {
-      schemaVersion: "1.0",
+    return assemblePortableSessionBundle({
       sourceEngine: this.engineKind,
-      timestampMs: Date.now(),
       currentUrl,
-      ...(extracted?.referrer ? { referrer: extracted.referrer } : {}),
-      ...(this.#proxyBindingId ? { proxyBindingId: this.#proxyBindingId } : {}),
-      historyStack: [{ url: currentUrl, title }],
-      viewport: extracted?.viewport ?? {
-        width: 1280,
-        height: 720,
-        deviceScaleFactor: 1,
-        userAgent: "",
-      },
-      cookies,
-      storage,
-      ephemeralDomDraft: extracted?.ephemeralDomDraft ?? {
-        scrollPosition: { x: 0, y: 0 },
-        dirtyInputs: [],
-      },
-      taintManifest: [],
-    };
+      title,
+      rawCookies,
+      extracted,
+      proxyBindingId: this.#proxyBindingId,
+    });
   }
 
   /**
@@ -1135,30 +884,17 @@ export class ChromeCdpPage implements CairnEnginePage {
    * 6. Replay `ephemeralDomDraft` (`dirtyInputs` via native setter + `_valueTracker`, scroll, focus).
    */
   async hydrate(bundle: PortableSessionBundle): Promise<void> {
-    if (!bundle || bundle.schemaVersion !== "1.0") {
-      throw new Error(
-        `Unsupported PortableSessionBundle schemaVersion: ${String((bundle as any)?.schemaVersion)}`,
-      );
-    }
-
     // Step 1: Validate URL scheme and StorageState via security/storage-state.ts
-    const parsedUrl = assertHydratableUrl(bundle.currentUrl, false);
-    const validatedStorage = validateStorageState(bundle.storage);
-    if (!validatedStorage.state) {
-      throw new Error(
-        `Invalid storage state in bundle: ${validatedStorage.errors.join("; ")}`,
-      );
-    }
+    const { parsedUrl, storageState } = validateHydrationBundle(bundle, (u) =>
+      assertHydratableUrl(u, false),
+    );
 
     // Step 2 & 3: Prepare cookies & origin-scoped pre-JS localStorage/sessionStorage injector
     const cdpCookies = sanitizeCookiesForCdp(
       bundle.cookies ?? [],
       parsedUrl.href,
     );
-    const { script } = buildStorageInjectorScript(
-      validatedStorage.state,
-      parsedUrl.href,
-    );
+    const { script } = buildStorageInjectorScript(storageState, parsedUrl.href);
 
     const canUseHostHydration =
       !this.#cdpClient &&
@@ -1186,34 +922,20 @@ export class ChromeCdpPage implements CairnEnginePage {
       }
     }
 
+    // Step 4 & 5: Inject cookies/script, navigate, and remove one-shot new-document injector
     if (!usedHostHydration) {
-      if (cdpCookies.length > 0) {
-        try {
-          await this.#cdpCall("Network.setCookies", { cookies: cdpCookies });
-        } catch {
-          await this.#cdpCall("Storage.setCookies", { cookies: cdpCookies });
-        }
-      }
-      if (script) {
-        const reg = await this.#cdpCall(
-          "Page.addScriptToEvaluateOnNewDocument",
-          {
-            source: script,
-          },
-        );
-        if (typeof reg?.identifier === "string" && reg.identifier.length > 0) {
-          scriptIdentifier = reg.identifier;
-        }
-      }
-    }
-
-    // Step 4 & 5: Navigate and remove one-shot new-document injector
-    try {
-      await this.navigate(parsedUrl.href, { waitUntil: "load" });
-    } finally {
-      if (scriptIdentifier) {
+      await injectCdpCookiesAndPreJs({
+        cdpCall: (method, params) => this.#cdpCall(method, params),
+        cdpCookies: cdpCookies as unknown as Record<string, unknown>[],
+        preJsScript: script,
+        navigateFn: () => this.navigate(parsedUrl.href, { waitUntil: "load" }),
+      });
+    } else {
+      try {
+        await this.navigate(parsedUrl.href, { waitUntil: "load" });
+      } finally {
         if (
-          usedHostHydration &&
+          scriptIdentifier &&
           hydratedTargetId &&
           typeof this.#egoRuntime?.sessionStateCleanup === "function"
         ) {
@@ -1223,30 +945,13 @@ export class ChromeCdpPage implements CairnEnginePage {
               identifier: scriptIdentifier,
             })
             .catch(() => {});
-        } else if (!usedHostHydration) {
-          await this.#cdpCall("Page.removeScriptToEvaluateOnNewDocument", {
-            identifier: scriptIdentifier,
-          }).catch(() => {});
         }
       }
     }
 
     // Step 6: Replay ephemeralDomDraft (dirty inputs, scrollPosition, focusedSelector)
-    const draft = bundle.ephemeralDomDraft;
-    if (
-      draft &&
-      (draft.dirtyInputs?.length > 0 ||
-        draft.focusedSelector ||
-        draft.scrollPosition?.x ||
-        draft.scrollPosition?.y)
-    ) {
-      const boundedDraft: EphemeralDomDraft = {
-        scrollPosition: draft.scrollPosition ?? { x: 0, y: 0 },
-        ...(draft.focusedSelector
-          ? { focusedSelector: draft.focusedSelector }
-          : {}),
-        dirtyInputs: (draft.dirtyInputs ?? []).slice(0, MAX_DIRTY_INPUTS),
-      };
+    const boundedDraft = toBoundedDomDraft(bundle.ephemeralDomDraft);
+    if (boundedDraft) {
       await evalInPage(this.#rawPage, replayDomDraftScriptFn, boundedDraft);
     }
   }
@@ -1314,26 +1019,11 @@ export class ChromeCdpContext implements CairnEngineContext {
   }
 
   async exportBundle(pageId?: string): Promise<PortableSessionBundle> {
-    const target = pageId
-      ? this.#pages.get(pageId)
-      : this.#pages.values().next().value;
-    if (!target) {
-      throw new Error(
-        `ChromeCdpContext.exportBundle: page not found (${pageId ?? "default"})`,
-      );
-    }
-    return target.dehydrate();
+    return exportContextBundle(this.#pages, "ChromeCdpContext", pageId);
   }
 
   async importBundle(bundle: PortableSessionBundle): Promise<ChromeCdpPage> {
-    const page = await this.newPage();
-    try {
-      await page.hydrate(bundle);
-      return page;
-    } catch (error) {
-      await page.close().catch(() => {});
-      throw error;
-    }
+    return importContextBundle<ChromeCdpPage>(this, bundle);
   }
 
   async close(): Promise<void> {

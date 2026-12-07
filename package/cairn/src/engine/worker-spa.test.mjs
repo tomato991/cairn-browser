@@ -298,6 +298,41 @@ before(async () => {
       return;
     }
 
+    if (pathname === "/write-barrier-form") {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(`<!doctype html>
+<html><head><title>Barrier App</title></head><body>
+  <div id="count">1</div>
+  <div id="status">idle</div>
+  <button id="bump-btn" type="button">Bump</button>
+  <button id="post-btn" type="button">Submit</button>
+  <script>
+    let n = 1;
+    document.getElementById("bump-btn").addEventListener("click", () => {
+      n += 1;
+      document.getElementById("count").textContent = String(n);
+    });
+    document.getElementById("post-btn").addEventListener("click", () => {
+      fetch("/api/mutate", { method: "POST", body: JSON.stringify({ n }) })
+        .then((r) => r.json())
+        .then((d) => {
+          document.getElementById("status").textContent = "resp:" + d.syntheticId;
+        })
+        .catch(() => {
+          document.getElementById("status").textContent = "err";
+        });
+    });
+  </script>
+</body></html>`);
+      return;
+    }
+
+    if (pathname === "/api/mutate" && req.method === "POST") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ syntheticId: "live-origin-hit" }));
+      return;
+    }
+
     if (pathname === "/observers-and-controls") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       res.end(`<!doctype html>
@@ -340,6 +375,44 @@ before(async () => {
       res.end(
         `<!doctype html><html><head><title>RTC</title></head><body><script>try { new RTCPeerConnection(); } catch {}</script></body></html>`,
       );
+      return;
+    }
+
+    if (pathname === "/sync-spa") {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(`<!doctype html>
+<html><head><title>Sync SPA</title></head><body>
+  <div id="root"></div>
+  <script>
+    document.getElementById("root").innerHTML = "<h1>Sync Rendered</h1><button id='sync-btn'>Go</button>";
+  </script>
+</body></html>`);
+      return;
+    }
+
+    if (pathname === "/chained-async-spa") {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(`<!doctype html>
+<html><head><title>Chained Async SPA</title></head><body>
+  <div id="stage">init</div>
+  <script>
+    fetch("/api/items")
+      .then((r) => r.json())
+      .then((d1) => Promise.resolve().then(() => {
+        document.getElementById("stage").textContent = "f1:" + d1.items.length;
+        setTimeout(() => {
+          fetch("/api/items")
+            .then((r) => r.json())
+            .then((d2) => {
+              requestAnimationFrame(() => {
+                document.getElementById("stage").innerHTML =
+                  "<span>chained-complete:" + d2.items.join(",") + "</span><button id='done-btn'>Done</button>";
+              });
+            });
+        }, 15);
+      }));
+  </script>
+</body></html>`);
       return;
     }
 
@@ -887,5 +960,118 @@ test("Wall-clock timeout SIGKILLs stalled worker, recycles after maxNavigationsP
     await ctx.close();
   } finally {
     await engine.dispose();
+  }
+});
+
+test("Causal fast-settle settles sync SPA in <20ms, drains chained timer->fetch->microtask->rAF, and honors strictQuiescenceWallClock", async () => {
+  const fastEngine = new WorkerSpaEngine({
+    poolSize: 1,
+    quiescenceWindowMs: 40,
+    quiescenceTimeoutMs: 2000,
+    shortTimerThresholdMs: 250,
+  });
+  try {
+    const ctx = await fastEngine.createContext("fast-settle");
+    const page = await ctx.newPage();
+    // Warm the pooled worker before timing warm sync navigation
+    await page.navigate(`${baseUrl}/sync-spa`);
+
+    const syncNav = await page.navigate(`${baseUrl}/sync-spa`);
+    assert.equal(syncNav.quiescence?.reason, "settled");
+    assert.ok(
+      (syncNav.quiescence?.waitedMs ?? 999) < 20,
+      `Expected sync SPA quiescence < 20ms, got ${syncNav.quiescence?.waitedMs}ms`,
+    );
+    const syncSnap = await page.snapshot();
+    assert.ok(syncSnap.text.includes("Sync Rendered"));
+
+    // Chained fetch (40ms) -> Promise.then -> setTimeout(15) -> fetch (40ms) -> rAF -> DOM mutation
+    const chainedNav = await page.navigate(`${baseUrl}/chained-async-spa`);
+    assert.equal(chainedNav.quiescence?.reason, "settled");
+    assert.equal(chainedNav.quiescence?.pendingFetchesAtSettle, 0);
+    const chainedSnap = await page.snapshot();
+    assert.ok(
+      chainedSnap.text.includes("chained-complete:Alpha,Beta,Gamma"),
+      `Premature settle detected: ${chainedSnap.text}`,
+    );
+    await ctx.close();
+  } finally {
+    await fastEngine.dispose();
+  }
+
+  const strictEngine = new WorkerSpaEngine({
+    poolSize: 1,
+    quiescenceWindowMs: 40,
+    strictQuiescenceWallClock: true,
+  });
+  try {
+    const ctx = await strictEngine.createContext("strict-wall-clock");
+    const page = await ctx.newPage();
+    const strictNav = await page.navigate(`${baseUrl}/sync-spa`);
+    assert.equal(strictNav.quiescence?.reason, "settled");
+    assert.ok(
+      (strictNav.quiescence?.waitedMs ?? 0) >= 35,
+      `Expected strictQuiescenceWallClock waitedMs >= 35ms, got ${strictNav.quiescence?.waitedMs}ms`,
+    );
+    await ctx.close();
+  } finally {
+    await strictEngine.dispose();
+  }
+});
+
+test("isolationMode: thread supports navigation, delayed fetch, CoW fork, write-barrier, and worker.terminate() timeout recovery", async () => {
+  const threadEngine = new WorkerSpaEngine({
+    isolationMode: "thread",
+    poolSize: 1,
+    maxWorkers: 2,
+    quiescenceTimeoutMs: 2000,
+    wallClockTimeoutMs: 250,
+    scriptTimeoutMs: 1500,
+  });
+  try {
+    assert.equal(threadEngine.capabilities.processIsolated, false);
+    const hc = await threadEngine.healthCheck();
+    assert.equal(hc.ok, true);
+    assert.ok(hc.detail?.includes("mode=thread"));
+
+    const ctx = await threadEngine.createContext("thread-ctx");
+    const page = await ctx.newPage(`${baseUrl}/spa-fetch`);
+    const snap = await page.snapshot();
+    assert.ok(snap.text.includes("Alpha"));
+    assert.ok(snap.text.includes("Ready"));
+
+    // CoW fork + write-barrier isolation in thread mode
+    const parent = await ctx.newPage(`${baseUrl}/write-barrier-form`);
+    const forked = await parent.fork({ speculativeBranchId: "thread-br-1" });
+    await forked.act({ kind: "click", target: "#bump-btn" });
+    await forked.act({ kind: "click", target: "#post-btn" });
+    const wb = await forked.inspectWriteBarrier();
+    assert.equal(wb.blockedCount, 1);
+    assert.equal(
+      await parent.evaluate("document.getElementById('count').textContent"),
+      "1",
+    );
+    assert.equal(
+      await forked.evaluate("document.getElementById('count').textContent"),
+      "2",
+    );
+    await forked.discardFork();
+    await parent.close();
+    await page.close();
+
+    // Hard infinite-loop / hang wall-clock timeout triggers worker.terminate() and pool recovers
+    const hangPage = await ctx.newPage();
+    const hangRes = await hangPage.navigate(`${baseUrl}/infinite-sync`);
+    assert.equal(hangRes.escalation?.shouldEscalate, true);
+    assert.equal(hangRes.escalation?.reason, "unsupported_api");
+    await hangPage.close();
+
+    // Pool spawns a fresh worker thread after termination
+    const recovered = await ctx.newPage(`${baseUrl}/sync-spa`);
+    const recSnap = await recovered.snapshot();
+    assert.ok(recSnap.text.includes("Sync Rendered"));
+    await ctx.close();
+  } finally {
+    await threadEngine.dispose();
   }
 });

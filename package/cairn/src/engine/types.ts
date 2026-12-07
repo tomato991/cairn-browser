@@ -292,6 +292,7 @@ export interface LayoutComputationResult {
 }
 
 export interface WorkerSpaOptions {
+  isolationMode?: "process" | "thread";
   poolSize?: number;
   maxWorkers?: number;
   maxOldSpaceMb?: number;
@@ -299,6 +300,7 @@ export interface WorkerSpaOptions {
   wallClockTimeoutMs?: number;
   quiescenceWindowMs?: number;
   quiescenceTimeoutMs?: number;
+  strictQuiescenceWallClock?: boolean;
   shortTimerThresholdMs?: number;
   maxScripts?: number;
   maxBytes?: number;

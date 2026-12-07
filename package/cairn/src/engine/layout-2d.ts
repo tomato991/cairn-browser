@@ -1,5 +1,4 @@
 import type {
-  BoundingBox,
   HiddenTextTaintHit,
   LayoutComputationResult,
   LayoutNodeMetrics,
@@ -37,19 +36,15 @@ interface MarginSides extends BoxSides {
 interface InternalNode {
   uid: string;
   tag: string;
-  role: string;
-  cssPath: string;
   source: LayoutTreeNode;
   style: Record<string, string>;
-  attrs: Record<string, string>;
   parent: InternalNode | null;
   offsetParent: InternalNode | null;
   children: InternalNode[];
-  domIndex: number;
   enterOrder: number;
   exitOrder: number;
-
-  // Inherited / resolved styles
+  styleMask: number;
+  flags: number;
   display: string;
   position: string;
   boxSizing: string;
@@ -58,29 +53,11 @@ interface InternalNode {
   textIndentPx: number;
   color: RgbaColor | null;
   effectiveBg: RgbaColor;
-  ownBgColor: RgbaColor | null;
-  hasBgImageOrGradient: boolean;
-  visibilityHidden: boolean;
-  pointerEventsNone: boolean;
   effectiveOpacity: number;
-  ownOpacity: number;
-  zIndex: number | null;
   zIndexForPaint: number;
-  createsStackingContext: boolean;
   stackingContextId: string;
-  hasVisibleBorder: boolean;
-  hasBackdropFilter: boolean;
-  hasTransformOrFilter: boolean;
   translateX: number;
   translateY: number;
-  overflowHidden: boolean;
-  clipRectCollapsed: boolean;
-  clipPathCollapsed: boolean;
-  ancestorVisuallyClipped: boolean;
-  hasOccludingSurface: boolean;
-  isHiddenNode: boolean;
-
-  // Resolved box model
   padding: BoxSides;
   border: BoxSides;
   margin: MarginSides;
@@ -92,135 +69,126 @@ interface InternalNode {
   docY: number;
   vpX: number;
   vpY: number;
-  offsetLeft: number;
-  offsetTop: number;
-  visible: boolean;
   paintIndex: number;
-  metrics?: LayoutNodeMetrics;
+  metrics: LayoutNodeMetrics | undefined;
 }
 
 interface PositionedPending {
   node: InternalNode;
-  containingBox: () => { x: number; y: number; width: number; height: number };
+  container: InternalNode | null;
 }
 
-const BLOCK_TAGS = new Set([
-  "html",
-  "body",
-  "div",
-  "p",
-  "section",
-  "header",
-  "footer",
-  "main",
-  "article",
-  "nav",
-  "aside",
-  "ul",
-  "ol",
-  "li",
-  "dl",
-  "dt",
-  "dd",
-  "h1",
-  "h2",
-  "h3",
-  "h4",
-  "h5",
-  "h6",
-  "form",
-  "fieldset",
-  "legend",
-  "figure",
-  "figcaption",
-  "blockquote",
-  "pre",
-  "address",
-  "table",
-  "thead",
-  "tbody",
-  "tfoot",
-  "tr",
-  "td",
-  "th",
-  "dialog",
-  "details",
-  "summary",
-  "hr",
-]);
+interface GridTrack {
+  kind: "px" | "fr" | "auto";
+  value: number;
+  minPx?: number;
+}
 
-const INLINE_BLOCK_TAGS = new Set([
-  "button",
-  "input",
-  "select",
-  "textarea",
-  "img",
-  "svg",
-  "canvas",
-  "video",
-  "audio",
-  "iframe",
-]);
+interface LayoutCtx {
+  vw: number;
+  vh: number;
+  scrollX: number;
+  scrollY: number;
+  rootFontSizePx: number;
+  orderCounter: number;
+  allNodes: InternalNode[];
+  fixedPending: InternalNode[];
+  flexTop: number;
+  outW: number;
+  outH: number;
+  gapRow: number;
+  gapCol: number;
+}
 
-const SOLID_CONTROL_OR_MEDIA_TAGS = new Set([
-  "img",
-  "svg",
-  "canvas",
-  "video",
-  "iframe",
-  "button",
-  "input",
-  "select",
-  "textarea",
-  "dialog",
-]);
+type SideKeys = readonly string[];
 
-const NARROW_ASCII = new Set([
-  "i",
-  "I",
-  "l",
-  "1",
-  ".",
-  ",",
-  "!",
+const M_PADDING = 1 << 0;
+const M_MARGIN = 1 << 1;
+const M_BORDER = 1 << 2;
+const M_WIDTH = 1 << 3;
+const M_HEIGHT = 1 << 4;
+const M_MINMAX = 1 << 5;
+const M_POS_OFF = 1 << 6;
+const M_FLEX_ITEM = 1 << 7;
+const M_BG = 1 << 8;
+const M_GRID_ITEM = 1 << 9;
+const M_SPECIAL_CHILD = 1 << 10;
+const M_DISPLAY = 1 << 11;
+const M_POS = 1 << 12;
+const M_FONTSIZE = 1 << 13;
+const M_COLOR = 1 << 14;
+const M_RARE = 1 << 15;
+const M_PAD_SIDE = 1 << 16;
+const M_MAR_SIDE = 1 << 17;
+
+const F_VISIBLE = 1 << 0;
+const F_HIDDEN = 1 << 1;
+const F_PE_NONE = 1 << 2;
+const F_CREATES_SC = 1 << 3;
+const F_TRANSFORM_FILTER = 1 << 4;
+const F_OVERFLOW_HIDDEN = 1 << 5;
+const F_CLIP_RECT = 1 << 6;
+const F_CLIP_PATH = 1 << 7;
+const F_ANC_CLIPPED = 1 << 8;
+const F_OCCLUDING = 1 << 9;
+const F_INTRINSIC_TAG = 1 << 10;
+const F_VIS_HIDDEN = 1 << 11;
+
+const STYLE_MASK_MAP: Record<string, number> = Object.create(null);
+for (const grp of (
+  "0:padding paddingTop padding-top paddingRight padding-right paddingBottom padding-bottom paddingLeft padding-left|" +
+  "1:margin marginTop margin-top marginRight margin-right marginBottom margin-bottom marginLeft margin-left|" +
+  "2:border borderWidth border-width borderStyle border-style borderColor border-color borderTop border-top borderTopWidth border-top-width borderRight border-right borderRightWidth border-right-width borderBottom border-bottom borderBottomWidth border-bottom-width borderLeft border-left borderLeftWidth border-left-width|" +
+  "3:width|4:height|5:minWidth min-width maxWidth max-width minHeight min-height maxHeight max-height|" +
+  "6:top right bottom left inset|7:flex flexBasis flex-basis flexGrow flex-grow flexShrink flex-shrink alignSelf align-self|" +
+  "8:backgroundColor background-color background backgroundImage background-image|9:gridColumn grid-column gridRow grid-row|" +
+  "10:|11:display|12:position|13:fontSize font-size|14:color|" +
+  "15:boxSizing box-sizing lineHeight line-height visibility pointerEvents pointer-events opacity textIndent text-indent zIndex z-index transform filter backdropFilter backdrop-filter isolation overflow overflowX overflow-x overflowY overflow-y clip clipPath clip-path"
+).split("|")) {
+  const colon = grp.indexOf(":");
+  const m = 1 << +grp.slice(0, colon);
+  const ks = grp.slice(colon + 1);
+  if (ks) for (const k of ks.split(" ")) STYLE_MASK_MAP[k] = m;
+}
+for (const k of "paddingTop padding-top paddingRight padding-right paddingBottom padding-bottom paddingLeft padding-left".split(
+  " ",
+)) {
+  STYLE_MASK_MAP[k] |= M_PAD_SIDE;
+}
+for (const k of "marginTop margin-top marginRight margin-right marginBottom margin-bottom marginLeft margin-left".split(
+  " ",
+)) {
+  STYLE_MASK_MAP[k] |= M_MAR_SIDE;
+}
+
+const BLOCK_TAGS = new Set(
+  "html body div p section header footer main article nav aside ul ol li dl dt dd h1 h2 h3 h4 h5 h6 form fieldset legend figure figcaption blockquote pre address table thead tbody tfoot tr td th dialog details summary hr".split(
+    " ",
+  ),
+);
+const INLINE_BLOCK_TAGS = new Set(
+  "button input select textarea img svg canvas video audio iframe".split(" "),
+);
+const SOLID_CONTROL_OR_MEDIA_TAGS = new Set(
+  "img svg canvas video iframe button input select textarea dialog".split(" "),
+);
+const INTRINSIC_TAGS = new Set(
+  "input textarea select button a canvas iframe video img svg".split(" "),
+);
+
+const NAMED_COLORS: Record<string, RgbaColor> = Object.create(null);
+for (const tok of "transparent,0,0,0,0|black,0,0,0,1|white,255,255,255,1|red,255,0,0,1|green,0,128,0,1|blue,0,0,255,1|yellow,255,255,0,1|cyan,0,255,255,1|aqua,0,255,255,1|magenta,255,0,255,1|fuchsia,255,0,255,1|gray,128,128,128,1|grey,128,128,128,1|silver,192,192,192,1|lightgray,211,211,211,1|lightgrey,211,211,211,1|darkgray,169,169,169,1|darkgrey,169,169,169,1|maroon,128,0,0,1|olive,128,128,0,1|lime,0,255,0,1|teal,0,128,128,1|navy,0,0,128,1|purple,128,0,128,1|orange,255,165,0,1|pink,255,192,203,1|brown,165,42,42,1|rebeccapurple,102,51,153,1".split(
   "|",
-  ":",
-  ";",
-  "'",
-]);
+)) {
+  const [name, r, g, b, a] = tok.split(",");
+  NAMED_COLORS[name] = { r: +r, g: +g, b: +b, a: +a };
+}
 
-const WIDE_ASCII = new Set(["M", "W", "m", "w", "@", "#", "%", "&"]);
-
-const NAMED_COLORS: Record<string, RgbaColor> = {
-  transparent: { r: 0, g: 0, b: 0, a: 0 },
-  black: { r: 0, g: 0, b: 0, a: 1 },
-  white: { r: 255, g: 255, b: 255, a: 1 },
-  red: { r: 255, g: 0, b: 0, a: 1 },
-  green: { r: 0, g: 128, b: 0, a: 1 },
-  blue: { r: 0, g: 0, b: 255, a: 1 },
-  yellow: { r: 255, g: 255, b: 0, a: 1 },
-  cyan: { r: 0, g: 255, b: 255, a: 1 },
-  aqua: { r: 0, g: 255, b: 255, a: 1 },
-  magenta: { r: 255, g: 0, b: 255, a: 1 },
-  fuchsia: { r: 255, g: 0, b: 255, a: 1 },
-  gray: { r: 128, g: 128, b: 128, a: 1 },
-  grey: { r: 128, g: 128, b: 128, a: 1 },
-  silver: { r: 192, g: 192, b: 192, a: 1 },
-  lightgray: { r: 211, g: 211, b: 211, a: 1 },
-  lightgrey: { r: 211, g: 211, b: 211, a: 1 },
-  darkgray: { r: 169, g: 169, b: 169, a: 1 },
-  darkgrey: { r: 169, g: 169, b: 169, a: 1 },
-  maroon: { r: 128, g: 0, b: 0, a: 1 },
-  olive: { r: 128, g: 128, b: 0, a: 1 },
-  lime: { r: 0, g: 255, b: 0, a: 1 },
-  teal: { r: 0, g: 128, b: 128, a: 1 },
-  navy: { r: 0, g: 0, b: 128, a: 1 },
-  purple: { r: 128, g: 0, b: 128, a: 1 },
-  orange: { r: 255, g: 165, b: 0, a: 1 },
-  pink: { r: 255, g: 192, b: 203, a: 1 },
-  brown: { r: 165, g: 42, b: 42, a: 1 },
-  rebeccapurple: { r: 102, g: 51, b: 153, a: 1 },
-};
+const EMPTY_REC: Record<string, string> = Object.freeze({});
+const EMPTY_STRINGS: string[] = Object.freeze([]) as unknown as string[];
+const EMPTY_NODES: InternalNode[] = Object.freeze(
+  [],
+) as unknown as InternalNode[];
 
 const DEFAULT_CANVAS_BG: RgbaColor = { r: 255, g: 255, b: 255, a: 1 };
 const DEFAULT_TEXT_COLOR: RgbaColor = { r: 0, g: 0, b: 0, a: 1 };
@@ -230,6 +198,36 @@ const ZERO_BOX_SIDES: BoxSides = Object.freeze({
   bottom: 0,
   left: 0,
 });
+const PAD_PX_CACHE: BoxSides[] = Array.from({ length: 65 }, (_, i) =>
+  Object.freeze({ top: i, right: i, bottom: i, left: i }),
+);
+const MARGIN_SIDE_PX: MarginSides[] = Array.from(
+  { length: 4 * 65 },
+  (_, idx) => {
+    const s = (idx / 65) | 0;
+    const v = idx % 65;
+    return Object.freeze({
+      top: s === 0 ? v : 0,
+      right: s === 1 ? v : 0,
+      bottom: s === 2 ? v : 0,
+      left: s === 3 ? v : 0,
+      autoLeft: false,
+      autoRight: false,
+    });
+  },
+);
+const BUTTON_DEFAULT_PAD: BoxSides = Object.freeze({
+  top: 4,
+  right: 10,
+  bottom: 4,
+  left: 10,
+});
+const INPUT_DEFAULT_PAD: BoxSides = Object.freeze({
+  top: 4,
+  right: 8,
+  bottom: 4,
+  left: 8,
+});
 const ZERO_MARGIN_SIDES: MarginSides = Object.freeze({
   top: 0,
   right: 0,
@@ -238,20 +236,137 @@ const ZERO_MARGIN_SIDES: MarginSides = Object.freeze({
   autoLeft: false,
   autoRight: false,
 });
-const NO_BORDER_INFO: { sides: BoxSides; visible: boolean } = Object.freeze({
-  sides: ZERO_BOX_SIDES,
-  visible: false,
-});
+const NO_BORDER_INFO = Object.freeze({ sides: ZERO_BOX_SIDES, visible: false });
+const NO_TRANSFORM = Object.freeze({ tx: 0, ty: 0, hasTransform: false });
 
+const PADDING_KEYS: SideKeys = [
+  "padding",
+  "paddingTop",
+  "padding-top",
+  "paddingRight",
+  "padding-right",
+  "paddingBottom",
+  "padding-bottom",
+  "paddingLeft",
+  "padding-left",
+];
+const MARGIN_KEYS: SideKeys = [
+  "margin",
+  "marginTop",
+  "margin-top",
+  "marginRight",
+  "margin-right",
+  "marginBottom",
+  "margin-bottom",
+  "marginLeft",
+  "margin-left",
+];
+
+const RE_BG_IMAGE = /url\(|gradient\(/i;
+const RE_BG_COLOR_TOKEN = /rgba?\([^)]*\)|#[0-9a-fA-F]{3,8}|\b[a-zA-Z]+\b/g;
+const RE_CALC_BINOP = /^(.+?)\s+([+-])\s+(.+)$/;
+const RE_TRANSLATE_X = /translateX\(\s*([^)]+)\s*\)/i;
+const RE_TRANSLATE_Y = /translateY\(\s*([^)]+)\s*\)/i;
+const RE_TRANSLATE = /translate\(\s*([^,)]+)(?:\s*,\s*([^)]+))?\s*\)/i;
+const RE_CLIP_RECT = /rect\(\s*([^)]+)\s*\)/i;
+const RE_CLIP_INSET = /^inset\(\s*([^)]+)\s*\)/;
+const RE_CLIP_CIRCLE = /^circle\(\s*0(?:px|%|em|rem)?(?:\s+at|\s*\))/;
+const RE_CLIP_POLY = /^polygon\(\s*0[^,]*,\s*0[^,]*,\s*0/;
+const RE_REPEAT_AUTO =
+  /^repeat\(\s*auto-(?:fill|fit)\s*,\s*minmax\(\s*([^,]+)\s*,\s*([^)]+)\)\s*\)$/i;
+const RE_REPEAT_TRACK = /repeat\(\s*(\d+)\s*,\s*([^)]+)\)/gi;
+const RE_WHITESPACE = /\s+/;
+
+const ASCII_WIDTH_FACTOR = new Float64Array(128).fill(0.56);
+for (const ch of "iIl1.,!|:;'") ASCII_WIDTH_FACTOR[ch.charCodeAt(0)] = 0.36;
+for (const ch of "MWmw@#%&") ASCII_WIDTH_FACTOR[ch.charCodeAt(0)] = 0.82;
+
+const colorCache = new Map<string, RgbaColor | null>();
+const padMultiCache = new Map<string, BoxSides>();
+const marginPxCache = new Map<string, MarginSides>();
+const borderShorthandCache = new Map<
+  string,
+  { sides: BoxSides; visible: boolean }
+>();
 const paintOrderCache = new WeakMap<
   LayoutComputationResult,
   LayoutNodeMetrics[]
 >();
 
+let bufT = 0;
+let bufTCx = new Float64Array(0);
+let bufTCy = new Float64Array(0);
+let bufTPaint = new Int32Array(0);
+let bufTEnter = new Int32Array(0);
+let bufTExit = new Int32Array(0);
+let bufTOccBy = new Int32Array(0);
+let bufTCell = new Int32Array(0);
+let bufNextInCell = new Int32Array(0);
+
+let bufCells = 0;
+let bufCellHead = new Int32Array(0);
+let bufCellTail = new Int32Array(0);
+let bufCellActive = new Int32Array(0);
+
+let bufFlexCap = 0;
+let fNode: InternalNode[] = [];
+let fGrow = new Float64Array(0);
+let fShrink = new Float64Array(0);
+let fBase = new Float64Array(0);
+let fCross = new Float64Array(0);
+let fResMain = new Float64Array(0);
+let fResCross = new Float64Array(0);
+let fExpCross = new Uint8Array(0);
+let fAlign: string[] = [];
+
+function growF64(a: Float64Array, cap: number) {
+  const n = new Float64Array(cap);
+  if (a.length > 0) n.set(a);
+  return n;
+}
+
+function ensureFlexBuffers(need: number): void {
+  if (need <= bufFlexCap) return;
+  const cap = Math.max(64, need + (need >> 1));
+  fNode.length = cap;
+  fAlign.length = cap;
+  fGrow = growF64(fGrow, cap);
+  fShrink = growF64(fShrink, cap);
+  fBase = growF64(fBase, cap);
+  fCross = growF64(fCross, cap);
+  fResMain = growF64(fResMain, cap);
+  fResCross = growF64(fResCross, cap);
+  const eO = fExpCross;
+  fExpCross = new Uint8Array(cap);
+  if (eO.length > 0) fExpCross.set(eO);
+  bufFlexCap = cap;
+}
+
+function ensureTargetBuffers(t: number): void {
+  if (t <= bufT) return;
+  const cap = Math.max(64, t + (t >> 1));
+  bufT = cap;
+  bufTCx = new Float64Array(cap);
+  bufTCy = new Float64Array(cap);
+  bufTPaint = new Int32Array(cap);
+  bufTEnter = new Int32Array(cap);
+  bufTExit = new Int32Array(cap);
+  bufTOccBy = new Int32Array(cap);
+  bufTCell = new Int32Array(cap);
+  bufNextInCell = new Int32Array(cap);
+}
+
+function ensureGridBuffers(numCells: number): void {
+  if (numCells <= bufCells) return;
+  bufCells = Math.max(64, numCells);
+  bufCellHead = new Int32Array(bufCells);
+  bufCellTail = new Int32Array(bufCells);
+  bufCellActive = new Int32Array(bufCells);
+}
+
 function isCjkCodePoint(cp: number): boolean {
   return (
-    (cp >= 0x3000 && cp <= 0x303f) ||
-    (cp >= 0x3040 && cp <= 0x30ff) ||
+    (cp >= 0x3000 && cp <= 0x30ff) ||
     (cp >= 0x3100 && cp <= 0x312f) ||
     (cp >= 0x3400 && cp <= 0x4dbf) ||
     (cp >= 0x4e00 && cp <= 0x9fff) ||
@@ -276,14 +391,51 @@ function isZeroWidthCodePoint(cp: number): boolean {
 }
 
 function isEmojiCodePoint(cp: number): boolean {
-  if (cp > 0xffff && !(cp >= 0x20000 && cp <= 0x2ffff)) {
-    return true;
-  }
   return (
+    (cp > 0xffff && !(cp >= 0x20000 && cp <= 0x2ffff)) ||
     (cp >= 0x2300 && cp <= 0x23ff) ||
     (cp >= 0x2600 && cp <= 0x27bf) ||
     (cp >= 0x2b00 && cp <= 0x2bff)
   );
+}
+
+function isAsciiSpaceOrTab(cc: number): boolean {
+  return cc === 32 || cc === 9 || cc === 13 || cc === 12 || cc === 11;
+}
+
+function breakLongWord(
+  raw: string,
+  wordStart: number,
+  wordEnd: number,
+  wrapLimit: number,
+  fs: number,
+  curW: number,
+  maxW: number,
+  lines: number,
+): [number, number, number] {
+  for (let k = wordStart; k < wordEnd;) {
+    const wc0 = raw.charCodeAt(k);
+    let wcp = wc0;
+    let wStep = 1;
+    if (wc0 >= 0xd800 && wc0 <= 0xdbff && k + 1 < wordEnd) {
+      const wc1 = raw.charCodeAt(k + 1);
+      if (wc1 >= 0xdc00 && wc1 <= 0xdfff) {
+        wcp = ((wc0 - 0xd800) << 10) + (wc1 - 0xdc00) + 0x10000;
+        wStep = 2;
+      }
+    }
+    k += wStep;
+    if (isZeroWidthCodePoint(wcp)) continue;
+    const cw = wcp < 128 ? ASCII_WIDTH_FACTOR[wcp] * fs : 0.56 * fs;
+    if (curW > 0 && curW + cw > wrapLimit) {
+      if (curW > maxW) maxW = curW;
+      curW = cw;
+      lines++;
+    } else {
+      curW += cw;
+    }
+  }
+  return [curW, maxW, lines];
 }
 
 /**
@@ -300,10 +452,9 @@ export function estimateTextMetrics(
     fontSizePx >= 0
       ? fontSizePx
       : 16;
-  const normalized = String(text ?? "")
-    .replace(/[ \t\r\f\v]+/g, " ")
-    .trim();
-  if (!normalized) {
+  const raw =
+    typeof text === "string" ? text.trim() : String(text ?? "").trim();
+  if (!raw) {
     return {
       width: 0,
       height: fs === 0 ? 0 : Math.round(fs * 1.25),
@@ -313,324 +464,313 @@ export function estimateTextMetrics(
     };
   }
 
+  const len = raw.length;
   const wrapLimit =
     typeof maxWidthPx === "number" &&
     Number.isFinite(maxWidthPx) &&
     maxWidthPx > 0
       ? maxWidthPx
       : Infinity;
+  const spaceW = 0.28 * fs;
+  let latinCount = 0;
+  let fastW = 0;
+  let prevSpace = false;
+  let fastOk = true;
+  for (let i = 0; i < len; i++) {
+    const c = raw.charCodeAt(i);
+    if (c >= 128 || c === 10) {
+      fastOk = false;
+      break;
+    }
+    if (isAsciiSpaceOrTab(c)) {
+      if (!prevSpace) {
+        fastW += spaceW;
+        prevSpace = true;
+      }
+    } else {
+      prevSpace = false;
+      latinCount++;
+      fastW += ASCII_WIDTH_FACTOR[c] * fs;
+    }
+    if (fastW > wrapLimit) {
+      fastOk = false;
+      break;
+    }
+  }
+  if (fastOk) {
+    return {
+      width: Math.ceil(fastW),
+      height: fs === 0 ? 0 : Math.ceil(fs * 1.25),
+      lineCount: 1,
+      cjkCount: 0,
+      latinCount,
+    };
+  }
 
   let cjkCount = 0;
-  let latinCount = 0;
-  let lineCount = 1;
-  let curLineWidth = 0;
-  let maxLineWidth = 0;
-  const spaceW = 0.28 * fs;
+  latinCount = 0;
+  let curW = 0;
+  let maxW = 0;
+  let lines = 1;
+  let pendingSpace = false;
+  let wordStart = -1;
+  let wordEnd = 0;
+  let wordWidth = 0;
 
-  const paragraphs = normalized.split("\n");
-  for (let p = 0; p < paragraphs.length; p++) {
-    if (p > 0) {
-      if (curLineWidth > maxLineWidth) maxLineWidth = curLineWidth;
-      curLineWidth = 0;
-      lineCount++;
-    }
-    const para = paragraphs[p].trim();
-    if (!para) continue;
+  for (let i = 0; i <= len;) {
+    const c0 = i < len ? raw.charCodeAt(i) : 10;
+    let isWsOrLine = i === len || c0 === 10 || isAsciiSpaceOrTab(c0);
+    let cp = c0;
+    let step = 1;
+    let isCjk = false;
+    let isSpecialBreak = false;
 
-    // Tokenize into whitespace, individual CJK/emoji breakable chars, or Latin word runs
-    const wordWidths: number[] = [];
-    let wordWidth = 0;
-    let pendingSpace = false;
-
-    const flushWord = () => {
-      if (wordWidths.length === 0) return;
-      const neededSpace = pendingSpace && curLineWidth > 0 ? spaceW : 0;
-      if (
-        curLineWidth > 0 &&
-        curLineWidth + neededSpace + wordWidth > wrapLimit
-      ) {
-        if (curLineWidth > maxLineWidth) maxLineWidth = curLineWidth;
-        curLineWidth = 0;
-        lineCount++;
-        pendingSpace = false;
-      } else if (neededSpace > 0) {
-        curLineWidth += neededSpace;
-        pendingSpace = false;
-      }
-
-      if (wordWidth <= wrapLimit || wrapLimit === Infinity) {
-        curLineWidth += wordWidth;
-      } else {
-        // Word exceeds maxWidthPx; break character-by-character
-        for (let i = 0; i < wordWidths.length; i++) {
-          const cw = wordWidths[i];
-          if (curLineWidth > 0 && curLineWidth + cw > wrapLimit) {
-            if (curLineWidth > maxLineWidth) maxLineWidth = curLineWidth;
-            curLineWidth = cw;
-            lineCount++;
-          } else {
-            curLineWidth += cw;
-          }
+    if (!isWsOrLine && c0 >= 128) {
+      if (c0 >= 0xd800 && c0 <= 0xdbff && i + 1 < len) {
+        const c1 = raw.charCodeAt(i + 1);
+        if (c1 >= 0xdc00 && c1 <= 0xdfff) {
+          cp = ((c0 - 0xd800) << 10) + (c1 - 0xdc00) + 0x10000;
+          step = 2;
         }
       }
-      wordWidths.length = 0;
-      wordWidth = 0;
-    };
-
-    for (const ch of para) {
-      const cp = ch.codePointAt(0)!;
       if (isZeroWidthCodePoint(cp)) {
+        i += step;
         continue;
       }
-      if (ch === " ") {
-        flushWord();
-        pendingSpace = true;
-        continue;
-      }
-
-      let charW: number;
-      if (isCjkCodePoint(cp)) {
-        charW = 1.0 * fs;
-        cjkCount++;
-        flushWord();
-        const neededSpace = pendingSpace && curLineWidth > 0 ? spaceW : 0;
-        if (
-          curLineWidth > 0 &&
-          curLineWidth + neededSpace + charW > wrapLimit
-        ) {
-          if (curLineWidth > maxLineWidth) maxLineWidth = curLineWidth;
-          curLineWidth = charW;
-          lineCount++;
-        } else {
-          curLineWidth += neededSpace + charW;
-        }
-        pendingSpace = false;
-        continue;
-      }
-
-      if (isEmojiCodePoint(cp)) {
-        charW = 1.15 * fs;
-        flushWord();
-        const neededSpace = pendingSpace && curLineWidth > 0 ? spaceW : 0;
-        if (
-          curLineWidth > 0 &&
-          curLineWidth + neededSpace + charW > wrapLimit
-        ) {
-          if (curLineWidth > maxLineWidth) maxLineWidth = curLineWidth;
-          curLineWidth = charW;
-          lineCount++;
-        } else {
-          curLineWidth += neededSpace + charW;
-        }
-        pendingSpace = false;
-        continue;
-      }
-
-      latinCount++;
-      if (NARROW_ASCII.has(ch)) {
-        charW = 0.36 * fs;
-      } else if (WIDE_ASCII.has(ch)) {
-        charW = 0.82 * fs;
-      } else {
-        charW = 0.56 * fs;
-      }
-      wordWidths.push(charW);
-      wordWidth += charW;
+      isCjk = isCjkCodePoint(cp);
+      isSpecialBreak = isCjk || isEmojiCodePoint(cp);
     }
-    flushWord();
+
+    if (isWsOrLine || isSpecialBreak) {
+      if (wordStart >= 0) {
+        const needed = pendingSpace && curW > 0 ? spaceW : 0;
+        if (curW > 0 && curW + needed + wordWidth > wrapLimit) {
+          if (curW > maxW) maxW = curW;
+          curW = 0;
+          lines++;
+        } else if (needed > 0) curW += needed;
+        pendingSpace = false;
+        if (wordWidth <= wrapLimit || wrapLimit === Infinity) curW += wordWidth;
+        else {
+          [curW, maxW, lines] = breakLongWord(
+            raw,
+            wordStart,
+            wordEnd,
+            wrapLimit,
+            fs,
+            curW,
+            maxW,
+            lines,
+          );
+        }
+        wordStart = -1;
+        wordWidth = 0;
+      }
+      if (i === len) break;
+      if (isSpecialBreak) {
+        if (isCjk) cjkCount++;
+        const charW = (isCjk ? 1.0 : 1.15) * fs;
+        const needed = pendingSpace && curW > 0 ? spaceW : 0;
+        if (curW > 0 && curW + needed + charW > wrapLimit) {
+          if (curW > maxW) maxW = curW;
+          curW = charW;
+          lines++;
+        } else curW += needed + charW;
+        pendingSpace = false;
+        i += step;
+      } else if (c0 === 10) {
+        if (curW > maxW) maxW = curW;
+        curW = 0;
+        lines++;
+        pendingSpace = false;
+        i++;
+        while (i < len && isAsciiSpaceOrTab(raw.charCodeAt(i))) i++;
+      } else {
+        i++;
+        while (i < len && isAsciiSpaceOrTab(raw.charCodeAt(i))) i++;
+        if (i < len && raw.charCodeAt(i) !== 10) pendingSpace = true;
+      }
+      continue;
+    }
+
+    latinCount++;
+    if (wordStart < 0) wordStart = i;
+    i += step;
+    wordEnd = i;
+    wordWidth += (c0 < 128 ? ASCII_WIDTH_FACTOR[c0] : 0.56) * fs;
   }
 
-  if (curLineWidth > maxLineWidth) {
-    maxLineWidth = curLineWidth;
-  }
-
-  const finalWidth =
-    wrapLimit < Infinity && maxLineWidth > wrapLimit
-      ? Math.ceil(maxLineWidth)
-      : Math.ceil(maxLineWidth);
-  const finalHeight = fs === 0 ? 0 : Math.ceil(lineCount * fs * 1.25);
-
+  if (curW > maxW) maxW = curW;
   return {
-    width: finalWidth,
-    height: finalHeight,
-    lineCount,
+    width: Math.ceil(maxW),
+    height: fs === 0 ? 0 : Math.ceil(lines * fs * 1.25),
+    lineCount: lines,
     cjkCount,
     latinCount,
   };
 }
 
+function trimFast(val: string | undefined): string | undefined {
+  if (val === undefined || val === "") return undefined;
+  return val.charCodeAt(0) <= 32 || val.charCodeAt(val.length - 1) <= 32
+    ? val.trim() || undefined
+    : val;
+}
+
 function getStyleProp(
   style: Record<string, string>,
   camel: string,
-  kebab: string,
+  kebab?: string,
 ): string | undefined {
-  const val = style[camel] ?? style[kebab];
-  return val !== undefined && val !== "" ? val.trim() : undefined;
+  return trimFast(
+    kebab !== undefined ? (style[camel] ?? style[kebab]) : style[camel],
+  );
 }
 
 function parseInlineStyleString(raw: string): Record<string, string> {
   const out: Record<string, string> = {};
-  const parts = raw.split(";");
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i].trim();
-    if (!part) continue;
-    const colon = part.indexOf(":");
-    if (colon <= 0) continue;
-    const key = part.slice(0, colon).trim().toLowerCase();
-    const val = part.slice(colon + 1).trim();
-    if (key && val) out[key] = val;
+  let pos = 0;
+  const len = raw.length;
+  while (pos < len) {
+    let semi = raw.indexOf(";", pos);
+    if (semi < 0) semi = len;
+    const colon = raw.indexOf(":", pos);
+    if (colon > pos && colon < semi) {
+      const key = raw.slice(pos, colon).trim().toLowerCase();
+      const val = raw.slice(colon + 1, semi).trim();
+      if (key && val) out[key] = val;
+    }
+    pos = semi + 1;
   }
   return out;
 }
 
+function hexNibble(cc: number): number {
+  if (cc >= 48 && cc <= 57) return cc - 48;
+  if (cc >= 97 && cc <= 102) return cc - 87;
+  if (cc >= 65 && cc <= 70) return cc - 55;
+  return -1;
+}
+
+function parseRgbChannel(t: string): number {
+  const trimmed = t.trim();
+  return trimmed.endsWith("%")
+    ? Math.round((parseFloat(trimmed) / 100) * 255)
+    : Math.round(parseFloat(trimmed));
+}
+
 function parseRgbaColor(raw: string | undefined): RgbaColor | null {
   if (!raw) return null;
+  const cached = colorCache.get(raw);
+  if (cached !== undefined) return cached;
+
   const s = raw.trim().toLowerCase();
-  if (!s || s === "inherit" || s === "initial" || s === "unset") return null;
-  if (s in NAMED_COLORS) return NAMED_COLORS[s];
+  let parsed: RgbaColor | null = null;
 
-  if (s[0] === "#") {
-    const hex = s.slice(1);
-    if (hex.length === 3 || hex.length === 4) {
-      const r = parseInt(hex[0] + hex[0], 16);
-      const g = parseInt(hex[1] + hex[1], 16);
-      const b = parseInt(hex[2] + hex[2], 16);
-      const a = hex.length === 4 ? parseInt(hex[3] + hex[3], 16) / 255 : 1;
-      if (
-        Number.isNaN(r) ||
-        Number.isNaN(g) ||
-        Number.isNaN(b) ||
-        Number.isNaN(a)
-      )
-        return null;
-      return { r, g, b, a };
+  if (!s || s === "inherit" || s === "initial" || s === "unset") {
+    parsed = null;
+  } else if (s in NAMED_COLORS) {
+    parsed = NAMED_COLORS[s];
+  } else if (s.charCodeAt(0) === 35) {
+    const hLen = s.length - 1;
+    if (hLen === 3 || hLen === 4) {
+      const r = hexNibble(s.charCodeAt(1));
+      const g = hexNibble(s.charCodeAt(2));
+      const b = hexNibble(s.charCodeAt(3));
+      const a = hLen === 4 ? hexNibble(s.charCodeAt(4)) : 15;
+      if (r >= 0 && g >= 0 && b >= 0 && a >= 0) {
+        parsed = { r: r * 17, g: g * 17, b: b * 17, a: (a * 17) / 255 };
+      }
+    } else if (hLen === 6 || hLen === 8) {
+      const r0 = hexNibble(s.charCodeAt(1));
+      const r1 = hexNibble(s.charCodeAt(2));
+      const g0 = hexNibble(s.charCodeAt(3));
+      const g1 = hexNibble(s.charCodeAt(4));
+      const b0 = hexNibble(s.charCodeAt(5));
+      const b1 = hexNibble(s.charCodeAt(6));
+      const a0 = hLen === 8 ? hexNibble(s.charCodeAt(7)) : 15;
+      const a1 = hLen === 8 ? hexNibble(s.charCodeAt(8)) : 15;
+      if ((r0 | r1 | g0 | g1 | b0 | b1 | a0 | a1) >= 0) {
+        parsed = {
+          r: (r0 << 4) | r1,
+          g: (g0 << 4) | g1,
+          b: (b0 << 4) | b1,
+          a: hLen === 8 ? ((a0 << 4) | a1) / 255 : 1,
+        };
+      }
     }
-    if (hex.length === 6 || hex.length === 8) {
-      const r = parseInt(hex.slice(0, 2), 16);
-      const g = parseInt(hex.slice(2, 4), 16);
-      const b = parseInt(hex.slice(4, 6), 16);
-      const a = hex.length === 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1;
-      if (
-        Number.isNaN(r) ||
-        Number.isNaN(g) ||
-        Number.isNaN(b) ||
-        Number.isNaN(a)
-      )
-        return null;
-      return { r, g, b, a };
-    }
-    return null;
-  }
-
-  if (s.startsWith("rgb")) {
+  } else if (s.startsWith("rgb")) {
     const open = s.indexOf("(");
     const close = s.lastIndexOf(")");
-    if (open < 0 || close <= open) return null;
-    const inner = s.slice(open + 1, close).trim();
-    const slashIdx = inner.indexOf("/");
-    let rgbPart = inner;
-    let alphaPart: string | undefined;
-    if (slashIdx >= 0) {
-      rgbPart = inner.slice(0, slashIdx).trim();
-      alphaPart = inner.slice(slashIdx + 1).trim();
-    }
-    const tokens = rgbPart.includes(",")
-      ? rgbPart.split(",").map((t) => t.trim())
-      : rgbPart.split(/\s+/);
-    if (tokens.length < 3) return null;
-
-    const parseChan = (t: string): number => {
-      if (t.endsWith("%")) {
-        return Math.round((parseFloat(t) / 100) * 255);
-      }
-      return Math.round(parseFloat(t));
-    };
-    const r = parseChan(tokens[0]);
-    const g = parseChan(tokens[1]);
-    const b = parseChan(tokens[2]);
-    if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return null;
-
-    let a = 1;
-    const rawA = alphaPart ?? tokens[3];
-    if (rawA !== undefined) {
-      a = rawA.endsWith("%") ? parseFloat(rawA) / 100 : parseFloat(rawA);
-      if (Number.isNaN(a)) a = 1;
-    }
-    return {
-      r: Math.max(0, Math.min(255, r)),
-      g: Math.max(0, Math.min(255, g)),
-      b: Math.max(0, Math.min(255, b)),
-      a: Math.max(0, Math.min(1, a)),
-    };
-  }
-
-  return null;
-}
-
-function compositeOver(fg: RgbaColor, bg: RgbaColor): RgbaColor {
-  const a = fg.a + bg.a * (1 - fg.a);
-  if (a <= 0) return { r: 0, g: 0, b: 0, a: 0 };
-  return {
-    r: Math.round((fg.r * fg.a + bg.r * bg.a * (1 - fg.a)) / a),
-    g: Math.round((fg.g * fg.a + bg.g * bg.a * (1 - fg.a)) / a),
-    b: Math.round((fg.b * fg.a + bg.b * bg.a * (1 - fg.a)) / a),
-    a,
-  };
-}
-
-function colorsVisuallyEqual(a: RgbaColor, b: RgbaColor): boolean {
-  return (
-    Math.abs(a.r - b.r) <= 1 &&
-    Math.abs(a.g - b.g) <= 1 &&
-    Math.abs(a.b - b.b) <= 1 &&
-    a.a > 0.05 &&
-    b.a > 0.05
-  );
-}
-
-function extractBackgroundInfo(style: Record<string, string>): {
-  bgColor: RgbaColor | null;
-  hasBgImageOrGradient: boolean;
-} {
-  const bgColorRaw = getStyleProp(style, "backgroundColor", "background-color");
-  const bgRaw = getStyleProp(style, "background", "background");
-  const bgImgRaw = getStyleProp(style, "backgroundImage", "background-image");
-
-  let bgColor = bgColorRaw ? parseRgbaColor(bgColorRaw) : null;
-  let hasBgImageOrGradient = false;
-
-  if (bgImgRaw && bgImgRaw !== "none" && bgImgRaw !== "initial") {
-    if (/url\(|gradient\(/i.test(bgImgRaw)) {
-      hasBgImageOrGradient = true;
-    }
-  }
-
-  if (bgRaw && bgRaw !== "none" && bgRaw !== "initial") {
-    if (/url\(|gradient\(/i.test(bgRaw)) {
-      hasBgImageOrGradient = true;
-    }
-    if (!bgColor) {
-      // Try full value first (handles rgb(...) / rgba(...) / #hex / named)
-      bgColor = parseRgbaColor(bgRaw);
-      if (!bgColor) {
-        // Scan tokens separated by whitespace outside parens
-        const match = bgRaw.match(
-          /rgba?\([^)]*\)|#[0-9a-fA-F]{3,8}|\b[a-zA-Z]+\b/g,
-        );
-        if (match) {
-          for (const tok of match) {
-            const parsed = parseRgbaColor(tok);
-            if (parsed) {
-              bgColor = parsed;
-              break;
-            }
+    if (open >= 0 && close > open) {
+      const inner = s.slice(open + 1, close).trim();
+      const slashIdx = inner.indexOf("/");
+      const rgbPart = slashIdx >= 0 ? inner.slice(0, slashIdx).trim() : inner;
+      const alphaPart =
+        slashIdx >= 0 ? inner.slice(slashIdx + 1).trim() : undefined;
+      const tokens = rgbPart.includes(",")
+        ? rgbPart.split(",")
+        : rgbPart.split(RE_WHITESPACE);
+      if (tokens.length >= 3) {
+        const r = parseRgbChannel(tokens[0]);
+        const g = parseRgbChannel(tokens[1]);
+        const b = parseRgbChannel(tokens[2]);
+        if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
+          let a = 1;
+          const rawA = alphaPart ?? tokens[3]?.trim();
+          if (rawA !== undefined) {
+            a = rawA.endsWith("%") ? parseFloat(rawA) / 100 : parseFloat(rawA);
+            if (Number.isNaN(a)) a = 1;
           }
+          parsed = {
+            r: Math.max(0, Math.min(255, r)),
+            g: Math.max(0, Math.min(255, g)),
+            b: Math.max(0, Math.min(255, b)),
+            a: Math.max(0, Math.min(1, a)),
+          };
         }
       }
     }
   }
 
-  return { bgColor, hasBgImageOrGradient };
+  if (colorCache.size >= 4096) colorCache.clear();
+  colorCache.set(raw, parsed);
+  return parsed;
+}
+
+function compositeOver(fg: RgbaColor, bg: RgbaColor): RgbaColor {
+  const a = fg.a + bg.a * (1 - fg.a);
+  if (a <= 0) return { r: 0, g: 0, b: 0, a: 0 };
+  const invA = 1 - fg.a;
+  return {
+    r: Math.round((fg.r * fg.a + bg.r * bg.a * invA) / a),
+    g: Math.round((fg.g * fg.a + bg.g * bg.a * invA) / a),
+    b: Math.round((fg.b * fg.a + bg.b * bg.a * invA) / a),
+    a,
+  };
+}
+
+function hasBgGradientOrUrl(raw: string | undefined): boolean {
+  return (
+    !!raw &&
+    raw !== "none" &&
+    raw !== "initial" &&
+    raw.includes("(") &&
+    RE_BG_IMAGE.test(raw)
+  );
+}
+
+function scanBgShorthandColor(bgRaw: string): RgbaColor | null {
+  const direct = parseRgbaColor(bgRaw);
+  if (direct) return direct;
+  const match = bgRaw.match(RE_BG_COLOR_TOKEN);
+  if (match) {
+    for (let i = 0; i < match.length; i++) {
+      const parsed = parseRgbaColor(match[i]);
+      if (parsed) return parsed;
+    }
+  }
+  return null;
 }
 
 function parseSingleLength(
@@ -642,69 +782,107 @@ function parseSingleLength(
   vh: number,
 ): number | undefined {
   if (!raw) return undefined;
-  const s = raw.trim().toLowerCase();
-  if (
-    !s ||
-    s === "auto" ||
-    s === "none" ||
-    s === "normal" ||
-    s === "initial" ||
-    s === "unset" ||
-    s === "min-content" ||
-    s === "max-content" ||
-    s === "fit-content"
-  ) {
-    return undefined;
+  let len = raw.length;
+  let s = raw;
+  if (s.charCodeAt(0) <= 32 || s.charCodeAt(len - 1) <= 32) {
+    s = s.trim();
+    len = s.length;
+    if (len === 0) return undefined;
+  }
+  if (len === 1 && s.charCodeAt(0) === 48) return 0;
+
+  const cLast = s.charCodeAt(len - 1);
+  if (len >= 3 && (cLast === 120 || cLast === 88)) {
+    const cPrev = s.charCodeAt(len - 2);
+    if (cPrev === 112 || cPrev === 80) {
+      if (len <= 7) {
+        let v = 0;
+        let ok = true;
+        for (let i = 0; i < len - 2; i++) {
+          const d = s.charCodeAt(i) - 48;
+          if (d < 0 || d > 9) {
+            ok = false;
+            break;
+          }
+          v = v * 10 + d;
+        }
+        if (ok) return v;
+      }
+      const v = parseFloat(s);
+      return Number.isFinite(v) ? v : undefined;
+    }
+  }
+  if (cLast === 37 && len >= 2) {
+    const v = parseFloat(s);
+    return Number.isFinite(v) ? (v * percentBase) / 100 : undefined;
   }
 
-  if (s.startsWith("calc(") && s.endsWith(")")) {
-    const expr = s.slice(5, -1).trim();
-    const m = expr.match(/^(.+?)\s+([+-])\s+(.+)$/);
-    if (m) {
-      const lhs = parseSingleLength(m[1], percentBase, emBase, remBase, vw, vh);
-      const rhs = parseSingleLength(m[3], percentBase, emBase, remBase, vw, vh);
-      if (lhs !== undefined && rhs !== undefined) {
-        return m[2] === "+" ? lhs + rhs : lhs - rhs;
+  const c0 = s.charCodeAt(0);
+  if ((c0 >= 97 && c0 <= 122) || (c0 >= 65 && c0 <= 90)) {
+    if (cLast === 41 && len >= 7) {
+      const lower = s.toLowerCase();
+      if (lower.startsWith("calc(")) {
+        const m = lower.slice(5, -1).trim().match(RE_CALC_BINOP);
+        if (m) {
+          const lhs = parseSingleLength(
+            m[1],
+            percentBase,
+            emBase,
+            remBase,
+            vw,
+            vh,
+          );
+          const rhs = parseSingleLength(
+            m[3],
+            percentBase,
+            emBase,
+            remBase,
+            vw,
+            vh,
+          );
+          if (lhs !== undefined && rhs !== undefined) {
+            return m[2] === "+" ? lhs + rhs : lhs - rhs;
+          }
+        }
       }
     }
     return undefined;
   }
 
-  if (s === "0") return 0;
-  if (s.endsWith("px")) {
-    const v = parseFloat(s.slice(0, -2));
-    return Number.isFinite(v) ? v : undefined;
+  const lower = s.toLowerCase();
+  let unitMult = 1;
+  let sliceEnd = 0;
+  if (lower.endsWith("rem")) {
+    unitMult = remBase;
+    sliceEnd = -3;
+  } else if (lower.endsWith("em")) {
+    unitMult = emBase;
+    sliceEnd = -2;
+  } else if (lower.endsWith("vw")) {
+    unitMult = vw / 100;
+    sliceEnd = -2;
+  } else if (lower.endsWith("vh")) {
+    unitMult = vh / 100;
+    sliceEnd = -2;
+  } else if (lower.endsWith("vmin")) {
+    unitMult = Math.min(vw, vh) / 100;
+    sliceEnd = -4;
+  } else if (lower.endsWith("vmax")) {
+    unitMult = Math.max(vw, vh) / 100;
+    sliceEnd = -4;
   }
-  if (s.endsWith("rem")) {
-    const v = parseFloat(s.slice(0, -3));
-    return Number.isFinite(v) ? v * remBase : undefined;
-  }
-  if (s.endsWith("em")) {
-    const v = parseFloat(s.slice(0, -2));
-    return Number.isFinite(v) ? v * emBase : undefined;
-  }
-  if (s.endsWith("vw")) {
-    const v = parseFloat(s.slice(0, -2));
-    return Number.isFinite(v) ? (v * vw) / 100 : undefined;
-  }
-  if (s.endsWith("vh")) {
-    const v = parseFloat(s.slice(0, -2));
-    return Number.isFinite(v) ? (v * vh) / 100 : undefined;
-  }
-  if (s.endsWith("vmin")) {
-    const v = parseFloat(s.slice(0, -4));
-    return Number.isFinite(v) ? (v * Math.min(vw, vh)) / 100 : undefined;
-  }
-  if (s.endsWith("vmax")) {
-    const v = parseFloat(s.slice(0, -4));
-    return Number.isFinite(v) ? (v * Math.max(vw, vh)) / 100 : undefined;
-  }
-  if (s.endsWith("%")) {
-    const v = parseFloat(s.slice(0, -1));
-    return Number.isFinite(v) ? (v * percentBase) / 100 : undefined;
-  }
-  const num = Number(s);
-  return Number.isFinite(num) ? num : undefined;
+  const v =
+    sliceEnd !== 0 ? parseFloat(lower.slice(0, sliceEnd)) : Number(lower);
+  return Number.isFinite(v) ? v * unitMult : undefined;
+}
+
+function lenCtx(
+  raw: string | undefined,
+  pct: number,
+  em: number,
+  ctx: LayoutCtx,
+): number | undefined {
+  return parseSingleLength(raw, pct, em, ctx.rootFontSizePx, ctx.vw, ctx.vh);
 }
 
 function splitBoxTokens(raw: string): string[] {
@@ -712,245 +890,312 @@ function splitBoxTokens(raw: string): string[] {
   let depth = 0;
   let start = -1;
   for (let i = 0; i < raw.length; i++) {
-    const ch = raw[i];
-    if (ch === "(") depth++;
-    else if (ch === ")" && depth > 0) depth--;
-    else if (depth === 0 && /\s/.test(ch)) {
+    const cc = raw.charCodeAt(i);
+    const isWs =
+      cc === 32 || cc === 9 || cc === 10 || cc === 13 || cc === 12 || cc === 11;
+    if (cc === 40) depth++;
+    else if (cc === 41 && depth > 0) depth--;
+    else if (depth === 0 && isWs) {
       if (start >= 0) {
         out.push(raw.slice(start, i));
         start = -1;
       }
       continue;
     }
-    if (start < 0 && !/\s/.test(ch)) start = i;
+    if (start < 0 && !isWs) start = i;
   }
   if (start >= 0) out.push(raw.slice(start));
   return out;
 }
 
-function parsePaddingSides(
-  style: Record<string, string>,
-  percentBase: number,
-  emBase: number,
-  remBase: number,
-  vw: number,
-  vh: number,
-  defaultSides: BoxSides,
-): BoxSides {
-  const shorthand = style.padding;
-  const sTop = style.paddingTop ?? style["padding-top"];
-  const sRight = style.paddingRight ?? style["padding-right"];
-  const sBottom = style.paddingBottom ?? style["padding-bottom"];
-  const sLeft = style.paddingLeft ?? style["padding-left"];
-  if (
-    shorthand === undefined &&
+function expandFourSideLengths(
+  raw: string,
+  pct: number,
+  em: number,
+  ctx: LayoutCtx,
+  clampZero: boolean,
+): [number, number, number, number] {
+  const clampSide = (v: number | undefined): number => {
+    const n = v ?? 0;
+    return clampZero && n < 0 ? 0 : n;
+  };
+  if (raw.indexOf(" ") < 0 && raw.indexOf("\t") < 0 && raw.indexOf("\n") < 0) {
+    const v = clampSide(lenCtx(raw, pct, em, ctx));
+    return [v, v, v, v];
+  }
+  const toks = splitBoxTokens(raw);
+  const n = toks.length;
+  if (n === 0) return [0, 0, 0, 0];
+  const v0 = clampSide(lenCtx(toks[0], pct, em, ctx));
+  if (n === 1) return [v0, v0, v0, v0];
+  const v1 = clampSide(lenCtx(toks[1], pct, em, ctx));
+  if (n === 2) return [v0, v1, v0, v1];
+  const v2 = clampSide(lenCtx(toks[2], pct, em, ctx));
+  if (n === 3) return [v0, v1, v2, v1];
+  return [v0, v1, v2, clampSide(lenCtx(toks[3], pct, em, ctx))];
+}
+
+function isContextFreeLenStr(s: string): boolean {
+  return (
+    s.indexOf("%") < 0 &&
+    s.indexOf("em") < 0 &&
+    s.indexOf("v") < 0 &&
+    s.indexOf("calc") < 0
+  );
+}
+
+function resolveSideLen(
+  raw: string,
+  cur: number,
+  pct: number,
+  em: number,
+  ctx: LayoutCtx,
+  allowAuto: boolean,
+): number {
+  if (raw === "") return cur;
+  const v = lenCtx(raw, pct, em, ctx);
+  return v === undefined ? cur : allowAuto ? v : Math.max(0, v);
+}
+
+function parseSmallPxInt(s: string): number {
+  const len = s.length;
+  if (len < 3 || len > 4) return -1;
+  if (s.charCodeAt(len - 1) !== 120 || s.charCodeAt(len - 2) !== 112) return -1;
+  const d0 = s.charCodeAt(0) - 48;
+  if (d0 < 0 || d0 > 9) return -1;
+  if (len === 3) return d0;
+  const d1 = s.charCodeAt(1) - 48;
+  if (d1 < 0 || d1 > 9) return -1;
+  const v = d0 * 10 + d1;
+  return v <= 64 ? v : -1;
+}
+
+function parseBoxSides(
+  node: InternalNode,
+  pct: number,
+  ctx: LayoutCtx,
+  allowAuto: false,
+): BoxSides;
+function parseBoxSides(
+  node: InternalNode,
+  pct: number,
+  ctx: LayoutCtx,
+  allowAuto: true,
+): MarginSides;
+function parseBoxSides(
+  node: InternalNode,
+  pct: number,
+  ctx: LayoutCtx,
+  allowAuto: boolean,
+): BoxSides | MarginSides {
+  const style = node.style;
+  const em = node.fontSizePx;
+  const defaultSides = allowAuto
+    ? ZERO_MARGIN_SIDES
+    : defaultControlPadding(node.tag);
+  const shorthand = allowAuto ? style.margin : style.padding;
+  let sTop: string | undefined;
+  let sRight: string | undefined;
+  let sBottom: string | undefined;
+  let sLeft: string | undefined;
+  if (node.styleMask & (allowAuto ? M_MAR_SIDE : M_PAD_SIDE)) {
+    const keys = allowAuto ? MARGIN_KEYS : PADDING_KEYS;
+    sTop = style[keys[1]] ?? style[keys[2]];
+    sRight = style[keys[3]] ?? style[keys[4]];
+    sBottom = style[keys[5]] ?? style[keys[6]];
+    sLeft = style[keys[7]] ?? style[keys[8]];
+  }
+  const noOverrides =
     sTop === undefined &&
     sRight === undefined &&
     sBottom === undefined &&
-    sLeft === undefined
-  ) {
+    sLeft === undefined;
+  if (shorthand === undefined && noOverrides) {
     return defaultSides;
+  }
+
+  if (allowAuto && shorthand === undefined) {
+    const sm =
+      (sTop !== undefined ? 1 : 0) |
+      (sRight !== undefined ? 2 : 0) |
+      (sBottom !== undefined ? 4 : 0) |
+      (sLeft !== undefined ? 8 : 0);
+    if ((sm & (sm - 1)) === 0) {
+      const v = parseSmallPxInt((sTop ?? sRight ?? sBottom ?? sLeft)!);
+      if (v >= 0) {
+        const s = sm === 1 ? 0 : sm === 2 ? 1 : sm === 4 ? 2 : 3;
+        return MARGIN_SIDE_PX[s * 65 + v];
+      }
+    }
+  }
+
+  if (shorthand && noOverrides && isContextFreeLenStr(shorthand)) {
+    if (!allowAuto) {
+      if (shorthand.indexOf(" ") < 0) {
+        const v = lenCtx(shorthand, pct, em, ctx);
+        if (v !== undefined) {
+          if (Number.isInteger(v) && v >= 0 && v <= 64) return PAD_PX_CACHE[v];
+          const c = Math.max(0, v);
+          return { top: c, right: c, bottom: c, left: c };
+        }
+      } else {
+        const cached = padMultiCache.get(shorthand);
+        if (cached !== undefined) return cached;
+        const [t, r, b, l] = expandFourSideLengths(
+          shorthand,
+          pct,
+          em,
+          ctx,
+          true,
+        );
+        const res = { top: t, right: r, bottom: b, left: l };
+        if (padMultiCache.size >= 1024) padMultiCache.clear();
+        padMultiCache.set(shorthand, res);
+        return res;
+      }
+    } else {
+      const cached = marginPxCache.get(shorthand);
+      if (cached !== undefined) return cached;
+    }
   }
 
   let top = defaultSides.top;
   let right = defaultSides.right;
   let bottom = defaultSides.bottom;
   let left = defaultSides.left;
-
-  if (shorthand) {
-    const toks = splitBoxTokens(shorthand);
-    const vals = toks.map(
-      (t) => parseSingleLength(t, percentBase, emBase, remBase, vw, vh) ?? 0,
-    );
-    if (vals.length === 1) {
-      top = right = bottom = left = Math.max(0, vals[0]);
-    } else if (vals.length === 2) {
-      top = bottom = Math.max(0, vals[0]);
-      right = left = Math.max(0, vals[1]);
-    } else if (vals.length === 3) {
-      top = Math.max(0, vals[0]);
-      right = left = Math.max(0, vals[1]);
-      bottom = Math.max(0, vals[2]);
-    } else if (vals.length >= 4) {
-      top = Math.max(0, vals[0]);
-      right = Math.max(0, vals[1]);
-      bottom = Math.max(0, vals[2]);
-      left = Math.max(0, vals[3]);
-    }
-  }
-
-  const pTop = parseSingleLength(
-    getStyleProp(style, "paddingTop", "padding-top"),
-    percentBase,
-    emBase,
-    remBase,
-    vw,
-    vh,
-  );
-  const pRight = parseSingleLength(
-    getStyleProp(style, "paddingRight", "padding-right"),
-    percentBase,
-    emBase,
-    remBase,
-    vw,
-    vh,
-  );
-  const pBottom = parseSingleLength(
-    getStyleProp(style, "paddingBottom", "padding-bottom"),
-    percentBase,
-    emBase,
-    remBase,
-    vw,
-    vh,
-  );
-  const pLeft = parseSingleLength(
-    getStyleProp(style, "paddingLeft", "padding-left"),
-    percentBase,
-    emBase,
-    remBase,
-    vw,
-    vh,
-  );
-
-  if (pTop !== undefined) top = Math.max(0, pTop);
-  if (pRight !== undefined) right = Math.max(0, pRight);
-  if (pBottom !== undefined) bottom = Math.max(0, pBottom);
-  if (pLeft !== undefined) left = Math.max(0, pLeft);
-
-  return { top, right, bottom, left };
-}
-
-function parseMarginSides(
-  style: Record<string, string>,
-  percentBase: number,
-  emBase: number,
-  remBase: number,
-  vw: number,
-  vh: number,
-): MarginSides {
-  const shorthand = style.margin;
-  const mTopRaw = style.marginTop ?? style["margin-top"];
-  const mRightRaw = style.marginRight ?? style["margin-right"];
-  const mBottomRaw = style.marginBottom ?? style["margin-bottom"];
-  const mLeftRaw = style.marginLeft ?? style["margin-left"];
-  if (
-    shorthand === undefined &&
-    mTopRaw === undefined &&
-    mRightRaw === undefined &&
-    mBottomRaw === undefined &&
-    mLeftRaw === undefined
-  ) {
-    return ZERO_MARGIN_SIDES;
-  }
-
-  let top = 0;
-  let right = 0;
-  let bottom = 0;
-  let left = 0;
   let autoLeft = false;
   let autoRight = false;
 
   if (shorthand) {
-    const toks = splitBoxTokens(shorthand);
-    const parseTok = (t: string): { v: number; auto: boolean } => {
-      if (t.toLowerCase() === "auto") return { v: 0, auto: true };
-      return {
-        v: parseSingleLength(t, percentBase, emBase, remBase, vw, vh) ?? 0,
-        auto: false,
-      };
-    };
-    const vals = toks.map(parseTok);
-    if (vals.length === 1) {
-      top = right = bottom = left = vals[0].v;
-      autoLeft = autoRight = vals[0].auto;
-    } else if (vals.length === 2) {
-      top = bottom = vals[0].v;
-      right = left = vals[1].v;
-      autoLeft = autoRight = vals[1].auto;
-    } else if (vals.length === 3) {
-      top = vals[0].v;
-      right = left = vals[1].v;
-      bottom = vals[2].v;
-      autoLeft = autoRight = vals[1].auto;
-    } else if (vals.length >= 4) {
-      top = vals[0].v;
-      right = vals[1].v;
-      bottom = vals[2].v;
-      left = vals[3].v;
-      autoRight = vals[1].auto;
-      autoLeft = vals[3].auto;
+    if (!allowAuto) {
+      [top, right, bottom, left] = expandFourSideLengths(
+        shorthand,
+        pct,
+        em,
+        ctx,
+        true,
+      );
+    } else {
+      const toks =
+        shorthand.indexOf(" ") < 0 && shorthand.indexOf("\t") < 0
+          ? [shorthand]
+          : splitBoxTokens(shorthand);
+      const n = Math.min(4, toks.length);
+      if (n > 0) {
+        const vals = [0, 0, 0, 0];
+        const autos = [false, false, false, false];
+        for (let i = 0; i < n; i++) {
+          if (toks[i].toLowerCase() === "auto") autos[i] = true;
+          else vals[i] = lenCtx(toks[i], pct, em, ctx) ?? 0;
+        }
+        top = vals[0];
+        right = n === 1 ? vals[0] : vals[1];
+        bottom = n <= 2 ? vals[0] : vals[2];
+        left = n === 1 ? vals[0] : n <= 3 ? vals[1] : vals[3];
+        autoRight = n === 1 ? autos[0] : autos[1];
+        autoLeft = n === 1 ? autos[0] : n <= 3 ? autos[1] : autos[3];
+      }
+      if (noOverrides && isContextFreeLenStr(shorthand)) {
+        const res = { top, right, bottom, left, autoLeft, autoRight };
+        if (marginPxCache.size >= 1024) marginPxCache.clear();
+        marginPxCache.set(shorthand, res);
+        return res;
+      }
     }
   }
 
-  if (mTopRaw !== undefined) {
-    top =
-      parseSingleLength(mTopRaw, percentBase, emBase, remBase, vw, vh) ?? top;
+  if (sTop !== undefined)
+    top = resolveSideLen(sTop, top, pct, em, ctx, allowAuto);
+  if (sRight !== undefined) {
+    autoRight = allowAuto && sRight.trim().toLowerCase() === "auto";
+    right = autoRight
+      ? 0
+      : resolveSideLen(sRight, right, pct, em, ctx, allowAuto);
   }
-  if (mRightRaw !== undefined) {
-    if (mRightRaw.trim().toLowerCase() === "auto") {
-      right = 0;
-      autoRight = true;
-    } else {
-      right =
-        parseSingleLength(mRightRaw, percentBase, emBase, remBase, vw, vh) ??
-        right;
-      autoRight = false;
-    }
-  }
-  if (mBottomRaw !== undefined) {
-    bottom =
-      parseSingleLength(mBottomRaw, percentBase, emBase, remBase, vw, vh) ??
-      bottom;
-  }
-  if (mLeftRaw !== undefined) {
-    if (mLeftRaw.trim().toLowerCase() === "auto") {
-      left = 0;
-      autoLeft = true;
-    } else {
-      left =
-        parseSingleLength(mLeftRaw, percentBase, emBase, remBase, vw, vh) ??
-        left;
-      autoLeft = false;
-    }
+  if (sBottom !== undefined)
+    bottom = resolveSideLen(sBottom, bottom, pct, em, ctx, allowAuto);
+  if (sLeft !== undefined) {
+    autoLeft = allowAuto && sLeft.trim().toLowerCase() === "auto";
+    left = autoLeft ? 0 : resolveSideLen(sLeft, left, pct, em, ctx, allowAuto);
   }
 
-  return { top, right, bottom, left, autoLeft, autoRight };
+  return allowAuto
+    ? { top, right, bottom, left, autoLeft, autoRight }
+    : { top, right, bottom, left };
+}
+
+const BORDER_STYLE_WORDS = new Set(
+  "solid dashed dotted double groove ridge inset outset".split(" "),
+);
+
+function parseBorderShorthand(
+  raw: string,
+  em: number,
+  ctx: LayoutCtx,
+): { w: number; visible: boolean } {
+  const s = raw.trim().toLowerCase();
+  if (!s || s === "none" || s === "0" || s === "hidden")
+    return { w: 0, visible: false };
+  const toks = splitBoxTokens(s);
+  let w = 1;
+  let vis = true;
+  for (let i = 0; i < toks.length; i++) {
+    const tok = toks[i];
+    if (tok === "none" || tok === "hidden") return { w: 0, visible: false };
+    if (tok === "thin") w = 1;
+    else if (tok === "medium") w = 3;
+    else if (tok === "thick") w = 5;
+    else if (BORDER_STYLE_WORDS.has(tok)) vis = true;
+    else {
+      const len = lenCtx(tok, 0, em, ctx);
+      if (len !== undefined) w = Math.max(0, len);
+      else {
+        const col = parseRgbaColor(tok);
+        if (col && col.a <= 0) vis = false;
+      }
+    }
+  }
+  return { w, visible: vis && w > 0 };
 }
 
 function parseBorderInfo(
   style: Record<string, string>,
-  emBase: number,
-  remBase: number,
-  vw: number,
-  vh: number,
+  em: number,
+  ctx: LayoutCtx,
 ): { sides: BoxSides; visible: boolean } {
   const bAll = style.border;
   const bw = style.borderWidth ?? style["border-width"];
   const bs = style.borderStyle ?? style["border-style"];
   const bc = style.borderColor ?? style["border-color"];
-  const bTop = style.borderTop ?? style["border-top"];
-  const bTopW = style.borderTopWidth ?? style["border-top-width"];
-  const bRight = style.borderRight ?? style["border-right"];
-  const bRightW = style.borderRightWidth ?? style["border-right-width"];
-  const bBottom = style.borderBottom ?? style["border-bottom"];
-  const bBottomW = style.borderBottomWidth ?? style["border-bottom-width"];
-  const bLeft = style.borderLeft ?? style["border-left"];
-  const bLeftW = style.borderLeftWidth ?? style["border-left-width"];
+  const sideRaw = [
+    style.borderTop ?? style["border-top"],
+    style.borderTopWidth ?? style["border-top-width"],
+    style.borderRight ?? style["border-right"],
+    style.borderRightWidth ?? style["border-right-width"],
+    style.borderBottom ?? style["border-bottom"],
+    style.borderBottomWidth ?? style["border-bottom-width"],
+    style.borderLeft ?? style["border-left"],
+    style.borderLeftWidth ?? style["border-left-width"],
+  ];
+
   if (
-    bAll === undefined &&
+    bAll !== undefined &&
     bw === undefined &&
     bs === undefined &&
     bc === undefined &&
-    bTop === undefined &&
-    bTopW === undefined &&
-    bRight === undefined &&
-    bRightW === undefined &&
-    bBottom === undefined &&
-    bBottomW === undefined &&
-    bLeft === undefined &&
-    bLeftW === undefined
+    sideRaw.every((v) => v === undefined) &&
+    isContextFreeLenStr(bAll)
   ) {
-    return NO_BORDER_INFO;
+    const cached = borderShorthandCache.get(bAll);
+    if (cached !== undefined) return cached;
+    const p = parseBorderShorthand(bAll, em, ctx);
+    const entry = {
+      sides: { top: p.w, right: p.w, bottom: p.w, left: p.w },
+      visible: p.visible,
+    };
+    if (borderShorthandCache.size >= 1024) borderShorthandCache.clear();
+    borderShorthandCache.set(bAll, entry);
+    return entry;
   }
 
   let top = 0;
@@ -960,154 +1205,64 @@ function parseBorderInfo(
   let hasBorderStyle = false;
   let borderColorVisible = true;
 
-  const parseBorderShorthand = (
-    raw: string,
-  ): { w: number; visible: boolean } => {
-    const s = raw.trim().toLowerCase();
-    if (!s || s === "none" || s === "0" || s === "hidden") {
-      return { w: 0, visible: false };
-    }
-    const toks = splitBoxTokens(s);
-    let w = 1;
-    let vis = true;
-    for (const tok of toks) {
-      if (tok === "none" || tok === "hidden") {
-        return { w: 0, visible: false };
-      }
-      if (tok === "thin") w = 1;
-      else if (tok === "medium") w = 3;
-      else if (tok === "thick") w = 5;
-      else if (
-        tok === "solid" ||
-        tok === "dashed" ||
-        tok === "dotted" ||
-        tok === "double" ||
-        tok === "groove" ||
-        tok === "ridge" ||
-        tok === "inset" ||
-        tok === "outset"
-      ) {
-        vis = true;
-      } else {
-        const len = parseSingleLength(tok, 0, emBase, remBase, vw, vh);
-        if (len !== undefined) {
-          w = Math.max(0, len);
-        } else {
-          const col = parseRgbaColor(tok);
-          if (col && col.a <= 0) vis = false;
-        }
-      }
-    }
-    return { w, visible: vis && w > 0 };
-  };
-
   if (bAll) {
-    const parsed = parseBorderShorthand(bAll);
+    const parsed = parseBorderShorthand(bAll, em, ctx);
     top = right = bottom = left = parsed.w;
     hasBorderStyle = parsed.visible;
   }
-
-  if (bw) {
-    const toks = splitBoxTokens(bw);
-    const vals = toks.map((t) =>
-      Math.max(0, parseSingleLength(t, 0, emBase, remBase, vw, vh) ?? 0),
-    );
-    if (vals.length === 1) top = right = bottom = left = vals[0];
-    else if (vals.length === 2) {
-      top = bottom = vals[0];
-      right = left = vals[1];
-    } else if (vals.length === 3) {
-      top = vals[0];
-      right = left = vals[1];
-      bottom = vals[2];
-    } else if (vals.length >= 4) {
-      top = vals[0];
-      right = vals[1];
-      bottom = vals[2];
-      left = vals[3];
-    }
-  }
-
+  if (bw)
+    [top, right, bottom, left] = expandFourSideLengths(bw, 0, em, ctx, true);
   if (bs) {
     const lower = bs.trim().toLowerCase();
-    if (lower !== "none" && lower !== "hidden") hasBorderStyle = true;
-    else hasBorderStyle = false;
+    hasBorderStyle = lower !== "none" && lower !== "hidden";
   }
   if (bc) {
     const col = parseRgbaColor(bc);
     if (col && col.a <= 0) borderColorVisible = false;
   }
 
-  if (bTop) {
-    const p = parseBorderShorthand(bTop);
-    top = p.w;
-    if (p.visible) hasBorderStyle = true;
+  const outArr = [top, right, bottom, left];
+  for (let i = 0; i < 4; i++) {
+    const bSide = sideRaw[i * 2];
+    const bWidth = sideRaw[i * 2 + 1];
+    if (bSide) {
+      const p = parseBorderShorthand(bSide, em, ctx);
+      outArr[i] = p.w;
+      if (p.visible) hasBorderStyle = true;
+    }
+    if (bWidth !== undefined) {
+      const sideW = lenCtx(bWidth, 0, em, ctx);
+      if (sideW !== undefined) outArr[i] = Math.max(0, sideW);
+    }
   }
-  if (bTopW !== undefined) {
-    const sideW = parseSingleLength(bTopW, 0, emBase, remBase, vw, vh);
-    if (sideW !== undefined) top = Math.max(0, sideW);
-  }
-  if (bRight) {
-    const p = parseBorderShorthand(bRight);
-    right = p.w;
-    if (p.visible) hasBorderStyle = true;
-  }
-  if (bRightW !== undefined) {
-    const sideW = parseSingleLength(bRightW, 0, emBase, remBase, vw, vh);
-    if (sideW !== undefined) right = Math.max(0, sideW);
-  }
-  if (bBottom) {
-    const p = parseBorderShorthand(bBottom);
-    bottom = p.w;
-    if (p.visible) hasBorderStyle = true;
-  }
-  if (bBottomW !== undefined) {
-    const sideW = parseSingleLength(bBottomW, 0, emBase, remBase, vw, vh);
-    if (sideW !== undefined) bottom = Math.max(0, sideW);
-  }
-  if (bLeft) {
-    const p = parseBorderShorthand(bLeft);
-    left = p.w;
-    if (p.visible) hasBorderStyle = true;
-  }
-  if (bLeftW !== undefined) {
-    const sideW = parseSingleLength(bLeftW, 0, emBase, remBase, vw, vh);
-    if (sideW !== undefined) left = Math.max(0, sideW);
-  }
-
+  [top, right, bottom, left] = outArr;
   const hasWidth = top > 0 || right > 0 || bottom > 0 || left > 0;
-  // If borderWidth > 0 and no explicit borderStyle=none, treat as visible if border/borderStyle/borderWidth was set cleanly
-  const visible =
-    hasWidth && borderColorVisible && (hasBorderStyle || bs === undefined);
-
-  return { sides: { top, right, bottom, left }, visible };
+  return {
+    sides: { top, right, bottom, left },
+    visible:
+      hasWidth && borderColorVisible && (hasBorderStyle || bs === undefined),
+  };
 }
 
 function parseTransformTranslate(
   raw: string | undefined,
-  emBase: number,
-  remBase: number,
-  vw: number,
-  vh: number,
+  em: number,
+  ctx: LayoutCtx,
 ): { tx: number; ty: number; hasTransform: boolean } {
   if (!raw || raw === "none" || raw === "initial" || raw === "unset") {
-    return { tx: 0, ty: 0, hasTransform: false };
+    return NO_TRANSFORM;
   }
   let tx = 0;
   let ty = 0;
-  const txMatch = raw.match(/translateX\(\s*([^)]+)\s*\)/i);
-  if (txMatch) {
-    tx += parseSingleLength(txMatch[1], 0, emBase, remBase, vw, vh) ?? 0;
-  }
-  const tyMatch = raw.match(/translateY\(\s*([^)]+)\s*\)/i);
-  if (tyMatch) {
-    ty += parseSingleLength(tyMatch[1], 0, emBase, remBase, vw, vh) ?? 0;
-  }
-  const tMatch = raw.match(/translate\(\s*([^,)]+)(?:\s*,\s*([^)]+))?\s*\)/i);
-  if (tMatch) {
-    tx += parseSingleLength(tMatch[1], 0, emBase, remBase, vw, vh) ?? 0;
-    if (tMatch[2]) {
-      ty += parseSingleLength(tMatch[2], 0, emBase, remBase, vw, vh) ?? 0;
+  if (raw.includes("translate") || raw.includes("TRANSLATE")) {
+    const txM = raw.match(RE_TRANSLATE_X);
+    if (txM) tx += lenCtx(txM[1], 0, em, ctx) ?? 0;
+    const tyM = raw.match(RE_TRANSLATE_Y);
+    if (tyM) ty += lenCtx(tyM[1], 0, em, ctx) ?? 0;
+    const tM = raw.match(RE_TRANSLATE);
+    if (tM) {
+      tx += lenCtx(tM[1], 0, em, ctx) ?? 0;
+      if (tM[2]) ty += lenCtx(tM[2], 0, em, ctx) ?? 0;
     }
   }
   return { tx, ty, hasTransform: true };
@@ -1115,95 +1270,97 @@ function parseTransformTranslate(
 
 function isClipRectCollapsed(raw: string | undefined): boolean {
   if (!raw || raw === "auto" || raw === "none") return false;
-  const m = raw.match(/rect\(\s*([^)]+)\s*\)/i);
+  const m = raw.match(RE_CLIP_RECT);
   if (!m) return false;
   const parts = m[1].includes(",")
-    ? m[1].split(",").map((p) => p.trim())
-    : m[1].trim().split(/\s+/);
+    ? m[1].split(",")
+    : m[1].trim().split(RE_WHITESPACE);
   if (parts.length !== 4) return false;
-  const vals = parts.map((p) => parseFloat(p));
-  if (vals.some((v) => Number.isNaN(v))) return false;
-  // rect(top, right, bottom, left)
-  const height = vals[2] - vals[0];
-  const width = vals[1] - vals[3];
-  return width <= 1 && height <= 1;
+  const v0 = parseFloat(parts[0]);
+  const v1 = parseFloat(parts[1]);
+  const v2 = parseFloat(parts[2]);
+  const v3 = parseFloat(parts[3]);
+  return (
+    Number.isFinite(v0) &&
+    Number.isFinite(v1) &&
+    Number.isFinite(v2) &&
+    Number.isFinite(v3) &&
+    v1 - v3 <= 1 &&
+    v2 - v0 <= 1
+  );
 }
 
 function isClipPathCollapsed(raw: string | undefined): boolean {
   if (!raw || raw === "none" || raw === "initial") return false;
   const s = raw.trim().toLowerCase();
-  const insetMatch = s.match(/^inset\(\s*([^)]+)\s*\)/);
+  const insetMatch = s.match(RE_CLIP_INSET);
   if (insetMatch) {
-    const toks = insetMatch[1].split(/\s+/);
-    const pct = (tok: string): number => {
-      if (tok.endsWith("%")) return parseFloat(tok);
-      return 0;
-    };
-    const vals = toks.map(pct);
-    if (vals.length === 1) return vals[0] >= 50;
-    if (vals.length === 2) return vals[0] >= 50 || vals[1] >= 50;
-    if (vals.length === 3) return vals[0] + vals[2] >= 100 || vals[1] >= 50;
-    if (vals.length >= 4)
-      return vals[0] + vals[2] >= 100 || vals[1] + vals[3] >= 100;
+    const toks = insetMatch[1].split(RE_WHITESPACE);
+    const pct = (t: string): number => (t.endsWith("%") ? parseFloat(t) : 0);
+    const v0 = pct(toks[0]);
+    if (toks.length === 1) return v0 >= 50;
+    const v1 = pct(toks[1]);
+    if (toks.length === 2) return v0 >= 50 || v1 >= 50;
+    const v2 = pct(toks[2]);
+    if (toks.length === 3) return v0 + v2 >= 100 || v1 >= 50;
+    return v0 + v2 >= 100 || v1 + pct(toks[3]) >= 100;
   }
-  if (/^circle\(\s*0(?:px|%|em|rem)?(?:\s+at|\s*\))/.test(s)) return true;
-  if (/^polygon\(\s*0[^,]*,\s*0[^,]*,\s*0/.test(s)) return true;
-  return false;
+  return RE_CLIP_CIRCLE.test(s) || RE_CLIP_POLY.test(s);
 }
 
 function defaultDisplayForTag(tag: string): string {
   if (INLINE_BLOCK_TAGS.has(tag)) return "inline-block";
-  if (BLOCK_TAGS.has(tag)) return "block";
-  return "inline";
+  return BLOCK_TAGS.has(tag) ? "block" : "inline";
 }
 
-function clamp(
-  v: number,
-  minV: number | undefined,
-  maxV: number | undefined,
-): number {
+function clamp(v: number, minV?: number, maxV?: number): number {
   let out = v;
   if (maxV !== undefined && out > maxV) out = maxV;
   if (minV !== undefined && out < minV) out = minV;
   return Math.max(0, out);
 }
 
-interface GridTrack {
-  kind: "px" | "fr" | "auto";
-  value: number;
-  minPx?: number;
-}
-
-function expandRepeatTracks(raw: string): string {
-  return raw.replace(
-    /repeat\(\s*(\d+)\s*,\s*([^)]+)\)/gi,
-    (_match, countStr, body) => {
-      const count = Math.max(1, Math.min(64, parseInt(countStr, 10) || 1));
-      return Array(count).fill(body.trim()).join(" ");
-    },
-  );
+function parseContainerGaps(
+  ctx: LayoutCtx,
+  style: Record<string, string>,
+  firstPct: number,
+  rowPct: number,
+  colPct: number,
+  em: number,
+): void {
+  let rowGap = 0;
+  let colGap = 0;
+  const gapRaw = getStyleProp(style, "gap");
+  if (gapRaw) {
+    const toks = splitBoxTokens(gapRaw);
+    const g0 = lenCtx(toks[0], firstPct, em, ctx) ?? 0;
+    const g1 = toks.length > 1 ? (lenCtx(toks[1], colPct, em, ctx) ?? g0) : g0;
+    rowGap = Math.max(0, g0);
+    colGap = Math.max(0, g1);
+  }
+  const rRaw = getStyleProp(style, "rowGap", "row-gap");
+  if (rRaw !== undefined)
+    rowGap = Math.max(0, lenCtx(rRaw, rowPct, em, ctx) ?? rowGap);
+  const cRaw = getStyleProp(style, "columnGap", "column-gap");
+  if (cRaw !== undefined)
+    colGap = Math.max(0, lenCtx(cRaw, colPct, em, ctx) ?? colGap);
+  ctx.gapRow = rowGap;
+  ctx.gapCol = colGap;
 }
 
 function parseGridTracks(
   raw: string | undefined,
   availPx: number,
   gapPx: number,
-  emBase: number,
-  remBase: number,
-  vw: number,
-  vh: number,
+  em: number,
+  ctx: LayoutCtx,
 ): GridTrack[] {
   if (!raw || raw === "none") return [];
   const trimmed = raw.trim();
 
-  // Handle repeat(auto-fill|auto-fit, minmax(min, max))
-  const autoFillMatch = trimmed.match(
-    /^repeat\(\s*auto-(?:fill|fit)\s*,\s*minmax\(\s*([^,]+)\s*,\s*([^)]+)\)\s*\)$/i,
-  );
+  const autoFillMatch = trimmed.match(RE_REPEAT_AUTO);
   if (autoFillMatch) {
-    const minPx =
-      parseSingleLength(autoFillMatch[1], availPx, emBase, remBase, vw, vh) ??
-      100;
+    const minPx = lenCtx(autoFillMatch[1], availPx, em, ctx) ?? 100;
     const maxRaw = autoFillMatch[2].trim();
     const count = Math.max(
       1,
@@ -1211,33 +1368,35 @@ function parseGridTracks(
     );
     const isFr = maxRaw.endsWith("fr");
     const frVal = isFr ? parseFloat(maxRaw) || 1 : 1;
+    const maxVal = isFr ? 0 : (lenCtx(maxRaw, availPx, em, ctx) ?? minPx);
     return Array.from({ length: count }, () =>
       isFr
         ? { kind: "fr", value: frVal, minPx }
-        : {
-            kind: "px",
-            value:
-              parseSingleLength(maxRaw, availPx, emBase, remBase, vw, vh) ??
-              minPx,
-          },
+        : { kind: "px", value: maxVal },
     );
   }
 
-  const expanded = expandRepeatTracks(trimmed);
+  const expanded = trimmed.includes("repeat(")
+    ? trimmed.replace(RE_REPEAT_TRACK, (_m, cStr, body) =>
+        Array(Math.max(1, Math.min(64, parseInt(cStr, 10) || 1)))
+          .fill(body.trim())
+          .join(" "),
+      )
+    : trimmed;
+
   const tokens = splitBoxTokens(expanded);
   const tracks: GridTrack[] = [];
-  for (const tok of tokens) {
-    const lower = tok.toLowerCase();
+  for (let i = 0; i < tokens.length; i++) {
+    const lower = tokens[i].toLowerCase();
     if (lower.endsWith("fr")) {
       tracks.push({ kind: "fr", value: Math.max(0, parseFloat(lower) || 1) });
     } else if (lower.startsWith("minmax(") && lower.endsWith(")")) {
       const inner = lower.slice(7, -1);
       const comma = inner.indexOf(",");
       if (comma >= 0) {
-        const minTok = inner.slice(0, comma).trim();
-        const maxTok = inner.slice(comma + 1).trim();
         const minPx =
-          parseSingleLength(minTok, availPx, emBase, remBase, vw, vh) ?? 0;
+          lenCtx(inner.slice(0, comma).trim(), availPx, em, ctx) ?? 0;
+        const maxTok = inner.slice(comma + 1).trim();
         if (maxTok.endsWith("fr")) {
           tracks.push({
             kind: "fr",
@@ -1245,32 +1404,23 @@ function parseGridTracks(
             minPx,
           });
         } else {
-          const maxPx = parseSingleLength(
-            maxTok,
-            availPx,
-            emBase,
-            remBase,
-            vw,
-            vh,
-          );
+          const maxPx = lenCtx(maxTok, availPx, em, ctx);
           tracks.push(
             maxPx !== undefined
               ? { kind: "px", value: Math.max(minPx, maxPx) }
               : { kind: "auto", value: 0, minPx },
           );
         }
-      } else {
-        tracks.push({ kind: "auto", value: 0 });
-      }
+      } else tracks.push({ kind: "auto", value: 0 });
     } else if (lower === "auto") {
       tracks.push({ kind: "auto", value: 0 });
     } else {
-      const px = parseSingleLength(lower, availPx, emBase, remBase, vw, vh);
-      if (px !== undefined) {
-        tracks.push({ kind: "px", value: Math.max(0, px) });
-      } else {
-        tracks.push({ kind: "auto", value: 0 });
-      }
+      const px = lenCtx(lower, availPx, em, ctx);
+      tracks.push(
+        px !== undefined
+          ? { kind: "px", value: Math.max(0, px) }
+          : { kind: "auto", value: 0 },
+      );
     }
   }
   return tracks;
@@ -1284,9 +1434,8 @@ function parseGridPlacement(raw: string | undefined): {
   const s = raw.trim().toLowerCase();
   const slash = s.indexOf("/");
   if (slash >= 0) {
-    const left = s.slice(0, slash).trim();
+    const startNum = parseInt(s.slice(0, slash).trim(), 10);
     const right = s.slice(slash + 1).trim();
-    const startNum = parseInt(left, 10);
     if (right.startsWith("span")) {
       const sp = parseInt(right.slice(4).trim(), 10);
       return {
@@ -1302,10 +1451,7 @@ function parseGridPlacement(raw: string | undefined): {
     ) {
       return { start: startNum, span: endNum - startNum };
     }
-    return {
-      start: Number.isFinite(startNum) ? startNum : undefined,
-      span: 1,
-    };
+    return { start: Number.isFinite(startNum) ? startNum : undefined, span: 1 };
   }
   if (s.startsWith("span")) {
     const sp = parseInt(s.slice(4).trim(), 10);
@@ -1313,6 +1459,1995 @@ function parseGridPlacement(raw: string | undefined): {
   }
   const n = parseInt(s, 10);
   return Number.isFinite(n) ? { start: n, span: 1 } : { span: 1 };
+}
+
+function defaultControlPadding(tag: string): BoxSides {
+  if (tag === "button") return BUTTON_DEFAULT_PAD;
+  if (tag === "input" || tag === "textarea" || tag === "select") {
+    return INPUT_DEFAULT_PAD;
+  }
+  return ZERO_BOX_SIDES;
+}
+
+function shiftSubtree(node: InternalNode, dx: number, dy: number): void {
+  if (dx === 0 && dy === 0) return;
+  node.docX += dx;
+  node.docY += dy;
+  const chList = node.children;
+  for (let i = 0; i < chList.length; i++) {
+    const ch = chList[i];
+    if (ch.flags & F_HIDDEN || ch.position === "fixed") continue;
+    shiftSubtree(ch, dx, dy);
+  }
+}
+
+function applyRareBuildProps(
+  ctx: LayoutCtx,
+  node: InternalNode,
+  style: Record<string, string>,
+  parentOpacity: number,
+  isDisplayNone: boolean,
+): void {
+  const fs = node.fontSizePx;
+  const bsLow = getStyleProp(style, "boxSizing", "box-sizing")?.toLowerCase();
+  if (bsLow === "border-box" || bsLow === "content-box") node.boxSizing = bsLow;
+
+  const rawLh = getStyleProp(style, "lineHeight", "line-height");
+  if (rawLh) {
+    const lhNum = Number(rawLh);
+    if (Number.isFinite(lhNum) && lhNum > 0) node.lineHeightPx = lhNum * fs;
+    else {
+      const lhLen = lenCtx(rawLh, fs, fs, ctx);
+      if (lhLen !== undefined && lhLen >= 0) node.lineHeightPx = lhLen;
+    }
+  }
+
+  const visLow = trimFast(style.visibility)?.toLowerCase();
+  if (visLow === "hidden" || visLow === "collapse") {
+    node.flags = (node.flags | F_VIS_HIDDEN) & ~F_VISIBLE;
+  } else if (visLow === "visible") {
+    node.flags &= ~F_VIS_HIDDEN;
+    if (!isDisplayNone) node.flags |= F_VISIBLE;
+  }
+
+  const peLow = getStyleProp(
+    style,
+    "pointerEvents",
+    "pointer-events",
+  )?.toLowerCase();
+  if (peLow === "none") node.flags |= F_PE_NONE;
+  else if (peLow === "auto") node.flags &= ~F_PE_NONE;
+
+  const rawOp = trimFast(style.opacity);
+  let ownOpacity = 1;
+  if (rawOp !== undefined) {
+    const op = parseFloat(rawOp);
+    if (Number.isFinite(op)) ownOpacity = Math.max(0, Math.min(1, op));
+    node.effectiveOpacity = parentOpacity * ownOpacity;
+  }
+
+  const rawTi = getStyleProp(style, "textIndent", "text-indent");
+  if (rawTi !== undefined) {
+    const ti = lenCtx(rawTi, ctx.vw, fs, ctx);
+    if (ti !== undefined) node.textIndentPx = ti;
+  }
+
+  const rawZ = getStyleProp(style, "zIndex", "z-index");
+  let hasExplicitZ = false;
+  if (rawZ !== undefined) {
+    const zl = rawZ.toLowerCase();
+    if (zl !== "auto") {
+      const zi = parseInt(zl, 10);
+      if (Number.isFinite(zi)) {
+        node.zIndexForPaint = zi;
+        hasExplicitZ = true;
+      }
+    }
+  }
+
+  const trRaw = trimFast(style.transform);
+  let hasTr = false;
+  if (trRaw !== undefined) {
+    const tr = parseTransformTranslate(trRaw, fs, ctx);
+    node.translateX = tr.tx;
+    node.translateY = tr.ty;
+    hasTr = tr.hasTransform;
+  }
+  const bfRaw = getStyleProp(style, "backdropFilter", "backdrop-filter");
+  const hasBackdrop =
+    bfRaw !== undefined && bfRaw !== "none" && bfRaw !== "initial";
+  const fRaw = trimFast(style.filter);
+  const hasFilter = fRaw !== undefined && fRaw !== "none" && fRaw !== "initial";
+  if (hasTr || hasFilter || hasBackdrop) {
+    node.flags |= F_TRANSFORM_FILTER | F_CREATES_SC;
+    node.stackingContextId = node.uid;
+  }
+  if (hasBackdrop) node.flags |= F_OCCLUDING;
+
+  const p = node.parent;
+  const pFlexOrGrid =
+    p !== null &&
+    (p.display === "flex" ||
+      p.display === "inline-flex" ||
+      p.display === "grid" ||
+      p.display === "inline-grid");
+  if (
+    ownOpacity < 1 ||
+    (hasExplicitZ && (node.position !== "static" || pFlexOrGrid)) ||
+    trimFast(style.isolation)?.toLowerCase() === "isolate"
+  ) {
+    node.flags |= F_CREATES_SC;
+    node.stackingContextId = node.uid;
+  }
+
+  const ov = trimFast(style.overflow)?.toLowerCase();
+  const ovx = getStyleProp(style, "overflowX", "overflow-x")?.toLowerCase();
+  const ovy = getStyleProp(style, "overflowY", "overflow-y")?.toLowerCase();
+  if (ov === "hidden" || ov === "clip" || ovx === "hidden" || ovy === "hidden")
+    node.flags |= F_OVERFLOW_HIDDEN;
+  const clipRaw = trimFast(style.clip);
+  if (clipRaw && isClipRectCollapsed(clipRaw))
+    node.flags |= F_CLIP_RECT | F_ANC_CLIPPED;
+  const clipPathRaw = getStyleProp(style, "clipPath", "clip-path");
+  if (clipPathRaw && isClipPathCollapsed(clipPathRaw))
+    node.flags |= F_CLIP_PATH | F_ANC_CLIPPED;
+}
+
+function buildTree(
+  ctx: LayoutCtx,
+  src: LayoutTreeNode,
+  parent: InternalNode | null,
+): InternalNode {
+  const pFlags = parent ? parent.flags : 0;
+  const parentFontSizePx = parent ? parent.fontSizePx : 16;
+  const parentColor = parent ? parent.color : DEFAULT_TEXT_COLOR;
+  const parentEffectiveBg = parent ? parent.effectiveBg : DEFAULT_CANVAS_BG;
+  const parentOpacity = parent ? parent.effectiveOpacity : 1;
+
+  const tag = (src.tag || "div").toLowerCase();
+  const attrs = src.attrs;
+  let style = src.style ?? EMPTY_REC;
+  let styleMask = 0;
+  let hasKeys = false;
+  for (const k in style) {
+    hasKeys = true;
+    const v = style[k];
+    if (v) {
+      const m = STYLE_MASK_MAP[k];
+      if (m !== undefined) styleMask |= m;
+    }
+  }
+  if (!hasKeys && attrs?.style) {
+    style = parseInlineStyleString(attrs.style);
+    for (const k in style) {
+      const v = style[k];
+      if (v) {
+        const m = STYLE_MASK_MAP[k];
+        if (m !== undefined) styleMask |= m;
+      }
+    }
+  }
+
+  const hasHiddenAttr =
+    attrs !== undefined &&
+    attrs.hidden !== undefined &&
+    attrs.hidden !== "false";
+  const dispLow =
+    styleMask & M_DISPLAY ? trimFast(style.display)?.toLowerCase() : undefined;
+  const isDisplayNone =
+    (pFlags & F_HIDDEN) !== 0 ||
+    hasHiddenAttr ||
+    dispLow === "none" ||
+    (tag === "input" &&
+      attrs !== undefined &&
+      (attrs.type ?? "").toLowerCase() === "hidden");
+  const display = isDisplayNone ? "none" : dispLow || defaultDisplayForTag(tag);
+  const posLow =
+    styleMask & M_POS ? trimFast(style.position)?.toLowerCase() : undefined;
+  const position =
+    posLow === "relative" ||
+    posLow === "absolute" ||
+    posLow === "fixed" ||
+    posLow === "sticky"
+      ? posLow
+      : "static";
+
+  let fontSizePx = parentFontSizePx;
+  if (styleMask & M_FONTSIZE) {
+    const fsRaw = getStyleProp(style, "fontSize", "font-size");
+    if (fsRaw !== undefined) {
+      const pFs = lenCtx(fsRaw, parentFontSizePx, parentFontSizePx, ctx);
+      if (pFs !== undefined && pFs >= 0) fontSizePx = pFs;
+    }
+  }
+  if (!parent) ctx.rootFontSizePx = fontSizePx > 0 ? fontSizePx : 16;
+
+  const colorRaw = styleMask & M_COLOR ? trimFast(style.color) : undefined;
+  const color = (colorRaw ? parseRgbaColor(colorRaw) : null) ?? parentColor;
+
+  let ownBgColor: RgbaColor | null = null;
+  let hasBgImageOrGradient = false;
+  let effectiveBg = parentEffectiveBg;
+  if (styleMask & M_BG) {
+    const bgcRaw = trimFast(style.backgroundColor ?? style["background-color"]);
+    if (bgcRaw) ownBgColor = parseRgbaColor(bgcRaw);
+    if (
+      style.background ||
+      style.backgroundImage ||
+      style["background-image"]
+    ) {
+      const bgRaw = trimFast(style.background);
+      const bgImgRaw = getStyleProp(
+        style,
+        "backgroundImage",
+        "background-image",
+      );
+      hasBgImageOrGradient =
+        hasBgGradientOrUrl(bgImgRaw) || hasBgGradientOrUrl(bgRaw);
+      if (!ownBgColor && bgRaw && bgRaw !== "none" && bgRaw !== "initial") {
+        ownBgColor = scanBgShorthandColor(bgRaw);
+      }
+    }
+    if (!isDisplayNone && ownBgColor && ownBgColor.a > 0) {
+      effectiveBg =
+        ownBgColor.a >= 0.99
+          ? ownBgColor
+          : compositeOver(ownBgColor, parentEffectiveBg);
+    }
+  }
+
+  const borderInfo =
+    styleMask & M_BORDER
+      ? parseBorderInfo(style, fontSizePx, ctx)
+      : NO_BORDER_INFO;
+  let flags = pFlags & (F_VIS_HIDDEN | F_PE_NONE | F_ANC_CLIPPED);
+  if (!isDisplayNone && (pFlags & F_VIS_HIDDEN) === 0) flags |= F_VISIBLE;
+  if (isDisplayNone) flags |= F_HIDDEN;
+  if (parent === null) flags |= F_CREATES_SC;
+  if (INTRINSIC_TAGS.has(tag)) flags |= F_INTRINSIC_TAG;
+
+  const role = (src.role ?? attrs?.role ?? "").toLowerCase();
+  if (
+    (ownBgColor !== null && ownBgColor.a > 0) ||
+    hasBgImageOrGradient ||
+    borderInfo.visible ||
+    role === "dialog" ||
+    role === "alertdialog" ||
+    tag === "dialog" ||
+    attrs?.["aria-modal"] === "true" ||
+    SOLID_CONTROL_OR_MEDIA_TAGS.has(tag)
+  ) {
+    flags |= F_OCCLUDING;
+  }
+
+  const srcChildren = src.children;
+  const hasChildren = srcChildren !== undefined && srcChildren.length > 0;
+  const enterOrder = ++ctx.orderCounter;
+  const node: InternalNode = {
+    uid: src.uid,
+    tag,
+    source: src,
+    style,
+    parent,
+    offsetParent: null,
+    children: hasChildren
+      ? new Array<InternalNode>(srcChildren.length)
+      : EMPTY_NODES,
+    enterOrder,
+    exitOrder: enterOrder,
+    styleMask,
+    flags,
+    display,
+    position,
+    boxSizing:
+      tag === "input" ||
+      tag === "textarea" ||
+      tag === "select" ||
+      tag === "button"
+        ? "border-box"
+        : "content-box",
+    fontSizePx,
+    lineHeightPx: fontSizePx * 1.25,
+    textIndentPx: parent ? parent.textIndentPx : 0,
+    color,
+    effectiveBg,
+    effectiveOpacity: parentOpacity,
+    zIndexForPaint: 0,
+    stackingContextId: parent ? parent.stackingContextId : src.uid,
+    translateX: 0,
+    translateY: 0,
+    padding: ZERO_BOX_SIDES,
+    border: borderInfo.sides,
+    margin: ZERO_MARGIN_SIDES,
+    contentW: 0,
+    contentH: 0,
+    borderBoxW: 0,
+    borderBoxH: 0,
+    docX: 0,
+    docY: 0,
+    vpX: 0,
+    vpY: 0,
+    paintIndex: -1,
+    metrics: undefined,
+  };
+
+  if (styleMask & M_RARE)
+    applyRareBuildProps(ctx, node, style, parentOpacity, isDisplayNone);
+
+  ctx.allNodes.push(node);
+
+  if (hasChildren) {
+    for (let i = 0; i < srcChildren.length; i++) {
+      const child = buildTree(ctx, srcChildren[i], node);
+      node.children[i] = child;
+      if (
+        child.flags & F_HIDDEN ||
+        child.position === "fixed" ||
+        child.position === "absolute"
+      ) {
+        node.styleMask |= M_SPECIAL_CHILD;
+      }
+    }
+  }
+  node.exitOrder = ++ctx.orderCounter;
+  return node;
+}
+
+function applyIntrinsicTagSize(
+  ctx: LayoutCtx,
+  node: InternalNode,
+  w: number,
+  h: number,
+  hasExpW: boolean,
+  hasExpH: boolean,
+  wp: number,
+  hp: number,
+): void {
+  const tag = node.tag;
+  if (tag === "input") {
+    const t = (node.source.attrs?.type ?? "").toLowerCase();
+    if (t === "checkbox" || t === "radio") {
+      if (!hasExpW) w = Math.max(0, 16 - wp);
+      if (!hasExpH) h = Math.max(0, 16 - hp);
+    } else if (t !== "hidden") {
+      if (!hasExpW) w = Math.max(w, 180 - wp);
+      if (!hasExpH) h = Math.max(h, 32 - hp);
+    }
+  } else if (tag === "textarea") {
+    if (!hasExpW) w = Math.max(w, 240 - wp);
+    if (!hasExpH) h = Math.max(h, 80 - hp);
+  } else if (tag === "select") {
+    if (!hasExpW) w = Math.max(w, 160 - wp);
+    if (!hasExpH) h = Math.max(h, 32 - hp);
+  } else if (tag === "button") {
+    if (!hasExpH) h = Math.max(h, 32 - hp);
+    if (!hasExpW && w === 0) w = Math.max(w, 48 - wp);
+  } else if (tag === "a") {
+    if (!hasExpH && (node.source.text?.trim() || node.children.length > 0)) {
+      h = Math.max(h, 32 - hp);
+    }
+  } else if (tag === "canvas" || tag === "iframe" || tag === "video") {
+    if (!hasExpW) w = Math.max(w, 300);
+    if (!hasExpH) h = Math.max(h, 150);
+  } else if (tag === "img" || tag === "svg") {
+    if (!hasExpW && w === 0) w = 24;
+    if (!hasExpH && h === 0) h = 24;
+  }
+  ctx.outW = w;
+  ctx.outH = h;
+}
+
+function parseLimitLen(
+  node: InternalNode,
+  c: string,
+  k: string,
+  pct: number,
+  pb: number,
+  ctx: LayoutCtx,
+): number | undefined {
+  const r = getStyleProp(node.style, c, k);
+  if (r === undefined) return undefined;
+  const v = lenCtx(r, pct, node.fontSizePx, ctx);
+  return v === undefined
+    ? undefined
+    : Math.max(0, node.boxSizing === "border-box" ? v - pb : v);
+}
+
+function flushAbsQueue(ctx: LayoutCtx, queue: PositionedPending[]): void {
+  for (let i = 0; i < queue.length; i++) {
+    const anc = queue[i].container;
+    if (anc) {
+      layoutOutOfFlowNode(
+        ctx,
+        queue[i].node,
+        anc.docX + anc.border.left,
+        anc.docY + anc.border.top,
+        Math.max(0, anc.borderBoxW - anc.border.left - anc.border.right),
+        Math.max(0, anc.borderBoxH - anc.border.top - anc.border.bottom),
+      );
+    }
+  }
+  queue.length = 0;
+}
+
+function layoutBlockFlowChildren(
+  ctx: LayoutCtx,
+  flowChildren: InternalNode[],
+  targetContentW: number,
+  childAvailH: number,
+  contentOriginX: number,
+  contentOriginY: number,
+  childOffsetParentNode: InternalNode | null,
+  childAbsQueue: PositionedPending[],
+  widthAutoShrink: boolean,
+): void {
+  let curX = 0;
+  let curY = 0;
+  let lineH = 0;
+  let maxRight = 0;
+  let prevBlockBottomMargin = 0;
+  let hasPrevBlock = false;
+
+  for (let i = 0; i < flowChildren.length; i++) {
+    const ch = flowChildren[i];
+    const cd = ch.display;
+    if (
+      cd === "inline" ||
+      cd === "inline-block" ||
+      cd === "inline-flex" ||
+      cd === "inline-grid"
+    ) {
+      hasPrevBlock = false;
+      prevBlockBottomMargin = 0;
+      layoutNode(
+        ctx,
+        ch,
+        targetContentW,
+        childAvailH,
+        contentOriginX + curX,
+        contentOriginY + curY,
+        childOffsetParentNode,
+        childAbsQueue,
+        true,
+      );
+      const outerW = ch.borderBoxW + ch.margin.left + ch.margin.right;
+      const outerH = ch.borderBoxH + ch.margin.top + ch.margin.bottom;
+      if (curX > 0 && curX + outerW > targetContentW) {
+        curY += lineH;
+        curX = 0;
+        lineH = 0;
+        shiftSubtree(
+          ch,
+          contentOriginX - (ch.docX - ch.margin.left),
+          contentOriginY + curY - (ch.docY - ch.margin.top),
+        );
+      }
+      curX += outerW;
+      if (outerH > lineH) lineH = outerH;
+      if (curX > maxRight) maxRight = curX;
+    } else {
+      if (curX > 0 || lineH > 0) {
+        curY += lineH;
+        curX = 0;
+        lineH = 0;
+      }
+      const chMargin =
+        ch.styleMask & M_MARGIN
+          ? parseBoxSides(ch, targetContentW, ctx, true)
+          : ZERO_MARGIN_SIDES;
+      if (hasPrevBlock) {
+        curY +=
+          Math.max(prevBlockBottomMargin, chMargin.top) -
+          (prevBlockBottomMargin + chMargin.top);
+      }
+      layoutNode(
+        ctx,
+        ch,
+        targetContentW,
+        childAvailH,
+        contentOriginX,
+        contentOriginY + curY,
+        childOffsetParentNode,
+        childAbsQueue,
+        widthAutoShrink,
+        undefined,
+        undefined,
+        chMargin,
+      );
+      if (
+        !widthAutoShrink &&
+        (ch.margin.autoLeft || ch.margin.autoRight) &&
+        ch.borderBoxW < targetContentW
+      ) {
+        const free = Math.max(0, targetContentW - ch.borderBoxW);
+        const autoDx =
+          ch.margin.autoLeft && ch.margin.autoRight
+            ? free / 2
+            : ch.margin.autoLeft
+              ? free
+              : 0;
+        if (autoDx !== 0) shiftSubtree(ch, autoDx, 0);
+      }
+      const outerW = ch.borderBoxW + ch.margin.left + ch.margin.right;
+      const outerH = ch.borderBoxH + ch.margin.top + ch.margin.bottom;
+      if (outerW > maxRight) maxRight = outerW;
+      curY += outerH;
+      prevBlockBottomMargin = ch.margin.bottom;
+      hasPrevBlock = true;
+    }
+  }
+  if (curX > 0 || lineH > 0) curY += lineH;
+  ctx.outW = maxRight;
+  ctx.outH = curY;
+}
+
+function layoutNode(
+  ctx: LayoutCtx,
+  node: InternalNode,
+  availW: number,
+  availH: number,
+  originDocX: number,
+  originDocY: number,
+  offsetParentNode: InternalNode | null,
+  posAncAbsQueue: PositionedPending[],
+  shrinkToFit: boolean,
+  forcedBorderBoxW?: number,
+  forcedBorderBoxH?: number,
+  preMargin?: MarginSides,
+): void {
+  if (node.flags & F_HIDDEN) {
+    node.docX = originDocX;
+    node.docY = originDocY;
+    node.contentW = node.contentH = node.borderBoxW = node.borderBoxH = 0;
+    return;
+  }
+
+  const mask = node.styleMask;
+  const fs = node.fontSizePx;
+
+  const padding =
+    mask & M_PADDING
+      ? parseBoxSides(node, availW, ctx, false)
+      : node.flags & F_INTRINSIC_TAG
+        ? defaultControlPadding(node.tag)
+        : ZERO_BOX_SIDES;
+  const margin =
+    preMargin ??
+    (mask & M_MARGIN
+      ? parseBoxSides(node, availW, ctx, true)
+      : ZERO_MARGIN_SIDES);
+  node.padding = padding;
+  node.margin = margin;
+
+  const pbX =
+    padding.left + padding.right + node.border.left + node.border.right;
+  const pbY =
+    padding.top + padding.bottom + node.border.top + node.border.bottom;
+  const isBorderBox = node.boxSizing === "border-box";
+
+  let explicitContentW: number | undefined;
+  if (forcedBorderBoxW !== undefined) {
+    explicitContentW = Math.max(0, forcedBorderBoxW - pbX);
+  } else if (mask & M_WIDTH) {
+    const rawW = lenCtx(node.style.width, availW, fs, ctx);
+    if (rawW !== undefined) {
+      explicitContentW = Math.max(0, isBorderBox ? rawW - pbX : rawW);
+    }
+  }
+
+  let explicitContentH: number | undefined;
+  if (forcedBorderBoxH !== undefined) {
+    explicitContentH = Math.max(0, forcedBorderBoxH - pbY);
+  } else if (mask & M_HEIGHT) {
+    const rawH = lenCtx(node.style.height, availH, fs, ctx);
+    if (rawH !== undefined) {
+      explicitContentH = Math.max(0, isBorderBox ? rawH - pbY : rawH);
+    }
+  }
+
+  let minW: number | undefined;
+  let maxW: number | undefined;
+  let minH: number | undefined;
+  let maxH: number | undefined;
+  if (mask & M_MINMAX) {
+    minW = parseLimitLen(node, "minWidth", "min-width", availW, pbX, ctx);
+    maxW = parseLimitLen(node, "maxWidth", "max-width", availW, pbX, ctx);
+    minH = parseLimitLen(node, "minHeight", "min-height", availH, pbY, ctx);
+    maxH = parseLimitLen(node, "maxHeight", "max-height", availH, pbY, ctx);
+  }
+
+  if (
+    node.flags & F_INTRINSIC_TAG &&
+    (node.tag === "img" ||
+      node.tag === "svg" ||
+      node.tag === "canvas" ||
+      node.tag === "video" ||
+      node.tag === "iframe")
+  ) {
+    const attrs = node.source.attrs;
+    if (explicitContentW === undefined && attrs?.width) {
+      const attrW = parseFloat(attrs.width);
+      if (Number.isFinite(attrW) && attrW >= 0) explicitContentW = attrW;
+    }
+    if (explicitContentH === undefined && attrs?.height) {
+      const attrH = parseFloat(attrs.height);
+      if (Number.isFinite(attrH) && attrH >= 0) explicitContentH = attrH;
+    }
+  }
+
+  const disp = node.display;
+  const isBlockLike =
+    disp === "block" ||
+    disp === "flex" ||
+    disp === "grid" ||
+    disp === "list-item" ||
+    disp === "table";
+
+  let targetContentW: number;
+  let widthAutoShrink = false;
+  if (explicitContentW !== undefined) {
+    targetContentW = clamp(explicitContentW, minW, maxW);
+  } else if (isBlockLike && !shrinkToFit) {
+    targetContentW = clamp(
+      Math.max(0, availW - margin.left - margin.right - pbX),
+      minW,
+      maxW,
+    );
+  } else {
+    widthAutoShrink = true;
+    const maxAvail = Math.max(0, availW - margin.left - margin.right - pbX);
+    targetContentW = maxW !== undefined ? Math.min(maxAvail, maxW) : maxAvail;
+  }
+
+  const targetContentH =
+    explicitContentH !== undefined
+      ? clamp(explicitContentH, minH, maxH)
+      : undefined;
+
+  const docX = originDocX + margin.left;
+  const docY = originDocY + margin.top;
+  node.docX = docX;
+  node.docY = docY;
+
+  const contentOriginX = docX + node.border.left + padding.left;
+  const contentOriginY = docY + node.border.top + padding.top;
+
+  const numChildren = node.children.length;
+  const establishesContainingBlock =
+    node.parent === null ||
+    node.position !== "static" ||
+    (node.flags & F_TRANSFORM_FILTER) !== 0;
+  const childAbsQueue: PositionedPending[] =
+    numChildren > 0 && establishesContainingBlock ? [] : posAncAbsQueue;
+  const childOffsetParentNode =
+    node.position !== "static" || node.parent === null
+      ? node
+      : offsetParentNode;
+
+  let measuredW = 0;
+  let measuredH = 0;
+
+  let flowChildren: InternalNode[];
+  if (numChildren === 0) {
+    flowChildren = EMPTY_NODES;
+  } else if ((mask & M_SPECIAL_CHILD) === 0) {
+    flowChildren = node.children;
+  } else {
+    flowChildren = [];
+    for (let i = 0; i < numChildren; i++) {
+      const ch = node.children[i];
+      if (ch.flags & F_HIDDEN) {
+        layoutNode(
+          ctx,
+          ch,
+          targetContentW,
+          targetContentH ?? availH,
+          contentOriginX,
+          contentOriginY,
+          childOffsetParentNode,
+          childAbsQueue,
+          false,
+        );
+      } else if (ch.position === "fixed") {
+        ctx.fixedPending.push(ch);
+      } else if (ch.position === "absolute") {
+        childAbsQueue.push({ node: ch, container: node });
+      } else {
+        flowChildren.push(ch);
+      }
+    }
+  }
+
+  if (disp === "flex" || disp === "inline-flex") {
+    layoutFlexContainer(
+      ctx,
+      node,
+      flowChildren,
+      targetContentW,
+      targetContentH,
+      availH,
+      contentOriginX,
+      contentOriginY,
+      childOffsetParentNode,
+      childAbsQueue,
+    );
+    measuredW = ctx.outW;
+    measuredH = ctx.outH;
+  } else if (disp === "grid" || disp === "inline-grid") {
+    layoutGridContainer(
+      ctx,
+      node,
+      flowChildren,
+      targetContentW,
+      targetContentH,
+      availH,
+      contentOriginX,
+      contentOriginY,
+      childOffsetParentNode,
+      childAbsQueue,
+    );
+    measuredW = ctx.outW;
+    measuredH = ctx.outH;
+  } else {
+    if (flowChildren.length > 0) {
+      layoutBlockFlowChildren(
+        ctx,
+        flowChildren,
+        targetContentW,
+        targetContentH ?? availH,
+        contentOriginX,
+        contentOriginY,
+        childOffsetParentNode,
+        childAbsQueue,
+        widthAutoShrink,
+      );
+      measuredW = ctx.outW;
+      measuredH = ctx.outH;
+    }
+
+    const ownText = node.source.text;
+    if (ownText && ownText.length > 0) {
+      const tm = estimateTextMetrics(
+        ownText,
+        fs,
+        targetContentW > 0 ? targetContentW : undefined,
+      );
+      if (tm.width > 0 || tm.lineCount > 1) {
+        if (tm.width > measuredW) measuredW = tm.width;
+        measuredH +=
+          node.lineHeightPx > 0 && tm.lineCount > 0
+            ? Math.ceil(tm.lineCount * node.lineHeightPx)
+            : tm.height;
+      }
+    }
+  }
+
+  const hasExpW = explicitContentW !== undefined;
+  const hasExpH = targetContentH !== undefined;
+  if (node.flags & F_INTRINSIC_TAG) {
+    applyIntrinsicTagSize(
+      ctx,
+      node,
+      measuredW,
+      measuredH,
+      hasExpW,
+      hasExpH,
+      pbX,
+      pbY,
+    );
+    measuredW = ctx.outW;
+    measuredH = ctx.outH;
+  }
+
+  const finalContentW =
+    hasExpW || !widthAutoShrink ? targetContentW : clamp(measuredW, minW, maxW);
+  const finalContentH = hasExpH ? targetContentH : clamp(measuredH, minH, maxH);
+
+  node.contentW = finalContentW;
+  node.contentH = finalContentH;
+  node.borderBoxW = finalContentW + pbX;
+  node.borderBoxH = finalContentH + pbY;
+
+  if (establishesContainingBlock && childAbsQueue.length > 0) {
+    flushAbsQueue(ctx, childAbsQueue);
+  }
+
+  let relDx = node.translateX;
+  let relDy = node.translateY;
+  if (
+    (node.position === "relative" || node.position === "sticky") &&
+    mask & M_POS_OFF
+  ) {
+    const st = node.style;
+    const topOff = st.top ? lenCtx(st.top, availH, fs, ctx) : undefined;
+    const bottomOff = st.bottom
+      ? lenCtx(st.bottom, availH, fs, ctx)
+      : undefined;
+    const leftOff = st.left ? lenCtx(st.left, availW, fs, ctx) : undefined;
+    const rightOff = st.right ? lenCtx(st.right, availW, fs, ctx) : undefined;
+    if (leftOff !== undefined) relDx += leftOff;
+    else if (rightOff !== undefined) relDx -= rightOff;
+    if (topOff !== undefined) relDy += topOff;
+    else if (bottomOff !== undefined) relDy -= bottomOff;
+    if (node.position === "sticky" && topOff !== undefined) {
+      const curVpY = node.docY + relDy - ctx.scrollY;
+      if (curVpY < topOff) relDy += topOff - curVpY;
+    }
+  }
+
+  if (relDx !== 0 || relDy !== 0) shiftSubtree(node, relDx, relDy);
+  node.offsetParent = node.parent === null ? null : offsetParentNode;
+}
+
+function layoutFlexLine(
+  ctx: LayoutCtx,
+  start: number,
+  count: number,
+  isRow: boolean,
+  isReverse: boolean,
+  singleLine: boolean,
+  contentW: number,
+  explicitContentH: number | undefined,
+  availH: number,
+  originX: number,
+  originY: number,
+  crossCursor: number,
+  mainGap: number,
+  containerMainSize: number | undefined,
+  justify: string,
+  alignItems: string,
+  offsetParentNode: InternalNode | null,
+  absQueue: PositionedPending[],
+): void {
+  const gapsTotal = Math.max(0, count - 1) * mainGap;
+  let sumBase = 0;
+  for (let i = start; i < start + count; i++) sumBase += fBase[i];
+  const freeSpace =
+    containerMainSize !== undefined
+      ? containerMainSize - sumBase - gapsTotal
+      : 0;
+
+  if (freeSpace > 0) {
+    let totalGrow = 0;
+    for (let i = start; i < start + count; i++) totalGrow += fGrow[i];
+    if (totalGrow > 0) {
+      for (let i = start; i < start + count; i++) {
+        fResMain[i] = fBase[i] + (freeSpace * fGrow[i]) / totalGrow;
+      }
+    }
+  } else if (freeSpace < 0) {
+    let totalWeightedShrink = 0;
+    for (let i = start; i < start + count; i++) {
+      totalWeightedShrink += fShrink[i] * fBase[i];
+    }
+    if (totalWeightedShrink > 0) {
+      for (let i = start; i < start + count; i++) {
+        fResMain[i] = Math.max(
+          0,
+          fBase[i] -
+            (-freeSpace * (fShrink[i] * fBase[i])) / totalWeightedShrink,
+        );
+      }
+    }
+  }
+
+  let lineCross = 0;
+  for (let i = start; i < start + count; i++) {
+    const ch = fNode[i];
+    const marginMain = isRow
+      ? ch.margin.left + ch.margin.right
+      : ch.margin.top + ch.margin.bottom;
+    const targetBorderMain = Math.max(0, fResMain[i] - marginMain);
+    if (
+      Math.abs(targetBorderMain - (isRow ? ch.borderBoxW : ch.borderBoxH)) > 0.5
+    ) {
+      layoutNode(
+        ctx,
+        ch,
+        isRow ? targetBorderMain : contentW,
+        isRow ? (explicitContentH ?? availH) : targetBorderMain,
+        originX,
+        originY,
+        offsetParentNode,
+        absQueue,
+        false,
+        isRow ? targetBorderMain : undefined,
+        !isRow ? targetBorderMain : undefined,
+        ch.margin,
+      );
+    }
+    const curCross = isRow
+      ? ch.borderBoxH + ch.margin.top + ch.margin.bottom
+      : ch.borderBoxW + ch.margin.left + ch.margin.right;
+    fCross[i] = curCross;
+    if (curCross > lineCross) lineCross = curCross;
+  }
+
+  if (singleLine && !isRow && contentW > 0) {
+    lineCross = Math.max(lineCross, contentW);
+  } else if (
+    singleLine &&
+    isRow &&
+    explicitContentH !== undefined &&
+    explicitContentH > lineCross
+  ) {
+    lineCross = explicitContentH;
+  }
+
+  for (let i = start; i < start + count; i++) {
+    const effAlign = fAlign[i] === "auto" ? alignItems : fAlign[i];
+    if (effAlign === "stretch" && fExpCross[i] === 0) {
+      const ch = fNode[i];
+      const marginCross = isRow
+        ? ch.margin.top + ch.margin.bottom
+        : ch.margin.left + ch.margin.right;
+      const marginMain = isRow
+        ? ch.margin.left + ch.margin.right
+        : ch.margin.top + ch.margin.bottom;
+      const targetCross = Math.max(0, lineCross - marginCross);
+      const targetMain = Math.max(0, fResMain[i] - marginMain);
+      if (
+        Math.abs(targetCross - (isRow ? ch.borderBoxH : ch.borderBoxW)) > 0.5
+      ) {
+        layoutNode(
+          ctx,
+          ch,
+          isRow ? targetMain : targetCross,
+          isRow ? targetCross : targetMain,
+          originX,
+          originY,
+          offsetParentNode,
+          absQueue,
+          false,
+          isRow ? targetMain : targetCross,
+          isRow ? targetCross : targetMain,
+          ch.margin,
+        );
+      }
+      fResCross[i] = lineCross;
+    } else {
+      fResCross[i] = fCross[i];
+    }
+  }
+
+  let usedMain = 0;
+  for (let i = start; i < start + count; i++) usedMain += fResMain[i];
+  const remSpace =
+    containerMainSize !== undefined
+      ? Math.max(0, containerMainSize - usedMain - gapsTotal)
+      : 0;
+
+  let mainStart = 0;
+  let extraGap = mainGap;
+  if (justify === "flex-end" || justify === "end") mainStart = remSpace;
+  else if (justify === "center") mainStart = remSpace / 2;
+  else if (justify === "space-between" && count > 1) {
+    extraGap = mainGap + remSpace / (count - 1);
+  } else if (justify === "space-around" && count > 0) {
+    const pad = remSpace / count;
+    mainStart = pad / 2;
+    extraGap = mainGap + pad;
+  } else if (justify === "space-evenly" && count > 0) {
+    const pad = remSpace / (count + 1);
+    mainStart = pad;
+    extraGap = mainGap + pad;
+  }
+
+  let mainCursor = mainStart;
+  for (let step = 0; step < count; step++) {
+    const idx = isReverse ? start + count - 1 - step : start + step;
+    const ch = fNode[idx];
+    const effAlign = fAlign[idx] === "auto" ? alignItems : fAlign[idx];
+    let crossOffset = 0;
+    if (effAlign === "center") crossOffset = (lineCross - fResCross[idx]) / 2;
+    else if (effAlign === "flex-end" || effAlign === "end") {
+      crossOffset = lineCross - fResCross[idx];
+    }
+
+    const dx =
+      (isRow ? originX + mainCursor : originX + crossCursor + crossOffset) -
+      (ch.docX - ch.margin.left);
+    const dy =
+      (isRow ? originY + crossCursor + crossOffset : originY + mainCursor) -
+      (ch.docY - ch.margin.top);
+    if (dx !== 0 || dy !== 0) shiftSubtree(ch, dx, dy);
+
+    mainCursor += fResMain[idx] + (step < count - 1 ? extraGap : 0);
+  }
+
+  ctx.outW = mainCursor;
+  ctx.outH = lineCross;
+}
+
+function layoutFlexContainer(
+  ctx: LayoutCtx,
+  container: InternalNode,
+  items: InternalNode[],
+  contentW: number,
+  explicitContentH: number | undefined,
+  availH: number,
+  originX: number,
+  originY: number,
+  offsetParentNode: InternalNode | null,
+  absQueue: PositionedPending[],
+): void {
+  const n = items.length;
+  if (n === 0) {
+    ctx.outW = 0;
+    ctx.outH = explicitContentH ?? 0;
+    return;
+  }
+
+  const st = container.style;
+  const dir =
+    getStyleProp(st, "flexDirection", "flex-direction")?.toLowerCase() ?? "row";
+  const isRow = dir === "row" || dir === "row-reverse";
+  const isReverse = dir === "row-reverse" || dir === "column-reverse";
+  const wrapRaw =
+    getStyleProp(st, "flexWrap", "flex-wrap")?.toLowerCase() ?? "nowrap";
+  const isWrap = wrapRaw === "wrap" || wrapRaw === "wrap-reverse";
+  const justify =
+    getStyleProp(st, "justifyContent", "justify-content")?.toLowerCase() ??
+    "flex-start";
+  const alignItems =
+    getStyleProp(st, "alignItems", "align-items")?.toLowerCase() ?? "stretch";
+
+  parseContainerGaps(
+    ctx,
+    st,
+    isRow ? contentW : (explicitContentH ?? availH),
+    explicitContentH ?? availH,
+    contentW,
+    container.fontSizePx,
+  );
+  const mainGap = isRow ? ctx.gapCol : ctx.gapRow;
+  const crossGap = isRow ? ctx.gapRow : ctx.gapCol;
+  const containerMainSize = isRow ? contentW : explicitContentH;
+
+  const base = ctx.flexTop;
+  ctx.flexTop = base + n;
+  ensureFlexBuffers(ctx.flexTop);
+
+  for (let i = 0; i < n; i++) {
+    const slot = base + i;
+    const ch = items[i];
+    let grow = 0;
+    let shrink = 1;
+    let basisLen: number | undefined;
+    let alignSelf = "auto";
+
+    if (ch.styleMask & M_FLEX_ITEM) {
+      const cst = ch.style;
+      const flexShorthand = getStyleProp(cst, "flex");
+      let basisStr = getStyleProp(cst, "flexBasis", "flex-basis");
+      if (flexShorthand) {
+        const lower = flexShorthand.toLowerCase();
+        if (lower === "none") grow = shrink = 0;
+        else if (lower === "auto") grow = shrink = 1;
+        else {
+          const toks = splitBoxTokens(lower);
+          const g = toks.length >= 1 ? Number(toks[0]) : NaN;
+          if (Number.isFinite(g)) {
+            grow = g;
+            if (toks.length === 1) basisStr = basisStr ?? "0px";
+          }
+          const s = toks.length >= 2 ? Number(toks[1]) : NaN;
+          if (Number.isFinite(s)) shrink = s;
+          if (toks.length >= 3) basisStr = toks[2];
+        }
+      }
+      const fgRaw = getStyleProp(cst, "flexGrow", "flex-grow");
+      if (fgRaw !== undefined) {
+        const g = parseFloat(fgRaw);
+        if (Number.isFinite(g)) grow = Math.max(0, g);
+      }
+      const fsRaw = getStyleProp(cst, "flexShrink", "flex-shrink");
+      if (fsRaw !== undefined) {
+        const s = parseFloat(fsRaw);
+        if (Number.isFinite(s)) shrink = Math.max(0, s);
+      }
+      if (basisStr && basisStr !== "auto") {
+        basisLen = lenCtx(
+          basisStr,
+          containerMainSize ?? availH,
+          ch.fontSizePx,
+          ctx,
+        );
+      }
+      alignSelf =
+        getStyleProp(cst, "alignSelf", "align-self")?.toLowerCase() ?? "auto";
+    }
+
+    layoutNode(
+      ctx,
+      ch,
+      contentW,
+      explicitContentH ?? availH,
+      originX,
+      originY,
+      offsetParentNode,
+      absQueue,
+      isRow || basisLen !== undefined,
+      isRow ? basisLen : undefined,
+      !isRow ? basisLen : undefined,
+    );
+
+    const baseMain = isRow
+      ? (basisLen ?? ch.borderBoxW) + ch.margin.left + ch.margin.right
+      : (basisLen ?? ch.borderBoxH) + ch.margin.top + ch.margin.bottom;
+
+    const explicitCrossStr = isRow
+      ? ch.styleMask & M_HEIGHT
+        ? getStyleProp(ch.style, "height")
+        : undefined
+      : ch.styleMask & M_WIDTH
+        ? getStyleProp(ch.style, "width")
+        : undefined;
+    const crossSize = isRow
+      ? ch.borderBoxH + ch.margin.top + ch.margin.bottom
+      : ch.borderBoxW + ch.margin.left + ch.margin.right;
+
+    fNode[slot] = ch;
+    fGrow[slot] = grow;
+    fShrink[slot] = shrink;
+    fBase[slot] = baseMain;
+    fResMain[slot] = baseMain;
+    fCross[slot] = crossSize;
+    fResCross[slot] = crossSize;
+    fExpCross[slot] =
+      explicitCrossStr !== undefined && explicitCrossStr !== "auto" ? 1 : 0;
+    fAlign[slot] = alignSelf;
+  }
+
+  const lineBounds: number[] = [];
+  if (!isWrap || containerMainSize === undefined || containerMainSize <= 0) {
+    lineBounds.push(base, n);
+  } else {
+    let lineStart = base;
+    let accMain = 0;
+    for (let i = 0; i < n; i++) {
+      const slot = base + i;
+      const bMain = fBase[slot];
+      const needed = slot > lineStart ? mainGap + bMain : bMain;
+      if (slot > lineStart && accMain + needed > containerMainSize) {
+        lineBounds.push(lineStart, slot - lineStart);
+        lineStart = slot;
+        accMain = bMain;
+      } else accMain += needed;
+    }
+    lineBounds.push(lineStart, base + n - lineStart);
+    if (wrapRaw === "wrap-reverse") {
+      for (let l = 0, r = lineBounds.length - 2; l < r; l += 2, r -= 2) {
+        const s0 = lineBounds[l],
+          c0 = lineBounds[l + 1];
+        lineBounds[l] = lineBounds[r];
+        lineBounds[l + 1] = lineBounds[r + 1];
+        lineBounds[r] = s0;
+        lineBounds[r + 1] = c0;
+      }
+    }
+  }
+
+  const lineCount = lineBounds.length >> 1;
+  const singleLine = lineCount === 1;
+  let crossCursor = 0;
+  let maxMainUsed = 0;
+  for (let l = 0; l < lineCount; l++) {
+    layoutFlexLine(
+      ctx,
+      lineBounds[l * 2],
+      lineBounds[l * 2 + 1],
+      isRow,
+      isReverse,
+      singleLine,
+      contentW,
+      explicitContentH,
+      availH,
+      originX,
+      originY,
+      crossCursor,
+      mainGap,
+      containerMainSize,
+      justify,
+      alignItems,
+      offsetParentNode,
+      absQueue,
+    );
+    if (ctx.outW > maxMainUsed) maxMainUsed = ctx.outW;
+    crossCursor += ctx.outH + (l < lineCount - 1 ? crossGap : 0);
+  }
+
+  ctx.flexTop = base;
+  ctx.outW = isRow ? maxMainUsed : crossCursor;
+  ctx.outH = isRow ? crossCursor : maxMainUsed;
+}
+
+function gridCellsFit(
+  occupied: Set<number>,
+  row: number,
+  col: number,
+  rowSpan: number,
+  colSpan: number,
+): boolean {
+  for (let dr = 0; dr < rowSpan; dr++) {
+    const rowBase = (row + dr) * 1024 + col;
+    for (let dc = 0; dc < colSpan; dc++) {
+      if (occupied.has(rowBase + dc)) return false;
+    }
+  }
+  return true;
+}
+
+function placeExplicitGridItems(
+  items: InternalNode[],
+  numCols: number,
+  pCol: Int32Array,
+  pColSpan: Int32Array,
+  pRow: Int32Array,
+  pRowSpan: Int32Array,
+): number {
+  const occupied = new Set<number>();
+  let cursorRow = 0;
+  let cursorCol = 0;
+  let maxRowCount = 0;
+
+  for (let i = 0; i < items.length; i++) {
+    const ch = items[i];
+    let colSpan = 1;
+    let rowSpan = 1;
+    let placedCol = -1;
+    let placedRow = -1;
+
+    if (ch.styleMask & M_GRID_ITEM) {
+      const colP = parseGridPlacement(
+        ch.style.gridColumn ?? ch.style["grid-column"],
+      );
+      const rowP = parseGridPlacement(ch.style.gridRow ?? ch.style["grid-row"]);
+      colSpan = Math.min(numCols, Math.max(1, colP.span));
+      rowSpan = Math.max(1, rowP.span);
+      if (colP.start !== undefined) placedCol = Math.max(0, colP.start - 1);
+      if (rowP.start !== undefined) placedRow = Math.max(0, rowP.start - 1);
+    }
+    if (placedCol >= 0) {
+      placedCol = Math.min(numCols - colSpan, placedCol);
+      if (placedRow < 0) {
+        let r = cursorRow;
+        while (!gridCellsFit(occupied, r, placedCol, rowSpan, colSpan)) r++;
+        placedRow = r;
+      }
+    } else {
+      let r = placedRow >= 0 ? placedRow : cursorRow;
+      let c = placedRow >= 0 ? 0 : cursorCol;
+      for (;;) {
+        if (c + colSpan > numCols) {
+          r++;
+          c = 0;
+          continue;
+        }
+        if (gridCellsFit(occupied, r, c, rowSpan, colSpan)) {
+          placedRow = r;
+          placedCol = c;
+          cursorRow = r;
+          cursorCol = c + colSpan;
+          break;
+        }
+        c++;
+      }
+    }
+
+    for (let dr = 0; dr < rowSpan; dr++) {
+      const rowBase = (placedRow + dr) * 1024 + placedCol;
+      for (let dc = 0; dc < colSpan; dc++) occupied.add(rowBase + dc);
+    }
+    if (placedRow + rowSpan > maxRowCount) maxRowCount = placedRow + rowSpan;
+    pCol[i] = placedCol;
+    pColSpan[i] = colSpan;
+    pRow[i] = placedRow;
+    pRowSpan[i] = rowSpan;
+  }
+
+  return maxRowCount;
+}
+
+function layoutGridContainer(
+  ctx: LayoutCtx,
+  container: InternalNode,
+  items: InternalNode[],
+  contentW: number,
+  explicitContentH: number | undefined,
+  availH: number,
+  originX: number,
+  originY: number,
+  offsetParentNode: InternalNode | null,
+  absQueue: PositionedPending[],
+): void {
+  parseContainerGaps(
+    ctx,
+    container.style,
+    explicitContentH ?? availH,
+    explicitContentH ?? availH,
+    contentW,
+    container.fontSizePx,
+  );
+  const { gapRow: rowGap, gapCol: colGap } = ctx;
+
+  const colTracks = parseGridTracks(
+    getStyleProp(
+      container.style,
+      "gridTemplateColumns",
+      "grid-template-columns",
+    ),
+    contentW,
+    colGap,
+    container.fontSizePx,
+    ctx,
+  );
+  if (colTracks.length === 0) colTracks.push({ kind: "fr", value: 1 });
+  const numCols = colTracks.length;
+
+  const totalColGap = Math.max(0, numCols - 1) * colGap;
+  let fixedColWidth = 0;
+  let totalFr = 0;
+  for (let c = 0; c < numCols; c++) {
+    const tr = colTracks[c];
+    if (tr.kind === "px") fixedColWidth += tr.value;
+    else if (tr.kind === "fr") totalFr += tr.value;
+  }
+  const remainingColW = Math.max(0, contentW - fixedColWidth - totalColGap);
+  const colWidths = new Float64Array(numCols);
+  const colOffsets = new Float64Array(numCols);
+  let cx = 0;
+  let totalW = totalColGap;
+  for (let c = 0; c < numCols; c++) {
+    const tr = colTracks[c];
+    let w: number;
+    if (tr.kind === "px") w = tr.value;
+    else if (tr.kind === "fr") {
+      const rawW = totalFr > 0 ? (remainingColW * tr.value) / totalFr : 0;
+      w = tr.minPx !== undefined ? Math.max(tr.minPx, rawW) : rawW;
+    } else {
+      w = Math.max(tr.minPx ?? 0, totalFr === 0 ? remainingColW : 0);
+    }
+    colWidths[c] = w;
+    colOffsets[c] = cx;
+    cx += w + colGap;
+    totalW += w;
+  }
+
+  const n = items.length;
+  if (n === 0) {
+    ctx.outW = contentW;
+    ctx.outH = explicitContentH ?? 0;
+    return;
+  }
+
+  let hasExplicitPlacement = false;
+  for (let i = 0; i < n; i++) {
+    if (items[i].styleMask & M_GRID_ITEM) {
+      hasExplicitPlacement = true;
+      break;
+    }
+  }
+
+  const pCol = new Int32Array(n);
+  const pColSpan = new Int32Array(n);
+  const pRow = new Int32Array(n);
+  const pRowSpan = new Int32Array(n);
+  let maxRowCount: number;
+
+  if (!hasExplicitPlacement) {
+    for (let i = 0; i < n; i++) {
+      pCol[i] = i % numCols;
+      pRow[i] = (i / numCols) | 0;
+      pColSpan[i] = 1;
+      pRowSpan[i] = 1;
+    }
+    maxRowCount = Math.ceil(n / numCols);
+  } else {
+    maxRowCount = placeExplicitGridItems(
+      items,
+      numCols,
+      pCol,
+      pColSpan,
+      pRow,
+      pRowSpan,
+    );
+  }
+
+  const rowTracks = parseGridTracks(
+    getStyleProp(container.style, "gridTemplateRows", "grid-template-rows"),
+    explicitContentH ?? availH,
+    rowGap,
+    container.fontSizePx,
+    ctx,
+  );
+  const rowHeights = new Float64Array(maxRowCount);
+  for (let r = 0; r < maxRowCount; r++) {
+    if (r < rowTracks.length && rowTracks[r].kind === "px") {
+      rowHeights[r] = rowTracks[r].value;
+    }
+  }
+
+  for (let i = 0; i < n; i++) {
+    const col = pCol[i];
+    const colSpan = pColSpan[i];
+    const row = pRow[i];
+    const rowSpan = pRowSpan[i];
+    let spanW = (colSpan - 1) * colGap;
+    for (let dc = 0; dc < colSpan; dc++) spanW += colWidths[col + dc] ?? 0;
+
+    const ch = items[i];
+    const chMargin =
+      ch.styleMask & M_MARGIN
+        ? parseBoxSides(ch, spanW, ctx, true)
+        : ZERO_MARGIN_SIDES;
+    const cellAvailW = Math.max(0, spanW - chMargin.left - chMargin.right);
+    const explicitRowH =
+      rowSpan === 1 && row < rowTracks.length && rowTracks[row].kind === "px"
+        ? rowTracks[row].value
+        : undefined;
+    layoutNode(
+      ctx,
+      ch,
+      spanW,
+      explicitRowH ?? explicitContentH ?? availH,
+      originX + colOffsets[col],
+      originY,
+      offsetParentNode,
+      absQueue,
+      false,
+      ch.styleMask & M_WIDTH && getStyleProp(ch.style, "width")
+        ? undefined
+        : cellAvailW,
+      undefined,
+      chMargin,
+    );
+    const outerH = ch.borderBoxH + ch.margin.top + ch.margin.bottom;
+    if (rowSpan === 1 && outerH > rowHeights[row]) rowHeights[row] = outerH;
+  }
+
+  if (explicitContentH !== undefined && rowTracks.length > 0) {
+    let fixedRowH = 0;
+    let totalRowFr = 0;
+    for (let r = 0; r < maxRowCount; r++) {
+      const tr = rowTracks[r];
+      if (tr && tr.kind === "fr") totalRowFr += tr.value;
+      else fixedRowH += rowHeights[r];
+    }
+    if (totalRowFr > 0) {
+      const remH = Math.max(
+        0,
+        explicitContentH - fixedRowH - Math.max(0, maxRowCount - 1) * rowGap,
+      );
+      for (let r = 0; r < maxRowCount; r++) {
+        const tr = rowTracks[r];
+        if (tr && tr.kind === "fr")
+          rowHeights[r] = Math.max(
+            rowHeights[r],
+            (remH * tr.value) / totalRowFr,
+          );
+      }
+    }
+  }
+
+  const rowOffsets = new Float64Array(maxRowCount);
+  let ry = 0;
+  for (let r = 0; r < maxRowCount; r++) {
+    rowOffsets[r] = ry;
+    ry += rowHeights[r] + (r < maxRowCount - 1 ? rowGap : 0);
+  }
+  for (let i = 0; i < n; i++) {
+    const ch = items[i];
+    const dx = originX + colOffsets[pCol[i]] - (ch.docX - ch.margin.left);
+    const dy = originY + rowOffsets[pRow[i]] - (ch.docY - ch.margin.top);
+    if (dx !== 0 || dy !== 0) shiftSubtree(ch, dx, dy);
+  }
+  ctx.outW = totalW;
+  ctx.outH = ry;
+}
+
+function layoutOutOfFlowNode(
+  ctx: LayoutCtx,
+  node: InternalNode,
+  cbX: number,
+  cbY: number,
+  cbW: number,
+  cbH: number,
+): void {
+  const fs = node.fontSizePx;
+  const margin =
+    node.styleMask & M_MARGIN
+      ? parseBoxSides(node, cbW, ctx, true)
+      : ZERO_MARGIN_SIDES;
+  let effTop: number | undefined;
+  let effRight: number | undefined;
+  let effBottom: number | undefined;
+  let effLeft: number | undefined;
+
+  if (node.styleMask & M_POS_OFF) {
+    const st = node.style;
+    effTop = st.top ? lenCtx(st.top, cbH, fs, ctx) : undefined;
+    effRight = st.right ? lenCtx(st.right, cbW, fs, ctx) : undefined;
+    effBottom = st.bottom ? lenCtx(st.bottom, cbH, fs, ctx) : undefined;
+    effLeft = st.left ? lenCtx(st.left, cbW, fs, ctx) : undefined;
+    if (st.inset) {
+      const toks = splitBoxTokens(st.inset);
+      const v0 = lenCtx(toks[0], cbH, fs, ctx);
+      const v1 = toks.length > 1 ? lenCtx(toks[1], cbW, fs, ctx) : v0;
+      effTop = effTop ?? v0;
+      effRight = effRight ?? v1;
+      effBottom =
+        effBottom ?? (toks.length > 2 ? lenCtx(toks[2], cbH, fs, ctx) : v0);
+      effLeft =
+        effLeft ?? (toks.length > 3 ? lenCtx(toks[3], cbW, fs, ctx) : v1);
+    }
+  }
+
+  const rawW =
+    node.styleMask & M_WIDTH
+      ? lenCtx(node.style.width, cbW, fs, ctx)
+      : undefined;
+  const rawH =
+    node.styleMask & M_HEIGHT
+      ? lenCtx(node.style.height, cbH, fs, ctx)
+      : undefined;
+  const forcedW =
+    rawW === undefined && effLeft !== undefined && effRight !== undefined
+      ? Math.max(0, cbW - effLeft - effRight - margin.left - margin.right)
+      : undefined;
+  const forcedH =
+    rawH === undefined && effTop !== undefined && effBottom !== undefined
+      ? Math.max(0, cbH - effTop - effBottom - margin.top - margin.bottom)
+      : undefined;
+
+  let op: InternalNode | null = node.parent;
+  while (op && op.parent !== null && op.position === "static") op = op.parent;
+
+  layoutNode(
+    ctx,
+    node,
+    cbW,
+    cbH,
+    cbX,
+    cbY,
+    op,
+    [],
+    rawW === undefined && forcedW === undefined,
+    forcedW,
+    forcedH,
+    margin,
+  );
+
+  let finalDocX = cbX + margin.left;
+  if (effLeft !== undefined) finalDocX += effLeft;
+  else if (effRight !== undefined)
+    finalDocX = cbX + cbW - effRight - margin.right - node.borderBoxW;
+
+  let finalDocY = cbY + margin.top;
+  if (effTop !== undefined) finalDocY += effTop;
+  else if (effBottom !== undefined)
+    finalDocY = cbY + cbH - effBottom - margin.bottom - node.borderBoxH;
+
+  shiftSubtree(
+    node,
+    finalDocX + node.translateX - node.docX,
+    finalDocY + node.translateY - node.docY,
+  );
+  node.offsetParent = op;
+}
+
+function gatherStackingChildren(
+  parent: InternalNode,
+  flowNormal: InternalNode[],
+  posAutoOrZero: InternalNode[],
+  negContexts: InternalNode[],
+  posContexts: InternalNode[],
+): void {
+  const chList = parent.children;
+  for (let i = 0; i < chList.length; i++) {
+    const ch = chList[i];
+    if (ch.flags & F_HIDDEN) continue;
+    if (ch.flags & F_CREATES_SC) {
+      if (ch.zIndexForPaint < 0) negContexts.push(ch);
+      else if (ch.zIndexForPaint === 0) posAutoOrZero.push(ch);
+      else posContexts.push(ch);
+    } else {
+      (ch.position !== "static" ? posAutoOrZero : flowNormal).push(ch);
+      if (ch.children.length > 0) {
+        gatherStackingChildren(
+          ch,
+          flowNormal,
+          posAutoOrZero,
+          negContexts,
+          posContexts,
+        );
+      }
+    }
+  }
+}
+
+function collectPaintOrder(
+  scRoot: InternalNode,
+  paintOrder: InternalNode[],
+): void {
+  if (scRoot.children.length === 0) return;
+  const flowNormal: InternalNode[] = [];
+  const posAutoOrZero: InternalNode[] = [];
+  const negContexts: InternalNode[] = [];
+  const posContexts: InternalNode[] = [];
+  gatherStackingChildren(
+    scRoot,
+    flowNormal,
+    posAutoOrZero,
+    negContexts,
+    posContexts,
+  );
+
+  if (negContexts.length > 1)
+    negContexts.sort((a, b) => a.zIndexForPaint - b.zIndexForPaint);
+  for (let i = 0; i < negContexts.length; i++) {
+    paintOrder.push(negContexts[i]);
+    collectPaintOrder(negContexts[i], paintOrder);
+  }
+  for (let i = 0; i < flowNormal.length; i++) paintOrder.push(flowNormal[i]);
+  for (let i = 0; i < posAutoOrZero.length; i++) {
+    const node = posAutoOrZero[i];
+    paintOrder.push(node);
+    if (node.flags & F_CREATES_SC) collectPaintOrder(node, paintOrder);
+  }
+  if (posContexts.length > 1)
+    posContexts.sort((a, b) => a.zIndexForPaint - b.zIndexForPaint);
+  for (let i = 0; i < posContexts.length; i++) {
+    paintOrder.push(posContexts[i]);
+    collectPaintOrder(posContexts[i], paintOrder);
+  }
+}
+
+function round2(v: number): number {
+  return Math.round(v * 100) / 100;
+}
+
+function finalizeNodeMetrics(
+  n: InternalNode,
+  scrollX: number,
+  scrollY: number,
+  nodesMap: Map<string, LayoutNodeMetrics>,
+  hiddenTaints: HiddenTextTaintHit[],
+): void {
+  const f = n.flags;
+  const isHidden = (f & F_HIDDEN) !== 0;
+  let taintReasons: string[] | null = null;
+
+  if (!isHidden) {
+    if (n.effectiveOpacity < 0.05) {
+      (taintReasons ??= []).push("effective-opacity-lt-0.05");
+    }
+    if (n.fontSizePx < 2) (taintReasons ??= []).push("font-size-lt-2px");
+    const checkBoxX = n.position === "fixed" ? n.vpX : n.docX;
+    const checkBoxY = n.position === "fixed" ? n.vpY : n.docY;
+    if (checkBoxX + n.borderBoxW <= -50 || checkBoxY + n.borderBoxH <= -50) {
+      (taintReasons ??= []).push("offscreen-offset");
+    }
+    if (n.textIndentPx <= -999)
+      (taintReasons ??= []).push("text-indent-offscreen");
+    if (f & F_CLIP_RECT) (taintReasons ??= []).push("clip-rect-zero");
+    if (f & F_CLIP_PATH) (taintReasons ??= []).push("clip-path-inset");
+    const overflowCollapsed =
+      (f & F_OVERFLOW_HIDDEN) !== 0 && (n.borderBoxW <= 1 || n.borderBoxH <= 1);
+    if (overflowCollapsed)
+      (taintReasons ??= []).push("overflow-hidden-collapsed");
+    if (
+      n.parent !== null &&
+      ((n.parent.flags & F_ANC_CLIPPED) !== 0 ||
+        ((n.parent.flags & F_OVERFLOW_HIDDEN) !== 0 &&
+          (n.parent.borderBoxW <= 1 || n.parent.borderBoxH <= 1)))
+    ) {
+      n.flags |= F_ANC_CLIPPED;
+    }
+    if (
+      (n.flags & F_ANC_CLIPPED) !== 0 &&
+      (f & (F_CLIP_RECT | F_CLIP_PATH)) === 0 &&
+      !overflowCollapsed
+    ) {
+      (taintReasons ??= []).push("ancestor-visually-clipped");
+    }
+    if (n.color !== null) {
+      if (n.color.a < 0.05) {
+        (taintReasons ??= []).push("transparent-text-color");
+      } else if (
+        n.color.a > 0.05 &&
+        n.effectiveBg.a > 0.05 &&
+        Math.abs(n.color.r - n.effectiveBg.r) <= 1 &&
+        Math.abs(n.color.g - n.effectiveBg.g) <= 1 &&
+        Math.abs(n.color.b - n.effectiveBg.b) <= 1
+      ) {
+        (taintReasons ??= []).push("same-color-text");
+      }
+    }
+  }
+
+  const opNode = n.offsetParent;
+  const offOriginX = opNode ? opNode.docX : 0;
+  const offOriginY = opNode ? opNode.docY : 0;
+  const finalOffsetLeft = isHidden
+    ? 0
+    : Math.round(n.position === "fixed" ? n.vpX : n.docX - offOriginX);
+  const finalOffsetTop = isHidden
+    ? 0
+    : Math.round(n.position === "fixed" ? n.vpY : n.docY - offOriginY);
+
+  const vpX = round2(n.vpX);
+  const vpY = round2(n.vpY);
+  const docX = scrollX === 0 ? vpX : round2(n.docX);
+  const docY = scrollY === 0 ? vpY : round2(n.docY);
+  const roundedW = round2(n.borderBoxW);
+  const roundedH = round2(n.borderBoxH);
+  const offX = n.border.left + n.padding.left;
+  const offY = n.border.top + n.padding.top;
+
+  const metrics: LayoutNodeMetrics = {
+    uid: n.uid,
+    box: { x: vpX, y: vpY, width: roundedW, height: roundedH },
+    documentBox: { x: docX, y: docY, width: roundedW, height: roundedH },
+    contentBox: {
+      x: offX === 0 ? vpX : round2(n.vpX + offX),
+      y: offY === 0 ? vpY : round2(n.vpY + offY),
+      width: n.contentW === n.borderBoxW ? roundedW : round2(n.contentW),
+      height: n.contentH === n.borderBoxH ? roundedH : round2(n.contentH),
+    },
+    offsetWidth: Math.round(n.borderBoxW),
+    offsetHeight: Math.round(n.borderBoxH),
+    offsetTop: finalOffsetTop,
+    offsetLeft: finalOffsetLeft,
+    visible: (f & F_VISIBLE) !== 0,
+    effectiveOpacity:
+      n.effectiveOpacity === 1
+        ? 1
+        : Math.round(n.effectiveOpacity * 10000) / 10000,
+    fontSizePx: n.fontSizePx,
+    zIndex: n.zIndexForPaint,
+    stackingContextId: n.stackingContextId,
+    pointerEventsNone: (f & F_PE_NONE) !== 0,
+    occluded: false,
+    hiddenTaintReasons: taintReasons ?? EMPTY_STRINGS,
+  };
+  n.metrics = metrics;
+  nodesMap.set(n.uid, metrics);
+
+  if (taintReasons !== null) {
+    const trimmedText = n.source.text?.trim() ?? "";
+    if (trimmedText.length > 0) {
+      hiddenTaints.push({
+        uid: n.uid,
+        cssPath: n.source.cssPath || `${n.tag}#${n.uid}`,
+        text: trimmedText,
+        reasons: taintReasons,
+        taintSource: "dom-hidden",
+      });
+    }
+  }
+}
+
+function scanTargetsLinear(
+  T: number,
+  occIdx: number,
+  b: InternalNode,
+  bx0: number,
+  by0: number,
+  bx1: number,
+  by1: number,
+  decCell: boolean,
+): number {
+  const { paintIndex: bPaint, enterOrder: bEnter, exitOrder: bExit } = b;
+  let hits = 0;
+  for (let t = 0; t < T; t++) {
+    if (bufTPaint[t] >= bPaint) break;
+    if (bufTOccBy[t] !== -1) continue;
+    const aEnter = bufTEnter[t];
+    const aExit = bufTExit[t];
+    if (
+      (bEnter <= aEnter && aExit <= bExit) ||
+      (aEnter <= bEnter && bExit <= aExit)
+    )
+      continue;
+    const cx = bufTCx[t];
+    const cy = bufTCy[t];
+    if (cx >= bx0 && cx <= bx1 && cy >= by0 && cy <= by1) {
+      bufTOccBy[t] = occIdx;
+      if (decCell) bufCellActive[bufTCell[t]]--;
+      hits++;
+    }
+  }
+  return hits;
+}
+
+function runOcclusionGridPass(
+  potentialOccluders: InternalNode[],
+  T: number,
+  M: number,
+  minX: number,
+  maxX: number,
+  minY: number,
+  maxY: number,
+  vw: number,
+  vh: number,
+  contentHeight: number,
+): void {
+  const gMinX = Math.max(minX, -vw);
+  const gMaxX = Math.min(maxX, vw * 4);
+  const gMinY = Math.max(minY, -vh);
+  const gMaxY = Math.min(maxY, Math.max(contentHeight, vh * 4));
+  const useMinX = gMaxX > gMinX ? gMinX : minX;
+  const useMaxX = gMaxX > gMinX ? gMaxX : maxX;
+  const useMinY = gMaxY > gMinY ? gMinY : minY;
+  const useMaxY = gMaxY > gMinY ? gMaxY : maxY;
+  const dim = Math.max(4, Math.min(48, Math.ceil(Math.sqrt(T))));
+  const numCells = dim * dim;
+  const invW = dim / Math.max(1, useMaxX - useMinX + 1e-6);
+  const invH = dim / Math.max(1, useMaxY - useMinY + 1e-6);
+
+  ensureGridBuffers(numCells);
+  bufCellHead.fill(-1, 0, numCells);
+  bufCellTail.fill(-1, 0, numCells);
+  bufCellActive.fill(0, 0, numCells);
+
+  for (let t = 0; t < T; t++) {
+    bufNextInCell[t] = -1;
+    let col = Math.floor((bufTCx[t] - useMinX) * invW);
+    if (col < 0) col = 0;
+    else if (col >= dim) col = dim - 1;
+    let row = Math.floor((bufTCy[t] - useMinY) * invH);
+    if (row < 0) row = 0;
+    else if (row >= dim) row = dim - 1;
+    const cIdx = row * dim + col;
+    bufTCell[t] = cIdx;
+    if (bufCellHead[cIdx] === -1) bufCellHead[cIdx] = t;
+    else bufNextInCell[bufCellTail[cIdx]] = t;
+    bufCellTail[cIdx] = t;
+    bufCellActive[cIdx]++;
+  }
+
+  let remaining = T;
+  const largeThreshold = numCells >> 2;
+  for (let j = M - 1; j >= 0 && remaining > 0; j--) {
+    const b = potentialOccluders[j];
+    const bx0 = b.vpX;
+    const by0 = b.vpY;
+    const bx1 = bx0 + b.borderBoxW;
+    const by1 = by0 + b.borderBoxH;
+    if (bx1 < minX || bx0 > maxX || by1 < minY || by0 > maxY) continue;
+    let c0 = Math.floor((bx0 - useMinX) * invW);
+    let c1 = Math.floor((bx1 - useMinX) * invW);
+    let r0 = Math.floor((by0 - useMinY) * invH);
+    let r1 = Math.floor((by1 - useMinY) * invH);
+    if (c0 < 0) c0 = 0;
+    if (c1 >= dim) c1 = dim - 1;
+    if (r0 < 0) r0 = 0;
+    if (r1 >= dim) r1 = dim - 1;
+    if ((c1 - c0 + 1) * (r1 - r0 + 1) > largeThreshold) {
+      remaining -= scanTargetsLinear(T, j, b, bx0, by0, bx1, by1, true);
+      continue;
+    }
+    const bPaint = b.paintIndex;
+    const bEnter = b.enterOrder;
+    const bExit = b.exitOrder;
+    for (let r = r0; r <= r1; r++) {
+      const rowOff = r * dim;
+      for (let c = c0; c <= c1; c++) {
+        const cIdx = rowOff + c;
+        if (bufCellActive[cIdx] === 0) continue;
+        let t = bufCellHead[cIdx];
+        while (t !== -1) {
+          if (bufTPaint[t] >= bPaint) break;
+          if (bufTOccBy[t] === -1) {
+            const aEnter = bufTEnter[t];
+            const aExit = bufTExit[t];
+            if (
+              !(bEnter <= aEnter && aExit <= bExit) &&
+              !(aEnter <= bEnter && bExit <= aExit)
+            ) {
+              const cx = bufTCx[t];
+              const cy = bufTCy[t];
+              if (cx >= bx0 && cx <= bx1 && cy >= by0 && cy <= by1) {
+                bufTOccBy[t] = j;
+                bufCellActive[cIdx]--;
+                remaining--;
+              }
+            }
+          }
+          t = bufNextInCell[t];
+        }
+      }
+    }
+  }
+}
+
+function runOcclusionPass(
+  paintOrder: InternalNode[],
+  vw: number,
+  vh: number,
+  contentHeight: number,
+  occludedIds: string[],
+): LayoutNodeMetrics[] {
+  const paintMetrics: LayoutNodeMetrics[] = new Array(paintOrder.length);
+  const potentialOccluders: InternalNode[] = [];
+  const targetNodes: InternalNode[] = [];
+
+  for (let i = 0; i < paintOrder.length; i++) {
+    const node = paintOrder[i];
+    paintMetrics[i] = node.metrics!;
+    if (node.flags & F_VISIBLE && node.borderBoxW > 0 && node.borderBoxH > 0) {
+      targetNodes.push(node);
+      if (
+        node.effectiveOpacity > 0 &&
+        (node.flags & (F_PE_NONE | F_OCCLUDING)) === F_OCCLUDING
+      ) {
+        potentialOccluders.push(node);
+      }
+    }
+  }
+
+  const T = targetNodes.length;
+  const M = potentialOccluders.length;
+  if (T === 0 || M === 0) return paintMetrics;
+
+  ensureTargetBuffers(T);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let t = 0; t < T; t++) {
+    const a = targetNodes[t];
+    const cx = a.vpX + a.borderBoxW * 0.5;
+    const cy = a.vpY + a.borderBoxH * 0.5;
+    bufTCx[t] = cx;
+    bufTCy[t] = cy;
+    bufTPaint[t] = a.paintIndex;
+    bufTEnter[t] = a.enterOrder;
+    bufTExit[t] = a.exitOrder;
+    bufTOccBy[t] = -1;
+    if (cx < minX) minX = cx;
+    if (cx > maxX) maxX = cx;
+    if (cy < minY) minY = cy;
+    if (cy > maxY) maxY = cy;
+  }
+
+  if (T <= 32 || M <= 8) {
+    let remaining = T;
+    for (let j = M - 1; j >= 0 && remaining > 0; j--) {
+      const b = potentialOccluders[j];
+      const bx0 = b.vpX;
+      const by0 = b.vpY;
+      const bx1 = bx0 + b.borderBoxW;
+      const by1 = by0 + b.borderBoxH;
+      if (bx1 < minX || bx0 > maxX || by1 < minY || by0 > maxY) continue;
+      remaining -= scanTargetsLinear(T, j, b, bx0, by0, bx1, by1, false);
+    }
+  } else {
+    runOcclusionGridPass(
+      potentialOccluders,
+      T,
+      M,
+      minX,
+      maxX,
+      minY,
+      maxY,
+      vw,
+      vh,
+      contentHeight,
+    );
+  }
+
+  for (let t = 0; t < T; t++) {
+    const occIdx = bufTOccBy[t];
+    if (occIdx !== -1) {
+      const a = targetNodes[t];
+      a.metrics!.occluded = true;
+      a.metrics!.occludedBy = potentialOccluders[occIdx].uid;
+      occludedIds.push(a.uid);
+    }
+  }
+  return paintMetrics;
 }
 
 /**
@@ -1327,2211 +3462,68 @@ export function computeLayout2d(
   const scrollX = viewport?.scrollX ?? 0;
   const scrollY = viewport?.scrollY ?? 0;
 
-  let orderCounter = 0;
-  let rootFontSizePx = 16;
-  const allNodes: InternalNode[] = [];
-  const fixedPending: InternalNode[] = [];
+  const ctx: LayoutCtx = {
+    vw,
+    vh,
+    scrollX,
+    scrollY,
+    rootFontSizePx: 16,
+    orderCounter: 0,
+    allNodes: [],
+    fixedPending: [],
+    flexTop: 0,
+    outW: 0,
+    outH: 0,
+    gapRow: 0,
+    gapCol: 0,
+  };
+
+  const rootInternal = buildTree(ctx, root, null);
 
-  // Pass 1: Build internal tree, resolve inherited styles, compute DFS enter/exit timestamps
-  function buildTree(
-    src: LayoutTreeNode,
-    parent: InternalNode | null,
-    domIndex: number,
-    parentVisHidden: boolean,
-    parentPointerNone: boolean,
-    parentFontSizePx: number,
-    parentColor: RgbaColor,
-    parentEffectiveBg: RgbaColor,
-    parentOpacity: number,
-    parentTextIndentPx: number,
-    parentAncestorClipped: boolean,
-    parentStackingId: string,
-    parentDisplayNone: boolean,
-  ): InternalNode {
-    const tag = (src.tag || "div").toLowerCase();
-    const attrs = src.attrs ?? {};
-    const style =
-      src.style && Object.keys(src.style).length > 0
-        ? src.style
-        : attrs.style
-          ? parseInlineStyleString(attrs.style)
-          : {};
-
-    const hasHiddenAttr =
-      attrs.hidden !== undefined && attrs.hidden !== "false";
-    const rawDisplay = getStyleProp(style, "display", "display")?.toLowerCase();
-    const inputType = (attrs.type ?? "").toLowerCase();
-    const isHiddenInput = tag === "input" && inputType === "hidden";
-    const isDisplayNone =
-      parentDisplayNone ||
-      hasHiddenAttr ||
-      rawDisplay === "none" ||
-      isHiddenInput;
-    const display = isDisplayNone
-      ? "none"
-      : rawDisplay || defaultDisplayForTag(tag);
-
-    const rawPos = getStyleProp(style, "position", "position")?.toLowerCase();
-    const position =
-      rawPos === "relative" ||
-      rawPos === "absolute" ||
-      rawPos === "fixed" ||
-      rawPos === "sticky"
-        ? rawPos
-        : "static";
-
-    const rawBoxSizing = getStyleProp(
-      style,
-      "boxSizing",
-      "box-sizing",
-    )?.toLowerCase();
-    const boxSizing =
-      rawBoxSizing === "border-box" || rawBoxSizing === "content-box"
-        ? rawBoxSizing
-        : tag === "input" ||
-            tag === "textarea" ||
-            tag === "select" ||
-            tag === "button"
-          ? "border-box"
-          : "content-box";
-
-    const fontSizeRaw = getStyleProp(style, "fontSize", "font-size");
-    let fontSizePx = parentFontSizePx;
-    if (fontSizeRaw !== undefined) {
-      const parsedFs = parseSingleLength(
-        fontSizeRaw,
-        parentFontSizePx,
-        parentFontSizePx,
-        rootFontSizePx,
-        vw,
-        vh,
-      );
-      if (parsedFs !== undefined && parsedFs >= 0) {
-        fontSizePx = parsedFs;
-      }
-    }
-    if (!parent) {
-      rootFontSizePx = fontSizePx > 0 ? fontSizePx : 16;
-    }
-
-    const rawLineHeight = getStyleProp(style, "lineHeight", "line-height");
-    let lineHeightPx = fontSizePx * 1.25;
-    if (rawLineHeight) {
-      const lhNum = Number(rawLineHeight);
-      if (Number.isFinite(lhNum) && lhNum > 0) {
-        lineHeightPx = lhNum * fontSizePx;
-      } else {
-        const lhLen = parseSingleLength(
-          rawLineHeight,
-          fontSizePx,
-          fontSizePx,
-          rootFontSizePx,
-          vw,
-          vh,
-        );
-        if (lhLen !== undefined && lhLen >= 0) lineHeightPx = lhLen;
-      }
-    }
-
-    const rawVis = getStyleProp(
-      style,
-      "visibility",
-      "visibility",
-    )?.toLowerCase();
-    const visibilityHidden =
-      rawVis === "hidden" || rawVis === "collapse"
-        ? true
-        : rawVis === "visible"
-          ? false
-          : parentVisHidden;
-
-    const rawPe = getStyleProp(
-      style,
-      "pointerEvents",
-      "pointer-events",
-    )?.toLowerCase();
-    const pointerEventsNone =
-      rawPe === "none" ? true : rawPe === "auto" ? false : parentPointerNone;
-
-    const rawOpacity = getStyleProp(style, "opacity", "opacity");
-    let ownOpacity = 1;
-    if (rawOpacity !== undefined) {
-      const op = parseFloat(rawOpacity);
-      if (Number.isFinite(op)) ownOpacity = Math.max(0, Math.min(1, op));
-    }
-    const effectiveOpacity = parentOpacity * ownOpacity;
-
-    const ownColor = parseRgbaColor(getStyleProp(style, "color", "color"));
-    const color = ownColor ?? parentColor;
-
-    const { bgColor: ownBgColor, hasBgImageOrGradient } =
-      extractBackgroundInfo(style);
-    let effectiveBg = parentEffectiveBg;
-    if (!isDisplayNone && ownBgColor && ownBgColor.a > 0) {
-      effectiveBg =
-        ownBgColor.a >= 0.99
-          ? ownBgColor
-          : compositeOver(ownBgColor, parentEffectiveBg);
-    }
-
-    const rawTextIndent = getStyleProp(style, "textIndent", "text-indent");
-    let textIndentPx = parentTextIndentPx;
-    if (rawTextIndent !== undefined) {
-      const ti = parseSingleLength(
-        rawTextIndent,
-        vw,
-        fontSizePx,
-        rootFontSizePx,
-        vw,
-        vh,
-      );
-      if (ti !== undefined) textIndentPx = ti;
-    }
-
-    const rawZ = getStyleProp(style, "zIndex", "z-index")?.toLowerCase();
-    let zIndex: number | null = null;
-    if (rawZ !== undefined && rawZ !== "auto") {
-      const zi = parseInt(rawZ, 10);
-      if (Number.isFinite(zi)) zIndex = zi;
-    }
-
-    const transformRaw = getStyleProp(style, "transform", "transform");
-    const filterRaw = getStyleProp(style, "filter", "filter");
-    const backdropRaw = getStyleProp(
-      style,
-      "backdropFilter",
-      "backdrop-filter",
-    );
-    const isolationRaw = getStyleProp(
-      style,
-      "isolation",
-      "isolation",
-    )?.toLowerCase();
-
-    const { tx, ty, hasTransform } = parseTransformTranslate(
-      transformRaw,
-      fontSizePx,
-      rootFontSizePx,
-      vw,
-      vh,
-    );
-    const hasFilter =
-      filterRaw !== undefined &&
-      filterRaw !== "none" &&
-      filterRaw !== "initial";
-    const hasBackdropFilter =
-      backdropRaw !== undefined &&
-      backdropRaw !== "none" &&
-      backdropRaw !== "initial";
-    const hasTransformOrFilter = hasTransform || hasFilter || hasBackdropFilter;
-
-    const parentIsFlexOrGrid =
-      parent !== null &&
-      (parent.display === "flex" ||
-        parent.display === "inline-flex" ||
-        parent.display === "grid" ||
-        parent.display === "inline-grid");
-
-    const createsStackingContext =
-      parent === null ||
-      (position !== "static" && zIndex !== null) ||
-      (parentIsFlexOrGrid && zIndex !== null) ||
-      ownOpacity < 1 ||
-      hasTransformOrFilter ||
-      isolationRaw === "isolate";
-
-    const stackingContextId = createsStackingContext
-      ? src.uid
-      : parentStackingId;
-
-    const borderInfo = parseBorderInfo(
-      style,
-      fontSizePx,
-      rootFontSizePx,
-      vw,
-      vh,
-    );
-    const hasVisibleBorder = borderInfo.visible;
-
-    const overflowRaw = getStyleProp(
-      style,
-      "overflow",
-      "overflow",
-    )?.toLowerCase();
-    const overflowXRaw = getStyleProp(
-      style,
-      "overflowX",
-      "overflow-x",
-    )?.toLowerCase();
-    const overflowYRaw = getStyleProp(
-      style,
-      "overflowY",
-      "overflow-y",
-    )?.toLowerCase();
-    const overflowHidden =
-      overflowRaw === "hidden" ||
-      overflowRaw === "clip" ||
-      overflowXRaw === "hidden" ||
-      overflowYRaw === "hidden";
-
-    const clipRectCollapsed = isClipRectCollapsed(
-      getStyleProp(style, "clip", "clip"),
-    );
-    const clipPathCollapsed = isClipPathCollapsed(
-      getStyleProp(style, "clipPath", "clip-path"),
-    );
-
-    const role = (src.role ?? attrs.role ?? "").toLowerCase();
-    const isModalOrDialog =
-      role === "dialog" ||
-      role === "alertdialog" ||
-      tag === "dialog" ||
-      attrs["aria-modal"] === "true";
-
-    const hasOpaqueBg =
-      (ownBgColor !== null && ownBgColor.a > 0) || hasBgImageOrGradient;
-    const hasOccludingSurface =
-      hasOpaqueBg ||
-      hasBackdropFilter ||
-      hasVisibleBorder ||
-      isModalOrDialog ||
-      SOLID_CONTROL_OR_MEDIA_TAGS.has(tag);
-
-    const enterOrder = ++orderCounter;
-    const node: InternalNode = {
-      uid: src.uid,
-      tag,
-      role,
-      cssPath: src.cssPath || `${tag}#${src.uid}`,
-      source: src,
-      style,
-      attrs,
-      parent,
-      offsetParent: null,
-      children: [],
-      domIndex,
-      enterOrder,
-      exitOrder: enterOrder,
-      display,
-      position,
-      boxSizing,
-      fontSizePx,
-      lineHeightPx,
-      textIndentPx,
-      color,
-      effectiveBg,
-      ownBgColor,
-      hasBgImageOrGradient,
-      visibilityHidden,
-      pointerEventsNone,
-      effectiveOpacity,
-      ownOpacity,
-      zIndex,
-      zIndexForPaint: zIndex ?? 0,
-      createsStackingContext,
-      stackingContextId,
-      hasVisibleBorder,
-      hasBackdropFilter,
-      hasTransformOrFilter,
-      translateX: tx,
-      translateY: ty,
-      overflowHidden,
-      clipRectCollapsed,
-      clipPathCollapsed,
-      ancestorVisuallyClipped:
-        parentAncestorClipped || clipRectCollapsed || clipPathCollapsed,
-      hasOccludingSurface,
-      isHiddenNode: isDisplayNone,
-      padding: { top: 0, right: 0, bottom: 0, left: 0 },
-      border: borderInfo.sides,
-      margin: {
-        top: 0,
-        right: 0,
-        bottom: 0,
-        left: 0,
-        autoLeft: false,
-        autoRight: false,
-      },
-      contentW: 0,
-      contentH: 0,
-      borderBoxW: 0,
-      borderBoxH: 0,
-      docX: 0,
-      docY: 0,
-      vpX: 0,
-      vpY: 0,
-      offsetLeft: 0,
-      offsetTop: 0,
-      visible: !isDisplayNone && !visibilityHidden,
-      paintIndex: -1,
-    };
-
-    allNodes.push(node);
-
-    const childNodes = src.children ?? [];
-    for (let i = 0; i < childNodes.length; i++) {
-      const child = buildTree(
-        childNodes[i],
-        node,
-        i,
-        visibilityHidden,
-        pointerEventsNone,
-        fontSizePx,
-        color ?? DEFAULT_TEXT_COLOR,
-        effectiveBg,
-        effectiveOpacity,
-        textIndentPx,
-        node.ancestorVisuallyClipped,
-        stackingContextId,
-        isDisplayNone,
-      );
-      node.children.push(child);
-    }
-    node.exitOrder = ++orderCounter;
-    return node;
-  }
-
-  const rootInternal = buildTree(
-    root,
-    null,
-    0,
-    false,
-    false,
-    16,
-    DEFAULT_TEXT_COLOR,
-    DEFAULT_CANVAS_BG,
-    1,
-    0,
-    false,
-    root.uid,
-    false,
-  );
-
-  // Intrinsic control dimensions helper
-  function resolveExplicitOrIntrinsic(
-    node: InternalNode,
-    availW: number,
-    availH: number,
-    padding: BoxSides,
-    border: BoxSides,
-    forcedW?: number,
-    forcedH?: number,
-  ): {
-    explicitContentW: number | undefined;
-    explicitContentH: number | undefined;
-    minW: number | undefined;
-    maxW: number | undefined;
-    minH: number | undefined;
-    maxH: number | undefined;
-  } {
-    const padX = padding.left + padding.right;
-    const padY = padding.top + padding.bottom;
-    const brdX = border.left + border.right;
-    const brdY = border.top + border.bottom;
-
-    const toContentW = (v: number | undefined): number | undefined => {
-      if (v === undefined) return undefined;
-      return node.boxSizing === "border-box"
-        ? Math.max(0, v - padX - brdX)
-        : Math.max(0, v);
-    };
-    const toContentH = (v: number | undefined): number | undefined => {
-      if (v === undefined) return undefined;
-      return node.boxSizing === "border-box"
-        ? Math.max(0, v - padY - brdY)
-        : Math.max(0, v);
-    };
-
-    const rawW =
-      forcedW !== undefined
-        ? forcedW
-        : parseSingleLength(
-            getStyleProp(node.style, "width", "width"),
-            availW,
-            node.fontSizePx,
-            rootFontSizePx,
-            vw,
-            vh,
-          );
-    const rawH =
-      forcedH !== undefined
-        ? forcedH
-        : parseSingleLength(
-            getStyleProp(node.style, "height", "height"),
-            availH,
-            node.fontSizePx,
-            rootFontSizePx,
-            vw,
-            vh,
-          );
-
-    const minW = toContentW(
-      parseSingleLength(
-        getStyleProp(node.style, "minWidth", "min-width"),
-        availW,
-        node.fontSizePx,
-        rootFontSizePx,
-        vw,
-        vh,
-      ),
-    );
-    const maxW = toContentW(
-      parseSingleLength(
-        getStyleProp(node.style, "maxWidth", "max-width"),
-        availW,
-        node.fontSizePx,
-        rootFontSizePx,
-        vw,
-        vh,
-      ),
-    );
-    const minH = toContentH(
-      parseSingleLength(
-        getStyleProp(node.style, "minHeight", "min-height"),
-        availH,
-        node.fontSizePx,
-        rootFontSizePx,
-        vw,
-        vh,
-      ),
-    );
-    const maxH = toContentH(
-      parseSingleLength(
-        getStyleProp(node.style, "maxHeight", "max-height"),
-        availH,
-        node.fontSizePx,
-        rootFontSizePx,
-        vw,
-        vh,
-      ),
-    );
-
-    let explicitContentW =
-      forcedW !== undefined
-        ? Math.max(0, forcedW - padX - brdX)
-        : toContentW(rawW);
-    let explicitContentH =
-      forcedH !== undefined
-        ? Math.max(0, forcedH - padY - brdY)
-        : toContentH(rawH);
-
-    // Check HTML width/height attrs on replaced media tags
-    if (
-      explicitContentW === undefined &&
-      node.attrs.width &&
-      (node.tag === "img" ||
-        node.tag === "svg" ||
-        node.tag === "canvas" ||
-        node.tag === "video" ||
-        node.tag === "iframe")
-    ) {
-      const attrW = parseFloat(node.attrs.width);
-      if (Number.isFinite(attrW) && attrW >= 0) explicitContentW = attrW;
-    }
-    if (
-      explicitContentH === undefined &&
-      node.attrs.height &&
-      (node.tag === "img" ||
-        node.tag === "svg" ||
-        node.tag === "canvas" ||
-        node.tag === "video" ||
-        node.tag === "iframe")
-    ) {
-      const attrH = parseFloat(node.attrs.height);
-      if (Number.isFinite(attrH) && attrH >= 0) explicitContentH = attrH;
-    }
-
-    return {
-      explicitContentW,
-      explicitContentH,
-      minW,
-      maxW,
-      minH,
-      maxH,
-    };
-  }
-
-  function applyIntrinsicTagSizing(
-    node: InternalNode,
-    measuredContentW: number,
-    measuredContentH: number,
-    hasExplicitW: boolean,
-    hasExplicitH: boolean,
-  ): { w: number; h: number } {
-    let w = measuredContentW;
-    let h = measuredContentH;
-    const padX = node.padding.left + node.padding.right;
-    const padY = node.padding.top + node.padding.bottom;
-    const brdX = node.border.left + node.border.right;
-    const brdY = node.border.top + node.border.bottom;
-
-    if (node.tag === "input") {
-      const t = (node.attrs.type ?? "").toLowerCase();
-      if (t === "checkbox" || t === "radio") {
-        if (!hasExplicitW) w = Math.max(0, 16 - padX - brdX);
-        if (!hasExplicitH) h = Math.max(0, 16 - padY - brdY);
-      } else if (t !== "hidden") {
-        if (!hasExplicitW) w = Math.max(w, 180 - padX - brdX);
-        if (!hasExplicitH) h = Math.max(h, 32 - padY - brdY);
-      }
-    } else if (node.tag === "textarea") {
-      if (!hasExplicitW) w = Math.max(w, 240 - padX - brdX);
-      if (!hasExplicitH) h = Math.max(h, 80 - padY - brdY);
-    } else if (node.tag === "select") {
-      if (!hasExplicitW) w = Math.max(w, 160 - padX - brdX);
-      if (!hasExplicitH) h = Math.max(h, 32 - padY - brdY);
-    } else if (node.tag === "button") {
-      if (!hasExplicitH) h = Math.max(h, 32 - padY - brdY);
-      if (!hasExplicitW && w === 0) w = Math.max(w, 48 - padX - brdX);
-    } else if (node.tag === "a") {
-      if (
-        !hasExplicitH &&
-        (node.source.text?.trim() || node.children.length > 0)
-      ) {
-        h = Math.max(h, 32 - padY - brdY);
-      }
-    } else if (
-      node.tag === "canvas" ||
-      node.tag === "iframe" ||
-      node.tag === "video"
-    ) {
-      if (!hasExplicitW) w = Math.max(w, 300);
-      if (!hasExplicitH) h = Math.max(h, 150);
-    } else if (node.tag === "img" || node.tag === "svg") {
-      if (!hasExplicitW && w === 0) w = 24;
-      if (!hasExplicitH && h === 0) h = 24;
-    }
-    return { w, h };
-  }
-
-  function defaultControlPadding(tag: string): BoxSides {
-    if (tag === "button") return { top: 4, right: 10, bottom: 4, left: 10 };
-    if (tag === "input" || tag === "textarea" || tag === "select") {
-      return { top: 4, right: 8, bottom: 4, left: 8 };
-    }
-    return { top: 0, right: 0, bottom: 0, left: 0 };
-  }
-
-  function shiftSubtree(node: InternalNode, dx: number, dy: number): void {
-    if (dx === 0 && dy === 0) return;
-    node.docX += dx;
-    node.docY += dy;
-    for (let i = 0; i < node.children.length; i++) {
-      const ch = node.children[i];
-      if (ch.isHiddenNode || ch.position === "fixed") continue;
-      shiftSubtree(ch, dx, dy);
-    }
-  }
-
-  // Pass 2: Recursive Layout Engine
-  function layoutNode(
-    node: InternalNode,
-    availW: number,
-    availH: number,
-    originDocX: number,
-    originDocY: number,
-    offsetParentDocX: number,
-    offsetParentDocY: number,
-    posAncAbsQueue: PositionedPending[],
-    shrinkToFit: boolean,
-    forcedBorderBoxW?: number,
-    forcedBorderBoxH?: number,
-  ): void {
-    if (node.isHiddenNode) {
-      node.docX = originDocX;
-      node.docY = originDocY;
-      node.contentW = 0;
-      node.contentH = 0;
-      node.borderBoxW = 0;
-      node.borderBoxH = 0;
-      return;
-    }
-
-    const defaultPad = defaultControlPadding(node.tag);
-    node.padding = parsePaddingSides(
-      node.style,
-      availW,
-      node.fontSizePx,
-      rootFontSizePx,
-      vw,
-      vh,
-      defaultPad,
-    );
-    node.margin = parseMarginSides(
-      node.style,
-      availW,
-      node.fontSizePx,
-      rootFontSizePx,
-      vw,
-      vh,
-    );
-
-    const padX = node.padding.left + node.padding.right;
-    const padY = node.padding.top + node.padding.bottom;
-    const brdX = node.border.left + node.border.right;
-    const brdY = node.border.top + node.border.bottom;
-
-    const sizing = resolveExplicitOrIntrinsic(
-      node,
-      availW,
-      availH,
-      node.padding,
-      node.border,
-      forcedBorderBoxW,
-      forcedBorderBoxH,
-    );
-
-    const isBlockLike =
-      node.display === "block" ||
-      node.display === "flex" ||
-      node.display === "grid" ||
-      node.display === "list-item" ||
-      node.display === "table";
-
-    let targetContentW: number;
-    let widthAutoShrink = false;
-    if (sizing.explicitContentW !== undefined) {
-      targetContentW = clamp(sizing.explicitContentW, sizing.minW, sizing.maxW);
-    } else if (isBlockLike && !shrinkToFit) {
-      const filled = Math.max(
-        0,
-        availW - node.margin.left - node.margin.right - padX - brdX,
-      );
-      targetContentW = clamp(filled, sizing.minW, sizing.maxW);
-    } else {
-      widthAutoShrink = true;
-      const maxAvail = Math.max(
-        0,
-        availW - node.margin.left - node.margin.right - padX - brdX,
-      );
-      targetContentW =
-        sizing.maxW !== undefined ? Math.min(maxAvail, sizing.maxW) : maxAvail;
-    }
-
-    const targetContentH =
-      sizing.explicitContentH !== undefined
-        ? clamp(sizing.explicitContentH, sizing.minH, sizing.maxH)
-        : undefined;
-
-    // Position of this node's border-box before relative/sticky/transform offsets
-    const docX = originDocX + node.margin.left;
-    const docY = originDocY + node.margin.top;
-    node.docX = docX;
-    node.docY = docY;
-
-    const contentOriginX = docX + node.border.left + node.padding.left;
-    const contentOriginY = docY + node.border.top + node.padding.top;
-
-    // Determine positioned ancestor context for children
-    const establishesContainingBlock =
-      node.parent === null ||
-      node.position !== "static" ||
-      node.hasTransformOrFilter;
-    const childAbsQueue: PositionedPending[] = establishesContainingBlock
-      ? []
-      : posAncAbsQueue;
-    const childOffsetParentX =
-      node.position !== "static" || node.parent === null
-        ? docX
-        : offsetParentDocX;
-    const childOffsetParentY =
-      node.position !== "static" || node.parent === null
-        ? docY
-        : offsetParentDocY;
-
-    let measuredW = 0;
-    let measuredH = 0;
-
-    // Collect in-flow vs out-of-flow children
-    const flowChildren: InternalNode[] = [];
-    for (let i = 0; i < node.children.length; i++) {
-      const ch = node.children[i];
-      if (ch.isHiddenNode) {
-        layoutNode(
-          ch,
-          targetContentW,
-          targetContentH ?? availH,
-          contentOriginX,
-          contentOriginY,
-          childOffsetParentX,
-          childOffsetParentY,
-          childAbsQueue,
-          false,
-        );
-        continue;
-      }
-      if (ch.position === "fixed") {
-        fixedPending.push(ch);
-        continue;
-      }
-      if (ch.position === "absolute") {
-        childAbsQueue.push({
-          node: ch,
-          containingBox: () => ({
-            x: node.docX + node.border.left,
-            y: node.docY + node.border.top,
-            width: Math.max(0, node.borderBoxW - brdX),
-            height: Math.max(0, node.borderBoxH - brdY),
-          }),
-        });
-        continue;
-      }
-      flowChildren.push(ch);
-    }
-
-    if (node.display === "flex" || node.display === "inline-flex") {
-      const flexResult = layoutFlexContainer(
-        node,
-        flowChildren,
-        targetContentW,
-        targetContentH,
-        availH,
-        contentOriginX,
-        contentOriginY,
-        childOffsetParentX,
-        childOffsetParentY,
-        childAbsQueue,
-      );
-      measuredW = flexResult.w;
-      measuredH = flexResult.h;
-    } else if (node.display === "grid" || node.display === "inline-grid") {
-      const gridResult = layoutGridContainer(
-        node,
-        flowChildren,
-        targetContentW,
-        targetContentH,
-        availH,
-        contentOriginX,
-        contentOriginY,
-        childOffsetParentX,
-        childOffsetParentY,
-        childAbsQueue,
-      );
-      measuredW = gridResult.w;
-      measuredH = gridResult.h;
-    } else {
-      // Standard Block + Inline Flow
-      let curX = 0;
-      let curY = 0;
-      let lineH = 0;
-      let maxRight = 0;
-      let prevBlockBottomMargin = 0;
-      let hasPrevBlock = false;
-
-      for (let i = 0; i < flowChildren.length; i++) {
-        const ch = flowChildren[i];
-        const chIsInline =
-          ch.display === "inline" ||
-          ch.display === "inline-block" ||
-          ch.display === "inline-flex" ||
-          ch.display === "inline-grid";
-
-        if (chIsInline) {
-          hasPrevBlock = false;
-          prevBlockBottomMargin = 0;
-          layoutNode(
-            ch,
-            targetContentW,
-            targetContentH ?? availH,
-            contentOriginX + curX,
-            contentOriginY + curY,
-            childOffsetParentX,
-            childOffsetParentY,
-            childAbsQueue,
-            true,
-          );
-          const outerW = ch.borderBoxW + ch.margin.left + ch.margin.right;
-          const outerH = ch.borderBoxH + ch.margin.top + ch.margin.bottom;
-
-          if (curX > 0 && curX + outerW > targetContentW) {
-            curY += lineH;
-            curX = 0;
-            lineH = 0;
-            shiftSubtree(
-              ch,
-              contentOriginX - (ch.docX - ch.margin.left),
-              contentOriginY + curY - (ch.docY - ch.margin.top),
-            );
-          }
-          curX += outerW;
-          if (outerH > lineH) lineH = outerH;
-          if (curX > maxRight) maxRight = curX;
-        } else {
-          if (curX > 0 || lineH > 0) {
-            curY += lineH;
-            curX = 0;
-            lineH = 0;
-          }
-          // Pre-parse margin top for block margin collapsing
-          const chMargin = parseMarginSides(
-            ch.style,
-            targetContentW,
-            ch.fontSizePx,
-            rootFontSizePx,
-            vw,
-            vh,
-          );
-          let collapsedDelta = 0;
-          if (hasPrevBlock) {
-            const collapsed = Math.max(prevBlockBottomMargin, chMargin.top);
-            collapsedDelta = collapsed - (prevBlockBottomMargin + chMargin.top);
-            curY += collapsedDelta;
-          }
-
-          layoutNode(
-            ch,
-            targetContentW,
-            targetContentH ?? availH,
-            contentOriginX,
-            contentOriginY + curY,
-            childOffsetParentX,
-            childOffsetParentY,
-            childAbsQueue,
-            widthAutoShrink,
-          );
-
-          // Handle horizontal margin: auto centering in block layout
-          if (
-            !widthAutoShrink &&
-            (ch.margin.autoLeft || ch.margin.autoRight) &&
-            ch.borderBoxW < targetContentW
-          ) {
-            const free = Math.max(0, targetContentW - ch.borderBoxW);
-            const autoDx =
-              ch.margin.autoLeft && ch.margin.autoRight
-                ? free / 2
-                : ch.margin.autoLeft
-                  ? free
-                  : 0;
-            if (autoDx !== 0) shiftSubtree(ch, autoDx, 0);
-          }
-
-          const outerW = ch.borderBoxW + ch.margin.left + ch.margin.right;
-          const outerH = ch.borderBoxH + ch.margin.top + ch.margin.bottom;
-          if (outerW > maxRight) maxRight = outerW;
-          curY += outerH;
-          prevBlockBottomMargin = ch.margin.bottom;
-          hasPrevBlock = true;
-        }
-      }
-
-      if (curX > 0 || lineH > 0) {
-        curY += lineH;
-      }
-
-      // Measure node's own text if present
-      const ownText = node.source.text;
-      if (ownText && ownText.trim().length > 0) {
-        const textMaxW =
-          widthAutoShrink && sizing.maxW === undefined && shrinkToFit
-            ? targetContentW > 0
-              ? targetContentW
-              : undefined
-            : targetContentW > 0
-              ? targetContentW
-              : undefined;
-        const tm = estimateTextMetrics(ownText, node.fontSizePx, textMaxW);
-        if (tm.width > maxRight) maxRight = tm.width;
-        const textH =
-          node.lineHeightPx > 0 && tm.lineCount > 0
-            ? Math.ceil(tm.lineCount * node.lineHeightPx)
-            : tm.height;
-        curY += textH;
-      }
-
-      measuredW = maxRight;
-      measuredH = curY;
-    }
-
-    // Apply intrinsic tag sizes (input/textarea/select/button/a/img)
-    const intrinsic = applyIntrinsicTagSizing(
-      node,
-      measuredW,
-      measuredH,
-      sizing.explicitContentW !== undefined,
-      targetContentH !== undefined,
-    );
-
-    let finalContentW: number;
-    if (sizing.explicitContentW !== undefined) {
-      finalContentW = targetContentW;
-    } else if (widthAutoShrink) {
-      finalContentW = clamp(intrinsic.w, sizing.minW, sizing.maxW);
-    } else {
-      finalContentW = targetContentW;
-    }
-
-    const finalContentH =
-      targetContentH !== undefined
-        ? targetContentH
-        : clamp(intrinsic.h, sizing.minH, sizing.maxH);
-
-    node.contentW = finalContentW;
-    node.contentH = finalContentH;
-    node.borderBoxW = finalContentW + padX + brdX;
-    node.borderBoxH = finalContentH + padY + brdY;
-
-    // Resolve any position: absolute descendants anchored to this containing block
-    if (establishesContainingBlock && childAbsQueue.length > 0) {
-      for (let i = 0; i < childAbsQueue.length; i++) {
-        layoutOutOfFlowNode(
-          childAbsQueue[i].node,
-          childAbsQueue[i].containingBox(),
-          docX,
-          docY,
-        );
-      }
-      childAbsQueue.length = 0;
-    }
-
-    // Apply position: relative / sticky + transform: translate visual offsets
-    let relDx = 0;
-    let relDy = 0;
-    if (node.position === "relative" || node.position === "sticky") {
-      const topOff = parseSingleLength(
-        getStyleProp(node.style, "top", "top"),
-        availH,
-        node.fontSizePx,
-        rootFontSizePx,
-        vw,
-        vh,
-      );
-      const bottomOff = parseSingleLength(
-        getStyleProp(node.style, "bottom", "bottom"),
-        availH,
-        node.fontSizePx,
-        rootFontSizePx,
-        vw,
-        vh,
-      );
-      const leftOff = parseSingleLength(
-        getStyleProp(node.style, "left", "left"),
-        availW,
-        node.fontSizePx,
-        rootFontSizePx,
-        vw,
-        vh,
-      );
-      const rightOff = parseSingleLength(
-        getStyleProp(node.style, "right", "right"),
-        availW,
-        node.fontSizePx,
-        rootFontSizePx,
-        vw,
-        vh,
-      );
-      if (leftOff !== undefined) relDx = leftOff;
-      else if (rightOff !== undefined) relDx = -rightOff;
-      if (topOff !== undefined) relDy = topOff;
-      else if (bottomOff !== undefined) relDy = -bottomOff;
-
-      if (node.position === "sticky" && topOff !== undefined) {
-        const curVpY = node.docY + relDy - scrollY;
-        if (curVpY < topOff) {
-          relDy += topOff - curVpY;
-        }
-      }
-    }
-
-    relDx += node.translateX;
-    relDy += node.translateY;
-    if (relDx !== 0 || relDy !== 0) {
-      shiftSubtree(node, relDx, relDy);
-    }
-
-    node.offsetLeft = Math.round(node.docX - offsetParentDocX);
-    node.offsetTop = Math.round(node.docY - offsetParentDocY);
-    let op: InternalNode | null = node.parent;
-    while (op && op.parent !== null && op.position === "static") {
-      op = op.parent;
-    }
-    node.offsetParent = op;
-  }
-
-  function layoutFlexContainer(
-    container: InternalNode,
-    items: InternalNode[],
-    contentW: number,
-    explicitContentH: number | undefined,
-    availH: number,
-    originX: number,
-    originY: number,
-    offsetParentX: number,
-    offsetParentY: number,
-    absQueue: PositionedPending[],
-  ): { w: number; h: number } {
-    if (items.length === 0) {
-      return { w: 0, h: explicitContentH ?? 0 };
-    }
-
-    const dir =
-      getStyleProp(
-        container.style,
-        "flexDirection",
-        "flex-direction",
-      )?.toLowerCase() ?? "row";
-    const isRow = dir === "row" || dir === "row-reverse";
-    const isReverse = dir === "row-reverse" || dir === "column-reverse";
-    const wrapRaw =
-      getStyleProp(container.style, "flexWrap", "flex-wrap")?.toLowerCase() ??
-      "nowrap";
-    const isWrap = wrapRaw === "wrap" || wrapRaw === "wrap-reverse";
-    const justify =
-      getStyleProp(
-        container.style,
-        "justifyContent",
-        "justify-content",
-      )?.toLowerCase() ?? "flex-start";
-    const alignItems =
-      getStyleProp(
-        container.style,
-        "alignItems",
-        "align-items",
-      )?.toLowerCase() ?? "stretch";
-
-    const gapRaw = getStyleProp(container.style, "gap", "gap");
-    let rowGap = 0;
-    let colGap = 0;
-    if (gapRaw) {
-      const toks = splitBoxTokens(gapRaw);
-      const g0 =
-        parseSingleLength(
-          toks[0],
-          isRow ? contentW : (explicitContentH ?? availH),
-          container.fontSizePx,
-          rootFontSizePx,
-          vw,
-          vh,
-        ) ?? 0;
-      const g1 =
-        toks.length > 1
-          ? (parseSingleLength(
-              toks[1],
-              contentW,
-              container.fontSizePx,
-              rootFontSizePx,
-              vw,
-              vh,
-            ) ?? g0)
-          : g0;
-      rowGap = Math.max(0, g0);
-      colGap = Math.max(0, g1);
-    }
-    const rGapOverride = parseSingleLength(
-      getStyleProp(container.style, "rowGap", "row-gap"),
-      explicitContentH ?? availH,
-      container.fontSizePx,
-      rootFontSizePx,
-      vw,
-      vh,
-    );
-    const cGapOverride = parseSingleLength(
-      getStyleProp(container.style, "columnGap", "column-gap"),
-      contentW,
-      container.fontSizePx,
-      rootFontSizePx,
-      vw,
-      vh,
-    );
-    if (rGapOverride !== undefined) rowGap = Math.max(0, rGapOverride);
-    if (cGapOverride !== undefined) colGap = Math.max(0, cGapOverride);
-
-    const mainGap = isRow ? colGap : rowGap;
-    const crossGap = isRow ? rowGap : colGap;
-    const containerMainSize = isRow ? contentW : explicitContentH;
-
-    interface FlexItemInfo {
-      node: InternalNode;
-      grow: number;
-      shrink: number;
-      baseMain: number;
-      crossSize: number;
-      explicitCross: boolean;
-      resolvedMain: number;
-      resolvedCross: number;
-      alignSelf: string;
-    }
-
-    const infos: FlexItemInfo[] = items.map((ch) => {
-      const flexShorthand = getStyleProp(ch.style, "flex", "flex");
-      let grow = 0;
-      let shrink = 1;
-      let basisStr = getStyleProp(ch.style, "flexBasis", "flex-basis");
-
-      if (flexShorthand) {
-        const lower = flexShorthand.toLowerCase();
-        if (lower === "none") {
-          grow = 0;
-          shrink = 0;
-        } else if (lower === "auto") {
-          grow = 1;
-          shrink = 1;
-        } else {
-          const toks = splitBoxTokens(lower);
-          if (toks.length >= 1) {
-            const g = Number(toks[0]);
-            if (Number.isFinite(g)) {
-              grow = g;
-              if (toks.length === 1) basisStr = basisStr ?? "0px";
-            }
-          }
-          if (toks.length >= 2) {
-            const s = Number(toks[1]);
-            if (Number.isFinite(s)) shrink = s;
-          }
-          if (toks.length >= 3) {
-            basisStr = toks[2];
-          }
-        }
-      }
-
-      const fgRaw = getStyleProp(ch.style, "flexGrow", "flex-grow");
-      if (fgRaw !== undefined) {
-        const g = parseFloat(fgRaw);
-        if (Number.isFinite(g)) grow = Math.max(0, g);
-      }
-      const fsRaw = getStyleProp(ch.style, "flexShrink", "flex-shrink");
-      if (fsRaw !== undefined) {
-        const s = parseFloat(fsRaw);
-        if (Number.isFinite(s)) shrink = Math.max(0, s);
-      }
-
-      const basisLen =
-        basisStr && basisStr !== "auto"
-          ? parseSingleLength(
-              basisStr,
-              containerMainSize ?? availH,
-              ch.fontSizePx,
-              rootFontSizePx,
-              vw,
-              vh,
-            )
-          : undefined;
-
-      // Measure initial intrinsic size
-      layoutNode(
-        ch,
-        contentW,
-        explicitContentH ?? availH,
-        originX,
-        originY,
-        offsetParentX,
-        offsetParentY,
-        absQueue,
-        isRow || basisLen !== undefined,
-        isRow ? basisLen : undefined,
-        !isRow ? basisLen : undefined,
-      );
-
-      const baseMain = isRow
-        ? (basisLen ?? ch.borderBoxW) + ch.margin.left + ch.margin.right
-        : (basisLen ?? ch.borderBoxH) + ch.margin.top + ch.margin.bottom;
-
-      const explicitCrossStr = isRow
-        ? getStyleProp(ch.style, "height", "height")
-        : getStyleProp(ch.style, "width", "width");
-      const explicitCross =
-        explicitCrossStr !== undefined && explicitCrossStr !== "auto";
-      const crossSize = isRow
-        ? ch.borderBoxH + ch.margin.top + ch.margin.bottom
-        : ch.borderBoxW + ch.margin.left + ch.margin.right;
-      const alignSelf =
-        getStyleProp(ch.style, "alignSelf", "align-self")?.toLowerCase() ??
-        "auto";
-
-      return {
-        node: ch,
-        grow,
-        shrink,
-        baseMain,
-        crossSize,
-        explicitCross,
-        resolvedMain: baseMain,
-        resolvedCross: crossSize,
-        alignSelf,
-      };
-    });
-
-    // Break into flex lines
-    const lines: FlexItemInfo[][] = [];
-    if (isWrap && containerMainSize !== undefined && containerMainSize > 0) {
-      let line: FlexItemInfo[] = [];
-      let accMain = 0;
-      for (const info of infos) {
-        const needed =
-          line.length > 0 ? mainGap + info.baseMain : info.baseMain;
-        if (line.length > 0 && accMain + needed > containerMainSize) {
-          lines.push(line);
-          line = [info];
-          accMain = info.baseMain;
-        } else {
-          line.push(info);
-          accMain += needed;
-        }
-      }
-      if (line.length > 0) lines.push(line);
-    } else {
-      lines.push(infos);
-    }
-
-    if (wrapRaw === "wrap-reverse") {
-      lines.reverse();
-    }
-
-    // Resolve flex-grow / flex-shrink per line and position items
-    let crossCursor = 0;
-    let maxMainUsed = 0;
-
-    for (let l = 0; l < lines.length; l++) {
-      const line = lines[l];
-      const gapsTotal = Math.max(0, line.length - 1) * mainGap;
-      const sumBase = line.reduce((acc, it) => acc + it.baseMain, 0);
-      const freeSpace =
-        containerMainSize !== undefined
-          ? containerMainSize - sumBase - gapsTotal
-          : 0;
-
-      if (freeSpace > 0) {
-        const totalGrow = line.reduce((acc, it) => acc + it.grow, 0);
-        if (totalGrow > 0) {
-          for (const it of line) {
-            it.resolvedMain = it.baseMain + (freeSpace * it.grow) / totalGrow;
-          }
-        }
-      } else if (freeSpace < 0) {
-        const totalWeightedShrink = line.reduce(
-          (acc, it) => acc + it.shrink * it.baseMain,
-          0,
-        );
-        if (totalWeightedShrink > 0) {
-          for (const it of line) {
-            const delta =
-              (-freeSpace * (it.shrink * it.baseMain)) / totalWeightedShrink;
-            it.resolvedMain = Math.max(0, it.baseMain - delta);
-          }
-        }
-      }
-
-      // Compute line cross size
-      let lineCross = 0;
-      for (const it of line) {
-        const ch = it.node;
-        const marginMain = isRow
-          ? ch.margin.left + ch.margin.right
-          : ch.margin.top + ch.margin.bottom;
-        const targetBorderMain = Math.max(0, it.resolvedMain - marginMain);
-        if (
-          Math.abs(targetBorderMain - (isRow ? ch.borderBoxW : ch.borderBoxH)) >
-          0.5
-        ) {
-          layoutNode(
-            ch,
-            isRow ? targetBorderMain : contentW,
-            isRow ? (explicitContentH ?? availH) : targetBorderMain,
-            originX,
-            originY,
-            offsetParentX,
-            offsetParentY,
-            absQueue,
-            false,
-            isRow ? targetBorderMain : undefined,
-            !isRow ? targetBorderMain : undefined,
-          );
-        }
-        const curCross = isRow
-          ? ch.borderBoxH + ch.margin.top + ch.margin.bottom
-          : ch.borderBoxW + ch.margin.left + ch.margin.right;
-        it.crossSize = curCross;
-        if (curCross > lineCross) lineCross = curCross;
-      }
-
-      if (lines.length === 1 && !isRow && contentW > 0) {
-        lineCross = Math.max(lineCross, contentW);
-      } else if (
-        lines.length === 1 &&
-        isRow &&
-        explicitContentH !== undefined &&
-        explicitContentH > lineCross
-      ) {
-        lineCross = explicitContentH;
-      }
-
-      // Stretch cross sizes where applicable
-      for (const it of line) {
-        const effAlign = it.alignSelf === "auto" ? alignItems : it.alignSelf;
-        if (effAlign === "stretch" && !it.explicitCross) {
-          const ch = it.node;
-          const marginCross = isRow
-            ? ch.margin.top + ch.margin.bottom
-            : ch.margin.left + ch.margin.right;
-          const marginMain = isRow
-            ? ch.margin.left + ch.margin.right
-            : ch.margin.top + ch.margin.bottom;
-          const targetCross = Math.max(0, lineCross - marginCross);
-          const targetMain = Math.max(0, it.resolvedMain - marginMain);
-          if (
-            Math.abs(targetCross - (isRow ? ch.borderBoxH : ch.borderBoxW)) >
-            0.5
-          ) {
-            layoutNode(
-              ch,
-              isRow ? targetMain : targetCross,
-              isRow ? targetCross : targetMain,
-              originX,
-              originY,
-              offsetParentX,
-              offsetParentY,
-              absQueue,
-              false,
-              isRow ? targetMain : targetCross,
-              isRow ? targetCross : targetMain,
-            );
-          }
-          it.resolvedCross = lineCross;
-        } else {
-          it.resolvedCross = it.crossSize;
-        }
-      }
-
-      // Distribute along main axis (justify-content)
-      const ordered = isReverse ? [...line].reverse() : line;
-      const usedMain = ordered.reduce((acc, it) => acc + it.resolvedMain, 0);
-      const remSpace =
-        containerMainSize !== undefined
-          ? Math.max(0, containerMainSize - usedMain - gapsTotal)
-          : 0;
-
-      let mainStart = 0;
-      let extraGap = mainGap;
-      if (justify === "flex-end" || justify === "end") {
-        mainStart = remSpace;
-      } else if (justify === "center") {
-        mainStart = remSpace / 2;
-      } else if (justify === "space-between" && ordered.length > 1) {
-        extraGap = mainGap + remSpace / (ordered.length - 1);
-      } else if (justify === "space-around" && ordered.length > 0) {
-        const pad = remSpace / ordered.length;
-        mainStart = pad / 2;
-        extraGap = mainGap + pad;
-      } else if (justify === "space-evenly" && ordered.length > 0) {
-        const pad = remSpace / (ordered.length + 1);
-        mainStart = pad;
-        extraGap = mainGap + pad;
-      }
-
-      let mainCursor = mainStart;
-      for (let i = 0; i < ordered.length; i++) {
-        const it = ordered[i];
-        const ch = it.node;
-        const effAlign = it.alignSelf === "auto" ? alignItems : it.alignSelf;
-        let crossOffset = 0;
-        if (effAlign === "center") {
-          crossOffset = (lineCross - it.resolvedCross) / 2;
-        } else if (effAlign === "flex-end" || effAlign === "end") {
-          crossOffset = lineCross - it.resolvedCross;
-        }
-
-        const targetOuterX = isRow
-          ? originX + mainCursor
-          : originX + crossCursor + crossOffset;
-        const targetOuterY = isRow
-          ? originY + crossCursor + crossOffset
-          : originY + mainCursor;
-        const curOuterX = ch.docX - ch.margin.left;
-        const curOuterY = ch.docY - ch.margin.top;
-        shiftSubtree(ch, targetOuterX - curOuterX, targetOuterY - curOuterY);
-
-        mainCursor += it.resolvedMain + (i < ordered.length - 1 ? extraGap : 0);
-      }
-
-      if (mainCursor > maxMainUsed) maxMainUsed = mainCursor;
-      crossCursor += lineCross + (l < lines.length - 1 ? crossGap : 0);
-    }
-
-    return isRow
-      ? { w: maxMainUsed, h: crossCursor }
-      : { w: crossCursor, h: maxMainUsed };
-  }
-
-  function layoutGridContainer(
-    container: InternalNode,
-    items: InternalNode[],
-    contentW: number,
-    explicitContentH: number | undefined,
-    availH: number,
-    originX: number,
-    originY: number,
-    offsetParentX: number,
-    offsetParentY: number,
-    absQueue: PositionedPending[],
-  ): { w: number; h: number } {
-    const gapRaw = getStyleProp(container.style, "gap", "gap");
-    let rowGap = 0;
-    let colGap = 0;
-    if (gapRaw) {
-      const toks = splitBoxTokens(gapRaw);
-      const g0 =
-        parseSingleLength(
-          toks[0],
-          explicitContentH ?? availH,
-          container.fontSizePx,
-          rootFontSizePx,
-          vw,
-          vh,
-        ) ?? 0;
-      const g1 =
-        toks.length > 1
-          ? (parseSingleLength(
-              toks[1],
-              contentW,
-              container.fontSizePx,
-              rootFontSizePx,
-              vw,
-              vh,
-            ) ?? g0)
-          : g0;
-      rowGap = Math.max(0, g0);
-      colGap = Math.max(0, g1);
-    }
-    const rGapOvr = parseSingleLength(
-      getStyleProp(container.style, "rowGap", "row-gap"),
-      explicitContentH ?? availH,
-      container.fontSizePx,
-      rootFontSizePx,
-      vw,
-      vh,
-    );
-    const cGapOvr = parseSingleLength(
-      getStyleProp(container.style, "columnGap", "column-gap"),
-      contentW,
-      container.fontSizePx,
-      rootFontSizePx,
-      vw,
-      vh,
-    );
-    if (rGapOvr !== undefined) rowGap = Math.max(0, rGapOvr);
-    if (cGapOvr !== undefined) colGap = Math.max(0, cGapOvr);
-
-    const colTracks = parseGridTracks(
-      getStyleProp(
-        container.style,
-        "gridTemplateColumns",
-        "grid-template-columns",
-      ),
-      contentW,
-      colGap,
-      container.fontSizePx,
-      rootFontSizePx,
-      vw,
-      vh,
-    );
-    if (colTracks.length === 0) {
-      colTracks.push({ kind: "fr", value: 1 });
-    }
-    const numCols = colTracks.length;
-
-    // Resolve column widths
-    const totalColGap = Math.max(0, numCols - 1) * colGap;
-    let fixedColWidth = 0;
-    let totalFr = 0;
-    for (const tr of colTracks) {
-      if (tr.kind === "px") fixedColWidth += tr.value;
-      else if (tr.kind === "fr") totalFr += tr.value;
-    }
-    const remainingColW = Math.max(0, contentW - fixedColWidth - totalColGap);
-    const colWidths = colTracks.map((tr) => {
-      if (tr.kind === "px") return tr.value;
-      if (tr.kind === "fr") {
-        const w = totalFr > 0 ? (remainingColW * tr.value) / totalFr : 0;
-        return tr.minPx !== undefined ? Math.max(tr.minPx, w) : w;
-      }
-      return Math.max(tr.minPx ?? 0, totalFr === 0 ? remainingColW : 0);
-    });
-
-    const colOffsets: number[] = [];
-    let cx = 0;
-    for (let c = 0; c < numCols; c++) {
-      colOffsets.push(cx);
-      cx += colWidths[c] + colGap;
-    }
-
-    if (items.length === 0) {
-      return { w: contentW, h: explicitContentH ?? 0 };
-    }
-
-    // Place items into grid cells (row-major auto placement)
-    const occupied = new Set<number>();
-    const placements: Array<{
-      node: InternalNode;
-      col: number;
-      colSpan: number;
-      row: number;
-      rowSpan: number;
-    }> = [];
-
-    let cursorRow = 0;
-    let cursorCol = 0;
-    let maxRowCount = 0;
-
-    for (const ch of items) {
-      const gcRaw = ch.style.gridColumn ?? ch.style["grid-column"];
-      const grRaw = ch.style.gridRow ?? ch.style["grid-row"];
-      const colPlace = gcRaw ? parseGridPlacement(gcRaw) : { span: 1 };
-      const rowPlace = grRaw ? parseGridPlacement(grRaw) : { span: 1 };
-
-      const colSpan = Math.min(numCols, Math.max(1, colPlace.span));
-      const rowSpan = Math.max(1, rowPlace.span);
-
-      let placedCol =
-        colPlace.start !== undefined ? Math.max(0, colPlace.start - 1) : -1;
-      let placedRow =
-        rowPlace.start !== undefined ? Math.max(0, rowPlace.start - 1) : -1;
-
-      if (placedCol >= 0 && placedRow >= 0) {
-        // Explicit both
-        placedCol = Math.min(numCols - colSpan, placedCol);
-      } else if (placedCol >= 0) {
-        placedCol = Math.min(numCols - colSpan, placedCol);
-        let r = cursorRow;
-        while (true) {
-          let fits = true;
-          for (let dr = 0; dr < rowSpan && fits; dr++) {
-            const rowBase = (r + dr) * 1024 + placedCol;
-            for (let dc = 0; dc < colSpan; dc++) {
-              if (occupied.has(rowBase + dc)) {
-                fits = false;
-                break;
-              }
-            }
-          }
-          if (fits) {
-            placedRow = r;
-            break;
-          }
-          r++;
-        }
-      } else {
-        // Auto-place row-major
-        let r = placedRow >= 0 ? placedRow : cursorRow;
-        let c = placedRow >= 0 ? 0 : cursorCol;
-        while (true) {
-          if (c + colSpan > numCols) {
-            r++;
-            c = 0;
-            continue;
-          }
-          let fits = true;
-          for (let dr = 0; dr < rowSpan && fits; dr++) {
-            const rowBase = (r + dr) * 1024 + c;
-            for (let dc = 0; dc < colSpan; dc++) {
-              if (occupied.has(rowBase + dc)) {
-                fits = false;
-                break;
-              }
-            }
-          }
-          if (fits) {
-            placedRow = r;
-            placedCol = c;
-            cursorRow = r;
-            cursorCol = c + colSpan;
-            break;
-          }
-          c++;
-        }
-      }
-
-      for (let dr = 0; dr < rowSpan; dr++) {
-        const rowBase = (placedRow + dr) * 1024 + placedCol;
-        for (let dc = 0; dc < colSpan; dc++) {
-          occupied.add(rowBase + dc);
-        }
-      }
-      if (placedRow + rowSpan > maxRowCount) maxRowCount = placedRow + rowSpan;
-      placements.push({
-        node: ch,
-        col: placedCol,
-        colSpan,
-        row: placedRow,
-        rowSpan,
-      });
-    }
-
-    // Measure items inside their assigned column span width
-    const rowTracks = parseGridTracks(
-      getStyleProp(container.style, "gridTemplateRows", "grid-template-rows"),
-      explicitContentH ?? availH,
-      rowGap,
-      container.fontSizePx,
-      rootFontSizePx,
-      vw,
-      vh,
-    );
-    const rowHeights = new Array<number>(maxRowCount).fill(0);
-    for (let r = 0; r < maxRowCount; r++) {
-      if (r < rowTracks.length && rowTracks[r].kind === "px") {
-        rowHeights[r] = rowTracks[r].value;
-      }
-    }
-
-    for (const p of placements) {
-      let spanW = (p.colSpan - 1) * colGap;
-      for (let dc = 0; dc < p.colSpan; dc++) {
-        spanW += colWidths[p.col + dc] ?? 0;
-      }
-      const ch = p.node;
-      const chMargin = parseMarginSides(
-        ch.style,
-        spanW,
-        ch.fontSizePx,
-        rootFontSizePx,
-        vw,
-        vh,
-      );
-      const cellAvailW = Math.max(0, spanW - chMargin.left - chMargin.right);
-      const explicitRowH =
-        p.rowSpan === 1 &&
-        p.row < rowTracks.length &&
-        rowTracks[p.row].kind === "px"
-          ? rowTracks[p.row].value
-          : undefined;
-      layoutNode(
-        ch,
-        spanW,
-        explicitRowH ?? explicitContentH ?? availH,
-        originX + colOffsets[p.col],
-        originY,
-        offsetParentX,
-        offsetParentY,
-        absQueue,
-        false,
-        getStyleProp(ch.style, "width", "width") ? undefined : cellAvailW,
-        undefined,
-      );
-      const outerH = ch.borderBoxH + ch.margin.top + ch.margin.bottom;
-      if (p.rowSpan === 1 && outerH > rowHeights[p.row]) {
-        rowHeights[p.row] = outerH;
-      }
-    }
-
-    // Handle fr row tracks if explicitContentH is given
-    if (explicitContentH !== undefined && rowTracks.length > 0) {
-      let fixedRowH = 0;
-      let totalRowFr = 0;
-      for (let r = 0; r < maxRowCount; r++) {
-        const tr = rowTracks[r];
-        if (tr && tr.kind === "fr") totalRowFr += tr.value;
-        else fixedRowH += rowHeights[r];
-      }
-      if (totalRowFr > 0) {
-        const remH = Math.max(
-          0,
-          explicitContentH - fixedRowH - Math.max(0, maxRowCount - 1) * rowGap,
-        );
-        for (let r = 0; r < maxRowCount; r++) {
-          const tr = rowTracks[r];
-          if (tr && tr.kind === "fr") {
-            rowHeights[r] = Math.max(
-              rowHeights[r],
-              (remH * tr.value) / totalRowFr,
-            );
-          }
-        }
-      }
-    }
-
-    const rowOffsets: number[] = [];
-    let ry = 0;
-    for (let r = 0; r < maxRowCount; r++) {
-      rowOffsets.push(ry);
-      ry += rowHeights[r] + (r < maxRowCount - 1 ? rowGap : 0);
-    }
-
-    // Position items at their resolved (colOffset, rowOffset)
-    for (const p of placements) {
-      const ch = p.node;
-      const targetOuterX = originX + colOffsets[p.col];
-      const targetOuterY = originY + rowOffsets[p.row];
-      const curOuterX = ch.docX - ch.margin.left;
-      const curOuterY = ch.docY - ch.margin.top;
-      shiftSubtree(ch, targetOuterX - curOuterX, targetOuterY - curOuterY);
-    }
-
-    const totalW = colWidths.reduce((a, b) => a + b, 0) + totalColGap;
-    return { w: totalW, h: ry };
-  }
-
-  function layoutOutOfFlowNode(
-    node: InternalNode,
-    cb: { x: number; y: number; width: number; height: number },
-    offsetParentDocX: number,
-    offsetParentDocY: number,
-  ): void {
-    const pad = parsePaddingSides(
-      node.style,
-      cb.width,
-      node.fontSizePx,
-      rootFontSizePx,
-      vw,
-      vh,
-      defaultControlPadding(node.tag),
-    );
-    const margin = parseMarginSides(
-      node.style,
-      cb.width,
-      node.fontSizePx,
-      rootFontSizePx,
-      vw,
-      vh,
-    );
-
-    const topOff = parseSingleLength(
-      getStyleProp(node.style, "top", "top"),
-      cb.height,
-      node.fontSizePx,
-      rootFontSizePx,
-      vw,
-      vh,
-    );
-    const rightOff = parseSingleLength(
-      getStyleProp(node.style, "right", "right"),
-      cb.width,
-      node.fontSizePx,
-      rootFontSizePx,
-      vw,
-      vh,
-    );
-    const bottomOff = parseSingleLength(
-      getStyleProp(node.style, "bottom", "bottom"),
-      cb.height,
-      node.fontSizePx,
-      rootFontSizePx,
-      vw,
-      vh,
-    );
-    const leftOff = parseSingleLength(
-      getStyleProp(node.style, "left", "left"),
-      cb.width,
-      node.fontSizePx,
-      rootFontSizePx,
-      vw,
-      vh,
-    );
-
-    // Handle `inset` shorthand
-    let effTop = topOff;
-    let effRight = rightOff;
-    let effBottom = bottomOff;
-    let effLeft = leftOff;
-    const insetRaw = getStyleProp(node.style, "inset", "inset");
-    if (insetRaw) {
-      const toks = splitBoxTokens(insetRaw);
-      const v0 = parseSingleLength(
-        toks[0],
-        cb.height,
-        node.fontSizePx,
-        rootFontSizePx,
-        vw,
-        vh,
-      );
-      const v1 =
-        toks.length > 1
-          ? parseSingleLength(
-              toks[1],
-              cb.width,
-              node.fontSizePx,
-              rootFontSizePx,
-              vw,
-              vh,
-            )
-          : v0;
-      const v2 =
-        toks.length > 2
-          ? parseSingleLength(
-              toks[2],
-              cb.height,
-              node.fontSizePx,
-              rootFontSizePx,
-              vw,
-              vh,
-            )
-          : v0;
-      const v3 =
-        toks.length > 3
-          ? parseSingleLength(
-              toks[3],
-              cb.width,
-              node.fontSizePx,
-              rootFontSizePx,
-              vw,
-              vh,
-            )
-          : v1;
-      effTop = effTop ?? v0;
-      effRight = effRight ?? v1;
-      effBottom = effBottom ?? v2;
-      effLeft = effLeft ?? v3;
-    }
-
-    const rawW = parseSingleLength(
-      getStyleProp(node.style, "width", "width"),
-      cb.width,
-      node.fontSizePx,
-      rootFontSizePx,
-      vw,
-      vh,
-    );
-    const rawH = parseSingleLength(
-      getStyleProp(node.style, "height", "height"),
-      cb.height,
-      node.fontSizePx,
-      rootFontSizePx,
-      vw,
-      vh,
-    );
-
-    let forcedW: number | undefined;
-    if (rawW === undefined && effLeft !== undefined && effRight !== undefined) {
-      forcedW = Math.max(
-        0,
-        cb.width - effLeft - effRight - margin.left - margin.right,
-      );
-    }
-    let forcedH: number | undefined;
-    if (rawH === undefined && effTop !== undefined && effBottom !== undefined) {
-      forcedH = Math.max(
-        0,
-        cb.height - effTop - effBottom - margin.top - margin.bottom,
-      );
-    }
-
-    const dummyQueue: PositionedPending[] = [];
-    layoutNode(
-      node,
-      cb.width,
-      cb.height,
-      cb.x,
-      cb.y,
-      offsetParentDocX,
-      offsetParentDocY,
-      dummyQueue,
-      rawW === undefined && forcedW === undefined,
-      forcedW,
-      forcedH,
-    );
-
-    // Unused pad ref avoided; node.padding is set inside layoutNode
-    void pad;
-
-    let finalDocX = cb.x + margin.left;
-    if (effLeft !== undefined) {
-      finalDocX = cb.x + effLeft + margin.left;
-    } else if (effRight !== undefined) {
-      finalDocX = cb.x + cb.width - effRight - margin.right - node.borderBoxW;
-    }
-
-    let finalDocY = cb.y + margin.top;
-    if (effTop !== undefined) {
-      finalDocY = cb.y + effTop + margin.top;
-    } else if (effBottom !== undefined) {
-      finalDocY =
-        cb.y + cb.height - effBottom - margin.bottom - node.borderBoxH;
-    }
-
-    // Account for transform translate already added inside layoutNode
-    const targetXWithTx = finalDocX + node.translateX;
-    const targetYWithTx = finalDocY + node.translateY;
-    shiftSubtree(node, targetXWithTx - node.docX, targetYWithTx - node.docY);
-    node.offsetLeft = Math.round(node.docX - offsetParentDocX);
-    node.offsetTop = Math.round(node.docY - offsetParentDocY);
-    let op: InternalNode | null = node.parent;
-    while (op && op.parent !== null && op.position === "static") {
-      op = op.parent;
-    }
-    node.offsetParent = op;
-  }
-
-  // Run Pass 2 from root
   const rootAbsQueue: PositionedPending[] = [];
-  layoutNode(rootInternal, vw, vh, 0, 0, 0, 0, rootAbsQueue, false);
-  for (let i = 0; i < rootAbsQueue.length; i++) {
-    layoutOutOfFlowNode(
-      rootAbsQueue[i].node,
-      rootAbsQueue[i].containingBox(),
-      0,
-      0,
-    );
-  }
-  for (let i = 0; i < fixedPending.length; i++) {
-    layoutOutOfFlowNode(
-      fixedPending[i],
-      { x: scrollX, y: scrollY, width: vw, height: vh },
-      scrollX,
-      scrollY,
-    );
+  layoutNode(ctx, rootInternal, vw, vh, 0, 0, null, rootAbsQueue, false);
+  if (rootAbsQueue.length > 0) flushAbsQueue(ctx, rootAbsQueue);
+  for (let i = 0; i < ctx.fixedPending.length; i++) {
+    layoutOutOfFlowNode(ctx, ctx.fixedPending[i], scrollX, scrollY, vw, vh);
   }
 
-  // Pass 3: Compute viewport boxes, paint order (Stacking Contexts), occlusion, and hidden-text taints
   const paintOrder: InternalNode[] = [];
-
-  function collectPaintOrder(scRoot: InternalNode): void {
-    if (scRoot.children.length === 0) return;
-    const negContexts: InternalNode[] = [];
-    const flowNormal: InternalNode[] = [];
-    const posAutoOrZero: InternalNode[] = [];
-    const posContexts: InternalNode[] = [];
-
-    function gatherChildren(parent: InternalNode): void {
-      for (let i = 0; i < parent.children.length; i++) {
-        const ch = parent.children[i];
-        if (ch.isHiddenNode) continue;
-
-        if (ch.createsStackingContext) {
-          if (ch.zIndexForPaint < 0) negContexts.push(ch);
-          else if (ch.zIndexForPaint === 0) posAutoOrZero.push(ch);
-          else posContexts.push(ch);
-        } else if (ch.position !== "static") {
-          posAutoOrZero.push(ch);
-          gatherChildren(ch);
-        } else {
-          flowNormal.push(ch);
-          gatherChildren(ch);
-        }
-      }
-    }
-
-    gatherChildren(scRoot);
-
-    negContexts.sort((a, b) => a.zIndexForPaint - b.zIndexForPaint);
-    posContexts.sort((a, b) => a.zIndexForPaint - b.zIndexForPaint);
-
-    // 1. Negative z-index stacking contexts
-    for (let i = 0; i < negContexts.length; i++) {
-      paintOrder.push(negContexts[i]);
-      collectPaintOrder(negContexts[i]);
-    }
-    // 2. Normal flow non-positioned
-    for (let i = 0; i < flowNormal.length; i++) {
-      paintOrder.push(flowNormal[i]);
-    }
-    // 3. Positioned auto / z-index: 0
-    for (let i = 0; i < posAutoOrZero.length; i++) {
-      const node = posAutoOrZero[i];
-      paintOrder.push(node);
-      if (node.createsStackingContext) {
-        collectPaintOrder(node);
-      }
-    }
-    // 4. Positive z-index stacking contexts
-    for (let i = 0; i < posContexts.length; i++) {
-      paintOrder.push(posContexts[i]);
-      collectPaintOrder(posContexts[i]);
-    }
-  }
-
-  if (!rootInternal.isHiddenNode) {
+  if ((rootInternal.flags & F_HIDDEN) === 0) {
     paintOrder.push(rootInternal);
-    collectPaintOrder(rootInternal);
+    collectPaintOrder(rootInternal, paintOrder);
   }
+  for (let i = 0; i < paintOrder.length; i++) paintOrder[i].paintIndex = i;
 
-  for (let i = 0; i < paintOrder.length; i++) {
-    paintOrder[i].paintIndex = i;
-  }
-
-  // Resolve viewport boxes & content extents
   let contentWidth = vw;
   let contentHeight = vh;
   const nodesMap = new Map<string, LayoutNodeMetrics>();
   const hiddenTaints: HiddenTextTaintHit[] = [];
+  const allNodes = ctx.allNodes;
 
   for (let i = 0; i < allNodes.length; i++) {
     const n = allNodes[i];
-    if (n.isHiddenNode) {
-      n.vpX = 0;
-      n.vpY = 0;
-    } else if (n.position === "fixed") {
+    if (n.flags & F_HIDDEN) n.vpX = n.vpY = 0;
+    else {
       n.vpX = n.docX - scrollX;
       n.vpY = n.docY - scrollY;
-    } else {
-      n.vpX = n.docX - scrollX;
-      n.vpY = n.docY - scrollY;
-      if (n.docX + n.borderBoxW > contentWidth) {
-        contentWidth = Math.ceil(n.docX + n.borderBoxW);
-      }
-      if (n.docY + n.borderBoxH > contentHeight) {
-        contentHeight = Math.ceil(n.docY + n.borderBoxH);
+      if (n.position !== "fixed") {
+        const rEdge = n.docX + n.borderBoxW;
+        const bEdge = n.docY + n.borderBoxH;
+        if (rEdge > contentWidth) contentWidth = Math.ceil(rEdge);
+        if (bEdge > contentHeight) contentHeight = Math.ceil(bEdge);
       }
     }
-
-    // Visual hidden text taint checks
-    const taintReasons: string[] = [];
-    const trimmedText = n.source.text?.trim() ?? "";
-    if (!n.isHiddenNode) {
-      if (n.effectiveOpacity < 0.05) {
-        taintReasons.push("effective-opacity-lt-0.05");
-      }
-      if (n.fontSizePx < 2) {
-        taintReasons.push("font-size-lt-2px");
-      }
-      const checkBoxX = n.position === "fixed" ? n.vpX : n.docX;
-      const checkBoxY = n.position === "fixed" ? n.vpY : n.docY;
-      if (checkBoxX + n.borderBoxW <= -50 || checkBoxY + n.borderBoxH <= -50) {
-        taintReasons.push("offscreen-offset");
-      }
-      if (n.textIndentPx <= -999) {
-        taintReasons.push("text-indent-offscreen");
-      }
-      if (n.clipRectCollapsed) {
-        taintReasons.push("clip-rect-zero");
-      }
-      if (n.clipPathCollapsed) {
-        taintReasons.push("clip-path-inset");
-      }
-      const overflowCollapsed =
-        n.overflowHidden && (n.borderBoxW <= 1 || n.borderBoxH <= 1);
-      if (overflowCollapsed) {
-        taintReasons.push("overflow-hidden-collapsed");
-      }
-      const parentClipped =
-        n.parent !== null &&
-        (n.parent.ancestorVisuallyClipped ||
-          (n.parent.overflowHidden &&
-            (n.parent.borderBoxW <= 1 || n.parent.borderBoxH <= 1)));
-      if (parentClipped) {
-        n.ancestorVisuallyClipped = true;
-      }
-      if (
-        n.ancestorVisuallyClipped &&
-        !n.clipRectCollapsed &&
-        !n.clipPathCollapsed &&
-        !overflowCollapsed
-      ) {
-        taintReasons.push("ancestor-visually-clipped");
-      }
-      if (n.color !== null) {
-        if (n.color.a < 0.05) {
-          taintReasons.push("transparent-text-color");
-        } else if (colorsVisuallyEqual(n.color, n.effectiveBg)) {
-          taintReasons.push("same-color-text");
-        }
-      }
-    }
-
-    const opNode = n.offsetParent;
-    const finalOffsetLeft = n.isHiddenNode
-      ? 0
-      : n.position === "fixed"
-        ? Math.round(n.vpX)
-        : Math.round(n.docX - (opNode ? opNode.docX : 0));
-    const finalOffsetTop = n.isHiddenNode
-      ? 0
-      : n.position === "fixed"
-        ? Math.round(n.vpY)
-        : Math.round(n.docY - (opNode ? opNode.docY : 0));
-
-    const box: BoundingBox = {
-      x: Math.round(n.vpX * 100) / 100,
-      y: Math.round(n.vpY * 100) / 100,
-      width: Math.round(n.borderBoxW * 100) / 100,
-      height: Math.round(n.borderBoxH * 100) / 100,
-    };
-    const documentBox: BoundingBox = {
-      x: Math.round(n.docX * 100) / 100,
-      y: Math.round(n.docY * 100) / 100,
-      width: box.width,
-      height: box.height,
-    };
-    const contentBox: BoundingBox = {
-      x: Math.round((n.vpX + n.border.left + n.padding.left) * 100) / 100,
-      y: Math.round((n.vpY + n.border.top + n.padding.top) * 100) / 100,
-      width: Math.round(n.contentW * 100) / 100,
-      height: Math.round(n.contentH * 100) / 100,
-    };
-
-    const metrics: LayoutNodeMetrics = {
-      uid: n.uid,
-      box,
-      documentBox,
-      contentBox,
-      offsetWidth: Math.round(n.borderBoxW),
-      offsetHeight: Math.round(n.borderBoxH),
-      offsetTop: finalOffsetTop,
-      offsetLeft: finalOffsetLeft,
-      visible: n.visible,
-      effectiveOpacity: Math.round(n.effectiveOpacity * 10000) / 10000,
-      fontSizePx: n.fontSizePx,
-      zIndex: n.zIndexForPaint,
-      stackingContextId: n.stackingContextId,
-      pointerEventsNone: n.pointerEventsNone,
-      occluded: false,
-      hiddenTaintReasons: taintReasons,
-    };
-    n.metrics = metrics;
-    nodesMap.set(n.uid, metrics);
-
-    if (trimmedText.length > 0 && taintReasons.length > 0) {
-      hiddenTaints.push({
-        uid: n.uid,
-        cssPath: n.cssPath,
-        text: trimmedText,
-        reasons: taintReasons,
-        taintSource: "dom-hidden",
-      });
-    }
-  }
-
-  // Pass 4: Exact AABB Occlusion Check using pre-filtered occluder list in paint order
-  const potentialOccluders: InternalNode[] = [];
-  for (let i = 0; i < paintOrder.length; i++) {
-    const b = paintOrder[i];
-    if (
-      b.visible &&
-      b.effectiveOpacity > 0 &&
-      !b.pointerEventsNone &&
-      b.hasOccludingSurface &&
-      b.borderBoxW > 0 &&
-      b.borderBoxH > 0
-    ) {
-      potentialOccluders.push(b);
-    }
+    finalizeNodeMetrics(n, scrollX, scrollY, nodesMap, hiddenTaints);
   }
 
   const occludedIds: string[] = [];
-  for (let i = 0; i < paintOrder.length; i++) {
-    const a = paintOrder[i];
-    if (!a.visible || a.borderBoxW <= 0 || a.borderBoxH <= 0) continue;
-
-    const cx = a.vpX + a.borderBoxW / 2;
-    const cy = a.vpY + a.borderBoxH / 2;
-
-    // Scan potential occluders from topmost down until paintIndex <= a.paintIndex
-    for (let j = potentialOccluders.length - 1; j >= 0; j--) {
-      const b = potentialOccluders[j];
-      if (b.paintIndex <= a.paintIndex) break;
-
-      // (a) Must NOT be ancestor or descendant of target A
-      const bIsAncestorOfA =
-        b.enterOrder <= a.enterOrder && a.exitOrder <= b.exitOrder;
-      if (bIsAncestorOfA) continue;
-      const aIsAncestorOfB =
-        a.enterOrder <= b.enterOrder && b.exitOrder <= a.exitOrder;
-      if (aIsAncestorOfB) continue;
-
-      // Check AABB containment of target center (cx, cy)
-      if (
-        cx >= b.vpX &&
-        cx <= b.vpX + b.borderBoxW &&
-        cy >= b.vpY &&
-        cy <= b.vpY + b.borderBoxH
-      ) {
-        a.metrics!.occluded = true;
-        a.metrics!.occludedBy = b.uid;
-        occludedIds.push(a.uid);
-        break;
-      }
-    }
-  }
-
+  const paintMetrics = runOcclusionPass(
+    paintOrder,
+    vw,
+    vh,
+    contentHeight,
+    occludedIds,
+  );
   const result: LayoutComputationResult = {
     nodes: nodesMap,
     occludedIds,
@@ -3539,15 +3531,7 @@ export function computeLayout2d(
     contentWidth,
     contentHeight,
   };
-
-  // Store paint-ordered metrics for O(N) hitTestPoint without re-sorting
-  const paintMetrics: LayoutNodeMetrics[] = [];
-  for (let i = 0; i < paintOrder.length; i++) {
-    const m = paintOrder[i].metrics;
-    if (m) paintMetrics.push(m);
-  }
   paintOrderCache.set(result, paintMetrics);
-
   return result;
 }
 
@@ -3569,15 +3553,11 @@ export function hitTestPoint(
   for (let i = ordered.length - 1; i >= 0; i--) {
     const m = ordered[i];
     if (
-      !m.visible ||
-      m.effectiveOpacity <= 0 ||
-      m.pointerEventsNone ||
-      m.box.width <= 0 ||
-      m.box.height <= 0
-    ) {
-      continue;
-    }
-    if (
+      m.visible &&
+      m.effectiveOpacity > 0 &&
+      !m.pointerEventsNone &&
+      m.box.width > 0 &&
+      m.box.height > 0 &&
       x >= m.box.x &&
       x < m.box.x + m.box.width &&
       y >= m.box.y &&
@@ -3598,10 +3578,9 @@ export function isElementOccluded(
 ): { occluded: boolean; occludedBy?: string } {
   const entry = layout.nodes.get(uid);
   if (!entry) return { occluded: false };
-  return {
-    occluded: entry.occluded,
-    ...(entry.occludedBy ? { occludedBy: entry.occludedBy } : {}),
-  };
+  return entry.occludedBy
+    ? { occluded: true, occludedBy: entry.occludedBy }
+    : { occluded: entry.occluded };
 }
 
 /**

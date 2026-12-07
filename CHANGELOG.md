@@ -7,6 +7,19 @@ Cairn releases follow SemVer (`1.0.0+`; previously `0.N.M`). The harness API and
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
+## 1.8.0 - 2026-12-07
+
+Engine slimming, Tier-1 quiescence fast-settle, and spatial layout acceleration release (runtime `dependencies` strictly locked at `1`: `acorn`).
+
+- **Engine & DOM Deduplication (`src/engine/cdp-shared.ts`, `src/engine/dom-shared.ts`, `src/engine/fast-http-engine.ts`, `src/engine/worker-spa-engine.ts`, `src/engine/worker-spa-dom.ts`)**:
+  - Consolidated shared DOM and CDP helpers, reducing production TypeScript by `-728` LOC (`99,623 -> 98,895` across `123` source files) and shrinking the bundled CLI payload by `-24,127 B` (`2,529,334 B`) while keeping runtime `dependencies` locked at `1` (`acorn`).
+- **Tier-1 `WorkerSpaEngine` Quiescence Fast-Settle & Thread Isolation (`src/engine/worker-spa-engine.ts`, `src/engine/worker-spa-runtime.ts`, `src/engine/worker-spa-protocol.ts`)**:
+  - Added causal zero-idle quiescence fast-settle (`quiescenceP50Ms` `77 -> 42 ms`, `vueVirtualScroll` p50 `43.752 -> 4.718 ms`) plus opt-in `isolationMode: "thread"` (`worker_threads`).
+- **`layout-2d.ts` Spatial Grid & Randomized Oracle Property Tests (`src/engine/layout-2d.ts`, `src/engine/layout-2d.test.mjs`)**:
+  - Added spatial grid hit-testing and table-driven `parseBoxSides` (`layout2d500Nodes` p50 `3.049 -> 0.752 ms`, `0.365 ms` warmed), guarded by 16-seed randomized oracle property tests.
+- **Native C99 Acceleration Boundary Probe (`scripts/bench/native-accel-bench.mjs`)**:
+  - Added an empirical benchmark showing V8 JIT achieves ~5 ms Tier-1 quiescence and documenting IPC/marshaling crossover boundaries.
+
 ## 1.7.0 - 2026-12-06
 
 "Tabbit Leap" autonomous workflow, memory, scoped session, and artifact export release (runtime `dependencies` strictly locked at `1`: `acorn`).
