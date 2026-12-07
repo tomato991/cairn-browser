@@ -216,6 +216,11 @@ test("runMatrixBench executes deterministic local Group A/B/C harness without ho
     assert.equal(report.environment, "self_contained_local_http");
     assert.equal(report.groupA_runtime.cairnTier0FastHttp.status, "ok");
     assert.equal(report.groupA_runtime.cairnTier1WorkerSpa.status, "ok");
+    assert.equal(report.groupA_runtime.cairnTier1WorkerSpaThread?.status, "ok");
+    assert.equal(
+      report.groupA_runtime.cairnTier1WorkerSpaThread.isolationMode,
+      "thread",
+    );
     assert.equal(report.groupA_runtime.cairnHybridRouter.status, "ok");
     assert.equal(report.groupA_runtime.playwrightChromiumRaw.status, "skipped");
     assert.equal(report.groupA_runtime.lightpanda.status, "skipped");
@@ -225,6 +230,21 @@ test("runMatrixBench executes deterministic local Group A/B/C harness without ho
       report.groupA_runtime.cairnTier0FastHttp.coldNavigation.p50Ms > 0,
     );
     assert.ok(report.groupA_runtime.cairnTier1WorkerSpa.cowFork.p50Ms >= 0);
+    assert.ok(
+      report.groupA_runtime.cairnTier1WorkerSpaThread.coldNavigation.p50Ms >= 0,
+    );
+    assert.ok(
+      report.groupA_runtime.cairnTier1WorkerSpaThread.warmNavigation.p50Ms >= 0,
+    );
+    assert.equal(
+      report.groupA_runtime.cairnTier1WorkerSpaThread.concurrency.c8
+        .successRate,
+      100,
+    );
+    assert.ok(
+      typeof report.comparisonSummary.spaThreadVsProcessColdSpeedupX ===
+        "number" && report.comparisonSummary.spaThreadVsProcessColdSpeedupX > 0,
+    );
 
     const cog = report.groupB_cognitive.cairnV1_3;
     assert.equal(cog.status, "ok");
