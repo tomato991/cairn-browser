@@ -110,20 +110,40 @@ table rows, list items and definition lists are compressed into one semantic
 line each; rows that contain actionable refs keep their structure. Set
 `EGO_SNAPSHOT_SEMANTIC=0` to disable the compression.
 
-Open a URL in a Chrome window that outlives the CLI round (this is also what the
-**Cairn** desktop entry runs):
+Open a URL in a desktop browser window that outlives the CLI round (this is also
+what the **Cairn** desktop entry runs):
 
 ```sh
 cairn open https://example.com
 ```
 
-The menu entry installs to `~/.local/share/applications/cairn.desktop` with the
-icon under `~/.local/share/icons/hicolor/scalable/apps/`; the installer
-refreshes the desktop and icon caches when the tools are available. A headed
-host starts Chrome with `--no-startup-window`, so `open` leaves one window
-showing the requested page. By default, `cairn open` opens a full themed
-browser window with native tabs, address bar, and browser menu; pass `--app`
-(or set `CAIRN_OPEN_MODE=app`) to launch the minimal frameless App Shell.
+The menu entry installs to `~/.local/share/applications/cairn.desktop` (or
+`/usr/share/applications/cairn.desktop` from the `.deb` package) with the icon
+under `hicolor/scalable/apps/`; the installer refreshes the desktop and icon
+caches when the tools are available.
+
+When Cairn Native Shell is present (bundled at `/opt/cairn/shell/` by the `.deb`
+package, or in `~/.cache/cairn/electron-shell/`), headed `cairn open` defaults
+to Cairn Native Shell (`Castlabs Electron + BaseWindow + WebContentsView`),
+which provides a custom frameless top bar, a `⋮` menu, and an instant 6-theme
+switcher (`dark`, `light`, `aurora`, `amber`, `crimson`, `paper`). Headless
+automation defaults to Chrome/Chromium.
+
+To switch engines or roll back in one command:
+
+```sh
+cairn open --engine=chrome https://example.com
+CAIRN_SHELL=chrome cairn open https://example.com
+```
+
+The `.deb` desktop entry also provides **New Cairn Window** (`cairn open --new-window %u`)
+and **Open in System Chrome** (`cairn open --engine=chrome %u`) right-click
+actions. Set `CAIRN_SHELL=native` (or `--engine=native`) to require Cairn
+Native Shell explicitly, or set `CAIRN_SHELL_BIN` / `CAIRN_SHELL_APP` to override
+the runtime binary or shell app directory (setting either to empty disables
+native shell discovery). With `--engine=chrome`, `cairn open` launches a Chrome
+window with `--no-startup-window` (full browser window by default, or pass
+`--app` / `CAIRN_OPEN_MODE=app` for the minimal App Shell).
 
 Stop the host and discard its contexts with:
 
@@ -133,19 +153,30 @@ cairn stop
 
 Every command above also accepts the compatible `ego-browser` alias.
 
-## Debian package (`.deb`) and bundled Chromium
+## Debian package (`.deb`), Cairn Native Shell, and bundled Chromium
 
 `sh skills/ego-browser/scripts/build-deb.sh` builds a self-contained `.deb`
-that bundles Node.js 22 and open-source Chromium `141.0.7390.37` (`r1194`,
-BSD-3-Clause, SHA-256
-`5ad70cf662e7090354edbe84e1a01ac531fd217f37f5001f0d2efbe0d152b396`) at
-`/opt/cairn/chrome/chrome`, so no host Chrome or Chromium installation is
-required. Unlike Chrome for Testing, this open-source build shows no testing
-banner and retains `--load-extension` theme support.
+that bundles Node.js 22 (`/opt/cairn/node`) and Cairn Native Shell under
+`/opt/cairn/shell/` (Castlabs Electron runtime at `/opt/cairn/shell/electron`
+plus the `package/cairn-shell` app at `/opt/cairn/shell/app/`), so headed
+desktop windows require neither system Node.js nor a host browser.
 
-- `CAIRN_BUNDLE_CHROME=1|0|<dir>`: default `1` (bundles pinned Chromium `r1194`;
-  `0` skips Chromium for a lightweight `.deb`; `<dir>` bundles a local browser
-  directory containing executable `chrome`).
+- `CAIRN_BUNDLE_SHELL=1|0`: default `1` (builds `package/cairn-shell` and
+  bundles Castlabs Electron under `/opt/cairn/shell/`; `0` skips Cairn Native
+  Shell and restores `CAIRN_BUNDLE_CHROME=1` as the default).
+- `CAIRN_SHELL_ELECTRON_DIR=<dir>`: Castlabs Electron runtime directory to stage
+  (default `~/.cache/cairn/electron-shell/v45.5.0+wvcus`).
+- `CAIRN_BUNDLE_SHELL_STRIP=1|0`: default `1` (runs `strip --strip-unneeded` on
+  the staged `/opt/cairn/shell/electron` binary without touching the cache).
+- `CAIRN_BUNDLE_SHELL_TRIM_LOCALES=1|0`: default `1` (keeps `en-US`, `en-GB`,
+  `zh-CN`, `zh-TW`, `ja`, and `ko` locale packs).
+- `CAIRN_BUNDLE_CHROME=1|0|<dir>`: defaults to `0` when `CAIRN_BUNDLE_SHELL=1`
+  so the `.deb` stays compact, or `1` when `CAIRN_BUNDLE_SHELL=0`. Set
+  `CAIRN_BUNDLE_CHROME=1` explicitly to opt into bundling pinned open-source
+  Chromium `141.0.7390.37` (`r1194`, BSD-3-Clause, SHA-256
+  `5ad70cf662e7090354edbe84e1a01ac531fd217f37f5001f0d2efbe0d152b396`) at
+  `/opt/cairn/chrome/chrome` alongside or instead of Cairn Native Shell, or
+  `<dir>` to bundle a local browser directory containing executable `chrome`.
 - `CAIRN_BUNDLE_CHROME_TRIM_LOCALES=1|0`: default `1` (keeps `en-US`, `en-GB`,
   `zh-CN`, `zh-TW`, `ja`, and `ko` locale packs).
 - `CAIRN_BUNDLE_CHROME_STRIP=1|0`: default `1` (strips unneeded symbols from the
