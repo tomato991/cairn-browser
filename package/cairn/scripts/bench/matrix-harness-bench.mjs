@@ -2650,6 +2650,157 @@ async function runCairnConcurrentStress({
   }
 }
 
+async function measureWorkerSpaMode({
+  baseUrl,
+  iterations,
+  repeat,
+  noConcurrency = false,
+  isolationMode = "process",
+}) {
+  const spa = new WorkerSpaEngine({
+    allowLoopback: true,
+    isolationMode,
+    poolSize: 2,
+    maxWorkers: 8,
+    quiescenceWindowMs: 35,
+  });
+  try {
+    const rssBeforeSpa = await measureProcessTreeRssMb();
+
+    const spaColdSamples = [];
+    for (let i = 0; i < iterations; i += 1) {
+      const t0 = performance.now();
+      const ctx = await spa.createContext(`spa-${isolationMode}-cold-${i}`);
+      const page = await ctx.newPage();
+      const nav = await page.navigate(
+        `${baseUrl}/spa-catalog?autoload=1&cold=${i}`,
+        { waitUntil: "quiescent" },
+      );
+      const snap = await page.snapshot({ mode: "interactive" });
+      assert.equal(nav.engine, "worker-spa");
+      assert.ok(snap.text.includes("Thermal Telemetry Sensor A1"));
+      await ctx.close();
+      spaColdSamples.push(performance.now() - t0);
+    }
+
+    const warmSpaCtx = await spa.createContext(`spa-${isolationMode}-warm`);
+    const warmSpaPage = await warmSpaCtx.newPage();
+    await warmSpaPage.navigate(`${baseUrl}/spa-catalog?autoload=1`, {
+      waitUntil: "quiescent",
+    });
+    const spaWarmSamples = [];
+    for (let r = 0; r < repeat; r += 1) {
+      const t0 = performance.now();
+      const nav = await warmSpaPage.navigate(
+        `${baseUrl}/spa-catalog?autoload=1&r=${r}`,
+        { waitUntil: "quiescent" },
+      );
+      const snap = await warmSpaPage.snapshot({ mode: "interactive" });
+      assert.equal(nav.engine, "worker-spa");
+      assert.ok(snap.text.includes("Thermal Telemetry Sensor A1"));
+      spaWarmSamples.push(performance.now() - t0);
+    }
+    await warmSpaCtx.close();
+    const rssAfterSpa = await measureProcessTreeRssMb();
+
+    const spaConcC4 = noConcurrency
+      ? { status: "skipped", reason: "flag_no_concurrency" }
+      : await runCairnConcurrentStress({
+          concurrency: 4,
+          urlBuilder: (idx) => `${baseUrl}/spa-catalog?autoload=1&c=${idx}`,
+          createEngine: () =>
+            new WorkerSpaEngine({
+              allowLoopback: true,
+              isolationMode,
+              poolSize: 4,
+              maxWorkers: 8,
+              quiescenceWindowMs: 35,
+            }),
+          expectedText: "Thermal Telemetry Sensor A1",
+          isSpa: true,
+        });
+    const spaConcC8 = noConcurrency
+      ? { status: "skipped", reason: "flag_no_concurrency" }
+      : await runCairnConcurrentStress({
+          concurrency: 8,
+          urlBuilder: (idx) => `${baseUrl}/spa-catalog?autoload=1&c=${idx}`,
+          createEngine: () =>
+            new WorkerSpaEngine({
+              allowLoopback: true,
+              isolationMode,
+              poolSize: 4,
+              maxWorkers: 8,
+              quiescenceWindowMs: 35,
+            }),
+          expectedText: "Thermal Telemetry Sensor A1",
+          isSpa: true,
+        });
+
+    // CoW fork latency + rollback check
+    const forkCtx = await spa.createContext(`cow-${isolationMode}-fork-ctx`);
+    const parentPage = await forkCtx.newPage();
+    await parentPage.navigate(`${baseUrl}/cart-checkout`, {
+      waitUntil: "quiescent",
+    });
+    const warmFork = await parentPage.fork({
+      writeBarrier: "block",
+      speculativeBranchId: "warm-fork",
+    });
+    await warmFork.discardFork();
+    await warmFork.close();
+
+    const forkSamples = [];
+    let blockedMutationsVerified = 0;
+    for (let i = 0; i < iterations; i += 1) {
+      const t0 = performance.now();
+      const child = await parentPage.fork({
+        writeBarrier: "block",
+        speculativeBranchId: `cow-iter-${i}`,
+      });
+      forkSamples.push(performance.now() - t0);
+      if (i === 0) {
+        await child.act({
+          kind: "fill",
+          target: "#sku-input",
+          value: "CRN-GATE-D4",
+        });
+        await child.act({ kind: "click", target: "#submit-order" });
+        const report = await child.inspectWriteBarrier();
+        blockedMutationsVerified = report.blockedCount;
+      }
+      await child.discardFork();
+      await child.close();
+    }
+    await forkCtx.close();
+
+    const spaColdSummary = summarizeSamples(spaColdSamples);
+    const spaWarmSummary = summarizeSamples(spaWarmSamples);
+
+    return {
+      engine: "cairn-tier1-worker-spa",
+      isolationMode,
+      status: "ok",
+      coldNavigation: spaColdSummary,
+      warmNavigation: spaWarmSummary,
+      coldVsWarmSpeedupX: safeRatio(spaColdSummary.p50Ms, spaWarmSummary.p50Ms),
+      cowFork: summarizeSamples(forkSamples),
+      cowBlockedMutations: blockedMutationsVerified,
+      concurrency: {
+        c4: spaConcC4,
+        c8: spaConcC8,
+      },
+      rssDeltaMb: roundValue(
+        Math.max(0, rssAfterSpa.rssMb - rssBeforeSpa.rssMb),
+        2,
+      ),
+      rssMb: rssAfterSpa.rssMb,
+      processCount: rssAfterSpa.processCount,
+    };
+  } finally {
+    await spa.dispose?.();
+  }
+}
+
 async function runGroupACairn({
   baseUrl,
   iterations,
@@ -2714,120 +2865,30 @@ async function runGroupACairn({
           isSpa: false,
         });
 
-    // 2. WorkerSpaEngine: Cold vs Warm (--repeat) + CoW WorkerSpaPage.fork() + C=4/C=8
+    // 2. WorkerSpaEngine (process pool & opt-in thread isolation): Cold vs Warm (--repeat) + CoW fork + C=4/C=8
+    const workerSpaSummary = await measureWorkerSpaMode({
+      baseUrl,
+      iterations,
+      repeat,
+      noConcurrency,
+      isolationMode: "process",
+    });
+    const workerSpaThreadSummary = await measureWorkerSpaMode({
+      baseUrl,
+      iterations,
+      repeat,
+      noConcurrency,
+      isolationMode: "thread",
+    });
+
+    // 3. HybridEngineRouter across SSR -> delayed SPA
+    const routerFast = new FastHttpDomEngine({ allowLoopback: true });
     workerSpa = new WorkerSpaEngine({
       allowLoopback: true,
       poolSize: 2,
       maxWorkers: 8,
       quiescenceWindowMs: 35,
     });
-    const rssBeforeSpa = await measureProcessTreeRssMb();
-
-    const spaColdSamples = [];
-    for (let i = 0; i < iterations; i += 1) {
-      const t0 = performance.now();
-      const ctx = await workerSpa.createContext(`spa-cold-${i}`);
-      const page = await ctx.newPage();
-      const nav = await page.navigate(`${baseUrl}/spa-catalog?autoload=1`, {
-        waitUntil: "quiescent",
-      });
-      const snap = await page.snapshot({ mode: "interactive" });
-      assert.equal(nav.engine, "worker-spa");
-      assert.ok(snap.text.includes("Thermal Telemetry Sensor A1"));
-      await ctx.close();
-      spaColdSamples.push(performance.now() - t0);
-    }
-
-    const warmSpaCtx = await workerSpa.createContext("spa-warm");
-    const warmSpaPage = await warmSpaCtx.newPage();
-    await warmSpaPage.navigate(`${baseUrl}/spa-catalog?autoload=1`, {
-      waitUntil: "quiescent",
-    });
-    const spaWarmSamples = [];
-    for (let r = 0; r < repeat; r += 1) {
-      const t0 = performance.now();
-      const nav = await warmSpaPage.navigate(
-        `${baseUrl}/spa-catalog?autoload=1&r=${r}`,
-        { waitUntil: "quiescent" },
-      );
-      const snap = await warmSpaPage.snapshot({ mode: "interactive" });
-      assert.equal(nav.engine, "worker-spa");
-      assert.ok(snap.text.includes("Thermal Telemetry Sensor A1"));
-      spaWarmSamples.push(performance.now() - t0);
-    }
-    await warmSpaCtx.close();
-    const rssAfterSpa = await measureProcessTreeRssMb();
-
-    const spaConcC4 = noConcurrency
-      ? { status: "skipped", reason: "flag_no_concurrency" }
-      : await runCairnConcurrentStress({
-          concurrency: 4,
-          urlBuilder: (idx) => `${baseUrl}/spa-catalog?autoload=1&c=${idx}`,
-          createEngine: () =>
-            new WorkerSpaEngine({
-              allowLoopback: true,
-              poolSize: 4,
-              maxWorkers: 8,
-              quiescenceWindowMs: 35,
-            }),
-          expectedText: "Thermal Telemetry Sensor A1",
-          isSpa: true,
-        });
-    const spaConcC8 = noConcurrency
-      ? { status: "skipped", reason: "flag_no_concurrency" }
-      : await runCairnConcurrentStress({
-          concurrency: 8,
-          urlBuilder: (idx) => `${baseUrl}/spa-catalog?autoload=1&c=${idx}`,
-          createEngine: () =>
-            new WorkerSpaEngine({
-              allowLoopback: true,
-              poolSize: 4,
-              maxWorkers: 8,
-              quiescenceWindowMs: 35,
-            }),
-          expectedText: "Thermal Telemetry Sensor A1",
-          isSpa: true,
-        });
-
-    // CoW fork latency + rollback check
-    const forkCtx = await workerSpa.createContext("cow-fork-ctx");
-    const parentPage = await forkCtx.newPage();
-    await parentPage.navigate(`${baseUrl}/cart-checkout`, {
-      waitUntil: "quiescent",
-    });
-    const warmFork = await parentPage.fork({
-      writeBarrier: "block",
-      speculativeBranchId: "warm-fork",
-    });
-    await warmFork.discardFork();
-    await warmFork.close();
-
-    const forkSamples = [];
-    let blockedMutationsVerified = 0;
-    for (let i = 0; i < iterations; i += 1) {
-      const t0 = performance.now();
-      const child = await parentPage.fork({
-        writeBarrier: "block",
-        speculativeBranchId: `cow-iter-${i}`,
-      });
-      forkSamples.push(performance.now() - t0);
-      if (i === 0) {
-        await child.act({
-          kind: "fill",
-          target: "#sku-input",
-          value: "CRN-GATE-D4",
-        });
-        await child.act({ kind: "click", target: "#submit-order" });
-        const report = await child.inspectWriteBarrier();
-        blockedMutationsVerified = report.blockedCount;
-      }
-      await child.discardFork();
-      await child.close();
-    }
-    await forkCtx.close();
-
-    // 3. HybridEngineRouter across SSR -> delayed SPA
-    const routerFast = new FastHttpDomEngine({ allowLoopback: true });
     router = new HybridEngineRouter({
       fastHttp: routerFast,
       workerSpa,
@@ -2858,8 +2919,6 @@ async function runGroupACairn({
 
     const fastColdSummary = summarizeSamples(fastColdSamples);
     const fastWarmSummary = summarizeSamples(fastWarmSamples);
-    const spaColdSummary = summarizeSamples(spaColdSamples);
-    const spaWarmSummary = summarizeSamples(spaWarmSamples);
 
     return {
       fastHttp: {
@@ -2878,28 +2937,8 @@ async function runGroupACairn({
         rssDeltaMb: roundValue(Math.max(0, rssAfterFast.rssMb - rss0.rssMb), 2),
         rssMb: rssAfterFast.rssMb,
       },
-      workerSpa: {
-        engine: "cairn-tier1-worker-spa",
-        status: "ok",
-        coldNavigation: spaColdSummary,
-        warmNavigation: spaWarmSummary,
-        coldVsWarmSpeedupX: safeRatio(
-          spaColdSummary.p50Ms,
-          spaWarmSummary.p50Ms,
-        ),
-        cowFork: summarizeSamples(forkSamples),
-        cowBlockedMutations: blockedMutationsVerified,
-        concurrency: {
-          c4: spaConcC4,
-          c8: spaConcC8,
-        },
-        rssDeltaMb: roundValue(
-          Math.max(0, rssAfterSpa.rssMb - rssBeforeSpa.rssMb),
-          2,
-        ),
-        rssMb: rssAfterSpa.rssMb,
-        processCount: rssAfterSpa.processCount,
-      },
+      workerSpa: workerSpaSummary,
+      workerSpaThread: workerSpaThreadSummary,
       hybridRouter: {
         engine: "cairn-hybrid",
         status: "ok",
@@ -5099,6 +5138,17 @@ export async function runMatrixBench(rawOptions = {}) {
               groupACairn.workerSpa.coldNavigation.p50Ms,
             )
           : null,
+      runtimeSpeedupCairnSpaThreadVsPlaywrightX:
+        playwrightProbe.status === "ok"
+          ? safeRatio(
+              playwrightProbe.coldNavigation.p50Ms,
+              groupACairn.workerSpaThread.coldNavigation.p50Ms,
+            )
+          : null,
+      spaThreadVsProcessColdSpeedupX: safeRatio(
+        groupACairn.workerSpa.coldNavigation.p50Ms,
+        groupACairn.workerSpaThread.coldNavigation.p50Ms,
+      ),
       snapshotTokenCompressionMcpVsCairnX:
         groupBMcp.status === "ok"
           ? safeRatio(
@@ -5222,6 +5272,7 @@ export async function runMatrixBench(rawOptions = {}) {
       groupA_runtime: {
         cairnTier0FastHttp: groupACairn.fastHttp,
         cairnTier1WorkerSpa: groupACairn.workerSpa,
+        cairnTier1WorkerSpaThread: groupACairn.workerSpaThread,
         cairnHybridRouter: groupACairn.hybridRouter,
         playwrightChromiumRaw: playwrightTable2,
         lightpanda: lightpandaResult,
