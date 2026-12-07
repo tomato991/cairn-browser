@@ -90,8 +90,8 @@ Commands:
   cairn stop       stop the shared Linux host
   cairn theme [system|dark|light|aurora|amber|crimson|paper]
                    print or set the browser shell theme
-  cairn open [URL] [--browser|--app] [--new-window]
-                   open URL (default: the Cairn home page) in a Chrome window
+  cairn open [URL] [--browser|--app] [--new-window] [--engine=native|chrome]
+                   open URL (default: the Cairn home page) in a browser window
   cairn teleport <export|import|inspect|revoke> [--origin <url>] [--domain <pattern>] [options]
                    zero-plaintext AES-256-GCM session/cookie teleportation
   cairn router <install|doctor|guard> [options]
@@ -117,7 +117,7 @@ export const USAGE = `Usage:
   JS
 
   cairn nodejs [--sdk-path <path>] [-e <code>]
-  cairn open [URL] [--browser|--app] [--new-window]
+  cairn open [URL] [--browser|--app] [--new-window] [--engine=native|chrome]
   cairn theme [system|dark|light|aurora|amber|crimson|paper]
   cairn doctor [--json] [--strict]
   cairn teleport <export|import|inspect|revoke> [--origin <url>] [--domain <pattern>] [options]
@@ -204,7 +204,10 @@ export async function runMain(options: RunMainOptions = {}) {
     let url: string | undefined;
     let mode: "browser" | "app" | undefined;
     let newWindow = false;
-    for (const arg of argv.slice(1)) {
+    let engine: "native" | "chrome" | undefined;
+    const args = argv.slice(1);
+    for (let i = 0; i < args.length; i++) {
+      const arg = args[i];
       if (arg === "--browser" || arg === "--app") {
         const nextMode = arg === "--browser" ? "browser" : "app";
         if (mode && mode !== nextMode) {
@@ -218,6 +221,21 @@ export async function runMain(options: RunMainOptions = {}) {
         newWindow = true;
         continue;
       }
+      if (arg === "--engine" || arg.startsWith("--engine=")) {
+        const rawEngine =
+          arg === "--engine" ? args[++i] : arg.slice("--engine=".length);
+        const normalized = rawEngine?.trim().toLowerCase();
+        if (normalized !== "native" && normalized !== "chrome") {
+          write(stderr, USAGE);
+          return 2;
+        }
+        if (engine && engine !== normalized) {
+          write(stderr, USAGE);
+          return 2;
+        }
+        engine = normalized;
+        continue;
+      }
       if (arg.startsWith("-")) {
         write(stderr, USAGE);
         return 2;
@@ -228,12 +246,15 @@ export async function runMain(options: RunMainOptions = {}) {
       }
       url = arg;
     }
-    const opened = await openLinuxWindow(
-      url,
-      undefined,
-      mode ? { ...process.env, CAIRN_OPEN_MODE: mode } : process.env,
-      { newWindow },
-    );
+    const openEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      ...(mode ? { CAIRN_OPEN_MODE: mode } : {}),
+      ...(engine ? { CAIRN_SHELL: engine } : {}),
+    };
+    const opened = await openLinuxWindow(url, undefined, openEnv, {
+      newWindow,
+      ...(engine ? { engine } : {}),
+    });
     write(stdout, `Opened ${opened.url}\n`);
     if (opened.headless)
       write(

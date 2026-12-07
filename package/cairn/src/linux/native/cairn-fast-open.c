@@ -240,7 +240,7 @@ static bool has_fallback_env(void) {
       "CAIRN_THEME",        "EGO_THEME",         "EGO_CHROME_BIN",
       "CAIRN_CHROME_BIN",   "EGO_CHROME_PROXY",  "CAIRN_CHROME_PROXY",
       "EGO_LINUX_HEADLESS", "CAIRN_LINUX_HEADLESS", "EGO_LINUX_PORT",
-      "CI",                 "NODE_TEST_CONTEXT",
+      "CAIRN_SHELL",        "CI",                 "NODE_TEST_CONTEXT",
   };
   for (size_t i = 0; i < sizeof(non_empty_vars) / sizeof(non_empty_vars[0]); i++) {
     if (non_empty_env(non_empty_vars[i])) return true;

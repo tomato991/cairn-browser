@@ -25,12 +25,15 @@ import {
   declutterEnabled,
   defaultProfileDirName,
   detectChromeMajorVersion,
+  detectGtkFlag,
   detectLocalProxy,
   ensureCompatibleProfileDir,
   findBundledChrome,
   findChrome,
+  findNativeShell,
   forceBundledChrome,
   isBundledChromeBinary,
+  launchChrome,
   loadThemeViaCdp,
   needsProxyDetection,
   openChromeAppWindow,
@@ -38,6 +41,7 @@ import {
   proxyCandidates,
   resolveHeadless,
   resolveProxyArgs,
+  resolveShellEngine,
   seedChromePreferences,
   shouldLoadThemeViaCdp,
   useBundledChrome,
@@ -1238,4 +1242,196 @@ test("shouldLoadThemeViaCdp and loadThemeViaCdp handle branded Chrome >= 137", a
     "/tmp/chrome-theme",
   );
   assert.equal(failed, false);
+});
+
+test("findNativeShell, resolveShellEngine, detectGtkFlag, and native launchChrome work deterministically", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-native-launcher-"));
+  try {
+    const home = join(dir, "home");
+    const repo = join(dir, "repo");
+    const pkgRoot = join(repo, "package", "cairn");
+    const appDir = join(repo, "package", "cairn-shell", "dist");
+    await mkdir(pkgRoot, { recursive: true });
+    await mkdir(appDir, { recursive: true });
+    await writeFile(join(appDir, "main.cjs"), "// mock\n");
+
+    const cachedBin = await makeExecutable(
+      home,
+      ".cache/cairn/electron-shell/v45.5.0+wvcus/electron",
+    );
+
+    // Explicit empty CAIRN_SHELL_BIN disables discovery regardless of host cache
+    assert.equal(
+      findNativeShell({ CAIRN_SHELL_BIN: "" }, { home, pkgRoot }),
+      null,
+    );
+
+    const found = findNativeShell({}, { home, pkgRoot });
+    assert.deepEqual(found, { binary: cachedBin, appDir });
+
+    const overrideBin = await makeExecutable(dir, "custom-electron");
+    const overrideApp = join(dir, "custom-app");
+    await mkdir(overrideApp, { recursive: true });
+    await writeFile(join(overrideApp, "package.json"), '{"main":"main.cjs"}\n');
+    assert.deepEqual(
+      findNativeShell(
+        { CAIRN_SHELL_BIN: overrideBin, CAIRN_SHELL_APP: overrideApp },
+        { home, pkgRoot },
+      ),
+      { binary: overrideBin, appDir: overrideApp },
+    );
+
+    // Precedence: opts.engine > CAIRN_SHELL > headless=chrome > headed native > fallback chrome
+    assert.equal(
+      resolveShellEngine(
+        { CAIRN_SHELL: "native", DISPLAY: ":1" },
+        { engine: "chrome" },
+      ),
+      "chrome",
+    );
+    assert.equal(
+      resolveShellEngine({ CAIRN_SHELL: "chrome", DISPLAY: ":1" }),
+      "chrome",
+    );
+    assert.equal(
+      resolveShellEngine(
+        { CAIRN_SHELL: "native", EGO_LINUX_HEADLESS: "1" },
+        { headless: true },
+      ),
+      "native",
+    );
+    assert.equal(
+      resolveShellEngine(
+        { CAIRN_SHELL_BIN: "", DISPLAY: ":1" },
+        { headless: false },
+      ),
+      "chrome",
+    );
+    assert.equal(
+      resolveShellEngine(
+        {
+          CAIRN_SHELL_BIN: overrideBin,
+          CAIRN_SHELL_APP: overrideApp,
+          DISPLAY: ":1",
+        },
+        { headless: false },
+      ),
+      "native",
+    );
+    assert.equal(
+      resolveShellEngine(
+        {
+          CAIRN_SHELL_BIN: overrideBin,
+          CAIRN_SHELL_APP: overrideApp,
+          EGO_LINUX_HEADLESS: "1",
+        },
+        { headless: true },
+      ),
+      "chrome",
+    );
+
+    assert.equal(
+      detectGtkFlag((p) => p === "/usr/lib/x86_64-linux-gnu/libgtk-4.so.1"),
+      "--gtk-version=4",
+    );
+    assert.equal(
+      detectGtkFlag(() => false),
+      "--gtk-version=3",
+    );
+    assert.equal(
+      defaultProfileDirName(false, overrideBin, null, "native"),
+      "profile-headed-shell",
+    );
+
+    // Mock native electron speaking FD 3/4 pipe
+    const argsLog = join(dir, "native-args.json");
+    const envLog = join(dir, "native-env.json");
+    const mockElectron = join(dir, "mock-electron.mjs");
+    await writeFile(
+      mockElectron,
+      `#!${process.execPath}
+import fs from "node:fs";
+fs.writeFileSync(${JSON.stringify(argsLog)}, JSON.stringify(process.argv.slice(2)));
+fs.writeFileSync(${JSON.stringify(envLog)}, JSON.stringify({
+  CAIRN_SHELL_SOCK: process.env.CAIRN_SHELL_SOCK,
+  CAIRN_STATE_DIR: process.env.CAIRN_STATE_DIR,
+  CAIRN_THEME: process.env.CAIRN_THEME,
+  CAIRN_VERSION: process.env.CAIRN_VERSION,
+  GOOGLE_API_KEY: process.env.GOOGLE_API_KEY,
+  GOOGLE_DEFAULT_CLIENT_ID: process.env.GOOGLE_DEFAULT_CLIENT_ID,
+  GOOGLE_DEFAULT_CLIENT_SECRET: process.env.GOOGLE_DEFAULT_CLIENT_SECRET,
+}));
+const pipeIn = fs.createReadStream(null, { fd: 3 });
+const pipeOut = fs.createWriteStream(null, { fd: 4 });
+let buf = "";
+pipeIn.on("data", (chunk) => {
+  buf += chunk.toString("utf8");
+  let idx;
+  while ((idx = buf.indexOf("\\0")) >= 0) {
+    const raw = buf.slice(0, idx);
+    buf = buf.slice(idx + 1);
+    const req = JSON.parse(raw);
+    if (req.method === "Browser.getVersion") {
+      pipeOut.write(JSON.stringify({ id: req.id, result: { product: "Chrome/156.0.8078.109", userAgent: "Mozilla/5.0 Chrome/156.0.8078.109" } }) + "\\0");
+    } else {
+      pipeOut.write(JSON.stringify({ id: req.id, result: {} }) + "\\0");
+    }
+  }
+});
+process.on("SIGTERM", () => process.exit(0));
+`,
+    );
+    await chmod(mockElectron, 0o755);
+
+    const stateDir = join(dir, "state");
+    await mkdir(stateDir, { recursive: true });
+    const instance = await launchChrome(
+      stateDir,
+      {
+        PATH: process.env.PATH ?? "",
+        DISPLAY: ":99",
+        CAIRN_SHELL: "native",
+        CAIRN_SHELL_BIN: mockElectron,
+        CAIRN_SHELL_APP: overrideApp,
+        CAIRN_THEME: "aurora",
+        EGO_CHROME_PROXY: "system",
+      },
+      { themeMode: "aurora" },
+    );
+    try {
+      assert.equal(instance.shellMode, "native");
+      assert.equal(instance.shellSockPath, join(stateDir, "shell-ctl.sock"));
+      assert.equal(instance.profileDir, join(stateDir, "profile-headed-shell"));
+      const recordedArgs = JSON.parse(await readFile(argsLog, "utf8"));
+      assert.equal(recordedArgs[0], overrideApp);
+      assert.ok(recordedArgs.includes("--remote-debugging-pipe"));
+      assert.ok(recordedArgs.includes("--ozone-platform-hint=auto"));
+      assert.ok(
+        recordedArgs.includes("--gtk-version=3") ||
+          recordedArgs.includes("--gtk-version=4"),
+      );
+      assert.ok(
+        recordedArgs.includes("--disable-blink-features=AutomationControlled"),
+      );
+      assert.ok(
+        recordedArgs.includes(
+          `--user-data-dir=${join(stateDir, "profile-headed-shell")}`,
+        ),
+      );
+      const recordedEnv = JSON.parse(await readFile(envLog, "utf8"));
+      assert.equal(
+        recordedEnv.CAIRN_SHELL_SOCK,
+        join(stateDir, "shell-ctl.sock"),
+      );
+      assert.equal(recordedEnv.CAIRN_STATE_DIR, stateDir);
+      assert.equal(recordedEnv.CAIRN_THEME, "aurora");
+      assert.equal(recordedEnv.GOOGLE_API_KEY, "no");
+      assert.equal(recordedEnv.GOOGLE_DEFAULT_CLIENT_ID, "no");
+      assert.equal(recordedEnv.GOOGLE_DEFAULT_CLIENT_SECRET, "no");
+    } finally {
+      await instance.close();
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

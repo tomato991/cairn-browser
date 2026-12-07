@@ -724,10 +724,41 @@ test("cairn-fast-open falls back cleanly on missing socket and succeeds against 
         env: { ...okEnv, CAIRN_THEME: "light" },
       });
       assert.equal(fbTheme.stdout, 'FB:["open"]\n');
+
+      const fbEngineArg = await execFileAsync(
+        fastOpenBin,
+        ["open", "--engine=chrome", "example.com"],
+        { env: okEnv },
+      );
+      assert.equal(
+        fbEngineArg.stdout,
+        'FB:["open","--engine=chrome","example.com"]\n',
+      );
+
+      const fbShellEnv = await execFileAsync(fastOpenBin, ["open"], {
+        env: { ...okEnv, CAIRN_SHELL: "chrome" },
+      });
+      assert.equal(fbShellEnv.stdout, 'FB:["open"]\n');
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }
   } finally {
     await rm(work, { recursive: true, force: true }).catch(() => {});
   }
+});
+
+test("cairn open validates --engine flag values", async () => {
+  let stderr = "";
+  const code = await runMain({
+    argv: ["open", "--engine=bogus"],
+    stdout: { write() {} },
+    stderr: {
+      write(chunk) {
+        stderr += chunk;
+      },
+    },
+    stdinText: "",
+  });
+  assert.equal(code, 2);
+  assert.match(stderr, /\[--engine=native\|chrome\]/);
 });

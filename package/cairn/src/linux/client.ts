@@ -38,14 +38,15 @@ export function stateRoot(env = process.env): string {
  * switch reuses the same host directory instead of leaking one host per session.
  */
 export function hostKey(env = process.env): string {
+  const shell = (env.CAIRN_SHELL ?? env.EGO_SHELL)?.trim().toLowerCase();
+  const keyParts = [
+    env.EGO_CHROME_BIN ?? "",
+    resolveHeadless(env) ? "h" : "g",
+    env.EGO_CHROME_PROXY ?? "",
+    ...(shell === "chrome" ? ["chrome"] : []),
+  ];
   return createHash("sha256")
-    .update(
-      JSON.stringify([
-        env.EGO_CHROME_BIN ?? "",
-        resolveHeadless(env) ? "h" : "g",
-        env.EGO_CHROME_PROXY ?? "",
-      ]),
-    )
+    .update(JSON.stringify(keyParts))
     .digest("hex")
     .slice(0, 12);
 }
@@ -236,8 +237,11 @@ async function waitForStop(path: string, timeout = 6000): Promise<void> {
   }
 }
 
-export async function connectHost(start = true): Promise<LinuxClient> {
-  const directory = hostDirectory();
+export async function connectHost(
+  start = true,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<LinuxClient> {
+  const directory = hostDirectory(env);
   await mkdir(directory, { mode: 0o700, recursive: true });
   const stat = await lstat(directory);
   if (!stat.isDirectory() || stat.uid !== process.getuid() || stat.mode & 0o077)
@@ -254,11 +258,7 @@ export async function connectHost(start = true): Promise<LinuxClient> {
     client = await handshake(socketPath);
   } catch (error) {
     if (!start || !["ENOENT", "ECONNREFUSED"].includes(error.code)) throw error;
-    if (
-      process.env.EGO_LINUX_HEADLESS === "0" &&
-      !process.env.DISPLAY &&
-      !process.env.WAYLAND_DISPLAY
-    )
+    if (env.EGO_LINUX_HEADLESS === "0" && !env.DISPLAY && !env.WAYLAND_DISPLAY)
       throw new Error(
         "Headed Linux Chrome requires DISPLAY or WAYLAND_DISPLAY; run from a desktop session or set EGO_LINUX_HEADLESS=1 for headless mode (without handoff)",
       );
@@ -281,7 +281,7 @@ export async function connectHost(start = true): Promise<LinuxClient> {
   const child = spawn(
     process.execPath,
     [fileURLToPath(new URL("./host.js", import.meta.url)), directory],
-    { detached: true, stdio: ["ignore", "ignore", log.fd], env: process.env },
+    { detached: true, stdio: ["ignore", "ignore", log.fd], env },
   );
   let spawnError: Error | undefined;
   child.once("error", (error) => {

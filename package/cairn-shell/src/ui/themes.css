@@ -1,0 +1,258 @@
+/* Cairn Native Shell — Cinema Theme Tokens (Synced 1:1 with home.html) */
+
+:root,
+html[data-theme="dark"] {
+  --shell-bg: #0B0D12;
+  --shell-bg-deep: #080A0E;
+  --shell-surface: #13161E;
+  --shell-elevated: #1B202C;
+  --shell-hover: #222837;
+  --shell-border: rgba(255, 255, 255, 0.1);
+  --shell-divider: rgba(255, 255, 255, 0.065);
+  --shell-specular: rgba(255, 255, 255, 0.09);
+  --shell-text: #F4F6FA;
+  --shell-muted: #9AA9BE;
+  --shell-accent: #64D2FF;
+  --shell-text-accent: #64D2FF;
+  --shell-accent-ink: #07131C;
+  --shell-accent-soft: rgba(100, 210, 255, 0.16);
+  --shell-danger: #FB7185;
+  --shell-success: #34D399;
+  --shell-warn: #F5B041;
+  --shell-shadow: 0 2px 6px rgba(0, 0, 0, 0.44),
+    0 20px 44px -14px rgba(0, 0, 0, 0.78);
+  --shell-glass: color-mix(in srgb, var(--shell-surface) 92%, transparent);
+  --shell-scrim: rgba(4, 6, 10, 0.56);
+  --shell-font-ui: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --shell-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --shell-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --shell-dur: 140ms;
+  color-scheme: dark;
+}
+
+html[data-theme="light"] {
+  --shell-bg: #F2F4F8;
+  --shell-bg-deep: #E8ECF2;
+  --shell-surface: #FFFFFF;
+  --shell-elevated: #E6EAF1;
+  --shell-hover: #DCE2EC;
+  --shell-border: rgba(15, 23, 42, 0.11);
+  --shell-divider: rgba(15, 23, 42, 0.075);
+  --shell-specular: rgba(255, 255, 255, 0.92);
+  --shell-text: #0F172A;
+  --shell-muted: #475569;
+  --shell-accent: #0284C7;
+  --shell-text-accent: #0369A1;
+  --shell-accent-ink: #FFFFFF;
+  --shell-accent-soft: rgba(2, 132, 199, 0.14);
+  --shell-danger: #DC2626;
+  --shell-success: #059669;
+  --shell-warn: #B45309;
+  --shell-shadow: 0 4px 12px rgba(15, 23, 42, 0.09),
+    0 18px 40px -12px rgba(15, 23, 42, 0.18);
+  --shell-glass: color-mix(in srgb, var(--shell-surface) 94%, transparent);
+  --shell-scrim: rgba(15, 23, 42, 0.34);
+  color-scheme: light;
+}
+
+html[data-theme="aurora"] {
+  --shell-bg: #070D16;
+  --shell-bg-deep: #050911;
+  --shell-surface: #0D1826;
+  --shell-elevated: #132236;
+  --shell-hover: #192D46;
+  --shell-border: rgba(45, 212, 191, 0.16);
+  --shell-divider: rgba(142, 197, 214, 0.11);
+  --shell-specular: rgba(236, 254, 255, 0.08);
+  --shell-text: #ECFEFF;
+  --shell-muted: #8EC5D6;
+  --shell-accent: #2DD4BF;
+  --shell-text-accent: #5EEAD4;
+  --shell-accent-ink: #04201E;
+  --shell-accent-soft: rgba(45, 212, 191, 0.16);
+  --shell-danger: #FB7185;
+  --shell-success: #34D399;
+  --shell-warn: #FBBF24;
+  --shell-shadow: 0 2px 6px rgba(2, 6, 12, 0.5),
+    0 20px 44px -14px rgba(2, 12, 22, 0.8);
+  --shell-glass: color-mix(in srgb, var(--shell-surface) 92%, transparent);
+  --shell-scrim: rgba(3, 8, 15, 0.58);
+  color-scheme: dark;
+}
+
+html[data-theme="amber"] {
+  --shell-bg: #100D0B;
+  --shell-bg-deep: #0B0907;
+  --shell-surface: #1A1612;
+  --shell-elevated: #241F1A;
+  --shell-hover: #2E2721;
+  --shell-border: rgba(245, 176, 65, 0.16);
+  --shell-divider: rgba(249, 244, 236, 0.085);
+  --shell-specular: rgba(249, 244, 236, 0.08);
+  --shell-text: #F9F4EC;
+  --shell-muted: #B9AA98;
+  --shell-accent: #F5B041;
+  --shell-text-accent: #F5B041;
+  --shell-accent-ink: #1C1305;
+  --shell-accent-soft: rgba(245, 176, 65, 0.16);
+  --shell-danger: #FB7185;
+  --shell-success: #4ADE80;
+  --shell-warn: #FBBF24;
+  --shell-shadow: 0 2px 6px rgba(0, 0, 0, 0.48),
+    0 20px 44px -14px rgba(0, 0, 0, 0.8);
+  --shell-glass: color-mix(in srgb, var(--shell-surface) 93%, transparent);
+  --shell-scrim: rgba(10, 7, 5, 0.6);
+  color-scheme: dark;
+}
+
+html[data-theme="crimson"] {
+  --shell-bg: #110A0E;
+  --shell-bg-deep: #0C070A;
+  --shell-surface: #1D1118;
+  --shell-elevated: #281822;
+  --shell-hover: #331F2C;
+  --shell-border: rgba(244, 114, 182, 0.17);
+  --shell-divider: rgba(253, 242, 248, 0.085);
+  --shell-specular: rgba(253, 242, 248, 0.08);
+  --shell-text: #FDF2F8;
+  --shell-muted: #CE9FB6;
+  --shell-accent: #F472B6;
+  --shell-text-accent: #F472B6;
+  --shell-accent-ink: #250817;
+  --shell-accent-soft: rgba(244, 114, 182, 0.16);
+  --shell-danger: #FDA4AF;
+  --shell-success: #4ADE80;
+  --shell-warn: #FBBF24;
+  --shell-shadow: 0 2px 6px rgba(0, 0, 0, 0.5),
+    0 20px 44px -14px rgba(10, 2, 6, 0.82);
+  --shell-glass: color-mix(in srgb, var(--shell-surface) 93%, transparent);
+  --shell-scrim: rgba(10, 4, 8, 0.6);
+  color-scheme: dark;
+}
+
+html[data-theme="paper"] {
+  --shell-bg: #F1ECE4;
+  --shell-bg-deep: #E8E1D6;
+  --shell-surface: #FCFAF6;
+  --shell-elevated: #E5DED3;
+  --shell-hover: #DAD1C3;
+  --shell-border: rgba(28, 25, 23, 0.12);
+  --shell-divider: rgba(28, 25, 23, 0.085);
+  --shell-specular: rgba(255, 255, 255, 0.88);
+  --shell-text: #1C1917;
+  --shell-muted: #57534E;
+  --shell-accent: #B45309;
+  --shell-text-accent: #9A3412;
+  --shell-accent-ink: #FFFFFF;
+  --shell-accent-soft: rgba(180, 83, 9, 0.14);
+  --shell-danger: #B91C1C;
+  --shell-success: #15803D;
+  --shell-warn: #9A3412;
+  --shell-shadow: 0 4px 12px rgba(41, 37, 36, 0.1),
+    0 16px 36px -12px rgba(41, 37, 36, 0.18);
+  --shell-glass: color-mix(in srgb, var(--shell-surface) 95%, transparent);
+  --shell-scrim: rgba(28, 25, 23, 0.36);
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+button,
+input {
+  font-family: inherit;
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--shell-accent);
+  outline-offset: 1px;
+}
+
+/* Studio Theme Orb Swatches (shared between topbar quick-orb and menu 7-orb strip) */
+.orb-dot {
+  display: inline-block;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--shell-text) 24%, transparent);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.22);
+}
+
+.orb-system {
+  background: linear-gradient(135deg, #0B0D12 50%, #F2F4F8 50%);
+}
+.orb-dark {
+  background: radial-gradient(circle at 32% 28%, #64D2FF 0%, #13161E 58%, #0B0D12 100%);
+}
+.orb-light {
+  background: radial-gradient(circle at 32% 28%, #FFFFFF 0%, #E6EAF1 62%, #0284C7 100%);
+}
+.orb-aurora {
+  background: radial-gradient(circle at 32% 28%, #2DD4BF 0%, #0D1826 65%, #070D16 100%);
+}
+.orb-amber {
+  background: radial-gradient(circle at 32% 28%, #F5B041 0%, #1A1612 65%, #100D0B 100%);
+}
+.orb-crimson {
+  background: radial-gradient(circle at 32% 28%, #F472B6 0%, #1D1118 65%, #110A0E 100%);
+}
+.orb-paper {
+  background: radial-gradient(circle at 32% 28%, #FCFAF6 0%, #E5DED3 60%, #B45309 100%);
+}
+
+/* Live Space Status Indicator */
+.space-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--shell-muted);
+  transition: background-color var(--shell-dur) var(--shell-ease),
+    box-shadow var(--shell-dur) var(--shell-ease);
+}
+
+.space-dot[data-status="planning"] {
+  background: #64D2FF;
+  box-shadow: 0 0 8px rgba(100, 210, 255, 0.72);
+  animation: cairn-pulse 1.6s ease-in-out infinite;
+}
+
+.space-dot[data-status="acting"] {
+  background: #34D399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.72);
+  animation: cairn-pulse 1.15s ease-in-out infinite;
+}
+
+.space-dot[data-status="handoff"] {
+  background: #F5B041;
+  box-shadow: 0 0 9px rgba(245, 176, 65, 0.78);
+  animation: cairn-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes cairn-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.24);
+    opacity: 0.72;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

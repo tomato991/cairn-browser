@@ -44,6 +44,7 @@ async function makeDeps(overrides = {}, env = {}) {
     findChrome: () =>
       "/home/u/.cache/puppeteer/chrome/linux-152.0.7977.75/chrome-linux64/chrome",
     findBundledChrome: () => undefined,
+    findNativeShell: () => null,
     chromeVersionText: () => "Google Chrome for Testing 152.0.7977.75",
     themeDir: () =>
       "/home/u/.cache/puppeteer/chrome/linux-152.0.7977.75/assets/chrome-theme",
@@ -189,7 +190,7 @@ test("theme check loads via CDP on official Chrome >= 137 and bundled fallback i
     /theme extension will load via CDP Extensions\.loadUnpacked/,
   );
   assert.deepEqual(summarizeDoctor(official, { strict: true }).summary, {
-    ok: 19,
+    ok: 20,
     warn: 0,
     fail: 0,
   });
@@ -258,8 +259,8 @@ async function closedPort() {
   return port;
 }
 
-test("Phase 6 doctor exports 19 checks and structured DoctorReport metadata", async () => {
-  assert.equal(DOCTOR_CHECK_NAMES.length, 19);
+test("Phase 6 doctor exports 20 checks and structured DoctorReport metadata", async () => {
+  assert.equal(DOCTOR_CHECK_NAMES.length, 20);
   for (const name of [
     "cairn-version",
     "worker-spa-bundle",
@@ -268,6 +269,7 @@ test("Phase 6 doctor exports 19 checks and structured DoctorReport metadata", as
     "external-proc",
     "diff-baseline-store",
     "bot-interstitial-escalation",
+    "shell-runtime",
   ]) {
     assert.ok(DOCTOR_CHECK_NAMES.includes(name), `missing check ${name}`);
   }
@@ -277,7 +279,7 @@ test("Phase 6 doctor exports 19 checks and structured DoctorReport metadata", as
   assert.equal(report.hostProtocol, HOST_VERSION);
   assert.equal(report.strict, false);
   assert.equal(report.status, "ok");
-  assert.deepEqual(report.summary, { ok: 19, warn: 0, fail: 0 });
+  assert.deepEqual(report.summary, { ok: 20, warn: 0, fail: 0 });
 
   const made = await makeDeps();
   const stdout = sink();
@@ -296,7 +298,7 @@ test("Phase 6 doctor exports 19 checks and structured DoctorReport metadata", as
     assert.equal(parsed.version, CAIRN_VERSION);
     assert.equal(parsed.hostProtocol, HOST_VERSION);
     assert.equal(parsed.strict, true);
-    assert.deepEqual(parsed.summary, { ok: 19, warn: 0, fail: 0 });
+    assert.deepEqual(parsed.summary, { ok: 20, warn: 0, fail: 0 });
   } finally {
     await made.cleanup();
   }
@@ -595,7 +597,7 @@ test("runDoctor --strict returns exit code 1 on warnings and updates summary cou
     assert.equal(warnCode, 0);
     const warnParsed = JSON.parse(warnOut.text);
     assert.equal(warnParsed.status, "warn");
-    assert.deepEqual(warnParsed.summary, { ok: 18, warn: 1, fail: 0 });
+    assert.deepEqual(warnParsed.summary, { ok: 19, warn: 1, fail: 0 });
     assert.match(warnErr.text, /warn: host:/);
 
     const strictCode = await runDoctor({
@@ -610,7 +612,7 @@ test("runDoctor --strict returns exit code 1 on warnings and updates summary cou
     const strictParsed = JSON.parse(strictOut.text);
     assert.equal(strictParsed.status, "fail");
     assert.equal(strictParsed.strict, true);
-    assert.deepEqual(strictParsed.summary, { ok: 18, warn: 0, fail: 1 });
+    assert.deepEqual(strictParsed.summary, { ok: 19, warn: 0, fail: 1 });
     assert.match(strictErr.text, /fail: host:/);
   } finally {
     await made.cleanup();
@@ -654,7 +656,7 @@ test("CAIRN_* and EGO_* env variables are compatible with CAIRN_* precedence", a
   });
 });
 
-test("scripts/doctor-linux.mjs reports cairnVersion, hostProtocol, workerSpaBundle, engines, and 19 checks", async () => {
+test("scripts/doctor-linux.mjs reports cairnVersion, hostProtocol, workerSpaBundle, engines, and 20 checks", async () => {
   const made = await makeDeps();
   try {
     const value = await linuxDoctorScriptReport({
@@ -664,7 +666,7 @@ test("scripts/doctor-linux.mjs reports cairnVersion, hostProtocol, workerSpaBund
     assert.equal(value.cairnVersion, CAIRN_VERSION);
     assert.equal(value.hostProtocol, HOST_VERSION);
     assert.equal(value.workerSpaBundle, true);
-    assert.equal(value.checks.length, 19);
+    assert.equal(value.checks.length, 20);
     assert.equal(value.engines.fastHttp.builtIn, true);
     assert.equal(value.engines.workerSpa.status, "ok");
     assert.equal(value.engines.remoteCdp.status, "ok");
@@ -782,4 +784,29 @@ test("bot-interstitial-escalation performs fast in-memory self-check", async () 
   );
   assert.equal(escalation.status, "ok");
   assert.match(escalation.detail, /adaptive escalation self-check ready/);
+});
+
+test("shell-runtime reports native shell when detected and stays ok on Chrome fallback", async () => {
+  const fallback = await collect(
+    { findNativeShell: () => null },
+    { DISPLAY: ":1" },
+  );
+  const fbCheck = fallback.find((c) => c.name === "shell-runtime");
+  assert.equal(fbCheck.status, "ok");
+  assert.match(fbCheck.detail, /falling back to Chrome/);
+  assert.match(fbCheck.detail, /--gtk-version=[34]/);
+
+  const detected = await collect(
+    {
+      findNativeShell: () => ({
+        binary: "/opt/cairn/shell/electron",
+        appDir: "/opt/cairn/shell/app",
+      }),
+    },
+    { DISPLAY: ":1" },
+  );
+  const detCheck = detected.find((c) => c.name === "shell-runtime");
+  assert.equal(detCheck.status, "ok");
+  assert.match(detCheck.detail, /cairn-shell detected/);
+  assert.match(detCheck.detail, /mode=native/);
 });
