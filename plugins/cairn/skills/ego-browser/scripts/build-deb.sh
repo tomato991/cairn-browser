@@ -16,8 +16,20 @@
 # Set CAIRN_DEB_COMPAT_ALIAS=1 for the pre-split behavior: build only the main
 # package and ship /usr/bin/ego-browser as a symlink inside it.
 #
-# Requires Node.js 22+ with npm, dpkg-deb, and a Chrome/Chromium at runtime.
-# The package bundles its own Node runtime, so the target needs no system node.
+# Requires Node.js 22+ with npm, python3, and dpkg-deb (plus curl, unzip, and
+# sha256sum when downloading Chromium into the cache).
+# By default the package bundles Node.js 22 and pinned open-source Chromium
+# 141.0.7390.37 (r1194, BSD-3-Clause) under /opt/cairn, so the target needs
+# neither system Node.js nor a host Chrome/Chromium browser.
+#
+# Chromium bundling options (env):
+#   CAIRN_BUNDLE_CHROME=1|0|<dir>      1/auto (default) bundles r1194; 0 skips
+#                                      Chromium; <dir> bundles local browser dir
+#   CAIRN_BUNDLE_CHROME_TRIM_LOCALES=1|0  keep en-US/en-GB/zh-CN/zh-TW/ja/ko (1)
+#   CAIRN_CHROMIUM_REV / CAIRN_CHROMIUM_VERSION / CAIRN_CHROMIUM_SHA256
+#   CAIRN_CHROMIUM_URL / CAIRN_CHROMIUM_CACHE_DIR
+#   CAIRN_ALLOW_BUNDLED_CFT=0|1        refuse Chrome for Testing unless 1
+#   CAIRN_DEB_ZLEVEL=3                 xz compression level when bundling Chromium
 
 set -eu
 
@@ -29,8 +41,28 @@ NODE_BIN=${CAIRN_NODE_BIN:-${EGO_NODE_BIN:-$NODE_SRC/bin/node}}
 PACKAGE_JSON="$PKG_DIR/package.json"
 COMPAT_ALIAS=${CAIRN_DEB_COMPAT_ALIAS:-${EGO_DEB_COMPAT_ALIAS:-0}}
 BUILD_COMPAT=${CAIRN_DEB_BUILD_COMPAT:-${EGO_DEB_BUILD_COMPAT:-0}}
+BUNDLE_CHROME=${CAIRN_BUNDLE_CHROME:-${EGO_BUNDLE_CHROME:-1}}
+CHROMIUM_REV=${CAIRN_CHROMIUM_REV:-1194}
+CHROMIUM_VERSION=${CAIRN_CHROMIUM_VERSION:-141.0.7390.37}
+CHROMIUM_SHA256=${CAIRN_CHROMIUM_SHA256:-5ad70cf662e7090354edbe84e1a01ac531fd217f37f5001f0d2efbe0d152b396}
+CHROMIUM_CACHE_DIR=${CAIRN_CHROMIUM_CACHE_DIR:-$HOME/.cache/cairn/chromium-${CHROMIUM_REV}}
+CHROMIUM_TRIM_LOCALES=${CAIRN_BUNDLE_CHROME_TRIM_LOCALES:-1}
+ALLOW_BUNDLED_CFT=${CAIRN_ALLOW_BUNDLED_CFT:-0}
+DEB_ZLEVEL=${CAIRN_DEB_ZLEVEL:-3}
 ICON_SVG="$REPO_DIR/docs/assets/cairn.svg"
 ASSETS_DIR="$REPO_DIR/package/cairn/assets"
+WORK=
+CACHE_TMP=
+
+cleanup() {
+	if [ -n "$WORK" ]; then
+		rm -rf "$WORK"
+	fi
+	if [ -n "$CACHE_TMP" ]; then
+		rm -rf "$CACHE_TMP"
+	fi
+}
+trap cleanup EXIT INT TERM
 
 log() {
 	printf '%s\n' "$*" >&2
@@ -39,6 +71,80 @@ log() {
 die() {
 	log "error: $*"
 	exit 1
+}
+
+download_chromium() {
+	zip_dest=$1
+	if [ -n "${CAIRN_CHROMIUM_URL:-}" ]; then
+		log "Downloading Chromium from CAIRN_CHROMIUM_URL ..."
+		curl -fSL --retry 3 "$CAIRN_CHROMIUM_URL" -o "$zip_dest" ||
+			die "failed to download Chromium from $CAIRN_CHROMIUM_URL"
+		return 0
+	fi
+	npmmirror_url="https://registry.npmmirror.com/-/binary/playwright/builds/chromium/${CHROMIUM_REV}/chromium-linux.zip"
+	playwright_url="https://cdn.playwright.dev/builds/chromium/${CHROMIUM_REV}/chromium-linux.zip"
+	log "Downloading Chromium r${CHROMIUM_REV} from npmmirror ..."
+	if curl -fSL --retry 3 "$npmmirror_url" -o "$zip_dest"; then
+		return 0
+	fi
+	rm -f "$zip_dest"
+	log "Retrying npmmirror download with --noproxy '*' ..."
+	if curl -fSL --retry 3 --noproxy '*' "$npmmirror_url" -o "$zip_dest"; then
+		return 0
+	fi
+	rm -f "$zip_dest"
+	log "Downloading Chromium r${CHROMIUM_REV} from cdn.playwright.dev ..."
+	if curl -fSL --retry 3 "$playwright_url" -o "$zip_dest"; then
+		return 0
+	fi
+	rm -f "$zip_dest"
+	die "failed to download Chromium r${CHROMIUM_REV} from npmmirror and cdn.playwright.dev"
+}
+
+ensure_cached_chromium() {
+	cache_chrome_dir="$CHROMIUM_CACHE_DIR/chrome-linux"
+	if [ -x "$cache_chrome_dir/chrome" ]; then
+		return 0
+	fi
+	if [ "$CHROMIUM_REV" != "1194" ] && [ -z "${CAIRN_CHROMIUM_SHA256:-}" ]; then
+		die "CAIRN_CHROMIUM_SHA256 is required when CAIRN_CHROMIUM_REV != 1194 (or set CAIRN_CHROMIUM_SHA256=skip)"
+	fi
+	command -v curl >/dev/null 2>&1 || die "curl is required to download Chromium"
+	command -v unzip >/dev/null 2>&1 || die "unzip is required to extract Chromium"
+	if [ "$CHROMIUM_SHA256" != "skip" ]; then
+		command -v sha256sum >/dev/null 2>&1 ||
+			die "sha256sum is required to verify Chromium archive"
+	fi
+
+	mkdir -p "$CHROMIUM_CACHE_DIR"
+	CACHE_TMP=$(mktemp -d "$CHROMIUM_CACHE_DIR/.tmp.XXXXXX")
+	zip_path="$CACHE_TMP/chromium-linux.zip"
+	download_chromium "$zip_path"
+
+	if [ "$CHROMIUM_SHA256" != "skip" ]; then
+		actual_sha256=$(sha256sum "$zip_path" | cut -d' ' -f1)
+		[ "$actual_sha256" = "$CHROMIUM_SHA256" ] ||
+			die "Chromium archive SHA-256 mismatch: expected $CHROMIUM_SHA256, got $actual_sha256"
+	fi
+
+	mkdir -p "$CACHE_TMP/extract"
+	unzip -q "$zip_path" -d "$CACHE_TMP/extract" ||
+		die "failed to extract Chromium archive"
+	extracted_dir=
+	if [ -d "$CACHE_TMP/extract/chrome-linux" ]; then
+		extracted_dir="$CACHE_TMP/extract/chrome-linux"
+	elif [ -d "$CACHE_TMP/extract/chrome-linux64" ]; then
+		extracted_dir="$CACHE_TMP/extract/chrome-linux64"
+	else
+		die "unexpected Chromium archive layout (expected chrome-linux or chrome-linux64)"
+	fi
+	[ -x "$extracted_dir/chrome" ] ||
+		die "extracted Chromium is missing executable chrome binary"
+
+	rm -rf "$cache_chrome_dir"
+	mv "$extracted_dir" "$cache_chrome_dir"
+	rm -rf "$CACHE_TMP"
+	CACHE_TMP=
 }
 
 [ -x "$NODE_BIN" ] || die "Node.js 22+ not found at $NODE_BIN; set CAIRN_NODE_BIN"
@@ -52,6 +158,28 @@ done
 command -v python3 >/dev/null 2>&1 ||
 	die "python3 is required to read the package version"
 command -v dpkg-deb >/dev/null 2>&1 || die "dpkg-deb is required"
+
+CHROME_SRC=
+CHROME_VERSION_LABEL=
+CHROME_REV_LABEL=
+case "$BUNDLE_CHROME" in
+0)
+	;;
+1 | auto)
+	ensure_cached_chromium
+	CHROME_SRC="$CHROMIUM_CACHE_DIR/chrome-linux"
+	CHROME_VERSION_LABEL="$CHROMIUM_VERSION"
+	CHROME_REV_LABEL="r${CHROMIUM_REV}"
+	;;
+*)
+	[ -d "$BUNDLE_CHROME" ] ||
+		die "CAIRN_BUNDLE_CHROME path is not a directory: $BUNDLE_CHROME"
+	[ -x "$BUNDLE_CHROME/chrome" ] ||
+		die "CAIRN_BUNDLE_CHROME directory does not contain executable chrome: $BUNDLE_CHROME/chrome"
+	CHROME_SRC=$(CDPATH= cd -- "$BUNDLE_CHROME" && pwd)
+	CHROME_REV_LABEL="custom"
+	;;
+esac
 
 DEFAULT_VERSION=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$PACKAGE_JSON")
 VERSION=${CAIRN_DEB_VERSION:-${EGO_DEB_VERSION:-$DEFAULT_VERSION}}
@@ -67,7 +195,6 @@ log "Building Cairn ($("$NODE_BIN" --version)) ..."
 	die "dist/out/worker-spa-runtime.js is missing"
 
 WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT INT TERM
 PKG="$WORK/pkg"
 
 mkdir -p "$PKG/opt/cairn/lib" \
@@ -91,6 +218,42 @@ fi
 if [ -d "$PKG/opt/cairn/lib/out/bin" ]; then
 	chmod 0755 "$PKG/opt/cairn/lib/out/bin"
 	find "$PKG/opt/cairn/lib/out/bin" -type f -exec chmod 0755 {} +
+fi
+BUNDLED_VER=
+if [ -n "$CHROME_SRC" ]; then
+	log "Staging Chromium ($CHROME_SRC) ..."
+	cp -a "$CHROME_SRC" "$PKG/opt/cairn/chrome"
+	[ -x "$PKG/opt/cairn/chrome/chrome" ] ||
+		die "staged Chromium binary is missing or not executable: $PKG/opt/cairn/chrome/chrome"
+	BUNDLED_VER=$("$PKG/opt/cairn/chrome/chrome" --version 2>/dev/null || true)
+	BUNDLED_VER=$(printf '%s' "$BUNDLED_VER" | tr -d '\r' | sed 's/[[:space:]]*$//')
+	if [ "$ALLOW_BUNDLED_CFT" != "1" ] &&
+		printf '%s' "$BUNDLED_VER" | grep -qi 'Chrome for Testing'; then
+		die "refusing to bundle Chrome for Testing ($BUNDLED_VER) because it displays a non-dismissible testing infobar; use open-source Chromium or set CAIRN_ALLOW_BUNDLED_CFT=1"
+	fi
+	if [ "$CHROMIUM_TRIM_LOCALES" = "1" ] && [ -d "$PKG/opt/cairn/chrome/locales" ]; then
+		for locale_file in "$PKG/opt/cairn/chrome/locales"/*.pak "$PKG/opt/cairn/chrome/locales"/*.pak.info; do
+			[ -e "$locale_file" ] || continue
+			case "$(basename "$locale_file")" in
+			en-US.pak | en-US.pak.info | en-GB.pak | en-GB.pak.info | zh-CN.pak | zh-CN.pak.info | zh-TW.pak | zh-TW.pak.info | ja.pak | ja.pak.info | ko.pak | ko.pak.info)
+				;;
+			*)
+				rm -f "$locale_file"
+				;;
+			esac
+		done
+	fi
+	if [ -z "$CHROME_VERSION_LABEL" ]; then
+		CHROME_VERSION_LABEL=${BUNDLED_VER:-custom}
+	fi
+	cat >"$PKG/opt/cairn/chrome/BUILD_INFO" <<BUILD_INFO
+version=$CHROME_VERSION_LABEL
+revision=$CHROME_REV_LABEL
+detected_version=$BUNDLED_VER
+trimmed_locales=$CHROMIUM_TRIM_LOCALES
+BUILD_INFO
+	chmod -R u+rwX,go+rX,go-w "$PKG/opt/cairn/chrome"
+	chmod 0755 "$PKG/opt/cairn/chrome/chrome"
 fi
 cp "$ICON_SVG" "$PKG/usr/share/icons/hicolor/scalable/apps/cairn.svg"
 for icon_size in 128 256 512; do
@@ -193,11 +356,65 @@ License: MIT
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  SOFTWARE.
 COPYRIGHT
+if [ -n "$CHROME_SRC" ]; then
+	cat >>"$PKG/usr/share/doc/cairn/copyright" <<'CHROMIUM_COPYRIGHT'
+
+Files: opt/cairn/chrome/*
+Copyright: The Chromium Authors
+License: BSD-3-Clause
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions are
+ met:
+ .
+    * Redistributions of source code must retain the above copyright
+ notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above
+ copyright notice, this list of conditions and the following disclaimer
+ in the documentation and/or other materials provided with the
+ distribution.
+    * Neither the name of Google Inc. nor the names of its
+ contributors may be used to endorse or promote products derived from
+ this software without specific prior written permission.
+ .
+ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+ A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+ OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+ SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+ LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+ (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+CHROMIUM_COPYRIGHT
+fi
 gzip -9n -c "$PKG/usr/share/doc/cairn/copyright" \
 	>"$PKG/usr/share/doc/cairn/copyright.gz"
 
 INSTALLED_SIZE=$(du -sk "$PKG" | cut -f1)
-cat >"$PKG/DEBIAN/control" <<CONTROL
+if [ -n "$CHROME_SRC" ]; then
+	BUNDLED_DESC_VER=${BUNDLED_VER:-Chromium $CHROMIUM_VERSION}
+	cat >"$PKG/DEBIAN/control" <<CONTROL
+Package: cairn
+Version: $VERSION
+Architecture: amd64
+Maintainer: tomato <tomatofrank99@gmail.com>
+Installed-Size: $INSTALLED_SIZE
+Section: utils
+Priority: optional
+Depends: libc6 (>= 2.31), ca-certificates, libasound2t64 | libasound2, libatk1.0-0t64 | libatk1.0-0, libatk-bridge2.0-0t64 | libatk-bridge2.0-0, libcups2t64 | libcups2, libdbus-1-3, libdrm2, libexpat1, libgbm1, libglib2.0-0t64 | libglib2.0-0, libnspr4, libnss3, libpango-1.0-0, libcairo2, libx11-6, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2, libxcb1, xdg-utils, fonts-liberation | fonts-dejavu-core
+Homepage: https://github.com/tomato991/cairn-browser
+Description: Cairn, a Linux-native AI agent browser runtime and Chrome/CDP host
+ cairn drives Chrome over the Chrome DevTools Protocol for AI agents,
+ exposing a compact snapshot/ref workflow with task spaces and site skills.
+ .
+ This package bundles its own Node.js 22 runtime, the harness build, and
+ Chromium ($BUNDLED_DESC_VER) under /opt/cairn, so it requires neither
+ system Node.js nor a host Chrome/Chromium browser.
+CONTROL
+else
+	cat >"$PKG/DEBIAN/control" <<CONTROL
 Package: cairn
 Version: $VERSION
 Architecture: amd64
@@ -216,18 +433,23 @@ Description: Cairn, a Linux-native AI agent browser runtime and Chrome/CDP host
  under /opt/cairn, so it does not depend on the system Node.js.
  Chrome or Chromium is required at runtime and is not bundled.
 CONTROL
+fi
 
 cat >"$PKG/DEBIAN/postinst" <<'POSTINST'
 #!/bin/sh
 set -e
 
 found=
-for name in google-chrome google-chrome-stable chromium chromium-browser; do
-	if command -v "$name" >/dev/null 2>&1; then
-		found=$name
-		break
-	fi
-done
+if [ -x /opt/cairn/chrome/chrome ]; then
+	found=/opt/cairn/chrome/chrome
+else
+	for name in google-chrome google-chrome-stable chromium chromium-browser; do
+		if command -v "$name" >/dev/null 2>&1; then
+			found=$name
+			break
+		fi
+	done
+fi
 
 if [ -z "$found" ]; then
 	printf '%s\n' \
@@ -273,7 +495,11 @@ POSTRM
 chmod 0755 "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/prerm" "$PKG/DEBIAN/postrm"
 
 mkdir -p "$(dirname "$OUT")"
-dpkg-deb --build --root-owner-group "$PKG" "$OUT" >/dev/null
+if [ -n "$CHROME_SRC" ]; then
+	dpkg-deb -Zxz -z"$DEB_ZLEVEL" --build --root-owner-group "$PKG" "$OUT" >/dev/null
+else
+	dpkg-deb --build --root-owner-group "$PKG" "$OUT" >/dev/null
+fi
 log "Built $OUT ($(du -h "$OUT" | cut -f1))"
 
 if [ "$COMPAT_ALIAS" != "1" ] && [ "$BUILD_COMPAT" = "1" ]; then
