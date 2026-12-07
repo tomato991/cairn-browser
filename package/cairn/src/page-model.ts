@@ -227,6 +227,7 @@ type TaskSpaceDescriptor = {
   createdBy?: string;
   ownership?: string;
   recentTabTitles?: string[];
+  persistAuth?: boolean | string;
 };
 
 /**
@@ -504,10 +505,31 @@ export type PageBatchResult = {
   error?: string;
 };
 
-type WaitForControlOptions = {
+export type HandOffOptions = {
+  reason?: string;
+  actionLabel?: string;
+  timeoutMs?: number;
+};
+
+export type WaitForControlOptions = {
   interval?: number;
   timeout?: number;
+  timeoutMs?: number;
 };
+
+export type WaitForControlResult =
+  | {
+      resumed: true;
+      resolution: "user_handed_back";
+      url?: string;
+      elapsedMs: number;
+    }
+  | {
+      resumed: false;
+      resolution: "user_cancelled" | "timeout";
+      url?: string;
+      elapsedMs: number;
+    };
 
 type FinishOptions = {
   keep: "all" | string[];
@@ -647,7 +669,11 @@ type PageModelServices = {
   createTab(url: string): Promise<string>;
   listTabs(): Promise<RuntimeTab[]>;
   probeAgentControl(): Promise<boolean>;
-  handOffTaskSpace(): Promise<void>;
+  handOffTaskSpace(options?: HandOffOptions): Promise<void>;
+  waitForHandoff?(options?: {
+    spaceId?: number;
+    timeoutMs?: number;
+  }): Promise<WaitForControlResult>;
   completeTaskSpace(): Promise<void>;
   checkTaskSpaceCompletion?(): Promise<void>;
   closeTaskSpace(): Promise<void>;
@@ -1233,12 +1259,16 @@ const baseDefaultServices: Omit<PageModelServices, "ledger" | "pageBudget"> = {
       browserEgo().snapshot({ maxResultLength: 1 }),
     );
   },
-  async handOffTaskSpace() {
+  async handOffTaskSpace(options) {
     const ego = browserEgo();
     if (typeof ego.handOffTaskSpace !== "function") {
       throw new Error("task.handOff requires ego.handOffTaskSpace");
     }
-    await invokeEgo("task.handOff", () => ego.handOffTaskSpace());
+    await invokeEgo("task.handOff", () =>
+      options === undefined
+        ? ego.handOffTaskSpace()
+        : ego.handOffTaskSpace(options),
+    );
   },
   async checkTaskSpaceCompletion() {
     const ego = globalThis.ego;
@@ -1555,39 +1585,142 @@ class TaskSpace {
   }
 
   /** Wait until this space is controllable without taking control from the user. */
-  async waitForControl(options: WaitForControlOptions = {}): Promise<void> {
+  async waitForControl(
+    options: WaitForControlOptions = {},
+  ): Promise<WaitForControlResult> {
     validatePublicApiOptions("TaskSpace.waitForControl", options);
+    const startedAt = this.#services.now();
+    const nativeWaitForHandoff = this.#services.waitForHandoff;
+    const ego = (
+      globalThis as {
+        ego?: { waitForHandoff?: (waitOpts?: unknown) => unknown };
+      }
+    ).ego;
+
+    if (
+      typeof nativeWaitForHandoff === "function" ||
+      typeof ego?.waitForHandoff === "function"
+    ) {
+      const effectiveTimeoutMs = options.timeoutMs ?? options.timeout;
+      const waitOptions = {
+        spaceId: this.id,
+        ...(effectiveTimeoutMs !== undefined
+          ? { timeoutMs: effectiveTimeoutMs }
+          : {}),
+      };
+      // Run outside gate.withSpace so a long user wait does not block
+      // unrelated spaces or takeOverTaskSpace on the process-wide FIFO.
+      const raw =
+        typeof nativeWaitForHandoff === "function"
+          ? await nativeWaitForHandoff(waitOptions)
+          : await invokeEgo("task.waitForControl", () =>
+              ego!.waitForHandoff!(waitOptions),
+            );
+      const outcome = normalizeWaitForControlResult(
+        raw,
+        Math.max(0, this.#services.now() - startedAt),
+      );
+      if (outcome.resumed) {
+        await this.#invalidateSpaceCaches();
+      }
+      return outcome;
+    }
+
     const intervalMs = options.interval ?? CONTROL_POLL_INTERVAL_MS;
-    const timeoutMs = options.timeout ?? CONTROL_WAIT_TIMEOUT_MS;
-    const deadline = this.#services.now() + timeoutMs;
+    const hasTimeoutMs = options.timeoutMs !== undefined;
+    const timeoutMs =
+      options.timeoutMs ?? options.timeout ?? CONTROL_WAIT_TIMEOUT_MS;
+    const deadline = startedAt + timeoutMs;
 
     while (true) {
       const available = await this.#services.gate.withSpace(this.id, () =>
         this.#services.probeAgentControl(),
       );
-      if (available) return;
+      if (available) {
+        await this.#invalidateSpaceCaches();
+        return {
+          resumed: true,
+          resolution: "user_handed_back",
+          elapsedMs: Math.max(0, this.#services.now() - startedAt),
+        };
+      }
 
-      const remainingMs = deadline - this.#services.now();
+      const now = this.#services.now();
+      const remainingMs = deadline - now;
       if (remainingMs <= 0) {
-        throw new Error(`task.waitForControl timed out after ${timeoutMs}ms`);
+        if (!hasTimeoutMs) {
+          throw new Error(`task.waitForControl timed out after ${timeoutMs}ms`);
+        }
+        return {
+          resumed: false,
+          resolution: "timeout",
+          elapsedMs: Math.max(0, now - startedAt),
+        };
       }
       await this.#services.sleep(Math.min(intervalMs, remainingMs));
     }
   }
 
   /** Give control of this task space to the user while keeping Page state. */
-  async handOff(): Promise<void> {
+  async handOff(options?: HandOffOptions): Promise<void> {
+    if (options !== undefined) {
+      validatePublicApiOptions("TaskSpace.handOff", options);
+    }
     await this.#services.gate.withSpace(this.spaceId, async () => {
-      await this.#reconcilePages();
+      const { ledger, tabs } = await this.#reconcilePages();
       await this.#services.ledger.beginUserControl(this.spaceId);
       try {
-        await this.#services.handOffTaskSpace();
+        if (options === undefined) {
+          await this.#services.handOffTaskSpace();
+        } else {
+          await this.#services.handOffTaskSpace(options);
+        }
         this.#stopBackgroundPageDiscovery();
+        this.#invalidateTargets([
+          ...tabs.map((tab) => tab.targetId),
+          ...Object.values(ledger.pages).map((page) => page.targetId),
+          ...Object.keys(ledger.unmanagedTargets),
+          ...ledger.retainedTargets,
+          this.#userPage?.targetId,
+        ]);
       } catch (error) {
         await this.#services.ledger.cancelUserControl(this.spaceId);
         throw error;
       }
     });
+  }
+
+  async #invalidateSpaceCaches(): Promise<void> {
+    const ledger =
+      typeof this.#services.ledger.read === "function"
+        ? await this.#services.ledger.read(this.id)
+        : undefined;
+    this.#invalidateTargets([
+      ...(ledger
+        ? [
+            ...Object.values(ledger.pages).map((page) => page.targetId),
+            ...Object.keys(ledger.unmanagedTargets),
+            ...ledger.retainedTargets,
+          ]
+        : []),
+      this.#userPage?.targetId,
+    ]);
+  }
+
+  #invalidateTargets(targetIds: Iterable<string | undefined>): void {
+    const seen = new Set<string>();
+    for (const targetId of targetIds) {
+      if (
+        typeof targetId !== "string" ||
+        targetId.length === 0 ||
+        seen.has(targetId)
+      ) {
+        continue;
+      }
+      seen.add(targetId);
+      this.#services.invalidateSession(targetId);
+      this.#services.pageRefs.clear(targetId);
+    }
   }
 
   /** Finish the task with an explicit managed-Page retention policy. */
@@ -6617,4 +6750,43 @@ function compactPageTitle(value: string): string {
 function configuredPageBudget(): number {
   const configured = Number(process.env.EGO_BROWSER_PAGE_BUDGET || 8);
   return Number.isInteger(configured) && configured > 0 ? configured : 8;
+}
+
+function normalizeWaitForControlResult(
+  raw: unknown,
+  fallbackElapsedMs: number,
+): WaitForControlResult {
+  if (!raw || typeof raw !== "object") {
+    throw new Error(
+      "task.waitForControl received invalid waitForHandoff result",
+    );
+  }
+  const candidate = raw as Record<string, unknown>;
+  if (typeof candidate.resumed !== "boolean") {
+    throw new Error(
+      "task.waitForControl received invalid waitForHandoff result",
+    );
+  }
+  const elapsedMs =
+    typeof candidate.elapsedMs === "number" &&
+    Number.isFinite(candidate.elapsedMs)
+      ? candidate.elapsedMs
+      : fallbackElapsedMs;
+  const url = typeof candidate.url === "string" ? candidate.url : undefined;
+  if (candidate.resumed) {
+    return {
+      resumed: true,
+      resolution: "user_handed_back",
+      ...(url !== undefined ? { url } : {}),
+      elapsedMs,
+    };
+  }
+  const resolution =
+    candidate.resolution === "user_cancelled" ? "user_cancelled" : "timeout";
+  return {
+    resumed: false,
+    resolution,
+    ...(url !== undefined ? { url } : {}),
+    elapsedMs,
+  };
 }

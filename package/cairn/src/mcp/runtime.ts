@@ -647,8 +647,15 @@ export class McpRuntime {
         return text({ handedOff: true, space: task.spaceId });
       }
       if (action === "wait_control") {
-        await task.waitForControl({ timeout: APPROVAL_TIMEOUT_MS });
-        return text({ available: true, space: task.spaceId });
+        const outcome = await task.waitForControl({
+          timeout: APPROVAL_TIMEOUT_MS,
+        });
+        const resumed = outcome ? Boolean(outcome.resumed) : true;
+        return text({
+          available: resumed,
+          ...(outcome && typeof outcome === "object" ? outcome : {}),
+          space: task.spaceId,
+        });
       }
       const locator = args.space ?? args.name ?? task.spaceId;
       const approving = action === "claim" ? claimTaskSpace : takeOverTaskSpace;
