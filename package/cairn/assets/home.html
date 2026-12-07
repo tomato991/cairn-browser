@@ -290,7 +290,7 @@
     body {
       position: relative;
       display: grid;
-      grid-template-columns: 76px 1fr;
+      grid-template-columns: 84px 1fr;
       height: 100vh;
       margin: 0;
       overflow: hidden;
@@ -490,7 +490,7 @@
     .theme-toggle {
       display: grid;
       gap: 2px;
-      width: 64px;
+      width: 72px;
       padding: 3px;
       border: 1px solid var(--glass-border);
       border-radius: 11px;
@@ -499,13 +499,13 @@
     .theme-choice {
       min-width: 0;
       width: 100%;
-      height: 30px;
+      height: 32px;
       padding: 6px 2px;
       border: 0;
       border-radius: 8px;
       background: transparent;
       color: var(--muted);
-      font: 600 11px/1 var(--font-ui);
+      font: 600 13px/1 var(--font-ui);
       letter-spacing: 0;
       white-space: nowrap;
       text-align: center;
@@ -609,13 +609,13 @@
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      min-height: 36px;
+      min-height: 38px;
       padding: 4px 10px 4px 6px;
       border: 1px solid var(--glass-border);
       border-radius: 10px;
       background: var(--raised);
       color: var(--text);
-      font: 600 13px/1 var(--font-ui);
+      font: 600 14.5px/1 var(--font-ui);
       cursor: pointer;
       flex-shrink: 0;
       transition: border-color 180ms var(--ease), background-color 180ms var(--ease);
@@ -631,12 +631,12 @@
       border-radius: 6px;
     }
     .shell-version-chip {
-      padding: 2px 6px;
+      padding: 3px 7px;
       border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
       border-radius: 6px;
       background: color-mix(in srgb, var(--accent) 14%, transparent);
       color: var(--accent-text);
-      font: 600 10.5px/1 var(--font-mono);
+      font: 600 13px/1 var(--font-mono);
     }
     .shell-view-pills {
       display: inline-flex;
@@ -649,13 +649,13 @@
       flex-shrink: 0;
     }
     .shell-view-pill {
-      min-height: 28px;
-      padding: 5px 7px;
+      min-height: 32px;
+      padding: 5px 8px;
       border: 1px solid transparent;
       border-radius: 7px;
       background: transparent;
       color: var(--muted);
-      font: 600 11px/1 var(--font-ui);
+      font: 600 13.5px/1 var(--font-ui);
       white-space: nowrap;
       cursor: pointer;
       transition: color 160ms var(--ease), background-color 160ms var(--ease), border-color 160ms var(--ease);
@@ -675,7 +675,7 @@
       gap: 6px;
       flex: 1 1 240px;
       min-width: 190px;
-      min-height: 38px;
+      min-height: 44px;
       padding: 3px 4px 3px 10px;
       border: 1px solid var(--glass-border);
       border-radius: 11px;
@@ -703,12 +703,12 @@
       flex: 1 1 100px;
       min-width: 0;
       width: 100%;
-      height: 30px;
+      height: 36px;
       padding: 0 4px;
       border: 0;
       background: transparent;
       color: var(--text);
-      font: 400 13px/1.3 var(--font-ui);
+      font: 400 14.5px/1.3 var(--font-ui);
     }
     #header-url-input:focus {
       outline: none;
@@ -721,13 +721,13 @@
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
-      min-height: 30px;
-      padding: 0 11px;
+      min-height: 38px;
+      padding: 0 13px;
       border: 1px solid var(--accent-fill);
       border-radius: 8px;
       background: var(--accent-fill);
       color: var(--accent-ink);
-      font: 600 12px/1 var(--font-ui);
+      font: 600 14.5px/1 var(--font-ui);
       white-space: nowrap;
       cursor: pointer;
       transition: filter 160ms var(--ease), transform 140ms var(--ease);
@@ -757,8 +757,8 @@
       display: none;
     }
     [data-shell="browser"] #cmdk-trigger {
-      min-height: 36px;
-      padding: 0 10px;
+      min-height: 38px;
+      padding: 0 12px;
       border-radius: 10px;
     }
     .top-actions {
@@ -774,19 +774,19 @@
       justify-content: center;
       gap: 6px;
       flex-shrink: 0;
-      min-height: 36px;
-      padding: 0 9px;
+      min-height: 38px;
+      padding: 0 11px;
       border: 1px solid var(--glass-border);
       border-radius: 10px;
       background: var(--panel);
       color: var(--text);
-      font: 500 12px/1 var(--font-ui);
+      font: 500 14.5px/1 var(--font-ui);
       white-space: nowrap;
       cursor: pointer;
       transition: border-color 180ms var(--ease), background-color 180ms var(--ease), color 180ms var(--ease);
     }
     #header-theme-label {
-      max-width: 68px;
+      max-width: 96px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -825,9 +825,9 @@
       border-top: 1px solid var(--divider);
     }
     .shell-telemetry-strip .state {
-      padding: 4px 9px;
+      padding: 5px 10px;
       border-radius: 8px;
-      font-size: 11.5px;
+      font-size: 13px;
       gap: 6px;
     }
 
@@ -879,8 +879,8 @@
       -webkit-text-fill-color: transparent;
     }
     .tagline {
-      margin: 5px 0 0;
-      font-size: 14px;
+      margin: 6px 0 0;
+      font-size: 16px;
       color: var(--muted);
     }
     .top-right {
@@ -906,7 +906,7 @@
       background: var(--raised);
       color: var(--muted);
       font-family: var(--font-mono);
-      font-size: 12px;
+      font-size: 13.5px;
       line-height: 1;
     }
     .state .dot { width: 6px; height: 6px; box-shadow: none; }
@@ -916,13 +916,13 @@
       align-items: center;
       gap: 5px;
       flex-shrink: 0;
-      min-height: 28px;
-      padding: 3px 7px;
+      min-height: 34px;
+      padding: 3px 9px;
       border: 1px solid var(--glass-border);
       border-radius: 7px;
       background: var(--panel);
       color: var(--text);
-      font: 500 11.5px/1 var(--font-ui);
+      font: 500 13px/1 var(--font-ui);
       white-space: nowrap;
       cursor: pointer;
       transition: border-color 180ms var(--ease), background-color 180ms var(--ease);
@@ -948,7 +948,7 @@
       border-radius: 6px;
       background: var(--raised);
       color: var(--muted);
-      font: 600 11px/1 var(--font-mono);
+      font: 600 13px/1 var(--font-mono);
     }
 
     /* Sculpted Top-Right Three-Dot Cairn Control Menu */
@@ -959,10 +959,10 @@
       flex-shrink: 0;
     }
     .btn.icon-menu-btn {
-      min-width: 36px;
-      width: 36px;
-      min-height: 36px;
-      height: 36px;
+      min-width: 38px;
+      width: 38px;
+      min-height: 38px;
+      height: 38px;
       padding: 0;
       border-radius: 10px;
       background: var(--panel);
@@ -1004,7 +1004,7 @@
       position: absolute;
       top: calc(100% + 10px);
       right: 0;
-      width: 328px;
+      width: 344px;
       max-width: calc(100vw - 24px);
       max-height: calc(100vh - 76px);
       overflow-y: auto;
@@ -1040,13 +1040,13 @@
       padding: 2px 6px 0;
     }
     .app-menu-label {
-      font: 600 10.5px/1.2 var(--font-ui);
-      letter-spacing: 0.08em;
+      font: 600 13px/1.2 var(--font-ui);
+      letter-spacing: 0.06em;
       text-transform: uppercase;
       color: var(--muted);
     }
     .app-menu-meta {
-      font: 500 11px/1.2 var(--font-mono);
+      font: 500 13px/1.2 var(--font-mono);
       color: var(--accent-text);
     }
     .app-menu-sep {
@@ -1121,7 +1121,7 @@
     }
     .app-menu-tier-btn {
       min-width: 0;
-      min-height: 30px;
+      min-height: 34px;
       padding: 5px 6px;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -1129,7 +1129,7 @@
       border-radius: 7px;
       background: transparent;
       color: var(--muted);
-      font: 600 11px/1.1 var(--font-ui);
+      font: 600 13px/1.1 var(--font-ui);
       white-space: nowrap;
       text-align: center;
       cursor: pointer;
@@ -1157,13 +1157,13 @@
       justify-content: space-between;
       gap: 10px;
       width: 100%;
-      min-height: 34px;
-      padding: 6px 8px;
+      min-height: 38px;
+      padding: 7px 9px;
       border: 1px solid transparent;
       border-radius: 9px;
       background: transparent;
       color: var(--text);
-      font: 500 13px/1.2 var(--font-ui);
+      font: 500 14.5px/1.2 var(--font-ui);
       text-align: left;
       cursor: pointer;
       transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
@@ -1210,7 +1210,7 @@
       border-radius: 6px;
       background: var(--raised);
       color: var(--muted);
-      font: 600 10.5px/1 var(--font-mono);
+      font: 600 13px/1 var(--font-mono);
       transition: background-color 160ms var(--ease), border-color 160ms var(--ease), color 160ms var(--ease);
     }
     .app-menu-hint.is-copied {
@@ -1220,7 +1220,7 @@
     }
     .app-menu-foot {
       padding: 4px 6px 2px;
-      font: 500 11px/1.3 var(--font-mono);
+      font: 500 13px/1.3 var(--font-mono);
       color: var(--muted);
       text-align: center;
     }
@@ -1246,7 +1246,7 @@
     }
     .command-hint {
       margin: 8px 0 0;
-      font-size: 12.5px;
+      font-size: 13.5px;
       color: var(--muted);
     }
     .command:focus-within {
@@ -1258,9 +1258,9 @@
     .command label {
       display: block;
       margin-bottom: 8px;
-      font-size: 11px;
+      font-size: 13px;
       font-weight: 600;
-      letter-spacing: 0.08em;
+      letter-spacing: 0.06em;
       text-transform: uppercase;
       color: var(--muted);
     }
@@ -1274,7 +1274,7 @@
       border-radius: 11px;
       background: color-mix(in srgb, var(--bg) 72%, transparent);
       color: var(--text);
-      font: 400 14px/1.4 var(--font-ui);
+      font: 400 14.5px/1.4 var(--font-ui);
       transition: border-color 180ms var(--ease), box-shadow 180ms var(--ease);
     }
     .input-row input::placeholder { color: var(--muted); }
@@ -1295,13 +1295,13 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      min-height: 32px;
-      padding: 5px 11px;
+      min-height: 34px;
+      padding: 5px 12px;
       border: 1px solid var(--glass-border);
       border-radius: 999px;
       background: var(--raised);
       color: var(--muted);
-      font: 500 12px/1 var(--font-ui);
+      font: 500 13.5px/1 var(--font-ui);
       text-decoration: none;
       cursor: pointer;
       transition: color 160ms var(--ease), border-color 160ms var(--ease), background-color 160ms var(--ease);
@@ -1323,7 +1323,7 @@
       border-radius: 11px;
       background: var(--raised);
       color: var(--text);
-      font: 600 13px/1 var(--font-ui);
+      font: 600 14.5px/1 var(--font-ui);
       cursor: pointer;
       transition: color 180ms var(--ease), background-color 180ms var(--ease),
         border-color 180ms var(--ease), transform 180ms var(--ease);
@@ -1343,10 +1343,10 @@
       transform: translateY(-1px);
     }
     .btn-sm {
-      min-height: 34px;
-      padding: 7px 12px;
+      min-height: 38px;
+      padding: 8px 13px;
       border-radius: 8px;
-      font-size: 12px;
+      font-size: 13.5px;
     }
 
     /* Telemetry HUD */
@@ -1354,7 +1354,7 @@
     .telemetry h2,
     .section-title {
       margin: 0 0 12px;
-      font-size: 17px;
+      font-size: 18px;
       font-weight: 600;
       letter-spacing: -0.01em;
     }
@@ -1363,16 +1363,16 @@
       display: flex;
       justify-content: space-between;
       gap: 12px;
-      padding: 7px 0;
+      padding: 8px 0;
       border-bottom: 1px solid var(--divider);
       font-family: var(--font-mono);
-      font-size: 12.5px;
+      font-size: 14px;
     }
     .row:last-child { border-bottom: 0; padding-bottom: 0; }
     .row dt { color: var(--muted); }
     .row dd {
       margin: 0;
-      max-width: 190px;
+      max-width: 220px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -1411,7 +1411,7 @@
       gap: 8px;
     }
     .bento-label {
-      font-size: 12px;
+      font-size: 13px;
       font-weight: 600;
       letter-spacing: 0.04em;
       text-transform: uppercase;
@@ -1424,7 +1424,7 @@
     }
     .bento-value.accent { color: var(--accent-text); }
     .bento-foot {
-      font-size: 12.5px;
+      font-size: 13.5px;
       color: var(--muted);
       line-height: 1.4;
     }
@@ -1455,12 +1455,12 @@
       min-width: 0;
     }
     .cli-title {
-      font-size: 12px;
+      font-size: 13px;
       font-weight: 600;
       color: var(--muted);
     }
     .cli-code {
-      font: 600 13px/1.35 var(--font-mono);
+      font: 600 13.5px/1.35 var(--font-mono);
       color: var(--text);
       overflow: hidden;
       text-overflow: ellipsis;
@@ -1473,7 +1473,7 @@
       align-items: center;
       padding: 4px 9px;
       border-radius: 6px;
-      font-size: 11px;
+      font-size: 13px;
       font-weight: 600;
       line-height: 1;
       white-space: nowrap;
@@ -1516,12 +1516,12 @@
     }
     .supertools-header h3 {
       margin: 0;
-      font-size: 19px;
+      font-size: 18px;
       font-weight: 600;
     }
     .supertools-sub {
-      margin: 3px 0 0;
-      font-size: 13px;
+      margin: 4px 0 0;
+      font-size: 14px;
       color: var(--muted);
     }
     .profile-toggle {
@@ -1533,13 +1533,13 @@
       background: var(--raised);
     }
     .profile-choice {
-      min-height: 36px;
+      min-height: 38px;
       padding: 7px 14px;
       border: 0;
       border-radius: 8px;
       background: transparent;
       color: var(--muted);
-      font: 600 12.5px/1 var(--font-ui);
+      font: 600 14.5px/1 var(--font-ui);
       cursor: pointer;
       transition: background-color 180ms var(--ease), color 180ms var(--ease);
     }
@@ -1558,7 +1558,7 @@
       border: 1px solid var(--divider);
       border-radius: 13px;
       background: color-mix(in srgb, var(--raised) 58%, transparent);
-      font-size: 13px;
+      font-size: 14px;
       color: var(--muted);
     }
     .profile-summary-top {
@@ -1575,7 +1575,7 @@
       border-radius: 6px;
       background: var(--panel);
       color: var(--text);
-      font: 600 12px/1.4 var(--font-mono);
+      font: 600 13px/1.4 var(--font-mono);
     }
     .budget-track {
       height: 5px;
@@ -1652,11 +1652,11 @@
       gap: 8px;
     }
     .tool-name {
-      font: 600 13.5px/1.2 var(--font-mono);
+      font: 600 14.5px/1.2 var(--font-mono);
       color: var(--text);
     }
     .tool-desc {
-      font-size: 12.5px;
+      font-size: 13.5px;
       line-height: 1.45;
       color: var(--muted);
     }
@@ -1671,7 +1671,7 @@
       border: 1px solid var(--glass-border);
       border-radius: 13px;
       background: var(--raised);
-      font-size: 13px;
+      font-size: 14px;
     }
     .tool-detail-main {
       display: flex;
@@ -1680,12 +1680,12 @@
       min-width: 0;
     }
     .tool-detail code {
-      font: 600 12.5px/1.45 var(--font-mono);
+      font: 600 13.5px/1.45 var(--font-mono);
       color: var(--text);
       word-break: break-word;
     }
     .tool-detail-meta {
-      font-size: 12.5px;
+      font-size: 13.5px;
       color: var(--muted);
     }
 
@@ -1704,12 +1704,12 @@
       border: 1px solid var(--glass-border);
       border-radius: 6px;
       background: var(--raised);
-      font: 600 12px/1.4 var(--font-mono);
+      font: 600 13px/1.4 var(--font-mono);
       color: var(--text);
       justify-self: start;
     }
-    .tool-cat { font-size: 12px; font-weight: 500; color: var(--muted); }
-    .tool-spec { font-size: 13.5px; color: var(--muted); }
+    .tool-cat { font-size: 13px; font-weight: 500; color: var(--muted); }
+    .tool-spec { font-size: 14.5px; color: var(--muted); }
 
     /* Cinema Theme Studio */
     .studio-bar {
@@ -1793,7 +1793,7 @@
       border-radius: 6px 6px 0 0;
       background: var(--pv-toolbar);
       color: var(--pv-text);
-      font: 600 10px/1 var(--font-ui);
+      font: 600 11.5px/1 var(--font-ui);
     }
     .mini-tab i {
       display: inline-block;
@@ -1897,12 +1897,12 @@
       min-height: 36px;
     }
     .theme-card-title strong {
-      font-size: 15px;
+      font-size: 16px;
       font-weight: 600;
       color: var(--text);
     }
     .theme-card-title span {
-      font-size: 12px;
+      font-size: 13.5px;
       color: var(--muted);
     }
     .theme-card-badges {
@@ -1956,12 +1956,12 @@
     }
     .policy-card h3 {
       margin: 0;
-      font-size: 15px;
+      font-size: 16.5px;
       font-weight: 600;
     }
     .policy-card p {
       margin: 0;
-      font-size: 13.5px;
+      font-size: 14.5px;
       color: var(--muted);
       line-height: 1.5;
     }
@@ -1975,14 +1975,14 @@
     }
     .policy-row:last-child { border-bottom: 0; padding-bottom: 0; }
     .policy-row dt {
-      font-size: 12px;
+      font-size: 13px;
       font-weight: 600;
-      letter-spacing: 0.06em;
+      letter-spacing: 0.05em;
       text-transform: uppercase;
       color: var(--muted);
       padding-top: 2px;
     }
-    .policy-row dd { margin: 0; font-size: 14px; color: var(--text); }
+    .policy-row dd { margin: 0; font-size: 14.5px; color: var(--text); }
     .policy-row code,
     .policy-card code,
     .caps code {
@@ -1991,7 +1991,7 @@
       border-radius: 5px;
       background: var(--raised);
       color: var(--text);
-      font: 12.5px/1.5 var(--font-mono);
+      font: 13.5px/1.5 var(--font-mono);
     }
     .caps { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
     .caps li {
@@ -2001,8 +2001,8 @@
       border-top: 1px solid var(--divider);
     }
     .caps li:first-child { padding-top: 0; border-top: 0; }
-    .caps strong { font-size: 14.5px; font-weight: 600; }
-    .caps span { font-size: 14px; color: var(--muted); }
+    .caps strong { font-size: 15px; font-weight: 600; }
+    .caps span { font-size: 14.5px; color: var(--muted); }
 
     /* Command Palette Dialog */
     dialog.cmdk {
@@ -2040,18 +2040,18 @@
       border: 0;
       background: transparent;
       color: var(--text);
-      font: 500 15px/1.4 var(--font-ui);
+      font: 500 15.5px/1.4 var(--font-ui);
     }
     .cmdk-input:focus { outline: none; }
     .cmdk-input::placeholder { color: var(--muted); }
     .cmdk-close {
-      min-height: 32px;
-      padding: 4px 10px;
+      min-height: 38px;
+      padding: 4px 12px;
       border: 1px solid var(--glass-border);
       border-radius: 8px;
       background: var(--raised);
       color: var(--muted);
-      font: 600 11px/1 var(--font-mono);
+      font: 600 13px/1 var(--font-mono);
       cursor: pointer;
     }
     .cmdk-close:hover { color: var(--text); border-color: var(--accent); }
@@ -2075,7 +2075,7 @@
       border-radius: 11px;
       background: transparent;
       color: var(--text);
-      font: 500 14px/1.2 var(--font-ui);
+      font: 500 14.5px/1.2 var(--font-ui);
       text-align: left;
       cursor: pointer;
     }
@@ -2085,14 +2085,14 @@
       border-color: color-mix(in srgb, var(--accent) 34%, transparent);
     }
     .cmdk-item-sub {
-      font: 500 12px/1 var(--font-mono);
+      font: 500 13px/1 var(--font-mono);
       color: var(--muted);
     }
     .cmdk-empty {
       padding: 20px;
       text-align: center;
       color: var(--muted);
-      font-size: 13.5px;
+      font-size: 14px;
     }
 
     /* About Cairn Dialog */
@@ -2135,7 +2135,7 @@
     }
     .about-sub {
       margin: 2px 0 0;
-      font-size: 12.5px;
+      font-size: 13.5px;
       color: var(--muted);
     }
     .about-meta {
@@ -2145,7 +2145,7 @@
       margin: 0;
       padding-top: 10px;
       border-top: 1px solid var(--divider);
-      font: 500 11.5px/1.4 var(--font-mono);
+      font: 500 13px/1.4 var(--font-mono);
       color: var(--muted);
       text-align: center;
     }
@@ -2161,7 +2161,7 @@
       padding-top: 14px;
       border-top: 1px solid var(--divider);
       color: var(--muted);
-      font: 12px/1.5 var(--font-mono);
+      font: 13px/1.5 var(--font-mono);
     }
     .statusbar .theme-status { color: var(--accent-text); font-weight: 600; }
 
@@ -3066,39 +3066,39 @@
 
             <g class="arch-stage-btn" data-arch-node="agents" aria-pressed="true">
               <rect class="stage-box" x="14" y="28" width="200" height="118" rx="14" fill="var(--raised)" stroke="var(--accent)" stroke-width="2"/>
-              <text x="34" y="64" fill="var(--accent-text)" font-family="var(--font-mono)" font-size="11" font-weight="700">STAGE 01</text>
-              <text x="34" y="92" fill="var(--text)" font-family="var(--font-ui)" font-size="16" font-weight="700">AI Agents</text>
-              <text x="34" y="116" fill="var(--muted)" font-family="var(--font-ui)" font-size="12">Claude, GPT, Local 4B</text>
+              <text x="34" y="64" fill="var(--accent-text)" font-family="var(--font-mono)" font-size="13" font-weight="700">STAGE 01</text>
+              <text x="34" y="92" fill="var(--text)" font-family="var(--font-ui)" font-size="17" font-weight="700">AI Agents</text>
+              <text x="34" y="116" fill="var(--muted)" font-family="var(--font-ui)" font-size="13.5">Claude, GPT, Local 4B</text>
             </g>
 
             <path d="M 216 87 L 254 87" stroke="var(--accent)" stroke-width="2" marker-end="url(#arch-arrow)"/>
 
             <g class="arch-stage-btn" data-arch-node="mcp" aria-pressed="false">
               <rect class="stage-box" x="260" y="28" width="206" height="118" rx="14" fill="var(--raised)" stroke="var(--glass-border)" stroke-width="1.5"/>
-              <text x="280" y="64" fill="var(--accent-text)" font-family="var(--font-mono)" font-size="11" font-weight="700">STAGE 02</text>
-              <text x="280" y="92" fill="var(--text)" font-family="var(--font-ui)" font-size="16" font-weight="700">17 MCP / SDK / CLI</text>
-              <text x="280" y="116" fill="var(--muted)" font-family="var(--font-ui)" font-size="12">Typed RPC &amp; JSON-RPC</text>
+              <text x="280" y="64" fill="var(--accent-text)" font-family="var(--font-mono)" font-size="13" font-weight="700">STAGE 02</text>
+              <text x="280" y="92" fill="var(--text)" font-family="var(--font-ui)" font-size="17" font-weight="700">17 MCP / SDK / CLI</text>
+              <text x="280" y="116" fill="var(--muted)" font-family="var(--font-ui)" font-size="13.5">Typed RPC &amp; JSON-RPC</text>
             </g>
 
             <path d="M 468 87 L 506 87" stroke="var(--accent)" stroke-width="2" marker-end="url(#arch-arrow)"/>
 
             <g class="arch-stage-btn" data-arch-node="host" aria-pressed="false">
               <rect class="stage-box" x="512" y="28" width="206" height="118" rx="14" fill="var(--raised)" stroke="var(--glass-border)" stroke-width="1.5"/>
-              <text x="532" y="64" fill="var(--accent-text)" font-family="var(--font-mono)" font-size="11" font-weight="700">STAGE 03</text>
-              <text x="532" y="92" fill="var(--text)" font-family="var(--font-ui)" font-size="16" font-weight="700">Linux Host RWLock</text>
-              <text x="532" y="116" fill="var(--muted)" font-family="var(--font-ui)" font-size="12">Policy, Vault &amp; Theme</text>
+              <text x="532" y="64" fill="var(--accent-text)" font-family="var(--font-mono)" font-size="13" font-weight="700">STAGE 03</text>
+              <text x="532" y="92" fill="var(--text)" font-family="var(--font-ui)" font-size="17" font-weight="700">Linux Host RWLock</text>
+              <text x="532" y="116" fill="var(--muted)" font-family="var(--font-ui)" font-size="13.5">Policy, Vault &amp; Theme</text>
             </g>
 
             <path d="M 720 87 L 758 87" stroke="var(--accent)" stroke-width="2" marker-end="url(#arch-arrow)"/>
 
             <g class="arch-stage-btn" data-arch-node="chrome" aria-pressed="false">
               <rect class="stage-box" x="764" y="28" width="182" height="118" rx="14" fill="var(--raised)" stroke="var(--glass-border)" stroke-width="1.5"/>
-              <text x="784" y="64" fill="var(--accent-text)" font-family="var(--font-mono)" font-size="11" font-weight="700">STAGE 04</text>
-              <text x="784" y="92" fill="var(--text)" font-family="var(--font-ui)" font-size="16" font-weight="700">Chrome 152 CDP</text>
-              <text x="784" y="116" fill="var(--muted)" font-family="var(--font-ui)" font-size="12">Agent-OS &amp; 6 Themes</text>
+              <text x="784" y="64" fill="var(--accent-text)" font-family="var(--font-mono)" font-size="13" font-weight="700">STAGE 04</text>
+              <text x="784" y="92" fill="var(--text)" font-family="var(--font-ui)" font-size="17" font-weight="700">Chrome 152 CDP</text>
+              <text x="784" y="116" fill="var(--muted)" font-family="var(--font-ui)" font-size="13.5">Agent-OS &amp; 6 Themes</text>
             </g>
 
-            <text x="14" y="174" fill="var(--muted)" font-family="var(--font-mono)" font-size="11.5">Unix Socket 0600 &middot; Token Auth &middot; --remote-debugging-pipe &middot; Zero External CDN</text>
+            <text x="14" y="174" fill="var(--muted)" font-family="var(--font-mono)" font-size="13">Unix Socket 0600 &middot; Token Auth &middot; --remote-debugging-pipe &middot; Zero External CDN</text>
           </svg>
 
           <div class="tool-detail" aria-live="polite">

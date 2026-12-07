@@ -19,8 +19,7 @@ html[data-theme="dark"] {
   --shell-danger: #FB7185;
   --shell-success: #34D399;
   --shell-warn: #F5B041;
-  --shell-shadow: 0 2px 6px rgba(0, 0, 0, 0.44),
-    0 20px 44px -14px rgba(0, 0, 0, 0.78);
+  --shell-shadow: 0 2px 6px rgba(0, 0, 0, 0.44), 0 20px 44px -14px rgba(0, 0, 0, 0.78);
   --shell-glass: color-mix(in srgb, var(--shell-surface) 92%, transparent);
   --shell-scrim: rgba(4, 6, 10, 0.56);
   --shell-font-ui: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -48,8 +47,7 @@ html[data-theme="light"] {
   --shell-danger: #DC2626;
   --shell-success: #059669;
   --shell-warn: #B45309;
-  --shell-shadow: 0 4px 12px rgba(15, 23, 42, 0.09),
-    0 18px 40px -12px rgba(15, 23, 42, 0.18);
+  --shell-shadow: 0 4px 12px rgba(15, 23, 42, 0.09), 0 18px 40px -12px rgba(15, 23, 42, 0.18);
   --shell-glass: color-mix(in srgb, var(--shell-surface) 94%, transparent);
   --shell-scrim: rgba(15, 23, 42, 0.34);
   color-scheme: light;
@@ -73,8 +71,7 @@ html[data-theme="aurora"] {
   --shell-danger: #FB7185;
   --shell-success: #34D399;
   --shell-warn: #FBBF24;
-  --shell-shadow: 0 2px 6px rgba(2, 6, 12, 0.5),
-    0 20px 44px -14px rgba(2, 12, 22, 0.8);
+  --shell-shadow: 0 2px 6px rgba(2, 6, 12, 0.5), 0 20px 44px -14px rgba(2, 12, 22, 0.8);
   --shell-glass: color-mix(in srgb, var(--shell-surface) 92%, transparent);
   --shell-scrim: rgba(3, 8, 15, 0.58);
   color-scheme: dark;
@@ -98,8 +95,7 @@ html[data-theme="amber"] {
   --shell-danger: #FB7185;
   --shell-success: #4ADE80;
   --shell-warn: #FBBF24;
-  --shell-shadow: 0 2px 6px rgba(0, 0, 0, 0.48),
-    0 20px 44px -14px rgba(0, 0, 0, 0.8);
+  --shell-shadow: 0 2px 6px rgba(0, 0, 0, 0.48), 0 20px 44px -14px rgba(0, 0, 0, 0.8);
   --shell-glass: color-mix(in srgb, var(--shell-surface) 93%, transparent);
   --shell-scrim: rgba(10, 7, 5, 0.6);
   color-scheme: dark;
@@ -123,8 +119,7 @@ html[data-theme="crimson"] {
   --shell-danger: #FDA4AF;
   --shell-success: #4ADE80;
   --shell-warn: #FBBF24;
-  --shell-shadow: 0 2px 6px rgba(0, 0, 0, 0.5),
-    0 20px 44px -14px rgba(10, 2, 6, 0.82);
+  --shell-shadow: 0 2px 6px rgba(0, 0, 0, 0.5), 0 20px 44px -14px rgba(10, 2, 6, 0.82);
   --shell-glass: color-mix(in srgb, var(--shell-surface) 93%, transparent);
   --shell-scrim: rgba(10, 4, 8, 0.6);
   color-scheme: dark;
@@ -148,109 +143,45 @@ html[data-theme="paper"] {
   --shell-danger: #B91C1C;
   --shell-success: #15803D;
   --shell-warn: #9A3412;
-  --shell-shadow: 0 4px 12px rgba(41, 37, 36, 0.1),
-    0 16px 36px -12px rgba(41, 37, 36, 0.18);
+  --shell-shadow: 0 4px 12px rgba(41, 37, 36, 0.1), 0 16px 36px -12px rgba(41, 37, 36, 0.18);
   --shell-glass: color-mix(in srgb, var(--shell-surface) 95%, transparent);
   --shell-scrim: rgba(28, 25, 23, 0.36);
   color-scheme: light;
 }
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
-
-[hidden] {
-  display: none !important;
-}
-
-button,
-input {
-  font-family: inherit;
-}
-
-button:focus-visible,
-input:focus-visible {
-  outline: 2px solid var(--shell-accent);
-  outline-offset: 1px;
-}
-
-/* Studio Theme Orb Swatches (shared between topbar quick-orb and menu 7-orb strip) */
 .orb-dot {
   display: inline-block;
   border-radius: 50%;
   border: 1px solid color-mix(in srgb, var(--shell-text) 24%, transparent);
   box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.22);
 }
+.orb-system { background: linear-gradient(135deg, #0B0D12 50%, #F2F4F8 50%); }
+.orb-dark { background: radial-gradient(circle at 32% 28%, #64D2FF 0%, #13161E 58%, #0B0D12 100%); }
+.orb-light { background: radial-gradient(circle at 32% 28%, #FFFFFF 0%, #E6EAF1 62%, #0284C7 100%); }
+.orb-aurora { background: radial-gradient(circle at 32% 28%, #2DD4BF 0%, #0D1826 65%, #070D16 100%); }
+.orb-amber { background: radial-gradient(circle at 32% 28%, #F5B041 0%, #1A1612 65%, #100D0B 100%); }
+.orb-crimson { background: radial-gradient(circle at 32% 28%, #F472B6 0%, #1D1118 65%, #110A0E 100%); }
+.orb-paper { background: radial-gradient(circle at 32% 28%, #FCFAF6 0%, #E5DED3 60%, #B45309 100%); }
 
-.orb-system {
-  background: linear-gradient(135deg, #0B0D12 50%, #F2F4F8 50%);
-}
-.orb-dark {
-  background: radial-gradient(circle at 32% 28%, #64D2FF 0%, #13161E 58%, #0B0D12 100%);
-}
-.orb-light {
-  background: radial-gradient(circle at 32% 28%, #FFFFFF 0%, #E6EAF1 62%, #0284C7 100%);
-}
-.orb-aurora {
-  background: radial-gradient(circle at 32% 28%, #2DD4BF 0%, #0D1826 65%, #070D16 100%);
-}
-.orb-amber {
-  background: radial-gradient(circle at 32% 28%, #F5B041 0%, #1A1612 65%, #100D0B 100%);
-}
-.orb-crimson {
-  background: radial-gradient(circle at 32% 28%, #F472B6 0%, #1D1118 65%, #110A0E 100%);
-}
-.orb-paper {
-  background: radial-gradient(circle at 32% 28%, #FCFAF6 0%, #E5DED3 60%, #B45309 100%);
-}
-
-/* Live Space Status Indicator */
 .space-dot {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   flex: none;
   background: var(--shell-muted);
-  transition: background-color var(--shell-dur) var(--shell-ease),
-    box-shadow var(--shell-dur) var(--shell-ease);
+  transition: background-color var(--shell-dur) var(--shell-ease), box-shadow var(--shell-dur) var(--shell-ease);
 }
-
-.space-dot[data-status="planning"] {
-  background: #64D2FF;
-  box-shadow: 0 0 8px rgba(100, 210, 255, 0.72);
-  animation: cairn-pulse 1.6s ease-in-out infinite;
-}
-
-.space-dot[data-status="acting"] {
-  background: #34D399;
-  box-shadow: 0 0 8px rgba(52, 211, 153, 0.72);
-  animation: cairn-pulse 1.15s ease-in-out infinite;
-}
-
-.space-dot[data-status="handoff"] {
-  background: #F5B041;
-  box-shadow: 0 0 9px rgba(245, 176, 65, 0.78);
-  animation: cairn-pulse 1.4s ease-in-out infinite;
-}
+.space-dot[data-status="planning"] { background: #64D2FF; box-shadow: 0 0 8px rgba(100, 210, 255, 0.72); animation: cairn-pulse 1.6s ease-in-out infinite; }
+.space-dot[data-status="acting"] { background: #34D399; box-shadow: 0 0 8px rgba(52, 211, 153, 0.72); animation: cairn-pulse 1.15s ease-in-out infinite; }
+.space-dot[data-status="handoff"] { background: #F5B041; box-shadow: 0 0 9px rgba(245, 176, 65, 0.78); animation: cairn-pulse 1.4s ease-in-out infinite; }
 
 @keyframes cairn-pulse {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-  50% {
-    transform: scale(1.24);
-    opacity: 0.72;
-  }
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.24); opacity: 0.72; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  *, *::before, *::after {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
