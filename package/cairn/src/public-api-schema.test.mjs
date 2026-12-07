@@ -200,4 +200,42 @@ test("schema-driven option validation rejects unknown and invalid fields", () =>
     () => validatePublicApiOptions("TaskSpace.finish", { keep: ["p2", "p2"] }),
     /keep must be "all" or an array of unique non-empty Page labels/,
   );
+
+  validatePublicApiOptions("taskSpace", { persistAuth: true });
+  validatePublicApiOptions("taskSpace", { persistAuth: false });
+  validatePublicApiOptions("taskSpace", { persistAuth: "github-slot" });
+  assert.throws(
+    () => validatePublicApiOptions("taskSpace", { persistAuth: 123 }),
+    /persistAuth must be booleanOrString/,
+  );
+
+  validatePublicApiOptions("TaskSpace.handOff", {});
+  validatePublicApiOptions("TaskSpace.handOff", {
+    reason: "Sign in",
+    actionLabel: "Done",
+    timeoutMs: 30_000,
+  });
+  assert.throws(
+    () => validatePublicApiOptions("TaskSpace.handOff", { reason: "" }),
+    /reason must be a non-empty string/,
+  );
+  assert.throws(
+    () => validatePublicApiOptions("TaskSpace.handOff", { actionLabel: "" }),
+    /actionLabel must be a non-empty string/,
+  );
+  assert.throws(
+    () => validatePublicApiOptions("TaskSpace.handOff", { timeoutMs: 0 }),
+    /timeoutMs must be a positive number of milliseconds/,
+  );
+  assert.throws(
+    () => validatePublicApiOptions("TaskSpace.handOff", { extra: true }),
+    /unknown option: extra/,
+  );
+
+  validatePublicApiOptions("TaskSpace.waitForControl", { timeoutMs: 5_000 });
+  assert.throws(
+    () =>
+      validatePublicApiOptions("TaskSpace.waitForControl", { timeoutMs: 0 }),
+    /timeoutMs must be a positive number of milliseconds/,
+  );
 });
