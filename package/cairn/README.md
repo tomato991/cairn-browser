@@ -1,13 +1,11 @@
 # Cairn (`v1.8.0` Cognitive Runtime & Node Helper SDK)
 
 Cairn is a Linux-native, multi-kernel cognitive browser OS and persistent
-Chrome/CDP host compatible with the `ego-browser` harness. It pairs zero-Chrome
-and process-isolated execution kernels with real Chrome/Chromium, RemoteCDP,
-Firefox WebDriver BiDi, and out-of-process `ExternalProc` adapters — exposing
-Agent-OS super-tools, self-healing causal API playbooks, `TaskSpace` isolation,
-a 17-tool MCP server, and `globalThis.ego` helper compatibility. The primary
-command is `cairn`; `ego-browser` remains a compatible alias via
-`cairn-compat` (`cairn-ego-compat`).
+Chrome/CDP host. It pairs zero-Chrome and process-isolated execution kernels
+with real Chrome/Chromium, RemoteCDP, Firefox WebDriver BiDi, and
+out-of-process `ExternalProc` adapters — exposing Agent-OS super-tools,
+self-healing causal API playbooks, `TaskSpace` isolation, a 17-tool MCP
+server, and `globalThis.ego` helper compatibility.
 
 ```text
 cairn CLI / 17-tool MCP / stdin JS SDK (TaskSpace, Page, Agent-OS, globalThis.ego)
@@ -31,7 +29,7 @@ npm test          # build + skill-translation check + tsc --noEmit + node --test
 
 The build emits:
 
-- `dist/out/index.js`: bundled ESM CLI and SDK entrypoint (`cairn` binary; `cairn nodejs <<'EOF'` and `ego-browser nodejs` dispatch here)
+- `dist/out/index.js`: bundled ESM CLI and SDK entrypoint (`cairn` binary; `cairn nodejs <<'EOF'` dispatches here)
 - `dist/out/host.js`: persistent Linux host daemon (`Unix` socket `0600`)
 - `dist/out/worker-spa-runtime.js`: isolated Tier-1 `WorkerSpaEngine` child runtime
 - `dist/out/assets/`: Command Deck `home.html`, SVG/PNG icons, and 6 Chrome MV3 themes
@@ -96,9 +94,8 @@ diagnostics summary including `cairnVersion`, `hostProtocol`, `workerSpaBundle`,
 
 ## MCP server
 
-`cairn mcp` serves the browser helpers over MCP stdio (alias: `ego-browser mcp`;
-newline-delimited JSON-RPC 2.0). `stdout` carries protocol frames only;
-diagnostics go to `stderr`.
+`cairn mcp` serves the browser helpers over MCP stdio (newline-delimited JSON-RPC
+2.0). `stdout` carries protocol frames only; diagnostics go to `stderr`.
 
 The server exposes **17 tools** (`8` readonly tools; `additionalProperties: false`;
 validated by `assertSafeToolSurface()`):
@@ -184,8 +181,7 @@ cairn status
 ```
 
 The installer requires Node.js 22+ and a Chrome/Chromium binary (or
-`CAIRN_CHROME_BIN`), writes `~/.local/bin/cairn` (plus the `ego-browser` alias
-with `--with-ego-alias`), and supports `cairn -e CODE`,
+`CAIRN_CHROME_BIN`), writes `~/.local/bin/cairn`, and supports `cairn -e CODE`,
 `cairn nodejs <<'EOF' ... EOF`, `skill`, `status`, `stop`, `theme`, `doctor`,
 `mcp`, and `open [URL]`. It also installs a `Cairn` desktop entry and multi-size
 hicolor icons. See `../../skills/ego-browser/references/install-linux.md` for

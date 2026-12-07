@@ -4,7 +4,7 @@
 
 # Cairn
 
-**兼容 `ego-browser`（`2.2.1` 契约）harness 的 Linux 原生三级自适应 Agent 浏览器与 Chrome/CDP 宿主。**
+**Linux 原生三级自适应 Agent 浏览器与 Chrome/CDP 宿主。**
 
 Cairn 将零开销 HTTP/DOM 内核、进程/线程隔离 Worker-SPA 内核与持久化真实 Chrome/CDP、RemoteCDP、Firefox WebDriver BiDi 及进程外 `ExternalProc` 运行时融为一体——内置弹性 `Profile x Space` 隔离、PSL 域名级加密迁徙（`cairn teleport --domain`）、示教转零明文自愈剧本（`cairn record`）、空间隔离 Cron 定时任务（`cairn schedule`）、去污点离线 BM25+ 记忆库（`cairn archive`）、安全制品导出（`cairn export`）、Layer 0 跨端安全路由与 17 工具 MCP 服务器；零预编译原生二进制，严格保持 **1 个运行时依赖（`acorn`）**。
 
@@ -227,11 +227,9 @@ Cairn 不是又一个页面自动化封装库，而是一个常驻 Linux 宿主�
 
 ```bash
 curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.8.0/cairn_1.8.0_amd64.deb
-curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.8.0/cairn-ego-compat_1.8.0_amd64.deb
 curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.8.0/SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
 sudo dpkg -i cairn_1.8.0_amd64.deb
-sudo dpkg -i cairn-ego-compat_1.8.0_amd64.deb   # 可选：保留 ego-browser 命令别名
 cairn doctor
 ```
 
@@ -241,8 +239,7 @@ cairn doctor
 git clone https://github.com/tomato991/cairn-browser.git
 cd cairn-browser
 sh skills/ego-browser/scripts/install-linux.sh                    # 按需构建并安装 ~/.local/bin/cairn
-sh skills/ego-browser/scripts/install-linux.sh --with-ego-alias   # 同时安装 ego-browser 兼容别名
-# 或在本地自行构建 .deb 安装包：
+# 或在本地自行构建 .deb 安装包（如需旧版 ego-browser 别名包可加 CAIRN_DEB_BUILD_COMPAT=1）：
 CAIRN_DEB_VERSION=1.8.0 sh skills/ego-browser/scripts/build-deb.sh
 cairn doctor
 ```
@@ -309,7 +306,7 @@ args = ["mcp"]
   <img src="docs/assets/cairn-24-scenarios-landscape.svg" alt="Cairn v1.8.0 6 大垂直领域 24 个社区高频实战应用方案全景图" width="100%" />
 </p>
 
-在中文与全球 X（Twitter）AI Agent 开发者社区，以及 **Claude Code**、**Codex**、**Cursor**、**OpenClaw**、**Antigravity** 终端智能体用户群中，开发者广泛采用 `ego-lite` / `ego-browser` 工作流，将封闭、无公开 API 且需登录的网页应用转化为可编程的本地流水线，摆脱脆弱的空 Profile 脚本与昂贵的截屏 VLM 循环。当这些工作流进入 Linux 服务器、多账号并发运营或无人值守定时生产环境时，**Cairn `v1.8.0`** 提供零改动平滑升级（`ego-browser` 命令行别名与 `cairn` 完全一致，保持 `2.2.1` 上游兼容契约），原生补齐域名级会话隔离、隐蔽提示词注入清洗、Tier-1 线程池加速与确定性自愈回放。
+在中文与全球 X（Twitter）AI Agent 开发者社区，以及 **Claude Code**、**Codex**、**Cursor**、**OpenClaw**、**Antigravity** 终端智能体用户群中，开发者广泛采用 `ego-lite` / `ego-browser` 工作流，将封闭、无公开 API 且需登录的网页应用转化为可编程的本地流水线，摆脱脆弱的空 Profile 脚本与昂贵的截屏 VLM 循环。当这些工作流进入 Linux 服务器、多账号并发运营或无人值守定时生产环境时，**Cairn `v1.8.0`** 原生补齐域名级会话隔离、隐蔽提示词注入清洗、Tier-1 线程池加速与确定性自愈回放。
 
 ### 8 大高 ROI 社区焦点场景精选
 
@@ -320,7 +317,7 @@ args = ["mcp"]
 | **#1 `[S21]`** | **无 API 网页 AI 创作批处理队列**（即梦 / 可灵 / Midjourney / Suno） | 大量 AI 图像/视频/音频工具仅提供网页积分队列而无公开 API，人工逐条粘贴提示词难以批量迭代。 | **SEC** `teleport --domain` · **UX** `handOff()` · **UX** `finish(keep)` — 多路隔离 `taskSpace()` 并发跟踪生成队列；账号确认前通过 `await task.handOff()` 暂停，`task.finish({ keep })` 保留成片下载标签页。 |
 | **#2 `[S01]`** | **X 书签 -> 本地 BM25+ / Obsidian 知识库**（`X` / `Markdown`） | 上千条高质量书签沉睡在 X 登录墙之后，公开 API 费用高昂且容易丢失完整串文语境。 | **SEC** `teleport --domain` · **SPD** `773 tok` · **OPS** `archive BM25+` — `cairn teleport --domain x.com` 仅迁徙 `x.com` 单域会话 + `6/6` 隐蔽注入清洗拦截恶意评论 + `cairn archive` 构建可检索的 BM25+ `@snap_<hex>` 记忆库。 |
 | **#3 `[S09]`** | **10-Space 独立开发 SaaS 冷启动导航站批量提交**（发布目录 / 表单） | 独立开发者每次发布新产品需在 50+ 导航站重复填写名称、标语、截图与链接，耗时琐碎。 | **SPD** `c8 41.98 ops/s` · **SPD** `88.54x Replay` · **UX** `handOff()` — `c8 Profile x Space` 物理隔离（`41.98 ops/s`）并行预填草稿；`HostWriteBarrier` 配合 `task.handOff()` 确保最终提交必须经人工确认。 |
-| **#4 `[S17]`** | **Claude Code / Codex 实时前端自测与修复闭环**（`localhost` / 测试环境） | 编码智能体若无法读取真实 DOM 状态，极易陷入盲改循环或受困于缓慢的桌面截屏 CUA。 | **OPS** `Linux Native` · **SPD** `773 tok` · **UX** `Shadow DOM/OOPIF` — 原生 Linux `x86_64` `cairn nodejs` / `ego-browser nodejs` 交互快照（两轮提取实测 `773 tok`）+ `cairn record compile` 固化零明文回归剧本（`1,447/1,447` 项测试通过）。 |
+| **#4 `[S17]`** | **Claude Code / Codex 实时前端自测与修复闭环**（`localhost` / 测试环境） | 编码智能体若无法读取真实 DOM 状态，极易陷入盲改循环或受困于缓慢的桌面截屏 CUA。 | **OPS** `Linux Native` · **SPD** `773 tok` · **UX** `Shadow DOM/OOPIF` — 原生 Linux `x86_64` `cairn nodejs` 交互快照（两轮提取实测 `773 tok`）+ `cairn record compile` 固化零明文回归剧本（`1,447/1,447` 项测试通过）。 |
 | **#5 `[S16]`** | **月末多平台账单发票拉取与安全 CSV 对账**（`Stripe` / 云账单 / 广告后台） | 财务与运营每月底需登录 6–10 个计费控制台整理对账单；原始买家/商户备注还可能暗藏 Excel 公式注入。 | **SEC** `Zero-Plaintext` · **SPD** `88.54x Replay` · **OPS** `RFC-4180 CSV` — 域名级 `cairn teleport --domain` 最小权限计费会话 + `cairn export --format csv --strict-csv-numbers --bom`（RFC-4180 公式中和）+ 严格 CSP HTML 对账单。 |
 | **#6 `[S03]`** | **小红书爆文与评论区用户痛点聚类**（小红书 / RedNote） | 真实消费反馈与细分产品吐槽深藏在已登录笔记详情与动态加载评论区中。 | **SEC** `6/6 Shield` · **SPD** `773 tok` · **OPS** `RFC-4180 CSV` — 单域迁徙隔绝个人其他站点 Cookie + `6/6` 隐蔽注入门禁清洗恶意评论文本 + 结构化安全导出供本地聚类分析。 |
 | **#7 `[S20]`** | **招聘多关键词批量初筛与候选人简报**（BOSS 直聘 / LinkedIn / Wellfound） | 创始人与招聘负责人常需跨多组关键词手动点开数十个已登录简历标签页做横向对比。 | **SEC** `6/6 Shield` · **SEC** `HostWriteBarrier` · **OPS** `CSP HTML` — 隔离 `taskSpace()` 在单次 `cairn nodejs` 批次中提取标准化候选人简报；任何对外沟通均由 `task.handOff()` 交回人工把关。 |
@@ -334,7 +331,7 @@ args = ["mcp"]
 | **02 // 金融、量化与 Web3 投研**（`S05`–`S08`） | `Polymarket`、雪球、东方财富、`TradingView`、`SEC EDGAR`、巨潮资讯、`Dune`、`DeBank`、`Arkham` | 静态公告与重型 SPA 表格混杂、严格零误下单要求、无人值守周期巡检。 | `FastHttpDomEngine` Tier-0（`1.16 ms`）、`WorkerSpaEngine` Tier-1（`56.34 ms` / 线程池 `154.59 MB`）、`cairn schedule --policy read-only`、`DiffBaselineStore`、`cairn archive`。 |
 | **03 // 独立开发、SaaS 增长与 SEO**（`S09`–`S12`） | 导航发布站、`X`、`LinkedIn`、`Product Hunt`、`HN`、`Reddit`、`GSC`、`Stripe`、`PostHog`、`Vercel` | 高频重复表单提交、多账号并发 Cookie 串味、每日多后台指标汇总。 | `c8 Profile x Space`（`41.98 ops/s`）、`WorkerSpaEngine` CoW `fork()`（`0.96–1.27 ms`）、`cairn record`（热回放 `88.54x`）、`cairn schedule`。 |
 | **04 // 跨境电商与精细化运营**（`S13`–`S16`） | `Amazon`、`Shopee`、`1688`、`Shopify`、自研 ERP、`Stripe`、广告与云账单后台 | 多店铺 SKU 价格库存盯盘、脆弱的老旧 ERP 表单、对账表格中不可信买家备注。 | 并发 `taskSpace()`、`HostWriteBarrier`、`cairn export --format csv --strict-csv-numbers --bom`、零外链严格 CSP HTML。 |
-| **05 // 研发、Coding Agent QA 与招聘**（`S17`–`S20`） | `localhost`、测试环境、`GitHub`、传统内网系统、云控制台、BOSS 直聘、`LinkedIn`、`Wellfound` | Linux CI/无头环境一致性、无公开 API 后台回归波动、脚本留存明文凭证风险。 | Linux `x86_64` 原生运行时、`cairn nodejs` / `ego-browser nodejs`、`DiffBaselineStore`、`cairn record`（`{{cred:...}}`）、`1,447/1,447` 项已验证测试。 |
+| **05 // 研发、Coding Agent QA 与招聘**（`S17`–`S20`） | `localhost`、测试环境、`GitHub`、传统内网系统、云控制台、BOSS 直聘、`LinkedIn`、`Wellfound` | Linux CI/无头环境一致性、无公开 API 后台回归波动、脚本留存明文凭证风险。 | Linux `x86_64` 原生运行时、`cairn nodejs`、`DiffBaselineStore`、`cairn record`（`{{cred:...}}`）、`1,447/1,447` 项已验证测试。 |
 | **06 // 企业协同、生活与无 API AI 媒体**（`S21`–`S24`） | 即梦、可灵、`Midjourney`、`Suno`、飞书、`Notion`、`Linear`、`Jira`、票务差旅平台、`ArXiv`、`Scholar`、`IEEE`、知网 | 无 API 网页生成队列、校园/企业 SSO 登录墙、下单与审批前必须保留实时标签页。 | `cairn archive`（BM25+ 中英文 `@snap_<hex>`）、`task.handOff()` + `takeOverTaskSpace()`、`task.finish({ keep })`、零明文加密包。 |
 
 ### 24 个社区实战应用方案全目录（`[S01]`–`[S24]`）
@@ -435,7 +432,7 @@ args = ["mcp"]
 
 ### 6 段经源码核验的即拷即用实操模板
 
-以下命令、参数与 JS 辅助函数均已严格按 Cairn `v1.8.0` 真实源码核验（`ego-browser` 可作为 `cairn` 的零改动兼容别名直接调用）：
+以下命令、参数与 JS 辅助函数均已严格按 Cairn `v1.8.0` 真实源码核验：
 
 1. **X 书签与已登录社媒脉搏 -> 单域加密迁徙 + 本地 BM25+ 归档（`[S01]` / `[S02]`）**
 
@@ -492,8 +489,8 @@ EOF
 3. **Coding Agent 实时前端自动验收与零明文自愈剧本编译（`[S17]` / `[S19]`）**
 
 ```bash
-# 在 Linux 宿主机通过 ego-browser 兼容别名执行零视觉 PNG 循环的前端快照验收
-ego-browser nodejs <<'EOF'
+# 在 Linux 宿主机执行零视觉 PNG 循环的前端快照验收
+cairn nodejs <<'EOF'
 const task = await taskSpace('ui-qa')
 const page = task.page('p1')
 await page.goto('http://localhost:5173/checkout')
@@ -814,9 +811,9 @@ CAIRN_LINUX_HEADLESS=1 cairn status
 - `role "name" [ref=N]` 快照行格式与 ref 语义；
 - `cairn skill`（别名 `ego-browser skill`）输出的 Agent Skill 指南；
 - `globalThis.ego` 与全部 16 个 helper 方法；
-- `ego-browser` 命令名（经 `cairn-ego-compat` / `cairn-compat` shim）与 `EGO_*` 环境变量（`CAIRN_*` 为权威前缀，`EGO_*` 仅作兼容映射并在新配置中弃用）。
+- `ego-browser` 命令名（可通过 `CAIRN_DEB_BUILD_COMPAT=1` 按需构建 `cairn-ego-compat` 或使用 `cairn-compat` shim）与 `EGO_*` 环境变量（`CAIRN_*` 为权威前缀，`EGO_*` 仅作兼容映射并在新配置中弃用）。
 
-桌面入口注册为 **Cairn** 并执行 `cairn open %u`。拆分后的 `.deb` 在 `cairn` 中提供 `/usr/bin/cairn`，在 `cairn-ego-compat`（依赖 `cairn (= <version>)`）中提供 `/usr/bin/ego-browser` shim；构建时设置 `CAIRN_DEB_COMPAT_ALIAS=1` 可退回单包软链模式。
+桌面入口注册为 **Cairn** 并执行 `cairn open %u`。默认 `.deb` 仅构建 `cairn`（提供 `/usr/bin/cairn`）；传入 `CAIRN_DEB_BUILD_COMPAT=1` 可额外生成 `cairn-ego-compat`（依赖 `cairn (= <version>)` 并提供 `/usr/bin/ego-browser` shim），设置 `CAIRN_DEB_COMPAT_ALIAS=1` 可退回单包软链模式。
 
 **与上游 macOS/Windows 桌面应用的差异：**
 

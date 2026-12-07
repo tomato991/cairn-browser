@@ -4,7 +4,7 @@
 
 # Cairn
 
-**A Linux-native tri-tier agent browser & Chrome/CDP host compatible with the `ego-browser` harness (`2.2.1`).**
+**A Linux-native tri-tier agent browser & Chrome/CDP host for autonomous AI workflows.**
 
 Cairn routes agent web workloads across zero-Chrome HTTP/DOM, isolated Worker-SPA (`process` or opt-in `thread` + `CoW fork()` + `HostWriteBarrier`), and persistent real Chrome/Firefox kernels — adding elastic multi-profile Spaces, PSL-scoped `AES-256-GCM` session teleportation (`--domain`), demonstration-to-playbook compilation (`cairn record`), cron-scheduled Space automation (`cairn schedule`), sanitized BM25+ offline snapshot memory (`cairn archive`), hardened artifact export (`cairn export`), a Layer 0 cross-agent security router, anti-drift refs, and a 17-tool MCP server with strictly **1 runtime dependency (`acorn`)**.
 
@@ -233,11 +233,9 @@ Install self-contained `.deb` packages (bundling Node 22, Chrome MV3 themes, and
 
 ```bash
 curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.8.0/cairn_1.8.0_amd64.deb
-curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.8.0/cairn-ego-compat_1.8.0_amd64.deb
 curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.8.0/SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
 sudo dpkg -i cairn_1.8.0_amd64.deb
-sudo dpkg -i cairn-ego-compat_1.8.0_amd64.deb   # optional ego-browser CLI shim
 cairn doctor
 ```
 
@@ -247,9 +245,8 @@ Or build and install from a source checkout:
 git clone https://github.com/tomato991/cairn-browser.git
 cd cairn-browser
 sh skills/ego-browser/scripts/install-linux.sh                    # builds & installs ~/.local/bin/cairn
-sh skills/ego-browser/scripts/install-linux.sh --with-ego-alias   # also installs ego-browser shim
 export PATH="$HOME/.local/bin:$PATH"                              # add to ~/.bashrc or ~/.zshrc if needed
-# Or build .deb artifacts locally:
+# Or build .deb artifacts locally (add CAIRN_DEB_BUILD_COMPAT=1 for legacy ego-browser shim):
 CAIRN_DEB_VERSION=1.8.0 sh skills/ego-browser/scripts/build-deb.sh
 cairn doctor
 ```
@@ -351,7 +348,7 @@ Restrict the MCP surface with `CAIRN_MCP_READONLY=1`, `CAIRN_MCP_TOOLS=snapshot,
   <img src="docs/assets/cairn-24-scenarios-landscape.svg" alt="Cairn v1.8.0 24 Real-World Community Playbooks Across 6 Verticals" width="100%" />
 </p>
 
-Across X (Chinese and global AI Agent circles) and terminal coding-agent communities (**Claude Code**, **Codex**, **Cursor**, **OpenClaw**, **Antigravity**), builders use `ego-lite` / `ego-browser` workflows to turn closed, API-less, authenticated web apps into programmable local pipelines—avoiding brittle empty-profile scripts and expensive VLM screenshot loops. When these workflows scale onto Linux servers, multi-account operations, or unattended cron schedules, **Cairn `v1.8.0`** provides a drop-in Zero-Trust upgrade (`ego-browser` remains an identical CLI alias for `cairn`, compat `2.2.1`) with domain-scoped session isolation, covert prompt-injection scrubbing, fast-settled Tier-1 execution (process or opt-in thread), and deterministic replay.
+Across X (Chinese and global AI Agent circles) and terminal coding-agent communities (**Claude Code**, **Codex**, **Cursor**, **OpenClaw**, **Antigravity**), builders use `ego-lite` / `ego-browser` workflows to turn closed, API-less, authenticated web apps into programmable local pipelines—avoiding brittle empty-profile scripts and expensive VLM screenshot loops. When these workflows scale onto Linux servers, multi-account operations, or unattended cron schedules, **Cairn `v1.8.0`** provides a Zero-Trust upgrade with domain-scoped session isolation, covert prompt-injection scrubbing, fast-settled Tier-1 execution (process or opt-in thread), and deterministic replay.
 
 ### Top 8 High-ROI Community Spotlight Scenarios
 
@@ -362,7 +359,7 @@ Across X (Chinese and global AI Agent circles) and terminal coding-agent communi
 | **#1 `[S21]`** | **Web-Only AI Media Batch Queue** (`Jimeng` / `Kling` / `Midjourney` / `Suno`) | Many creative AI tools expose web-only credit queues without public APIs; manual prompt pasting breaks batch iteration. | **SEC** `teleport --domain` · **UX** `handOff()` · **UX** `finish(keep)` — Parallel isolated `taskSpace()` tabs track job queues concurrently; `await task.handOff()` pauses for account checks and `task.finish({ keep })` retains completed download tabs. |
 | **#2 `[S01]`** | **X Bookmarks -> Local BM25+ / Obsidian Vault** (`X` / `Markdown`) | Thousands of saved posts sit trapped behind X login walls; public APIs charge steep tiers or miss thread context. | **SEC** `teleport --domain` · **SPD** `773 tok` · **OPS** `archive BM25+` — `cairn teleport --domain x.com` imports only `x.com` auth + `6/6` covert injection gate scrubs hostile replies + `cairn archive` builds searchable BM25+ `@snap_<hex>` memory. |
 | **#3 `[S09]`** | **10-Space SaaS Cold-Start Directory Submissions** (Launch directories / Forms) | Indie hackers spend hours repeating product metadata across 50+ launch directories with inconsistent fields. | **SPD** `c8 41.98 ops/s` · **SPD** `88.54x Replay` · **UX** `handOff()` — `c8 Profile x Space` isolation (`41.98 ops/s`) fills draft fields in parallel; `HostWriteBarrier` + `task.handOff()` require explicit human approval before final submit. |
-| **#4 `[S17]`** | **Claude Code / Codex Live Frontend Self-Test & Fix Loop** (`localhost` / Staging) | Coding agents stall on blind code edits or slow desktop screenshot CUA loops that cannot run natively on Linux CI. | **OPS** `Linux Native` · **SPD** `773 tok` · **UX** `Shadow DOM/OOPIF` — Native Linux `x86_64` `cairn nodejs` / `ego-browser nodejs` interactive snapshots (`773 tok` 2-turn extraction) + `cairn record compile` regression playbooks (`1,447/1,447` verified tests). |
+| **#4 `[S17]`** | **Claude Code / Codex Live Frontend Self-Test & Fix Loop** (`localhost` / Staging) | Coding agents stall on blind code edits or slow desktop screenshot CUA loops that cannot run natively on Linux CI. | **OPS** `Linux Native` · **SPD** `773 tok` · **UX** `Shadow DOM/OOPIF` — Native Linux `x86_64` `cairn nodejs` interactive snapshots (`773 tok` 2-turn extraction) + `cairn record compile` regression playbooks (`1,447/1,447` verified tests). |
 | **#5 `[S16]`** | **Month-End Multi-Portal Invoice Pull & Safe CSV Reconcile** (`Stripe` / Cloud / Ad Portals) | Finance teams log into 6–10 billing consoles monthly; raw scraped buyer/vendor notes can trigger Excel CSV formula injection. | **SEC** `Zero-Plaintext` · **SPD** `88.54x Replay` · **OPS** `RFC-4180 CSV` — Domain-scoped `cairn teleport --domain` least-privilege billing auth + `cairn export --format csv --strict-csv-numbers --bom` (RFC-4180 formula neutralization) + CSP-hardened HTML reports. |
 | **#6 `[S03]`** | **Xiaohongshu Top Notes & Comment Pain-Point Clustering** (`Xiaohongshu` / `RedNote`) | High-signal consumer pain points live inside logged-in comment threads and dynamically loaded note cards. | **SEC** `6/6 Shield` · **SPD** `773 tok` · **OPS** `RFC-4180 CSV` — Scoped domain auth keeps personal cookies isolated + `6/6` covert prompt-injection shield strips adversarial comment text + structured export for local clustering. |
 | **#7 `[S20]`** | **Recruiting Multi-Keyword Screening & Shortlist Briefs** (`BOSS Zhipin` / `LinkedIn` / `Wellfound`) | Founders and hiring managers open dozens of authenticated candidate tabs manually across multiple search queries. | **SEC** `6/6 Shield` · **SEC** `HostWriteBarrier` · **OPS** `CSP HTML` — Isolated `taskSpace()` tabs extract structured candidate briefs in one `cairn nodejs` batch; human-in-the-loop review gates any outbound outreach via `task.handOff()`. |
@@ -376,7 +373,7 @@ Across X (Chinese and global AI Agent circles) and terminal coding-agent communi
 | **02 // Finance, Quant & Web3 Research** (`S05`–`S08`) | `Polymarket`, `Xueqiu`, `Eastmoney`, `TradingView`, `SEC EDGAR`, `CNINFO`, `Dune`, `DeBank`, `Arkham` | Mixed static filings + heavy SPA tables, strict zero-accidental-order guarantees, recurring unattended sweeps. | `FastHttpDomEngine` Tier-0 (`1.16 ms`), `WorkerSpaEngine` Tier-1 (`56.34 ms`), `cairn schedule --policy read-only`, `DiffBaselineStore`, `cairn archive`. |
 | **03 // Indie Hacker, SaaS Growth & SEO** (`S09`–`S12`) | Launch directories, `X`, `LinkedIn`, `Product Hunt`, `HN`, `Reddit`, `GSC`, `Stripe`, `PostHog`, `Vercel` | Repetitive multi-portal forms, cross-site cookie bleed across concurrent profiles, recurring morning KPI sweeps. | `c8 Profile x Space` (`41.98 ops/s`), `WorkerSpaEngine` CoW `fork()` (`1.27 ms` / `0.96 ms`), `cairn record` (`88.54x` warm replay), `cairn schedule`. |
 | **04 // Cross-Border E-Commerce & Ops** (`S13`–`S16`) | `Amazon`, `Shopee`, `1688`, `Shopify`, custom ERPs, `Stripe`, ad/cloud billing portals | Multi-storefront SKU tracking, brittle legacy ERP forms, untrusted buyer-note cells in reconciled spreadsheets. | Parallel `taskSpace()`, `HostWriteBarrier`, `cairn export --format csv --strict-csv-numbers --bom`, zero-external-link CSP HTML. |
-| **05 // Dev, Coding-Agent QA & Recruiting** (`S17`–`S20`) | `localhost`, staging apps, `GitHub`, legacy intranets, cloud consoles, `BOSS Zhipin`, `LinkedIn`, `Wellfound` | Linux CI/headless parity, flaky UI regressions without public APIs, credential leakage in saved automation scripts. | Linux `x86_64` native runtime, `cairn nodejs` / `ego-browser nodejs`, `DiffBaselineStore`, `cairn record` (`{{cred:...}}`), `1,447/1,447` verified tests. |
+| **05 // Dev, Coding-Agent QA & Recruiting** (`S17`–`S20`) | `localhost`, staging apps, `GitHub`, legacy intranets, cloud consoles, `BOSS Zhipin`, `LinkedIn`, `Wellfound` | Linux CI/headless parity, flaky UI regressions without public APIs, credential leakage in saved automation scripts. | Linux `x86_64` native runtime, `cairn nodejs`, `DiffBaselineStore`, `cairn record` (`{{cred:...}}`), `1,447/1,447` verified tests. |
 | **06 // Enterprise, Life & Web-Only AI Media** (`S21`–`S24`) | `Jimeng`, `Kling`, `Midjourney`, `Suno`, `Feishu`, `Notion`, `Linear`, `Jira`, travel portals, `ArXiv`, `Scholar`, `IEEE`, `CNKI` | API-less media queues, campus/corporate SSO walls, stateful checkout/approval handoffs that must preserve tabs. | `cairn archive` (BM25+ CJK/Latin `@snap_<hex>`), `task.handOff()` + `takeOverTaskSpace()`, `task.finish({ keep })`, zero-plaintext bundles. |
 
 ### Full 24-Scenario Community Playbook Catalog (`[S01]`–`[S24]`)
@@ -477,7 +474,7 @@ Expand any vertical below to inspect all 24 non-overlapping `[COMMUNITY WORKFLOW
 
 ### 6 Verified Copy-Pasteable Starter Recipes
 
-Every command, flag, and JS helper below is verified against Cairn `v1.8.0` source (`ego-browser` works identically as a drop-in alias):
+Every command, flag, and JS helper below is verified against Cairn `v1.8.0` source:
 
 1. **X Bookmarks & Logged-In Social Pulse -> Scoped Teleport + Local BM25+ Archive (`[S01]` / `[S02]`)**
 
@@ -534,8 +531,8 @@ EOF
 3. **Coding Agent Live Frontend Auto-QA & Zero-Plaintext Playbook Compile (`[S17]` / `[S19]`)**
 
 ```bash
-# Run native Linux UI verification via the drop-in ego-browser alias (zero VLM PNG loop)
-ego-browser nodejs <<'EOF'
+# Run native Linux UI verification (zero VLM PNG loop)
+cairn nodejs <<'EOF'
 const task = await taskSpace('ui-qa')
 const page = task.page('p1')
 await page.goto('http://localhost:5173/checkout')
@@ -758,7 +755,7 @@ Key environment variables: `CAIRN_LINUX_HEADLESS=1`, `CAIRN_PROFILE_DIR`, `CAIRN
 - the v2 `TaskSpace` / `Page` API and v1 global helpers (`globalThis.ego` and all 16 helper methods),
 - the `role "name" [ref=N]` snapshot line format and ref semantics,
 - the agent Skill printed by `cairn skill` (alias: `ego-browser skill`),
-- the `ego-browser` command name (via `cairn-ego-compat` / `cairn-compat`) and `EGO_*` environment variable aliases.
+- the `ego-browser` command name (opt-in via `CAIRN_DEB_BUILD_COMPAT=1` / `cairn-ego-compat` or `cairn-compat`) and `EGO_*` environment variable aliases.
 
 **Different from the upstream macOS/Windows app:**
 

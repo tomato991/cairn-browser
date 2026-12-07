@@ -2,9 +2,9 @@
 
 ## Artifacts
 
-- `cairn_1.2.0_amd64.deb` — main package; installs `/usr/bin/cairn`, `/opt/cairn` (bundled Node 22 runtime, harness build, and 6 Chrome MV3 themes), the `Cairn` desktop entry, multi-resolution SVG/PNG icons, and `postinst`/`postrm` hicolor icon-cache hooks.
-- `cairn-ego-compat_1.2.0_amd64.deb` — optional shim; installs `/usr/bin/ego-browser` and depends on `cairn (= 1.2.0)`.
-- Both are built by `skills/ego-browser/scripts/build-deb.sh`. No checksums or signatures are published for 1.2.0; record the SHA256 of each artifact when you build it and verify downloads with `sha256sum`.
+- `cairn_1.8.0_amd64.deb` — main package; installs `/usr/bin/cairn`, `/opt/cairn` (bundled Node 22 runtime, harness build, and 6 Chrome MV3 themes), the `Cairn` desktop entry, multi-resolution SVG/PNG icons, and `postinst`/`postrm` hicolor icon-cache hooks.
+- `cairn-ego-compat_1.8.0_amd64.deb` — opt-in legacy shim (not built by default); installs `/usr/bin/ego-browser` and depends on `cairn (= 1.8.0)` when built locally with `CAIRN_DEB_BUILD_COMPAT=1`.
+- Built by `skills/ego-browser/scripts/build-deb.sh` (emits only `cairn_<version>_amd64.deb` by default; set `CAIRN_DEB_BUILD_COMPAT=1` to also emit `cairn-ego-compat_<version>_amd64.deb`). Verify tagged release downloads with `SHA256SUMS` (`sha256sum --ignore-missing -c SHA256SUMS`), or record the SHA256 when building locally.
 
 ## Requirements
 
@@ -15,10 +15,11 @@
 ## Install
 
 ```bash
-sudo dpkg -i cairn_1.2.0_amd64.deb
-sudo dpkg -i cairn-ego-compat_1.2.0_amd64.deb   # optional ego-browser alias
+sudo dpkg -i cairn_1.8.0_amd64.deb
 cairn doctor
 ```
+
+If an existing workflow still requires the legacy `ego-browser` command name, build the opt-in compat package locally with `CAIRN_DEB_BUILD_COMPAT=1 sh skills/ego-browser/scripts/build-deb.sh` and install `cairn-ego-compat_1.8.0_amd64.deb`.
 
 If dependencies are missing: `sudo apt-get -f install`.
 
@@ -43,19 +44,19 @@ sudo dpkg -r cairn
 ## Rollback
 
 - Keep the previous `.deb`; reinstall it with `dpkg -i`.
-- Compatibility contract: `globalThis.ego`, 16 methods, snapshot format and `ego-browser` alias are stable across `0.x` and `1.x`; experimental features are listed under "1.2.0 stability" in the README.
+- Compatibility contract: `globalThis.ego` and the 16 helper methods / snapshot format remain stable across `0.x` and `1.x` (the legacy `ego-browser` shim is opt-in via `CAIRN_DEB_BUILD_COMPAT=1`); experimental features are listed under the `v1.8.0` stability contract in the README.
 
 ## Signing and repositories
 
-- 1.2.0 artifacts are plain `.deb` files and are **not signed**; there is no apt repository for Cairn yet.
+- 1.8.0 artifacts are plain `.deb` files and are **not signed**; there is no apt repository for Cairn yet.
 - Before publishing one, sign `Release` with a project key (e.g. `gpg --detach-sign`) and publish `Release.gpg`/`InRelease`; document the key fingerprint.
 - Do not enable third-party repositories without verifying the fingerprint.
 
 ## Release checklist
 
 1. From `package/cairn`: `npm test`, `npm run style:check`, `npm run bench -- --only tokens`.
-2. Build the harness and both debs from a clean tree.
+2. Build the harness and `.deb` from a clean tree (set `CAIRN_DEB_BUILD_COMPAT=1` if building the opt-in legacy compat shim).
 3. Run `cairn doctor` and `node scripts/linux-smoke.mjs` on a fresh profile.
-4. Record SHA256 for both artifacts.
+4. Record SHA256 for released artifacts.
 5. Tag `vX.Y.Z`, update `CHANGELOG.md` and publish notes with breaking changes and security fixes.
 6. Verify install, upgrade and uninstall paths on a clean machine/container.

@@ -171,3 +171,45 @@ test("runMain reports clear errors for missing --sdk-path value, missing file, a
   assert.equal(exitMissingEval, 2);
   assert.match(sMissingEval.read().stderr, /-e requires a JavaScript argument/);
 });
+
+test("runMain --help omits prominent ego-browser alias branding while preserving EGO_* note and open usage", async () => {
+  const sink = makeSink();
+  const code = await runMain({
+    argv: ["--help"],
+    stdout: sink.stdout,
+    stderr: sink.stderr,
+  });
+  assert.equal(code, 0);
+  const out = sink.read().stdout;
+  assert.doesNotMatch(out, /compat alias:\s*ego-browser/);
+  assert.doesNotMatch(out, /remains an alias/);
+  assert.match(out, /EGO_\*/);
+  assert.match(out, /cairn open \[URL\] \[--browser\|--app\]/);
+});
+
+test("runMain rejects conflicting or unknown flags for cairn open with exit code 2", async () => {
+  const conflict = makeSink();
+  const conflictCode = await runMain({
+    argv: ["open", "--browser", "--app"],
+    stdout: conflict.stdout,
+    stderr: conflict.stderr,
+  });
+  assert.equal(conflictCode, 2);
+  assert.match(
+    conflict.read().stderr,
+    /cairn open \[URL\] \[--browser\|--app\]/,
+  );
+  assert.doesNotMatch(conflict.read().stderr, /compat alias:\s*ego-browser/);
+
+  const unknown = makeSink();
+  const unknownCode = await runMain({
+    argv: ["open", "--unknown"],
+    stdout: unknown.stdout,
+    stderr: unknown.stderr,
+  });
+  assert.equal(unknownCode, 2);
+  assert.match(
+    unknown.read().stderr,
+    /cairn open \[URL\] \[--browser\|--app\]/,
+  );
+});

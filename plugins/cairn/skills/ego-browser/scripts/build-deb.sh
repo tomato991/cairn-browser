@@ -1,12 +1,14 @@
 #!/bin/sh
-# Build the self-contained Cairn Linux .debs for the CLI and desktop entry.
+# Build the self-contained Cairn Linux .deb for the CLI and desktop entry.
 #
 #   sh skills/ego-browser/scripts/build-deb.sh
 #   CAIRN_DEB_VERSION=0.2.3 sh skills/ego-browser/scripts/build-deb.sh
 #
 # By default the package version comes from package/cairn/package.json, and
-# two packages are written:
+# only the primary package is written:
 #   cairn_<version>_amd64.deb              installs /usr/bin/cairn
+#
+# Set CAIRN_DEB_BUILD_COMPAT=1 to also build the opt-in legacy shim:
 #   cairn-ego-compat_<version>_amd64.deb   installs /usr/bin/ego-browser as a
 #                                          shim that execs cairn, and depends
 #                                          on the matching cairn version.
@@ -26,6 +28,7 @@ NODE_SRC=${CAIRN_NODE_SRC:-${EGO_NODE_SRC:-$HOME/.local/node22}}
 NODE_BIN=${CAIRN_NODE_BIN:-${EGO_NODE_BIN:-$NODE_SRC/bin/node}}
 PACKAGE_JSON="$PKG_DIR/package.json"
 COMPAT_ALIAS=${CAIRN_DEB_COMPAT_ALIAS:-${EGO_DEB_COMPAT_ALIAS:-0}}
+BUILD_COMPAT=${CAIRN_DEB_BUILD_COMPAT:-${EGO_DEB_BUILD_COMPAT:-0}}
 ICON_SVG="$REPO_DIR/docs/assets/cairn.svg"
 ASSETS_DIR="$REPO_DIR/package/cairn/assets"
 
@@ -130,7 +133,7 @@ cat >"$PKG/usr/share/applications/cairn.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
 Name=Cairn
-Comment=Browser automation runtime for AI agents (ego-browser compatible)
+Comment=Linux-native AI agent browser runtime
 Exec=/usr/bin/cairn open %u
 Icon=cairn
 Terminal=false
@@ -185,10 +188,9 @@ Priority: optional
 Depends: libc6 (>= 2.31), ca-certificates
 Recommends: google-chrome-stable | chromium
 Homepage: https://github.com/tomato991/cairn-browser
-Description: Cairn, a Linux Chrome/CDP host compatible with the ego-browser harness
+Description: Cairn, a Linux-native AI agent browser runtime and Chrome/CDP host
  cairn drives Chrome over the Chrome DevTools Protocol for AI agents,
  exposing a compact snapshot/ref workflow with task spaces and site skills.
- Install the cairn-ego-compat package to keep the ego-browser command name.
  .
  This package bundles its own Node.js 22 runtime and the harness build
  under /opt/cairn, so it does not depend on the system Node.js.
@@ -254,7 +256,7 @@ mkdir -p "$(dirname "$OUT")"
 dpkg-deb --build --root-owner-group "$PKG" "$OUT" >/dev/null
 log "Built $OUT ($(du -h "$OUT" | cut -f1))"
 
-if [ "$COMPAT_ALIAS" != "1" ]; then
+if [ "$COMPAT_ALIAS" != "1" ] && [ "$BUILD_COMPAT" = "1" ]; then
 	COMPAT_PKG="$WORK/compat-pkg"
 	mkdir -p "$COMPAT_PKG/usr/bin" \
 		"$COMPAT_PKG/usr/share/doc/cairn-ego-compat" \
