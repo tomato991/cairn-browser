@@ -606,6 +606,42 @@ function pathUnder(parent: string, child: string): boolean {
   );
 }
 
+export interface AutoRecoverChromeOptions {
+  headless: boolean;
+  env?: NodeJS.ProcessEnv;
+  userClosed?: boolean;
+  exitCode?: number | null;
+  signal?: NodeJS.Signals | null;
+  reason?: "pipe" | "exit" | string;
+}
+
+export function shouldAutoRecoverChrome(
+  opts: AutoRecoverChromeOptions,
+): boolean {
+  if (opts.userClosed === true) return false;
+  const env = opts.env ?? process.env;
+  const raw = (
+    env.CAIRN_AUTO_RESTART?.trim() ||
+    env.EGO_AUTO_RESTART?.trim() ||
+    ""
+  ).toLowerCase();
+  const cleanExit = opts.exitCode === 0 && !opts.signal;
+  if (raw === "0" || raw === "false" || raw === "no" || raw === "off") {
+    return false;
+  }
+  if (raw === "1" || raw === "true" || raw === "yes" || raw === "on") {
+    return !cleanExit;
+  }
+  if (!opts.headless) return false;
+  if (cleanExit) return false;
+  return (
+    opts.reason === "pipe" ||
+    opts.reason === "corrupt" ||
+    opts.exitCode !== 0 ||
+    opts.signal != null
+  );
+}
+
 export interface LinuxHostOptions {
   heavyConcurrency?: number;
   heavyAgingMs?: number;
@@ -797,6 +833,8 @@ export class LinuxHost {
   private x11Helper?: ChildProcess;
   private shellBridge?: ShellControlBridge;
   private shellBridgeConnectPromise?: Promise<ShellControlBridge | undefined>;
+  private shellBridgeGen = 0;
+  private userClosed = false;
   private quarantinedTargets = new Set<string>();
   private tabIdByTargetId = new Map<string, string>();
   private targetIdByTabId = new Map<string, string>();
@@ -1113,8 +1151,13 @@ export class LinuxHost {
   private connectShellBridge(
     sockPath: string,
   ): Promise<ShellControlBridge | undefined> {
+    const gen = this.shellBridgeGen;
     this.shellBridgeConnectPromise = connectShellBridgeWithRetry(sockPath, 5000)
       .then((bridge) => {
+        if (gen !== this.shellBridgeGen) {
+          bridge.close();
+          return undefined;
+        }
         this.shellBridge = bridge;
         this.wireShellBridgeEvents(bridge);
         return bridge;
@@ -1138,13 +1181,30 @@ export class LinuxHost {
     return undefined;
   }
 
+  isUserClosed(): boolean {
+    return this.userClosed;
+  }
+
   closeShellBridge(): void {
+    this.shellBridgeGen += 1;
     const bridge = this.shellBridge;
     this.shellBridge = undefined;
     this.shellBridgeConnectPromise = undefined;
     this.tabIdByTargetId.clear();
     this.targetIdByTabId.clear();
     bridge?.close();
+  }
+
+  async shutdownCleanup(deleteState = true): Promise<void> {
+    this.closeShellBridge();
+    this.closeX11Helper();
+    for (const timer of this.dialogTimers.values()) clearTimeout(timer);
+    this.dialogTimers.clear();
+    if (deleteState) await this.store?.delete().catch(() => {});
+    else await this.store?.flush().catch(() => {});
+    await this.flushDiffBaselines().catch(() => {});
+    await this.closeProfileInstances().catch(() => {});
+    this.endRecovery();
   }
 
   private wireShellBridgeEvents(bridge: ShellControlBridge): void {
@@ -1157,6 +1217,11 @@ export class LinuxHost {
     event: string,
     data: any,
   ): Promise<void> {
+    if (event === "shellClosingByUser") {
+      this.userClosed = true;
+      return;
+    }
+
     if (event === "themeChangedByUser") {
       const requested = isThemeMode(data?.theme)
         ? data.theme
@@ -2647,6 +2712,7 @@ export class LinuxHost {
     reason: string,
   ): Promise<void> {
     const previous = this.chrome;
+    this.userClosed = false;
     this.closeShellBridge();
     this.clearCrashState();
     await previous.close().catch(() => {});
@@ -7794,6 +7860,7 @@ export async function runLinuxHost(directory: string) {
   let host: LinuxHost;
   let lastActivity = Date.now();
   let stopping = false;
+  let stoppingOnBrowserClose = false;
   let recovering = false;
   let crashTimer: NodeJS.Timeout | undefined;
   let watchdog: BrowserWatchdog | undefined;
@@ -7895,45 +7962,91 @@ export async function runLinuxHost(directory: string) {
     (closing ??= (async () => {
       stopping = true;
       watchdog?.stop();
-      if (crashTimer) clearTimeout(crashTimer);
+      if (crashTimer) {
+        clearTimeout(crashTimer);
+        crashTimer = undefined;
+      }
       clearInterval(idle);
+      process.off("SIGTERM", signal);
+      process.off("SIGINT", signal);
       for (const socket of sockets) socket.destroy();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       if (deleteState) await store.delete().catch(() => {});
       await store.flush().catch(() => {});
-      host?.closeShellBridge();
-      host?.closeX11Helper();
-      await host?.flushDiffBaselines().catch(() => {});
-      await host?.closeProfileInstances().catch(() => {});
+      if (host) await host.shutdownCleanup(deleteState).catch(() => {});
       await chrome?.close().catch(() => {});
       await unlink(socketPath).catch(() => {});
+      resolveReady();
     })());
   const idle = setInterval(() => {
     if (!sockets.size && Date.now() - lastActivity > 30 * 60_000) void close();
   }, 60_000);
+  idle.unref?.();
   const signal = () => void close();
   process.once("SIGTERM", signal);
   process.once("SIGINT", signal);
+
+  const shutdownOnBrowserClose = () => {
+    if (stopping || stoppingOnBrowserClose || recovering) return;
+    stoppingOnBrowserClose = true;
+    if (crashTimer) {
+      clearTimeout(crashTimer);
+      crashTimer = undefined;
+    }
+    void close(true);
+  };
 
   const watchChrome = (instance: ChromeInstance) => {
     // A deliberate theme restart replaces `chrome` before the old process
     // exits; ignore late close/exit events from a superseded instance so they
     // never count as a crash.
     const current = () => instance === chrome;
+    const handleDisconnect = (
+      reason: string,
+      error: Error | undefined,
+      exitCode: number | null | undefined,
+      signal: NodeJS.Signals | null | undefined,
+    ) => {
+      if (!current() || stopping || stoppingOnBrowserClose || recovering) return;
+      if (
+        !shouldAutoRecoverChrome({
+          headless: instance.headless,
+          env: process.env,
+          userClosed: host?.isUserClosed(),
+          exitCode,
+          signal,
+          reason,
+        })
+      ) {
+        shutdownOnBrowserClose();
+        return;
+      }
+      onCrash(reason, error);
+    };
     instance.bridge.onClose = (error) => {
-      if (!current()) return;
-      onCrash(
-        /Invalid CDP/i.test(String(error?.message ?? "")) ? "corrupt" : "pipe",
+      const reason = /Invalid CDP/i.test(String(error?.message ?? ""))
+        ? "corrupt"
+        : "pipe";
+      handleDisconnect(
+        reason,
         error ?? new Error("Chrome pipe closed"),
+        instance.process.exitCode,
+        instance.process.signalCode,
       );
     };
-    instance.process.once("exit", () => {
-      if (!current()) return;
-      onCrash("exit", new Error("Chrome exited"));
+    instance.process.once("exit", (code, exitSignal) => {
+      handleDisconnect(
+        "exit",
+        new Error(
+          `Chrome exited (code=${code ?? "null"}, signal=${exitSignal ?? "null"})`,
+        ),
+        code,
+        exitSignal,
+      );
     });
   };
   const onCrash = (reason: string, error?: Error) => {
-    if (stopping || recovering || crashTimer) return;
+    if (stopping || stoppingOnBrowserClose || recovering || crashTimer) return;
     console.error(
       `[cairn-host] chrome closed unexpectedly reason=${reason} error=${String(error?.message ?? "").slice(0, 160)}`,
     );
@@ -7944,7 +8057,7 @@ export async function runLinuxHost(directory: string) {
     }, 500);
   };
   const recoverChrome = async (reason: string, error?: Error) => {
-    if (stopping || recovering) return;
+    if (stopping || stoppingOnBrowserClose || recovering) return;
     const decision = policy.noteRestart();
     host?.noteRestartTimestamp(Date.now());
     await supervisorLog.append({

@@ -15,7 +15,10 @@ import {
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LinuxHost } from "../../dist/src/linux/host.js";
+import {
+  LinuxHost,
+  shouldAutoRecoverChrome,
+} from "../../dist/src/linux/host.js";
 import { HOST_VERSION } from "../../dist/src/linux/host-version.js";
 import { openChromeAppSocket } from "../../dist/src/linux/launcher.js";
 import { homeUrl } from "../../dist/src/linux/assets.js";
@@ -2169,4 +2172,141 @@ test("strict security tier and EGO_STORAGE_STATE=0 reject persistAuth and spaceA
     await rm(dir1, { recursive: true, force: true });
     await rm(dir2, { recursive: true, force: true });
   }
+});
+
+test("shouldAutoRecoverChrome disables headed auto-respawn by default and honors userClosed and env overrides", () => {
+  assert.equal(
+    shouldAutoRecoverChrome({ headless: false, env: {}, reason: "pipe" }),
+    false,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: false,
+      env: {},
+      exitCode: 1,
+      signal: "SIGKILL",
+      reason: "exit",
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: false,
+      env: { CAIRN_AUTO_RESTART: "1" },
+      exitCode: 1,
+      reason: "exit",
+    }),
+    true,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: false,
+      env: { CAIRN_AUTO_RESTART: "1" },
+      userClosed: true,
+      exitCode: 1,
+      reason: "exit",
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: false,
+      env: { CAIRN_AUTO_RESTART: "1" },
+      exitCode: 0,
+      signal: null,
+      reason: "exit",
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({ headless: true, env: {}, reason: "pipe" }),
+    true,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: true,
+      env: {},
+      exitCode: null,
+      signal: "SIGKILL",
+      reason: "exit",
+    }),
+    true,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: true,
+      env: {},
+      exitCode: 1,
+      reason: "exit",
+    }),
+    true,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: true,
+      env: { CAIRN_AUTO_RESTART: "0" },
+      exitCode: 1,
+      reason: "exit",
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: true,
+      env: { EGO_AUTO_RESTART: "0" },
+      reason: "pipe",
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: true,
+      env: {},
+      userClosed: true,
+      exitCode: 1,
+      reason: "exit",
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: true,
+      env: {},
+      exitCode: 0,
+      signal: null,
+      reason: "exit",
+    }),
+    false,
+  );
+});
+
+test("LinuxHost tracks shellClosingByUser from ShellControlBridge and resets it on restartChrome", async () => {
+  let emitBridgeEvent;
+  const fakeBridge = {
+    isConnected: () => true,
+    onEvent(handler) {
+      emitBridgeEvent = handler;
+      return () => {};
+    },
+    close() {},
+  };
+  const makeChrome = () => ({
+    headless: false,
+    shellMode: "native",
+    bridge: {
+      async call(method) {
+        if (method === "Target.getTargets") return { targetInfos: [] };
+        return {};
+      },
+    },
+    async close() {},
+  });
+  const host = new LinuxHost(makeChrome(), "", { shellBridge: fakeBridge });
+  assert.equal(host.isUserClosed(), false);
+  emitBridgeEvent("shellClosingByUser", { reason: "window-all-closed" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(host.isUserClosed(), true);
+  await host.restartChrome(makeChrome(), "theme");
+  assert.equal(host.isUserClosed(), false);
+  await host.shutdownCleanup(true);
 });
