@@ -131,6 +131,27 @@ cairn stop
 
 Every command above also accepts the compatible `ego-browser` alias.
 
+## Debian package (`.deb`) and bundled Chromium
+
+`sh skills/ego-browser/scripts/build-deb.sh` builds a self-contained `.deb`
+that bundles Node.js 22 and open-source Chromium `141.0.7390.37` (`r1194`,
+BSD-3-Clause, SHA-256
+`5ad70cf662e7090354edbe84e1a01ac531fd217f37f5001f0d2efbe0d152b396`) at
+`/opt/cairn/chrome/chrome`, so no host Chrome or Chromium installation is
+required. Unlike Chrome for Testing, this open-source build shows no testing
+banner and retains `--load-extension` theme support.
+
+- `CAIRN_BUNDLE_CHROME=1|0|<dir>`: default `1` (bundles pinned Chromium `r1194`;
+  `0` skips Chromium for a lightweight `.deb`; `<dir>` bundles a local browser
+  directory containing executable `chrome`).
+- `CAIRN_BUNDLE_CHROME_TRIM_LOCALES=1|0`: default `1` (keeps `en-US`, `en-GB`,
+  `zh-CN`, `zh-TW`, `ja`, and `ko` locale packs).
+- `CAIRN_USE_BUNDLED_CHROME=0`: skips `/opt/cairn/chrome/chrome` at runtime and
+  uses host browser discovery instead.
+- `CAIRN_PREFER_CFT=1`: prefers a Chrome for Testing installation over the
+  bundled or system browser when present.
+- `CAIRN_CHROME_BIN=<path>`: explicitly overrides the browser executable path.
+
 ## Security policy
 
 The default tier is `balanced` (`EGO_BROWSER_SECURITY=strict|balanced|open`).
