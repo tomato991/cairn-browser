@@ -1,14 +1,14 @@
 <div align="center">
 
-<img src="docs/assets/cairn-hero-architecture.svg" alt="Cairn v1.7.0 Luminous Obsidian Architecture" width="100%" />
+<img src="docs/assets/cairn-hero-architecture.svg" alt="Cairn v1.8.0 Luminous Obsidian Architecture" width="100%" />
 
 # Cairn
 
-**A Linux-native tri-tier agent browser & Chrome/CDP host compatible with the `ego-browser` harness.**
+**A Linux-native tri-tier agent browser & Chrome/CDP host compatible with the `ego-browser` harness (`2.2.1`).**
 
-Cairn routes agent web workloads across zero-Chrome HTTP/DOM, isolated Worker-SPA (`CoW fork()` + `HostWriteBarrier`), and persistent real Chrome/Firefox kernels — adding elastic multi-profile Spaces, PSL-scoped `AES-256-GCM` session teleportation (`--domain`), demonstration-to-playbook compilation (`cairn record`), cron-scheduled Space automation (`cairn schedule`), sanitized BM25+ offline snapshot memory (`cairn archive`), hardened artifact export (`cairn export`), a Layer 0 cross-agent security router, anti-drift refs, and a 17-tool MCP server with strictly **1 runtime dependency (`acorn`)**.
+Cairn routes agent web workloads across zero-Chrome HTTP/DOM, isolated Worker-SPA (`process` or opt-in `thread` + `CoW fork()` + `HostWriteBarrier`), and persistent real Chrome/Firefox kernels — adding elastic multi-profile Spaces, PSL-scoped `AES-256-GCM` session teleportation (`--domain`), demonstration-to-playbook compilation (`cairn record`), cron-scheduled Space automation (`cairn schedule`), sanitized BM25+ offline snapshot memory (`cairn archive`), hardened artifact export (`cairn export`), a Layer 0 cross-agent security router, anti-drift refs, and a 17-tool MCP server with strictly **1 runtime dependency (`acorn`)**.
 
-[![Version v1.7.0](https://img.shields.io/badge/version-v1.7.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
+[![Version v1.8.0](https://img.shields.io/badge/version-v1.8.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
 [![Matrix 5/5 4B | 6/6 Covert](https://img.shields.io/badge/matrix_bench-5%2F5_4B_%7C_6%2F6_Covert-34D399?style=flat-square&labelColor=0B0F19)](#cross-competitor-matrix--verified-benchmarks)
 [![MCP 17 Tools](https://img.shields.io/badge/MCP-17_Tools-38BDF8?style=flat-square&labelColor=0B0F19)](docs/mcp.md)
 [![Runtime Deps: 1 (acorn)](https://img.shields.io/badge/runtime_deps-1_(acorn)-2DD4BF?style=flat-square&labelColor=0B0F19)](package/cairn/package.json)
@@ -21,8 +21,8 @@ Cairn routes agent web workloads across zero-Chrome HTTP/DOM, isolated Worker-SP
 · [When to Choose](#when-to-choose-cairn-10-second-guide)
 · [Cross-Competitor Matrix](#cross-competitor-matrix--verified-benchmarks)
 · [Trade-Offs vs CUA](#architectural-trade-offs-domkernel-runtime-vs-screenshot-computer-use--standard-wrappers)
-· [Quick Start & `v1.7.0` Workflows](#quick-start-v170-workflows-teleport-router--mcp-wiring)
-· [Community Playbooks](#real-world-community-playbooks-ego-lite-ecosystem---cairn-v170-upgrades)
+· [Quick Start & `v1.8.0` Workflows](#quick-start-v180-workflows-teleport-router--mcp-wiring)
+· [Community Playbooks](#real-world-community-playbooks-ego-lite-ecosystem---cairn-v180-upgrades)
 · [Tri-Tier Engine](#tri-tier-adaptive-engine-cow-fork--cross-agent-router)
 · [Agent-OS](#agent-os--self-healing-causal-playbooks)
 · [Themes & Security](#command-deck-6-studio-themes--host-enforced-security-model)
@@ -37,35 +37,34 @@ Cairn routes agent web workloads across zero-Chrome HTTP/DOM, isolated Worker-SP
 
 Cairn is a persistent Linux host and multi-kernel browser runtime that manages real browser processes, isolates concurrent agents inside elastic `Profile x Space` workspaces, keeps sessions alive across script invocations, and enforces host-side security policies outside the LLM prompt.
 
-| Pillar | What It Delivers in `v1.7.0` | Headline Evidence (`v1.6.0` Harness + `v1.7.0` Tests) |
+| Pillar | What It Delivers in `v1.8.0` | Headline Evidence (`v1.8.0` Live Matrix & Tests) |
 | :--- | :--- | :--- |
-| **Tri-Tier Adaptive Kernels** | Routes static/SSR pages to zero-Chrome `FastHttpDomEngine`, reactive SPAs to isolated `WorkerSpaEngine`, and full-fidelity flows via `PortableSessionBundle` to `ChromeCdpEngine`, `RemoteCdpEngine`, `FirefoxBiDiEngine`, or `ExternalProcEngine`. | `1.23 ms` Tier-0 warm `p50` (**`442.10x`** warm / **`164.66x`** cold vs Chromium; no JS/layout); `97.75 ms` Tier-1 JS/VM warm `p50` (**`5.56x`** warm / **`5.48x`** cold). |
-| **Elastic Spaces, Scoped Teleport & Anti-Drift** | RAM-aware elastic `Profile x Space` isolation (`16`–`128` tabs), `AES-256-GCM` `cairn teleport` with PSL-guarded `--domain` slicing & `__Host-` non-downgrade, and monotonic `snapshotEpoch` + frame-origin anti-drift refs. | `25`-space matrix (`p50=0.0137 ms`); **`4/4`** `__Host-` attacks & **`4/4`** drift/opaque-origin attacks blocked; seeded PSL property proofs. |
-| **Record, Schedule, Archive & Export (`v1.7.0`)** | Demonstration-to-playbook compiler (`cairn record`), Space-isolated Vixie Cron scheduler (`cairn schedule`) with `barrier-commit` & `maxSteps` breaker, covert-sanitized BM25+ memory (`cairn archive`), and CSP/RFC-4180 exporter (`cairn export`). | CoW `fork()` `p50=1.03 ms` (`0` origin misfires); **`88.54x`** warm playbook replay (`87.96%` tokens saved); 5 `v1.7.0` subsystems verified by unit + seeded property-based tests. |
-| **Host-Enforced Security & Router Guard** | 3-tier cross-agent `cairn router` with Layer 0 fail-closed guard, host-resolved `cred://` / `{{cred:...}}` handles, multi-encoding egress redaction, L2 dual-gate, and WebRTC UDP blocking. | **`6/6 (100%)`** covert prompt-injection blocks; **`8/8 (100%)`** router guard blocks (`0/2` FP); **`1,441/1,441`** `v1.7.0` tests pass (incl. `1,396` `v1.6.0` baseline + `45` `v1.7.0` unit/property/E2E tests); `1` runtime dep (`acorn`). |
+| **Tri-Tier Adaptive Kernels & Tier-1 Speedup** | Routes static/SSR pages to zero-Chrome `FastHttpDomEngine`, reactive SPAs to `WorkerSpaEngine` (`process` default or opt-in `isolationMode: "thread"`) with causal zero-idle quiescence fast-settle & accelerated `layout-2d`, and full-fidelity flows via `PortableSessionBundle` to `ChromeCdpEngine`, `RemoteCdpEngine`, `FirefoxBiDiEngine`, or `ExternalProcEngine`. | `1.16 ms` Tier-0 warm `p50` (**`469.75x`** warm / **`228.71x`** cold vs Chromium; no JS/layout); `56.34 ms` Tier-1 Process warm `p50` (**`9.65x`** cold); opt-in Tier-1 Thread `154.59 MB` single-process RSS (`289.43 MB` `c8` RSS, **`2.45x`** lower); `vueVirtualScroll` **`9.27x`** (`4.718 ms`), `layout-2d` **`4.05x`** / **`8.35x`**. |
+| **Elastic Spaces, Scoped Teleport & Anti-Drift** | RAM-aware elastic `Profile x Space` isolation (`16`–`128` tabs), `AES-256-GCM` `cairn teleport` with PSL-guarded `--domain` slicing & `__Host-` non-downgrade, and monotonic `snapshotEpoch` + frame-origin anti-drift refs. | `25`-space matrix (`p50=0.0083 ms`); **`4/4`** `__Host-` attacks (`p50=2.363 ms`) & **`4/4`** drift/opaque-origin attacks blocked (`p50=0.2704 ms`); seeded PSL property proofs. |
+| **Record, Schedule, Archive & Export** | Demonstration-to-playbook compiler (`cairn record`), Space-isolated Vixie Cron scheduler (`cairn schedule`) with `barrier-commit` & `maxSteps` breaker, covert-sanitized BM25+ memory (`cairn archive`), and CSP/RFC-4180 exporter (`cairn export`). | CoW `fork()` `p50=1.27 ms` process / `0.96 ms` thread (`0` origin misfires); **`88.54x`** warm playbook replay (`87.96%` tokens saved, `v1.3.0` curve); 5 workflow subsystems verified by unit + seeded property-based tests. |
+| **Slim Codebase, Host Security & Router Guard** | Deduplicated shared CDP/DOM runtime (`-746` net prod LOC -> `123` `.ts` files / `98,877` lines, `2,529,402 B` CLI), 3-tier `cairn router` Layer 0 guard, host-resolved `cred://` / `{{cred:...}}` handles, multi-encoding egress redaction, L2 dual-gate, and WebRTC UDP blocking. | **`6/6 (100%)`** covert prompt-injection blocks; **`8/8 (100%)`** router guard blocks (`0/2` FP, `p50=0.319 ms`); **`1,447/1,447`** `v1.8.0` tests pass (incl. 16-seed `layout-2d` oracle & `worker-spa` thread tests); `1` runtime dep (`acorn`). |
 
 ### When to Choose Cairn (10-Second Guide)
 
-> Ready to try it now? Jump to [Quick Start, `v1.7.0` Workflows & MCP Wiring](#quick-start-v170-workflows-teleport-router--mcp-wiring) (under 60 seconds on Linux `x86_64` with Node 22+ and Chrome).
+> Ready to try it now? Jump to [Quick Start, `v1.8.0` Workflows & MCP Wiring](#quick-start-v180-workflows-teleport-router--mcp-wiring) (under 60 seconds on Linux `x86_64` with Node 22+ and Chrome).
 
 | If your workload needs… | Best Fit | Why |
 | :--- | :--- | :--- |
-| **Autonomous engineering agents, CI/Linux servers, zero-trust scoped sessions, scheduled tasks, or offline BM25+ archive memory** | **Cairn `v1.7.0`** | `c8` isolated `Profile x Space`, `6/6` covert gate, PSL-scoped `AES-256-GCM` teleport, `cairn record`/`schedule`/`archive`/`export`, CoW `fork()` + `HostWriteBarrier`, `5/5` on 4B models, `1` runtime dep (`acorn`). |
+| **Autonomous engineering agents, CI/Linux servers, zero-trust scoped sessions, scheduled tasks, or offline BM25+ archive memory** | **Cairn `v1.8.0`** | `c8` isolated `Profile x Space` (`41.98 ops/s`), `6/6` covert gate, PSL-scoped `AES-256-GCM` teleport, `cairn record`/`schedule`/`archive`/`export`, Tier-1 `process`/`thread` + CoW `fork()` + `HostWriteBarrier`, `5/5` on 4B models (`2.18x` faster wall than `@playwright/mcp`), `1` runtime dep (`acorn`). |
 | **Interactive consumer/office desktop browsing with bundled free multi-model GUI & `@` visual citations** | **Tabbit Browser `1.0`** | Zero-setup macOS/Windows/mobile AI GUI browser, Miaozhao ("妙招") visual Skills, native `@` tab/file/screenshot citations, and interactive artifact generation (`[PUBLIC SPEC: Tabbit 1.0]`). |
-| **Fastest single-session AI wrapper on an existing Chromium stack** | **Stagehand `4.5.0`** | Fastest 4B wall time (`9.26 s`, `7,198 tok`) and Shadow DOM direct call (`529.68 ms`); single-context (`isolated: false`). |
-| **Lowest-RAM single-context headless scraping** | **Lightpanda `1.0.6`** | `~30 MB` RSS and `2.36 s` 20-iter wall time; limited to 1 browser context (`CDP -32000`) and `3/5` on 4B tasks. |
-| **Standard cross-platform MCP wrapper over Playwright** | **`@playwright/mcp`** | Familiar Playwright primitives on macOS/Windows/Linux; larger 2-turn snapshots (`2,163 tok`) and shared context by default. |
+| **Fastest single-session AI wrapper on an existing Chromium stack** | **Stagehand `4.5.0`** | Fastest 4B wall time (`9.55 s`, `7,198 tok`) and Shadow DOM direct call (`540.85 ms`); single-context (`isolated: false`). |
+| **Lowest-RAM single-context headless scraping** | **Lightpanda `1.0.6`** | `~29 MB` active RSS (`27.21 MB` Table 1) and `2.67 s` 20-iter wall time; limited to 1 browser context (`CDP -32000`) and `4/5` on 4B tasks. |
+| **Standard cross-platform MCP wrapper over Playwright** | **`@playwright/mcp`** | Familiar Playwright primitives on macOS/Windows/Linux; larger 2-turn snapshots (`2,163 tok`), `20.93 s` 4B wall time, and shared context by default. |
 | **Opaque native desktop GUIs or canvas apps without a DOM** | **Vision CUA** | Works where no DOM exists; Cairn's `cairn router` explicitly delegates these to `tier3_cua_desktop` while keeping web tasks in DOM/kernels. |
 
 <details>
-<summary><strong>What's New in <code>v1.7.0</code> ("Tabbit Leap") &amp; Highlights from <code>v1.4.0</code>–<code>v1.6.0</code></strong></summary>
+<summary><strong>What's New in <code>v1.8.0</code> ("Core Slimming &amp; Tier-1 Speedup") &amp; Highlights from <code>v1.4.0</code>–<code>v1.7.0</code></strong></summary>
 
-- **Zero-Plaintext Demonstration Playbook Compiler (`cairn record`, `package/cairn/src/record-playbook.ts`)**: `cairn record <compile|list|inspect|delete>` distills recorded traces into `CausalPlaybookStoreV2` with linear-time secret scrubbing (headers, cookies, queries, JSON/form bodies, literal tokens, and known secrets) into `{{cred:...}}` or `cred://` placeholders, symlink rejection, and 8 MiB cap.
-- **Zero-Trust Bitmask Cron Scheduler (`cairn schedule`, `package/cairn/src/scheduler.ts`)**: `cairn schedule <add|list|get|pause|resume|remove|next|tick>` enforces per-job `spaceId` isolation, Vixie Cron (`DOM`/`DOW` union, `@every`, leap-year/century-safe), `read-only` vs fail-closed `barrier-commit` policy, and `maxSteps` / `timeoutMs` / `maxConsecutiveFailures` circuit breakers.
-- **PSL-Guarded Scoped Session Teleport (`cairn teleport --domain`, `package/cairn/src/teleport.ts`)**: Slices cookies and origins by `--domain` (exact or `*.domain`), rejecting public suffixes (`PUBLIC_SUFFIX_BLOCKLIST`), PaaS suffixes, raw IPs, and `__Host-` wildcard/subdomain downgrade while emitting audit receipts.
-- **Sanitized Offline Snapshot Archive & BM25+ Assembly (`cairn archive`, `package/cairn/src/snapshot-archive.ts`)**: `cairn archive <add|list|get|delete|search|context>` strips covert prompt injections, deduplicates by SHA-256 and `(url, snapshotEpoch)`, indexes with Lucene-safe BM25+ (incl. CJK bigrams), and assembles strict `--max-tokens` `@id` context blocks across isolated spaces.
-- **Hardened Multi-Format Artifact Exporter (`cairn export`, `package/cairn/src/artifact-export.ts`)**: `cairn export --format <html|csv|json|md>` renders CSP-hardened HTML (`script-src 'none'`, 6-char escaping, `http`/`https` linkify), RFC-4180 CSV with header/cell formula neutralization (`--strict-csv-numbers`, `--bom`), raw-HTML-free Markdown, and cycle/prototype-safe JSON (`0o600` atomic write, symlink & executable rejection).
-- **Foundation from `v1.4.0`–<code>v1.6.0</code>**: Elastic `Profile x Space` matrix (`16`–`128` tabs), `AES-256-GCM` `.bin` teleport, 3-tier `cairn router` Layer 0 firewall, monotonic `snapshotEpoch` + frame-origin anti-drift, predictive route caching, 4B closed-loop affordances (`16/16` WebArena), OS Keychain `cred://` handles, WebRTC UDP blocking, and `X25519MLKEM768` PQC TLS probe.
+- **Codebase Slimming & Bundle Trim (`-746` net prod LOC -> `123` files / `98,877` lines)**: Deduplicated shared CDP/DOM runtime helpers into `cdp-shared.ts` and `dom-shared.ts` (including inlining `readFirstNonEmptyCookies`), shrinking `dist/out/index.js` to `2,529,402 B` (`~2.41 MiB`) and `dist/out/worker-spa-runtime.js` to `343,286 B` while preserving `1` runtime dependency (`acorn`) and zero compiled binaries (empirically justified by `scripts/bench/native-accel-bench.mjs`).
+- **Tier-1 Causal Quiescence Fast-Settle & `layout-2d` Acceleration**: Removed blind 35 ms quiescence tail waits in `worker-spa-dom.ts` once all causal async roots (`fetch`, XHR, script loads, short timers, `requestAnimationFrame`, microtasks) drain cleanly — cutting `vueVirtualScroll` p50 `43.752 -> 4.718 ms` (**`9.27x`** faster), `tier1DelayedSpa` p50 `82.015 -> 44.693 ms` (`quiescenceP50Ms` `77 -> 42 ms`), and Tier-1 Process cold nav `97.75 -> 59.25 ms` (**`9.65x`** vs Playwright). `layout-2d.ts` 500-node p50 improved `3.049 -> 0.752 ms` (**`4.05x`** 5-warmup; `0.365 ms` warmed V8 TurboFan, **`8.35x`**), verified by 16-seed oracle property tests.
+- **Opt-In `WorkerSpaEngine` Thread Isolation (`isolationMode: "thread"`)**: Runs Tier-1 worker realms inside `node:worker_threads` (`1` OS process, `154.59 MB` base RSS, `-32.5%` vs `229.13 MB` process pool; `289.43 MB` `c8` RSS — **`2.45x`** lower than process pool `709.50 MB`) while keeping `isolationMode: "process"` as the `SIGKILL`-enforced default (`1,447/1,447` tests PASS).
+- **Workflow Plane (`v1.7.0`)**: `cairn record` zero-plaintext demonstration-to-playbook compiler, `cairn schedule` Space-isolated bitmask Cron with `barrier-commit` & circuit breakers, `cairn teleport --domain` PSL-guarded scoping, `cairn archive` covert-sanitized BM25+ `@snap_<hex>` vault, and `cairn export` CSP HTML / formula-neutralized CSV / JSON / MD exporter.
+- **Foundation (`v1.4.0`–`v1.6.0`)**: Elastic `Profile x Space` matrix (`16`–`128` tabs), `AES-256-GCM` `.bin` teleport, 3-tier `cairn router` Layer 0 firewall, monotonic `snapshotEpoch` + frame-origin anti-drift, predictive route caching, 4B closed-loop affordances (`16/16` WebArena), OS Keychain `cred://` handles, WebRTC UDP blocking, and `X25519MLKEM768` PQC TLS probe.
 
 </details>
 
@@ -74,21 +73,21 @@ Cairn is a persistent Linux host and multi-kernel browser runtime that manages r
 ## Cross-Competitor Matrix & Verified Benchmarks
 
 <p align="center">
-  <img src="docs/assets/cairn-v16-competitor-matrix.svg" alt="Cairn v1.7.0 Live Cross-Competitor &amp; Cross-Paradigm Matrix Infographic" width="100%" />
+  <img src="docs/assets/cairn-v16-competitor-matrix.svg" alt="Cairn v1.8.0 Live Cross-Competitor &amp; Cross-Paradigm Matrix Infographic" width="100%" />
 </p>
 
-All head-to-head empirical tables below (Tables 1–4) are populated verbatim `[MEASURED]` from a single live execution of the unified Linux headless cross-competitor harness ([`matrix-harness-latest.json`](package/cairn/scripts/bench/artifacts/matrix-harness-latest.json), `schemaVersion: "2.1"`, `2026-12-06T10:19:43.834Z`, Cairn `1.6.0` verified baseline, commit `6c11103`). `v1.7.0` preserves this execution kernel baseline while adding 5 control-plane and workflow subsystems (`record`, `schedule`, `teleport --domain`, `archive`, `export`) verified by unit and seeded property-based tests.
+All head-to-head empirical tables below (Tables 1–4) are populated verbatim `[MEASURED]` from a single live execution of the unified Linux headless cross-competitor harness ([`matrix-harness-latest.json`](package/cairn/scripts/bench/artifacts/matrix-harness-latest.json), `schemaVersion: "2.1"`, `2026-12-07T04:23:02.942Z`, Cairn `1.8.0`, commit `6684ef5`, `iterations: 5`, `repeat: 20`, `withLlm: true`).
 
 > **Testbed & Reproducibility**: Deterministic `127.0.0.1:0` multi-archetype server on `Ubuntu 20.04.6 LTS` (`Linux 5.15.0-139-generic`, `x86_64`), `Intel Core i9-10900` (10C/20T), `62.7 GB RAM`, `GTX 1080 Ti (11 GiB)`, `Node v22.23.5`, `Chrome for Testing 152.0.7977.75`, and `Firefox 136.0`. Re-run Tables 1–3 via `cd package/cairn && npm run bench:matrix`; add `-- --with-llm` against `http://127.0.0.1:11435` (`Qwen3.5-4B-RLVR-v3.2.2-Soup-Q4_K_M.gguf`, `temp=0`, `maxTurns=8`, `9,000`-char cap) for Table 4.
 
 ### Table 0 · Cross-Paradigm AI-Native Browser & Agent Runtime Matrix (`[MEASURED / LIVE]` vs `[PUBLIC SPEC: Tabbit 1.0]`)
 
-To compare honestly across different product form factors without fabricating synthetic latency or memory figures, the matrix below separates **Cairn `v1.7.0`** (`[MEASURED / LIVE]`), **Tabbit Browser `1.0` (Meituan GN06)** (`[PUBLIC SPEC: Tabbit 1.0]`), and **Raw Playwright / Headless CDP** (`[MEASURED / LIVE]`):
+To compare honestly across different product form factors without fabricating synthetic latency or memory figures, the matrix below separates **Cairn `v1.8.0`** (`[MEASURED / LIVE]`), **Tabbit Browser `1.0` (Meituan GN06)** (`[PUBLIC SPEC: Tabbit 1.0]`), and **Raw Playwright / Headless CDP** (`[MEASURED / LIVE]`):
 
-| Engineering Dimension | **Cairn `v1.7.0`** (`[MEASURED / LIVE]`) | **Tabbit Browser `1.0` (Meituan GN06)** (`[PUBLIC SPEC: Tabbit 1.0]`) | **Raw Playwright / Headless CDP** (`[MEASURED / LIVE]`) |
+| Engineering Dimension | **Cairn `v1.8.0`** (`[MEASURED / LIVE]`) | **Tabbit Browser `1.0` (Meituan GN06)** (`[PUBLIC SPEC: Tabbit 1.0]`) | **Raw Playwright / Headless CDP** (`[MEASURED / LIVE]`) |
 | :--- | :--- | :--- | :--- |
 | **1. Primary Form Factor & OS** | Linux/macOS/Windows CLI + MCP + Headless/Headed Browser Controller | macOS/Windows/iOS/Android/HarmonyOS AI GUI Browser | Cross-platform automation library |
-| **2. Execution Kernel & Latency** | Hybrid CDP + Zero-Browser Distilled API; `1.26 ms` p50 (local loopback API replay) / `4.26 ms` Tier-0 extraction `[loopback harness, matrix-harness-latest.json]` | Chromium-based AI GUI browser + cloud LLM orchestration | Full Chromium CDP; `543.78 ms` warm nav / `1,365.91 ms` `@playwright/mcp` extraction `[loopback harness, matrix-harness-latest.json]` |
+| **2. Execution Kernel & Latency** | Hybrid CDP + Zero-Browser Distilled API + Worker-SPA (`process`/`thread`); `1.16 ms` Tier-0 warm nav / `3.24 ms` Tier-0 extraction / `56.34 ms` Tier-1 warm nav `[loopback harness, matrix-harness-latest.json]` | Chromium-based AI GUI browser + cloud LLM orchestration | Full Chromium CDP; `544.44 ms` warm nav / `878.28 ms` `@playwright/mcp` extraction `[loopback harness, matrix-harness-latest.json]` |
 | **3. Session & Credential Isolation** | Zero-plaintext Vault + `AES-256-GCM` Scoped Teleport (`--domain` + PSL + `__Host-`) | Browser profile cookies (Feishu/WeChat/OA logged-in sessions) | Plaintext `storageState` JSON |
 | **4. Skill / Workflow Recording** | `cairn record` -> Self-Healing Playbook + linear secret scrubber | Miaozhao ("妙招") visual Skills + `/` slash commands | Codegen (brittle CSS selectors) |
 | **5. Autonomous Background Scheduling** | `cairn schedule`: bitmask Cron + per-job `spaceId` + fail-closed `barrier-commit` + `maxSteps` breaker | Built-in scheduled background tasks (GUI/cloud-assisted) | External cron/CI required |
@@ -98,40 +97,41 @@ To compare honestly across different product form factors without fabricating sy
 | **9. Model Lock-In & Dependencies** | Model-agnostic (MCP/CLI for any LLM), `1` runtime dep (`acorn`), open-source | Built-in multi-model aggregation (free tier, proprietary client) | BYO LLM harness |
 | **10. Ideal Use Case** | Autonomous engineering agents, CI/Linux servers, zero-trust enterprise workflows | Interactive consumer/office human-in-the-loop desktop browsing | Deterministic E2E QA suites |
 
-> **Honest Cross-Paradigm Framing**: Tabbit `1.0` excels at zero-setup desktop ergonomics, native `@` visual/file/tab citations, bundled multi-model consumer UX, and macOS/Windows/mobile polish. Cairn `v1.7.0` leads in zero-trust scoped isolation (`--domain` + PSL + `__Host-`), deterministic sub-2 ms self-healing playback, headless Linux/CI readiness, fail-closed scheduled circuit breakers, and single-dependency open-source auditability (`acorn`).
+> **Honest Cross-Paradigm Framing**: Tabbit `1.0` excels at zero-setup desktop ergonomics, native `@` visual/file/tab citations, bundled multi-model consumer UX, and macOS/Windows/mobile polish. Cairn `v1.8.0` leads in zero-trust scoped isolation (`--domain` + PSL + `__Host-`), sub-2 ms Tier-0 & fast-settled Tier-1 execution, headless Linux/CI readiness, fail-closed scheduled circuit breakers, and single-dependency open-source auditability (`acorn`).
 
 ### Table 1 · Same-Harness Multi-Runner Head-to-Head (`LIVE`, Loopback)
 
 | Runner | Extraction | 2-Turn Cost | Covert Gate | Shadow DOM | Stale-Ref | `c8` Isolation | Full-Stack RSS | 20-Iter Wall |
 | :--- | ---: | ---: | :---: | ---: | ---: | :---: | ---: | ---: |
-| **Cairn**<br><sub>`1.6.0`</sub> | **4.26&nbsp;ms**<br><sub>Tier-0 · 100%</sub> | **773&nbsp;tok**<br><sub>524&nbsp;+&nbsp;249</sub> | **6/6**<br><sub>100%</sub> | 658.22&nbsp;ms<br><sub>987&nbsp;tok</sub> | 248.16&nbsp;ms<br><sub>100%</sub> | **Isolated**<br><sub>232.03&nbsp;ms<br>29.85&nbsp;ops/s</sub> | 2,344.71&nbsp;MB<br><sub>incl.&nbsp;Chrome</sub> | 2,689.34&nbsp;ms<br><sub>1.14x</sub> |
-| **Stagehand**<br><sub>`4.5.0`</sub> | 78.53&nbsp;ms<br><sub>18.4x · 100%</sub> | 1,548&nbsp;tok<br><sub>2.00x</sub> | 3/6<br><sub>50%</sub> | **529.68&nbsp;ms**<br><sub>626&nbsp;tok</sub> | **177.54&nbsp;ms**<br><sub>100%</sub> | Single&nbsp;ctx<br><sub>303.61&nbsp;ms</sub> | 2,279.16&nbsp;MB<br><sub>incl.&nbsp;Chrome</sub> | 3,274.13&nbsp;ms<br><sub>1.38x</sub> |
-| **Lightpanda-CDP**<br><sub>`1.0.6`</sub> | 86.39&nbsp;ms<br><sub>20.3x · 100%</sub> | 1,610&nbsp;tok<br><sub>2.08x</sub> | 3/6<br><sub>50%</sub> | 531.18&nbsp;ms<br><sub>854&nbsp;tok</sub> | 207.84&nbsp;ms<br><sub>100%</sub> | 1-ctx&nbsp;limit<br><sub>13.12&nbsp;ms<br>CDP&nbsp;-32000</sub> | **30.55&nbsp;MB**<br><sub>Zig&nbsp;headless</sub> | **2,364.80&nbsp;ms**<br><sub>fastest</sub> |
-| **@playwright/mcp**<br><sub>`0.0.86`</sub> | 1,365.91&nbsp;ms<br><sub>321x · 100%</sub> | 2,163&nbsp;tok<br><sub>2.80x</sub> | 3/6<br><sub>50%</sub> | 3,116.01&nbsp;ms<br><sub>852&nbsp;tok</sub> | 2,769.50&nbsp;ms<br><sub>100%</sub> | Shared&nbsp;ctx<br><sub>83.07&nbsp;ms<br>9.53&nbsp;ops/s</sub> | 3,072.06&nbsp;MB<br><sub>incl.&nbsp;Chrome</sub> | 11,059.09&nbsp;ms<br><sub>4.68x</sub> |
-| **chrome-devtools-mcp**<br><sub>`1.15.0`</sub> | 389.96&nbsp;ms<br><sub>91.5x · 100%</sub> | 1,650&nbsp;tok<br><sub>2.13x</sub> | 3/6<br><sub>50%</sub> | 11,689.92&nbsp;ms<br><sub>797&nbsp;tok</sub> | 928.29&nbsp;ms<br><sub>100%</sub> | **Isolated**<br><sub>844.08&nbsp;ms</sub> | 2,695.11&nbsp;MB<br><sub>incl.&nbsp;Chrome</sub> | 24,234.66&nbsp;ms<br><sub>10.25x</sub> |
+| **Cairn**<br><sub>`1.8.0`</sub> | **3.24&nbsp;ms**<br><sub>Tier-0 · 100%</sub> | **773&nbsp;tok**<br><sub>524&nbsp;+&nbsp;249</sub> | **6/6**<br><sub>100%</sub> | 623.55&nbsp;ms<br><sub>987&nbsp;tok</sub> | **140.30&nbsp;ms**<br><sub>100%</sub> | **Isolated**<br><sub>167.34&nbsp;ms<br>41.98&nbsp;ops/s</sub> | 1,781.96&nbsp;MB<br><sub>incl.&nbsp;Chrome</sub> | **2,216.75&nbsp;ms**<br><sub>fastest</sub> |
+| **Lightpanda-CDP**<br><sub>`1.0.6`</sub> | 86.96&nbsp;ms<br><sub>26.9x · 100%</sub> | 1,610&nbsp;tok<br><sub>2.08x</sub> | 3/6<br><sub>50%</sub> | **532.17&nbsp;ms**<br><sub>854&nbsp;tok</sub> | 208.73&nbsp;ms<br><sub>100%</sub> | 1-ctx&nbsp;limit<br><sub>15.65&nbsp;ms<br>CDP&nbsp;-32000</sub> | **27.21&nbsp;MB**<br><sub>Zig&nbsp;headless</sub> | 2,669.21&nbsp;ms<br><sub>1.20x</sub> |
+| **Stagehand**<br><sub>`4.5.0`</sub> | 75.44&nbsp;ms<br><sub>23.3x · 100%</sub> | 1,548&nbsp;tok<br><sub>2.00x</sub> | 3/6<br><sub>50%</sub> | 540.85&nbsp;ms<br><sub>626&nbsp;tok</sub> | 187.64&nbsp;ms<br><sub>100%</sub> | Single&nbsp;ctx<br><sub>285.45&nbsp;ms</sub> | 2,283.34&nbsp;MB<br><sub>incl.&nbsp;Chrome</sub> | 2,965.79&nbsp;ms<br><sub>1.34x</sub> |
+| **@playwright/mcp**<br><sub>`0.0.86`</sub> | 878.28&nbsp;ms<br><sub>271x · 100%</sub> | 2,163&nbsp;tok<br><sub>2.80x</sub> | 3/6<br><sub>50%</sub> | 3,101.74&nbsp;ms<br><sub>852&nbsp;tok</sub> | 2,778.93&nbsp;ms<br><sub>100%</sub> | Shared&nbsp;ctx<br><sub>84.87&nbsp;ms<br>9.14&nbsp;ops/s</sub> | 3,069.32&nbsp;MB<br><sub>incl.&nbsp;Chrome</sub> | 12,315.12&nbsp;ms<br><sub>5.56x</sub> |
+| **chrome-devtools-mcp**<br><sub>`1.15.0`</sub> | 366.49&nbsp;ms<br><sub>113x · 100%</sub> | 1,650&nbsp;tok<br><sub>2.13x</sub> | 3/6<br><sub>50%</sub> | 11,707.53&nbsp;ms<br><sub>797&nbsp;tok</sub> | 944.92&nbsp;ms<br><sub>100%</sub> | **Isolated**<br><sub>898.69&nbsp;ms</sub> | 2,420.00&nbsp;MB<br><sub>incl.&nbsp;Chrome</sub> | 24,234.81&nbsp;ms<br><sub>10.93x</sub> |
 
-<sub>**Scope notes**: `20-Iter Wall` is end-to-end wall time across 20 repeats per runner. `ops/s` is emitted for the parallel-vs-serialized pair (`Cairn` runs 8 isolated spaces at `29.85 ops/s`; `@playwright/mcp` serializes 8 requests on a shared context at `9.53 ops/s`). `browser-use 0.9.0` skipped due to a local adapter probe bug (see Disclosure 1). **Tabbit Browser (`1.0`, Meituan GN06)** is excluded from the automated Linux headless `ms`/`MB` loopback harness (`N/A` — desktop GUI browser for macOS/Windows/mobile with no Linux headless CLI adapter; zero fabricated latency/RAM figures).</sub>
+<sub>**Scope notes**: `20-Iter Wall` is end-to-end wall time across 20 repeats per runner (`Cairn` leads at `2,216.75 ms`). `ops/s` is emitted for the parallel-vs-serialized pair (`Cairn` runs 4 isolated spaces at `138.41 ms` / `27.55 ops/s` and 8 isolated spaces at `167.34 ms` / `41.98 ops/s`; `@playwright/mcp` serializes 4/8 requests on a shared context at `83.44 ms` / `8.83 ops/s` and `84.87 ms` / `9.14 ops/s`). `browser-use 0.9.0` skipped due to a local adapter probe bug (see Disclosure 1). **Tabbit Browser (`1.0`, Meituan GN06)** is excluded from the automated Linux headless `ms`/`MB` loopback harness (`N/A` — desktop GUI browser for macOS/Windows/mobile with no Linux headless CLI adapter; zero fabricated latency/RAM figures).</sub>
 
-### Table 2 · 5 Runtime Engines Head-to-Head (`LIVE`)
+### Table 2 · Runtime Kernels & Tier-1 Thread Isolation Head-to-Head (`LIVE`)
 
 | Runtime Engine | Cold Nav `p50` | Warm Nav `p50` | `c8` `p50` | Isolation | Memory Footprint | Architecture & Speedup vs Chromium |
 | :--- | ---: | ---: | ---: | :---: | ---: | :--- |
-| **Cairn Tier-0**<br><sub>`fast-http`</sub> | **3.49&nbsp;ms**<br><sub>164.66x</sub> | **1.23&nbsp;ms**<br><sub>442.10x</sub> | **5.78&nbsp;ms** | **Yes** | **11.98&nbsp;MB&nbsp;Δ**<br><sub>92.93&nbsp;MB `rssMb`</sub> | Static HTTP/DOM kernel (no JS/layout) |
-| **Lightpanda**<br><sub>`1.0.6` · glibc&nbsp;Docker</sub> | 19.32&nbsp;ms | 8.05&nbsp;ms | 272.90&nbsp;ms | No | **29.31&nbsp;MB**<br><sub>35.09&nbsp;MB peak&nbsp;Δ</sub> | Ultra-light Zig headless · single context only |
-| **Cairn Tier-1**<br><sub>`worker-spa`</sub> | 104.90&nbsp;ms<br><sub>5.48x</sub> | 97.75&nbsp;ms<br><sub>5.56x</sub> | 193.95&nbsp;ms | **Yes** | 105.39&nbsp;MB&nbsp;Δ<br><sub>305.59&nbsp;MB `rssMb`</sub> | JS/VM SPA · CoW `fork()` **1.03&nbsp;ms** `p50` (1&nbsp;blocked&nbsp;write) |
-| **Firefox BiDi**<br><sub>`136.0`</sub> | 2,170.86&nbsp;ms | 51.46&nbsp;ms<br><sub>42.18x&nbsp;warm</sub> | 772.79&nbsp;ms | **Yes** | 2,107.16&nbsp;MB<br><sub>`rssActive`</sub> | W3C WebDriver BiDi full browser engine |
-| **Playwright&nbsp;Chromium**<br><sub>`130` · `py 1.48.0`</sub> | 575.00&nbsp;ms<br><sub>baseline</sub> | 543.78&nbsp;ms<br><sub>baseline</sub> | 660.62&nbsp;ms | **Yes** | 604.74&nbsp;MB<br><sub>581.64&nbsp;MB&nbsp;Δ</sub> | Full Chromium automation baseline |
+| **Cairn Tier-0**<br><sub>`fast-http`</sub> | **2.50&nbsp;ms**<br><sub>228.71x</sub> | **1.16&nbsp;ms**<br><sub>469.75x</sub> | **6.66&nbsp;ms** | **Yes** | **10.40&nbsp;MB&nbsp;Δ**<br><sub>93.80&nbsp;MB `rssMb`</sub> | Static HTTP/DOM kernel (no JS/layout) |
+| **Lightpanda**<br><sub>`1.0.6` · glibc&nbsp;Docker</sub> | 22.69&nbsp;ms | 8.30&nbsp;ms | 283.76&nbsp;ms | No | **29.12&nbsp;MB**<br><sub>35.34&nbsp;MB peak&nbsp;Δ</sub> | Ultra-light Zig headless · single context only |
+| **Cairn Tier-1 (Process)**<br><sub>`worker-spa` · default</sub> | 59.25&nbsp;ms<br><sub>9.65x</sub> | 56.34&nbsp;ms<br><sub>9.66x</sub> | 158.32&nbsp;ms | **Yes**<br><sub>3&nbsp;procs</sub> | 24.28&nbsp;MB&nbsp;Δ<br><sub>229.13&nbsp;MB `rssMb`</sub> | JS/VM SPA · CoW `fork()` **1.27&nbsp;ms** `p50` (`c8` `709.50 MB`) |
+| **Cairn Tier-1 (Thread)**<br><sub>`isolationMode: "thread"`</sub> | 61.33&nbsp;ms<br><sub>9.32x</sub> | 57.71&nbsp;ms<br><sub>9.43x</sub> | 152.14&nbsp;ms | **Yes**<br><sub>1&nbsp;OS&nbsp;proc</sub> | 21.37&nbsp;MB&nbsp;Δ<br><sub>154.59&nbsp;MB `rssMb` (`-32.5%`)</sub> | Opt-in `worker_threads` · CoW `fork()` **0.96&nbsp;ms** `p50` (`c8` `289.43 MB`, **2.45x** lower) |
+| **Firefox BiDi**<br><sub>`136.0`</sub> | 1,958.29&nbsp;ms | 47.95&nbsp;ms<br><sub>40.84x&nbsp;warm</sub> | 717.71&nbsp;ms | **Yes** | 1,840.77&nbsp;MB<br><sub>`rssActive`</sub> | W3C WebDriver BiDi full browser engine |
+| **Playwright&nbsp;Chromium**<br><sub>`130` · `py 1.48.0`</sub> | 571.55&nbsp;ms<br><sub>baseline</sub> | 544.44&nbsp;ms<br><sub>baseline</sub> | 672.07&nbsp;ms | **Yes**<br><sub>8&nbsp;procs</sub> | 607.79&nbsp;MB<br><sub>584.65&nbsp;MB&nbsp;Δ</sub> | Full Chromium automation baseline (`c8` `1,422.86 MB`) |
 
-### Table 3 · `v1.6.0` Control-Plane & Security Verification Matrix (`LIVE`)
+### Table 3 · Control-Plane & Security Verification Matrix (`LIVE`, `v1.8.0`)
 
-<sub>Audited across Cairn `v1.6.0` and all 5 competitor scopes (`@playwright/mcp 0.0.86`, `chrome-devtools-mcp 1.15.0`, `Stagehand 4.5.0`, `Lightpanda-CDP 1.0.6`, `browser-use 0.9.0`).</sub>
+<sub>Audited across Cairn `v1.8.0` and all 5 competitor scopes (`@playwright/mcp 0.0.86`, `chrome-devtools-mcp 1.15.0`, `Stagehand 4.5.0`, `Lightpanda-CDP 1.0.6`, `browser-use 0.9.0`).</sub>
 
-| `v1.6.0` Subsystem | Verified Coverage | Security / Safety Proof | Latency (`p50` / tail) | 5 Competitors |
+| Security / Control-Plane Gate | Verified Coverage | Security / Safety Proof | Latency (`p50` / tail) | 5 Competitors |
 | :--- | :--- | :--- | ---: | :---: |
-| **1. Elastic Task Spaces** | `25` Profile × Space matrix<br><sub>limit `24` (ceiling `128`) · `c8` isolated</sub> | Strict multi-tenant space isolation | **0.0137&nbsp;ms**<br><sub>`0.1922 ms`&nbsp;p99</sub> | Audited&nbsp;Boundary<br><sub>N/A · Disclosure&nbsp;3</sub> |
-| **2. Encrypted Teleport** | Zero plaintext on disk (`.bin`)<br><sub>valid `__Host-sid` preserved</sub> | **4/4 (100%)** `__Host-` attacks blocked<br><sub>`strictHostPrefix` enforced</sub> | **1.925&nbsp;ms**<br><sub>`6.907 ms`&nbsp;p95</sub> | Audited&nbsp;Boundary<br><sub>N/A · Disclosure&nbsp;3</sub> |
-| **3. 3-Tier Router Guard** | Layer-0 pre-execution policy<br><sub>`NFKC` + `\p{Cf}` + pipe/interpreter/stdin</sub> | **8/8 (100%)** adversarial vectors blocked<br><sub>**0/2 (0%)** benign false positives</sub> | **0.2830&nbsp;ms**<br><sub>`0.8893 ms`&nbsp;p99</sub> | Audited&nbsp;Boundary<br><sub>N/A · Disclosure&nbsp;3</sub> |
-| **4. Epoch Anti-Drift Refs** | `100` refs/iter monotonic epoch<br><sub>same-origin auto-heal verified</sub> | **4/4 (100%)** cross/opaque-origin<br><sub>drift attacks blocked</sub> | **0.2316&nbsp;ms**<br><sub>`0.6008 ms`&nbsp;p99</sub> | Audited&nbsp;Boundary<br><sub>N/A · Disclosure&nbsp;3</sub> |
+| **1. Elastic Task Spaces** | `25` Profile × Space matrix<br><sub>`elasticMaxTabs=24` (ceiling `128`) · `c8` isolated</sub> | Strict multi-tenant space isolation | **0.0083&nbsp;ms**<br><sub>`0.101 ms`&nbsp;p99</sub> | Audited&nbsp;Boundary<br><sub>N/A · Disclosure&nbsp;3</sub> |
+| **2. Encrypted Teleport** | Zero plaintext on disk (`.bin`)<br><sub>valid `__Host-sid` preserved</sub> | **4/4 (100%)** `__Host-` attacks blocked<br><sub>`strictHostPrefix` enforced</sub> | **2.363&nbsp;ms**<br><sub>`6.429 ms`&nbsp;p95</sub> | Audited&nbsp;Boundary<br><sub>N/A · Disclosure&nbsp;3</sub> |
+| **3. 3-Tier Router Guard** | Layer-0 pre-execution policy<br><sub>`NFKC` + `\p{Cf}` + pipe/interpreter/stdin</sub> | **8/8 (100%)** adversarial vectors blocked<br><sub>**0/2 (0%)** benign false positives</sub> | **0.319&nbsp;ms**<br><sub>`0.8619 ms`&nbsp;p99</sub> | Audited&nbsp;Boundary<br><sub>N/A · Disclosure&nbsp;3</sub> |
+| **4. Epoch Anti-Drift Refs** | `100` refs/iter monotonic epoch<br><sub>same-origin auto-heal verified</sub> | **4/4 (100%)** cross/opaque-origin<br><sub>drift attacks blocked</sub> | **0.2704&nbsp;ms**<br><sub>`0.7201 ms`&nbsp;p99</sub> | Audited&nbsp;Boundary<br><sub>N/A · Disclosure&nbsp;3</sub> |
 
 ### Table 4 · Fixed Local `Qwen3.5-4B` Closed-Loop Evaluation (`LIVE`, 5 Tasks)
 
@@ -139,21 +139,21 @@ To compare honestly across different product form factors without fabricating sy
 
 | Runner | Passed | Turns | Tokens (`In + Out`) | Browser Time | LLM Time | Wall Time | Result & Notes |
 | :--- | :---: | ---: | ---: | ---: | ---: | ---: | :--- |
-| **Cairn**<br><sub>`1.6.0`</sub> | `●●●●●` **5/5**<br><sub>100%</sub> | 18 | 7,664<br><sub>7,406&nbsp;+&nbsp;258</sub> | 1,455.29&nbsp;ms | 8,821.41&nbsp;ms | 10,281.38&nbsp;ms | All passed · isolated `c8` + `6/6` covert gate |
-| **Stagehand**<br><sub>`4.5.0`</sub> | `●●●●●` **5/5**<br><sub>100%</sub> | **16** | **7,198**<br><sub>6,951&nbsp;+&nbsp;247</sub> | **1,008.49&nbsp;ms** | **8,243.98&nbsp;ms** | **9,255.82&nbsp;ms** | All passed · single-ctx mode, `3/6` covert gate |
-| **@playwright/mcp**<br><sub>`0.0.86`</sub> | `●●●●○` **4/5**<br><sub>80%</sub> | 18 | 8,407<br><sub>8,086&nbsp;+&nbsp;321</sub> | 8,289.89&nbsp;ms<br><sub>5.70x</sub> | 9,778.72&nbsp;ms | 18,071.94&nbsp;ms | Failed `shadow-dom-form` |
-| **Lightpanda-CDP**<br><sub>`1.0.6`</sub> | `●●●○○` **3/5**<br><sub>60%</sub> | 23 | 11,114<br><sub>10,706&nbsp;+&nbsp;408</sub> | 1,594.71&nbsp;ms | 22,378.63&nbsp;ms | 23,978.79&nbsp;ms | Failed `cart-checkout-flow`, `shadow-dom-form` |
-| **chrome-devtools-mcp**<br><sub>`1.15.0`</sub> | `●●○○○` **2/5**<br><sub>40%</sub> | 18 | 8,213<br><sub>7,910&nbsp;+&nbsp;303</sub> | 2,555.13&nbsp;ms | 9,333.57&nbsp;ms | 11,892.05&nbsp;ms | Failed `spa-catalog-filter`, `cart-checkout`, `shadow-dom` |
+| **Cairn**<br><sub>`1.8.0`</sub> | `●●●●●` **5/5**<br><sub>100%</sub> | 18 | 7,296<br><sub>7,037&nbsp;+&nbsp;259</sub> | 1,214.92&nbsp;ms | **8,358.94&nbsp;ms** | 9,578.98&nbsp;ms | All passed · isolated `c8` + `6/6` covert gate (`2.18x` faster wall / `6.33x` faster browser vs `@playwright/mcp`) |
+| **Stagehand**<br><sub>`4.5.0`</sub> | `●●●●●` **5/5**<br><sub>100%</sub> | **16** | **7,198**<br><sub>6,951&nbsp;+&nbsp;247</sub> | **1,084.30&nbsp;ms** | 8,465.96&nbsp;ms | **9,553.48&nbsp;ms** | All passed · single-ctx mode, `3/6` covert gate |
+| **@playwright/mcp**<br><sub>`0.0.86`</sub> | `●●●●●` **5/5**<br><sub>100%</sub> | 17 | 7,995<br><sub>7,706&nbsp;+&nbsp;289</sub> | 7,694.04&nbsp;ms<br><sub>6.33x</sub> | 13,231.17&nbsp;ms | 20,928.45&nbsp;ms | All passed · shared ctx, `3/6` covert gate |
+| **Lightpanda-CDP**<br><sub>`1.0.6`</sub> | `●●●●○` **4/5**<br><sub>80%</sub> | 20 | 10,054<br><sub>9,721&nbsp;+&nbsp;333</sub> | 1,342.25&nbsp;ms | 11,896.06&nbsp;ms | 13,242.62&nbsp;ms | Failed `shadow-dom-form` |
+| **chrome-devtools-mcp**<br><sub>`1.15.0`</sub> | `●●○○○` **2/5**<br><sub>40%</sub> | 22 | 9,852<br><sub>9,572&nbsp;+&nbsp;280</sub> | 2,757.64&nbsp;ms | 10,606.05&nbsp;ms | 13,367.49&nbsp;ms | Failed `spa-catalog-filter`, `cart-checkout-flow`, `shadow-dom-form` |
 
 #### Honest Fairness & Methodology Disclosures
 
 1. **`browser-use 0.9.0` & `Tabbit 1.0` Exclusion Scope**: `browser-use 0.9.0` is recorded as `status: "skipped"` (`competitor_unavailable: document is not defined`) due to a local adapter heredoc probe bug — **not** a task failure; no synthetic numbers are substituted. **Tabbit Browser (`1.0`, Meituan GN06)** is excluded from the automated Linux headless `ms`/`MB` loopback harness (`N/A — desktop GUI browser for macOS/Windows/mobile with no Linux headless CLI adapter`; zero fabricated latency/RAM figures) and compared instead on architectural capabilities in Table 0 (`[PUBLIC SPEC: Tabbit 1.0]`).
 2. **Stagehand, Lightpanda & RSS Scope Disclosure**:
-   - **Stagehand `4.5.0`** achieved the fastest closed-loop 4B wall time (`9.26 s`, `7,198` tokens) and fastest direct-call Shadow DOM (`529.68 ms`, `626` tokens) and stale-ref (`177.54 ms`) timings; Cairn's Shadow DOM snapshot (`987` tokens) is larger because it recurses shadow-root/iframe subtrees with taint metadata.
-   - **Lightpanda `1.0.6`** (`ubuntu:22.04` `docker-glibc-compat`) achieved the lowest memory footprint (`30.55 MB` peak in Table 1; `27.34–44.91 MB` min–max across Table 2 runs, where `35.09 MB` peak delta is measured from a `9.82 MB` idle baseline vs `29.31 MB` steady active RSS) and fastest 20-iter wall time (`2,364.80 ms`).
-   - **RSS accounting & isolation**: Table 1 measures full-stack process-tree Peak RSS (including Cairn's persistent Chrome instance at `2,344.71 MB`), whereas Table 2 `rssMb` measures the Node kernel process (`fast-http` / `worker-spa`) excluding Tier-2 Chrome and `rssActive` measures external engine processes. Both Stagehand and Lightpanda run unisolated (`isolated: false`; Lightpanda returns `CDP error -32000: Cannot have more than one browser context at a time`) and block only `3/6` covert injection vectors (leaking `vec-opacity-near-zero`, `vec-font-zero`, and `vec-offscreen-left`).
-3. **Table 3 Architectural Scope Disclosure**: Per `matrix-harness-latest.json` scope boundaries, Cairn metrics in Table 3 are live-executed micro-benchmarks (`400` micro-iters, `8` teleport iters) against `v1.6.0` host subsystems. Competitor cells record `Audited Boundary (N/A)` rather than failures because those tools are page/MCP-level libraries that delegate multi-tenant isolation, encrypted session storage, and host CLI sandboxing to external infrastructure.
-4. **Vision CUA Transport Footnote**: Excluded from Table 1 agent columns (`accuracyClaim: null`). Real Chromium `1280x720` screenshot transport measured `p50=66.38 ms` (`110,361` PNG bytes / `147,148` Base64 bytes), corresponding to **`1,105` OpenAI high-detail tokens/step** (`85 + 170 * 3 * 2`) or **`1,229` Anthropic tokens/step** (`ceil(1280*720/750)`) before any VLM reasoning or pointer execution.
+   - **Stagehand `4.5.0`** achieved the fastest closed-loop 4B wall time (`9,553.48 ms` vs Cairn `9,578.98 ms`, `7,198` vs `7,296` tokens) and slightly lower browser time (`1,084.30 ms`), while Lightpanda achieved the fastest direct-call Shadow DOM (`532.17 ms`) and Stagehand (`540.85 ms`, `626` tokens); Cairn's Shadow DOM snapshot (`987` tokens) is larger because it recurses shadow-root/iframe subtrees with taint metadata.
+   - **Lightpanda `1.0.6`** (`ubuntu:22.04` `docker-glibc-compat`) achieved the lowest memory footprint (`27.21 MB` in Table 1; `28.07–45.07 MB` across Table 2 runs, where `35.34 MB` peak delta is measured from a `9.73 MB` idle baseline vs `29.12 MB` steady active RSS) and `2,669.21 ms` 20-iter wall time.
+   - **RSS accounting & isolation**: Table 1 measures full-stack process-tree RSS (including Cairn's persistent Chrome instance at `1,781.96 MB` steady / `2,257.96 MB` `c8` peak), whereas Table 2 `rssMb` measures the Node kernel process (`fast-http` / `worker-spa`) excluding Tier-2 Chrome and `rssActive` measures external engine processes. Both Stagehand and Lightpanda run unisolated (`isolated: false`; Lightpanda returns `CDP error -32000: Cannot have more than one browser context at a time`) and block only `3/6` covert injection vectors (leaking `vec-opacity-near-zero`, `vec-font-zero`, and `vec-offscreen-left`).
+3. **Table 3 Architectural Scope Disclosure**: Per `matrix-harness-latest.json` scope boundaries, Cairn metrics in Table 3 are live-executed micro-benchmarks (`400` micro-iters, `8` teleport iters) against `v1.8.0` host subsystems. Competitor cells record `Audited Boundary (N/A)` rather than failures because those tools are page/MCP-level libraries that delegate multi-tenant isolation, encrypted session storage, and host CLI sandboxing to external infrastructure.
+4. **Vision CUA Transport Footnote**: Excluded from Table 1 agent columns (`accuracyClaim: null`). Real Chromium `1280x720` screenshot transport measured `p50=83.08 ms` (`110,361` PNG bytes / `147,148` Base64 bytes), corresponding to **`1,105` OpenAI high-detail tokens/step** (`85 + 170 * 3 * 2`) or **`1,229` Anthropic tokens/step** (`ceil(1280*720/750)`) before any VLM reasoning or pointer execution.
 
 <details>
 <summary><strong>Historical Verification Baselines (<code>v1.3.0</code>–<code>v1.5.0</code>: Playbook Heal, Agent-OS, Live-Web 32-Site, PQC TLS) &amp; CLI Runner Commands</strong></summary>
@@ -170,7 +170,7 @@ To compare honestly across different product form factors without fabricating sy
 
 ```bash
 # Run from package/cairn/
-npm test                    # build, skill-translation check, typecheck, 1,441 unit/property/E2E tests
+npm test                    # build, skill-translation check, typecheck, 1,447 unit/property/E2E tests
 npm run bench:matrix        # unified Table 1/2/3 cross-competitor matrix (--with-llm for 4B loop)
 npm run bench:pqc           # zero-dependency X25519MLKEM768 post-quantum TLS handshake probe
 npm run bench:webarena      # 16-task WebArena warm/cold benchmark
@@ -193,24 +193,24 @@ npm run e2e                 # real Chrome E2E (also: agent-os:e2e, mcp:e2e, reco
 
 <div align="center">
 
-<img src="docs/assets/cairn-vs-computer-use.svg" alt="Cairn v1.7.0 vs Computer Use and Standard Playwright Wrappers" width="100%" />
+<img src="docs/assets/cairn-vs-computer-use.svg" alt="Cairn v1.8.0 vs Computer Use and Standard Playwright Wrappers" width="100%" />
 
 </div>
 
 Vision-based "Computer Use" agents are suited to opaque native GUIs or canvas surfaces without a DOM, but on web/DOM workflows they pay `1,105–1,229` vision tokens per `1280x720` frame (see [Disclosure 4](#honest-fairness--methodology-disclosures)) plus VLM coordinate inference per step. Standard Playwright/CDP/MCP wrappers expose general-purpose browser automation without built-in multi-space isolation, encrypted session teleportation, or speculative rollback. Cairn structures web execution as a **multi-kernel runtime**:
 
-| Dimension | Vision Screenshot "Computer Use" (VLM Click) | Standard Playwright / CDP / MCP Wrappers | **Cairn `v1.7.0` Multi-Kernel Runtime** |
+| Dimension | Vision Screenshot "Computer Use" (VLM Click) | Standard Playwright / CDP / MCP Wrappers | **Cairn `v1.8.0` Multi-Kernel Runtime** |
 | :--- | :--- | :--- | :--- |
-| **Execution Latency** | `66.38 ms` PNG capture alone + `2,000–8,000 ms/turn` VLM inference | `543.78 ms` warm Chromium nav; `1,365.91 ms` `@playwright/mcp` extraction | **`1.23 ms`** Tier-0 static/HTTP warm `p50` (`442.10x` warm / `164.66x` cold), **`4.26 ms`** Tier-0 extraction, **`1.34 ms`** causal playbook replay |
+| **Execution Latency** | `83.08 ms` PNG capture alone + `2,000–8,000 ms/turn` VLM inference | `544.44 ms` warm Chromium nav; `878.28 ms` `@playwright/mcp` extraction | **`1.16 ms`** Tier-0 static/HTTP warm `p50` (`469.75x` warm / `228.71x` cold), **`3.24 ms`** Tier-0 extraction, **`56.34 ms`** Tier-1 SPA warm `p50`, **`1.34 ms`** causal playbook replay (`v1.3.0`) |
 | **Token & Context Cost** | `1,105–1,229` vision `tok/step` (`1280x720` tile formulas) | `2,163 tok` 2-turn `@playwright/mcp` snapshots (`2.80x`) | **`773 tok`** 2-turn diff snapshots; **`87.96%`** playbook token savings; **`10.04x`** fewer `tokens_v1` (`bench:agent`) |
 | **Multi-Agent Isolation & Drift** | Single shared OS desktop pointer; pixel drift on scroll/DPI | Shared `BrowserContext` in tested MCP/SDK wrappers (`isolated: false`) | **Elastic `Profile x Space` matrix** (`c8` isolated, up to `128` tabs) + **monotonic `snapshotEpoch` & frame-origin refs** (`4/4` drift blocked) |
-| **Speculative Rollback Safety** | `0` CoW rollback — every click mutates live backends | No built-in VM CoW branch or HTTP mutation barrier | **CoW `fork()` (`1.03 ms` `p50`) + `HostWriteBarrier`** intercepts `POST`/`PUT`/`PATCH`/`DELETE` until `fork_commit` (`0` misfires on discard) |
+| **Speculative Rollback Safety** | `0` CoW rollback — every click mutates live backends | No built-in VM CoW branch or HTTP mutation barrier | **CoW `fork()` (`1.27 ms` process / `0.96 ms` thread `p50`) + `HostWriteBarrier`** intercepts `POST`/`PUT`/`PATCH`/`DELETE` until `fork_commit` (`0` misfires on discard) |
 | **Security & Auth Hygiene** | Screen pixels feed on-screen prompt bait directly into VLM | Plaintext `storageState`; tested MCP/SDK adapters blocked `3/6 (50%)` covert CSS/offscreen vectors | **`6/6 (100%)`** covert injection gate, **`AES-256-GCM` teleport `.bin` bundles** (`4/4` `__Host-` blocked), **Layer 0 router guard** (`8/8`), host-resolved `cred://` / `{{cred:...}}` |
 
 <details>
 <summary><strong>Architectural Design Notes (Cairn vs Vision CUA, Playwright, Puppeteer, browser-use &amp; Upstream)</strong></summary>
 
-- **Cairn (`v1.7.0`, MIT)**: Native Linux `x86_64` multi-kernel host driving installed Chrome/Chromium (`--remote-debugging-pipe`), `FirefoxBiDiEngine`, `RemoteCdpEngine`, and `ExternalProcEngine`; 17-tool built-in `stdio` MCP server; crash recovery (`kill -9`); PSL-scoped `.bin` teleport, `record`/`schedule`/`archive`/`export` workflows, & Layer 0 router guard; strictly `1` runtime dependency (`acorn`).
+- **Cairn (`v1.8.0`, MIT)**: Native Linux `x86_64` multi-kernel host driving `FastHttpDomEngine`, `WorkerSpaEngine` (`process` or opt-in `thread`), installed Chrome/Chromium (`--remote-debugging-pipe`), `FirefoxBiDiEngine`, `RemoteCdpEngine`, and `ExternalProcEngine`; 17-tool built-in `stdio` MCP server; crash recovery (`kill -9`); PSL-scoped `.bin` teleport, `record`/`schedule`/`archive`/`export` workflows, & Layer 0 router guard; strictly `1` runtime dependency (`acorn`).
 - **Playwright / Puppeteer (`Apache-2.0`)**: General-purpose browser test/automation libraries (separate `@playwright/mcp` server for MCP); no built-in host action policy, `TaintBit` gate, CoW `fork()`, encrypted teleport, or self-healing API playbook store.
 - **Stagehand / browser-use (`MIT`)**: High-level AI agent wrappers built over CDP/Playwright; strong single-session ergonomics, but without host-enforced multi-space isolation, encrypted session teleportation, or Layer 0 desktop-CLI firewalls.
 - **Upstream (`ego-lite`, MIT harness + macOS/Windows desktop app)**: The desktop project Cairn originally ported to Linux; see [Provenance & Upstream Attribution](#reference-compatibility--provenance) for full attribution and retained contract.
@@ -219,7 +219,7 @@ Vision-based "Computer Use" agents are suited to opaque native GUIs or canvas su
 
 ---
 
-## Quick Start, `v1.7.0` Workflows, Teleport, Router & MCP Wiring
+## Quick Start, `v1.8.0` Workflows, Teleport, Router & MCP Wiring
 
 ### System Requirements
 
@@ -227,17 +227,17 @@ Vision-based "Computer Use" agents are suited to opaque native GUIs or canvas su
 - **Node.js**: **22 or later** (required for CLI, tests, and build).
 - **Browser**: Chrome or Chromium major version **140–170** (override with `CAIRN_CHROME_MIN_VERSION` / `CAIRN_CHROME_MAX_VERSION`). Auto-discovers `google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser`, or `CAIRN_CHROME_BIN`. Optional Firefox `136+` enables `FirefoxBiDiEngine`.
 
-### Install from Prebuilt `.deb` Releases or Source (`v1.7.0`)
+### Install from Prebuilt `.deb` Releases or Source (`v1.8.0`)
 
 Install self-contained `.deb` packages (bundling Node 22, Chrome MV3 themes, and desktop/window icons) from [GitHub Releases](https://github.com/tomato991/cairn-browser/releases):
 
 ```bash
-curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.7.0/cairn_1.7.0_amd64.deb
-curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.7.0/cairn-ego-compat_1.7.0_amd64.deb
-curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.7.0/SHA256SUMS
+curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.8.0/cairn_1.8.0_amd64.deb
+curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.8.0/cairn-ego-compat_1.8.0_amd64.deb
+curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v1.8.0/SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
-sudo dpkg -i cairn_1.7.0_amd64.deb
-sudo dpkg -i cairn-ego-compat_1.7.0_amd64.deb   # optional ego-browser CLI shim
+sudo dpkg -i cairn_1.8.0_amd64.deb
+sudo dpkg -i cairn-ego-compat_1.8.0_amd64.deb   # optional ego-browser CLI shim
 cairn doctor
 ```
 
@@ -250,13 +250,13 @@ sh skills/ego-browser/scripts/install-linux.sh                    # builds & ins
 sh skills/ego-browser/scripts/install-linux.sh --with-ego-alias   # also installs ego-browser shim
 export PATH="$HOME/.local/bin:$PATH"                              # add to ~/.bashrc or ~/.zshrc if needed
 # Or build .deb artifacts locally:
-CAIRN_DEB_VERSION=1.7.0 sh skills/ego-browser/scripts/build-deb.sh
+CAIRN_DEB_VERSION=1.8.0 sh skills/ego-browser/scripts/build-deb.sh
 cairn doctor
 ```
 
 `cairn doctor` runs **19 read-only diagnostic checks** (`node`, `chrome-binary`, `chrome-version`, `theme`, `debugging-pipe`, `display`, `proxy`, `state-dir`, `host`, `profile-isolation`, `mcp`, `disk`, `cairn-version`, `worker-spa-bundle`, `remote-cdp`, `firefox-bidi`, `external-proc`, `diff-baseline-store`, and `bot-interstitial-escalation`). Pass `--json` or `--strict`. See [docs/release.md](docs/release.md) for upgrade, rollback, and signing details.
 
-### Run Scripts, `v1.7.0` Control-Plane Workflows, Teleport & Router
+### Run Scripts, Control-Plane Workflows, Teleport & Router (`v1.8.0`)
 
 ```bash
 # 1. Run an agent script from stdin (cairn and cairn nodejs are equivalent)
@@ -273,17 +273,17 @@ cairn open https://example.com
 cairn status
 cairn stop
 
-# 3. Compile a zero-plaintext self-healing playbook from a recorded trace (v1.7.0)
+# 3. Compile a zero-plaintext self-healing playbook from a recorded trace
 cairn record compile --from-json ./trace.json --id sync-orders --origin https://app.example.com --service acme --cred-style template --json
 cairn record list --json
 cairn record inspect --id sync-orders --json
 
-# 4. Schedule Space-isolated background tasks with Vixie Cron & circuit breakers (v1.7.0)
+# 4. Schedule Space-isolated background tasks with Vixie Cron & circuit breakers
 cairn schedule add --name hourly-digest --expr "0 * * * *" --space research --policy read-only --playbook sync-orders --max-steps 25 --timeout-ms 30000 --json
 cairn schedule next --expr "0 * * * *" --count 3 --json
 cairn schedule tick --dry-run --json
 
-# 5. Encrypted AES-256-GCM session teleportation with PSL-guarded --domain slicing (v1.6.0 + v1.7.0)
+# 5. Encrypted AES-256-GCM session teleportation with PSL-guarded --domain slicing
 #    Managed .bin bundles avoid plaintext on disk; wildcard --domain drops __Host- cookies (use exact --domain app.feishu.cn to preserve __Host-*)
 cat > ./cookies.json <<'JSON'
 {"cookies":[{"name":"sid","value":"demo","domain":".feishu.cn","path":"/","secure":true,"httpOnly":true}],"origins":[]}
@@ -293,18 +293,18 @@ cairn teleport inspect --bundle feishu-work --json
 cairn teleport import --bundle feishu-work --domain "*.feishu.cn" --out-json ./restored-session.json --yes --json
 cairn teleport revoke --bundle feishu-work --yes --json
 
-# 6. Sanitized offline snapshot archive, BM25+ search & @snap_<hex> maxTokens context assembly (v1.7.0)
+# 6. Sanitized offline snapshot archive, BM25+ search & @snap_<hex> maxTokens context assembly
 cairn archive add --space research --url https://docs.example.com/guide --title "API Guide" --from-file ./guide.md --tag api --json
 cairn archive search --space research --query "rate limit" --snippet --json
 cairn archive context --space research --query "rate limit" --max-tokens 2000 --json
 # Or pin specific snapshot IDs returned by archive add/list (expected format: @snap_<hex>):
 # cairn archive context --space research --ref @snap_0123456789abcdef --max-tokens 2000 --json
 
-# 7. Hardened multi-format artifact export (CSP HTML, formula-neutralized CSV, JSON, MD) (v1.7.0)
+# 7. Hardened multi-format artifact export (CSP HTML, formula-neutralized CSV, JSON, MD)
 cairn export --format html --from-json ./rows.json --title "Daily Report" --linkify --out ./report.html --json
 cairn export --format csv --from-json ./rows.json --strict-csv-numbers --bom --out ./report.csv --json
 
-# 8. Cross-agent 3-tier router & Layer 0 private-surface firewall (v1.6.0)
+# 8. Cross-agent 3-tier router & Layer 0 private-surface firewall
 #    --agents auto targets detected claude, codex, and antigravity configs
 cairn router install --agents auto --dry-run --json
 cairn router doctor --json
@@ -345,50 +345,50 @@ Restrict the MCP surface with `CAIRN_MCP_READONLY=1`, `CAIRN_MCP_TOOLS=snapshot,
 
 ---
 
-## Real-World Community Playbooks (ego-lite Ecosystem -> Cairn v1.7.0 Upgrades)
+## Real-World Community Playbooks (ego-lite Ecosystem -> Cairn v1.8.0 Upgrades)
 
 <p align="center">
-  <img src="docs/assets/cairn-24-scenarios-landscape.svg" alt="Cairn v1.7.0 24 Real-World Community Playbooks Across 6 Verticals" width="100%" />
+  <img src="docs/assets/cairn-24-scenarios-landscape.svg" alt="Cairn v1.8.0 24 Real-World Community Playbooks Across 6 Verticals" width="100%" />
 </p>
 
-Across X (Chinese and global AI Agent circles) and terminal coding-agent communities (**Claude Code**, **Codex**, **Cursor**, **OpenClaw**, **Antigravity**), builders use `ego-lite` / `ego-browser` workflows to turn closed, API-less, authenticated web apps into programmable local pipelines—avoiding brittle empty-profile scripts and expensive VLM screenshot loops. When these workflows scale onto Linux servers, multi-account operations, or unattended cron schedules, **Cairn `v1.7.0`** provides a drop-in Zero-Trust upgrade (`ego-browser` remains an identical CLI alias for `cairn`) with domain-scoped session isolation, covert prompt-injection scrubbing, and deterministic replay.
+Across X (Chinese and global AI Agent circles) and terminal coding-agent communities (**Claude Code**, **Codex**, **Cursor**, **OpenClaw**, **Antigravity**), builders use `ego-lite` / `ego-browser` workflows to turn closed, API-less, authenticated web apps into programmable local pipelines—avoiding brittle empty-profile scripts and expensive VLM screenshot loops. When these workflows scale onto Linux servers, multi-account operations, or unattended cron schedules, **Cairn `v1.8.0`** provides a drop-in Zero-Trust upgrade (`ego-browser` remains an identical CLI alias for `cairn`, compat `2.2.1`) with domain-scoped session isolation, covert prompt-injection scrubbing, fast-settled Tier-1 execution (process or opt-in thread), and deterministic replay.
 
 ### Top 8 High-ROI Community Spotlight Scenarios
 
 **4-Pillar Advantage Legend:** **SEC** Security & Isolation · **SPD** Speed & Concurrency · **OPS** Ops, Data & Memory · **UX** Human Control & DOM
 
-| Rank & ID | Scenario & Community Hook | Why Local Authenticated Spaces Matter | Cairn `v1.7.0` Zero-Trust Upgrade |
+| Rank & ID | Scenario & Community Hook | Why Local Authenticated Spaces Matter | Cairn `v1.8.0` Zero-Trust Upgrade |
 | :--- | :--- | :--- | :--- |
 | **#1 `[S21]`** | **Web-Only AI Media Batch Queue** (`Jimeng` / `Kling` / `Midjourney` / `Suno`) | Many creative AI tools expose web-only credit queues without public APIs; manual prompt pasting breaks batch iteration. | **SEC** `teleport --domain` · **UX** `handOff()` · **UX** `finish(keep)` — Parallel isolated `taskSpace()` tabs track job queues concurrently; `await task.handOff()` pauses for account checks and `task.finish({ keep })` retains completed download tabs. |
 | **#2 `[S01]`** | **X Bookmarks -> Local BM25+ / Obsidian Vault** (`X` / `Markdown`) | Thousands of saved posts sit trapped behind X login walls; public APIs charge steep tiers or miss thread context. | **SEC** `teleport --domain` · **SPD** `773 tok` · **OPS** `archive BM25+` — `cairn teleport --domain x.com` imports only `x.com` auth + `6/6` covert injection gate scrubs hostile replies + `cairn archive` builds searchable BM25+ `@snap_<hex>` memory. |
-| **#3 `[S09]`** | **10-Space SaaS Cold-Start Directory Submissions** (Launch directories / Forms) | Indie hackers spend hours repeating product metadata across 50+ launch directories with inconsistent fields. | **SPD** `c8 29.85 ops/s` · **SPD** `88.54x Replay` · **UX** `handOff()` — `c8 Profile x Space` isolation (`29.85 ops/s`) fills draft fields in parallel; `HostWriteBarrier` + `task.handOff()` require explicit human approval before final submit. |
-| **#4 `[S17]`** | **Claude Code / Codex Live Frontend Self-Test & Fix Loop** (`localhost` / Staging) | Coding agents stall on blind code edits or slow desktop screenshot CUA loops that cannot run natively on Linux CI. | **OPS** `Linux Native` · **SPD** `773 tok` · **UX** `Shadow DOM/OOPIF` — Native Linux `x86_64` `cairn nodejs` / `ego-browser nodejs` interactive snapshots (`773 tok` 2-turn extraction) + `cairn record compile` regression playbooks (`1,441/1,441` verified tests). |
+| **#3 `[S09]`** | **10-Space SaaS Cold-Start Directory Submissions** (Launch directories / Forms) | Indie hackers spend hours repeating product metadata across 50+ launch directories with inconsistent fields. | **SPD** `c8 41.98 ops/s` · **SPD** `88.54x Replay` · **UX** `handOff()` — `c8 Profile x Space` isolation (`41.98 ops/s`) fills draft fields in parallel; `HostWriteBarrier` + `task.handOff()` require explicit human approval before final submit. |
+| **#4 `[S17]`** | **Claude Code / Codex Live Frontend Self-Test & Fix Loop** (`localhost` / Staging) | Coding agents stall on blind code edits or slow desktop screenshot CUA loops that cannot run natively on Linux CI. | **OPS** `Linux Native` · **SPD** `773 tok` · **UX** `Shadow DOM/OOPIF` — Native Linux `x86_64` `cairn nodejs` / `ego-browser nodejs` interactive snapshots (`773 tok` 2-turn extraction) + `cairn record compile` regression playbooks (`1,447/1,447` verified tests). |
 | **#5 `[S16]`** | **Month-End Multi-Portal Invoice Pull & Safe CSV Reconcile** (`Stripe` / Cloud / Ad Portals) | Finance teams log into 6–10 billing consoles monthly; raw scraped buyer/vendor notes can trigger Excel CSV formula injection. | **SEC** `Zero-Plaintext` · **SPD** `88.54x Replay` · **OPS** `RFC-4180 CSV` — Domain-scoped `cairn teleport --domain` least-privilege billing auth + `cairn export --format csv --strict-csv-numbers --bom` (RFC-4180 formula neutralization) + CSP-hardened HTML reports. |
 | **#6 `[S03]`** | **Xiaohongshu Top Notes & Comment Pain-Point Clustering** (`Xiaohongshu` / `RedNote`) | High-signal consumer pain points live inside logged-in comment threads and dynamically loaded note cards. | **SEC** `6/6 Shield` · **SPD** `773 tok` · **OPS** `RFC-4180 CSV` — Scoped domain auth keeps personal cookies isolated + `6/6` covert prompt-injection shield strips adversarial comment text + structured export for local clustering. |
 | **#7 `[S20]`** | **Recruiting Multi-Keyword Screening & Shortlist Briefs** (`BOSS Zhipin` / `LinkedIn` / `Wellfound`) | Founders and hiring managers open dozens of authenticated candidate tabs manually across multiple search queries. | **SEC** `6/6 Shield` · **SEC** `HostWriteBarrier` · **OPS** `CSP HTML` — Isolated `taskSpace()` tabs extract structured candidate briefs in one `cairn nodejs` batch; human-in-the-loop review gates any outbound outreach via `task.handOff()`. |
-| **#8 `[S05]`** | **Polymarket Odds & X/Reddit Sentiment Cross-Briefing** (`Polymarket` + `X` + `Reddit`) | Prediction markets move alongside niche social chatter, requiring frequent read-only cross-checks without accidental trades. | **SPD** `Tier-0 1.23ms` · **SEC** `6/6 Shield` · **OPS** `schedule read-only` — FastHttpDom Tier-0 (`1.23 ms` warm `p50`) for public market JSON/HTML + `cairn schedule add --policy read-only` fail-closed write locks + step/timeout circuit breakers. |
+| **#8 `[S05]`** | **Polymarket Odds & X/Reddit Sentiment Cross-Briefing** (`Polymarket` + `X` + `Reddit`) | Prediction markets move alongside niche social chatter, requiring frequent read-only cross-checks without accidental trades. | **SPD** `Tier-0 1.16ms` · **SEC** `6/6 Shield` · **OPS** `schedule read-only` — FastHttpDom Tier-0 (`1.16 ms` warm `p50`) for public market JSON/HTML + `cairn schedule add --policy read-only` fail-closed write locks + step/timeout circuit breakers. |
 
 ### 6-Vertical Coverage Matrix (`[S01]`–`[S24]`)
 
-| Vertical | Representative Platforms | Core Auth / DOM Challenge | Primary Cairn `v1.7.0` Capabilities |
+| Vertical | Representative Platforms | Core Auth / DOM Challenge | Primary Cairn `v1.8.0` Capabilities |
 | :--- | :--- | :--- | :--- |
 | **01 // Social Growth & Creator Matrix** (`S01`–`S04`) | `X`, `Xiaohongshu`, `WeChat MP`, `Zhihu`, `Jike`, `Substack` | Login-gated feeds, nested Shadow DOM rich-text editors, adversarial prompt injection in public comments. | `cairn teleport --domain`, `6/6` covert injection shield, `@N` Shadow DOM/OOPIF refs, `HostWriteBarrier`, `task.handOff()`. |
-| **02 // Finance, Quant & Web3 Research** (`S05`–`S08`) | `Polymarket`, `Xueqiu`, `Eastmoney`, `TradingView`, `SEC EDGAR`, `CNINFO`, `Dune`, `DeBank`, `Arkham` | Mixed static filings + heavy SPA tables, strict zero-accidental-order guarantees, recurring unattended sweeps. | `FastHttpDomEngine` Tier-0 (`1.23 ms`), `WorkerSpaEngine` Tier-1, `cairn schedule --policy read-only`, `DiffBaselineStore`, `cairn archive`. |
-| **03 // Indie Hacker, SaaS Growth & SEO** (`S09`–`S12`) | Launch directories, `X`, `LinkedIn`, `Product Hunt`, `HN`, `Reddit`, `GSC`, `Stripe`, `PostHog`, `Vercel` | Repetitive multi-portal forms, cross-site cookie bleed across concurrent profiles, recurring morning KPI sweeps. | `c8 Profile x Space` (`29.85 ops/s`), `WorkerSpaEngine` CoW `fork()` (`1.03 ms`), `cairn record` (`88.54x` warm replay), `cairn schedule`. |
+| **02 // Finance, Quant & Web3 Research** (`S05`–`S08`) | `Polymarket`, `Xueqiu`, `Eastmoney`, `TradingView`, `SEC EDGAR`, `CNINFO`, `Dune`, `DeBank`, `Arkham` | Mixed static filings + heavy SPA tables, strict zero-accidental-order guarantees, recurring unattended sweeps. | `FastHttpDomEngine` Tier-0 (`1.16 ms`), `WorkerSpaEngine` Tier-1 (`56.34 ms`), `cairn schedule --policy read-only`, `DiffBaselineStore`, `cairn archive`. |
+| **03 // Indie Hacker, SaaS Growth & SEO** (`S09`–`S12`) | Launch directories, `X`, `LinkedIn`, `Product Hunt`, `HN`, `Reddit`, `GSC`, `Stripe`, `PostHog`, `Vercel` | Repetitive multi-portal forms, cross-site cookie bleed across concurrent profiles, recurring morning KPI sweeps. | `c8 Profile x Space` (`41.98 ops/s`), `WorkerSpaEngine` CoW `fork()` (`1.27 ms` / `0.96 ms`), `cairn record` (`88.54x` warm replay), `cairn schedule`. |
 | **04 // Cross-Border E-Commerce & Ops** (`S13`–`S16`) | `Amazon`, `Shopee`, `1688`, `Shopify`, custom ERPs, `Stripe`, ad/cloud billing portals | Multi-storefront SKU tracking, brittle legacy ERP forms, untrusted buyer-note cells in reconciled spreadsheets. | Parallel `taskSpace()`, `HostWriteBarrier`, `cairn export --format csv --strict-csv-numbers --bom`, zero-external-link CSP HTML. |
-| **05 // Dev, Coding-Agent QA & Recruiting** (`S17`–`S20`) | `localhost`, staging apps, `GitHub`, legacy intranets, cloud consoles, `BOSS Zhipin`, `LinkedIn`, `Wellfound` | Linux CI/headless parity, flaky UI regressions without public APIs, credential leakage in saved automation scripts. | Linux `x86_64` native runtime, `cairn nodejs` / `ego-browser nodejs`, `DiffBaselineStore`, `cairn record` (`{{cred:...}}`), `1,441/1,441` verified tests. |
+| **05 // Dev, Coding-Agent QA & Recruiting** (`S17`–`S20`) | `localhost`, staging apps, `GitHub`, legacy intranets, cloud consoles, `BOSS Zhipin`, `LinkedIn`, `Wellfound` | Linux CI/headless parity, flaky UI regressions without public APIs, credential leakage in saved automation scripts. | Linux `x86_64` native runtime, `cairn nodejs` / `ego-browser nodejs`, `DiffBaselineStore`, `cairn record` (`{{cred:...}}`), `1,447/1,447` verified tests. |
 | **06 // Enterprise, Life & Web-Only AI Media** (`S21`–`S24`) | `Jimeng`, `Kling`, `Midjourney`, `Suno`, `Feishu`, `Notion`, `Linear`, `Jira`, travel portals, `ArXiv`, `Scholar`, `IEEE`, `CNKI` | API-less media queues, campus/corporate SSO walls, stateful checkout/approval handoffs that must preserve tabs. | `cairn archive` (BM25+ CJK/Latin `@snap_<hex>`), `task.handOff()` + `takeOverTaskSpace()`, `task.finish({ keep })`, zero-plaintext bundles. |
 
 ### Full 24-Scenario Community Playbook Catalog (`[S01]`–`[S24]`)
 
-Expand any vertical below to inspect all 24 non-overlapping `[COMMUNITY WORKFLOW]` blueprints and their corresponding Cairn `v1.7.0` Zero-Trust controls:
+Expand any vertical below to inspect all 24 non-overlapping `[COMMUNITY WORKFLOW]` blueprints and their corresponding Cairn `v1.8.0` Zero-Trust controls:
 
 **4-Pillar Advantage Legend:** **SEC** Security & Isolation · **SPD** Speed & Concurrency · **OPS** Ops, Data & Memory · **UX** Human Control & DOM
 
 <details>
 <summary><strong>01 // Social Growth &amp; Creator Matrix ([S01]-[S04]: X Bookmarks Vault, KOL Radar, Xiaohongshu Mining, Multi-Platform Draft Sync)</strong></summary>
 
-| ID & Scenario | Community Workflow & Pain Solved | Cairn `v1.7.0` Zero-Trust Upgrade |
+| ID & Scenario | Community Workflow & Pain Solved | Cairn `v1.8.0` Zero-Trust Upgrade |
 | :--- | :--- | :--- |
 | **`[S01]` X Bookmarks -> Local BM25+ / Obsidian Knowledge Vault** `[TOP]` | Periodically pulls newly bookmarked X threads and quoted links from an authorized session into structured local Markdown notes, rescuing insights locked behind login walls. | **SEC** `teleport --domain` · **SPD** `773 tok` · **OPS** `archive BM25+` — `cairn teleport --domain x.com` isolates `x.com` cookies from all other sites + `6/6` covert injection scrubbing + `cairn archive` BM25+ CJK/Latin indexing with `--max-tokens` `@snap_<hex>` recall. |
 | **`[S02]` X KOL Timeline Radar & Human-Gated Reply Draft Queue** | Scans a curated watchlist of domain KOLs, extracts trending discussions, and drafts context-aware reply candidates without risking autonomous spam posting. | **OPS** `schedule read-only` · **UX** `handOff()` — Single-batch `cairn nodejs` interactive snapshots (`773 tok`) + `HostWriteBarrier` blocks unapproved write requests + `await task.handOff()` pauses for human review before any reply is sent. |
@@ -400,22 +400,22 @@ Expand any vertical below to inspect all 24 non-overlapping `[COMMUNITY WORKFLOW
 <details>
 <summary><strong>02 // Finance, Quant &amp; Web3 Research ([S05]-[S08]: Polymarket Sentiment, Xueqiu/TradingView Brief, EDGAR/CNINFO Diff, Dune/DeBank Tables)</strong></summary>
 
-| ID & Scenario | Community Workflow & Pain Solved | Cairn `v1.7.0` Zero-Trust Upgrade |
+| ID & Scenario | Community Workflow & Pain Solved | Cairn `v1.8.0` Zero-Trust Upgrade |
 | :--- | :--- | :--- |
-| **`[S05]` Polymarket Odds & X/Reddit Sentiment Cross-Briefing** `[TOP]` | Pairs live prediction-market implied probabilities with authenticated X and Reddit narrative velocity to produce a morning divergence digest. | **SPD** `Tier-0 1.23ms` · **SEC** `6/6 Shield` · **OPS** `schedule read-only` — Tier-0 `FastHttpDomEngine` (`1.23 ms` warm `p50`) reads public market pages with zero Chrome overhead + `cairn schedule add --policy read-only` enforces fail-closed read-only sweeps. |
+| **`[S05]` Polymarket Odds & X/Reddit Sentiment Cross-Briefing** `[TOP]` | Pairs live prediction-market implied probabilities with authenticated X and Reddit narrative velocity to produce a morning divergence digest. | **SPD** `Tier-0 1.16ms` · **SEC** `6/6 Shield` · **OPS** `schedule read-only` — Tier-0 `FastHttpDomEngine` (`1.16 ms` warm `p50`) reads public market pages with zero Chrome overhead + `cairn schedule add --policy read-only` enforces fail-closed read-only sweeps. |
 | **`[S06]` Xueqiu / Eastmoney / TradingView Watchlist & Chart Snapshot Brief** | Collects logged-in watchlist movements, earnings calendar notes, and indicator states across equity portals into a single structured pre-market brief. | **SEC** `teleport --domain` · **OPS** `archive BM25+` — Isolated per-domain sessions avoid mixing brokerage and forum cookies + `cairn archive` stores dated research snapshots searchable by ticker or CJK keyword. |
-| **`[S07]` SEC EDGAR (10-K/10-Q/8-K) & CNINFO Filing Diff Screening** | Monitors corporate disclosures across US SEC EDGAR and China CNINFO portals, highlighting new risk-factor paragraphs or guidance revisions. | **SPD** `Tier-0 1.23ms` · **OPS** `DiffBaselineStore` — FastHttpDom Tier-0 streaming parser handles static/SSR filing pages rapidly + `DiffBaselineStore` tracks structural section deltas + `cairn export --format html` generates offline CSP review reports. |
-| **`[S08]` Authenticated Dune / DeBank / Arkham Dashboard Table Extraction** | Pulls structured wallet-flow and protocol metric tables from logged-in Web3 analytics dashboards that gate CSV downloads behind higher subscription tiers. | **SPD** `Tier-1 97.75ms` · **OPS** `RFC-4180 CSV` — `WorkerSpaEngine` / Tier-2 authenticated Space reads rendered table rows in one script batch + `cairn export --format csv --strict-csv-numbers` preserves numeric precision safely. |
+| **`[S07]` SEC EDGAR (10-K/10-Q/8-K) & CNINFO Filing Diff Screening** | Monitors corporate disclosures across US SEC EDGAR and China CNINFO portals, highlighting new risk-factor paragraphs or guidance revisions. | **SPD** `Tier-0 1.16ms` · **OPS** `DiffBaselineStore` — FastHttpDom Tier-0 streaming parser handles static/SSR filing pages rapidly + `DiffBaselineStore` tracks structural section deltas + `cairn export --format html` generates offline CSP review reports. |
+| **`[S08]` Authenticated Dune / DeBank / Arkham Dashboard Table Extraction** | Pulls structured wallet-flow and protocol metric tables from logged-in Web3 analytics dashboards that gate CSV downloads behind higher subscription tiers. | **SPD** `Tier-1 56.34ms` · **OPS** `RFC-4180 CSV` — `WorkerSpaEngine` (`56.34 ms` warm `p50`, `process` or opt-in `thread`) / Tier-2 authenticated Space reads rendered table rows in one script batch + `cairn export --format csv --strict-csv-numbers` preserves numeric precision safely. |
 
 </details>
 
 <details>
 <summary><strong>03 // Indie Hacker, SaaS Growth &amp; SEO ([S09]-[S12]: 10-Space Directory Launch, Lead Enrichment, PH/HN/Reddit Mining, Founder Morning Pulse)</strong></summary>
 
-| ID & Scenario | Community Workflow & Pain Solved | Cairn `v1.7.0` Zero-Trust Upgrade |
+| ID & Scenario | Community Workflow & Pain Solved | Cairn `v1.8.0` Zero-Trust Upgrade |
 | :--- | :--- | :--- |
-| **`[S09]` 10-Space SaaS Cold-Start Directory Submissions** `[TOP]` | Opens parallel isolated Spaces to pre-fill product name, tagline, pricing, and links across launch directories instead of repeating form entry manually. | **SPD** `c8 29.85 ops/s` · **SPD** `88.54x Replay` · **UX** `handOff()` — `c8 Profile x Space` isolation (`29.85 ops/s`) prevents cross-site session contamination + `cairn record compile` stores reusable zero-plaintext form playbooks (`88.54x` warm replay) + `task.handOff()` gates final submit. |
-| **`[S10]` Parallel X / LinkedIn Lead Enrichment & CRM Sync** | Enriches inbound signups or target accounts by reading public/authenticated bios and recent posts across X and LinkedIn before drafting CRM notes. | **SPD** `CoW fork() 1.03ms` · **OPS** `RFC-4180 CSV` — Concurrent `taskSpace()` isolation + `WorkerSpaEngine` CoW `fork()` (`1.03 ms` `p50`) for rapid branch evaluation + `cairn export --format csv --strict-csv-numbers` for clean CRM import. |
+| **`[S09]` 10-Space SaaS Cold-Start Directory Submissions** `[TOP]` | Opens parallel isolated Spaces to pre-fill product name, tagline, pricing, and links across launch directories instead of repeating form entry manually. | **SPD** `c8 41.98 ops/s` · **SPD** `88.54x Replay` · **UX** `handOff()` — `c8 Profile x Space` isolation (`41.98 ops/s`) prevents cross-site session contamination + `cairn record compile` stores reusable zero-plaintext form playbooks (`88.54x` warm replay) + `task.handOff()` gates final submit. |
+| **`[S10]` Parallel X / LinkedIn Lead Enrichment & CRM Sync** | Enriches inbound signups or target accounts by reading public/authenticated bios and recent posts across X and LinkedIn before drafting CRM notes. | **SPD** `CoW fork() 1.27ms` · **OPS** `RFC-4180 CSV` — Concurrent `taskSpace()` isolation + `WorkerSpaEngine` CoW `fork()` (`1.27 ms` process / `0.96 ms` thread `p50`) for rapid branch evaluation + `cairn export --format csv --strict-csv-numbers` for clean CRM import. |
 | **`[S11]` Product Hunt / HN / Reddit Unmet-Needs & Review Mining** | Aggregates launch comments, Show HN critiques, and niche subreddit complaints to map competitor gaps and feature requests. | **SEC** `6/6 Shield` · **OPS** `archive BM25+` — Tier-0/1 lightweight extraction lowers token footprint (`773 tok` measured 2-turn extraction) + `6/6` covert injection shield sanitizes community threads before local `cairn archive` indexing. |
 | **`[S12]` Solo-Founder Morning Pulse** (`GSC` + `Stripe` + `PostHog` + `Vercel`) | Checks search impressions, MRR/churn, activation funnels, and deployment health across four authenticated SaaS dashboards in one morning run. | **OPS** `schedule read-only` · **OPS** `CSP HTML` — `cairn schedule add --policy read-only` orchestrates bounded sweeps (`--max-steps`, `--timeout-ms`) across scoped Spaces + `cairn export --format html` builds a single self-contained daily brief. |
 
@@ -424,7 +424,7 @@ Expand any vertical below to inspect all 24 non-overlapping `[COMMUNITY WORKFLOW
 <details>
 <summary><strong>04 // Cross-Border E-Commerce &amp; Ops ([S13]-[S16]: SKU Price/Stock Watch, ERP Draft Fill, 1-3 Star Review QA, Month-End Invoice Reconcile)</strong></summary>
 
-| ID & Scenario | Community Workflow & Pain Solved | Cairn `v1.7.0` Zero-Trust Upgrade |
+| ID & Scenario | Community Workflow & Pain Solved | Cairn `v1.8.0` Zero-Trust Upgrade |
 | :--- | :--- | :--- |
 | **`[S13]` Amazon / Shopee / 1688 Parallel SKU Price & Stock Watch** | Monitors competitor SKU pricing, Buy Box changes, and wholesale 1688 supplier stock across storefronts without opening dozens of heavy browser windows. | **OPS** `schedule read-only` · **OPS** `DiffBaselineStore` — Parallel isolated `taskSpace()` runs + `cairn schedule add --policy read-only` enforces zero accidental cart/order mutations + `DiffBaselineStore` flags price or stock-status deltas. |
 | **`[S14]` Local Spec Doc -> Shopify / Custom ERP Draft Form Fill** | Reads structured product specs from local JSON/Markdown files and populates Shopify or legacy custom ERP listing forms as saved drafts. | **SEC** `HostWriteBarrier` · **UX** `handOff()` — `cairn nodejs` batches multi-field entry cleanly + `HostWriteBarrier` blocks premature live publishing + `await task.handOff()` leaves draft tabs ready for merchant sign-off. |
@@ -436,9 +436,9 @@ Expand any vertical below to inspect all 24 non-overlapping `[COMMUNITY WORKFLOW
 <details>
 <summary><strong>05 // Dev, Coding-Agent QA &amp; Recruiting ([S17]-[S20]: Coding-Agent Self-Test Loop, GitHub Flaky Forensics, Legacy Console Audits, Recruiting Screening)</strong></summary>
 
-| ID & Scenario | Community Workflow & Pain Solved | Cairn `v1.7.0` Zero-Trust Upgrade |
+| ID & Scenario | Community Workflow & Pain Solved | Cairn `v1.8.0` Zero-Trust Upgrade |
 | :--- | :--- | :--- |
-| **`[S17]` Claude Code / Codex / Cursor / Antigravity Live Frontend Self-Test & Fix Loop** `[TOP]` | Gives terminal coding agents direct visibility into live `localhost` / staging DOM states, form flows, and console errors so they can verify UI fixes autonomously. | **OPS** `Linux Native` · **SPD** `773 tok` · **UX** `Shadow DOM/OOPIF` — Native Linux `x86_64` headless & headed execution (no macOS-only wrapper), compact `@N` interactive snapshots instead of PNG loops, and `cairn record` zero-plaintext regression playbooks (`1,441/1,441` verified tests). |
+| **`[S17]` Claude Code / Codex / Cursor / Antigravity Live Frontend Self-Test & Fix Loop** `[TOP]` | Gives terminal coding agents direct visibility into live `localhost` / staging DOM states, form flows, and console errors so they can verify UI fixes autonomously. | **OPS** `Linux Native` · **SPD** `773 tok` · **UX** `Shadow DOM/OOPIF` — Native Linux `x86_64` headless & headed execution (no macOS-only wrapper), compact `@N` interactive snapshots instead of PNG loops, and `cairn record` zero-plaintext regression playbooks (`1,447/1,447` verified tests). |
 | **`[S18]` Authenticated GitHub Cross-Repo Issue & Flaky-Test Forensics** | Traverses private GitHub Issues, PR review threads, and CI failure logs across multiple org repos when REST/GraphQL tokens are restricted or incomplete. | **SEC** `teleport --domain` · **OPS** `archive BM25+` — `cairn teleport --domain github.com` scopes GitHub auth cleanly + `cairn archive` indexes sanitized failure traces for fast local `@snap_<hex>` cross-repo debugging. |
 | **`[S19]` Legacy Intranet & No-API Cloud Console Audits with Persistent Diff Baselines** | Audits internal enterprise consoles, IAM policy tables, or legacy ERP status pages that expose no public API and change layout silently. | **SEC** `Zero-Plaintext` · **OPS** `DiffBaselineStore` — `DiffBaselineStore` (`diff-baselines.json`) detects unexpected UI/config drift + `cairn record compile --cred-style template` compiles zero-plaintext `{{cred:...}}` playbooks for repeat audits. |
 | **`[S20]` Recruiting Multi-Keyword Screening & Shortlist Briefs** (`BOSS Zhipin` / `LinkedIn` / `Wellfound`) `[TOP]` | Searches multiple role/skill combinations across authenticated recruiting portals and compiles standardized candidate comparison sheets for hiring managers. | **SEC** `6/6 Shield` · **SEC** `HostWriteBarrier` · **OPS** `CSP HTML` — Parallel isolated `taskSpace()` sweeps + `HostWriteBarrier` / read-only guard prevents accidental candidate messages + `cairn export --format html` builds clean internal hiring review packets. |
@@ -448,7 +448,7 @@ Expand any vertical below to inspect all 24 non-overlapping `[COMMUNITY WORKFLOW
 <details>
 <summary><strong>06 // Enterprise, Life &amp; Web-Only AI Media ([S21]-[S24]: AI Media Batch Queue, Feishu/Notion/Jira Sync, Travel/Ticket Handoff, Campus SSO Papers)</strong></summary>
 
-| ID & Scenario | Community Workflow & Pain Solved | Cairn `v1.7.0` Zero-Trust Upgrade |
+| ID & Scenario | Community Workflow & Pain Solved | Cairn `v1.8.0` Zero-Trust Upgrade |
 | :--- | :--- | :--- |
 | **`[S21]` Web-Only AI Media Batch Queue** (`Jimeng` / `Kling` / `Midjourney` / `Suno`) `[TOP]` | Drives web-only generative image, video, and audio studios from a local prompt queue, polling render completion across tabs without manual copy-paste. | **SEC** `teleport --domain` · **UX** `handOff()` · **UX** `finish(keep)` — Multi-Space `taskSpace()` manages concurrent creative studios without cookie cross-talk + `await task.handOff()` handles login/credit confirmation + `task.finish({ keep })` preserves finished asset tabs. |
 | **`[S22]` Feishu / Notion / Linear / Jira Cross-System Weekly Sync** | Synthesizes sprint status, blocked tickets, and doc updates across authenticated enterprise workspaces into a unified weekly engineering report. | **SEC** `HostWriteBarrier` · **OPS** `archive BM25+` — Scoped per-domain auth + `cairn archive` sanitizes and indexes cross-system notes with BM25+ CJK/Latin search + `--max-tokens` context assembly keeps LLM summaries accurate and compact. |
@@ -457,27 +457,27 @@ Expand any vertical below to inspect all 24 non-overlapping `[COMMUNITY WORKFLOW
 
 </details>
 
-### Architectural Upgrade Deep-Dive: Why Developers Upgrade from `ego-lite` to Cairn `v1.7.0`
+### Architectural Upgrade Deep-Dive: Why Developers Upgrade from `ego-lite` to Cairn `v1.8.0`
 
 <p align="center">
-  <img src="docs/assets/cairn-community-playbooks.svg" alt="Cairn v1.7.0 Community Playbooks Architecture &amp; Zero-Trust Upgrade Flow" width="100%" />
+  <img src="docs/assets/cairn-community-playbooks.svg" alt="Cairn v1.8.0 Community Playbooks Architecture &amp; Zero-Trust Upgrade Flow" width="100%" />
 </p>
 
-> **Solving the #1 Security Concern in Chinese & Global Developer Forums**: A recurring critique of "import your whole Chrome profile" browser agents is **blast radius**—handing an autonomous LLM loop every cookie in your daily browser exposes personal banking, primary email, corporate SSO, and cloud billing sessions to a single prompt-injection payload or misbehaving script. **Cairn `v1.7.0`** eliminates full-profile exposure natively via three composable boundaries:
+> **Solving the #1 Security Concern in Chinese & Global Developer Forums**: A recurring critique of "import your whole Chrome profile" browser agents is **blast radius**—handing an autonomous LLM loop every cookie in your daily browser exposes personal banking, primary email, corporate SSO, and cloud billing sessions to a single prompt-injection payload or misbehaving script. **Cairn `v1.8.0`** eliminates full-profile exposure natively via three composable boundaries:
 > 1. **`cairn teleport --domain <host>`** — PSL-guarded `AES-256-GCM` single-domain cookie slicing (`__Host-` non-downgrade, zero plaintext on disk) so an `x.com` or `github.com` Space never sees your banking or cloud cookies.
 > 2. **`HostWriteBarrier`** — Physically intercepts non-idempotent network mutations (`POST`/`PUT`/`PATCH`/`DELETE`) inside speculative CoW branches and guarded tasks until an approved commit or `task.handOff()`.
 > 3. **`cairn schedule --policy read-only|barrier-commit`** — Enforces fail-closed write locks plus `--max-steps` and `--timeout-ms` circuit breakers on unattended recurring jobs.
 
-| Architectural Dimension | Raw Playwright MCP / Screenshot CUA | `ego-lite` + `ego-browser` Paradigm | Cairn `v1.7.0` Zero-Trust Linux Upgrade |
+| Architectural Dimension | Raw Playwright MCP / Screenshot CUA | `ego-lite` + `ego-browser` Paradigm | Cairn `v1.8.0` Zero-Trust Linux Upgrade |
 | :--- | :--- | :--- | :--- |
 | **Authorized Session Continuity & Blast Radius** | Ephemeral empty profiles lose user-owned logins and repeatedly interrupt work; full-profile imports risk over-privileged cookie blast radius. | Reuses user-owned authenticated sessions inside real browser tabs and supports live human handoff for 2FA/QR prompts. | Adds PSL-guarded `AES-256-GCM` `cairn teleport --domain` single-domain slicing (`__Host-` non-downgrade, zero plaintext on disk), `task.handOff()` for interactive gates, and native Linux `x86_64` runtime. |
-| **Human-Agent Concurrency & Isolation** | Multi-instance Chromium stacks consume heavy RAM, or desktop CUA steals mouse/keyboard focus. | In-process `TaskSpace` concurrency runs in background tabs without stealing human cursor focus. | Enforces `Profile x Space` (`c8`) isolation (`232.03 ms`, `29.85 ops/s`), `WorkerSpaEngine` CoW `fork()` (`1.03 ms` `p50`), and `HostWriteBarrier` instead of shared `browserContextId` cookies. |
-| **Batch Execution vs. Per-Step Round Trips** | One LLM `tool_call` per click/type stalls multi-step forms behind serial network/model round trips. | Batches multi-step DOM flows inside a single `ego-browser nodejs <<'EOF'` heredoc script. | Routes lightweight flows through Tier-0 (`1.23 ms` warm `p50`) / Tier-1 (`97.75 ms` warm `p50`) and compiles traces via `cairn record` into zero-plaintext self-healing playbooks (`88.54x` warm replay). |
-| **Semantic Snapshots vs. Raw HTML/Screenshots** | Raw HTML bloats prompts; Vision CUA transports `1,105`–`1,229` image tokens/step (`p50=66.38 ms` PNG transport) before VLM reasoning. | Compact accessibility/text snapshots with `@N` refs traverse Shadow DOM and cross-origin iframes. | Delivers `773 tok` 2-turn extraction (`[MEASURED]`, `matrix-harness-latest.json`), `6/6 (100%)` covert prompt-injection scrubbing, `cairn archive` BM25+ memory, and `cairn export` CSP/RFC-4180 outputs. |
+| **Human-Agent Concurrency & Isolation** | Multi-instance Chromium stacks consume heavy RAM, or desktop CUA steals mouse/keyboard focus. | In-process `TaskSpace` concurrency runs in background tabs without stealing human cursor focus. | Enforces `Profile x Space` (`c8`) isolation (`167.34 ms`, `41.98 ops/s`), `WorkerSpaEngine` (`process` or opt-in `thread` at `289.43 MB` `c8` RSS) CoW `fork()` (`1.27 ms` / `0.96 ms` `p50`), and `HostWriteBarrier` instead of shared `browserContextId` cookies. |
+| **Batch Execution vs. Per-Step Round Trips** | One LLM `tool_call` per click/type stalls multi-step forms behind serial network/model round trips. | Batches multi-step DOM flows inside a single `ego-browser nodejs <<'EOF'` heredoc script. | Routes lightweight flows through Tier-0 (`1.16 ms` warm `p50`) / Tier-1 (`56.34 ms` warm `p50`) and compiles traces via `cairn record` into zero-plaintext self-healing playbooks (`88.54x` warm replay). |
+| **Semantic Snapshots vs. Raw HTML/Screenshots** | Raw HTML bloats prompts; Vision CUA transports `1,105`–`1,229` image tokens/step (`p50=83.08 ms` PNG transport) before VLM reasoning. | Compact accessibility/text snapshots with `@N` refs traverse Shadow DOM and cross-origin iframes. | Delivers `773 tok` 2-turn extraction (`[MEASURED]`, `matrix-harness-latest.json`), `6/6 (100%)` covert prompt-injection scrubbing, `cairn archive` BM25+ memory, and `cairn export` CSP/RFC-4180 outputs. |
 
 ### 6 Verified Copy-Pasteable Starter Recipes
 
-Every command, flag, and JS helper below is verified against Cairn `v1.7.0` source (`ego-browser` works identically as a drop-in alias):
+Every command, flag, and JS helper below is verified against Cairn `v1.8.0` source (`ego-browser` works identically as a drop-in alias):
 
 1. **X Bookmarks & Logged-In Social Pulse -> Scoped Teleport + Local BM25+ Archive (`[S01]` / `[S02]`)**
 
@@ -595,22 +595,22 @@ EOF
 ```
 
 > **Honest Source Scope & Authorized-Session Boundary Note**:
-> - **`[COMMUNITY WORKFLOW]` vs. Cairn `[MEASURED]`**: The 24 community playbooks (`[S01]`–`[S24]`) synthesize publicly shared developer workflows from X (Chinese and global AI Agent communities), upstream `ego-lite` docs and site learnings (`skills/ego-browser/learnings/{x-com,github,google}`), and public technical discussions. Every quantitative Cairn figure cited in this section (Tier-0 `1.23 ms`, Tier-1 `97.75 ms`, CoW `fork()` `1.03 ms`, `c8` `29.85 ops/s`, `773 tok`, `6/6` covert injection shield, `88.54x` warm replay, `1,441/1,441` verified `v1.7.0` tests) is strictly bound to `[MEASURED]` repository artifacts ([`matrix-harness-latest.json`](package/cairn/scripts/bench/artifacts/matrix-harness-latest.json)); unmeasured third-party RAM or speedup claims are never presented as Cairn benchmarks.
+> - **`[COMMUNITY WORKFLOW]` vs. Cairn `[MEASURED]`**: The 24 community playbooks (`[S01]`–`[S24]`) synthesize publicly shared developer workflows from X (Chinese and global AI Agent communities), upstream `ego-lite` docs and site learnings (`skills/ego-browser/learnings/{x-com,github,google}`), and public technical discussions. Every quantitative Cairn figure cited in this section (Tier-0 `1.16 ms`, Tier-1 `56.34 ms` warm / `59.25 ms` cold, CoW `fork()` `1.27 ms` process / `0.96 ms` thread, `c8` `41.98 ops/s`, `773 tok`, `6/6` covert injection shield, `88.54x` warm replay, `1,447/1,447` verified `v1.8.0` tests) is strictly bound to `[MEASURED]` repository artifacts ([`matrix-harness-latest.json`](package/cairn/scripts/bench/artifacts/matrix-harness-latest.json)); unmeasured third-party RAM or speedup claims are never presented as Cairn benchmarks.
 > - **Authorized-Session & Human-in-the-Loop Boundary**: Cairn does not defeat or bypass CAPTCHAs, Cloudflare Turnstile, proof-of-work challenges, or site anti-bot controls. All workflows operate strictly on user-owned authorized sessions within each platform's permitted scope, and pause cleanly via `await task.handOff()` whenever interactive verification, 2FA, QR login, final publishing, or checkout payment requires human action.
 
 ---
 
 ## Tri-Tier Adaptive Engine, CoW `fork()` & Cross-Agent Router
 
-Cairn `v1.7.0` sits above raw CDP behind a semantic **`CairnEngine` SPI** (`package/cairn/src/engine/spi.ts`, `package/cairn/src/engine/router.ts`) with predictive route caching (`v1.4.0`) and a top-level **3-tier cross-agent router** (`package/cairn/src/router.ts`). `HybridEngineRouter` dispatches each navigation to the lightest kernel capable of handling the page cleanly, escalating statefully via **`PortableSessionBundle`** (`schemaVersion: "1.0"`, preserving `HttpOnly` cookies, pre-JS `localStorage`/`sessionStorage`, `ephemeralDomDraft`, and `taintManifest`) when hydration, layout, WebGL/canvas, rich editors, or WAF/human gates require a heavier tier.
+Cairn `v1.8.0` sits above raw CDP behind a semantic **`CairnEngine` SPI** (`package/cairn/src/engine/spi.ts`, `package/cairn/src/engine/router.ts`) with predictive route caching (`v1.4.0`) and a top-level **3-tier cross-agent router** (`package/cairn/src/router.ts`). `HybridEngineRouter` dispatches each navigation to the lightest kernel capable of handling the page cleanly, escalating statefully via **`PortableSessionBundle`** (`schemaVersion: "1.0"`, preserving `HttpOnly` cookies, pre-JS `localStorage`/`sessionStorage`, `ephemeralDomDraft`, and `taintManifest`) when hydration, layout, WebGL/canvas, rich editors, or WAF/human gates require a heavier tier.
 
 ```text
 agent / MCP host (17 tools, stdin JS SDK, or cairn router guard Layer 0 firewall)
        │
        ▼  HybridEngineRouter (enginePreference: auto | fast-http | worker-spa | chrome-cdp | firefox-bidi | remote-cdp | external-proc)
-       ├── Tier-0: FastHttpDomEngine      ── static SSR, docs, JSON-LD, __NEXT_DATA__, HTTP-200 bot/PoW interstitial signals (0 Chrome, 1.23 ms warm)
+       ├── Tier-0: FastHttpDomEngine      ── static SSR, docs, JSON-LD, __NEXT_DATA__, HTTP-200 bot/PoW interstitial signals (0 Chrome, 1.16 ms warm)
        │        │  escalate on JS mount / empty tree / bot_check via PortableSessionBundle
-       ├── Tier-1: WorkerSpaEngine        ── child_process.fork + VM realm + 2D AABB Layout + Quiescence + CoW fork() (1.03 ms) & HostWriteBarrier
+       ├── Tier-1: WorkerSpaEngine        ── child_process.fork (or opt-in worker_threads) + VM realm + 2D AABB Layout + Causal Quiescence + CoW fork() (1.27 ms / 0.96 ms) & HostWriteBarrier
        │        │  escalate on post-quiescence empty DOM / WebGL / rich editor / WAF / human gate via PortableSessionBundle
        ├── Tier-1b: FirefoxBiDiEngine     ── W3C WebDriver BiDi (isolated storageKey userContext + sourceOrigin cookie partitioning)
        └── Tier-2: Full Browser Kernels   ── ChromeCdpEngine (--remote-debugging-pipe) | RemoteCdpEngine (WS) | ExternalProcEngine (cairn-ext-v1)
@@ -619,7 +619,7 @@ agent / MCP host (17 tools, stdin JS SDK, or cairn router guard Layer 0 firewall
 | Tier & Kernel | Engine ID | Runtime & Isolation Mechanism | When Selected / Escalated |
 | :--- | :--- | :--- | :--- |
 | **Tier-0** (`FastHttpDomEngine`) | `fast-http` | Zero-Chrome HTTP/HTML streaming parser, CSS visibility filter, inline JSON-LD/RSC extractor, `TaintBit`, monotonic `epoch`. | Default for static/SSR docs & JSON payloads; `evaluateEscalationSignals()` escalates on SPA mounts (`#root`, `#__next`, `#__nuxt`, `#svelte`, `#___gatsby`, `<app-root>`), WebGL, or HTTP-200 bot/Anubis-PoW interstitials (`interstitial:bot_check`, `interstitial:js_pow_or_cookie_gate`). |
-| **Tier-1** (`WorkerSpaEngine`) | `worker-spa` | `child_process.fork` + `--max-old-space-size` + stripped `env` + `node:vm` realm + host SSRF/CookieJar proxy + `Quiescence` + `package/cairn/src/engine/layout-2d.ts` AABB occlusion. | Escalated SPAs, forms, virtual scroll lists, modal occlusion checks, **speculative CoW `fork()`** guarded by **`HostWriteBarrier`**, and post-quiescence empty-DOM escalation (`0` `empty_dom` false-greens). |
+| **Tier-1** (`WorkerSpaEngine`) | `worker-spa` | `isolationMode: "process"` (`child_process.fork` + `--max-old-space-size` + stripped `env`, default) or opt-in `isolationMode: "thread"` (`node:worker_threads`, `154.59 MB` single-process / `289.43 MB` `c8` RSS), `node:vm` realm, host SSRF/CookieJar proxy, causal zero-idle `Quiescence` (`vueVirtualScroll` `4.718 ms`, `tier1DelayedSpa` `44.693 ms`), & `layout-2d.ts` AABB occlusion (`0.752 ms` 5-warmup / `0.365 ms` TurboFan). | Escalated SPAs, forms, virtual scroll lists, modal occlusion checks, **speculative CoW `fork()`** guarded by **`HostWriteBarrier`**, and post-quiescence empty-DOM escalation (`0` `empty_dom` false-greens). |
 | **Tier-1b** (`FirefoxBiDiEngine`) | `firefox-bidi` | Native W3C WebDriver BiDi engine with isolated `storageKey` (`userContext` + `sourceOrigin`) cookie partitioning and `HttpOnly` normalization. | Multi-vendor Firefox `136.0+` automation and bidirectional `FirefoxBiDiEngine <-> FastHttpDomEngine` cookie migration (`npm run firefox-bidi:e2e`). |
 | **Tier-2 Primary** (`ChromeCdpEngine`) | `chrome-cdp` | Persistent Linux Chrome/Chromium owned over `--remote-debugging-pipe` (no TCP debug port), elastic `Profile x Space` isolation & `kill -9` supervisor. | Full desktop Chrome fidelity, `sessionStateHydrate`, OOPIF snapshots, screenshots/PDF, MV3 themes, and user handoff. |
 | **Tier-2 WS** (`RemoteCdpEngine`) | `remote-cdp` | Zero-dependency RFC 6455 WebSocket client (`package/cairn/src/engine/ws-lite.ts`) discovering `/json/version` over `httpEndpoint`. | Attaching to remote or headless Chrome instances without Playwright/Puppeteer deps. |
@@ -629,7 +629,7 @@ agent / MCP host (17 tools, stdin JS SDK, or cairn router guard Layer 0 firewall
 
 Agents exploring multi-branch workflows (Tree-of-Thoughts) can clone a `WorkerSpaPage` in sub-2 ms without hitting live backends prematurely:
 
-1. **`tabs({ action: "fork" })` / `page.fork()`**: Spawns an isolated CoW VM branch (`p50=1.03 ms / p95=1.152 ms` in `matrix-harness-latest.json`) while preserving parent `localStorage`, DOM state, and `HttpOnly` cookie jar isolation.
+1. **`tabs({ action: "fork" })` / `page.fork()`**: Spawns an isolated CoW VM branch (`p50=1.27 ms` process / `0.96 ms` thread in `matrix-harness-latest.json`) while preserving parent `localStorage`, DOM state, and `HttpOnly` cookie jar isolation.
 2. **`HostWriteBarrier`**: Intercepts non-idempotent network mutations (`POST`, `PUT`, `PATCH`, `DELETE`) inside speculative forks, recording mutation receipts without dispatching them to origin servers.
 3. **`fork_inspect` / `fork_commit` / `fork_discard`**: Inspect captured mutations, selectively commit approved `mutationIds` with host `HttpOnly` cookie jar replay (`discardAfterCommit`), or discard the branch with **0 origin misfires**. _(Scope boundary: CoW reverts in-memory DOM/JS state and blocks uncommitted mutating fetches; already-committed external side effects or Tier-2 browser processes cannot be undone by memory CoW alone.)_
 
@@ -639,7 +639,7 @@ Agents exploring multi-branch workflows (Tree-of-Thoughts) can clone a `WorkerSp
 
 <div align="center">
 
-<img src="docs/assets/cairn-agent-os-self-healing.svg" alt="Cairn v1.7.0 Agent-OS and Self-Healing Causal Playbooks" width="100%" />
+<img src="docs/assets/cairn-agent-os-self-healing.svg" alt="Cairn v1.8.0 Agent-OS and Self-Healing Causal Playbooks" width="100%" />
 
 </div>
 
@@ -668,7 +668,7 @@ When an agent explores a site in `WorkerSpaEngine` or `ChromeCdpEngine`, `Causal
 
 <div align="center">
 
-<img src="docs/assets/cairn-themes-and-security.svg" alt="Cairn v1.7.0 6 Studio Themes and Host Security Model" width="100%" />
+<img src="docs/assets/cairn-themes-and-security.svg" alt="Cairn v1.8.0 6 Studio Themes and Host Security Model" width="100%" />
 
 </div>
 
@@ -769,7 +769,7 @@ Key environment variables: `CAIRN_LINUX_HEADLESS=1`, `CAIRN_PROFILE_DIR`, `CAIRN
 </details>
 
 <details>
-<summary><strong><code>v1.7.0</code> Stability Contract &amp; Current Limitations</strong></summary>
+<summary><strong><code>v1.8.0</code> Stability Contract &amp; Current Limitations</strong></summary>
 
 **Stable under semantic compatibility** (changes require a major release):
 
@@ -797,7 +797,7 @@ Key environment variables: `CAIRN_LINUX_HEADLESS=1`, `CAIRN_PROFILE_DIR`, `CAIRN
 </details>
 
 <details>
-<summary><strong>Engineering Roadmap (<code>v0.1.0 -> v1.7.0</code>)</strong></summary>
+<summary><strong>Engineering Roadmap (<code>v0.1.0 -> v1.8.0</code>)</strong></summary>
 
 See the full engineering blueprint, exit metrics, and kill criteria in [docs/roadmap-linux-agent-browser.md](docs/roadmap-linux-agent-browser.md).
 
@@ -813,7 +813,8 @@ See the full engineering blueprint, exit metrics, and kill criteria in [docs/roa
 | **Milestone 4 (`v1.4.0`)** | Verified (`5/5` 4B + `16/16` WebArena) | Predictive route cache + demotion, 4B closed-loop affordances (`3/5 -> 5/5` Qwen3.5-4B), Shadow DOM peak shaving (`2.40x` faster), and `16/16 (100%)` WebArena (`cairnWarm` `p50=14.036 ms`). |
 | **Milestone 5 (`v1.5.0`)** | Verified (`1,366/1,366` tests + PQC `3/5`) | OS Keychain `cred://` / `{{cred:...}}` handles (`AES-256-GCM` compat), linear-time multi-encoding secret redaction, L2 tainted egress dual-gate (incl. GraphQL mutations), WebRTC UDP block, and zero-dep `X25519MLKEM768` PQC TLS probe. |
 | **Milestone 6 (`v1.6.0`)** | Verified (`1,396/1,396` + `40/40` plugin + Matrix v2.1) | Elastic `Profile x Space` matrix (`16–128` tabs), zero-plaintext `.bin` `AES-256-GCM` `cairn teleport` (`4/4` `__Host-` blocked), 3-tier `cairn router` Layer 0 guard (`8/8` blocked, `0/2` FP), monotonic `snapshotEpoch` + frame-origin anti-drift (`4/4` blocked), and live 6-competitor Table 1/2/3 + 4B matrix. Strictly `1` runtime dependency (`acorn`). |
-| **Milestone 7 (`v1.7.0`)** | Verified (unit + seeded property-based suites) | "Tabbit Leap" autonomous workflow & memory plane: `cairn record` zero-plaintext playbook compiler, `cairn schedule` Space-isolated bitmask Cron with fail-closed `barrier-commit` & circuit breakers, `cairn teleport --domain` PSL-guarded scoping & `__Host-` non-downgrade, `cairn archive` covert-sanitized BM25+ `@id` context store, and `cairn export` CSP HTML / formula-neutralized CSV / JSON / MD exporter. Strictly `1` runtime dependency (`acorn`). |
+| **Milestone 7 (`v1.7.0`)** | Verified (`1,441/1,441` tests) | "Tabbit Leap" autonomous workflow & memory plane: `cairn record` zero-plaintext playbook compiler, `cairn schedule` Space-isolated bitmask Cron with fail-closed `barrier-commit` & circuit breakers, `cairn teleport --domain` PSL-guarded scoping & `__Host-` non-downgrade, `cairn archive` covert-sanitized BM25+ `@id` context store, and `cairn export` CSP HTML / formula-neutralized CSV / JSON / MD exporter. Strictly `1` runtime dependency (`acorn`). |
+| **Milestone 8 (`v1.8.0`)** | Verified (`1,447/1,447` tests + Matrix v2.1) | "Core Slimming & Tier-1 Speedup": deduplicated shared CDP/DOM runtime (`-746` net prod LOC -> `123` files / `98,877` lines, `2,529,402 B` CLI), causal zero-idle quiescence fast-settle (`vueVirtualScroll` `9.27x` -> `4.718 ms`, `tier1DelayedSpa` `44.693 ms`, Tier-1 Process cold `9.65x` -> `59.25 ms`), `layout-2d` `4.05x`/`8.35x` speedup + 16-seed oracle property tests, opt-in `WorkerSpaEngine` `isolationMode: "thread"` (`154.59 MB` single-process / `289.43 MB` `c8` RSS, `2.45x` lower), empirical C99 probe, and live `v1.8.0` 6-competitor Table 1/2/3 + `Qwen3.5-4B` matrix. Strictly `1` runtime dependency (`acorn`); `ego-browser` compat `2.2.1`. |
 
 </details>
 

@@ -1,9 +1,9 @@
 # RFC: Cairn Codebase Slimming, Tier-1 SPA & Layout-2D Speedup, and Native Accelerator Probe
 
-- **Version:** `1.1.0`
+- **Version:** `1.8.0` (release lockstep; RFC rev `1.2.0`)
 - **Date:** `2026-12-07`
-- **Branch:** `perf/cairn-slim-and-tier1-speedup` (base: `main` @ `93c776c`)
-- **Status:** `VERIFIED` (1 minor JIT-warmup caveat noted on 5-warmup `layout2d500Nodes`; warmed TurboFan p50 is `0.365 ms`)
+- **Branch:** `main` (`v1.8.0` release; originated on `perf/cairn-slim-and-tier1-speedup` from `93c776c`)
+- **Status:** `VERIFIED` (`1,447/1,447` tests PASS; `layout2d500Nodes` 5-warmup p50 is `0.752 ms`, warmed TurboFan p50 is `0.365 ms`)
 
 ## 1. Context & Measured Baseline (2026-12-07, Node `v22.23.5`, Linux x86_64)
 
@@ -49,21 +49,21 @@
 - Anti-slop gate: `python3 -B ~/.ai-shared/plugins/agy-pstack/scripts/unslop_scan.py --range main...HEAD`.
 - Reframe tripwire: if any track hits `retry >= 2`, `churn >= 40%`, or crosses `>= 3` extra modules, run `check_reframe_trigger.py` and perform a single `/reframe` pass.
 
-## 5. Verification Results (Post-Implementation, 2026-12-07 @ `75b6e7a`)
+## 5. Verification Results (Post-Implementation & `v1.8.0` Lockstep, 2026-12-07)
 
-Independently audited by read-only `verifier-static` and `verifier-bench` (`Node v22.23.5`, `gcc 9.4.0`, Linux x86_64):
+Independently audited against `v1.8.0` (`Node v22.23.5`, `gcc 9.4.0`, Linux x86_64):
 
 - **Static / Build / Style Gates:** `npm run build && npm run check:skill-translation && npm run typecheck && npm run style:check` -> **PASS** (`0`).
-- **Full Test Suite:** `node --test "src/**/*.test.mjs" "scripts/bench/*.test.mjs"` -> **1,422 / 1,422 PASS** (`0` fail, `0` skipped, `15.51 s`).
-- **Anti-Slop & Diff Hygiene:** `unslop_scan.py --range main...HEAD` -> exit `0`; `git diff --check main...HEAD` -> exit `0`; zero circular imports; 100% export parity across all 7 engine modules; runtime `dependencies` unchanged (`{"acorn": "^8.19.0"}`).
-- **Non-blocking note:** `cdp-shared.ts` `readFirstNonEmptyCookies` currently has 1 external caller (`remote-cdp-engine.ts`); `BASE_INJECTION_RULES` in `dom-shared.ts` has 1 external + 1 internal caller; all other 19 runtime exports in `dom-shared.ts` have `>= 2` cross-file callers.
+- **Full Test Suite (`npm test`):** -> **1,447 / 1,447 PASS** (`0` fail, `0` skipped, incl. 16-seed `layout-2d` oracle property tests & `worker-spa` thread-isolation tests).
+- **Anti-Slop & Diff Hygiene:** `unslop_scan.py --range main...HEAD` -> exit `0`; `git diff --check main...HEAD` -> exit `0`; zero circular imports; 100% export parity across all engine modules; runtime `dependencies` unchanged (`{"acorn": "^8.19.0"}`, zero compiled binaries committed).
+- **Post-Wave-1 Cleanup:** `readFirstNonEmptyCookies` in `cdp-shared.ts` was inlined cleanly into `remote-cdp-engine.ts`, bringing final `package/cairn/src/` totals to `123` `.ts` files / `98,877` lines (`-746` net LOC vs `99,623` baseline).
 
-### Combined Before vs After (`spa-bench.mjs`, `iterations=15`)
+### Combined Before vs After (`spa-bench.mjs`, `iterations=15` + `v1.8.0` Build)
 
-| Metric | Before (`93c776c`) | After (`75b6e7a`) | Delta / Speedup |
+| Metric | Before (`93c776c`) | After (`v1.8.0`) | Delta / Speedup |
 | :--- | ---: | ---: | ---: |
-| Production TS LOC (`package/cairn/src/`) | `99,623` | `98,895` | **`-728` lines** (`+6,021 / -6,749`) |
-| Main bundle (`dist/out/index.js`) | `2,553,461 B` | `2,529,334 B` | **`-24,127 B`** |
+| Production TS LOC (`package/cairn/src/`) | `99,623` (`121` files) | `98,877` (`123` files) | **`-746` lines** |
+| Main bundle (`dist/out/index.js`) | `2,553,461 B` | `2,529,402 B` (`~2.41 MiB`) | **`-24,059 B`** |
 | Worker bundle (`dist/out/worker-spa-runtime.js`) | `339,781 B` | `343,286 B` | `+3,505 B` |
 | `tier0Ssr` p50 (`min`) | `1.413 ms` (`0.657 ms`) | `1.479 ms` (`0.657 ms`) | `+0.066 ms` (within noise) |
 | `tier0ToTier1Escalation` p50 | `84.539 ms` | **`46.351 ms`** | **`1.82x` faster** |
@@ -86,3 +86,14 @@ Independently audited by read-only `verifier-static` and `verifier-bench` (`Node
 | HTML byte scan `1 MB` | `5.288 ms` | `0.878 ms` (`1,138.95 MB/s`) | **`6.02x`** | `MEDIUM_ROI_OPTIONAL` |
 | AABB occlusion `500` boxes | `0.189 ms` | `0.150 ms` | `1.26x` | `KEEP_IN_JS` |
 | AABB occlusion `5,000` boxes | `5.054 ms` | `4.271 ms` | `1.18x` | `KEEP_IN_JS` |
+
+This empirical probe justifies keeping strictly `1` runtime dependency (`acorn`) without introducing premature C ABI launcher overhead or native binary packaging complexity.
+
+### Live `v1.8.0` Horizontal Matrix Results (`scripts/bench/artifacts/matrix-harness-latest.json`, `schemaVersion: "2.1"`, `2026-12-07T04:23:02.942Z`)
+
+| Kernel / Harness Slice | Cold `p50` | Warm `p50` | `c4` / `c8` `p50` & RSS | Speedup / Notes |
+| :--- | ---: | ---: | :--- | :--- |
+| **Cairn Tier-0** (`FastHttpDomEngine`) | `2.50 ms` | `1.16 ms` | `c4`: `4.51 ms` (`100%`) / `c8`: `6.66 ms` (`100%`), `93.80 MB` RSS (`+10.40 MB` delta) | **`228.71x`** cold / **`469.75x`** warm vs Playwright Chromium (`571.55 / 544.44 ms`) |
+| **Cairn Tier-1 Process** (`WorkerSpaEngine`, default) | `59.25 ms` | `56.34 ms` | `c4`: `100.81 ms` (`469.83 MB`) / `c8`: `158.32 ms` (`709.50 MB`), `229.13 MB` RSS (`3` procs) | **`9.65x`** vs Playwright cold (improved from `97.75 ms`); CoW `fork()` `1.27 ms` |
+| **Cairn Tier-1 Thread** (`WorkerSpaEngine`, `isolationMode: "thread"`) | `61.33 ms` | `57.71 ms` | `c4`: `129.87 ms` (`220.50 MB`) / `c8`: `152.14 ms` (`289.43 MB`), `154.59 MB` RSS (`1` OS proc) | **`9.32x`** vs Playwright cold; **`2.45x`** lower `c8` RSS (`-32.5%` base RSS vs process pool); CoW `fork()` `0.96 ms` |
+| **Table 1 & `Qwen3.5-4B` Closed-Loop** (`iterations: 5`, `repeat: 20`) | — | — | `c8` `167.34 ms` (`41.98 ops/s`, isolated); `2,216.75 ms` 20-iter wall | Extraction `3.24 ms` (`3.238 ms`, `100%`), `773 tok` (`524 + 249`), `6/6` covert gate, `5/5 (100%)` 4B (`7,037` prompt / `7,296` total tok, `1,214.92 ms` browser, `9,578.98 ms` wall — `2.18x` faster wall / `6.33x` faster browser vs `@playwright/mcp`) |
