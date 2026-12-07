@@ -4773,7 +4773,15 @@ export class LinuxHost {
   private async dispatch(client: Client, request: any): Promise<any> {
     const space =
       typeof request.spaceId === "number"
-        ? this.spaces.require(request.spaceId, false)
+        ? (() => {
+            try {
+              return this.spaces.require(request.spaceId, false);
+            } catch {
+              // Space-scoped handlers in dispatchInner() enforce spaces.require();
+              // global methods like listTaskSpaces must still succeed after closeTaskSpace().
+              return undefined;
+            }
+          })()
         : undefined;
     if (space?.isolation === "profile") {
       const instance = this.chromes.get(space.chromeId ?? "");
