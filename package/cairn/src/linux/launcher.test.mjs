@@ -22,7 +22,9 @@ import {
   classifyChromeBinary,
   clearStaleSingleton,
   declutterEnabled,
+  detectChromeMajorVersion,
   detectLocalProxy,
+  ensureCompatibleProfileDir,
   findBundledChrome,
   findChrome,
   isBundledChromeBinary,
@@ -721,5 +723,233 @@ test("openChromeAppWindow validates URLs and forwards --app launch args", async 
     );
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("detectChromeMajorVersion reads BUILD_INFO, falls back to --version, and caches results", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-ver-"));
+  try {
+    const buildDir = join(dir, "with-build-info");
+    await mkdir(buildDir, { recursive: true });
+    await writeFile(
+      join(buildDir, "BUILD_INFO"),
+      "channel=stable\ndetected_version=141.0.7390.37\n",
+    );
+    const buildBin = join(buildDir, "chrome");
+    await writeFile(buildBin, "#!/bin/sh\nexit 1\n");
+    await chmod(buildBin, 0o755);
+
+    assert.deepEqual(detectChromeMajorVersion(buildBin), {
+      major: 141,
+      version: "141.0.7390.37",
+    });
+
+    const cliBin = join(dir, "chrome-cli");
+    await writeFile(cliBin, '#!/bin/sh\necho "Google Chrome 152.0.6943.50"\n');
+    await chmod(cliBin, 0o755);
+    assert.deepEqual(detectChromeMajorVersion(cliBin), {
+      major: 152,
+      version: "152.0.6943.50",
+    });
+
+    const missingBin = join(dir, "missing-chrome");
+    assert.deepEqual(detectChromeMajorVersion(missingBin), {
+      major: null,
+      version: null,
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("ensureCompatibleProfileDir initializes fresh dir and reuses matching binary and major", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cairn-prof-reuse-"));
+  try {
+    const profile = join(root, "profile-headed");
+    const bin = "/opt/cairn/chrome/chrome";
+    const v141 = { major: 141, version: "141.0.7390.37" };
+
+    const first = await ensureCompatibleProfileDir(profile, bin, {
+      current: v141,
+      now: 1000,
+    });
+    assert.deepEqual(first, { rotated: false });
+
+    const metaPath = join(profile, ".cairn-chrome-profile.json");
+    const metaStat = await stat(metaPath);
+    assert.equal(metaStat.mode & 0o777, 0o600);
+    const meta = JSON.parse(await readFile(metaPath, "utf8"));
+    assert.deepEqual(meta, {
+      binary: bin,
+      major: 141,
+      version: "141.0.7390.37",
+      updatedAt: 1000,
+    });
+
+    await writeFile(join(profile, "Local State"), '{"keep":true}\n');
+    const second = await ensureCompatibleProfileDir(profile, bin, {
+      current: v141,
+      now: 2000,
+    });
+    assert.deepEqual(second, { rotated: false });
+    assert.equal(
+      await readFile(join(profile, "Local State"), "utf8"),
+      '{"keep":true}\n',
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("ensureCompatibleProfileDir preserves profile on same-binary major upgrade", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cairn-prof-upgrade-"));
+  try {
+    const profile = join(root, "profile-headed");
+    const bin = "/opt/cairn/chrome/chrome";
+
+    await ensureCompatibleProfileDir(profile, bin, {
+      current: { major: 141, version: "141.0.7390.37" },
+      now: 1000,
+    });
+    await writeFile(join(profile, "Local State"), '{"state":1}\n');
+
+    const upgraded = await ensureCompatibleProfileDir(profile, bin, {
+      current: { major: 142, version: "142.0.1000.1" },
+      now: 2000,
+    });
+    assert.deepEqual(upgraded, { rotated: false });
+    assert.equal(
+      await readFile(join(profile, "Local State"), "utf8"),
+      '{"state":1}\n',
+    );
+    const meta = JSON.parse(
+      await readFile(join(profile, ".cairn-chrome-profile.json"), "utf8"),
+    );
+    assert.equal(meta.major, 142);
+    assert.equal(meta.version, "142.0.1000.1");
+    assert.equal(meta.updatedAt, 2000);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("ensureCompatibleProfileDir rotates on major downgrade and handles backup path collisions", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cairn-prof-downgrade-"));
+  try {
+    const profile = join(root, "profile-headed");
+    const bin = "/opt/cairn/chrome/chrome";
+
+    await ensureCompatibleProfileDir(profile, bin, {
+      current: { major: 152, version: "152.0.6943.50" },
+      now: 1000,
+    });
+    await writeFile(join(profile, "Local State"), '{"cft":152}\n');
+
+    const rotated = await ensureCompatibleProfileDir(profile, bin, {
+      current: { major: 141, version: "141.0.7390.37" },
+      now: 2000,
+    });
+    assert.deepEqual(rotated, {
+      rotated: true,
+      backupPath: `${profile}.bak-2000`,
+      reason: "downgrade",
+    });
+    assert.equal(
+      await readFile(join(rotated.backupPath, "Local State"), "utf8"),
+      '{"cft":152}\n',
+    );
+    await assert.rejects(stat(join(profile, "Local State")));
+    const freshMeta = JSON.parse(
+      await readFile(join(profile, ".cairn-chrome-profile.json"), "utf8"),
+    );
+    assert.equal(freshMeta.major, 141);
+
+    // Collision on the same timestamp appends -1 instead of failing or clobbering.
+    await ensureCompatibleProfileDir(profile, bin, {
+      current: { major: 152, version: "152.0.6943.50" },
+      now: 2000,
+    });
+    const collided = await ensureCompatibleProfileDir(profile, bin, {
+      current: { major: 141, version: "141.0.7390.37" },
+      now: 2000,
+    });
+    assert.deepEqual(collided, {
+      rotated: true,
+      backupPath: `${profile}.bak-2000-1`,
+      reason: "downgrade",
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("ensureCompatibleProfileDir migrates legacy untracked profile for bundled Chromium even if Last Version was overwritten", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cairn-prof-legacy-"));
+  try {
+    const profile = join(root, "profile-headed");
+    await mkdir(profile, { recursive: true });
+    await writeFile(join(profile, "Local State"), '{"legacy":true}\n');
+    await writeFile(join(profile, "Last Version"), "141.0.7390.37");
+
+    const bin = "/opt/cairn/chrome/chrome";
+    const v141 = { major: 141, version: "141.0.7390.37" };
+
+    const first = await ensureCompatibleProfileDir(profile, bin, {
+      current: v141,
+      now: 3000,
+    });
+    assert.deepEqual(first, {
+      rotated: true,
+      backupPath: `${profile}.bak-3000`,
+      reason: "legacy-migration",
+    });
+    assert.equal(
+      await readFile(join(first.backupPath, "Local State"), "utf8"),
+      '{"legacy":true}\n',
+    );
+
+    // Simulate Chromium writing Local State and Last Version on the fresh profile.
+    await writeFile(join(profile, "Local State"), '{"chromium":141}\n');
+    await writeFile(join(profile, "Last Version"), "141.0.7390.37");
+
+    const second = await ensureCompatibleProfileDir(profile, bin, {
+      current: v141,
+      now: 4000,
+    });
+    assert.deepEqual(second, { rotated: false });
+    assert.equal(
+      await readFile(join(profile, "Local State"), "utf8"),
+      '{"chromium":141}\n',
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("ensureCompatibleProfileDir rotates on binary-major-change when switching Chrome binaries across majors", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cairn-prof-binchange-"));
+  try {
+    const profile = join(root, "profile-headed");
+    await ensureCompatibleProfileDir(profile, "/usr/bin/google-chrome", {
+      current: { major: 140, version: "140.0.0.0" },
+      now: 1000,
+    });
+    await writeFile(join(profile, "Local State"), '{"system":140}\n');
+
+    const rotated = await ensureCompatibleProfileDir(
+      profile,
+      "/opt/cairn/chrome/chrome",
+      {
+        current: { major: 141, version: "141.0.7390.37" },
+        now: 2000,
+      },
+    );
+    assert.deepEqual(rotated, {
+      rotated: true,
+      backupPath: `${profile}.bak-2000`,
+      reason: "binary-major-change",
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });

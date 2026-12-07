@@ -1,9 +1,10 @@
 // Vendored from citrolabs/ego-lite PR #291 (MIT). See NOTICE.
 // Modified for the Linux port in this fork; see NOTICE.
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createConnection } from "node:net";
-import { accessSync, constants, readdirSync } from "node:fs";
+import { accessSync, constants, readdirSync, readFileSync } from "node:fs";
 import {
+  access,
   chmod,
   mkdir,
   mkdtemp,
@@ -15,7 +16,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join, isAbsolute } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { LinuxBridge } from "./bridge.js";
 import { themeArguments } from "./assets.js";
@@ -306,20 +307,239 @@ export async function seedChromePreferences(
     existing,
     CHROME_DECLUTTER_PREFS as unknown as Record<string, unknown>,
   );
+  await writeAtomicPrivateFile(
+    prefsPath,
+    JSON.stringify(merged, null, 2) + "\n",
+  );
+}
+
+async function writeAtomicPrivateFile(
+  targetPath: string,
+  content: string,
+): Promise<void> {
   const tmpPath = join(
-    defaultDir,
-    `.Preferences.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`,
+    dirname(targetPath),
+    `.${basename(targetPath)}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`,
   );
   try {
-    await writeFile(tmpPath, JSON.stringify(merged, null, 2) + "\n", {
-      mode: 0o600,
-    });
+    await writeFile(tmpPath, content, { mode: 0o600 });
     await chmod(tmpPath, 0o600);
-    await rename(tmpPath, prefsPath);
+    await rename(tmpPath, targetPath);
   } catch (error) {
     await unlink(tmpPath).catch(() => {});
     throw error;
   }
+}
+
+export interface ChromeVersionInfo {
+  major: number | null;
+  version: string | null;
+}
+
+const chromeVersionCache = new Map<string, ChromeVersionInfo>();
+
+function parseChromeVersion(
+  raw: string,
+  pattern: RegExp,
+): ChromeVersionInfo | null {
+  const match = raw.match(pattern);
+  if (!match) return null;
+  const version = match[1];
+  const major = Number.parseInt(version.split(".")[0], 10);
+  if (!Number.isInteger(major)) return null;
+  return { major, version };
+}
+
+/**
+ * Detect a Chrome/Chromium executable's version and major number, cached by path.
+ * Prefers sibling BUILD_INFO to avoid spawning the binary on every launch.
+ */
+export function detectChromeMajorVersion(
+  executable: string,
+): ChromeVersionInfo {
+  const cached = chromeVersionCache.get(executable);
+  if (cached) return cached;
+
+  try {
+    const buildInfo = readFileSync(
+      join(dirname(executable), "BUILD_INFO"),
+      "utf8",
+    );
+    const parsed = parseChromeVersion(
+      buildInfo,
+      /^(?:detected_version|version)=.*?(\d+\.\d+(?:\.\d+)*)/m,
+    );
+    if (parsed) {
+      chromeVersionCache.set(executable, parsed);
+      return parsed;
+    }
+  } catch {
+    // Missing or unreadable BUILD_INFO; fall back to --version.
+  }
+
+  let detected: ChromeVersionInfo = { major: null, version: null };
+  try {
+    const stdout = execFileSync(executable, ["--version"], {
+      encoding: "utf8",
+      timeout: 3000,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const parsed = parseChromeVersion(stdout, /(\d+(?:\.\d+)+)/);
+    if (parsed) detected = parsed;
+  } catch {
+    // Unexecutable or failing --version; treat version as unknown.
+  }
+
+  chromeVersionCache.set(executable, detected);
+  return detected;
+}
+
+const PROFILE_META_FILE = ".cairn-chrome-profile.json";
+
+interface ProfileMeta {
+  binary?: string;
+  major?: number | null;
+  version?: string | null;
+}
+
+async function pathExists(filePath: string): Promise<boolean> {
+  try {
+    await access(filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function readProfileMeta(metaPath: string): Promise<ProfileMeta | null> {
+  try {
+    const raw = await readFile(metaPath, "utf8");
+    const parsed: unknown = JSON.parse(raw);
+    if (!isPlainObject(parsed)) return null;
+    const { binary, major, version } = parsed;
+    return {
+      binary: typeof binary === "string" ? binary : undefined,
+      major:
+        typeof major === "number" ? major : major === null ? null : undefined,
+      version:
+        typeof version === "string"
+          ? version
+          : version === null
+            ? null
+            : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function readLastVersionMajor(profile: string): Promise<number | null> {
+  try {
+    const raw = await readFile(join(profile, "Last Version"), "utf8");
+    const match = raw.trim().match(/^(\d+)(?:\.|$)/);
+    if (!match) return null;
+    const major = Number.parseInt(match[1], 10);
+    return Number.isInteger(major) ? major : null;
+  } catch {
+    return null;
+  }
+}
+
+async function nextBackupPath(profile: string, now: number): Promise<string> {
+  const base = `${profile}.bak-${now}`;
+  let candidate = base;
+  let suffix = 1;
+  while (await pathExists(candidate)) {
+    candidate = `${base}-${suffix}`;
+    suffix += 1;
+  }
+  return candidate;
+}
+
+/**
+ * Guard a shared Chrome user-data-dir against incompatible major-version downgrades
+ * (e.g. Chrome for Testing 152 -> bundled Chromium 141) by archiving the old
+ * directory non-destructively before initializing a fresh profile.
+ */
+export async function ensureCompatibleProfileDir(
+  profile: string,
+  executable: string,
+  options?: {
+    current?: ChromeVersionInfo;
+    now?: number;
+  },
+): Promise<{ rotated: boolean; backupPath?: string; reason?: string }> {
+  const metaPath = join(profile, PROFILE_META_FILE);
+  const current = options?.current ?? detectChromeMajorVersion(executable);
+  const now = options?.now ?? Date.now();
+  const meta = await readProfileMeta(metaPath);
+
+  let reason: string | undefined;
+  if (!meta) {
+    const hasState =
+      (await pathExists(join(profile, "Local State"))) ||
+      (await pathExists(join(profile, "Default")));
+    if (hasState) {
+      const lastMajor = await readLastVersionMajor(profile);
+      if (
+        lastMajor !== null &&
+        current.major !== null &&
+        lastMajor > current.major
+      ) {
+        reason = "downgrade";
+      } else if (isBundledChromeBinary(executable)) {
+        // Untracked legacy profiles may already have Last Version overwritten by
+        // a crashed downgrade attempt, so migrate bundled Chromium proactively.
+        reason = "legacy-migration";
+      }
+    }
+  } else if (
+    typeof meta.major === "number" &&
+    current.major !== null &&
+    meta.major > current.major
+  ) {
+    reason = "downgrade";
+  } else if (
+    typeof meta.binary === "string" &&
+    meta.binary &&
+    meta.binary !== executable &&
+    typeof meta.major === "number" &&
+    current.major !== null &&
+    meta.major !== current.major
+  ) {
+    reason = "binary-major-change";
+  }
+
+  let backupPath: string | undefined;
+  if (reason) {
+    backupPath = await nextBackupPath(profile, now);
+    await rename(profile, backupPath);
+  }
+  await mkdir(profile, { recursive: true, mode: 0o700 });
+
+  if (
+    !meta ||
+    reason ||
+    meta.binary !== executable ||
+    meta.major !== current.major ||
+    meta.version !== current.version
+  ) {
+    await writeAtomicPrivateFile(
+      metaPath,
+      JSON.stringify(
+        {
+          binary: executable,
+          major: current.major,
+          version: current.version,
+          updatedAt: now,
+        },
+        null,
+        2,
+      ) + "\n",
+    );
+  }
+
+  return reason ? { rotated: true, backupPath, reason } : { rotated: false };
 }
 
 export function isSafeWindowUrl(url: unknown): url is string {
@@ -739,7 +959,7 @@ export async function launchChrome(
     profile = await mkdtemp(join(directory, "profile-"));
   } else {
     profile = join(directory, headless ? "profile-headless" : "profile-headed");
-    await mkdir(profile, { recursive: true, mode: 0o700 });
+    await ensureCompatibleProfileDir(profile, executable);
     await clearStaleSingleton(profile);
   }
   if (declutterEnabled(env)) {
