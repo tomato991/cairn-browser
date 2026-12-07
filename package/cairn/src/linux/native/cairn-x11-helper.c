@@ -223,6 +223,7 @@ static bool load_x11(void **lib_out) {
 
 static Display *g_dpy = NULL;
 static Window g_root = 0;
+static Atom g_atom_wm_class = 0;
 static Atom g_atom_net_wm_icon = 0;
 static Atom g_atom_net_active_window = 0;
 static Atom g_atom_net_startup_info_begin = 0;
@@ -321,6 +322,7 @@ static void ensure_icon(Window w) {
     fn_XChangeProperty(g_dpy, w, g_atom_net_wm_icon, X_XA_CARDINAL, 32,
                        X_PropModeReplace, (const unsigned char *)g_icon_data,
                        (int)g_icon_len);
+    fn_XFlush(g_dpy);
   }
 }
 
@@ -353,15 +355,23 @@ static void remove_startup_id(const char *sid) {
     memcpy(ev.xclient.data.b, msg + off, chunk);
     fn_XSendEvent(g_dpy, g_root, 0, X_PropertyChangeMask, &ev);
   }
+  fn_XFlush(g_dpy);
 }
 
-static bool is_cairn_window(Window w, bool *viewable_out) {
+static bool is_candidate_window(Window w, XWindowAttributes *attr_out) {
   XWindowAttributes attr;
   memset(&attr, 0, sizeof(attr));
   if (!fn_XGetWindowAttributes(g_dpy, w, &attr)) return false;
   if (attr.override_redirect || attr.width <= 10 || attr.height <= 10) {
     return false;
   }
+  if (attr_out) *attr_out = attr;
+  return true;
+}
+
+static bool is_cairn_window(Window w, bool *viewable_out) {
+  XWindowAttributes attr;
+  if (!is_candidate_window(w, &attr)) return false;
   XClassHint *hint = fn_XAllocClassHint();
   if (!hint) return false;
   bool match = false;
@@ -386,7 +396,9 @@ static void track_window(Window w, bool viewable) {
     g_tracked[g_tracked_count++] = w;
     fn_XSelectInput(g_dpy, w, X_PropertyChangeMask);
   }
-  g_last_cairn_win = w;
+  if (viewable || !g_last_cairn_win || !is_cairn_window(g_last_cairn_win, NULL)) {
+    g_last_cairn_win = w;
+  }
   ensure_icon(w);
   if (viewable && g_pending_startup_id[0] != '\0') {
     remove_startup_id(g_pending_startup_id);
@@ -423,7 +435,10 @@ static void scan_windows(void) {
     return;
   }
   for (unsigned int i = 0; i < nchildren; i++) {
-    inspect_window_or_children(children[i], 2);
+    if (!is_tracked(children[i]) && is_candidate_window(children[i], NULL)) {
+      fn_XSelectInput(g_dpy, children[i], X_PropertyChangeMask);
+    }
+    inspect_window_or_children(children[i], 4);
   }
   if (children) fn_XFree(children);
 }
@@ -448,8 +463,10 @@ static void handle_command(char *line) {
   if (strncmp(line, "ACTIVATE ", 9) == 0) {
     const char *sid = line + 9;
     bool viewable = false;
-    if (!g_last_cairn_win || !is_cairn_window(g_last_cairn_win, &viewable)) {
-      g_last_cairn_win = 0;
+    while (g_last_cairn_win && !is_cairn_window(g_last_cairn_win, &viewable)) {
+      untrack_window(g_last_cairn_win);
+    }
+    if (!g_last_cairn_win) {
       scan_windows();
     }
     if (g_last_cairn_win) {
@@ -486,6 +503,7 @@ static void handle_xevent(XEvent *ev) {
     case X_CreateNotify:
       if (!ev->xcreatewindow.override_redirect &&
           ev->xcreatewindow.width > 10 && ev->xcreatewindow.height > 10) {
+        fn_XSelectInput(g_dpy, ev->xcreatewindow.window, X_PropertyChangeMask);
         inspect_window_or_children(ev->xcreatewindow.window, 1);
       }
       break;
@@ -496,18 +514,34 @@ static void handle_xevent(XEvent *ev) {
       break;
     case X_MapNotify:
       if (!ev->xmap.override_redirect) {
-        inspect_window_or_children(ev->xmap.window, 2);
+        inspect_window_or_children(ev->xmap.window, 4);
       }
       break;
     case X_DestroyNotify:
       untrack_window(ev->xdestroywindow.window);
       break;
-    case X_PropertyNotify:
-      if (ev->xproperty.atom == g_atom_net_wm_icon &&
-          is_tracked(ev->xproperty.window)) {
-        ensure_icon(ev->xproperty.window);
+    case X_PropertyNotify: {
+      Window w = ev->xproperty.window;
+      if (is_tracked(w)) {
+        if (ev->xproperty.atom == g_atom_net_wm_icon) {
+          ensure_icon(w);
+        } else if (ev->xproperty.atom == g_atom_wm_class) {
+          bool viewable = false;
+          if (is_cairn_window(w, &viewable)) {
+            track_window(w, viewable);
+          } else {
+            untrack_window(w);
+          }
+        }
+      } else if (ev->xproperty.atom == g_atom_wm_class ||
+                 ev->xproperty.atom == g_atom_net_wm_icon) {
+        bool viewable = false;
+        if (is_cairn_window(w, &viewable)) {
+          track_window(w, viewable);
+        }
       }
       break;
+    }
     default:
       break;
   }
@@ -538,6 +572,7 @@ int main(int argc, char **argv) {
   }
 
   g_root = fn_XDefaultRootWindow(g_dpy);
+  g_atom_wm_class = fn_XInternAtom(g_dpy, "WM_CLASS", 0);
   g_atom_net_wm_icon = fn_XInternAtom(g_dpy, "_NET_WM_ICON", 0);
   g_atom_net_active_window = fn_XInternAtom(g_dpy, "_NET_ACTIVE_WINDOW", 0);
   g_atom_net_startup_info_begin =

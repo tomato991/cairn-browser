@@ -43,6 +43,7 @@ __attribute__((noreturn)) static void fallback_exec(int argc, char **argv) {
   fb[1] = (char *)cli_js;
   for (int i = 1; i < argc; i++) fb[i + 1] = argv[i];
   fb[argc + 1] = NULL;
+  unsetenv("DESKTOP_STARTUP_ID");
   execv(node_bin, fb);
   _exit(127);
 }

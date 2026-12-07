@@ -154,8 +154,13 @@ Icon=cairn
 Terminal=false
 Categories=Network;WebBrowser;
 MimeType=x-scheme-handler/http;x-scheme-handler/https;
-StartupNotify=true
+StartupNotify=false
 StartupWMClass=Cairn
+Actions=new-window;
+
+[Desktop Action new-window]
+Name=New Window
+Exec=/usr/bin/cairn open %u
 DESKTOP
 chmod 0644 "$PKG/usr/share/applications/cairn.desktop" \
 	"$PKG/usr/share/icons/hicolor/scalable/apps/cairn.svg" \

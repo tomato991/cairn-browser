@@ -280,7 +280,11 @@
     }
 
     * { box-sizing: border-box; }
-    html, body { height: 100%; }
+    html, body {
+      height: 100%;
+      background-color: var(--bg);
+      color: var(--text);
+    }
     [hidden] { display: none !important; }
 
     body {
@@ -562,6 +566,10 @@
     }
     .view:not([hidden]) {
       animation: viewEnter 240ms var(--ease) both;
+    }
+    [data-shell="app"] .view:not([hidden]),
+    [data-shell="app"] .view.active {
+      animation: none;
     }
 
     /* Sticky Unified Cairn Shell Header */
