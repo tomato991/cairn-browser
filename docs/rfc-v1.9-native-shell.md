@@ -3,7 +3,7 @@
 - **Version**: `1.9.0-draft` (codebase lockstep remains `1.8.0` until release bump)
 - **Date**: `2026-12-07`
 - **Branch**: `feat/cairn-native-shell`
-- **Status**: `DESIGN_READY / UNVERIFIED`
+- **Status**: `VERIFIED` (merged to local `main`, installed locally)
 
 ## 1. Objective & Empirical Phase 0 Baseline
 Replace stock Chrome's uncustomizable C++ `BrowserView`/`TabStrip`/`AppMenuModel` on headed Linux desktops with an isolated, frameless **Cairn Native Shell** (`package/cairn-shell/`), while preserving 100% of Cairn's CDP Agent-OS runtime (`1` runtime dep: `acorn`) and keeping system Google Chrome as an instant `--engine=chrome` escape hatch.
@@ -139,3 +139,15 @@ Methods exposed via frozen `contextBridge.exposeInMainWorld("cairnShell", Object
 2. **Runtime Dependency Lock**: `package/cairn/package.json` keeps strictly `1` runtime dependency (`acorn`).
 3. **Instant 1-Flag Rollback**: `CAIRN_SHELL=chrome` or `cairn open --engine=chrome` bypasses `package/cairn-shell/` completely and launches stock Chrome/Chromium with zero state-dir migration.
 4. **Headless Default**: `CAIRN_LINUX_HEADLESS=1` continues to use headless Chrome/CfT unless `CAIRN_SHELL=native` is explicitly forced.
+
+## 5. Verification Record (2026-12-07)
+- **Runtime & Packaging**: Castlabs Electron `v45.5.0+wvcus` (`Chromium 156.0.8078.109`, stripped in `.deb` only, cache untouched), bundled into `/opt/cairn/shell/` (`131 MB` `.deb` <= `155 MB` budget), `package/cairn/package.json` strictly `1` runtime dependency (`acorn`), `unslop_scan.py --range main..HEAD` `0` findings.
+- **Automated Suites**: `package/cairn-shell` `17/17` pass; `package/cairn` `1514/1514` pass (`style:check`, `typecheck`, `check:skill-translation` pass); `plugins/cairn` `40/40` pass.
+- **Isolated `Xvfb :93` (1920x1080x24 + mutter) Visual & E2E QA**:
+  - `verify_native_shell_1920.png`: Frameless `76px` Cairn top bar + `home.html`, zero Chrome titlebar, zero warning infobars.
+  - `verify_native_menu_1920.png`: Glassmorphic `⋮` menu (`overlayView`) with 7 theme orbs and Cairn + standard actions, `0` X11 black-box alpha artifacts, `0` Google Chrome branding.
+  - `verify_native_aurora_1920.png`: Live `aurora` theme switch with `pid_after === pid_before` (`0` restarts) updating top bar + `home.html`.
+  - **Web Compat & Quarantine**: `User-Agent` = `Chrome/156.0.8078.109` (`0` `Electron`/`Cairn` tokens), `webdriver === false`, H.264/AAC `"probably"`, `0` `cairn-ui://` or `devtools://` targets exposed via `listTabs()` or `Target.getTargets`.
+  - **Ephemeral TaskSpace Isolation**: Two default ephemeral spaces (`eph-a`, `eph-b`) verified zero cookie/`localStorage` cross-leakage and clean partition cleanup on `finish({ keep: [] })`.
+  - **Rollback**: `--engine=chrome` launches system Google Chrome `158.0.8127.36` with isolated `hostKey` even alongside an active native shell host.
+
