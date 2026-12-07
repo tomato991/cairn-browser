@@ -404,7 +404,7 @@ test("docs/assets SVGs stay version-locked with zero stale telemetry, CDNs, or e
       /\+schema_drift probe: 132\.3ms/,
     ],
     "cairn-v16-competitor-matrix.svg": [
-      /4\.26 ms/,
+      /3\.24 ms/,
       /773 tok/,
       /6\/6 PASS/,
       /schemaVersion 2\.1/,
@@ -442,7 +442,7 @@ test("docs/assets SVGs stay version-locked with zero stale telemetry, CDNs, or e
       /teleport --domain/,
       /6\/6 Shield/,
       /HostWriteBarrier/,
-      /Tier-0 1\.23ms/,
+      /Tier-0 1\.16ms/,
       /88\.54x Replay/,
       /archive BM25\+/,
       /RFC-4180 CSV/,
@@ -454,7 +454,7 @@ test("docs/assets SVGs stay version-locked with zero stale telemetry, CDNs, or e
       /cairn record/,
       /cairn export/,
       /cairn archive/,
-      /1,441\/1,441/,
+      /1,447\/1,447/,
     ],
   };
 

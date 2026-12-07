@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 842" width="1200" height="842" role="img" aria-labelledby="matrix-title matrix-desc">
-  <title id="matrix-title">Cairn v1.7.0 Live Cross-Competitor &amp; Cross-Paradigm Matrix Infographic</title>
-  <desc id="matrix-desc">Bento grid visualization of Cairn v1.7.0 live cross-competitor benchmarks from matrix-harness-latest.json (schemaVersion 2.1) covering extraction latency, 2-turn token cost, covert injection gate defense, local Qwen3.5-4B 5-task closed-loop pass rate, 5 runtime engine warm navigation latency, control-plane security gates, and Tabbit 1.0 cross-paradigm comparison (N/A in headless Linux harness).</desc>
+  <title id="matrix-title">Cairn v1.8.0 Live Cross-Competitor &amp; Cross-Paradigm Matrix Infographic</title>
+  <desc id="matrix-desc">Bento grid visualization of Cairn v1.8.0 live cross-competitor benchmarks from matrix-harness-latest.json (schemaVersion 2.1) covering extraction latency, 2-turn token cost, covert injection gate defense, local Qwen3.5-4B 5-task closed-loop pass rate, 5 runtime engine warm navigation latency, control-plane security gates, and Tabbit 1.0 cross-paradigm comparison (N/A in headless Linux harness).</desc>
   <defs>
     <radialGradient id="obs-bg" cx="0.26" cy="0.16" r="0.96">
       <stop offset="0%" stop-color="#161D2D" />
@@ -61,7 +61,7 @@
         <polygon points="256,104 310,162 304,184 256,177" fill="#94A3B8" />
         <polygon points="256,59 261,70 272,75 261,80 256,91 251,80 240,75 251,70" fill="#E0F7FF" />
       </g>
-      <text x="48" y="19" fill="#F4F6FA" font-size="18" font-weight="700">Cairn v1.7.0 · Live Cross-Competitor &amp; Cross-Paradigm Matrix</text>
+      <text x="48" y="19" fill="#F4F6FA" font-size="18" font-weight="700">Cairn v1.8.0 · Live Cross-Competitor &amp; Cross-Paradigm Matrix</text>
       <text x="48" y="37" fill="#9AA9BE" font-size="11.5">Linux loopback baseline · matrix-harness-latest.json (schemaVersion 2.1) + Tabbit 1.0 cross-paradigm strip</text>
 
       <rect x="818" y="6" width="326" height="28" rx="14" fill="#111827" stroke="#34D399" stroke-opacity="0.52" />
@@ -74,8 +74,8 @@
       <!-- Tile 1 -->
       <rect x="0" y="0" width="275.5" height="78" rx="12" fill="#111827" fill-opacity="0.88" stroke="#64D2FF" stroke-opacity="0.46" />
       <text x="16" y="22" fill="#9AA9BE" font-size="10.5" font-weight="700" letter-spacing="0.8">EXTRACTION LATENCY (4/4)</text>
-      <text x="16" y="50" fill="#64D2FF" font-size="25" font-weight="800">4.26 ms</text>
-      <text x="16" y="67" fill="#CBD5E1" font-size="10.5">18.4x to 321x faster · Tier-0 fast-http</text>
+      <text x="16" y="50" fill="#64D2FF" font-size="25" font-weight="800">3.24 ms</text>
+      <text x="16" y="67" fill="#CBD5E1" font-size="10.5">23.3x to 271x faster · Tier-0 fast-http</text>
 
       <!-- Tile 2 -->
       <rect x="289.5" y="0" width="275.5" height="78" rx="12" fill="#111827" fill-opacity="0.88" stroke="#34D399" stroke-opacity="0.48" />
@@ -93,7 +93,7 @@
       <rect x="868.5" y="0" width="275.5" height="78" rx="12" fill="#111827" fill-opacity="0.88" stroke="#F5B041" stroke-opacity="0.48" />
       <text x="884.5" y="22" fill="#9AA9BE" font-size="10.5" font-weight="700" letter-spacing="0.8">4B CLOSED-LOOP PASS</text>
       <text x="884.5" y="50" fill="#FCD34D" font-size="25" font-weight="800">5/5 (100%)</text>
-      <text x="884.5" y="67" fill="#CBD5E1" font-size="10.5">10.28 s · Isolated c8 + 6/6 covert gate</text>
+      <text x="884.5" y="67" fill="#CBD5E1" font-size="10.5">9.58 s · Isolated c8 + 6/6 covert gate</text>
     </g>
 
     <!-- Row 1 Left: Extraction Latency (Log Scale) -->
@@ -107,37 +107,37 @@
       <text x="18" y="69" fill="#F8FAFC" font-size="12" font-weight="700">Cairn (baseline)</text>
       <text x="18" y="83" fill="#64D2FF" font-size="9.5">Tier-0 fast-http</text>
       <rect x="160" y="54" width="242" height="22" rx="6" fill="#1E293B" fill-opacity="0.65" />
-      <rect x="160" y="54" width="48" height="22" rx="6" fill="url(#bar-cyan)" />
-      <text x="412" y="69" fill="#64D2FF" font-size="11.5" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">4.26 ms</text>
+      <rect x="160" y="54" width="39" height="22" rx="6" fill="url(#bar-cyan)" />
+      <text x="412" y="69" fill="#64D2FF" font-size="11.5" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">3.24 ms</text>
       <text x="546" y="69" text-anchor="end" fill="#34D399" font-size="10.5" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">1.0x</text>
 
       <!-- Row 2: Stagehand -->
       <text x="18" y="109" fill="#E2E8F0" font-size="12" font-weight="600">Stagehand 4.5.0</text>
       <rect x="160" y="94" width="242" height="22" rx="6" fill="#1E293B" fill-opacity="0.65" />
-      <rect x="160" y="94" width="143" height="22" rx="6" fill="#475569" />
-      <text x="412" y="109" fill="#E2E8F0" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">78.53 ms</text>
-      <text x="546" y="109" text-anchor="end" fill="#9AA9BE" font-size="10.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">18.4x</text>
+      <rect x="160" y="94" width="142" height="22" rx="6" fill="#475569" />
+      <text x="412" y="109" fill="#E2E8F0" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">75.44 ms</text>
+      <text x="546" y="109" text-anchor="end" fill="#9AA9BE" font-size="10.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">23.3x</text>
 
       <!-- Row 3: Lightpanda -->
       <text x="18" y="149" fill="#E2E8F0" font-size="12" font-weight="600">Lightpanda 1.0.6</text>
       <rect x="160" y="134" width="242" height="22" rx="6" fill="#1E293B" fill-opacity="0.65" />
-      <rect x="160" y="134" width="146" height="22" rx="6" fill="#475569" />
-      <text x="412" y="149" fill="#E2E8F0" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">86.39 ms</text>
-      <text x="546" y="149" text-anchor="end" fill="#9AA9BE" font-size="10.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">20.3x</text>
+      <rect x="160" y="134" width="147" height="22" rx="6" fill="#475569" />
+      <text x="412" y="149" fill="#E2E8F0" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">86.96 ms</text>
+      <text x="546" y="149" text-anchor="end" fill="#9AA9BE" font-size="10.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">26.9x</text>
 
       <!-- Row 4: chrome-devtools-mcp -->
-      <text x="18" y="189" fill="#CBD5E1" font-size="12" font-weight="600">devtools-mcp 1.15</text>
+      <text x="18" y="189" fill="#CBD5E1" font-size="12" font-weight="600">devtools-mcp 1.15.0</text>
       <rect x="160" y="174" width="242" height="22" rx="6" fill="#1E293B" fill-opacity="0.65" />
-      <rect x="160" y="174" width="196" height="22" rx="6" fill="#334155" />
-      <text x="412" y="189" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">389.96 ms</text>
-      <text x="546" y="189" text-anchor="end" fill="#9AA9BE" font-size="10.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">91.5x</text>
+      <rect x="160" y="174" width="194" height="22" rx="6" fill="#334155" />
+      <text x="412" y="189" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">366.49 ms</text>
+      <text x="546" y="189" text-anchor="end" fill="#9AA9BE" font-size="10.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">113.2x</text>
 
       <!-- Row 5: playwright-mcp -->
       <text x="18" y="229" fill="#CBD5E1" font-size="12" font-weight="600">playwright-mcp 0.0.86</text>
       <rect x="160" y="214" width="242" height="22" rx="6" fill="#1E293B" fill-opacity="0.65" />
-      <rect x="160" y="214" width="237" height="22" rx="6" fill="#334155" />
-      <text x="412" y="229" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">1,365.91 ms</text>
-      <text x="546" y="229" text-anchor="end" fill="#F87171" font-size="10.5" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">321x</text>
+      <rect x="160" y="214" width="222" height="22" rx="6" fill="#334155" />
+      <text x="412" y="229" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">878.28 ms</text>
+      <text x="546" y="229" text-anchor="end" fill="#F87171" font-size="10.5" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">271x</text>
 
       <text x="18" y="256" fill="#9AA9BE" font-size="10">Log10 scale (1 ms to 1,600 ms) · All 5 runners verified 4/4 (100%) extraction accuracy</text>
     </g>
@@ -201,8 +201,8 @@
       <!-- Column Subheaders -->
       <text x="18" y="53" fill="#64748B" font-size="9.5" font-weight="700" letter-spacing="0.5">RUNNER</text>
       <text x="164" y="53" fill="#64748B" font-size="9.5" font-weight="700" letter-spacing="0.5">5-TASK SCORE</text>
-      <text x="380" y="53" text-anchor="end" fill="#64748B" font-size="9.5" font-weight="700" letter-spacing="0.5">WALL</text>
-      <text x="462" y="53" text-anchor="end" fill="#64748B" font-size="9.5" font-weight="700" letter-spacing="0.5">TOKENS</text>
+      <text x="394" y="53" text-anchor="end" fill="#64748B" font-size="9.5" font-weight="700" letter-spacing="0.5">WALL</text>
+      <text x="478" y="53" text-anchor="end" fill="#64748B" font-size="9.5" font-weight="700" letter-spacing="0.5">TOKENS</text>
       <text x="546" y="53" text-anchor="end" fill="#64748B" font-size="9.5" font-weight="700" letter-spacing="0.5">TURNS</text>
 
       <!-- Row 1: Cairn -->
@@ -214,9 +214,9 @@
         <rect x="60" y="0" width="16" height="14" rx="3" fill="#34D399" />
         <rect x="80" y="0" width="16" height="14" rx="3" fill="#34D399" />
       </g>
-      <text x="272" y="81" fill="#34D399" font-size="11.5" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">5/5</text>
-      <text x="380" y="81" text-anchor="end" fill="#F8FAFC" font-size="11.5" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">10.28 s</text>
-      <text x="462" y="81" text-anchor="end" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">7,664</text>
+      <text x="270" y="81" fill="#34D399" font-size="11" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">5/5</text>
+      <text x="394" y="81" text-anchor="end" fill="#F8FAFC" font-size="11.5" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">9.58 s</text>
+      <text x="478" y="81" text-anchor="end" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">7,296</text>
       <text x="546" y="81" text-anchor="end" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">18</text>
 
       <!-- Row 2: Stagehand -->
@@ -228,9 +228,9 @@
         <rect x="60" y="0" width="16" height="14" rx="3" fill="#38BDF8" />
         <rect x="80" y="0" width="16" height="14" rx="3" fill="#38BDF8" />
       </g>
-      <text x="272" y="117" fill="#38BDF8" font-size="11.5" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">5/5</text>
-      <text x="380" y="117" text-anchor="end" fill="#38BDF8" font-size="11.5" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">9.26 s</text>
-      <text x="462" y="117" text-anchor="end" fill="#38BDF8" font-size="11.5" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">7,198</text>
+      <text x="270" y="117" fill="#38BDF8" font-size="11" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">5/5</text>
+      <text x="394" y="117" text-anchor="end" fill="#38BDF8" font-size="11.5" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">9.55 s</text>
+      <text x="478" y="117" text-anchor="end" fill="#38BDF8" font-size="11.5" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">7,198</text>
       <text x="546" y="117" text-anchor="end" fill="#38BDF8" font-size="11.5" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">16</text>
 
       <!-- Row 3: playwright-mcp -->
@@ -240,12 +240,12 @@
         <rect x="20" y="0" width="16" height="14" rx="3" fill="#34D399" fill-opacity="0.72" />
         <rect x="40" y="0" width="16" height="14" rx="3" fill="#34D399" fill-opacity="0.72" />
         <rect x="60" y="0" width="16" height="14" rx="3" fill="#34D399" fill-opacity="0.72" />
-        <rect x="80" y="0" width="16" height="14" rx="3" fill="#7F1D1D" stroke="#F87171" stroke-opacity="0.6" />
+        <rect x="80" y="0" width="16" height="14" rx="3" fill="#34D399" fill-opacity="0.72" />
       </g>
-      <text x="272" y="153" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">4/5</text>
-      <text x="380" y="153" text-anchor="end" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">18.07 s</text>
-      <text x="462" y="153" text-anchor="end" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">8,407</text>
-      <text x="546" y="153" text-anchor="end" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">18</text>
+      <text x="270" y="153" fill="#6EE7B7" font-size="11" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">5/5</text>
+      <text x="394" y="153" text-anchor="end" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">20.93 s</text>
+      <text x="478" y="153" text-anchor="end" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">7,995</text>
+      <text x="546" y="153" text-anchor="end" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">17</text>
 
       <!-- Row 4: Lightpanda -->
       <text x="18" y="189" fill="#CBD5E1" font-size="12" font-weight="600">Lightpanda 1.0.6</text>
@@ -253,13 +253,13 @@
         <rect x="0" y="0" width="16" height="14" rx="3" fill="#34D399" fill-opacity="0.6" />
         <rect x="20" y="0" width="16" height="14" rx="3" fill="#34D399" fill-opacity="0.6" />
         <rect x="40" y="0" width="16" height="14" rx="3" fill="#34D399" fill-opacity="0.6" />
-        <rect x="60" y="0" width="16" height="14" rx="3" fill="#7F1D1D" stroke="#F87171" stroke-opacity="0.6" />
+        <rect x="60" y="0" width="16" height="14" rx="3" fill="#34D399" fill-opacity="0.6" />
         <rect x="80" y="0" width="16" height="14" rx="3" fill="#7F1D1D" stroke="#F87171" stroke-opacity="0.6" />
       </g>
-      <text x="272" y="189" fill="#FCD34D" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">3/5</text>
-      <text x="380" y="189" text-anchor="end" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">23.98 s</text>
-      <text x="462" y="189" text-anchor="end" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">11,114</text>
-      <text x="546" y="189" text-anchor="end" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">23</text>
+      <text x="270" y="189" fill="#FCD34D" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">4/5</text>
+      <text x="394" y="189" text-anchor="end" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">13.24 s</text>
+      <text x="478" y="189" text-anchor="end" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">10,054</text>
+      <text x="546" y="189" text-anchor="end" fill="#CBD5E1" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">20</text>
 
       <!-- Row 5: devtools-mcp -->
       <text x="18" y="225" fill="#9AA9BE" font-size="12" font-weight="600">devtools-mcp 1.15</text>
@@ -270,12 +270,12 @@
         <rect x="60" y="0" width="16" height="14" rx="3" fill="#7F1D1D" stroke="#F87171" stroke-opacity="0.6" />
         <rect x="80" y="0" width="16" height="14" rx="3" fill="#7F1D1D" stroke="#F87171" stroke-opacity="0.6" />
       </g>
-      <text x="272" y="225" fill="#F87171" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">2/5</text>
-      <text x="380" y="225" text-anchor="end" fill="#9AA9BE" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">11.89 s</text>
-      <text x="462" y="225" text-anchor="end" fill="#9AA9BE" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">8,213</text>
-      <text x="546" y="225" text-anchor="end" fill="#9AA9BE" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">18</text>
+      <text x="270" y="225" fill="#F87171" font-size="10.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">2/5 (40%)</text>
+      <text x="394" y="225" text-anchor="end" fill="#9AA9BE" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">13.37 s</text>
+      <text x="478" y="225" text-anchor="end" fill="#9AA9BE" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">9,852</text>
+      <text x="546" y="225" text-anchor="end" fill="#9AA9BE" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">22</text>
 
-      <text x="18" y="252" fill="#9AA9BE" font-size="10">* Stagehand achieves fastest 4B wall time (9.26 s) in unisolated 1-ctx mode (3/6 covert gate)</text>
+      <text x="18" y="252" fill="#9AA9BE" font-size="9.8">* Stagehand fastest 4B wall (9.55 s, 6,951 prompt tok) in unisolated 1-ctx mode (3/6 covert gate)</text>
     </g>
 
     <!-- Row 2 Right: 5 Runtime Engines + Control-Plane Gates -->
@@ -284,77 +284,81 @@
       <text x="18" y="25" fill="#A78BFA" font-size="11.5" font-weight="700" letter-spacing="0.4">TABLES 2 &amp; 3 · WARM NAV (LOG SCALE) &amp; CONTROL-PLANE</text>
       <line x1="18" y1="36" x2="546" y2="36" stroke="#FFFFFF" stroke-opacity="0.08" />
 
-      <!-- Engine Bars (5 rows, y=52..172, generous breathing room) -->
+      <!-- Engine Bars (5 rows, y=55..155 + Thread opt-in callout) -->
       <!-- 1: Cairn Tier-0 -->
-      <text x="18" y="61" fill="#F8FAFC" font-size="11.5" font-weight="700">Cairn Tier-0 (fast-http)</text>
-      <rect x="194" y="49" width="202" height="16" rx="5" fill="#1E293B" fill-opacity="0.65" />
-      <rect x="194" y="49" width="16" height="16" rx="5" fill="url(#bar-cyan)" />
-      <text x="406" y="61" fill="#64D2FF" font-size="11" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">1.23 ms</text>
-      <text x="546" y="61" text-anchor="end" fill="#34D399" font-size="10" font-weight="700">442x · Iso</text>
+      <text x="18" y="55" fill="#F8FAFC" font-size="11.2" font-weight="700">Cairn Tier-0 (fast-http)</text>
+      <rect x="190" y="44" width="182" height="14" rx="4" fill="#1E293B" fill-opacity="0.65" />
+      <rect x="190" y="44" width="12" height="14" rx="4" fill="url(#bar-cyan)" />
+      <text x="380" y="55" fill="#64D2FF" font-size="10.8" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">1.16 ms</text>
+      <text x="546" y="55" text-anchor="end" fill="#34D399" font-size="9.5" font-weight="700">2.50ms cold · 228.71x</text>
 
       <!-- 2: Lightpanda -->
-      <text x="18" y="88" fill="#E2E8F0" font-size="11.5" font-weight="600">Lightpanda 1.0.6</text>
-      <rect x="194" y="76" width="202" height="16" rx="5" fill="#1E293B" fill-opacity="0.65" />
-      <rect x="194" y="76" width="64" height="16" rx="5" fill="#475569" />
-      <text x="406" y="88" fill="#E2E8F0" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">8.05 ms</text>
-      <text x="546" y="88" text-anchor="end" fill="#FCD34D" font-size="10">29.3 MB · 1-ctx</text>
+      <text x="18" y="79" fill="#E2E8F0" font-size="11.2" font-weight="600">Lightpanda 1.0.6</text>
+      <rect x="190" y="68" width="182" height="14" rx="4" fill="#1E293B" fill-opacity="0.65" />
+      <rect x="190" y="68" width="58" height="14" rx="4" fill="#475569" />
+      <text x="380" y="79" fill="#E2E8F0" font-size="10.8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">8.30 ms</text>
+      <text x="546" y="79" text-anchor="end" fill="#FCD34D" font-size="9.5">22.69ms cold · 29.1MB</text>
 
       <!-- 3: Firefox BiDi -->
-      <text x="18" y="115" fill="#CBD5E1" font-size="11.5" font-weight="600">Firefox BiDi 136.0</text>
-      <rect x="194" y="103" width="202" height="16" rx="5" fill="#1E293B" fill-opacity="0.65" />
-      <rect x="194" y="103" width="120" height="16" rx="5" fill="#475569" />
-      <text x="406" y="115" fill="#CBD5E1" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">51.46 ms</text>
-      <text x="546" y="115" text-anchor="end" fill="#9AA9BE" font-size="10">W3C BiDi · Iso</text>
+      <text x="18" y="103" fill="#CBD5E1" font-size="11.2" font-weight="600">Firefox BiDi 136.0</text>
+      <rect x="190" y="92" width="182" height="14" rx="4" fill="#1E293B" fill-opacity="0.65" />
+      <rect x="190" y="92" width="106" height="14" rx="4" fill="#475569" />
+      <text x="380" y="103" fill="#CBD5E1" font-size="10.8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">47.95 ms</text>
+      <text x="546" y="103" text-anchor="end" fill="#9AA9BE" font-size="9.5">11.4x · W3C BiDi Iso</text>
 
       <!-- 4: Cairn Tier-1 -->
-      <text x="18" y="142" fill="#F8FAFC" font-size="11.5" font-weight="700">Cairn Tier-1 (worker-spa)</text>
-      <rect x="194" y="130" width="202" height="16" rx="5" fill="#1E293B" fill-opacity="0.65" />
-      <rect x="194" y="130" width="139" height="16" rx="5" fill="url(#bar-violet)" />
-      <text x="406" y="142" fill="#C4B5FD" font-size="11" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">97.75 ms</text>
-      <text x="546" y="142" text-anchor="end" fill="#C4B5FD" font-size="10">5.56x · CoW</text>
+      <text x="18" y="127" fill="#F8FAFC" font-size="11.2" font-weight="700">Cairn Tier-1 (worker-spa)</text>
+      <rect x="190" y="116" width="182" height="14" rx="4" fill="#1E293B" fill-opacity="0.65" />
+      <rect x="190" y="116" width="110" height="14" rx="4" fill="url(#bar-violet)" />
+      <text x="380" y="127" fill="#C4B5FD" font-size="10.8" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">56.34 ms</text>
+      <text x="546" y="127" text-anchor="end" fill="#C4B5FD" font-size="9.5">59.25ms cold · 9.65x</text>
 
       <!-- 5: Playwright Chromium -->
-      <text x="18" y="169" fill="#9AA9BE" font-size="11.5" font-weight="600">Playwright Chromium 130</text>
-      <rect x="194" y="157" width="202" height="16" rx="5" fill="#1E293B" fill-opacity="0.65" />
-      <rect x="194" y="157" width="191" height="16" rx="5" fill="#334155" />
-      <text x="406" y="169" fill="#9AA9BE" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">543.78 ms</text>
-      <text x="546" y="169" text-anchor="end" fill="#9AA9BE" font-size="10">1.0x baseline</text>
+      <text x="18" y="151" fill="#9AA9BE" font-size="11.2" font-weight="600">Playwright Chromium 130</text>
+      <rect x="190" y="140" width="182" height="14" rx="4" fill="#1E293B" fill-opacity="0.65" />
+      <rect x="190" y="140" width="171" height="14" rx="4" fill="#334155" />
+      <text x="380" y="151" fill="#9AA9BE" font-size="10.8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">544.44 ms</text>
+      <text x="546" y="151" text-anchor="end" fill="#9AA9BE" font-size="9.5">571.55ms cold · 1.0x</text>
 
-      <line x1="18" y1="186" x2="546" y2="186" stroke="#FFFFFF" stroke-opacity="0.08" />
+      <!-- Tier-1 Thread Opt-In Strip -->
+      <rect x="18" y="162" width="528" height="19" rx="5" fill="#17122B" stroke="#A78BFA" stroke-opacity="0.38" />
+      <text x="28" y="175" fill="#DDD6FE" font-size="9.5" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">Tier-1 Thread opt-in: 61.33 ms cold · 154.59 MB 1-proc · 289.43 MB C8 RSS</text>
+
+      <line x1="18" y1="188" x2="546" y2="188" stroke="#FFFFFF" stroke-opacity="0.08" />
 
       <!-- Bottom 4 Control-Plane Security Gate Micro-Chips -->
       <g transform="translate(18, 198)">
         <rect x="0" y="0" width="124.5" height="54" rx="8" fill="#0B0F19" stroke="#64D2FF" stroke-opacity="0.4" />
         <text x="10" y="16" fill="#9AA9BE" font-size="8.8" font-weight="700" letter-spacing="0.4">ELASTIC SPACES</text>
-        <text x="10" y="34" fill="#64D2FF" font-size="13.5" font-weight="800">0.014 ms</text>
+        <text x="10" y="34" fill="#64D2FF" font-size="13.5" font-weight="800">0.0083 ms</text>
         <text x="10" y="47" fill="#CBD5E1" font-size="9">25 matrix · c8 iso</text>
 
         <rect x="134.5" y="0" width="124.5" height="54" rx="8" fill="#0B0F19" stroke="#34D399" stroke-opacity="0.4" />
         <text x="144.5" y="16" fill="#9AA9BE" font-size="8.8" font-weight="700" letter-spacing="0.4">TELEPORT .BIN</text>
         <text x="144.5" y="34" fill="#34D399" font-size="13.5" font-weight="800">4/4 __Host-</text>
-        <text x="144.5" y="47" fill="#CBD5E1" font-size="9">1.93 ms · 0-plain</text>
+        <text x="144.5" y="47" fill="#CBD5E1" font-size="9">2.363 ms · 0-plain</text>
 
         <rect x="269" y="0" width="124.5" height="54" rx="8" fill="#0B0F19" stroke="#A78BFA" stroke-opacity="0.4" />
         <text x="279" y="16" fill="#9AA9BE" font-size="8.8" font-weight="700" letter-spacing="0.4">3-TIER ROUTER</text>
         <text x="279" y="34" fill="#C4B5FD" font-size="13.5" font-weight="800">8/8 Blocked</text>
-        <text x="279" y="47" fill="#CBD5E1" font-size="9">0.28 ms · 0% FP</text>
+        <text x="279" y="47" fill="#CBD5E1" font-size="9">0.319 ms · 0% FP</text>
 
         <rect x="403.5" y="0" width="124.5" height="54" rx="8" fill="#0B0F19" stroke="#F5B041" stroke-opacity="0.4" />
         <text x="413.5" y="16" fill="#9AA9BE" font-size="8.8" font-weight="700" letter-spacing="0.4">EPOCH REF-BIND</text>
         <text x="413.5" y="34" fill="#FCD34D" font-size="13.5" font-weight="800">4/4 Blocked</text>
-        <text x="413.5" y="47" fill="#CBD5E1" font-size="9">0.23 ms · anti-drift</text>
+        <text x="413.5" y="47" fill="#CBD5E1" font-size="8.6">0.2704 ms · anti-drift</text>
       </g>
     </g>
 
-    <!-- Row 3: Cross-Paradigm Strip (Tabbit 1.0 vs Cairn v1.7.0 Tabbit Leap) -->
+    <!-- Row 3: Cross-Paradigm Strip (Tabbit 1.0 vs Cairn v1.8.0 Tabbit Leap) -->
     <g transform="translate(28, 734)">
       <rect x="0" y="0" width="1144" height="68" rx="14" fill="#111827" fill-opacity="0.90" stroke="url(#card-bevel)" stroke-width="1.2" />
-      <text x="18" y="21" fill="#64D2FF" font-size="11" font-weight="700" letter-spacing="0.5">CROSS-PARADIGM RUNTIME STRIP · CAIRN v1.7.0 (TABBIT LEAP) VS. TABBIT 1.0 (MEITUAN GN06)</text>
+      <text x="18" y="21" fill="#64D2FF" font-size="11" font-weight="700" letter-spacing="0.5">CROSS-PARADIGM RUNTIME STRIP · CAIRN v1.8.0 (TABBIT LEAP) VS. TABBIT 1.0 (MEITUAN GN06)</text>
       <text x="1126" y="21" text-anchor="end" fill="#9AA9BE" font-size="10" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">Tabbit 1.0: N/A in Linux headless ms/MB harness</text>
       <line x1="18" y1="29" x2="1126" y2="29" stroke="#FFFFFF" stroke-opacity="0.08" />
 
       <rect x="18" y="37" width="152" height="22" rx="6" fill="#0B221D" stroke="#34D399" stroke-opacity="0.5" />
-      <text x="94" y="52" text-anchor="middle" fill="#6EE7B7" font-size="10" font-weight="700">CAIRN v1.7.0 · MEASURED</text>
+      <text x="94" y="52" text-anchor="middle" fill="#6EE7B7" font-size="10" font-weight="700">CAIRN v1.8.0 · MEASURED</text>
       <text x="180" y="52" fill="#E2E8F0" font-size="10.5">cairn record · schedule · teleport --domain · archive · export (Linux headless + MCP, 1 dep: acorn)</text>
 
       <rect x="752" y="37" width="144" height="22" rx="6" fill="#1E293B" stroke="#F59E0B" stroke-opacity="0.55" />

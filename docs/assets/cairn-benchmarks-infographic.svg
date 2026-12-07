@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" width="1200" height="720" role="img" aria-labelledby="bench-title bench-desc">
-  <title id="bench-title">Cairn v1.7.0 Verified Benchmark Suite Infographic</title>
-  <desc id="bench-desc">Bento grid infographic presenting verified Cairn v1.7.0 benchmarks across 100-run self-healing playbooks, snapshot token compression, 6-scenario Agent-OS efficiency, tri-tier latency and 32-site online live-web hardening, 300-context concurrency, persistent diff baselines, and Linux deb release CI.</desc>
+  <title id="bench-title">Cairn v1.8.0 Verified Benchmark Suite Infographic</title>
+  <desc id="bench-desc">Bento grid infographic presenting verified Cairn v1.8.0 benchmarks across 100-run self-healing playbooks, snapshot token compression, 6-scenario Agent-OS efficiency, tri-tier latency and 32-site online live-web hardening, 300-context concurrency, persistent diff baselines, and Linux deb release CI.</desc>
   <defs>
     <radialGradient id="obs-bg" cx="0.28" cy="0.18" r="0.95">
       <stop offset="0%" stop-color="#161D2D" />
@@ -61,7 +61,7 @@
         <polygon points="256,104 310,162 304,184 256,177" fill="#94A3B8" />
         <polygon points="256,59 261,70 272,75 261,80 256,91 251,80 240,75 251,70" fill="#E0F7FF" />
       </g>
-      <text x="48" y="20" fill="#F4F6FA" font-size="18" font-weight="700">Cairn v1.7.0 Verified Benchmark Suite</text>
+      <text x="48" y="20" fill="#F4F6FA" font-size="18" font-weight="700">Cairn v1.8.0 Verified Benchmark Suite</text>
       <text x="48" y="38" fill="#9AA9BE" font-size="11.5">Measured artifacts: playbook-heal-100-latest.json, latest.json, agent-bench-latest.json &amp; live-web-latest.json</text>
 
       <rect x="842" y="6" width="302" height="28" rx="14" fill="#111827" stroke="#34D399" stroke-opacity="0.5" />
@@ -203,7 +203,7 @@
     <g transform="translate(28, 430)">
       <rect x="0" y="0" width="562" height="234" rx="14" fill="#111827" fill-opacity="0.86" stroke="url(#card-bevel)" stroke-width="1.2" />
       <text x="18" y="25" fill="#F5B041" font-size="11.5" font-weight="700" letter-spacing="0.4">CARD C · TRI-TIER KERNELS &amp; LIVE-WEB HARDENING</text>
-      <text x="544" y="25" text-anchor="end" fill="#9AA9BE" font-size="10" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace">v1.7.0 Routing &amp; Guards</text>
+      <text x="544" y="25" text-anchor="end" fill="#9AA9BE" font-size="10" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace">v1.8.0 Routing &amp; Guards</text>
       <line x1="18" y1="35" x2="544" y2="35" stroke="#FFFFFF" stroke-opacity="0.08" />
 
       <text x="18" y="56" fill="#F4F6FA" font-size="11" font-weight="600">FastHttp (Tier-0)</text>
@@ -235,7 +235,7 @@
     <g transform="translate(610, 430)">
       <rect x="0" y="0" width="562" height="234" rx="14" fill="#111827" fill-opacity="0.86" stroke="url(#card-bevel)" stroke-width="1.2" />
       <text x="18" y="25" fill="#A78BFA" font-size="11.5" font-weight="700" letter-spacing="0.4">CARD D · SCALE, PERSISTENT DIFFS &amp; RELEASE CI</text>
-      <text x="544" y="25" text-anchor="end" fill="#9AA9BE" font-size="10" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace">v1.7.0 Production Hardening</text>
+      <text x="544" y="25" text-anchor="end" fill="#9AA9BE" font-size="10" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace">v1.8.0 Production Hardening</text>
       <line x1="18" y1="35" x2="544" y2="35" stroke="#FFFFFF" stroke-opacity="0.08" />
 
       <!-- Tile D1 -->
@@ -257,7 +257,7 @@
     <!-- Footer Strip -->
     <g transform="translate(28, 676)">
       <rect x="0" y="0" width="1144" height="26" rx="8" fill="#0D1422" stroke="#FFFFFF" stroke-opacity="0.09" />
-      <text x="572" y="17" text-anchor="middle" fill="#9AA9BE" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace">Cairn v1.7.0 · Linux x86_64 · Node &gt;=22 · CfT 152 / Firefox 136 BiDi · 0o700/0o600 Zero-Plaintext · tokens_v1</text>
+      <text x="572" y="17" text-anchor="middle" fill="#9AA9BE" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace">Cairn v1.8.0 · Linux x86_64 · Node &gt;=22 · CfT 152 / Firefox 136 BiDi · 0o700/0o600 Zero-Plaintext · tokens_v1</text>
     </g>
 
     <!-- Outer Top-Lit Bevel Frame -->
