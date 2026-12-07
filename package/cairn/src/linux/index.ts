@@ -174,27 +174,33 @@ export async function openLinuxWindow(
   url?: string,
   connect: () => Promise<LinuxClient> = connectHost,
   env: NodeJS.ProcessEnv = process.env,
-  options: { newWindow?: boolean } = {},
+  options: { newWindow?: boolean; engine?: "native" | "chrome" } = {},
 ): Promise<{ url: string; headless: boolean }> {
-  const client = await connect();
+  const effectiveEnv = options.engine
+    ? { ...env, CAIRN_SHELL: options.engine }
+    : env;
+  const client = await (connect === connectHost
+    ? connectHost(true, effectiveEnv)
+    : connect());
   try {
     // `CAIRN_THEME=light cairn open` is the screenshot/CI entry point: make an
     // already-running host match the requested shell before opening the tab.
-    const requested = environmentTheme(env);
+    const requested = environmentTheme(effectiveEnv);
     let resolved: ResolvedTheme = resolveTheme(
-      requested ?? preferredThemeMode(env),
-      env,
+      requested ?? preferredThemeMode(effectiveEnv),
+      effectiveEnv,
     );
     try {
       const opened = await client.call("openWindow", null, [
         {
           url: url?.trim() || undefined,
           newWindow: Boolean(options.newWindow),
-          mode: resolveOpenMode(env),
-          homeDisabled: env.CAIRN_HOME === "0" || env.EGO_HOME === "0",
-          iconDisabled: env.CAIRN_WINDOW_ICON === "0",
-          display: env.DISPLAY,
-          startupId: env.DESKTOP_STARTUP_ID,
+          mode: resolveOpenMode(effectiveEnv),
+          homeDisabled:
+            effectiveEnv.CAIRN_HOME === "0" || effectiveEnv.EGO_HOME === "0",
+          iconDisabled: effectiveEnv.CAIRN_WINDOW_ICON === "0",
+          display: effectiveEnv.DISPLAY,
+          startupId: effectiveEnv.DESKTOP_STARTUP_ID,
           ...(requested
             ? { themeRequested: requested, theme: resolved }
             : { theme: resolved }),

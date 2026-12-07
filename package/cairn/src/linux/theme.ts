@@ -120,7 +120,8 @@ export function isThemeMode(value: unknown): value is ThemeMode {
  * preference covers headed and headless hosts.
  */
 export function themeStateDirectory(env: NodeJS.ProcessEnv = process.env) {
-  const explicit = env.EGO_LINUX_STATE_DIR?.trim();
+  const explicit =
+    env.CAIRN_LINUX_STATE_DIR?.trim() || env.EGO_LINUX_STATE_DIR?.trim();
   if (explicit) return resolve(explicit);
   return resolve(
     env.XDG_CACHE_HOME ?? join(homedir(), ".cache"),
