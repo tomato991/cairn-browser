@@ -2310,3 +2310,89 @@ test("LinuxHost tracks shellClosingByUser from ShellControlBridge and resets it 
   assert.equal(host.isUserClosed(), false);
   await host.shutdownCleanup(true);
 });
+
+test("openWindow in native shell mode reuses initial shell window unless newWindow is requested", async () => {
+  const createTabCalls = [];
+  const targets = [];
+  let seq = 0;
+  const fakeBridge = {
+    isConnected: () => true,
+    onEvent: () => () => {},
+    close() {},
+    async createTab(params) {
+      createTabCalls.push(params);
+      const tabId = `tab-${++seq}`;
+      const correlationId = `corr-${seq}`;
+      const targetId = `target-${seq}`;
+      const info = {
+        targetId,
+        type: "page",
+        browserContextId: "ctx-default",
+        url: `about:blank#__cairn_corr=${correlationId}`,
+      };
+      targets.push(info);
+      queueMicrotask(() =>
+        chrome.bridge.onEvent({
+          method: "Target.targetCreated",
+          params: { targetInfo: info },
+        }),
+      );
+      return {
+        tabId,
+        correlationId,
+        windowId: 1,
+        partition: "persist:cairn-default",
+      };
+    },
+    async bindTarget() {
+      return { ok: true };
+    },
+    async setSpaceState() {
+      return { ok: true };
+    },
+    async activateTab() {
+      return { activated: true };
+    },
+    async focusWindow() {
+      return { focused: true };
+    },
+  };
+  const chrome = {
+    headless: false,
+    shellMode: "native",
+    bridge: {
+      async call(method, params) {
+        if (method === "Target.getTargets") return { targetInfos: targets };
+        if (method === "Target.attachToTarget")
+          return { sessionId: `session-${++seq}` };
+        if (method === "Target.getTargetInfo")
+          return {
+            targetInfo: targets.find((t) => t.targetId === params.targetId),
+          };
+        return {};
+      },
+    },
+    async close() {},
+  };
+  const host = new LinuxHost(chrome, "", { shellBridge: fakeBridge });
+  const socket = new EventEmitter();
+  socket.write = () => {};
+  socket.destroyed = false;
+  const client = host.add(socket);
+
+  await host.enqueue(client, {
+    method: "openWindow",
+    spaceId: null,
+    args: [{ url: "about:blank" }],
+  });
+  await host.enqueue(client, {
+    method: "openWindow",
+    spaceId: null,
+    args: [{ url: "https://example.com/2", newWindow: true }],
+  });
+
+  assert.equal(createTabCalls.length, 2);
+  assert.equal(createTabCalls[0].newWindow, false);
+  assert.equal(createTabCalls[1].newWindow, true);
+  await host.shutdownCleanup(true);
+});

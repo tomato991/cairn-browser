@@ -2282,9 +2282,9 @@ export class LinuxHost {
 
     const needNewWindow =
       !this.chrome.headless &&
-      (!attachablePages.length ||
-        Boolean(payload.newWindow) ||
-        attachablePages.every(isAppShellPage));
+      (Boolean(payload.newWindow) ||
+        (this.chrome.shellMode !== "native" &&
+          (!attachablePages.length || attachablePages.every(isAppShellPage))));
     const result = await this.createBrowserTabTarget(space, target, {
       newWindow: needNewWindow,
     });
@@ -8007,7 +8007,8 @@ export async function runLinuxHost(directory: string) {
       exitCode: number | null | undefined,
       signal: NodeJS.Signals | null | undefined,
     ) => {
-      if (!current() || stopping || stoppingOnBrowserClose || recovering) return;
+      if (!current() || stopping || stoppingOnBrowserClose || recovering)
+        return;
       if (
         !shouldAutoRecoverChrome({
           headless: instance.headless,

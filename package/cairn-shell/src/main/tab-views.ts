@@ -95,12 +95,25 @@ export class TabViewManager {
     return created;
   }
 
+  private findEmptyWindow(): ReturnType<WindowManager["createWindow"]> | undefined {
+    for (const win of this.opts.windowManager.getAllWindows()) {
+      let hasTab = false;
+      for (const tab of this.tabs.values()) {
+        if (tab.windowId === win.windowId) { hasTab = true; break; }
+      }
+      if (!hasTab) return win;
+    }
+    return undefined;
+  }
+
   private openTab(opts: {
     url?: string; spaceId?: string; spaceName?: string; isolation?: T.IsolationMode; profileId?: string;
     activate?: boolean; newWindow?: boolean; correlationOnly?: boolean;
   }): TabRecord {
     const space = this.ensureSpace(opts.spaceId?.trim() || this.activeSpaceId || "default", { name: opts.spaceName, isolation: opts.isolation, profileId: opts.profileId });
-    const managedWin = opts.newWindow ? this.opts.windowManager.createWindow() : this.opts.windowManager.ensureActiveWindow();
+    const managedWin = opts.newWindow
+      ? (this.findEmptyWindow() ?? this.opts.windowManager.createWindow())
+      : this.opts.windowManager.ensureActiveWindow();
     const tabId = randomUUID();
     const correlationId = randomUUID();
     const partition = T.resolvePartition(space.spaceId, opts.isolation ?? space.isolation, opts.profileId ?? space.profileId);
