@@ -157,6 +157,15 @@ function isHomeOrBlankTab(url: unknown, home: string | undefined): boolean {
   );
 }
 
+function isUnknownMethodError(error: unknown): boolean {
+  const err = error as { error_code?: string; message?: string } | undefined;
+  if (err?.error_code === "EGO_UNKNOWN_METHOD") return true;
+  return (
+    err?.error_code === "EGO_INVALID_ARGUMENT" &&
+    /Unsupported Linux host operation/i.test(String(err?.message ?? ""))
+  );
+}
+
 /**
  * Open a URL in a Chrome window that outlives this CLI round. The task space is
  * reused by name so repeated menu clicks share one browser context.
@@ -165,6 +174,7 @@ export async function openLinuxWindow(
   url?: string,
   connect: () => Promise<LinuxClient> = connectHost,
   env: NodeJS.ProcessEnv = process.env,
+  options: { newWindow?: boolean } = {},
 ): Promise<{ url: string; headless: boolean }> {
   const client = await connect();
   try {
@@ -175,6 +185,31 @@ export async function openLinuxWindow(
       requested ?? preferredThemeMode(env),
       env,
     );
+    try {
+      const opened = await client.call("openWindow", null, [
+        {
+          url: url?.trim() || undefined,
+          newWindow: Boolean(options.newWindow),
+          mode: resolveOpenMode(env),
+          homeDisabled: env.CAIRN_HOME === "0" || env.EGO_HOME === "0",
+          iconDisabled: env.CAIRN_WINDOW_ICON === "0",
+          display: env.DISPLAY,
+          startupId: env.DESKTOP_STARTUP_ID,
+          ...(requested
+            ? { themeRequested: requested, theme: resolved }
+            : { theme: resolved }),
+        },
+      ]);
+      if (opened && typeof opened.url === "string") {
+        return {
+          url: opened.url,
+          headless: Boolean(opened.headless ?? client.headless),
+        };
+      }
+    } catch (error: any) {
+      if (!isUnknownMethodError(error)) throw error;
+    }
+
     if (requested) {
       const applied = await client.call("setTheme", null, [requested]);
       if (isResolvedTheme(applied?.resolved)) resolved = applied.resolved;
@@ -203,7 +238,7 @@ export async function openLinuxWindow(
       try {
         space = await client.call("createTaskSpace", null, [
           "Cairn",
-          { isolation: "shared" },
+          { isolation: "shared", deferInitialTab: true },
         ]);
         created = true;
         if (legacy) {

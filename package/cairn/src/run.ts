@@ -90,7 +90,7 @@ Commands:
   cairn stop       stop the shared Linux host
   cairn theme [system|dark|light|aurora|amber|crimson|paper]
                    print or set the browser shell theme
-  cairn open [URL] [--browser|--app]
+  cairn open [URL] [--browser|--app] [--new-window]
                    open URL (default: the Cairn home page) in a Chrome window
   cairn teleport <export|import|inspect|revoke> [--origin <url>] [--domain <pattern>] [options]
                    zero-plaintext AES-256-GCM session/cookie teleportation
@@ -117,7 +117,7 @@ export const USAGE = `Usage:
   JS
 
   cairn nodejs [--sdk-path <path>] [-e <code>]
-  cairn open [URL] [--browser|--app]
+  cairn open [URL] [--browser|--app] [--new-window]
   cairn theme [system|dark|light|aurora|amber|crimson|paper]
   cairn doctor [--json] [--strict]
   cairn teleport <export|import|inspect|revoke> [--origin <url>] [--domain <pattern>] [options]
@@ -203,6 +203,7 @@ export async function runMain(options: RunMainOptions = {}) {
   if (argv[0] === "open") {
     let url: string | undefined;
     let mode: "browser" | "app" | undefined;
+    let newWindow = false;
     for (const arg of argv.slice(1)) {
       if (arg === "--browser" || arg === "--app") {
         const nextMode = arg === "--browser" ? "browser" : "app";
@@ -211,6 +212,10 @@ export async function runMain(options: RunMainOptions = {}) {
           return 2;
         }
         mode = nextMode;
+        continue;
+      }
+      if (arg === "--new-window") {
+        newWindow = true;
         continue;
       }
       if (arg.startsWith("-")) {
@@ -227,6 +232,7 @@ export async function runMain(options: RunMainOptions = {}) {
       url,
       undefined,
       mode ? { ...process.env, CAIRN_OPEN_MODE: mode } : process.env,
+      { newWindow },
     );
     write(stdout, `Opened ${opened.url}\n`);
     if (opened.headless)
