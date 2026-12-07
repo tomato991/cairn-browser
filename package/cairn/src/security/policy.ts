@@ -93,6 +93,8 @@ const balancedCdpBlacklist = [
   "Page.addScriptToEvaluateOnNewDocument",
   "Runtime.compileScript",
   "Runtime.runScript",
+  "Runtime.addBinding",
+  "Runtime.removeBinding",
   "Debugger.evaluateOnCallFrame",
   "Security.setIgnoreCertificateErrors",
   "Target.exposeDevToolsProtocol",

@@ -41,6 +41,7 @@ export type PersistedSpace = {
   instanceId?: string;
   bundleId?: string;
   chromeId?: string;
+  persistAuth?: string;
   quota?: {
     tabs: number;
     memoryBytes: number;
@@ -95,6 +96,11 @@ function validSpace(value: any): value is PersistedSpace {
   if (!Number.isInteger(value.id) || value.id <= 0) return false;
   if (typeof value.name !== "string" || !value.name) return false;
   if (!["agent", "user", "agentDelegatedToUser"].includes(value.ownership))
+    return false;
+  if (
+    value.persistAuth !== undefined &&
+    (typeof value.persistAuth !== "string" || !value.persistAuth)
+  )
     return false;
   if (!Number.isInteger(value.epoch) || value.epoch < 0) return false;
   if (!Array.isArray(value.tabs)) return false;
@@ -208,9 +214,11 @@ export class SpaceStore {
     }
   }
 
+  private tmpSeq = 0;
+
   private async write(state: PersistedState): Promise<void> {
     await mkdir(dirname(this.file), { recursive: true, mode: 0o700 });
-    const tmp = `${this.file}.${process.pid}.${Date.now()}.tmp`;
+    const tmp = `${this.file}.${process.pid}.${Date.now()}.${++this.tmpSeq}.tmp`;
     const payload = `${JSON.stringify({ ...state, savedAt: Date.now() })}\n`;
     if (Buffer.byteLength(payload, "utf8") > MAX_STATE_BYTES)
       throw new Error("state too large to persist");

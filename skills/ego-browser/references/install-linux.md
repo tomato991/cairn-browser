@@ -58,7 +58,7 @@ Configuration (process environment or the agent workspace's `.env`):
 | `EGO_CHROME_PROXY_BYPASS`     | Extra comma-separated proxy bypass entries, appended to the defaults (`<-loopback>;localhost;127.0.0.1;::1;192.168.0.0/16;10.0.0.0/8;172.16.0.0/12;*.local`).                                                                                                                                                                                                                                                                                         |
 | `EGO_CHROME_EPHEMERAL`        | `1` gives each host a temporary profile that is deleted on stop; the default keeps `<state dir>/profile-headed` or `profile-headless`.                                                                                                                                                                                                                                                                                                                |
 | `EGO_AX_PREWARM`              | `0` disables the host's background accessibility session for new pages; prewarming is on by default and reused by snapshots.                                                                                                                                                                                                                                                                                                                          |
-| `EGO_STORAGE_STATE`           | `0` disables `page.exportStorageState()` / `page.importStorageState()` and their host RPCs.                                                                                                                                                                                                                                                                                                                                                           |
+| `EGO_STORAGE_STATE`           | `0` disables `page.exportStorageState()`, `page.importStorageState()`, `taskSpace(..., { persistAuth })`, and their host RPCs.                                                                                                                                                                                                                                                                                                                             |
 | `EGO_BROWSER_OVERLAY`         | `0` disables `page.overlay()` / `page.clearOverlay()`; calls return `EGO_UNSUPPORTED`.                                                                                                                                                                                                                                                                                                                                                                |
 | `EGO_BROWSER_OVERLAY_TEXT`    | Default status text for `page.overlay()` without `text`; defaults to `Agent is working…`.                                                                                                                                                                                                                                                                                                                                                             |
 
@@ -80,14 +80,25 @@ Chrome profiles and their logins are not imported. Unknown profile ids fail.
 Task ids, tabs, ownership, page labels and refs survive CLI exit while that host
 is alive. Host restart, browser crash, build/configuration changes, or 30 minutes
 without connected clients ends that session; off-the-record browser data is not
-saved across host restarts. Old task ids are not reused.
+saved across host restarts unless `taskSpace(name, { persistAuth })` is used
+(which stores AES-256-GCM encrypted cookies and origin storage per auth slot
+under `<state dir>/spaces/<safe>.state.enc` with mode `0600` across handoff
+return, `task.finish()`, `task.close()`, and host restarts). Old task ids are
+not reused.
 
-On a desktop, `task.handOff()` activates the owned window and blocks subsequent
-agent API/CDP operations, including existing sessions, until explicit takeover.
-`task.finish()` leaves the task user-owned; `task.close()` disposes its context.
-Headless handoff and finish that retains tabs fail explicitly because there is no user window; `task.finish({ keep: [] })` can close an entirely agent-owned task.
-Use `takeOverTaskSpace(task.id)` only when the user has authorized taking back
-control. The Linux host has no native Ego Lite Spaces UI or permission-prompt
+On a desktop, `task.handOff({ reason?, actionLabel?, timeoutMs? })` activates
+the owned window, mounts an isolated-world top handoff bar (surviving strict
+CSP and cross-origin redirects), and blocks subsequent agent API/CDP operations,
+including existing sessions, until the user clicks the bar button or explicit
+takeover. Call `await task.waitForControl({ timeoutMs? })` to wait for
+`{ resumed, resolution, url, elapsedMs }` (`"user_handed_back"`,
+`"user_cancelled"`, or `"timeout"`; clicking cancel transitions ownership to
+`"user"` without saving `persistAuth`). `task.finish()` leaves the task
+user-owned; `task.close()` disposes its context. Headless handoff and finish
+that retains tabs fail explicitly because there is no user window;
+`task.finish({ keep: [] })` can close an entirely agent-owned task. Use
+`takeOverTaskSpace(task.id)` only when the user has authorized taking back
+control. The Linux host has no native Ego Lite Spaces permission-prompt
 integration. In the non-legacy snapshot modes it covers the main document AX
 tree plus same-process and out-of-process iframe (OOPIF) subtrees, which are
 nested under their `Iframe` owners and recurse through nested frames. Set
@@ -177,9 +188,12 @@ Input timing is unchanged by default. `EGO_BROWSER_HUMAN_MOUSE=1` opts into a
 short Bezier move with 8-20 ms sampling and a 30-120 ms press hold; it is
 deliberately not a click-track model.
 
-CDP audit: the runtime does not send a global `Runtime.enable`;
-`Target.setAutoAttach` keeps `waitForDebuggerOnStart: true` because that is how
-out-of-process iframes are attached and resumed before their first script runs;
+CDP audit: the runtime does not send a global `Runtime.enable`; dedicated
+`Runtime.enable` + `Runtime.addBinding` sessions attach strictly on page targets
+of spaces in `agentDelegatedToUser` during handoff and disable/detach on exit
+(`cairn open` and agent-owned tabs never enable `Runtime`). `Target.setAutoAttach`
+keeps `waitForDebuggerOnStart: true` because that is how out-of-process iframes
+are attached and resumed before their first script runs;
 `Runtime.evaluate` sends plain expressions with no `sourceURL`, so there is no
 identifier to neutralize. Do not add JavaScript overrides for `navigator`,
 WebGL or screen properties, do not enable `Runtime` on every target, and do not

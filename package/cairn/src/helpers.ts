@@ -21,6 +21,7 @@ import {
   createTaskSpaceHandle,
   initializeTaskSpaceHandle,
   rollbackCreatedTaskSpace,
+  type HandOffOptions,
 } from "./page-model.js";
 import {
   loadBrowserToolSource,
@@ -269,17 +270,7 @@ async function resolveTaskSpace(
     // task: the user is not "in control" of something the agent started. Report
     // it the way native createTaskSpace reports a duplicate name.
     if (typeof nameOrId === "string" && existing.name === nameOrId) {
-      throw buildEgoError(
-        {
-          error: [
-            `A task space named ${JSON.stringify(nameOrId)} already exists and belongs to the user (id ${existing.id}).`,
-            `Do not take it over on your own. Ask the user whether to work in it; only if they agree, call claimTaskSpace(${existing.id}).`,
-            "Otherwise use a different task space name.",
-          ].join("\n"),
-          error_code: "EGO_TASK_SPACE_NAME_IN_USE",
-        },
-        op,
-      );
+      throw userOwnedNameCollisionError(nameOrId, existing.id, op);
     }
     // Explicitly targeted by id: don't claim it here. Select it as-is; the user
     // stays in control, so EGO_TASK_SPACE_USER_IN_CONTROL surfaces (as
@@ -305,7 +296,7 @@ async function resolveTaskSpace(
  * Return the v2 object handle for an existing task space, or create the space
  * when a string name does not exist.
  * @param {string|number} nameOrId Task space name or numeric id.
- * @param {{profileId?:string}} [options] Creation options for a new named space.
+ * @param {{profileId?:string,isolation?:string,cookieBundleId?:string,quota?:Record<string, number>,persistAuth?:boolean|string}} [options] Creation and persistence options.
  * @returns {Promise<import('./page-model.js').TaskSpace>}
  */
 export async function taskSpace(
@@ -315,17 +306,25 @@ export async function taskSpace(
     isolation?: string;
     cookieBundleId?: string;
     quota?: Record<string, number>;
+    persistAuth?: boolean | string;
   } = {},
 ) {
   assertTaskSpaceLocator("taskSpace", nameOrId);
   validatePublicApiOptions("taskSpace", options);
-  const { profileId, isolation, cookieBundleId, quota } = options;
+  const { profileId, isolation, cookieBundleId, quota, persistAuth } = options;
+  const normalizedPersistAuth = normalizePersistAuthOption(persistAuth);
+  const hasOtherCreateOptions =
+    profileId !== undefined ||
+    isolation !== undefined ||
+    cookieBundleId !== undefined ||
+    quota !== undefined;
   const extra: Record<string, unknown> = {
     ...(isolation ? { isolation } : {}),
     ...(cookieBundleId ? { cookieBundleId } : {}),
     ...(quota ? { quota } : {}),
+    ...(normalizedPersistAuth ? { persistAuth: normalizedPersistAuth } : {}),
   };
-  if (profileId === undefined && !Object.keys(extra).length) {
+  if (!hasOtherCreateOptions && persistAuth === undefined) {
     return initializeResolvedTaskSpace(
       await resolveTaskSpace(nameOrId, { select: false, op: "taskSpace" }),
     );
@@ -334,11 +333,46 @@ export async function taskSpace(
     throw new TypeError(
       profileId !== undefined
         ? "taskSpace profileId can only be used with a new task-space name"
-        : "taskSpace creation options only apply to a new task-space name",
+        : persistAuth !== undefined && !hasOtherCreateOptions
+          ? "taskSpace persistAuth can only be used with a task-space name"
+          : "taskSpace creation options only apply to a new task-space name",
     );
   }
   const existing = findMatchingTaskSpace(await listTaskSpaces(), nameOrId);
   if (existing) {
+    if (!hasOtherCreateOptions && persistAuth !== undefined) {
+      if (existing.ownership === "user") {
+        if (existing.name === nameOrId) {
+          throw userOwnedNameCollisionError(nameOrId, existing.id, "taskSpace");
+        }
+        throw new Error(
+          `taskSpace persistAuth cannot be used on user-owned task space ${JSON.stringify(nameOrId)}`,
+        );
+      }
+      if (!isAgentOwned(existing.ownership)) {
+        throw new Error(
+          `taskSpace cannot use task space ${JSON.stringify(nameOrId)} with ownership ${JSON.stringify(existing.ownership)}`,
+        );
+      }
+      const existingSlot = resolvedPersistAuthSlot(
+        existing.name || nameOrId,
+        existing.persistAuth ?? existing.authKey,
+      );
+      const requestedSlot = resolvedPersistAuthSlot(
+        nameOrId,
+        normalizedPersistAuth,
+      );
+      if (existingSlot !== requestedSlot) {
+        throw new Error(
+          `taskSpace persistAuth mismatch for existing space ${JSON.stringify(nameOrId)}: ` +
+            `existing=${JSON.stringify(existingSlot ?? false)}, requested=${JSON.stringify(requestedSlot ?? false)}`,
+        );
+      }
+      return initializeResolvedTaskSpace({
+        descriptor: existing,
+        created: false,
+      });
+    }
     throw new Error(
       `taskSpace profileId only applies when creating a new task space; ${JSON.stringify(nameOrId)} already exists`,
     );
@@ -351,6 +385,57 @@ export async function taskSpace(
       extra,
     ),
   );
+}
+
+function userOwnedNameCollisionError(
+  name: string,
+  existingId: number,
+  op: string,
+) {
+  return buildEgoError(
+    {
+      error: [
+        `A task space named ${JSON.stringify(name)} already exists and belongs to the user (id ${existingId}).`,
+        `Do not take it over on your own. Ask the user whether to work in it; only if they agree, call claimTaskSpace(${existingId}).`,
+        "Otherwise use a different task space name.",
+      ].join("\n"),
+      error_code: "EGO_TASK_SPACE_NAME_IN_USE",
+    },
+    op,
+  );
+}
+
+function normalizePersistAuthOption(
+  persistAuth: boolean | string | undefined,
+): boolean | string | undefined {
+  if (persistAuth === undefined || typeof persistAuth === "boolean") {
+    return persistAuth;
+  }
+  const trimmed = persistAuth.trim();
+  if (
+    trimmed.length === 0 ||
+    persistAuth.length > 256 ||
+    /[\0/\\]/.test(persistAuth) ||
+    trimmed === "." ||
+    trimmed.includes("..")
+  ) {
+    throw new TypeError(
+      "taskSpace persistAuth must be a boolean or non-empty slot key (<=256 chars, no slashes, null bytes, or '..')",
+    );
+  }
+  return trimmed;
+}
+
+function resolvedPersistAuthSlot(
+  spaceName: string,
+  persistAuth: unknown,
+): string | undefined {
+  if (persistAuth === true) return spaceName;
+  if (typeof persistAuth === "string") {
+    const trimmed = persistAuth.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  }
+  return undefined;
 }
 
 async function initializeResolvedTaskSpace(resolution) {
@@ -488,7 +573,13 @@ export async function completeTaskSpace(
  * @param {string|number} [nameOrId] Task space id or name. If provided, switches to that space first.
  * @returns {Promise<{done: boolean, skipped?: "user-owned"}>} `{ done: true }` when control was handed off; `{ done: false, skipped: "user-owned" }` when nothing was done.
  */
-export async function handOffTaskSpace(nameOrId?: string | number) {
+export async function handOffTaskSpace(
+  nameOrId?: string | number,
+  options?: HandOffOptions,
+) {
+  if (options !== undefined) {
+    validatePublicApiOptions("TaskSpace.handOff", options);
+  }
   const ego = globalThis.ego;
   if (!ego || typeof ego.handOffTaskSpace !== "function") {
     throw new Error("handOffTaskSpace requires ego.handOffTaskSpace");
@@ -500,7 +591,11 @@ export async function handOffTaskSpace(nameOrId?: string | number) {
     }
     await selectTaskSpace(ego, match, "handOffTaskSpace");
   }
-  await invokeEgo("handOffTaskSpace", () => ego.handOffTaskSpace());
+  await invokeEgo("handOffTaskSpace", () =>
+    options === undefined
+      ? ego.handOffTaskSpace()
+      : ego.handOffTaskSpace(options),
+  );
   return { done: true };
 }
 
