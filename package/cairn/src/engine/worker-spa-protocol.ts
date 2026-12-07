@@ -30,6 +30,7 @@ export interface WorkerInitOptions {
   scriptTimeoutMs: number;
   quiescenceWindowMs: number;
   quiescenceTimeoutMs: number;
+  strictQuiescenceWallClock?: boolean;
   shortTimerThresholdMs: number;
   maxScripts: number;
   userAgent: string;

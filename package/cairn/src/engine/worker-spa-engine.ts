@@ -684,6 +684,7 @@ export interface ResolvedWorkerSpaOpts {
   wallClockTimeoutMs: number;
   quiescenceWindowMs: number;
   quiescenceTimeoutMs: number;
+  strictQuiescenceWallClock: boolean;
   shortTimerThresholdMs: number;
   maxScripts: number;
   maxBytes: number;
@@ -731,6 +732,7 @@ export class WorkerPool {
       scriptTimeoutMs: this.opts.scriptTimeoutMs,
       quiescenceWindowMs: this.opts.quiescenceWindowMs,
       quiescenceTimeoutMs: this.opts.quiescenceTimeoutMs,
+      strictQuiescenceWallClock: this.opts.strictQuiescenceWallClock,
       shortTimerThresholdMs: this.opts.shortTimerThresholdMs,
       maxScripts: this.opts.maxScripts,
       userAgent: this.opts.userAgent,
@@ -781,7 +783,7 @@ export class WorkerPool {
   ensureWarmPool(): void {
     if (this.disposed) return;
     while (
-      this.idleWorkers.length + this.warmingMap.size < this.opts.poolSize &&
+      this.allWorkers.size < this.opts.poolSize &&
       this.allWorkers.size < this.opts.maxWorkers
     ) {
       const p = this.spawnWorker();
@@ -2412,6 +2414,7 @@ export class WorkerSpaEngine implements CairnEngine {
         options.quiescenceWindowMs ?? DEFAULT_QUIESCENCE_WINDOW_MS,
       quiescenceTimeoutMs:
         options.quiescenceTimeoutMs ?? DEFAULT_QUIESCENCE_TIMEOUT_MS,
+      strictQuiescenceWallClock: options.strictQuiescenceWallClock ?? false,
       shortTimerThresholdMs:
         options.shortTimerThresholdMs ?? DEFAULT_SHORT_TIMER_THRESHOLD_MS,
       maxScripts: options.maxScripts ?? DEFAULT_MAX_SCRIPTS,
