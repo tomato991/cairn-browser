@@ -82,6 +82,12 @@ mkdir -p "$PKG/opt/cairn/lib" \
 
 cp -a "$NODE_SRC" "$PKG/opt/cairn/node"
 cp -a "$PKG_DIR/dist/out" "$PKG/opt/cairn/lib/out"
+# Chrome writes 0600 Cached Theme.pak files into loaded theme directories at runtime;
+# strip them from the staged package and enforce world-readable asset permissions.
+if [ -d "$PKG/opt/cairn/lib/out/assets" ]; then
+	find "$PKG/opt/cairn/lib/out/assets" -name "Cached Theme.pak" -delete
+	chmod -R u+rwX,go+rX,go-w "$PKG/opt/cairn/lib/out/assets"
+fi
 cp "$ICON_SVG" "$PKG/usr/share/icons/hicolor/scalable/apps/cairn.svg"
 for icon_size in 128 256 512; do
 	cp "$ASSETS_DIR/cairn-${icon_size}.png" \
