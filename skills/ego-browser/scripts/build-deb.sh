@@ -26,6 +26,7 @@
 #   CAIRN_BUNDLE_CHROME=1|0|<dir>      1/auto (default) bundles r1194; 0 skips
 #                                      Chromium; <dir> bundles local browser dir
 #   CAIRN_BUNDLE_CHROME_TRIM_LOCALES=1|0  keep en-US/en-GB/zh-CN/zh-TW/ja/ko (1)
+#   CAIRN_BUNDLE_CHROME_STRIP=1|0      strip unneeded symbols from staged chrome (1)
 #   CAIRN_CHROMIUM_REV / CAIRN_CHROMIUM_VERSION / CAIRN_CHROMIUM_SHA256
 #   CAIRN_CHROMIUM_URL / CAIRN_CHROMIUM_CACHE_DIR
 #   CAIRN_ALLOW_BUNDLED_CFT=0|1        refuse Chrome for Testing unless 1
@@ -47,6 +48,7 @@ CHROMIUM_VERSION=${CAIRN_CHROMIUM_VERSION:-141.0.7390.37}
 CHROMIUM_SHA256=${CAIRN_CHROMIUM_SHA256:-5ad70cf662e7090354edbe84e1a01ac531fd217f37f5001f0d2efbe0d152b396}
 CHROMIUM_CACHE_DIR=${CAIRN_CHROMIUM_CACHE_DIR:-$HOME/.cache/cairn/chromium-${CHROMIUM_REV}}
 CHROMIUM_TRIM_LOCALES=${CAIRN_BUNDLE_CHROME_TRIM_LOCALES:-1}
+CHROMIUM_STRIP=${CAIRN_BUNDLE_CHROME_STRIP:-1}
 ALLOW_BUNDLED_CFT=${CAIRN_ALLOW_BUNDLED_CFT:-0}
 DEB_ZLEVEL=${CAIRN_DEB_ZLEVEL:-3}
 ICON_SVG="$REPO_DIR/docs/assets/cairn.svg"
@@ -243,6 +245,20 @@ if [ -n "$CHROME_SRC" ]; then
 			esac
 		done
 	fi
+	CHROME_STRIPPED=0
+	if [ "$CHROMIUM_STRIP" = "1" ] && [ -f "$PKG/opt/cairn/chrome/chrome" ]; then
+		if command -v strip >/dev/null 2>&1; then
+			before_size=$(du -sh "$PKG/opt/cairn/chrome/chrome" | cut -f1)
+			chmod u+w "$PKG/opt/cairn/chrome/chrome"
+			strip --strip-unneeded "$PKG/opt/cairn/chrome/chrome"
+			chmod 0755 "$PKG/opt/cairn/chrome/chrome"
+			after_size=$(du -sh "$PKG/opt/cairn/chrome/chrome" | cut -f1)
+			log "Stripped staged Chromium binary ($before_size -> $after_size)"
+			CHROME_STRIPPED=1
+		else
+			log "notice: strip command not found; leaving staged Chromium binary unstripped"
+		fi
+	fi
 	if [ -z "$CHROME_VERSION_LABEL" ]; then
 		CHROME_VERSION_LABEL=${BUNDLED_VER:-custom}
 	fi
@@ -251,6 +267,7 @@ version=$CHROME_VERSION_LABEL
 revision=$CHROME_REV_LABEL
 detected_version=$BUNDLED_VER
 trimmed_locales=$CHROMIUM_TRIM_LOCALES
+stripped=$CHROME_STRIPPED
 BUILD_INFO
 	chmod -R u+rwX,go+rX,go-w "$PKG/opt/cairn/chrome"
 	chmod 0755 "$PKG/opt/cairn/chrome/chrome"

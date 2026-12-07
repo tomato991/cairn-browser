@@ -19,15 +19,19 @@ import {
   CHROME_DECLUTTER_PREFS,
   cftChromeCandidates,
   chromeArguments,
+  chromeSpawnEnv,
   classifyChromeBinary,
   clearStaleSingleton,
   declutterEnabled,
+  defaultProfileDirName,
   detectChromeMajorVersion,
   detectLocalProxy,
   ensureCompatibleProfileDir,
   findBundledChrome,
   findChrome,
+  forceBundledChrome,
   isBundledChromeBinary,
+  loadThemeViaCdp,
   needsProxyDetection,
   openChromeAppWindow,
   preferCft,
@@ -35,6 +39,7 @@ import {
   resolveHeadless,
   resolveProxyArgs,
   seedChromePreferences,
+  shouldLoadThemeViaCdp,
   useBundledChrome,
 } from "../../dist/src/linux/launcher.js";
 
@@ -430,10 +435,10 @@ test("system Chrome wins over CfT by default; CAIRN_PREFER_CFT=1 promotes CfT", 
   }
 });
 
-test("bundled Chromium wins over system Chrome and CfT unless disabled", async () => {
+test("hybrid Chrome discovery compares versions, honors force/disable flags, and keeps CfT preference", async () => {
   const home = await mkdtemp(join(tmpdir(), "bundled-home-"));
   try {
-    await makeExecutable(
+    const cft = await makeExecutable(
       home,
       ".cache/puppeteer/chrome/linux-152.0.7977.75/chrome-linux64/chrome",
     );
@@ -444,11 +449,138 @@ test("bundled Chromium wins over system Chrome and CfT unless disabled", async (
     assert.equal(useBundledChrome({}), true);
     assert.equal(useBundledChrome({ CAIRN_USE_BUNDLED_CHROME: "0" }), false);
     assert.equal(useBundledChrome({ EGO_USE_BUNDLED_CHROME: "0" }), false);
+    assert.equal(forceBundledChrome({}), false);
+    assert.equal(forceBundledChrome({ CAIRN_FORCE_BUNDLED_CHROME: "1" }), true);
+    assert.equal(forceBundledChrome({ EGO_FORCE_BUNDLED_CHROME: "1" }), true);
 
+    // Hybrid comparison: system >= bundled picks system.
     assert.equal(
-      findChrome({ PATH: bin, CAIRN_PREFER_CFT: "1" }, { home, bundledChrome }),
+      findChrome(
+        { PATH: bin },
+        {
+          home,
+          bundledChrome,
+          detectMajor: (p) => (p === systemChrome ? 158 : 141),
+        },
+      ),
+      systemChrome,
+    );
+    assert.equal(
+      findChrome(
+        { PATH: bin },
+        {
+          home,
+          bundledChrome,
+          detectMajor: (p) => (p === systemChrome ? 141 : 141),
+        },
+      ),
+      systemChrome,
+    );
+
+    // System older than bundled (e.g. apt chromium 85 or Chrome 120 vs 141) picks bundled.
+    assert.equal(
+      findChrome(
+        { PATH: bin },
+        {
+          home,
+          bundledChrome,
+          detectMajor: (p) => (p === systemChrome ? 85 : 141),
+        },
+      ),
       bundledChrome,
     );
+    assert.equal(
+      findChrome(
+        { PATH: bin },
+        {
+          home,
+          bundledChrome,
+          detectMajor: (p) => (p === systemChrome ? 120 : 141),
+        },
+      ),
+      bundledChrome,
+    );
+
+    // Unversioned system stub (null) vs versioned bundled (141) picks bundled.
+    assert.equal(
+      findChrome(
+        { PATH: bin },
+        {
+          home,
+          bundledChrome,
+          detectMajor: (p) => (p === systemChrome ? null : 141),
+        },
+      ),
+      bundledChrome,
+    );
+
+    // Unversioned bundled (null) falls back to system.
+    assert.equal(
+      findChrome(
+        { PATH: bin },
+        {
+          home,
+          bundledChrome,
+          detectMajor: () => null,
+        },
+      ),
+      systemChrome,
+    );
+
+    // No system binary picks bundled.
+    assert.equal(
+      findChrome({ PATH: "" }, { home, bundledChrome }),
+      bundledChrome,
+    );
+
+    // CAIRN_FORCE_BUNDLED_CHROME=1 picks bundled even when system >= bundled and CAIRN_PREFER_CFT=1.
+    assert.equal(
+      findChrome(
+        {
+          PATH: bin,
+          CAIRN_FORCE_BUNDLED_CHROME: "1",
+          CAIRN_PREFER_CFT: "1",
+        },
+        {
+          home,
+          bundledChrome,
+          detectMajor: (p) => (p === systemChrome ? 158 : 141),
+        },
+      ),
+      bundledChrome,
+    );
+    assert.equal(
+      findChrome(
+        { PATH: bin, EGO_FORCE_BUNDLED_CHROME: "1" },
+        {
+          home,
+          bundledChrome,
+          detectMajor: (p) => (p === systemChrome ? 158 : 141),
+        },
+      ),
+      bundledChrome,
+    );
+
+    // Explicit CAIRN_CHROME_BIN still wins over CAIRN_FORCE_BUNDLED_CHROME=1.
+    assert.equal(
+      findChrome(
+        {
+          PATH: bin,
+          CAIRN_FORCE_BUNDLED_CHROME: "1",
+          CAIRN_CHROME_BIN: systemChrome,
+        },
+        { home, bundledChrome },
+      ),
+      systemChrome,
+    );
+
+    // CAIRN_PREFER_CFT=1 prefers CfT when forceBundledChrome is off.
+    assert.equal(
+      findChrome({ PATH: bin, CAIRN_PREFER_CFT: "1" }, { home, bundledChrome }),
+      cft,
+    );
+
+    // CAIRN/EGO_USE_BUNDLED_CHROME=0 skips bundled.
     assert.equal(
       findChrome(
         { PATH: bin, CAIRN_USE_BUNDLED_CHROME: "0" },
@@ -461,6 +593,20 @@ test("bundled Chromium wins over system Chrome and CfT unless disabled", async (
         { PATH: bin, EGO_USE_BUNDLED_CHROME: "0" },
         { home, bundledChrome },
       ),
+      systemChrome,
+    );
+
+    // End-to-end version detection via BUILD_INFO + --version without detectMajor mock.
+    await writeFile(
+      join(dirname(bundledChrome), "BUILD_INFO"),
+      "detected_version=141.0.7390.37\n",
+    );
+    await writeFile(
+      systemChrome,
+      '#!/bin/sh\necho "Google Chrome 158.0.8127.36"\n',
+    );
+    assert.equal(
+      findChrome({ PATH: bin }, { home, bundledChrome }),
       systemChrome,
     );
 
@@ -952,4 +1098,144 @@ test("ensureCompatibleProfileDir rotates on binary-major-change when switching C
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("chromeArguments emits --test-type only when antiDetect and declutter are both enabled and never ignores TLS errors", () => {
+  const defaultArgs = chromeArguments("/tmp/p", false, { DISPLAY: ":1" });
+  assert.ok(defaultArgs.includes("--test-type"));
+  assert.ok(!defaultArgs.includes("--ignore-certificate-errors"));
+
+  const noDeclutter = chromeArguments("/tmp/p", false, {
+    DISPLAY: ":1",
+    CAIRN_CHROME_DECLUTTER: "0",
+  });
+  assert.ok(!noDeclutter.includes("--test-type"));
+  assert.ok(!noDeclutter.includes("--ignore-certificate-errors"));
+
+  const noAntiDetect = chromeArguments("/tmp/p", false, {
+    DISPLAY: ":1",
+    EGO_CHROME_ANTI_DETECT: "0",
+  });
+  assert.ok(!noAntiDetect.includes("--test-type"));
+  assert.ok(!noAntiDetect.includes("--ignore-certificate-errors"));
+});
+
+test("chromeSpawnEnv sets missing Google API key placeholders only when declutter is enabled", () => {
+  const filled = chromeSpawnEnv({ PATH: "/usr/bin" });
+  assert.equal(filled.PATH, "/usr/bin");
+  assert.equal(filled.GOOGLE_API_KEY, "no");
+  assert.equal(filled.GOOGLE_DEFAULT_CLIENT_ID, "no");
+  assert.equal(filled.GOOGLE_DEFAULT_CLIENT_SECRET, "no");
+
+  const preserved = chromeSpawnEnv({
+    GOOGLE_API_KEY: "custom-key",
+    GOOGLE_DEFAULT_CLIENT_ID: "",
+  });
+  assert.equal(preserved.GOOGLE_API_KEY, "custom-key");
+  assert.equal(preserved.GOOGLE_DEFAULT_CLIENT_ID, "");
+  assert.equal(preserved.GOOGLE_DEFAULT_CLIENT_SECRET, "no");
+
+  const disabled = chromeSpawnEnv({
+    PATH: "/usr/bin",
+    CAIRN_CHROME_DECLUTTER: "0",
+  });
+  assert.equal(disabled.GOOGLE_API_KEY, undefined);
+  assert.equal(disabled.GOOGLE_DEFAULT_CLIENT_ID, undefined);
+  assert.equal(disabled.GOOGLE_DEFAULT_CLIENT_SECRET, undefined);
+});
+
+test("defaultProfileDirName isolates profile directories by browser channel", () => {
+  assert.equal(
+    defaultProfileDirName(
+      false,
+      "/opt/cairn/chrome/chrome",
+      "Chromium 141.0.7390.37",
+    ),
+    "profile-headed-bundled",
+  );
+  assert.equal(
+    defaultProfileDirName(
+      true,
+      "/opt/cairn/chrome/chrome",
+      "Chromium 141.0.7390.37",
+    ),
+    "profile-headless-bundled",
+  );
+  assert.equal(
+    defaultProfileDirName(
+      false,
+      "/usr/bin/google-chrome",
+      "Google Chrome 158.0.8127.36",
+    ),
+    "profile-headed-system",
+  );
+  assert.equal(
+    defaultProfileDirName(
+      true,
+      "/usr/bin/google-chrome",
+      "Google Chrome 158.0.8127.36",
+    ),
+    "profile-headless-system",
+  );
+  assert.equal(
+    defaultProfileDirName(
+      false,
+      "/home/u/.cache/puppeteer/chrome/linux-152.0.7977.75/chrome-linux64/chrome",
+      "Google Chrome for Testing 152.0.7977.75",
+    ),
+    "profile-headed-cft",
+  );
+  assert.equal(
+    defaultProfileDirName(
+      true,
+      "/home/u/.cache/puppeteer/chrome/linux-152.0.7977.75/chrome-linux64/chrome",
+      "Google Chrome for Testing 152.0.7977.75",
+    ),
+    "profile-headless-cft",
+  );
+  assert.equal(
+    defaultProfileDirName(false, "/usr/bin/chromium", "Chromium 141.0.7390.37"),
+    "profile-headed",
+  );
+  assert.equal(
+    defaultProfileDirName(true, "/usr/bin/chromium", "Chromium 141.0.7390.37"),
+    "profile-headless",
+  );
+});
+
+test("shouldLoadThemeViaCdp and loadThemeViaCdp handle branded Chrome >= 137", async () => {
+  assert.equal(shouldLoadThemeViaCdp(false, "system", 158), true);
+  assert.equal(shouldLoadThemeViaCdp(false, "system", 137), true);
+  assert.equal(shouldLoadThemeViaCdp(false, "system", null), true);
+  assert.equal(shouldLoadThemeViaCdp(false, "system", 136), false);
+  assert.equal(shouldLoadThemeViaCdp(true, "system", 158), false);
+  assert.equal(shouldLoadThemeViaCdp(false, "chromium", 141), false);
+  assert.equal(shouldLoadThemeViaCdp(false, "cft", 152), false);
+  assert.equal(shouldLoadThemeViaCdp(false, "none", null), false);
+
+  let calledWith;
+  const ok = await loadThemeViaCdp(
+    {
+      async call(method, params) {
+        calledWith = { method, params };
+        return { id: "ext-id" };
+      },
+    },
+    "/tmp/chrome-theme",
+  );
+  assert.equal(ok, true);
+  assert.deepEqual(calledWith, {
+    method: "Extensions.loadUnpacked",
+    params: { path: "/tmp/chrome-theme" },
+  });
+
+  const failed = await loadThemeViaCdp(
+    {
+      async call() {
+        throw new Error("Extensions.loadUnpacked unsupported");
+      },
+    },
+    "/tmp/chrome-theme",
+  );
+  assert.equal(failed, false);
 });

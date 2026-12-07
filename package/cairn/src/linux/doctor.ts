@@ -20,6 +20,7 @@ import { LinuxBridge } from "./bridge.js";
 import {
   chromeArguments,
   classifyChromeBinary,
+  findBundledChrome,
   findChrome,
   isBundledChromeBinary,
   proxyCandidates,
@@ -76,6 +77,7 @@ export type DoctorDependencies = {
   env: NodeJS.ProcessEnv;
   nodeVersion: string;
   findChrome: () => string | undefined;
+  findBundledChrome?: () => string | undefined;
   chromeVersionText: (binary: string) => string | null;
   themeDir: () => string | undefined;
   probePipe: (binary: string) => Promise<{ ok: boolean; detail: string }>;
@@ -276,6 +278,7 @@ function defaultDependencies(env: NodeJS.ProcessEnv): DoctorDependencies {
     env,
     nodeVersion: process.versions.node,
     findChrome: () => findChrome(env),
+    findBundledChrome: () => findBundledChrome(env),
     chromeVersionText: (binary) => {
       try {
         return execFileSync(binary, ["--version"], {
@@ -914,11 +917,18 @@ export async function collectDoctorChecks(
     channel !== "none" && isBundledChromeBinary(binary)
       ? `bundled ${baseChannelLabel}`
       : baseChannelLabel;
+  const bundledFallback =
+    binary && !isBundledChromeBinary(binary)
+      ? deps.findBundledChrome
+        ? deps.findBundledChrome()
+        : findBundledChrome(deps.env)
+      : undefined;
+  const bundledSuffix = bundledFallback ? ", bundled fallback available" : "";
   push(
     "chrome-binary",
     binary ? "ok" : "fail",
     binary
-      ? `${binary} (${versionText ?? "version unknown"}, ${channelLabel})`
+      ? `${binary} (${versionText ?? "version unknown"}, ${channelLabel}${bundledSuffix})`
       : "Chrome/Chromium not found; set CAIRN_CHROME_BIN or EGO_CHROME_BIN",
   );
 
@@ -942,11 +952,11 @@ export async function collectDoctorChecks(
     push("theme", "ok", `theme extension will load (${themeDir})`);
   else if (!binary)
     push("theme", "warn", "theme extension needs a Chrome binary");
-  else if (parsed && parsed.major >= 137)
+  else if (channel === "system" && parsed && parsed.major >= 137)
     push(
       "theme",
-      "warn",
-      "official Chrome ignores --load-extension; use Chrome for Testing or load the theme manually",
+      "ok",
+      `theme extension will load via CDP Extensions.loadUnpacked (${themeDir})`,
     );
   else push("theme", "ok", `theme extension will load (${themeDir})`);
 
