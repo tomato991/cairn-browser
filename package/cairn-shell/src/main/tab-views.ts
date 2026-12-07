@@ -169,6 +169,8 @@ export class TabViewManager {
     const existing = this.spaces.get(spaceId);
     if (existing) {
       if (opts?.name) existing.name = opts.name;
+      if (opts?.isolation) existing.isolation = opts.isolation;
+      if (opts?.profileId !== undefined) existing.profileId = opts.profileId;
       return existing;
     }
     const created: SpaceRecord = {
@@ -411,7 +413,8 @@ export class TabViewManager {
     this.opts.emitState();
   }
 
-  closeSpace(params: CloseSpaceParams): CloseSpaceResult {
+  async closeSpace(params: CloseSpaceParams): Promise<CloseSpaceResult> {
+    const space = this.spaces.get(params.spaceId);
     const targetIds = this.tabOrder.filter(
       (id) => this.tabs.get(id)?.spaceId === params.spaceId,
     );
@@ -419,6 +422,16 @@ export class TabViewManager {
     for (const tabId of targetIds) {
       const res = this.closeTab({ tabId }, false);
       if (res.closed) closedTabs += 1;
+    }
+    if (space?.isolation === "ephemeral" && params.spaceId !== "default") {
+      const partition = resolvePartition(
+        params.spaceId,
+        "ephemeral",
+        space.profileId,
+      );
+      const sess = session.fromPartition(partition);
+      await sess.clearStorageData().catch(() => {});
+      await sess.clearCache?.().catch(() => {});
     }
     if (params.spaceId !== "default") {
       this.spaces.delete(params.spaceId);

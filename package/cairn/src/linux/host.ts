@@ -886,7 +886,9 @@ export class LinuxHost {
       .update(stateDir || "no-directory")
       .digest("hex")
       .slice(0, 16);
-    this.spaces = new LinuxTaskSpaces(chrome.bridge.call);
+    this.spaces = new LinuxTaskSpaces(chrome.bridge.call, {
+      useShellPartitions: () => this.usesShellPartitions(),
+    });
     this.chromes.set(DEFAULT_PROFILE, {
       chrome,
       profileId: DEFAULT_PROFILE,
@@ -1086,6 +1088,13 @@ export class LinuxHost {
           .catch(() => {});
       } catch {}
     }
+  }
+
+  private usesShellPartitions(): boolean {
+    return (
+      this.chrome.shellMode === "native" ||
+      Boolean(this.shellBridge?.isConnected())
+    );
   }
 
   private connectShellBridge(
@@ -1681,6 +1690,20 @@ export class LinuxHost {
           );
         }
         const targetId = String(matchedInfo.targetId);
+        const realContextId =
+          typeof matchedInfo.browserContextId === "string"
+            ? matchedInfo.browserContextId.trim()
+            : "";
+        if (
+          space.isolation === "ephemeral" &&
+          realContextId &&
+          realContextId !== space.browserContextId &&
+          this.spaces.bindBrowserContextId(space.id, realContextId)
+        ) {
+          space.browserContextId = realContextId;
+          this.noteTarget(matchedInfo);
+          await this.applySpacePolicy(space).catch(() => {});
+        }
         if (space.isolation === "shared" || space.isolation === "ephemeral") {
           this.tabOwner.set(targetId, space.id);
         }
@@ -2230,14 +2253,27 @@ export class LinuxHost {
                   saved.profileName || saved.profileId,
                 )
               : undefined;
+          const useShellPartitions = this.usesShellPartitions();
+          const shellBridge = useShellPartitions
+            ? await this.getShellBridge()
+            : undefined;
+          const shellPartitionBacked =
+            useShellPartitions &&
+            saved.isolation !== "shared" &&
+            saved.isolation !== "profile";
           const browserContextId =
             saved.isolation === "shared" || saved.isolation === "profile"
               ? ""
-              : (
-                  await this.chrome.bridge.call("Target.createBrowserContext", {
-                    disposeOnDetach: false,
-                  })
-                ).browserContextId;
+              : shellPartitionBacked
+                ? `cairn-shell-ephemeral-${saved.id}`
+                : (
+                    await this.chrome.bridge.call(
+                      "Target.createBrowserContext",
+                      {
+                        disposeOnDetach: false,
+                      },
+                    )
+                  ).browserContextId;
           const space = {
             id: saved.id,
             taskId: saved.name,
@@ -2252,6 +2288,7 @@ export class LinuxHost {
               : Date.now(),
             isolation: saved.isolation ?? "ephemeral",
             instanceId: saved.instanceId || randomUUID(),
+            ...(shellPartitionBacked ? { shellPartitionBacked: true } : {}),
             ...(saved.bundleId ? { bundleId: saved.bundleId } : {}),
             ...(saved.chromeId ? { chromeId: saved.chromeId } : {}),
             ...(saved.persistAuth ? { persistAuth: saved.persistAuth } : {}),
@@ -2308,16 +2345,28 @@ export class LinuxHost {
                 );
               const created = appTarget
                 ? { targetId: appTarget.targetId }
-                : profileInstance
-                  ? await this.chromeContext.run(
-                      {
-                        chrome: profileInstance.chrome,
-                        chromeId: saved.profileId!,
-                      },
-                      createTarget,
-                    )
-                  : await createTarget();
+                : shellBridge?.isConnected()
+                  ? await this.createBrowserTabTarget(space, tabUrl)
+                  : profileInstance
+                    ? await this.chromeContext.run(
+                        {
+                          chrome: profileInstance.chrome,
+                          chromeId: saved.profileId!,
+                        },
+                        createTarget,
+                      )
+                    : await createTarget();
               if (created?.targetId) {
+                const restoredCtx = this.targets.get(
+                  created.targetId,
+                )?.browserContextId;
+                if (
+                  space.isolation === "ephemeral" &&
+                  typeof restoredCtx === "string" &&
+                  restoredCtx.trim()
+                ) {
+                  space.browserContextId = restoredCtx.trim();
+                }
                 mapping[tab.targetId] = created.targetId;
                 if (profileInstance)
                   this.targetChrome.set(created.targetId, saved.profileId!);
@@ -2354,16 +2403,28 @@ export class LinuxHost {
                   undefined,
                   10_000,
                 );
-              const created = profileInstance
-                ? await this.chromeContext.run(
-                    {
-                      chrome: profileInstance.chrome,
-                      chromeId: saved.profileId!,
-                    },
-                    createTarget,
-                  )
-                : await createTarget();
+              const created = shellBridge?.isConnected()
+                ? await this.createBrowserTabTarget(space, "about:blank")
+                : profileInstance
+                  ? await this.chromeContext.run(
+                      {
+                        chrome: profileInstance.chrome,
+                        chromeId: saved.profileId!,
+                      },
+                      createTarget,
+                    )
+                  : await createTarget();
               if (created?.targetId) {
+                const restoredCtx = this.targets.get(
+                  created.targetId,
+                )?.browserContextId;
+                if (
+                  space.isolation === "ephemeral" &&
+                  typeof restoredCtx === "string" &&
+                  restoredCtx.trim()
+                ) {
+                  space.browserContextId = restoredCtx.trim();
+                }
                 tabs.set(created.targetId, {
                   ordinal: 1,
                   url: "about:blank",
@@ -2487,8 +2548,17 @@ export class LinuxHost {
     this.pendingStorageHydration.delete(spaceId);
     this.hydrationScripts.delete(spaceId);
     await this.cleanupHydrationSessionsForSpace(spaceId);
-    for (const targetId of this.spaceTabs.get(spaceId)?.keys() ?? [])
+    for (const targetId of this.spaceTabs.get(spaceId)?.keys() ?? []) {
       this.deleteDiffBaselinesForTarget(targetId);
+      const tabId = this.tabIdByTargetId.get(targetId);
+      if (tabId) {
+        this.tabIdByTargetId.delete(targetId);
+        this.targetIdByTabId.delete(tabId);
+      }
+    }
+    for (const [targetId, ownerId] of this.tabOwner) {
+      if (ownerId === spaceId) this.tabOwner.delete(targetId);
+    }
     if (space?.isolation === "shared" || space?.isolation === "profile") {
       for (const target of await this.targetsFor(spaceId, false).catch(
         () => [],
@@ -2500,14 +2570,24 @@ export class LinuxHost {
           .call("Target.closeTarget", { targetId: target.targetId })
           .catch(() => {});
       }
-      this.spaceTabs.delete(spaceId);
-      this.active.delete(spaceId);
-      this.epochs.delete(spaceId);
     }
-    if (this.shellBridge?.isConnected()) {
-      void this.shellBridge
-        .closeSpace({ spaceId: String(spaceId) })
-        .catch(() => {});
+    this.spaceTabs.delete(spaceId);
+    this.active.delete(spaceId);
+    this.epochs.delete(spaceId);
+    const shellBridge =
+      this.chrome.shellMode === "native"
+        ? await this.getShellBridge()
+        : this.shellBridge;
+    if (shellBridge?.isConnected()) {
+      if (space.isolation === "ephemeral" || space.shellPartitionBacked) {
+        await shellBridge
+          .closeSpace({ spaceId: String(spaceId) })
+          .catch(() => {});
+      } else {
+        void shellBridge
+          .closeSpace({ spaceId: String(spaceId) })
+          .catch(() => {});
+      }
     }
     return this.spaces.closeTaskSpace(spaceId);
   }
@@ -6093,12 +6173,13 @@ export class LinuxHost {
           this.locks?.bind(autoLock.lockId, space.id);
           space.lockIds.push(autoLock.lockId);
         }
+        let nativeBridge: ShellControlBridge | undefined;
         try {
           await this.applySpacePolicy(space);
           const deferInitialTab =
             space.isolation === "shared" && options?.deferInitialTab === true;
           let initialTargetId: string | undefined;
-          const nativeBridge =
+          nativeBridge =
             this.chrome.shellMode === "native"
               ? await this.getShellBridge()
               : undefined;
@@ -6144,6 +6225,11 @@ export class LinuxHost {
         } catch (error) {
           if (autoLock)
             await this.locks?.release(autoLock.lockId).catch(() => {});
+          if (nativeBridge?.isConnected()) {
+            await nativeBridge
+              .closeSpace({ spaceId: String(space.id) })
+              .catch(() => {});
+          }
           await this.spaces.closeTaskSpace(space.id).catch(() => {});
           throw error;
         }

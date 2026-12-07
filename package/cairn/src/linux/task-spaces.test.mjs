@@ -205,3 +205,86 @@ test("planTabSpillover reuses target, spills to least-loaded same-profile siblin
   assert.equal(missingTarget.action, "spillover_new");
   assert.equal(missingTarget.spaceId, undefined);
 });
+
+test("shell-partition ephemeral spaces skip Target.createBrowserContext and Target.disposeBrowserContext and support bindBrowserContextId", async () => {
+  const calls = [];
+  const spaces = new LinuxTaskSpaces(
+    async (method, params) => {
+      calls.push({ method, params });
+      if (
+        method === "Target.createBrowserContext" ||
+        method === "Target.disposeBrowserContext"
+      ) {
+        throw new Error(
+          `${method} should not be called in shell-partition mode`,
+        );
+      }
+      return {};
+    },
+    { useShellPartitions: () => true },
+  );
+
+  const first = await spaces.createTaskSpace("ephemeral-shell-1");
+  const second = await spaces.createTaskSpace("ephemeral-shell-2");
+  const shared = await spaces.createTaskSpace("shared-shell", undefined, {
+    isolation: "shared",
+  });
+
+  assert.equal(calls.length, 0);
+  assert.equal(first.isolation, "ephemeral");
+  assert.equal(first.shellPartitionBacked, true);
+  assert.equal(first.browserContextId, `cairn-shell-ephemeral-${first.id}`);
+  assert.notEqual(first.browserContextId, second.browserContextId);
+  assert.equal(spaces.findByContext(first.browserContextId)?.id, first.id);
+
+  assert.equal(
+    spaces.bindBrowserContextId(first.id, "real-electron-ctx-1"),
+    true,
+  );
+  assert.equal(
+    spaces.findByContext(`cairn-shell-ephemeral-${first.id}`),
+    undefined,
+  );
+  assert.equal(spaces.findByContext("real-electron-ctx-1")?.id, first.id);
+
+  // Rejects empty, duplicate/colliding, and non-ephemeral bindings.
+  assert.equal(spaces.bindBrowserContextId(first.id, "   "), false);
+  assert.equal(
+    spaces.bindBrowserContextId(second.id, "real-electron-ctx-1"),
+    false,
+  );
+  assert.equal(
+    spaces.bindBrowserContextId(shared.id, "real-electron-ctx-shared"),
+    false,
+  );
+
+  await spaces.closeTaskSpace(first.id);
+  await spaces.closeTaskSpace(second.id);
+  assert.equal(calls.length, 0);
+});
+
+test("standard mode creates and disposes real browser contexts for ephemeral spaces", async () => {
+  const calls = [];
+  let seq = 0;
+  const spaces = new LinuxTaskSpaces(
+    async (method, params) => {
+      calls.push({ method, params });
+      if (method === "Target.createBrowserContext") {
+        return { browserContextId: `real-ctx-${++seq}` };
+      }
+      return {};
+    },
+    { useShellPartitions: () => false },
+  );
+
+  const task = await spaces.createTaskSpace("standard-ephemeral");
+  assert.equal(task.browserContextId, "real-ctx-1");
+  assert.equal(task.shellPartitionBacked, undefined);
+
+  await spaces.closeTaskSpace(task.id);
+  assert.deepEqual(
+    calls.map((c) => c.method),
+    ["Target.createBrowserContext", "Target.disposeBrowserContext"],
+  );
+  assert.equal(calls[1].params.browserContextId, "real-ctx-1");
+});
