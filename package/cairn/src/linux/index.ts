@@ -265,9 +265,7 @@ export async function openLinuxWindow(
       }
     }
     const mode = resolveOpenMode(env);
-    const isHome = !url?.trim() && Boolean(homeUrl(env));
-    const useAppShell =
-      !client.headless && (mode === "app" || (mode === "auto" && isHome));
+    const useAppShell = !client.headless && mode === "app";
     let target: string;
     if (url?.trim()) target = openTargetUrl(url);
     else if (homeUrl(env)) {

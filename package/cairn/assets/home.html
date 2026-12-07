@@ -735,6 +735,32 @@
     .shell-launch-btn:hover {
       filter: brightness(1.08);
     }
+    [data-shell="browser"] .shell-omnibox {
+      flex: 0 0 auto;
+      min-width: 0;
+      min-height: 0;
+      margin-left: auto;
+      padding: 0;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      box-shadow: none;
+    }
+    [data-shell="browser"] .shell-omnibox:hover,
+    [data-shell="browser"] .shell-omnibox:focus-within {
+      border-color: transparent;
+      box-shadow: none;
+    }
+    [data-shell="browser"] .shell-omnibox-icon,
+    [data-shell="browser"] #header-url-input,
+    [data-shell="browser"] .shell-launch-btn {
+      display: none;
+    }
+    [data-shell="browser"] #cmdk-trigger {
+      min-height: 36px;
+      padding: 0 10px;
+      border-radius: 10px;
+    }
     .top-actions {
       display: inline-flex;
       align-items: center;
@@ -2150,6 +2176,7 @@
     @media (max-width: 760px) {
       .shell-bar-row { flex-wrap: wrap; }
       .shell-omnibox { order: 3; flex-basis: 100%; min-width: 0; }
+      [data-shell="browser"] .shell-omnibox { order: 0; flex-basis: auto; }
       .shell-action-label { display: none; }
     }
 
@@ -4355,6 +4382,7 @@
           return;
         }
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "l") {
+          if (!isAppShell) return;
           event.preventDefault();
           if (isCmdkOpen()) closeCmdk();
           if (isAboutOpen()) closeAbout();

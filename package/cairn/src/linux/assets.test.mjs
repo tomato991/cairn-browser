@@ -364,6 +364,10 @@ test("unified Cairn shell header supports App Shell, omnibox, new window, about 
   assert.match(home, /id="about-dialog"/);
   assert.match(home, /noopener,noreferrer/);
   assert.match(home, /event\.key\.toLowerCase\(\) === "l"/);
+  assert.match(home, /if \(!isAppShell\) return;/);
+  assert.match(home, /\[data-shell="browser"\] \.shell-omnibox/);
+  assert.match(home, /\[data-shell="browser"\] #header-url-input/);
+  assert.match(home, /\[data-shell="browser"\] #cmdk-trigger/);
   assert.match(home, /max-height:\s*calc\(100vh - 76px\)/);
   assert.doesNotMatch(home, /\/opt\/cairn/);
 });

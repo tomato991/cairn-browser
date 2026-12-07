@@ -1220,6 +1220,10 @@ test("openWindow creates shared Cairn space, focuses existing page, and opens ne
               type: "page",
             };
             targets.push(target);
+            chrome.bridge.onEvent({
+              method: "Target.targetCreated",
+              params: { targetInfo: target },
+            });
             return { targetId: target.targetId };
           }
           if (method === "Target.getTargets") return { targetInfos: targets };
@@ -1266,7 +1270,8 @@ test("openWindow creates shared Cairn space, focuses existing page, and opens ne
 
     try {
       const first = await call("openWindow", null, [{ theme: "dark" }]);
-      assert.equal(first.mode, "app");
+      assert.equal(first.mode, "browser");
+      assert.equal(new URL(first.url).searchParams.has("shell"), false);
       assert.equal(first.headless, false);
       assert.equal(targets.length, 1);
       assert.equal(
@@ -1276,6 +1281,14 @@ test("openWindow creates shared Cairn space, focuses existing page, and opens ne
             entry.params?.url === "about:blank",
         ),
         false,
+      );
+      assert.equal(
+        calls.some(
+          (entry) =>
+            entry.method === "Target.createTarget" &&
+            entry.params?.newWindow === true,
+        ),
+        true,
       );
 
       // Re-opening without URL or --new-window focuses the existing home window
@@ -1303,7 +1316,7 @@ test("openWindow creates shared Cairn space, focuses existing page, and opens ne
       assert.equal(second.url, "https://example.com");
       assert.notEqual(second.targetId, first.targetId);
       assert.equal(targets.length, 2);
-      const createCall = calls.find(
+      const createCall = calls.findLast(
         (entry) => entry.method === "Target.createTarget",
       );
       assert.equal(createCall?.params?.newWindow, true);
@@ -1340,6 +1353,10 @@ test("openWindow skips detached or destroyed targets instead of focusing dying w
               type: "page",
             };
             targets.push(target);
+            chrome.bridge.onEvent({
+              method: "Target.targetCreated",
+              params: { targetInfo: target },
+            });
             return { targetId: target.targetId };
           }
           if (method === "Target.getTargets") return { targetInfos: targets };
@@ -1383,12 +1400,12 @@ test("openWindow skips detached or destroyed targets instead of focusing dying w
 
     try {
       const first = await call("openWindow", null, [{ theme: "dark" }]);
-      assert.equal(first.mode, "app");
+      assert.equal(first.mode, "browser");
 
       // Closing window may report attached: false before Target.targetDestroyed arrives.
       targets[0].attached = false;
       const reopened = await call("openWindow", null, [{ theme: "dark" }]);
-      assert.equal(reopened.mode, "app");
+      assert.equal(reopened.mode, "browser");
       assert.notEqual(reopened.targetId, first.targetId);
 
       // With one detached target and one live target, openWindow focuses the live target.
@@ -1404,9 +1421,148 @@ test("openWindow skips detached or destroyed targets instead of focusing dying w
         params: { targetId: reopened.targetId },
       });
       const third = await call("openWindow", null, [{ theme: "dark" }]);
-      assert.equal(third.mode, "app");
+      assert.equal(third.mode, "browser");
       assert.notEqual(third.targetId, first.targetId);
       assert.notEqual(third.targetId, reopened.targetId);
+    } finally {
+      await new Promise((resolve) => server.close(() => resolve()));
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("openWindow isolates app and browser focus pools and preserves shell=app on auto focus", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-openmode-"));
+  try {
+    const profileDir = join(dir, "profile");
+    await mkdir(profileDir, { recursive: true });
+    const sockFile = join(dir, "singleton.sock");
+    await symlink(sockFile, join(profileDir, "SingletonSocket"));
+
+    const calls = [];
+    const targets = [];
+    let seq = 0;
+    const chrome = {
+      headless: false,
+      binary: "/usr/bin/google-chrome",
+      profileDir,
+      bridge: {
+        async call(method, params = {}, sessionId) {
+          calls.push({ method, params, sessionId });
+          if (method === "Target.createTarget") {
+            const target = {
+              targetId: `tab-${++seq}`,
+              browserContextId: params.browserContextId ?? "default-ctx",
+              url: params.url,
+              type: "page",
+            };
+            targets.push(target);
+            chrome.bridge.onEvent({
+              method: "Target.targetCreated",
+              params: { targetInfo: target },
+            });
+            return { targetId: target.targetId };
+          }
+          if (method === "Target.getTargets") return { targetInfos: targets };
+          if (method === "Target.attachToTarget")
+            return { sessionId: `session-${++seq}` };
+          return {};
+        },
+      },
+    };
+    const host = new LinuxHost(chrome, "");
+    const socket = new EventEmitter();
+    socket.write = () => {};
+    socket.destroyed = false;
+    const client = host.add(socket);
+    const call = (method, spaceId = null, args = []) =>
+      host.enqueue(client, { method, spaceId, args });
+
+    const server = createServer((conn) => {
+      const chunks = [];
+      conn.on("data", (chunk) => chunks.push(chunk));
+      conn.on("end", () => {
+        const text = Buffer.concat(chunks).toString("utf8");
+        const appArg = text
+          .split("\0")
+          .find((part) => part.startsWith("--app="));
+        const info = {
+          targetId: `app-${++seq}`,
+          browserContextId: "default-ctx",
+          type: "page",
+          url: appArg ? appArg.slice("--app=".length) : "about:blank",
+        };
+        targets.push(info);
+        chrome.bridge.onEvent({
+          method: "Target.targetCreated",
+          params: { targetInfo: info },
+        });
+        conn.end("ACK\0");
+      });
+    });
+    await new Promise((resolve) => server.listen(sockFile, resolve));
+
+    try {
+      // Explicit mode="app" opens an App Shell window with shell=app
+      const appWin = await call("openWindow", null, [
+        { mode: "app", theme: "dark" },
+      ]);
+      assert.equal(appWin.mode, "app");
+      assert.equal(new URL(appWin.url).searchParams.get("shell"), "app");
+
+      // mode="auto" when only an app window is open focuses it and preserves shell=app
+      const autoFocusApp = await call("openWindow", null, [
+        { mode: "auto", theme: "light" },
+      ]);
+      assert.equal(autoFocusApp.mode, "focus");
+      assert.equal(autoFocusApp.targetId, appWin.targetId);
+      assert.equal(new URL(autoFocusApp.url).searchParams.get("shell"), "app");
+      const refreshEval = calls.findLast(
+        (entry) =>
+          entry.method === "Runtime.evaluate" &&
+          String(entry.params?.expression ?? "").includes(
+            "cairn-refresh-telemetry",
+          ),
+      );
+      assert.match(String(refreshEval?.params?.expression ?? ""), /shell=app/);
+
+      // mode="browser" skips the app window and opens a new browser window
+      const browserWin = await call("openWindow", null, [
+        { mode: "browser", theme: "dark" },
+      ]);
+      assert.equal(browserWin.mode, "browser");
+      assert.notEqual(browserWin.targetId, appWin.targetId);
+      assert.equal(new URL(browserWin.url).searchParams.has("shell"), false);
+      const createCall = calls.findLast(
+        (entry) => entry.method === "Target.createTarget",
+      );
+      assert.equal(createCall?.params?.newWindow, true);
+
+      // When both browser and app windows exist, mode="auto" prefers the browser window
+      const autoPreferBrowser = await call("openWindow", null, [
+        { mode: "auto", theme: "dark" },
+      ]);
+      assert.equal(autoPreferBrowser.mode, "focus");
+      assert.equal(autoPreferBrowser.targetId, browserWin.targetId);
+      assert.equal(
+        new URL(autoPreferBrowser.url).searchParams.has("shell"),
+        false,
+      );
+
+      // Removing the app window leaves only the browser window; mode="app" opens a new app window
+      const appIdx = targets.findIndex((t) => t.targetId === appWin.targetId);
+      targets.splice(appIdx, 1);
+      chrome.bridge.onEvent({
+        method: "Target.targetDestroyed",
+        params: { targetId: appWin.targetId },
+      });
+      const secondAppWin = await call("openWindow", null, [
+        { mode: "app", theme: "dark" },
+      ]);
+      assert.equal(secondAppWin.mode, "app");
+      assert.notEqual(secondAppWin.targetId, browserWin.targetId);
+      assert.equal(new URL(secondAppWin.url).searchParams.get("shell"), "app");
     } finally {
       await new Promise((resolve) => server.close(() => resolve()));
     }
