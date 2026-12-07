@@ -4804,13 +4804,17 @@ export class LinuxHost {
       instance.lastUsed = Date.now();
       return this.chromeContext.run(
         { chrome: instance.chrome, chromeId: space.chromeId! },
-        () => this.dispatchInner(client, request),
+        () => this.dispatchInner(client, request, space),
       );
     }
-    return this.dispatchInner(client, request);
+    return this.dispatchInner(client, request, space);
   }
 
-  private async dispatchInner(client: Client, request: any): Promise<any> {
+  private async dispatchInner(
+    client: Client,
+    request: any,
+    space?: any,
+  ): Promise<any> {
     if (
       this.recovering &&
       !["hello", "stop"].includes(request.method) &&
@@ -4820,19 +4824,17 @@ export class LinuxHost {
     if (
       typeof request.spaceId === "number" &&
       this.locks &&
-      this.spaces.require(request.spaceId, false)?.bundleId &&
+      space?.bundleId &&
       process.env.EGO_ACCOUNT_LOCK !== "off" &&
       ![
         "releaseAccountLock",
         "closeTaskSpace",
         "completeTaskSpace",
         "waitForHandoff",
+        "listTaskSpaces",
       ].includes(request.method)
     ) {
-      await this.locks.verify(
-        request.spaceId,
-        this.spaces.require(request.spaceId, false)?.lockIds ?? [],
-      );
+      await this.locks.verify(request.spaceId, space.lockIds ?? []);
       await this.locks.touchSpace(request.spaceId);
     }
     if (client.socket.destroyed)

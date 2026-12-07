@@ -214,9 +214,11 @@ export class SpaceStore {
     }
   }
 
+  private tmpSeq = 0;
+
   private async write(state: PersistedState): Promise<void> {
     await mkdir(dirname(this.file), { recursive: true, mode: 0o700 });
-    const tmp = `${this.file}.${process.pid}.${Date.now()}.tmp`;
+    const tmp = `${this.file}.${process.pid}.${Date.now()}.${++this.tmpSeq}.tmp`;
     const payload = `${JSON.stringify({ ...state, savedAt: Date.now() })}\n`;
     if (Buffer.byteLength(payload, "utf8") > MAX_STATE_BYTES)
       throw new Error("state too large to persist");
