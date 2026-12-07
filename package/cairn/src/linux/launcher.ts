@@ -15,7 +15,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, isAbsolute } from "node:path";
+import { dirname, join, isAbsolute } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { LinuxBridge } from "./bridge.js";
 import { themeArguments } from "./assets.js";
@@ -55,9 +55,69 @@ export function explicitChromeBinary(
   return env.CAIRN_CHROME_BIN?.trim() || env.EGO_CHROME_BIN?.trim();
 }
 
-/** Chrome for Testing discovery is on by default; CAIRN_PREFER_CFT=0 disables. */
+export const BUNDLED_CHROME_PATH = "/opt/cairn/chrome/chrome";
+
+/** Bundled Chromium discovery is on by default; CAIRN_USE_BUNDLED_CHROME=0 disables. */
+export function useBundledChrome(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return (
+    (env.CAIRN_USE_BUNDLED_CHROME ?? env.EGO_USE_BUNDLED_CHROME ?? "1") !== "0"
+  );
+}
+
+/** Whether a binary path points to Cairn's bundled Chromium build. */
+export function isBundledChromeBinary(
+  binary: string | undefined,
+  bundledPath?: string,
+): boolean {
+  if (!binary) return false;
+  if (bundledPath && binary === bundledPath) return true;
+  return (
+    binary === BUNDLED_CHROME_PATH ||
+    /(?:^|\/)cairn\/chrome\/chrome$/.test(binary)
+  );
+}
+
+/**
+ * Locate Cairn's bundled open-source Chromium binary when enabled.
+ * Passing `bundledChrome: null` disables bundled discovery (useful in tests),
+ * while a non-empty `bundledChrome` string checks only that override path.
+ */
+export function findBundledChrome(
+  env: NodeJS.ProcessEnv = process.env,
+  options: { bundledChrome?: string | null; execPath?: string } = {},
+): string | undefined {
+  if (options.bundledChrome === null || !useBundledChrome(env))
+    return undefined;
+  const candidates =
+    typeof options.bundledChrome === "string" && options.bundledChrome.trim()
+      ? [options.bundledChrome.trim()]
+      : [
+          ...new Set([
+            join(
+              dirname(options.execPath ?? process.execPath),
+              "..",
+              "..",
+              "chrome",
+              "chrome",
+            ),
+            BUNDLED_CHROME_PATH,
+          ]),
+        ];
+  for (const candidate of candidates) {
+    if (isExecutable(candidate)) return candidate;
+  }
+  return undefined;
+}
+
+/**
+ * Chrome for Testing shows a hardcoded non-dismissible testing infobar, so
+ * bundled Chromium and system Chrome/Chromium are preferred by default unless
+ * CAIRN_PREFER_CFT=1 (or EGO_PREFER_CFT=1) is set.
+ */
 export function preferCft(env: NodeJS.ProcessEnv = process.env): boolean {
-  return (env.CAIRN_PREFER_CFT ?? env.EGO_PREFER_CFT ?? "1") !== "0";
+  return (env.CAIRN_PREFER_CFT ?? env.EGO_PREFER_CFT ?? "0") === "1";
 }
 
 function versionSegments(name: string): number[] {
@@ -111,19 +171,30 @@ export function cftChromeCandidates(home: string = homedir()): string[] {
 }
 
 /**
- * Locate a browser: explicit env first, then the newest Chrome for Testing
- * cache (default), then PATH names. Elements of the candidate list that are
- * missing or not executable are skipped.
+ * Locate a browser: explicit env first, then Cairn's bundled Chromium,
+ * then Chrome for Testing (only when CAIRN_PREFER_CFT=1), then system PATH
+ * browsers, and finally Chrome for Testing cache as a fallback when no
+ * system browser is available.
  */
 export function findChrome(
   env = process.env,
-  options: { home?: string } = {},
+  options: { home?: string; bundledChrome?: string | null } = {},
 ): string | undefined {
   const explicit = explicitChromeBinary(env);
   if (explicit) return resolveExecutable(explicit, env);
-  if (preferCft(env)) {
-    for (const candidate of cftChromeCandidates(options.home))
+  const bundled = findBundledChrome(env, {
+    bundledChrome: options.bundledChrome,
+  });
+  if (bundled) return bundled;
+  const firstCft = () => {
+    for (const candidate of cftChromeCandidates(options.home)) {
       if (isExecutable(candidate)) return candidate;
+    }
+    return undefined;
+  };
+  if (preferCft(env)) {
+    const cft = firstCft();
+    if (cft) return cft;
   }
   const names = [
     "google-chrome",
@@ -136,6 +207,8 @@ export function findChrome(
     const file = resolveExecutable(name, env);
     if (file) return file;
   }
+  if (!preferCft(env)) return firstCft();
+  return undefined;
 }
 
 /** Classify the binary so doctor can explain whether extension flags work. */
@@ -148,7 +221,9 @@ export function classifyChromeBinary(
   if (/Chrome for Testing/i.test(version)) return "cft";
   if (/Chromium/i.test(version)) return "chromium";
   if (/(puppeteer|ms-playwright)/.test(binary)) return "cft";
-  if (/chromium/i.test(binary)) return "chromium";
+  if (/Google Chrome/i.test(version)) return "system";
+  if (isBundledChromeBinary(binary) || /chromium/i.test(binary))
+    return "chromium";
   return "system";
 }
 
