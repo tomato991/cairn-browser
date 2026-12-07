@@ -88,6 +88,10 @@ if [ -d "$PKG/opt/cairn/lib/out/assets" ]; then
 	find "$PKG/opt/cairn/lib/out/assets" -name "Cached Theme.pak" -delete
 	chmod -R u+rwX,go+rX,go-w "$PKG/opt/cairn/lib/out/assets"
 fi
+if [ -d "$PKG/opt/cairn/lib/out/bin" ]; then
+	chmod 0755 "$PKG/opt/cairn/lib/out/bin"
+	find "$PKG/opt/cairn/lib/out/bin" -type f -exec chmod 0755 {} +
+fi
 cp "$ICON_SVG" "$PKG/usr/share/icons/hicolor/scalable/apps/cairn.svg"
 for icon_size in 128 256 512; do
 	cp "$ASSETS_DIR/cairn-${icon_size}.png" \
@@ -126,6 +130,11 @@ case "${1:-}" in
 	exit $?
 	;;
 esac
+
+if [ "${1:-}" = "open" ] && [ -x "$HOME_DIR/lib/out/bin/cairn-fast-open" ]; then
+	export CAIRN_NODE_BIN="$NODE_BIN" CAIRN_CLI_JS="$CLI"
+	exec "$HOME_DIR/lib/out/bin/cairn-fast-open" "$@"
+fi
 
 exec "$NODE_BIN" "$CLI" "$@"
 WRAPPER

@@ -1,6 +1,10 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
 <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cairn</title>
+  <link rel="icon" type="image/svg+xml" href="./cairn.svg">
   <script>
     (function () {
       var VALID = {
@@ -53,10 +57,6 @@
       document.documentElement.setAttribute("data-theme", theme);
     })();
   </script>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Cairn</title>
-  <link rel="icon" type="image/svg+xml" href="./cairn.svg">
   <style>
     :root,
     html[data-theme="dark"] {
@@ -3190,28 +3190,63 @@
     (function () {
       var params = new URLSearchParams(location.search);
       var isAppShell = (params.get("shell") || "").trim().toLowerCase() === "app";
-      var shellModeLabel = isAppShell ? "App Shell" : "Browser Tab";
-      ["chrome", "sessions", "uptime"].forEach(function (key) {
-        var node = document.getElementById("t-" + key);
-        if (!node) return;
-        node.textContent = (params.get(key) || "").trim() || "\u2014";
+      function applyTelemetryParams(searchStr) {
+        var current = new URLSearchParams(searchStr);
+        var nextAppShell =
+          (current.get("shell") || "").trim().toLowerCase() === "app";
+        var shellModeLabel = nextAppShell ? "App Shell" : "Browser Tab";
+        document.documentElement.setAttribute(
+          "data-shell",
+          nextAppShell ? "app" : "browser",
+        );
+        ["chrome", "sessions", "uptime"].forEach(function (key) {
+          var node = document.getElementById("t-" + key);
+          if (!node) return;
+          node.textContent = (current.get(key) || "").trim() || "\u2014";
+        });
+        var chromeValue = (current.get("chrome") || "").trim();
+        var hdrChromeText = document.getElementById("hdr-chrome-text");
+        if (hdrChromeText) {
+          hdrChromeText.textContent = chromeValue
+            ? "Chrome " + chromeValue
+            : "Chrome CDP";
+        }
+        var hdrShell = document.getElementById("hdr-shell");
+        var hdrShellText = document.getElementById("hdr-shell-text");
+        if (hdrShellText) hdrShellText.textContent = shellModeLabel;
+        if (hdrShell) {
+          hdrShell.classList.toggle("chip-success", nextAppShell);
+          hdrShell.classList.toggle("chip-info", !nextAppShell);
+        }
+        var aboutChrome = document.getElementById("about-chrome");
+        if (aboutChrome) aboutChrome.textContent = chromeValue || "Chrome CDP";
+        var aboutShell = document.getElementById("about-shell");
+        if (aboutShell) aboutShell.textContent = shellModeLabel;
+        var count = parseInt((current.get("sessions") || "").trim(), 10);
+        if (isFinite(count) && count > 0) {
+          var sessionEl = document.getElementById("task-sessions");
+          if (sessionEl) {
+            sessionEl.textContent =
+              count + (count === 1 ? " session active" : " sessions active");
+          }
+        }
+        params = current;
+        isAppShell = nextAppShell;
+      }
+      applyTelemetryParams(location.search);
+      window.addEventListener("cairn-refresh-telemetry", function (event) {
+        var nextSearch = location.search;
+        if (event && event.detail && typeof event.detail.url === "string") {
+          try {
+            nextSearch = new URL(event.detail.url, location.href).search;
+          } catch (error) {}
+        }
+        applyTelemetryParams(nextSearch);
+        var nextTheme = (params.get("theme") || "").trim().toLowerCase();
+        if (nextTheme && typeof syncTheme === "function" && VALID_THEMES[nextTheme]) {
+          syncTheme(nextTheme, false);
+        }
       });
-      var chromeValue = (params.get("chrome") || "").trim();
-      var hdrChromeText = document.getElementById("hdr-chrome-text");
-      if (hdrChromeText) {
-        hdrChromeText.textContent = chromeValue ? "Chrome " + chromeValue : "Chrome CDP";
-      }
-      var hdrShell = document.getElementById("hdr-shell");
-      var hdrShellText = document.getElementById("hdr-shell-text");
-      if (hdrShellText) hdrShellText.textContent = shellModeLabel;
-      if (hdrShell && isAppShell) {
-        hdrShell.classList.remove("chip-info");
-        hdrShell.classList.add("chip-success");
-      }
-      var aboutChrome = document.getElementById("about-chrome");
-      if (aboutChrome) aboutChrome.textContent = chromeValue || "Chrome CDP";
-      var aboutShell = document.getElementById("about-shell");
-      if (aboutShell) aboutShell.textContent = shellModeLabel;
 
       var root = document.documentElement;
       var THEME_KEY = "cairn-theme";
