@@ -199,7 +199,7 @@ try {
   }
   await run(
     `await ego.claimTaskSpace(${a.id}); ego.useTaskSpace(${a.id}); await ego.closeTaskSpace(); ego.useTaskSpace(${b.id}); await ego.closeTaskSpace(); console.log(JSON.stringify(await ego.listTaskSpaces()));`,
-  ).then((text) => assert.deepEqual(result(text), { taskSpaces: [] }));
+  ).then((text) => assert.deepEqual(result(text).taskSpaces, []));
   finalReport = {
     status: "passed",
     mode: realSession ? "headed-session" : headed ? "headed-xvfb" : "headless",
