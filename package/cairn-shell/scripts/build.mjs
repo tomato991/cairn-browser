@@ -112,7 +112,7 @@ export async function buildShell() {
     });
   }
 
-  const staticUiFiles = ["topbar.html", "overlay.html", "pages.html", "themes.css"];
+  const staticUiFiles = ["topbar.html", "overlay.html", "pages.html", "themes.css", "shared.css"];
   for (const file of staticUiFiles) {
     const srcPath = join(srcUiDir, file);
     if (!existsSync(srcPath)) continue;

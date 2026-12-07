@@ -145,7 +145,7 @@ describe("cairn-shell UI themes & design hygiene", () => {
   });
 
   it("contains zero external CDN links, zero emojis, zero inline scripts, and zero Google Chrome branding", () => {
-    const files = ["themes.css", "topbar.html", "topbar.ts", "overlay.html", "overlay.ts"];
+    const files = ["themes.css", "shared.css", "shared.ts", "topbar.html", "topbar.ts", "overlay.html", "overlay.ts"];
     const forbiddenExternal = [
       /https:\/\/fonts\./i,
       /cdn\.jsdelivr/i,
@@ -180,6 +180,8 @@ describe("cairn-shell UI themes & design hygiene", () => {
 
     for (const htmlFile of ["topbar.html", "overlay.html"]) {
       const html = readUiFile(htmlFile);
+      assert.match(html, /href=["']\.\/themes\.css["']/, `${htmlFile} must link themes.css`);
+      assert.match(html, /href=["']\.\/shared\.css["']/, `${htmlFile} must link shared.css`);
       const scriptTags = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
       assert.ok(scriptTags.length >= 1, `${htmlFile} should include its compiled script`);
       for (const tag of scriptTags) {
@@ -191,6 +193,9 @@ describe("cairn-shell UI themes & design hygiene", () => {
 
   it("exposes all required accessible topbar controls and overlay menu items", () => {
     const topbarHtml = readUiFile("topbar.html");
+    const overlayHtml = readUiFile("overlay.html");
+    const sharedCss = readUiFile("shared.css");
+    const sharedTs = readUiFile("shared.ts");
     const overlayTs = readUiFile("overlay.ts");
 
     for (const requiredId of [
@@ -210,15 +215,29 @@ describe("cairn-shell UI themes & design hygiene", () => {
       assert.ok(topbarHtml.includes(requiredId), `topbar.html missing ${requiredId}`);
     }
 
-    assert.match(topbarHtml, /height:\s*76px/);
-    assert.match(topbarHtml, /height:\s*36px/);
-    assert.match(topbarHtml, /height:\s*40px/);
+    assert.match(topbarHtml, /height:\s*86px/);
+    assert.match(topbarHtml, /height:\s*42px/);
+    assert.match(topbarHtml, /height:\s*44px/);
     assert.match(topbarHtml, /-webkit-app-region:\s*drag/);
+
+    const emblemSvgMatch = /id="home-emblem-btn"[\s\S]*?<svg[^>]*width="(\d+)"[^>]*height="(\d+)"/i.exec(topbarHtml);
+    assert.ok(emblemSvgMatch, "topbar.html missing #home-emblem-btn SVG dimensions");
+    assert.ok(Number(emblemSvgMatch[1]) >= 26 && Number(emblemSvgMatch[2]) >= 26, "emblem SVG must be >= 26px");
+
+    assert.equal(overlayHtml.includes("backdrop-filter"), false, "overlay.html must have 0 backdrop-filter occurrences");
+    assert.match(overlayHtml, /contain:\s*layout style paint/);
+    assert.match(topbarHtml, /contain:\s*layout style paint/);
+
+    for (const [name, content] of [["topbar.html", topbarHtml], ["overlay.html", overlayHtml], ["shared.css", sharedCss]]) {
+      for (const m of content.matchAll(/(?:font-size:|font:\s*\d+\s+)(\d+(?:\.\d+)?)px/g)) {
+        assert.ok(Number(m[1]) >= 11.5, `${name} contains sub-11.5px font-size: ${m[0]}`);
+      }
+    }
 
     for (const themeChoice of ["system", ...THEMES]) {
       assert.ok(
-        overlayTs.includes(`choice: "${themeChoice}"`),
-        `overlay.ts missing theme choice "${themeChoice}"`,
+        sharedTs.includes(`choice: "${themeChoice}"`),
+        `shared.ts missing theme choice "${themeChoice}"`,
       );
     }
 

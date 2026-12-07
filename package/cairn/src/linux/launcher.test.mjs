@@ -1266,7 +1266,8 @@ test("findNativeShell, resolveShellEngine, detectGtkFlag, and native launchChrom
       null,
     );
 
-    const found = findNativeShell({}, { home, pkgRoot });
+    const optShellDir = join(dir, "no-opt-shell");
+    const found = findNativeShell({}, { home, pkgRoot, optShellDir });
     assert.deepEqual(found, { binary: cachedBin, appDir });
 
     const overrideBin = await makeExecutable(dir, "custom-electron");

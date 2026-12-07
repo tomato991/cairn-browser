@@ -692,6 +692,17 @@ function buildMissingKeysHydrationScript(originState: StorageOrigin): string {
 })();`;
 }
 
+const CORRELATION_MARKER = "#__cairn_corr=";
+function extractCorrelationId(url: unknown): string | undefined {
+  if (typeof url !== "string") return undefined;
+  const idx = url.indexOf(CORRELATION_MARKER);
+  if (idx < 0) return undefined;
+  const rest = url.slice(idx + CORRELATION_MARKER.length);
+  const end = rest.search(/[&#]/);
+  const id = end >= 0 ? rest.slice(0, end) : rest;
+  return id || undefined;
+}
+
 export class LinuxHost {
   readonly spaces: LinuxTaskSpaces;
   readonly directory: string;
@@ -790,6 +801,8 @@ export class LinuxHost {
   private tabIdByTargetId = new Map<string, string>();
   private targetIdByTabId = new Map<string, string>();
   private targetWaiters = new Set<(info: any) => void>();
+  private correlationWaiters = new Map<string, (info: any) => void>();
+  private pendingCorrelatedTargets = new Map<string, any>();
   private lanes = new Map<string, Promise<unknown>>();
   private controlTail: Promise<unknown> = Promise.resolve();
   private spaceScheduler = new SpaceScheduler();
@@ -1607,25 +1620,7 @@ export class LinuxHost {
         ? await this.getShellBridge()
         : undefined;
     if (shellBridge?.isConnected()) {
-      const seenInfos: any[] = [];
-      let resolveMatch: ((info: any) => void) | undefined;
       let expectedCorr = "";
-      const matchesCorrelation = (info: any) =>
-        Boolean(
-          expectedCorr &&
-          info?.targetId &&
-          !this.isQuarantinedTargetInfo(info) &&
-          String(info?.url ?? "").includes(`#__cairn_corr=${expectedCorr}`),
-        );
-      const onTarget = (info: any) => {
-        if (this.isQuarantinedTargetInfo(info)) return;
-        seenInfos.push(info);
-        if (matchesCorrelation(info)) {
-          this.targetWaiters.delete(onTarget);
-          resolveMatch?.(info);
-        }
-      };
-      this.targetWaiters.add(onTarget);
       try {
         const created = await shellBridge.createTab({
           url: deferNavigateForHydration ? "about:blank" : url,
@@ -1641,14 +1636,24 @@ export class LinuxHost {
           newWindow: Boolean(options.newWindow),
         });
         expectedCorr = created.correlationId;
-        const matchFromBuffer =
-          seenInfos.find(matchesCorrelation) ??
+        const matchesCorrelation = (info: any) =>
+          Boolean(
+            expectedCorr &&
+            info?.targetId &&
+            !this.isQuarantinedTargetInfo(info) &&
+            extractCorrelationId(info?.url) === expectedCorr,
+          );
+        const preSeen = this.pendingCorrelatedTargets.get(expectedCorr);
+        if (preSeen) this.pendingCorrelatedTargets.delete(expectedCorr);
+        let matchedInfo =
+          (preSeen && matchesCorrelation(preSeen) ? preSeen : undefined) ??
           [...this.targets.values()].find(matchesCorrelation);
-        let matchedInfo = matchFromBuffer;
         if (!matchedInfo) {
+          let resolveMatch!: (info: any) => void;
           const waitPromise = new Promise<any>((resolve) => {
             resolveMatch = resolve;
           });
+          this.correlationWaiters.set(expectedCorr, resolveMatch);
           const pollOnce = async () => {
             const res = await this.chrome.bridge
               .call("Target.getTargets", {})
@@ -1663,24 +1668,23 @@ export class LinuxHost {
             }
             return undefined;
           };
-          matchedInfo = await pollOnce();
-          const deadline = Date.now() + 8000;
-          while (!matchedInfo && Date.now() < deadline) {
-            const stepMs = Math.min(50, Math.max(1, deadline - Date.now()));
+          const waitUpTo = (ms: number) => {
             let timer: NodeJS.Timeout | undefined;
-            const fromWaiter = await Promise.race([
+            return Promise.race([
               waitPromise,
               new Promise<undefined>((resolve) => {
-                timer = setTimeout(() => resolve(undefined), stepMs);
+                timer = setTimeout(() => resolve(undefined), ms);
                 timer.unref?.();
               }),
-            ]);
-            if (timer) clearTimeout(timer);
-            if (fromWaiter) {
-              matchedInfo = fromWaiter;
-              break;
-            }
-            matchedInfo = await pollOnce();
+            ]).finally(() => {
+              if (timer) clearTimeout(timer);
+            });
+          };
+          matchedInfo = await waitUpTo(120);
+          if (!matchedInfo) matchedInfo = await pollOnce();
+          if (!matchedInfo) {
+            matchedInfo = await waitUpTo(7880);
+            if (!matchedInfo) matchedInfo = await pollOnce();
           }
         }
         if (!matchedInfo?.targetId) {
@@ -1730,7 +1734,10 @@ export class LinuxHost {
         this.persistSoon();
         return { targetId };
       } finally {
-        this.targetWaiters.delete(onTarget);
+        if (expectedCorr) {
+          this.correlationWaiters.delete(expectedCorr);
+          this.pendingCorrelatedTargets.delete(expectedCorr);
+        }
       }
     }
 
@@ -3111,6 +3118,21 @@ export class LinuxHost {
         event.method === "Target.targetInfoChanged"
       ) {
         this.noteTarget(info);
+        const corrId = extractCorrelationId(info.url);
+        if (corrId) {
+          const waiter = this.correlationWaiters.get(corrId);
+          if (waiter) {
+            this.correlationWaiters.delete(corrId);
+            waiter(info);
+          } else {
+            this.pendingCorrelatedTargets.set(corrId, info);
+            if (this.pendingCorrelatedTargets.size > 64) {
+              const oldest = this.pendingCorrelatedTargets.keys().next().value;
+              if (oldest !== undefined)
+                this.pendingCorrelatedTargets.delete(oldest);
+            }
+          }
+        }
         for (const waiter of [...this.targetWaiters]) waiter(info);
       }
     }

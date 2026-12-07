@@ -5,897 +5,198 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Cairn Shell Topbar</title>
   <link rel="stylesheet" href="./themes.css">
+  <link rel="stylesheet" href="./shared.css">
   <style>
-    html,
-    body {
-      height: 76px;
-      width: 100%;
-      margin: 0;
-      padding: 0;
-      overflow: hidden;
-      background: var(--shell-bg);
-      color: var(--shell-text);
-      font: 400 12.5px/1.3 var(--shell-font-ui);
-      user-select: none;
-      -webkit-font-smoothing: antialiased;
-    }
-
+    html, body, .shell-topbar { height: 86px; width: 100%; margin: 0; padding: 0; overflow: hidden; }
+    body { background: var(--shell-bg); color: var(--shell-text); font: 400 var(--fs-base)/1.3 var(--shell-font-ui); user-select: none; -webkit-font-smoothing: antialiased; }
     .shell-topbar {
-      display: flex;
-      flex-direction: column;
-      width: 100%;
-      height: 76px;
-      overflow: hidden;
-      background: linear-gradient(
-        180deg,
-        color-mix(in srgb, var(--shell-elevated) 36%, var(--shell-bg)) 0%,
-        var(--shell-bg) 100%
-      );
-      border-bottom: 1px solid var(--shell-border);
-      box-shadow: inset 0 1px 0 var(--shell-specular);
+      display: flex; flex-direction: column; contain: layout style paint;
+      background: linear-gradient(180deg, color-mix(in srgb, var(--shell-elevated) 36%, var(--shell-bg)) 0%, var(--shell-bg) 100%);
+      border-bottom: 1px solid var(--shell-border); box-shadow: inset 0 1px 0 var(--shell-specular);
     }
-
-    /* Row 1: Brand + TaskSpace Pill + Sleek Pill Tab Strip + Window Controls */
-    .row-tabs {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      height: 36px;
-      padding: 0 6px 0 10px;
-      -webkit-app-region: drag;
-    }
-
-    .no-drag {
-      -webkit-app-region: no-drag;
-    }
-
-    .brand-cluster {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex: none;
-    }
-
+    .row-tabs { display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 8px 0 10px; -webkit-app-region: drag; }
+    .no-drag, .new-tab-btn, .tab-pill { -webkit-app-region: no-drag; }
+    .brand-cluster, .nav-cluster, .action-cluster, .win-controls { display: flex; align-items: center; flex: none; }
+    .brand-cluster { gap: 8px; }
     .emblem-btn {
-      display: grid;
-      place-items: center;
-      width: 26px;
-      height: 26px;
-      padding: 0;
-      border: 1px solid transparent;
-      border-radius: 8px;
-      background: transparent;
-      color: var(--shell-text);
-      cursor: pointer;
-      transition: background-color var(--shell-dur) var(--shell-ease),
-        border-color var(--shell-dur) var(--shell-ease),
-        transform var(--shell-dur) var(--shell-ease);
+      display: grid; place-items: center; width: 36px; height: 36px; padding: 0;
+      border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--shell-text); cursor: pointer;
+      transition: background-color var(--shell-dur) var(--shell-ease), border-color var(--shell-dur) var(--shell-ease), transform var(--shell-dur) var(--shell-ease);
     }
+    .emblem-btn:hover { background: var(--shell-elevated); border-color: var(--shell-border); }
+    .emblem-btn:active { transform: scale(0.95); }
+    .space-pill { max-width: 216px; padding: 0 10px 0 9px; background: color-mix(in srgb, var(--shell-surface) 84%, transparent); }
+    .space-pill:hover, .space-pill[aria-expanded="true"] { background: var(--shell-elevated); border-color: color-mix(in srgb, var(--shell-accent) 44%, var(--shell-border)); }
+    .space-iso { padding: 2px 6px; border-radius: 5px; background: var(--shell-elevated); color: var(--shell-muted); font: 600 11.5px/1 var(--shell-font-mono); letter-spacing: 0.03em; text-transform: uppercase; flex: none; }
+    .space-iso[data-isolation="ephemeral"] { background: var(--shell-accent-soft); color: var(--shell-text-accent); }
+    .space-chevron { width: 13px; height: 13px; color: var(--shell-muted); flex: none; }
 
-    .emblem-btn:hover {
-      background: var(--shell-elevated);
-      border-color: var(--shell-border);
-    }
-
-    .emblem-btn:active {
-      transform: scale(0.95);
-    }
-
-    .space-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      height: 26px;
-      max-width: 196px;
-      padding: 0 9px 0 8px;
-      border: 1px solid var(--shell-border);
-      border-radius: 999px;
-      background: color-mix(in srgb, var(--shell-surface) 84%, transparent);
-      color: var(--shell-text);
-      font: 500 11.5px/1 var(--shell-font-ui);
-      cursor: pointer;
-      transition: background-color var(--shell-dur) var(--shell-ease),
-        border-color var(--shell-dur) var(--shell-ease);
-    }
-
-    .space-pill:hover,
-    .space-pill[aria-expanded="true"] {
-      background: var(--shell-elevated);
-      border-color: color-mix(in srgb, var(--shell-accent) 44%, var(--shell-border));
-    }
-
-    .space-name {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .space-iso {
-      padding: 2px 5px;
-      border-radius: 4px;
-      background: var(--shell-elevated);
-      color: var(--shell-muted);
-      font: 600 9.5px/1 var(--shell-font-mono);
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      flex: none;
-    }
-
-    .space-iso[data-isolation="ephemeral"] {
-      background: var(--shell-accent-soft);
-      color: var(--shell-text-accent);
-    }
-
-    .space-chevron {
-      width: 11px;
-      height: 11px;
-      color: var(--shell-muted);
-      flex: none;
-    }
-
-    /* Tab Strip */
-    .tab-strip-wrap {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      flex: 1 1 auto;
-      min-width: 0;
-      height: 36px;
-      -webkit-app-region: drag;
-    }
-
-    .tab-strip {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      min-width: 0;
-      max-width: 100%;
-      height: 36px;
-      overflow-x: auto;
-      overflow-y: hidden;
-      scrollbar-width: none;
-      padding: 0 2px;
-    }
-
-    .tab-strip::-webkit-scrollbar {
-      display: none;
-    }
-
+    .tab-strip-wrap { display: flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; height: 42px; -webkit-app-region: drag; }
+    .tab-strip { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; height: 42px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 0 2px; }
+    .tab-strip::-webkit-scrollbar { display: none; }
     .tab-pill {
-      position: relative;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      flex: 0 1 196px;
-      min-width: 104px;
-      max-width: 210px;
-      height: 26px;
-      padding: 0 6px 0 8px;
-      border: 1px solid transparent;
-      border-radius: 8px;
-      background: transparent;
-      color: var(--shell-muted);
-      font: 500 11.5px/1 var(--shell-font-ui);
-      cursor: pointer;
-      -webkit-app-region: no-drag;
-      transition: background-color var(--shell-dur) var(--shell-ease),
-        border-color var(--shell-dur) var(--shell-ease),
-        color var(--shell-dur) var(--shell-ease);
+      position: relative; display: inline-flex; align-items: center; gap: 7px; flex: 0 1 210px; min-width: 128px; max-width: 226px; height: 32px;
+      padding: 0 7px 0 10px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--shell-muted);
+      font: 500 13.5px/1 var(--shell-font-ui); cursor: pointer;
+      transition: background-color var(--shell-dur) var(--shell-ease), border-color var(--shell-dur) var(--shell-ease), color var(--shell-dur) var(--shell-ease);
     }
-
-    .tab-pill:hover {
-      background: color-mix(in srgb, var(--shell-elevated) 72%, transparent);
-      color: var(--shell-text);
+    .tab-pill:hover { background: color-mix(in srgb, var(--shell-elevated) 72%, transparent); color: var(--shell-text); }
+    .tab-pill[aria-selected="true"] { background: var(--shell-surface); border-color: var(--shell-border); color: var(--shell-text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22), inset 0 1px 0 var(--shell-specular); }
+    .tab-pill[aria-selected="true"]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--shell-accent); box-shadow: 0 0 8px color-mix(in srgb, var(--shell-accent) 65%, transparent); }
+    .tab-icon-slot { position: relative; display: grid; place-items: center; width: 16px; height: 16px; flex: none; }
+    .tab-favicon, .tab-fallback-svg { width: 16px; height: 16px; border-radius: 3px; object-fit: contain; }
+    .tab-fallback-svg { color: var(--shell-muted); }
+    .tab-pill[aria-selected="true"] .tab-fallback-svg { color: var(--shell-text-accent); }
+    .tab-spinner { width: 14px; height: 14px; border: 2px solid var(--shell-accent-soft); border-top-color: var(--shell-accent); border-radius: 50%; animation: cairn-spin 0.72s linear infinite; }
+    @keyframes cairn-spin { to { transform: rotate(360deg); } }
+    .tab-title { flex: 1 1 auto; min-width: 0; text-align: left; }
+    .tab-audio-btn, .tab-close-btn {
+      display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: none; border-radius: 6px;
+      background: transparent; color: var(--shell-muted); cursor: pointer; flex: none;
+      transition: background-color var(--shell-dur) var(--shell-ease), color var(--shell-dur) var(--shell-ease), opacity var(--shell-dur) var(--shell-ease);
     }
+    .tab-audio-btn svg, .tab-close-btn svg { width: 13px; height: 13px; pointer-events: none; }
+    .tab-audio-btn:hover { background: var(--shell-hover); color: var(--shell-text-accent); }
+    .tab-close-btn { opacity: 0.4; }
+    .tab-pill:hover .tab-close-btn, .tab-pill:focus-within .tab-close-btn, .tab-pill[aria-selected="true"] .tab-close-btn { opacity: 0.88; }
+    .tab-close-btn:hover { opacity: 1 !important; background: color-mix(in srgb, var(--shell-danger) 18%, transparent); color: var(--shell-danger); }
 
-    .tab-pill[aria-selected="true"] {
-      background: var(--shell-surface);
-      border-color: var(--shell-border);
-      color: var(--shell-text);
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22),
-        inset 0 1px 0 var(--shell-specular);
-    }
-
-    .tab-pill[aria-selected="true"]::after {
-      content: "";
-      position: absolute;
-      left: 10px;
-      right: 10px;
-      bottom: 0;
-      height: 2px;
-      border-radius: 2px 2px 0 0;
-      background: var(--shell-accent);
-      box-shadow: 0 0 8px color-mix(in srgb, var(--shell-accent) 65%, transparent);
-    }
-
-    .tab-icon-slot {
-      position: relative;
-      display: grid;
-      place-items: center;
-      width: 14px;
-      height: 14px;
-      flex: none;
-    }
-
-    .tab-favicon {
-      width: 14px;
-      height: 14px;
-      border-radius: 3px;
-      object-fit: contain;
-    }
-
-    .tab-fallback-svg {
-      width: 14px;
-      height: 14px;
-      color: var(--shell-muted);
-    }
-
-    .tab-pill[aria-selected="true"] .tab-fallback-svg {
-      color: var(--shell-text-accent);
-    }
-
-    .tab-spinner {
-      width: 13px;
-      height: 13px;
-      border: 1.75px solid var(--shell-accent-soft);
-      border-top-color: var(--shell-accent);
-      border-radius: 50%;
-      animation: cairn-spin 0.72s linear infinite;
-    }
-
-    @keyframes cairn-spin {
-      to {
-        transform: rotate(360deg);
-      }
-    }
-
-    .tab-title {
-      flex: 1 1 auto;
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      text-align: left;
-    }
-
-    .tab-audio-btn,
-    .tab-close-btn {
-      display: grid;
-      place-items: center;
-      width: 17px;
-      height: 17px;
-      padding: 0;
-      border: none;
-      border-radius: 5px;
-      background: transparent;
-      color: var(--shell-muted);
-      cursor: pointer;
-      flex: none;
-      transition: background-color var(--shell-dur) var(--shell-ease),
-        color var(--shell-dur) var(--shell-ease),
-        opacity var(--shell-dur) var(--shell-ease);
-    }
-
-    .tab-audio-btn:hover {
-      background: var(--shell-hover);
-      color: var(--shell-text-accent);
-    }
-
-    .tab-close-btn {
-      opacity: 0.35;
-    }
-
-    .tab-pill:hover .tab-close-btn,
-    .tab-pill:focus-within .tab-close-btn,
-    .tab-pill[aria-selected="true"] .tab-close-btn {
-      opacity: 0.85;
-    }
-
-    .tab-close-btn:hover {
-      opacity: 1 !important;
-      background: color-mix(in srgb, var(--shell-danger) 18%, transparent);
-      color: var(--shell-danger);
-    }
-
-    .new-tab-btn {
-      display: grid;
-      place-items: center;
-      width: 24px;
-      height: 24px;
-      padding: 0;
-      border: 1px solid transparent;
-      border-radius: 7px;
-      background: transparent;
-      color: var(--shell-muted);
-      cursor: pointer;
-      flex: none;
-      -webkit-app-region: no-drag;
-      transition: background-color var(--shell-dur) var(--shell-ease),
-        color var(--shell-dur) var(--shell-ease),
-        border-color var(--shell-dur) var(--shell-ease);
-    }
-
-    .new-tab-btn:hover {
-      background: var(--shell-elevated);
-      border-color: var(--shell-border);
-      color: var(--shell-text);
-    }
-
-    /* Window Controls (Linux clean geometric) */
-    .win-controls {
-      display: flex;
-      align-items: center;
-      gap: 3px;
-      flex: none;
-      margin-left: auto;
-    }
-
+    .win-controls { gap: 3px; margin-left: auto; }
     .win-btn {
-      display: grid;
-      place-items: center;
-      width: 28px;
-      height: 24px;
-      padding: 0;
-      border: 1px solid transparent;
-      border-radius: 6px;
-      background: transparent;
-      color: var(--shell-muted);
-      cursor: pointer;
-      transition: background-color var(--shell-dur) var(--shell-ease),
-        color var(--shell-dur) var(--shell-ease);
+      display: grid; place-items: center; width: 34px; height: 30px; padding: 0; border: 1px solid transparent; border-radius: 7px;
+      background: transparent; color: var(--shell-muted); cursor: pointer; transition: background-color var(--shell-dur) var(--shell-ease), color var(--shell-dur) var(--shell-ease);
     }
+    .win-btn svg { width: 18px; height: 18px; pointer-events: none; }
+    .win-btn:hover { background: var(--shell-elevated); color: var(--shell-text); }
+    .win-btn.win-close:hover { background: #E11D48; color: #FFFFFF; }
 
-    .win-btn:hover {
-      background: var(--shell-elevated);
-      color: var(--shell-text);
-    }
-
-    .win-btn.win-close:hover {
-      background: #E11D48;
-      color: #FFFFFF;
-    }
-
-    /* Row 2: Navigation + Capsule Omnibox + Agent Actions */
-    .row-nav {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      height: 40px;
-      padding: 0 10px;
-      border-top: 1px solid var(--shell-divider);
-      background: color-mix(in srgb, var(--shell-bg) 92%, var(--shell-surface));
-    }
-
-    .nav-cluster {
-      display: flex;
-      align-items: center;
-      gap: 2px;
-      flex: none;
-    }
-
-    .icon-btn {
-      position: relative;
-      display: grid;
-      place-items: center;
-      width: 28px;
-      height: 28px;
-      padding: 0;
-      border: 1px solid transparent;
-      border-radius: 8px;
-      background: transparent;
-      color: var(--shell-text);
-      cursor: pointer;
-      transition: background-color var(--shell-dur) var(--shell-ease),
-        border-color var(--shell-dur) var(--shell-ease),
-        color var(--shell-dur) var(--shell-ease),
-        opacity var(--shell-dur) var(--shell-ease);
-    }
-
-    .icon-btn:hover:not(:disabled) {
-      background: var(--shell-elevated);
-      border-color: var(--shell-border);
-    }
-
-    .icon-btn:disabled {
-      opacity: 0.34;
-      cursor: default;
-    }
-
-    .icon-btn[aria-expanded="true"] {
-      background: var(--shell-accent-soft);
-      border-color: color-mix(in srgb, var(--shell-accent) 44%, transparent);
-      color: var(--shell-text-accent);
-    }
-
-    .icon-btn svg,
-    .win-btn svg,
-    .new-tab-btn svg,
-    .tab-audio-btn svg,
-    .tab-close-btn svg {
-      width: 15px;
-      height: 15px;
-      pointer-events: none;
-    }
-
-    .win-btn svg {
-      width: 12px;
-      height: 12px;
-    }
-
-    .tab-close-btn svg,
-    .tab-audio-btn svg {
-      width: 11px;
-      height: 11px;
-    }
-
-    /* Capsule Omnibox */
-    .omnibox-wrap {
-      display: flex;
-      justify-content: center;
-      flex: 1 1 auto;
-      min-width: 160px;
-    }
-
+    .row-nav { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 10px; border-top: 1px solid var(--shell-divider); background: color-mix(in srgb, var(--shell-bg) 92%, var(--shell-surface)); }
+    .nav-cluster { gap: 2px; }
+    .omnibox-wrap { display: flex; justify-content: center; flex: 1 1 auto; min-width: 180px; }
     .omnibox-capsule {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      width: 100%;
-      max-width: 780px;
-      height: 28px;
-      padding: 0 5px 0 4px;
-      border: 1px solid var(--shell-border);
-      border-radius: 999px;
-      background: var(--shell-surface);
-      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.14);
-      transition: border-color var(--shell-dur) var(--shell-ease),
-        box-shadow var(--shell-dur) var(--shell-ease),
-        background-color var(--shell-dur) var(--shell-ease);
+      display: flex; align-items: center; gap: 7px; width: 100%; max-width: 840px; height: 36px; padding: 0 6px 0 5px;
+      border: 1px solid var(--shell-border); border-radius: 999px; background: var(--shell-surface); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.14);
+      transition: border-color var(--shell-dur) var(--shell-ease), box-shadow var(--shell-dur) var(--shell-ease), background-color var(--shell-dur) var(--shell-ease);
     }
+    .omnibox-capsule:hover { border-color: color-mix(in srgb, var(--shell-text) 20%, var(--shell-border)); }
+    .omnibox-capsule:focus-within { background: color-mix(in srgb, var(--shell-surface) 96%, var(--shell-elevated)); border-color: var(--shell-accent); box-shadow: 0 0 0 2px var(--shell-accent-soft); }
+    .omnibox-chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px 0 7px; border-radius: 999px; background: var(--shell-elevated); color: var(--shell-muted); font: 600 var(--fs-xs)/1 var(--shell-font-mono); letter-spacing: 0.02em; flex: none; }
+    .omnibox-chip svg { width: 14px; height: 14px; flex: none; }
+    .omnibox-chip[data-mode="cairn"] { background: var(--shell-accent-soft); color: var(--shell-text-accent); }
+    .omnibox-chip[data-mode="https"] { color: var(--shell-success); }
+    .omnibox-chip[data-mode="http"] { background: color-mix(in srgb, var(--shell-warn) 16%, transparent); color: var(--shell-warn); }
+    #omnibox-input { flex: 1 1 auto; min-width: 0; height: 100%; padding: 0 2px; border: none; outline: none; background: transparent; color: var(--shell-text); font: 400 var(--fs-md)/1 var(--shell-font-ui); }
+    #omnibox-input::placeholder { color: var(--shell-muted); opacity: 0.82; }
+    .zoom-badge { height: 24px; padding: 0 8px; border: 1px solid var(--shell-border); border-radius: 999px; background: var(--shell-elevated); color: var(--shell-text); font: 600 var(--fs-xs)/1 var(--shell-font-mono); cursor: pointer; flex: none; }
+    .zoom-badge:hover { background: var(--shell-hover); border-color: var(--shell-accent); }
+    .bookmark-btn { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: none; border-radius: 50%; background: transparent; color: var(--shell-muted); cursor: pointer; flex: none; transition: color var(--shell-dur) var(--shell-ease), background-color var(--shell-dur) var(--shell-ease); }
+    .bookmark-btn:hover { background: var(--shell-elevated); color: var(--shell-text); }
+    .bookmark-btn[aria-pressed="true"] { color: var(--shell-warn); }
+    .bookmark-btn svg { width: 18px; height: 18px; }
 
-    .omnibox-capsule:hover {
-      border-color: color-mix(in srgb, var(--shell-text) 20%, var(--shell-border));
-    }
-
-    .omnibox-capsule:focus-within {
-      background: color-mix(in srgb, var(--shell-surface) 96%, var(--shell-elevated));
-      border-color: var(--shell-accent);
-      box-shadow: 0 0 0 2px var(--shell-accent-soft);
-    }
-
-    .omnibox-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      height: 20px;
-      padding: 0 8px 0 6px;
-      border-radius: 999px;
-      background: var(--shell-elevated);
-      color: var(--shell-muted);
-      font: 600 10.5px/1 var(--shell-font-mono);
-      letter-spacing: 0.02em;
-      flex: none;
-    }
-
-    .omnibox-chip svg {
-      width: 12px;
-      height: 12px;
-      flex: none;
-    }
-
-    .omnibox-chip[data-mode="cairn"] {
-      background: var(--shell-accent-soft);
-      color: var(--shell-text-accent);
-    }
-
-    .omnibox-chip[data-mode="https"] {
-      color: var(--shell-success);
-    }
-
-    .omnibox-chip[data-mode="http"] {
-      background: color-mix(in srgb, var(--shell-warn) 16%, transparent);
-      color: var(--shell-warn);
-    }
-
-    #omnibox-input {
-      flex: 1 1 auto;
-      min-width: 0;
-      height: 100%;
-      padding: 0 2px;
-      border: none;
-      outline: none;
-      background: transparent;
-      color: var(--shell-text);
-      font: 400 12.5px/1 var(--shell-font-ui);
-    }
-
-    #omnibox-input::placeholder {
-      color: var(--shell-muted);
-      opacity: 0.8;
-    }
-
-    .zoom-badge {
-      height: 20px;
-      padding: 0 7px;
-      border: 1px solid var(--shell-border);
-      border-radius: 999px;
-      background: var(--shell-elevated);
-      color: var(--shell-text);
-      font: 600 10.5px/1 var(--shell-font-mono);
-      cursor: pointer;
-      flex: none;
-      transition: background-color var(--shell-dur) var(--shell-ease);
-    }
-
-    .zoom-badge:hover {
-      background: var(--shell-hover);
-      border-color: var(--shell-accent);
-    }
-
-    .bookmark-btn {
-      display: grid;
-      place-items: center;
-      width: 22px;
-      height: 22px;
-      padding: 0;
-      border: none;
-      border-radius: 50%;
-      background: transparent;
-      color: var(--shell-muted);
-      cursor: pointer;
-      flex: none;
-      transition: color var(--shell-dur) var(--shell-ease),
-        background-color var(--shell-dur) var(--shell-ease),
-        transform var(--shell-dur) var(--shell-ease);
-    }
-
-    .bookmark-btn:hover {
-      background: var(--shell-elevated);
-      color: var(--shell-text);
-    }
-
-    .bookmark-btn[aria-pressed="true"] {
-      color: var(--shell-warn);
-    }
-
-    .bookmark-btn svg {
-      width: 13px;
-      height: 13px;
-    }
-
-    /* Right Action Cluster */
-    .action-cluster {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      flex: none;
-    }
-
-    .handoff-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      height: 26px;
-      padding: 0 10px;
-      border: 1px solid var(--shell-border);
-      border-radius: 999px;
-      background: var(--shell-surface);
-      color: var(--shell-muted);
-      font: 600 11px/1 var(--shell-font-ui);
-      cursor: pointer;
-      white-space: nowrap;
-      transition: background-color var(--shell-dur) var(--shell-ease),
-        border-color var(--shell-dur) var(--shell-ease),
-        color var(--shell-dur) var(--shell-ease);
-    }
-
-    .handoff-pill:hover {
-      background: var(--shell-elevated);
-      color: var(--shell-text);
-    }
-
-    .handoff-pill[data-status="planning"],
-    .handoff-pill[data-status="acting"] {
-      background: var(--shell-accent-soft);
-      border-color: color-mix(in srgb, var(--shell-accent) 42%, transparent);
-      color: var(--shell-text-accent);
-    }
-
-    .handoff-pill[data-status="handoff"] {
-      background: color-mix(in srgb, #F5B041 20%, var(--shell-surface));
-      border-color: rgba(245, 176, 65, 0.56);
-      color: #F5B041;
-      box-shadow: 0 0 12px rgba(245, 176, 65, 0.18);
-    }
-
-    .downloads-btn {
-      position: relative;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 4px;
-      min-width: 28px;
-      height: 28px;
-      padding: 0 6px;
-      border: 1px solid transparent;
-      border-radius: 8px;
-      background: transparent;
-      color: var(--shell-text);
-      cursor: pointer;
-      transition: background-color var(--shell-dur) var(--shell-ease),
-        border-color var(--shell-dur) var(--shell-ease);
-    }
-
-    .downloads-btn:hover {
-      background: var(--shell-elevated);
-      border-color: var(--shell-border);
-    }
-
-    .dl-ring-wrap {
-      position: relative;
-      display: grid;
-      place-items: center;
-      width: 18px;
-      height: 18px;
-    }
-
-    .dl-progress-ring {
-      position: absolute;
-      inset: 0;
-      width: 18px;
-      height: 18px;
-      transform: rotate(-90deg);
-    }
-
-    .dl-ring-track {
-      fill: none;
-      stroke: var(--shell-border);
-      stroke-width: 2;
-    }
-
-    .dl-ring-fill {
-      fill: none;
-      stroke: var(--shell-accent);
-      stroke-width: 2;
-      stroke-linecap: round;
-      transition: stroke-dashoffset 180ms linear;
-    }
-
-    .dl-badge {
-      padding: 1px 5px;
-      border-radius: 999px;
-      background: var(--shell-accent-soft);
-      color: var(--shell-text-accent);
-      font: 700 10px/1.2 var(--shell-font-mono);
-    }
-
-    .theme-orb-btn {
-      display: grid;
-      place-items: center;
-      width: 28px;
-      height: 28px;
-      padding: 0;
-      border: 1px solid transparent;
-      border-radius: 8px;
-      background: transparent;
-      cursor: pointer;
-      transition: background-color var(--shell-dur) var(--shell-ease),
-        border-color var(--shell-dur) var(--shell-ease),
-        transform var(--shell-dur) var(--shell-ease);
-    }
-
-    .theme-orb-btn:hover {
-      background: var(--shell-elevated);
-      border-color: var(--shell-border);
-    }
-
-    .theme-orb-btn .orb-dot {
-      width: 15px;
-      height: 15px;
-    }
+    .action-cluster { gap: 5px; }
+    .handoff-pill { padding: 0 12px; color: var(--shell-muted); font-weight: 600; }
+    .handoff-pill:hover { background: var(--shell-elevated); color: var(--shell-text); }
+    .handoff-pill[data-status="planning"], .handoff-pill[data-status="acting"] { background: var(--shell-accent-soft); border-color: color-mix(in srgb, var(--shell-accent) 42%, transparent); color: var(--shell-text-accent); }
+    .handoff-pill[data-status="handoff"] { background: color-mix(in srgb, #F5B041 20%, var(--shell-surface)); border-color: rgba(245, 176, 65, 0.56); color: #F5B041; box-shadow: 0 0 12px rgba(245, 176, 65, 0.18); }
+    .downloads-btn { display: inline-flex; width: auto; min-width: 32px; gap: 5px; padding: 0 6px; }
+    .dl-ring-wrap { position: relative; display: grid; place-items: center; width: 20px; height: 20px; }
+    .dl-progress-ring { position: absolute; inset: 0; width: 20px; height: 20px; transform: rotate(-90deg); }
+    .dl-ring-track { fill: none; stroke: var(--shell-border); stroke-width: 2; }
+    .dl-ring-fill { fill: none; stroke: var(--shell-accent); stroke-width: 2; stroke-linecap: round; transition: stroke-dashoffset 180ms linear; }
+    .dl-badge { padding: 2px 6px; border-radius: 999px; background: var(--shell-accent-soft); color: var(--shell-text-accent); font: 700 var(--fs-xs)/1.1 var(--shell-font-mono); }
+    .theme-orb-btn .orb-dot { width: 22px; height: 22px; }
+    #cairn-menu-btn { width: 34px; height: 34px; }
   </style>
 </head>
 <body>
   <header class="shell-topbar" id="shell-topbar" role="banner">
     <div class="row-tabs">
       <div class="brand-cluster no-drag">
-        <button
-          id="home-emblem-btn"
-          class="emblem-btn"
-          type="button"
-          aria-label="Cairn Home"
-          title="Cairn Command Deck"
-        >
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-            <rect x="2" y="2" width="20" height="20" rx="5.5" fill="var(--shell-surface)" stroke="var(--shell-border)" stroke-width="1.25"/>
-            <path d="M12 4.6L13.1 6L12 7.4L10.9 6Z" fill="var(--shell-accent)"/>
-            <path d="M12 8.2L9.2 11.4L9.6 12.6L14.4 12.6L14.8 11.4Z" fill="var(--shell-text)" opacity="0.92"/>
-            <line x1="7.2" y1="14.2" x2="16.8" y2="14.2" stroke="var(--shell-accent)" stroke-width="1.75" stroke-linecap="round"/>
-            <path d="M7.6 16L16.4 16L17.2 19.2L6.8 19.2Z" fill="var(--shell-muted)" opacity="0.85"/>
+        <button id="home-emblem-btn" class="emblem-btn" type="button" aria-label="Cairn Home" title="Cairn Command Deck">
+          <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true">
+            <rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="var(--shell-surface)" stroke="var(--shell-border)" stroke-width="1.5"/>
+            <circle cx="12" cy="5.8" r="2.4" fill="var(--shell-accent)" opacity="0.28"/>
+            <path d="M12 3.8L13.6 5.8L12 7.8L10.4 5.8Z" fill="var(--shell-accent)"/>
+            <path d="M12 8.2L8.6 11.8L9.1 13.1H14.9L15.4 11.8Z" fill="var(--shell-text)"/>
+            <line x1="6.8" y1="14.8" x2="17.2" y2="14.8" stroke="var(--shell-accent)" stroke-width="2" stroke-linecap="round"/>
+            <path d="M7.2 16.7H16.8L17.8 20.1H6.2Z" fill="var(--shell-muted)" opacity="0.9"/>
           </svg>
         </button>
-
-        <button
-          id="space-pill"
-          class="space-pill"
-          type="button"
-          aria-label="Switch TaskSpace"
-          aria-haspopup="menu"
-          aria-expanded="false"
-          title="Switch TaskSpace"
-        >
+        <button id="space-pill" class="pill space-pill" type="button" aria-label="Switch TaskSpace" aria-haspopup="menu" aria-expanded="false" title="Switch TaskSpace">
           <span class="space-dot" id="space-dot" data-status="idle" aria-hidden="true"></span>
-          <span class="space-name" id="space-name">Default</span>
+          <span class="space-name truncate" id="space-name">Default</span>
           <span class="space-iso" id="space-iso" data-isolation="shared">shared</span>
-          <svg class="space-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M4.5 6.25L8 9.75L11.5 6.25"/>
-          </svg>
+          <svg class="space-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.25L8 9.75L11.5 6.25"/></svg>
         </button>
       </div>
-
       <div class="tab-strip-wrap">
         <div class="tab-strip" id="tab-strip" role="tablist" aria-label="Open Tabs"></div>
-        <button
-          id="new-tab-btn"
-          class="new-tab-btn"
-          type="button"
-          aria-label="New Tab"
-          title="New Tab (Ctrl+T)"
-        >
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
-            <path d="M8 3.25V12.75M3.25 8H12.75"/>
-          </svg>
+        <button id="new-tab-btn" class="icon-btn new-tab-btn" type="button" aria-label="New Tab" title="New Tab (Ctrl+T)">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3.25V12.75M3.25 8H12.75"/></svg>
         </button>
       </div>
-
       <div class="win-controls no-drag" role="group" aria-label="Window Controls">
         <button id="win-min-btn" class="win-btn" type="button" aria-label="Minimize window" title="Minimize">
-          <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
-            <path d="M2 6.5H10"/>
-          </svg>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8.5H12.5"/></svg>
         </button>
         <button id="win-max-btn" class="win-btn" type="button" aria-label="Maximize window" title="Maximize">
-          <svg id="win-max-icon" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
-            <rect x="2.25" y="2.25" width="7.5" height="7.5" rx="1.4"/>
-          </svg>
+          <svg id="win-max-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" aria-hidden="true"><rect x="3.25" y="3.25" width="9.5" height="9.5" rx="1.6"/></svg>
         </button>
         <button id="win-close-btn" class="win-btn win-close" type="button" aria-label="Close window" title="Close">
-          <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
-            <path d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5"/>
-          </svg>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M3.75 3.75L12.25 12.25M12.25 3.75L3.75 12.25"/></svg>
         </button>
       </div>
     </div>
-
     <div class="row-nav">
       <div class="nav-cluster">
         <button id="nav-back-btn" class="icon-btn" type="button" aria-label="Back" title="Back (Alt+Left)" disabled>
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12.5 8H3.75M7.25 4.25L3.5 8L7.25 11.75"/>
-          </svg>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 8H3.75M7.25 4.25L3.5 8L7.25 11.75"/></svg>
         </button>
         <button id="nav-forward-btn" class="icon-btn" type="button" aria-label="Forward" title="Forward (Alt+Right)" disabled>
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3.5 8H12.25M8.75 4.25L12.5 8L8.75 11.75"/>
-          </svg>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8H12.25M8.75 4.25L12.5 8L8.75 11.75"/></svg>
         </button>
         <button id="nav-reload-btn" class="icon-btn" type="button" aria-label="Reload" title="Reload (Ctrl+R)">
-          <svg id="nav-reload-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M13 8A5 5 0 1 1 11.4 4.35"/>
-            <path d="M13 2.75V5.5H10.25"/>
-          </svg>
+          <svg id="nav-reload-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8A5 5 0 1 1 11.4 4.35"/><path d="M13 2.75V5.5H10.25"/></svg>
         </button>
         <button id="nav-home-btn" class="icon-btn" type="button" aria-label="Home" title="Cairn Home">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M2.5 7.25L8 2.75L13.5 7.25"/>
-            <path d="M4.25 6.5V13.25H11.75V6.5"/>
-          </svg>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7.25L8 2.75L13.5 7.25"/><path d="M4.25 6.5V13.25H11.75V6.5"/></svg>
         </button>
       </div>
-
       <div class="omnibox-wrap">
         <div class="omnibox-capsule">
           <span id="omnibox-chip" class="omnibox-chip" data-mode="cairn">
-            <svg id="omnibox-chip-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M8 2.5L12.5 6.5L11 13.5H5L3.5 6.5Z"/>
-            </svg>
+            <svg id="omnibox-chip-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5L12.5 6.5L11 13.5H5L3.5 6.5Z"/></svg>
             <span id="omnibox-chip-label">Cairn</span>
           </span>
-          <input
-            id="omnibox-input"
-            type="text"
-            spellcheck="false"
-            autocomplete="off"
-            aria-label="Search or enter URL"
-            placeholder="Search or enter URL — Cairn Agent-OS"
-          >
-          <button
-            id="zoom-badge"
-            class="zoom-badge"
-            type="button"
-            hidden
-            aria-label="Reset zoom"
-            title="Reset zoom (Ctrl+0)"
-          >100%</button>
-          <button
-            id="bookmark-btn"
-            class="bookmark-btn"
-            type="button"
-            aria-label="Bookmark this page"
-            aria-pressed="false"
-            title="Bookmark this page"
-          >
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true">
-              <path id="bookmark-star-path" d="M8 2.1L9.75 5.65L13.65 6.22L10.82 8.97L11.49 12.85L8 11.02L4.51 12.85L5.18 8.97L2.35 6.22L6.25 5.65Z"/>
-            </svg>
+          <input id="omnibox-input" type="text" spellcheck="false" autocomplete="off" aria-label="Search or enter URL" placeholder="Search or enter URL — Cairn Agent-OS">
+          <button id="zoom-badge" class="zoom-badge" type="button" hidden aria-label="Reset zoom" title="Reset zoom (Ctrl+0)">100%</button>
+          <button id="bookmark-btn" class="bookmark-btn" type="button" aria-label="Bookmark this page" aria-pressed="false" title="Bookmark this page">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path id="bookmark-star-path" d="M8 2.1L9.75 5.65L13.65 6.22L10.82 8.97L11.49 12.85L8 11.02L4.51 12.85L5.18 8.97L2.35 6.22L6.25 5.65Z"/></svg>
           </button>
         </div>
       </div>
-
       <div class="action-cluster">
-        <button
-          id="handoff-pill"
-          class="handoff-pill"
-          type="button"
-          data-status="idle"
-          aria-label="Toggle HandOff Control"
-          title="Toggle Agent HandOff / Take Over"
-        >
+        <button id="handoff-pill" class="pill handoff-pill" type="button" data-status="idle" aria-label="Toggle HandOff Control" title="Toggle Agent HandOff / Take Over">
           <span class="space-dot" id="handoff-dot" data-status="idle" aria-hidden="true"></span>
           <span id="handoff-label">HandOff</span>
         </button>
-
-        <button
-          id="downloads-btn"
-          class="downloads-btn"
-          type="button"
-          aria-label="Downloads"
-          aria-haspopup="menu"
-          aria-expanded="false"
-          title="Downloads (Ctrl+J)"
-        >
+        <button id="downloads-btn" class="icon-btn downloads-btn" type="button" aria-label="Downloads" aria-haspopup="menu" aria-expanded="false" title="Downloads (Ctrl+J)">
           <span class="dl-ring-wrap">
-            <svg class="dl-progress-ring" id="dl-progress-ring" viewBox="0 0 20 20" hidden aria-hidden="true">
-              <circle class="dl-ring-track" cx="10" cy="10" r="8"/>
-              <circle class="dl-ring-fill" id="dl-ring-fill" cx="10" cy="10" r="8" stroke-dasharray="50.27" stroke-dashoffset="50.27"/>
-            </svg>
-            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M8 2.5V10.25M5 7.5L8 10.5L11 7.5"/>
-              <path d="M3 12.75H13"/>
-            </svg>
+            <svg class="dl-progress-ring" id="dl-progress-ring" viewBox="0 0 20 20" hidden aria-hidden="true"><circle class="dl-ring-track" cx="10" cy="10" r="8"/><circle class="dl-ring-fill" id="dl-ring-fill" cx="10" cy="10" r="8" stroke-dasharray="50.27" stroke-dashoffset="50.27"/></svg>
+            <svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5V10.25M5 7.5L8 10.5L11 7.5"/><path d="M3 12.75H13"/></svg>
           </span>
           <span class="dl-badge" id="dl-badge" hidden>0</span>
         </button>
-
-        <button
-          id="theme-orb-btn"
-          class="theme-orb-btn"
-          type="button"
-          aria-label="Studio Theme"
-          title="Studio Theme (click for palette, Shift+click to cycle)"
-        >
+        <button id="theme-orb-btn" class="icon-btn theme-orb-btn" type="button" aria-label="Studio Theme" title="Studio Theme (click for palette, Shift+click to cycle)">
           <span class="orb-dot orb-dark" id="theme-orb-dot" aria-hidden="true"></span>
         </button>
-
-        <button
-          id="cairn-menu-btn"
-          class="icon-btn"
-          type="button"
-          aria-label="Cairn Browser Menu"
-          aria-haspopup="menu"
-          aria-expanded="false"
-          title="Cairn Menu (Alt+F)"
-        >
-          <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-            <circle cx="8" cy="3.25" r="1.3"/>
-            <circle cx="8" cy="8" r="1.3"/>
-            <circle cx="8" cy="12.75" r="1.3"/>
-          </svg>
+        <button id="cairn-menu-btn" class="icon-btn" type="button" aria-label="Cairn Browser Menu" aria-haspopup="menu" aria-expanded="false" title="Cairn Menu (Alt+F)">
+          <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="3.25" r="1.45"/><circle cx="8" cy="8" r="1.45"/><circle cx="8" cy="12.75" r="1.45"/></svg>
         </button>
       </div>
     </div>
   </header>
-
   <script defer src="./topbar.js"></script>
 </body>
 </html>

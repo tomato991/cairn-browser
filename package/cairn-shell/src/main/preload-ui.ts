@@ -1,63 +1,49 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type {
-  FindOptions,
-  OverlayAnchor,
-  OverlayKind,
-  ShellState,
-  ThemeChoice,
-  WindowAction,
-  ZoomAction,
-} from "./types.js";
+import type { FindOptions, OverlayAnchor, OverlayKind, ShellState, ThemeChoice, WindowAction, ZoomAction } from "./types.js";
 
-const cairnShellApi = Object.freeze({
-  getState: (): Promise<ShellState> => ipcRenderer.invoke("cairn:getState"),
-  onState: (cb: (state: ShellState) => void): (() => void) => {
-    const listener = (_event: IpcRendererEvent, state: ShellState) => cb(state);
-    ipcRenderer.on("cairn:state", listener);
-    return () => ipcRenderer.removeListener("cairn:state", listener);
-  },
+const on = (ch: string, cb: (...args: unknown[]) => void): (() => void) => {
+  const fn = (_e: IpcRendererEvent, ...args: unknown[]) => cb(...args);
+  ipcRenderer.on(ch, fn);
+  return () => ipcRenderer.removeListener(ch, fn);
+};
+const inv = (ch: string, args?: Record<string, unknown>) => ipcRenderer.invoke(ch, args);
 
-  newTab: (url?: string, spaceId?: string) =>
-    ipcRenderer.invoke("cairn:newTab", { url, spaceId }),
-  newWindow: (url?: string) => ipcRenderer.invoke("cairn:newWindow", { url }),
-  newIsolatedSpace: () => ipcRenderer.invoke("cairn:newIsolatedSpace"),
-  closeTab: (tabId: string) => ipcRenderer.invoke("cairn:closeTab", { tabId }),
-  activateTab: (tabId: string) => ipcRenderer.invoke("cairn:activateTab", { tabId }),
-  reopenClosedTab: () => ipcRenderer.invoke("cairn:reopenClosedTab"),
-  setSpace: (spaceId: string) => ipcRenderer.invoke("cairn:setSpace", { spaceId }),
-  toggleMute: (tabId: string) => ipcRenderer.invoke("cairn:toggleMute", { tabId }),
-
-  navigate: (input: string) => ipcRenderer.invoke("cairn:navigate", { input }),
-  goBack: () => ipcRenderer.invoke("cairn:goBack"),
-  goForward: () => ipcRenderer.invoke("cairn:goForward"),
-  reload: () => ipcRenderer.invoke("cairn:reload"),
-  stop: () => ipcRenderer.invoke("cairn:stop"),
-  openHome: (view?: string) => ipcRenderer.invoke("cairn:openHome", { view }),
-
-  openOverlay: (kind: OverlayKind, anchor?: OverlayAnchor) =>
-    ipcRenderer.invoke("cairn:openOverlay", { kind, anchor }),
-  closeOverlay: () => ipcRenderer.invoke("cairn:closeOverlay"),
-  setTheme: (theme: ThemeChoice) => ipcRenderer.invoke("cairn:setTheme", { theme }),
-  setZoom: (action: ZoomAction) => ipcRenderer.invoke("cairn:setZoom", { action }),
-  toggleFullscreen: () => ipcRenderer.invoke("cairn:toggleFullscreen"),
-  findInPage: (text: string, opts?: FindOptions) =>
-    ipcRenderer.invoke("cairn:findInPage", { text, opts }),
-  stopFindInPage: () => ipcRenderer.invoke("cairn:stopFindInPage"),
-  printPage: () => ipcRenderer.invoke("cairn:printPage"),
-  openDevTools: () => ipcRenderer.invoke("cairn:openDevTools"),
-  toggleHandOff: () => ipcRenderer.invoke("cairn:toggleHandOff"),
-  openInSystemChrome: (url?: string) => ipcRenderer.invoke("cairn:openInSystemChrome", { url }),
-
-  toggleBookmark: () => ipcRenderer.invoke("cairn:toggleBookmark"),
-  getBookmarks: () => ipcRenderer.invoke("cairn:getBookmarks"),
-  removeBookmark: (url: string) => ipcRenderer.invoke("cairn:removeBookmark", { url }),
-  getHistory: (query?: string) => ipcRenderer.invoke("cairn:getHistory", { query }),
-  clearHistory: () => ipcRenderer.invoke("cairn:clearHistory"),
-  getDownloads: () => ipcRenderer.invoke("cairn:getDownloads"),
-  openDownload: (id: string) => ipcRenderer.invoke("cairn:openDownload", { id }),
-  showDownloadInFolder: (id: string) => ipcRenderer.invoke("cairn:showDownloadInFolder", { id }),
-
-  windowAction: (action: WindowAction) => ipcRenderer.invoke("cairn:windowAction", { action }),
-});
-
-contextBridge.exposeInMainWorld("cairnShell", cairnShellApi);
+contextBridge.exposeInMainWorld(
+  "cairnShell",
+  Object.freeze({
+    getState: (): Promise<ShellState> => inv("cairn:getState"),
+    onState: (cb: (state: ShellState) => void) => on("cairn:state", (s) => cb(s as ShellState)),
+    onFocusOmnibox: (cb: () => void) => on("cairn:focusOmnibox", () => cb()),
+    newTab: (url?: string, spaceId?: string) => inv("cairn:newTab", { url, spaceId }),
+    newWindow: (url?: string) => inv("cairn:newWindow", { url }),
+    newIsolatedSpace: () => inv("cairn:newIsolatedSpace"),
+    closeTab: (tabId: string) => inv("cairn:closeTab", { tabId }),
+    activateTab: (tabId: string) => inv("cairn:activateTab", { tabId }),
+    reopenClosedTab: () => inv("cairn:reopenClosedTab"),
+    setSpace: (spaceId: string) => inv("cairn:setSpace", { spaceId }),
+    toggleMute: (tabId: string) => inv("cairn:toggleMute", { tabId }),
+    navigate: (input: string) => inv("cairn:navigate", { input }),
+    goBack: () => inv("cairn:goBack"), goForward: () => inv("cairn:goForward"), reload: () => inv("cairn:reload"), stop: () => inv("cairn:stop"),
+    openHome: (view?: string) => inv("cairn:openHome", { view }),
+    openOverlay: (kind: OverlayKind, anchor?: OverlayAnchor) => inv("cairn:openOverlay", { kind, anchor }),
+    closeOverlay: () => inv("cairn:closeOverlay"),
+    setTheme: (theme: ThemeChoice) => inv("cairn:setTheme", { theme }),
+    setZoom: (action: ZoomAction) => inv("cairn:setZoom", { action }),
+    toggleFullscreen: () => inv("cairn:toggleFullscreen"),
+    findInPage: (text: string, opts?: FindOptions) => inv("cairn:findInPage", { text, opts }),
+    stopFindInPage: () => inv("cairn:stopFindInPage"),
+    printPage: () => inv("cairn:printPage"),
+    openDevTools: () => inv("cairn:openDevTools"),
+    toggleHandOff: () => inv("cairn:toggleHandOff"),
+    openInSystemChrome: (url?: string) => inv("cairn:openInSystemChrome", { url }),
+    toggleBookmark: () => inv("cairn:toggleBookmark"),
+    getBookmarks: () => inv("cairn:getBookmarks"),
+    removeBookmark: (url: string) => inv("cairn:removeBookmark", { url }),
+    getHistory: (query?: string) => inv("cairn:getHistory", { query }),
+    clearHistory: () => inv("cairn:clearHistory"),
+    getDownloads: () => inv("cairn:getDownloads"),
+    openDownload: (id: string) => inv("cairn:openDownload", { id }),
+    showDownloadInFolder: (id: string) => inv("cairn:showDownloadInFolder", { id }),
+    windowAction: (action: WindowAction) => inv("cairn:windowAction", { action }),
+  }),
+);

@@ -2,58 +2,30 @@ import { chmodSync, existsSync, unlinkSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { dirname } from "node:path";
-import type {
-  ActivateTabParams,
-  ActivateTabResult,
-  BindTargetParams,
-  CloseSpaceParams,
-  CloseSpaceResult,
-  CloseTabParams,
-  CloseTabResult,
-  CreateTabParams,
-  CreateTabResult,
-  FocusWindowParams,
-  FocusWindowResult,
-  NewWindowParams,
-  OpenOverlayParams,
-  PingResult,
-  RpcErrorResponse,
-  RpcPushEvent,
-  RpcRequest,
-  RpcResponse,
-  SetHandOffParams,
-  SetSpaceStateParams,
-  SetThemeParams,
-  SetThemeResult,
-  ShellState,
-} from "./types.js";
+import type * as T from "./types.js";
 
 const MAX_LINE_BYTES = 4 * 1024 * 1024;
+const MAX_WRITE_BACKLOG = 16 * 1024 * 1024;
 
 export class ControlRpcError extends Error {
   readonly code: string;
-
-  constructor(code: string, message: string) {
-    super(message);
-    this.name = "ControlRpcError";
-    this.code = code;
-  }
+  constructor(code: string, message: string) { super(message); this.name = "ControlRpcError"; this.code = code; }
 }
 
 export interface ControlHandlers {
-  ping: () => Promise<PingResult> | PingResult;
-  getState: () => Promise<ShellState> | ShellState;
-  createTab: (params: CreateTabParams) => Promise<CreateTabResult> | CreateTabResult;
-  bindTarget: (params: BindTargetParams) => Promise<{ ok: true }> | { ok: true };
-  closeTab: (params: CloseTabParams) => Promise<CloseTabResult> | CloseTabResult;
-  activateTab: (params: ActivateTabParams) => Promise<ActivateTabResult> | ActivateTabResult;
-  focusWindow: (params: FocusWindowParams) => Promise<FocusWindowResult> | FocusWindowResult;
-  newWindow: (params: NewWindowParams) => Promise<CreateTabResult> | CreateTabResult;
-  setTheme: (params: SetThemeParams) => Promise<SetThemeResult> | SetThemeResult;
-  setSpaceState: (params: SetSpaceStateParams) => Promise<{ ok: true }> | { ok: true };
-  setHandOff: (params: SetHandOffParams) => Promise<{ ok: true }> | { ok: true };
-  closeSpace: (params: CloseSpaceParams) => Promise<CloseSpaceResult> | CloseSpaceResult;
-  openOverlay: (params: OpenOverlayParams) => Promise<{ ok: true }> | { ok: true };
+  ping: () => Promise<T.PingResult> | T.PingResult;
+  getState: () => Promise<T.ShellState> | T.ShellState;
+  createTab: (p: T.CreateTabParams) => Promise<T.CreateTabResult> | T.CreateTabResult;
+  bindTarget: (p: T.BindTargetParams) => Promise<{ ok: true }> | { ok: true };
+  closeTab: (p: T.CloseTabParams) => Promise<T.CloseTabResult> | T.CloseTabResult;
+  activateTab: (p: T.ActivateTabParams) => Promise<T.ActivateTabResult> | T.ActivateTabResult;
+  focusWindow: (p: T.FocusWindowParams) => Promise<T.FocusWindowResult> | T.FocusWindowResult;
+  newWindow: (p: T.NewWindowParams) => Promise<T.CreateTabResult> | T.CreateTabResult;
+  setTheme: (p: T.SetThemeParams) => Promise<T.SetThemeResult> | T.SetThemeResult;
+  setSpaceState: (p: T.SetSpaceStateParams) => Promise<{ ok: true }> | { ok: true };
+  setHandOff: (p: T.SetHandOffParams) => Promise<{ ok: true }> | { ok: true };
+  closeSpace: (p: T.CloseSpaceParams) => Promise<T.CloseSpaceResult> | T.CloseSpaceResult;
+  openOverlay: (p: T.OpenOverlayParams) => Promise<{ ok: true }> | { ok: true };
 }
 
 export class ControlServer {
@@ -62,38 +34,19 @@ export class ControlServer {
   private server: Server | null = null;
   private readonly clients = new Set<Socket>();
 
-  constructor(sockPath: string, handlers: ControlHandlers) {
-    this.sockPath = sockPath;
-    this.handlers = handlers;
-  }
+  constructor(sockPath: string, handlers: ControlHandlers) { this.sockPath = sockPath; this.handlers = handlers; }
 
   async start(): Promise<void> {
     if (this.server) return;
     await mkdir(dirname(this.sockPath), { recursive: true, mode: 0o700 });
-    if (existsSync(this.sockPath)) {
-      try {
-        unlinkSync(this.sockPath);
-      } catch {
-        // Ignore if another unlink raced.
-      }
-    }
-
+    try { if (existsSync(this.sockPath)) unlinkSync(this.sockPath); } catch { /* Unlink race. */ }
     const server = createServer((socket) => this.handleConnection(socket));
     this.server = server;
-
     await new Promise<void>((resolve, reject) => {
-      const onError = (err: Error) => {
-        server.off("listening", onListening);
-        reject(err);
-      };
+      const onError = (err: Error) => { server.off("listening", onListening); reject(err); };
       const onListening = () => {
         server.off("error", onError);
-        try {
-          chmodSync(this.sockPath, 0o600);
-          resolve();
-        } catch (err) {
-          reject(err);
-        }
+        try { chmodSync(this.sockPath, 0o600); resolve(); } catch (err) { reject(err); }
       };
       server.once("error", onError);
       server.once("listening", onListening);
@@ -102,145 +55,101 @@ export class ControlServer {
   }
 
   hasConnectedClients(): boolean {
-    for (const sock of this.clients) {
-      if (!sock.destroyed && sock.writable) return true;
-    }
+    for (const sock of this.clients) if (!sock.destroyed && sock.writable) return true;
     return false;
   }
 
   emitEvent(event: string, data: unknown): void {
-    const payload: RpcPushEvent = { event, data };
-    const line = `${JSON.stringify(payload)}\n`;
+    const line = `${JSON.stringify({ event, data })}\n`;
     for (const sock of this.clients) {
-      if (!sock.destroyed && sock.writable) {
-        try {
-          sock.write(line);
-        } catch {
-          // Ignore broken client pipes; close handler cleans up.
-        }
+      if (!sock.destroyed && sock.writable && sock.writableLength <= MAX_WRITE_BACKLOG) {
+        try { sock.write(line); } catch { /* Cleaned on close event. */ }
       }
     }
   }
 
   async close(): Promise<void> {
-    for (const sock of this.clients) {
-      try {
-        sock.destroy();
-      } catch {
-        // Ignore socket destroy errors.
-      }
-    }
+    for (const sock of this.clients) { try { sock.destroy(); } catch { /* Ignore destroy errors. */ } }
     this.clients.clear();
-
     const srv = this.server;
     this.server = null;
-    if (srv) {
-      await new Promise<void>((resolve) => {
-        srv.close(() => resolve());
-      });
-    }
-    if (existsSync(this.sockPath)) {
-      try {
-        unlinkSync(this.sockPath);
-      } catch {
-        // Ignore cleanup race.
-      }
-    }
+    if (srv) await new Promise<void>((resolve) => srv.close(() => resolve()));
+    try { if (existsSync(this.sockPath)) unlinkSync(this.sockPath); } catch { /* Cleanup race. */ }
   }
 
   private handleConnection(socket: Socket): void {
     this.clients.add(socket);
-    let buffer = "";
+    let chunks: Buffer[] = [];
+    let totalBytes = 0;
+    let closed = false;
 
-    socket.setEncoding("utf8");
-    socket.on("close", () => {
-      this.clients.delete(socket);
-    });
-    socket.on("error", () => {
-      this.clients.delete(socket);
-    });
-    socket.on("data", (chunk: string) => {
-      buffer += chunk;
-      if (Buffer.byteLength(buffer, "utf8") > MAX_LINE_BYTES) {
-        this.writeResponse(socket, {
-          id: null,
-          ok: false,
-          error: { code: "FRAME_TOO_LARGE", message: "NDJSON line exceeded 4 MiB limit" },
-        });
-        socket.destroy();
+    const failOversized = () => {
+      closed = true; chunks = []; totalBytes = 0;
+      const errLine = `${JSON.stringify({ id: null, ok: false, error: { code: "FRAME_TOO_LARGE", message: "NDJSON line exceeded 4 MiB limit" } })}\n`;
+      try {
+        if (!socket.destroyed && socket.writable) socket.end(errLine, () => socket.destroy());
+        else socket.destroy();
+      } catch { socket.destroy(); }
+    };
+
+    const drop = () => this.clients.delete(socket);
+    socket.on("close", drop);
+    socket.on("error", drop);
+    socket.on("data", (chunk: Buffer) => {
+      if (closed || chunk.length === 0) return;
+      if (!chunk.includes(0x0a)) {
+        chunks.push(chunk); totalBytes += chunk.length;
+        if (totalBytes > MAX_LINE_BYTES) failOversized();
         return;
       }
-
-      let newlineIdx = buffer.indexOf("\n");
-      while (newlineIdx !== -1) {
-        const rawLine = buffer.slice(0, newlineIdx).replace(/\r$/, "").trim();
-        buffer = buffer.slice(newlineIdx + 1);
-        if (rawLine.length > 0) {
-          void this.dispatchLine(socket, rawLine);
+      const buf = chunks.length > 0 ? Buffer.concat([...chunks, chunk], totalBytes + chunk.length) : chunk;
+      chunks = []; totalBytes = 0;
+      let offset = 0;
+      while (offset < buf.length) {
+        const nl = buf.indexOf(0x0a, offset);
+        if (nl === -1) {
+          const rem = buf.subarray(offset);
+          if (rem.length > MAX_LINE_BYTES) { failOversized(); return; }
+          chunks = [rem]; totalBytes = rem.length;
+          return;
         }
-        newlineIdx = buffer.indexOf("\n");
+        const end = nl > offset && buf[nl - 1] === 0x0d ? nl - 1 : nl;
+        if (end - offset > MAX_LINE_BYTES) { failOversized(); return; }
+        const line = buf.toString("utf8", offset, end).trim();
+        offset = nl + 1;
+        if (line.length > 0) this.dispatchLine(socket, line);
       }
     });
   }
 
-  private async dispatchLine(socket: Socket, rawLine: string): Promise<void> {
-    let parsed: Partial<RpcRequest>;
-    try {
-      parsed = JSON.parse(rawLine) as Partial<RpcRequest>;
-    } catch {
-      this.writeResponse(socket, {
-        id: null,
-        ok: false,
-        error: { code: "PARSE_ERROR", message: "Invalid JSON frame" },
-      });
-      return;
-    }
+  private dispatchLine(socket: Socket, rawLine: string): void {
+    let parsed: Partial<T.RpcRequest>;
+    try { parsed = JSON.parse(rawLine) as Partial<T.RpcRequest>; }
+    catch { this.writeResponse(socket, { id: null, ok: false, error: { code: "PARSE_ERROR", message: "Invalid JSON frame" } }); return; }
 
-    const id =
-      typeof parsed?.id === "number" || typeof parsed?.id === "string" ? parsed.id : null;
+    const id = typeof parsed?.id === "number" || typeof parsed?.id === "string" ? parsed.id : null;
     const method = typeof parsed?.method === "string" ? parsed.method : "";
-    const params =
-      parsed?.params && typeof parsed.params === "object" && !Array.isArray(parsed.params)
-        ? parsed.params
-        : {};
-
-    if (!method || !(method in this.handlers)) {
-      this.writeResponse(socket, {
-        id,
-        ok: false,
-        error: {
-          code: "METHOD_NOT_FOUND",
-          message: `Unknown RPC method: ${method || "<empty>"}`,
-        },
-      });
+    const params = parsed?.params && typeof parsed.params === "object" && !Array.isArray(parsed.params) ? parsed.params : {};
+    if (!method || !Object.hasOwn(this.handlers, method)) {
+      this.writeResponse(socket, { id, ok: false, error: { code: "METHOD_NOT_FOUND", message: `Unknown RPC method: ${method || "<empty>"}` } });
       return;
     }
-
+    const sendErr = (err: unknown) => {
+      const code = err instanceof ControlRpcError ? err.code : typeof (err as { code?: unknown })?.code === "string" ? (err as { code: string }).code : "INTERNAL_ERROR";
+      this.writeResponse(socket, { id, ok: false, error: { code, message: err instanceof Error ? err.message : String(err) } });
+    };
     try {
-      const fn = this.handlers[method as keyof ControlHandlers] as (
-        p: Record<string, unknown>,
-      ) => Promise<unknown> | unknown;
-      const result = await fn(params);
-      this.writeResponse(socket, { id, ok: true, result });
-    } catch (err) {
-      const code =
-        err instanceof ControlRpcError
-          ? err.code
-          : typeof (err as { code?: unknown })?.code === "string"
-            ? (err as { code: string }).code
-            : "INTERNAL_ERROR";
-      const message = err instanceof Error ? err.message : String(err);
-      const errResp: RpcErrorResponse = { id, ok: false, error: { code, message } };
-      this.writeResponse(socket, errResp);
-    }
+      const out = (this.handlers[method as keyof ControlHandlers] as (p: Record<string, unknown>) => Promise<unknown> | unknown)(params);
+      if (out && typeof (out as PromiseLike<unknown>).then === "function") {
+        void Promise.resolve(out).then((result) => this.writeResponse(socket, { id, ok: true, result }), sendErr);
+      } else {
+        this.writeResponse(socket, { id, ok: true, result: out });
+      }
+    } catch (err) { sendErr(err); }
   }
 
-  private writeResponse(socket: Socket, response: RpcResponse): void {
+  private writeResponse(socket: Socket, response: T.RpcResponse): void {
     if (socket.destroyed || !socket.writable) return;
-    try {
-      socket.write(`${JSON.stringify(response)}\n`);
-    } catch {
-      // Ignore write after close.
-    }
+    try { socket.write(`${JSON.stringify(response)}\n`); } catch { /* Write after close. */ }
   }
 }
