@@ -19,7 +19,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { LinuxBridge } from "./bridge.js";
-import { themeArguments } from "./assets.js";
+import { themeArguments, themeDirectory } from "./assets.js";
 import type { ResolvedTheme } from "./theme.js";
 
 export type ChromeChannel = "cft" | "chromium" | "system" | "none";
@@ -64,6 +64,16 @@ export function useBundledChrome(
 ): boolean {
   return (
     (env.CAIRN_USE_BUNDLED_CHROME ?? env.EGO_USE_BUNDLED_CHROME ?? "1") !== "0"
+  );
+}
+
+/** Force Cairn's bundled Chromium even when a newer system Chrome exists. */
+export function forceBundledChrome(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return (
+    (env.CAIRN_FORCE_BUNDLED_CHROME ?? env.EGO_FORCE_BUNDLED_CHROME ?? "0") ===
+    "1"
   );
 }
 
@@ -172,21 +182,32 @@ export function cftChromeCandidates(home: string = homedir()): string[] {
 }
 
 /**
- * Locate a browser: explicit env first, then Cairn's bundled Chromium,
- * then Chrome for Testing (only when CAIRN_PREFER_CFT=1), then system PATH
- * browsers, and finally Chrome for Testing cache as a fallback when no
- * system browser is available.
+ * Locate a browser in hybrid priority order:
+ * 1. Explicit `CAIRN_CHROME_BIN` / `EGO_CHROME_BIN` (always wins).
+ * 2. `CAIRN_FORCE_BUNDLED_CHROME=1` / `EGO_FORCE_BUNDLED_CHROME=1` -> bundled Chromium.
+ * 3. `CAIRN_PREFER_CFT=1` / `EGO_PREFER_CFT=1` -> Chrome for Testing cache.
+ * 4. Hybrid system vs bundled: if both exist and bundled has a known major
+ *    version, prefer system only when `systemMajor >= bundledMajor`; otherwise
+ *    return bundled Chromium so stale or unversioned system browsers cannot
+ *    downgrade the kernel.
+ * 5. Chrome for Testing cache as a last-resort fallback.
  */
 export function findChrome(
   env = process.env,
-  options: { home?: string; bundledChrome?: string | null } = {},
+  options: {
+    home?: string;
+    bundledChrome?: string | null;
+    detectMajor?: (binary: string) => number | null;
+  } = {},
 ): string | undefined {
   const explicit = explicitChromeBinary(env);
   if (explicit) return resolveExecutable(explicit, env);
-  const bundled = findBundledChrome(env, {
-    bundledChrome: options.bundledChrome,
-  });
-  if (bundled) return bundled;
+  if (forceBundledChrome(env)) {
+    const forcedBundled = findBundledChrome(env, {
+      bundledChrome: options.bundledChrome,
+    });
+    if (forcedBundled) return forcedBundled;
+  }
   const firstCft = () => {
     for (const candidate of cftChromeCandidates(options.home)) {
       if (isExecutable(candidate)) return candidate;
@@ -204,12 +225,33 @@ export function findChrome(
     "chromium-browser",
     "/snap/bin/chromium",
   ];
+  let system: string | undefined;
   for (const name of names) {
     const file = resolveExecutable(name, env);
-    if (file) return file;
+    if (file) {
+      system = file;
+      break;
+    }
   }
-  if (!preferCft(env)) return firstCft();
-  return undefined;
+  const bundled = findBundledChrome(env, {
+    bundledChrome: options.bundledChrome,
+  });
+  if (system && bundled) {
+    const getMajor =
+      options.detectMajor ??
+      ((bin: string) => detectChromeMajorVersion(bin)?.major ?? null);
+    const bundledMajor = getMajor(bundled);
+    if (bundledMajor !== null) {
+      const systemMajor = getMajor(system);
+      return systemMajor !== null && systemMajor >= bundledMajor
+        ? system
+        : bundled;
+    }
+    return system;
+  }
+  if (system) return system;
+  if (bundled) return bundled;
+  return firstCft();
 }
 
 /** Classify the binary so doctor can explain whether extension flags work. */
@@ -337,6 +379,7 @@ export interface ChromeVersionInfo {
 }
 
 const chromeVersionCache = new Map<string, ChromeVersionInfo>();
+const chromeVersionTextCache = new Map<string, string | null>();
 
 function parseChromeVersion(
   raw: string,
@@ -371,6 +414,7 @@ export function detectChromeMajorVersion(
     );
     if (parsed) {
       chromeVersionCache.set(executable, parsed);
+      chromeVersionTextCache.set(executable, parsed.version);
       return parsed;
     }
   } catch {
@@ -378,12 +422,14 @@ export function detectChromeMajorVersion(
   }
 
   let detected: ChromeVersionInfo = { major: null, version: null };
+  let versionText: string | null = null;
   try {
     const stdout = execFileSync(executable, ["--version"], {
       encoding: "utf8",
       timeout: 3000,
       stdio: ["ignore", "pipe", "ignore"],
     });
+    versionText = stdout.trim() || null;
     const parsed = parseChromeVersion(stdout, /(\d+(?:\.\d+)+)/);
     if (parsed) detected = parsed;
   } catch {
@@ -391,7 +437,15 @@ export function detectChromeMajorVersion(
   }
 
   chromeVersionCache.set(executable, detected);
+  chromeVersionTextCache.set(executable, versionText);
   return detected;
+}
+
+function detectChromeVersionText(executable: string): string | null {
+  if (!chromeVersionTextCache.has(executable)) {
+    detectChromeMajorVersion(executable);
+  }
+  return chromeVersionTextCache.get(executable) ?? null;
 }
 
 const PROFILE_META_FILE = ".cairn-chrome-profile.json";
@@ -835,6 +889,63 @@ export function resolveHeadless(env = process.env): boolean {
   );
 }
 
+/** Per-channel default profile directory name to prevent cross-channel profile clashes. */
+export function defaultProfileDirName(
+  headless: boolean,
+  executable: string,
+  versionText?: string | null,
+): string {
+  const base = headless ? "profile-headless" : "profile-headed";
+  if (isBundledChromeBinary(executable)) return `${base}-bundled`;
+  const channel = classifyChromeBinary(executable, versionText);
+  if (channel === "system") return `${base}-system`;
+  if (channel === "cft") return `${base}-cft`;
+  return base;
+}
+
+/**
+ * Environment variables for spawning Chrome. When declutter is enabled, fill
+ * missing Google API key placeholders with `"no"` so unbranded Chromium builds
+ * do not display the "Google API keys are missing" infobar.
+ */
+export function chromeSpawnEnv(
+  env: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
+  const next: NodeJS.ProcessEnv = { ...env };
+  if (!declutterEnabled(env)) return next;
+  if (next.GOOGLE_API_KEY === undefined) next.GOOGLE_API_KEY = "no";
+  if (next.GOOGLE_DEFAULT_CLIENT_ID === undefined)
+    next.GOOGLE_DEFAULT_CLIENT_ID = "no";
+  if (next.GOOGLE_DEFAULT_CLIENT_SECRET === undefined)
+    next.GOOGLE_DEFAULT_CLIENT_SECRET = "no";
+  return next;
+}
+
+/**
+ * Branded system Chrome >= 137 ignores `--load-extension`, so headed sessions
+ * load the theme extension via CDP `Extensions.loadUnpacked` after startup.
+ */
+export function shouldLoadThemeViaCdp(
+  headless: boolean,
+  channel: ChromeChannel,
+  major: number | null,
+): boolean {
+  return !headless && channel === "system" && (major === null || major >= 137);
+}
+
+/** Load an unpacked extension directory over the CDP pipe without failing launch on error. */
+export async function loadThemeViaCdp(
+  bridge: Pick<LinuxBridge, "call">,
+  directory: string,
+): Promise<boolean> {
+  try {
+    await bridge.call("Extensions.loadUnpacked", { path: directory });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function chromeArguments(
   profile: string,
   headless: boolean,
@@ -895,6 +1006,7 @@ export function chromeArguments(
       ? [
           "--disable-blink-features=AutomationControlled",
           "--window-size=1920,1080",
+          ...(declutterEnabled(env) ? ["--test-type"] : []),
         ]
       : []),
     ...resolveProxyArgs(env, detected),
@@ -946,6 +1058,10 @@ export async function launchChrome(
       "Chrome/Chromium not found; set EGO_CHROME_BIN to an executable path",
     );
   const headless = resolveHeadless(env);
+  const { major } = detectChromeMajorVersion(executable);
+  const versionText = detectChromeVersionText(executable);
+  const channel = classifyChromeBinary(executable, versionText);
+  const useCdpTheme = shouldLoadThemeViaCdp(headless, channel, major);
   const detected = needsProxyDetection(env)
     ? await detectLocalProxy(env)
     : undefined;
@@ -958,7 +1074,10 @@ export async function launchChrome(
   } else if (ephemeral) {
     profile = await mkdtemp(join(directory, "profile-"));
   } else {
-    profile = join(directory, headless ? "profile-headless" : "profile-headed");
+    profile = join(
+      directory,
+      defaultProfileDirName(headless, executable, versionText),
+    );
     await ensureCompatibleProfileDir(profile, executable);
     await clearStaleSingleton(profile);
   }
@@ -968,10 +1087,12 @@ export async function launchChrome(
   const child = spawn(
     executable,
     chromeArguments(profile, headless, env, detected, {
+      theme: useCdpTheme ? false : undefined,
       themeMode: options.themeMode,
     }),
     {
       stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
+      env: chromeSpawnEnv(env),
     },
   );
   let stderr = "";
@@ -1013,6 +1134,10 @@ export async function launchChrome(
     throw new Error(
       `Could not start sandboxed Chrome: ${error.message}. ${stderr}`,
     );
+  }
+  if (useCdpTheme) {
+    const dir = themeDirectory(env, undefined, options.themeMode);
+    if (dir) await loadThemeViaCdp(bridge, dir);
   }
   return {
     process: child,

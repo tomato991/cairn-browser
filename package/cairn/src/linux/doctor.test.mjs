@@ -43,6 +43,7 @@ async function makeDeps(overrides = {}, env = {}) {
     nodeVersion: "22.1.0",
     findChrome: () =>
       "/home/u/.cache/puppeteer/chrome/linux-152.0.7977.75/chrome-linux64/chrome",
+    findBundledChrome: () => undefined,
     chromeVersionText: () => "Google Chrome for Testing 152.0.7977.75",
     themeDir: () =>
       "/home/u/.cache/puppeteer/chrome/linux-152.0.7977.75/assets/chrome-theme",
@@ -164,7 +165,7 @@ test("runDoctor writes JSON only to stdout and exits 1 on failure", async () => 
   }
 });
 
-test("theme check loads with CfT and warns for official Chrome", async () => {
+test("theme check loads via CDP on official Chrome >= 137 and bundled fallback is reported when present", async () => {
   const cft = await collect({}, { DISPLAY: ":1" });
   const theme = cft.find((check) => check.name === "theme");
   assert.equal(theme.status, "ok");
@@ -176,21 +177,32 @@ test("theme check loads with CfT and warns for official Chrome", async () => {
   const official = await collect(
     {
       findChrome: () => "/usr/bin/google-chrome",
+      findBundledChrome: () => "/opt/cairn/chrome/chrome",
       chromeVersionText: () => "Google Chrome 158.0.8127.36",
     },
-    { DISPLAY: ":1" },
+    { EGO_CHROME_PROXY: "auto", DISPLAY: ":1" },
   );
-  const warn = official.find((check) => check.name === "theme");
-  assert.equal(warn.status, "warn");
-  assert.match(warn.detail, /official Chrome ignores --load-extension/);
+  const officialTheme = official.find((check) => check.name === "theme");
+  assert.equal(officialTheme.status, "ok");
   assert.match(
-    official.find((check) => check.name === "chrome-binary").detail,
-    /official Chrome/,
+    officialTheme.detail,
+    /theme extension will load via CDP Extensions\.loadUnpacked/,
   );
+  assert.deepEqual(summarizeDoctor(official, { strict: true }).summary, {
+    ok: 19,
+    warn: 0,
+    fail: 0,
+  });
+  const officialBinary = official.find(
+    (check) => check.name === "chrome-binary",
+  );
+  assert.match(officialBinary.detail, /official Chrome/);
+  assert.match(officialBinary.detail, /bundled fallback available/);
 
   const bundled = await collect(
     {
       findChrome: () => "/opt/cairn/chrome/chrome",
+      findBundledChrome: () => "/opt/cairn/chrome/chrome",
       chromeVersionText: () => "Chromium 141.0.7390.37",
     },
     { DISPLAY: ":1" },
@@ -198,6 +210,7 @@ test("theme check loads with CfT and warns for official Chrome", async () => {
   const bundledBinary = bundled.find((check) => check.name === "chrome-binary");
   assert.equal(bundledBinary.status, "ok");
   assert.match(bundledBinary.detail, /bundled Chromium/);
+  assert.doesNotMatch(bundledBinary.detail, /bundled fallback available/);
   const bundledTheme = bundled.find((check) => check.name === "theme");
   assert.equal(bundledTheme.status, "ok");
   assert.match(bundledTheme.detail, /theme extension will load/);
