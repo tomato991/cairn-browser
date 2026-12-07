@@ -20,10 +20,14 @@ import { LinuxBridge } from "./bridge.js";
 import {
   chromeArguments,
   classifyChromeBinary,
+  detectGtkFlag,
   findBundledChrome,
   findChrome,
+  findNativeShell,
   isBundledChromeBinary,
   proxyCandidates,
+  resolveHeadless,
+  type NativeShellPaths,
 } from "./launcher.js";
 import { themeDirectory, themeEnabled } from "./assets.js";
 import { hostDirectory } from "./client.js";
@@ -78,6 +82,7 @@ export type DoctorDependencies = {
   nodeVersion: string;
   findChrome: () => string | undefined;
   findBundledChrome?: () => string | undefined;
+  findNativeShell?: () => NativeShellPaths | null;
   chromeVersionText: (binary: string) => string | null;
   themeDir: () => string | undefined;
   probePipe: (binary: string) => Promise<{ ok: boolean; detail: string }>;
@@ -885,6 +890,36 @@ function checkBotInterstitialEscalation(): DoctorCheck {
   };
 }
 
+export function checkShellRuntime(
+  env: NodeJS.ProcessEnv = process.env,
+  findShell: () => NativeShellPaths | null = () => findNativeShell(env),
+): DoctorCheck {
+  const shell = findShell();
+  const gtkFlag = detectGtkFlag();
+  const explicit = (env.CAIRN_SHELL ?? env.EGO_SHELL)?.trim();
+  const normalizedExplicit = explicit?.toLowerCase();
+  const effectiveMode =
+    normalizedExplicit === "chrome" || normalizedExplicit === "native"
+      ? normalizedExplicit
+      : resolveHeadless(env)
+        ? "chrome"
+        : shell
+          ? "native"
+          : "chrome";
+  if (shell) {
+    return {
+      name: "shell-runtime",
+      status: "ok",
+      detail: `cairn-shell detected (${shell.binary}, app=${shell.appDir}, mode=${effectiveMode}${explicit ? ` via CAIRN_SHELL=${explicit}` : ""}, ${gtkFlag})`,
+    };
+  }
+  return {
+    name: "shell-runtime",
+    status: "ok",
+    detail: `cairn-shell not detected; falling back to Chrome (mode=${effectiveMode}${explicit ? ` via CAIRN_SHELL=${explicit}` : ""}, ${gtkFlag})`,
+  };
+}
+
 export async function collectDoctorChecks(
   overrides: Partial<DoctorDependencies> = {},
   env: NodeJS.ProcessEnv = overrides.env ?? process.env,
@@ -1072,6 +1107,12 @@ export async function collectDoctorChecks(
   checks.push(await checkExternalProc(deps.env));
   checks.push(checkDiffBaselineStore(deps.stateDir, deps.env));
   checks.push(checkBotInterstitialEscalation());
+  checks.push(
+    checkShellRuntime(
+      deps.env,
+      deps.findNativeShell ?? (() => findNativeShell(deps.env)),
+    ),
+  );
 
   return checks;
 }
@@ -1153,4 +1194,5 @@ export const DOCTOR_CHECK_NAMES = [
   "external-proc",
   "diff-baseline-store",
   "bot-interstitial-escalation",
+  "shell-runtime",
 ] as const;

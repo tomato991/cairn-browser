@@ -2,7 +2,13 @@
 // Modified for the Linux port in this fork; see NOTICE.
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createConnection } from "node:net";
-import { accessSync, constants, readdirSync, readFileSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  readdirSync,
+  readFileSync,
+} from "node:fs";
 import {
   access,
   chmod,
@@ -17,10 +23,16 @@ import {
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Readable, Writable } from "node:stream";
 import { LinuxBridge } from "./bridge.js";
-import { themeArguments, themeDirectory } from "./assets.js";
-import type { ResolvedTheme } from "./theme.js";
+import { homeUrl, themeArguments, themeDirectory } from "./assets.js";
+import {
+  preferredThemeMode,
+  resolveTheme,
+  type ResolvedTheme,
+} from "./theme.js";
+import { CAIRN_VERSION } from "../version.js";
 
 export type ChromeChannel = "cft" | "chromium" | "system" | "none";
 
@@ -270,6 +282,130 @@ export function classifyChromeBinary(
   return "system";
 }
 
+export type ShellEngine = "native" | "chrome";
+
+export interface NativeShellPaths {
+  binary: string;
+  appDir: string;
+}
+
+const GTK4_LIB_CANDIDATES = [
+  "/lib/x86_64-linux-gnu/libgtk-4.so.1",
+  "/usr/lib/x86_64-linux-gnu/libgtk-4.so.1",
+  "/lib/aarch64-linux-gnu/libgtk-4.so.1",
+  "/usr/lib/aarch64-linux-gnu/libgtk-4.so.1",
+  "/usr/lib/libgtk-4.so.1",
+];
+
+function cairnPackageRoot(moduleUrl: string | URL = import.meta.url): string {
+  let dir = dirname(fileURLToPath(moduleUrl));
+  for (let depth = 0; depth < 6; depth += 1) {
+    if (existsSync(join(dir, "package.json"))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return dirname(fileURLToPath(moduleUrl));
+}
+
+function isValidShellAppDir(dir: string): boolean {
+  return (
+    existsSync(join(dir, "main.cjs")) || existsSync(join(dir, "package.json"))
+  );
+}
+
+/**
+ * Locate Castlabs Electron and Cairn Native Shell app bundle.
+ * Setting `CAIRN_SHELL_BIN=""` or `CAIRN_SHELL_APP=""` explicitly disables discovery.
+ */
+export function findNativeShell(
+  env: NodeJS.ProcessEnv = process.env,
+  options: { home?: string; pkgRoot?: string } = {},
+): NativeShellPaths | null {
+  const pkgRoot = options.pkgRoot ?? cairnPackageRoot();
+  const home = options.home ?? homedir();
+
+  let binary: string | undefined;
+  if (env.CAIRN_SHELL_BIN !== undefined) {
+    const explicitBin = env.CAIRN_SHELL_BIN.trim();
+    if (!explicitBin) return null;
+    binary = resolveExecutable(explicitBin, env);
+    if (!binary) return null;
+  } else {
+    const cacheBase = join(home, ".cache", "cairn", "electron-shell");
+    const cachedBins: string[] = [join(cacheBase, "v45.5.0+wvcus", "electron")];
+    try {
+      const entries = readdirSync(cacheBase);
+      entries.sort(compareVersionDescending);
+      for (const entry of entries) {
+        const candidate = join(cacheBase, entry, "electron");
+        if (!cachedBins.includes(candidate)) cachedBins.push(candidate);
+      }
+    } catch {}
+    const binCandidates = [
+      "/opt/cairn/shell/electron",
+      join(pkgRoot, "..", "cairn-shell", "dist", "electron"),
+      ...cachedBins,
+    ];
+    for (const candidate of binCandidates) {
+      if (isExecutable(candidate)) {
+        binary = candidate;
+        break;
+      }
+    }
+  }
+  if (!binary) return null;
+
+  let appDir: string | undefined;
+  if (env.CAIRN_SHELL_APP !== undefined) {
+    const explicitApp = env.CAIRN_SHELL_APP.trim();
+    if (!explicitApp || !isValidShellAppDir(explicitApp)) return null;
+    appDir = explicitApp;
+  } else {
+    const appCandidates = [
+      "/opt/cairn/shell/app",
+      join(pkgRoot, "..", "cairn-shell", "dist"),
+    ];
+    for (const candidate of appCandidates) {
+      if (isValidShellAppDir(candidate)) {
+        appDir = candidate;
+        break;
+      }
+    }
+  }
+  if (!appDir) return null;
+
+  return { binary, appDir };
+}
+
+/**
+ * Resolve effective browser shell engine (`"native"` vs `"chrome"`).
+ * Precedence: explicit `opts.engine` > `CAIRN_SHELL` > headless defaults to
+ * `"chrome"` > headed with detected native shell > `"chrome"` fallback.
+ */
+export function resolveShellEngine(
+  env: NodeJS.ProcessEnv = process.env,
+  opts?: { headless?: boolean; engine?: string },
+): ShellEngine {
+  const explicitOpt = opts?.engine?.trim().toLowerCase();
+  if (explicitOpt === "chrome" || explicitOpt === "native") return explicitOpt;
+  const explicitEnv = (env.CAIRN_SHELL ?? env.EGO_SHELL)?.trim().toLowerCase();
+  if (explicitEnv === "chrome" || explicitEnv === "native") return explicitEnv;
+  const headless = opts?.headless ?? resolveHeadless(env);
+  if (headless) return "chrome";
+  if (findNativeShell(env)) return "native";
+  return "chrome";
+}
+
+/** Fast sync check for GTK4 vs GTK3 runtime flag without spawning subprocesses. */
+export function detectGtkFlag(
+  exists: (path: string) => boolean = existsSync,
+): "--gtk-version=4" | "--gtk-version=3" {
+  return GTK4_LIB_CANDIDATES.some((path) => exists(path))
+    ? "--gtk-version=4"
+    : "--gtk-version=3";
+}
+
 export interface ChromeInstance {
   process: ChildProcess;
   bridge: LinuxBridge;
@@ -278,6 +414,8 @@ export interface ChromeInstance {
   binary: string;
   /** Chrome user-data-dir path for this instance. */
   profileDir?: string;
+  shellMode?: ShellEngine;
+  shellSockPath?: string;
   close(): Promise<void>;
 }
 
@@ -894,7 +1032,11 @@ export function defaultProfileDirName(
   headless: boolean,
   executable: string,
   versionText?: string | null,
+  shellMode?: ShellEngine,
 ): string {
+  if (shellMode === "native") {
+    return headless ? "profile-headless-shell" : "profile-headed-shell";
+  }
   const base = headless ? "profile-headless" : "profile-headed";
   if (isBundledChromeBinary(executable)) return `${base}-bundled`;
   const channel = classifyChromeBinary(executable, versionText);
@@ -1043,58 +1185,22 @@ export async function clearStaleSingleton(profile: string): Promise<boolean> {
   return true;
 }
 
-export async function launchChrome(
-  directory: string,
-  env = process.env,
-  options: {
-    id?: string;
-    profileDir?: string;
-    themeMode?: ResolvedTheme;
-  } = {},
-): Promise<ChromeInstance> {
-  const executable = findChrome(env);
-  if (!executable)
-    throw new Error(
-      "Chrome/Chromium not found; set EGO_CHROME_BIN to an executable path",
-    );
-  const headless = resolveHeadless(env);
-  const { major } = detectChromeMajorVersion(executable);
-  const versionText = detectChromeVersionText(executable);
-  const channel = classifyChromeBinary(executable, versionText);
-  const useCdpTheme = shouldLoadThemeViaCdp(headless, channel, major);
-  const detected = needsProxyDetection(env)
-    ? await detectLocalProxy(env)
-    : undefined;
-  const ephemeral = !options.profileDir && env.EGO_CHROME_EPHEMERAL === "1";
-  let profile: string;
-  if (options.profileDir) {
-    profile = options.profileDir;
-    await mkdir(profile, { recursive: true, mode: 0o700 });
-    await clearStaleSingleton(profile);
-  } else if (ephemeral) {
-    profile = await mkdtemp(join(directory, "profile-"));
-  } else {
-    profile = join(
-      directory,
-      defaultProfileDirName(headless, executable, versionText),
-    );
-    await ensureCompatibleProfileDir(profile, executable);
-    await clearStaleSingleton(profile);
-  }
-  if (declutterEnabled(env)) {
-    await seedChromePreferences(profile, env);
-  }
-  const child = spawn(
-    executable,
-    chromeArguments(profile, headless, env, detected, {
-      theme: useCdpTheme ? false : undefined,
-      themeMode: options.themeMode,
-    }),
-    {
-      stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
-      env: chromeSpawnEnv(env),
-    },
-  );
+async function spawnBridgeProcess(opts: {
+  executable: string;
+  args: string[];
+  env: NodeJS.ProcessEnv;
+  profile: string;
+  ephemeral: boolean;
+  label: string;
+}): Promise<{
+  child: ChildProcess;
+  bridge: LinuxBridge;
+  close: () => Promise<void>;
+}> {
+  const child = spawn(opts.executable, opts.args, {
+    stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
+    env: opts.env,
+  });
   let stderr = "";
   child.stderr.on("data", (chunk) => {
     stderr = (stderr + chunk).slice(-2000);
@@ -1117,8 +1223,8 @@ export async function launchChrome(
           child.kill("SIGTERM");
         });
       }
-      if (ephemeral)
-        await rm(profile, {
+      if (opts.ephemeral)
+        await rm(opts.profile, {
           recursive: true,
           force: true,
           maxRetries: 5,
@@ -1126,15 +1232,144 @@ export async function launchChrome(
         });
     })());
   child.once("error", (error) => bridge.close(error));
-  child.once("exit", () => bridge.close(new Error(`Chrome exited. ${stderr}`)));
+  child.once("exit", () =>
+    bridge.close(new Error(`${opts.label} exited. ${stderr}`)),
+  );
   try {
     await bridge.call("Browser.getVersion");
-  } catch (error) {
+  } catch (error: any) {
     await close();
     throw new Error(
-      `Could not start sandboxed Chrome: ${error.message}. ${stderr}`,
+      `Could not start ${opts.label}: ${error.message}. ${stderr}`,
     );
   }
+  return { child, bridge, close };
+}
+
+export async function launchChrome(
+  directory: string,
+  env = process.env,
+  options: {
+    id?: string;
+    profileDir?: string;
+    themeMode?: ResolvedTheme;
+    engine?: string;
+  } = {},
+): Promise<ChromeInstance> {
+  const headless = resolveHeadless(env);
+  const shellMode = resolveShellEngine(env, {
+    headless,
+    engine: options.engine,
+  });
+  const ephemeral = !options.profileDir && env.EGO_CHROME_EPHEMERAL === "1";
+  const detected = needsProxyDetection(env)
+    ? await detectLocalProxy(env)
+    : undefined;
+
+  if (shellMode === "native") {
+    const shell = findNativeShell(env);
+    if (!shell) {
+      throw new Error(
+        "Cairn Native Shell not found; set CAIRN_SHELL_BIN/CAIRN_SHELL_APP or pass --engine=chrome",
+      );
+    }
+    const shellSockPath = join(directory, "shell-ctl.sock");
+    let profile: string;
+    if (options.profileDir) {
+      profile = options.profileDir;
+      await mkdir(profile, { recursive: true, mode: 0o700 });
+      await clearStaleSingleton(profile);
+    } else if (ephemeral) {
+      profile = await mkdtemp(join(directory, "profile-"));
+    } else {
+      profile = join(
+        directory,
+        defaultProfileDirName(headless, shell.binary, undefined, "native"),
+      );
+      await mkdir(profile, { recursive: true, mode: 0o700 });
+      await clearStaleSingleton(profile);
+    }
+    const resolvedTheme =
+      options.themeMode ?? resolveTheme(preferredThemeMode(env), env);
+    const resolvedHomeUrl = homeUrl(env) ?? "";
+    const args = [
+      shell.appDir,
+      "--remote-debugging-pipe",
+      "--ozone-platform-hint=auto",
+      detectGtkFlag(),
+      "--disable-blink-features=AutomationControlled",
+      `--user-data-dir=${profile}`,
+      ...resolveProxyArgs(env, detected),
+    ];
+    const spawnEnv: NodeJS.ProcessEnv = {
+      ...chromeSpawnEnv(env),
+      CAIRN_SHELL_SOCK: shellSockPath,
+      CAIRN_STATE_DIR: directory,
+      CAIRN_THEME: resolvedTheme,
+      CAIRN_HOME_URL: resolvedHomeUrl,
+      CAIRN_VERSION,
+      GOOGLE_API_KEY: env.GOOGLE_API_KEY ?? "no",
+      GOOGLE_DEFAULT_CLIENT_ID: env.GOOGLE_DEFAULT_CLIENT_ID ?? "no",
+      GOOGLE_DEFAULT_CLIENT_SECRET: env.GOOGLE_DEFAULT_CLIENT_SECRET ?? "no",
+    };
+    const { child, bridge, close } = await spawnBridgeProcess({
+      executable: shell.binary,
+      args,
+      env: spawnEnv,
+      profile,
+      ephemeral,
+      label: "Cairn Native Shell",
+    });
+    return {
+      process: child,
+      bridge,
+      headless,
+      binary: shell.binary,
+      profileDir: profile,
+      shellMode: "native",
+      shellSockPath,
+      close,
+    };
+  }
+
+  const executable = findChrome(env);
+  if (!executable)
+    throw new Error(
+      "Chrome/Chromium not found; set EGO_CHROME_BIN to an executable path",
+    );
+  const { major } = detectChromeMajorVersion(executable);
+  const versionText = detectChromeVersionText(executable);
+  const channel = classifyChromeBinary(executable, versionText);
+  const useCdpTheme = shouldLoadThemeViaCdp(headless, channel, major);
+  let profile: string;
+  if (options.profileDir) {
+    profile = options.profileDir;
+    await mkdir(profile, { recursive: true, mode: 0o700 });
+    await clearStaleSingleton(profile);
+  } else if (ephemeral) {
+    profile = await mkdtemp(join(directory, "profile-"));
+  } else {
+    profile = join(
+      directory,
+      defaultProfileDirName(headless, executable, versionText, "chrome"),
+    );
+    await ensureCompatibleProfileDir(profile, executable);
+    await clearStaleSingleton(profile);
+  }
+  if (declutterEnabled(env)) {
+    await seedChromePreferences(profile, env);
+  }
+  const { child, bridge, close } = await spawnBridgeProcess({
+    executable,
+    args: chromeArguments(profile, headless, env, detected, {
+      theme: useCdpTheme ? false : undefined,
+      themeMode: options.themeMode,
+    }),
+    env: chromeSpawnEnv(env),
+    profile,
+    ephemeral,
+    label: "sandboxed Chrome",
+  });
   if (useCdpTheme) {
     const dir = themeDirectory(env, undefined, options.themeMode);
     if (dir) await loadThemeViaCdp(bridge, dir);
@@ -1145,6 +1380,7 @@ export async function launchChrome(
     headless,
     binary: executable,
     profileDir: profile,
+    shellMode: "chrome",
     close,
   };
 }
