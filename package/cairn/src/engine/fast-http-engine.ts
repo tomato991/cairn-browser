@@ -1,22 +1,29 @@
 import { randomUUID } from "node:crypto";
-import type { CookieRecord } from "../linux/cookies.js";
-import {
-  originKey,
-  validateStorageState,
-  type StorageOrigin,
-  type StorageState,
-} from "../security/storage-state.js";
 import { CAIRN_VERSION } from "../version.js";
 import {
+  buildFilteredRequestHeaders,
   buildSnapshotResult,
+  closeContextPages,
+  createEmptySessionBundle,
+  extractSetCookieHeaders,
+  formatStoredResponseBody,
   hashText,
   INTERACTIVE_ROLES,
+  isLoopbackHost,
+  isRedirectStatus,
   matchPromptInjections,
   normalizeWhitespace,
+  parseSetCookieHeader,
   PASSWORD_AUTOCOMPLETE_RE,
+  readCappedResponseBody,
   resolveInputRole,
   resolveTargetNode,
+  SharedCookieJar,
+  SharedOriginStorage,
+  sliceNetworkEntries,
+  type StoredResponseBody,
 } from "./dom-shared.js";
+export { parseSetCookieHeader };
 import type {
   CairnEngine,
   CairnEngineContext,
@@ -150,20 +157,6 @@ export interface EscalationInput {
 // URL / SSRF Guard
 // ---------------------------------------------------------------------------
 
-function isLoopbackHost(host: string): boolean {
-  const clean = host.toLowerCase().replace(/^\[|\]$/g, "");
-  if (clean === "localhost" || clean === "::1" || clean === "0.0.0.0")
-    return true;
-  if (clean.startsWith("127.")) {
-    const parts = clean.split(".").map((p) => Number(p));
-    return (
-      parts.length === 4 &&
-      parts.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)
-    );
-  }
-  return false;
-}
-
 function isPrivateIpv4(host: string): boolean {
   const parts = host.split(".").map((p) => Number(p));
   if (
@@ -233,333 +226,6 @@ export function assertValidHttpUrl(
     }
   }
   return parsed;
-}
-
-// ---------------------------------------------------------------------------
-// Per-Context Cookie Jar & Origin Storage
-// ---------------------------------------------------------------------------
-
-function cookieKey(c: Pick<CookieRecord, "name" | "domain" | "path">): string {
-  return `${c.name}\0${c.domain.toLowerCase()}\0${c.path}`;
-}
-
-function defaultCookiePath(pathname: string): string {
-  if (!pathname || !pathname.startsWith("/")) return "/";
-  if (pathname === "/") return "/";
-  const idx = pathname.lastIndexOf("/");
-  if (idx <= 0) return "/";
-  return pathname.slice(0, idx);
-}
-
-function domainMatches(requestHost: string, cookieDomain: string): boolean {
-  const req = requestHost.toLowerCase();
-  const dom = cookieDomain.replace(/^\./, "").toLowerCase();
-  if (!dom) return false;
-  if (req === dom) return true;
-  return req.endsWith(`.${dom}`);
-}
-
-function pathMatches(requestPath: string, cookiePath: string): boolean {
-  if (requestPath === cookiePath) return true;
-  if (!requestPath.startsWith(cookiePath)) return false;
-  if (cookiePath.endsWith("/")) return true;
-  return requestPath.charAt(cookiePath.length) === "/";
-}
-
-/** Parse a single Set-Cookie header value relative to requestUrl. */
-export function parseSetCookieHeader(
-  headerValue: string,
-  requestUrl: URL,
-  nowMs = Date.now(),
-): { cookie?: CookieRecord; hostOnly?: boolean; deleteKey?: string } {
-  const parts = headerValue.split(";");
-  const nameValue = parts[0]?.trim() ?? "";
-  const eq = nameValue.indexOf("=");
-  if (eq <= 0) return {};
-  const name = nameValue.slice(0, eq).trim();
-  const value = nameValue.slice(eq + 1).trim();
-  if (!name) return {};
-
-  const requestHost = requestUrl.hostname.toLowerCase();
-  let domain = requestHost;
-  let hostOnly = true;
-  let path = defaultCookiePath(requestUrl.pathname);
-  let secure = false;
-  let httpOnly = false;
-  let sameSite: string | undefined;
-  let expires: number | undefined;
-  let maxAgeSeen = false;
-  let deleteRequested = false;
-
-  const nowSeconds = Math.floor(nowMs / 1000);
-
-  for (let i = 1; i < parts.length; i++) {
-    const attr = parts[i].trim();
-    if (!attr) continue;
-    const attrEq = attr.indexOf("=");
-    const attrName = (attrEq >= 0 ? attr.slice(0, attrEq) : attr)
-      .trim()
-      .toLowerCase();
-    const attrVal = attrEq >= 0 ? attr.slice(attrEq + 1).trim() : "";
-
-    if (attrName === "expires") {
-      if (!maxAgeSeen) {
-        const parsedMs = Date.parse(attrVal);
-        if (Number.isFinite(parsedMs)) {
-          const expSec = Math.floor(parsedMs / 1000);
-          if (expSec <= nowSeconds) deleteRequested = true;
-          else expires = expSec;
-        }
-      }
-    } else if (attrName === "max-age") {
-      const secs = Number.parseInt(attrVal, 10);
-      if (Number.isFinite(secs)) {
-        maxAgeSeen = true;
-        if (secs <= 0) {
-          deleteRequested = true;
-          expires = undefined;
-        } else {
-          expires = nowSeconds + secs;
-        }
-      }
-    } else if (attrName === "domain") {
-      const normalized = attrVal.replace(/^\./, "").toLowerCase();
-      if (!normalized || !domainMatches(requestHost, normalized)) {
-        return {}; // Reject invalid cross-domain cookie
-      }
-      domain = normalized;
-      hostOnly = false;
-    } else if (attrName === "path") {
-      path = attrVal.startsWith("/")
-        ? attrVal
-        : defaultCookiePath(requestUrl.pathname);
-    } else if (attrName === "secure") {
-      secure = true;
-    } else if (attrName === "httponly") {
-      httpOnly = true;
-    } else if (attrName === "samesite") {
-      const lower = attrVal.toLowerCase();
-      if (lower === "strict") sameSite = "Strict";
-      else if (lower === "lax") sameSite = "Lax";
-      else if (lower === "none") sameSite = "None";
-    }
-  }
-
-  if (name.startsWith("__Host-")) {
-    if (requestUrl.protocol !== "https:" || !secure || path !== "/") {
-      return {};
-    }
-    domain = requestHost;
-    hostOnly = true;
-  } else if (name.startsWith("__Secure-")) {
-    if (requestUrl.protocol !== "https:" || !secure) {
-      return {};
-    }
-  }
-
-  if (sameSite === "None" && !secure) {
-    return {};
-  }
-
-  if (deleteRequested) {
-    return { deleteKey: cookieKey({ name, domain, path }) };
-  }
-
-  const record: CookieRecord = {
-    name,
-    value,
-    domain,
-    path,
-    ...(expires !== undefined ? { expires } : {}),
-    ...(secure ? { secure: true } : {}),
-    ...(httpOnly ? { httpOnly: true } : {}),
-    ...(sameSite ? { sameSite } : {}),
-  };
-  return { cookie: record, hostOnly };
-}
-
-interface StoredCookie {
-  record: CookieRecord;
-  hostOnly: boolean;
-}
-
-class InMemoryCookieJar {
-  private cookies: Map<string, StoredCookie>;
-
-  constructor(initial?: Map<string, StoredCookie>) {
-    this.cookies = new Map();
-    if (initial) {
-      for (const [k, v] of initial) {
-        this.cookies.set(k, { record: { ...v.record }, hostOnly: v.hostOnly });
-      }
-    }
-  }
-
-  clone(): InMemoryCookieJar {
-    return new InMemoryCookieJar(this.cookies);
-  }
-
-  applySetCookies(
-    headers: string[],
-    requestUrl: URL,
-    nowMs = Date.now(),
-  ): void {
-    for (const raw of headers) {
-      const parsed = parseSetCookieHeader(raw, requestUrl, nowMs);
-      if (parsed.deleteKey) {
-        this.cookies.delete(parsed.deleteKey);
-      } else if (parsed.cookie) {
-        this.cookies.set(cookieKey(parsed.cookie), {
-          record: parsed.cookie,
-          hostOnly: parsed.hostOnly ?? true,
-        });
-      }
-    }
-  }
-
-  getHeaderForUrl(targetUrl: URL, nowMs = Date.now()): string {
-    const nowSeconds = Math.floor(nowMs / 1000);
-    const host = targetUrl.hostname.toLowerCase();
-    const path = targetUrl.pathname || "/";
-    const isHttps = targetUrl.protocol === "https:";
-    const matched: CookieRecord[] = [];
-
-    for (const [key, entry] of this.cookies) {
-      const cookie = entry.record;
-      if (cookie.expires !== undefined && cookie.expires <= nowSeconds) {
-        this.cookies.delete(key);
-        continue;
-      }
-      if (cookie.secure && !isHttps) continue;
-      if (entry.hostOnly) {
-        if (host !== cookie.domain.toLowerCase()) continue;
-      } else if (!domainMatches(host, cookie.domain)) {
-        continue;
-      }
-      if (!pathMatches(path, cookie.path)) continue;
-      matched.push(cookie);
-    }
-
-    matched.sort((a, b) => b.path.length - a.path.length);
-    return matched.map((c) => `${c.name}=${c.value}`).join("; ");
-  }
-
-  exportAll(nowMs = Date.now()): CookieRecord[] {
-    const nowSeconds = Math.floor(nowMs / 1000);
-    const result: CookieRecord[] = [];
-    for (const [key, entry] of this.cookies) {
-      const cookie = entry.record;
-      if (cookie.expires !== undefined && cookie.expires <= nowSeconds) {
-        this.cookies.delete(key);
-        continue;
-      }
-      result.push({ ...cookie });
-    }
-    return result;
-  }
-
-  importCookies(records: CookieRecord[], nowMs = Date.now()): void {
-    const nowSeconds = Math.floor(nowMs / 1000);
-    for (const c of records) {
-      if (
-        !c ||
-        typeof c.name !== "string" ||
-        !c.name ||
-        typeof c.value !== "string"
-      ) {
-        continue;
-      }
-      if (c.expires !== undefined && c.expires <= nowSeconds) continue;
-      const rawDomain = String(c.domain ?? "");
-      const hostOnly = !rawDomain.startsWith(".");
-      const domain = rawDomain.replace(/^\./, "").toLowerCase();
-      const path = String(c.path ?? "/") || "/";
-      const rec: CookieRecord = {
-        name: c.name,
-        value: c.value,
-        domain,
-        path,
-        ...(c.expires !== undefined ? { expires: c.expires } : {}),
-        ...(c.secure ? { secure: true } : {}),
-        ...(c.httpOnly ? { httpOnly: true } : {}),
-        ...(c.sameSite ? { sameSite: c.sameSite } : {}),
-        ...(c.partitionKey !== undefined
-          ? { partitionKey: c.partitionKey }
-          : {}),
-      };
-      this.cookies.set(cookieKey(rec), { record: rec, hostOnly });
-    }
-  }
-}
-
-class InMemoryOriginStorage {
-  private origins: Map<
-    string,
-    { local: Map<string, string>; session: Map<string, string> }
-  >;
-
-  constructor(
-    initial?: Map<
-      string,
-      { local: Map<string, string>; session: Map<string, string> }
-    >,
-  ) {
-    this.origins = new Map();
-    if (initial) {
-      for (const [origin, entry] of initial) {
-        this.origins.set(origin, {
-          local: new Map(entry.local),
-          session: new Map(entry.session),
-        });
-      }
-    }
-  }
-
-  clone(): InMemoryOriginStorage {
-    return new InMemoryOriginStorage(this.origins);
-  }
-
-  exportState(): StorageState {
-    const origins: StorageOrigin[] = [];
-    for (const [origin, entry] of this.origins) {
-      const item: StorageOrigin = {
-        origin,
-        localStorage: [...entry.local.entries()].map(([name, value]) => ({
-          name,
-          value,
-        })),
-      };
-      if (entry.session.size > 0) {
-        item.sessionStorage = [...entry.session.entries()].map(
-          ([name, value]) => ({
-            name,
-            value,
-          }),
-        );
-      }
-      origins.push(item);
-    }
-    return { version: 1, origins };
-  }
-
-  importState(rawState: unknown): void {
-    const { state } = validateStorageState(rawState);
-    if (!state) return;
-    for (const entry of state.origins) {
-      const key = originKey(entry.origin);
-      let bucket = this.origins.get(key);
-      if (!bucket) {
-        bucket = { local: new Map(), session: new Map() };
-        this.origins.set(key, bucket);
-      }
-      for (const item of entry.localStorage) {
-        bucket.local.set(item.name, item.value);
-      }
-      for (const item of entry.sessionStorage ?? []) {
-        bucket.session.set(item.name, item.value);
-      }
-    }
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1848,15 +1514,6 @@ function applyDraftOverlay(
 // FastHttpPage / FastHttpContext / FastHttpDomEngine
 // ---------------------------------------------------------------------------
 
-interface StoredResponseBody {
-  id: string;
-  mime?: string;
-  status?: number;
-  body: string;
-  bytes: number;
-  truncated: boolean;
-}
-
 interface ResolvedEngineOpts {
   userAgent: string;
   timeoutMs: number;
@@ -1872,8 +1529,8 @@ export class FastHttpPage implements CairnEnginePage {
   readonly capabilities: EngineCapabilities = FAST_HTTP_CAPABILITIES;
 
   private readonly context: FastHttpContext;
-  private readonly cookieJar: InMemoryCookieJar;
-  private readonly storage: InMemoryOriginStorage;
+  private readonly cookieJar: SharedCookieJar;
+  private readonly storage: SharedOriginStorage;
   private readonly engineOpts: ResolvedEngineOpts;
 
   private currentUrl = "about:blank";
@@ -1897,8 +1554,8 @@ export class FastHttpPage implements CairnEnginePage {
 
   constructor(
     context: FastHttpContext,
-    cookieJar: InMemoryCookieJar,
-    storage: InMemoryOriginStorage,
+    cookieJar: SharedCookieJar,
+    storage: SharedOriginStorage,
     engineOpts: ResolvedEngineOpts,
     id = `fast-page-${randomUUID().slice(0, 8)}`,
   ) {
@@ -1974,27 +1631,14 @@ export class FastHttpPage implements CairnEnginePage {
 
     while (true) {
       const sameOrigin = current.origin === initialOrigin;
-      const cookieHeader = this.cookieJar.getHeaderForUrl(current);
-      const reqHeaders: Record<string, string> = {
-        "user-agent": this.engineOpts.userAgent,
+      const reqHeaders = buildFilteredRequestHeaders({
+        userAgent: this.engineOpts.userAgent,
         accept:
           "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-      };
-      for (const [k, v] of Object.entries(opts?.headers ?? {})) {
-        const lower = k.toLowerCase();
-        if (
-          !sameOrigin &&
-          (lower === "cookie" ||
-            lower === "authorization" ||
-            lower === "proxy-authorization")
-        ) {
-          continue;
-        }
-        reqHeaders[lower] = v;
-      }
-      if (cookieHeader && !reqHeaders.cookie) {
-        reqHeaders.cookie = cookieHeader;
-      }
+        customHeaders: opts?.headers,
+        sameOrigin,
+        cookieHeader: this.cookieJar.getHeaderForUrl(current),
+      });
 
       const response = await this.engineOpts.fetchImpl(current.toString(), {
         method,
@@ -2003,25 +1647,13 @@ export class FastHttpPage implements CairnEnginePage {
         signal: AbortSignal.timeout(timeoutMs),
       });
 
-      const setCookies =
-        typeof response.headers.getSetCookie === "function"
-          ? response.headers.getSetCookie()
-          : response.headers.get("set-cookie")
-            ? [response.headers.get("set-cookie")!]
-            : [];
+      const setCookies = extractSetCookieHeaders(response.headers);
       if (setCookies.length > 0) {
         this.cookieJar.applySetCookies(setCookies, current);
       }
 
       const location = response.headers.get("location");
-      if (
-        location &&
-        (response.status === 301 ||
-          response.status === 302 ||
-          response.status === 303 ||
-          response.status === 307 ||
-          response.status === 308)
-      ) {
+      if (location && isRedirectStatus(response.status)) {
         if (redirects >= MAX_REDIRECTS) {
           throw new Error(`Exceeded maximum redirects (${MAX_REDIRECTS})`);
         }
@@ -2053,7 +1685,7 @@ export class FastHttpPage implements CairnEnginePage {
       break;
     }
 
-    const { bodyText, byteLength, truncated } = await this.readCappedBody(
+    const { bodyText, byteLength, truncated } = await readCappedResponseBody(
       finalResponse,
       maxBytes,
     );
@@ -2113,54 +1745,6 @@ export class FastHttpPage implements CairnEnginePage {
       elapsedMs,
       headers: respHeaders,
       ...(escalation.shouldEscalate ? { escalation } : {}),
-    };
-  }
-
-  private async readCappedBody(
-    response: Response,
-    maxBytes: number,
-  ): Promise<{ bodyText: string; byteLength: number; truncated: boolean }> {
-    if (!response.body) {
-      const txt = await response.text();
-      const buf = Buffer.from(txt, "utf8");
-      if (buf.byteLength <= maxBytes) {
-        return { bodyText: txt, byteLength: buf.byteLength, truncated: false };
-      }
-      return {
-        bodyText: buf.subarray(0, maxBytes).toString("utf8"),
-        byteLength: maxBytes,
-        truncated: true,
-      };
-    }
-
-    const reader = response.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    let truncated = false;
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value || value.byteLength === 0) continue;
-      if (total + value.byteLength > maxBytes) {
-        const remaining = maxBytes - total;
-        if (remaining > 0) {
-          chunks.push(value.subarray(0, remaining));
-          total += remaining;
-        }
-        truncated = true;
-        await reader.cancel().catch(() => {});
-        break;
-      }
-      chunks.push(value);
-      total += value.byteLength;
-    }
-
-    const merged = Buffer.concat(chunks, total);
-    return {
-      bodyText: merged.toString("utf8"),
-      byteLength: total,
-      truncated,
     };
   }
 
@@ -2339,10 +1923,7 @@ export class FastHttpPage implements CairnEnginePage {
   async network(opts?: {
     limit?: number;
   }): Promise<{ entries: EngineNetworkEntry[] }> {
-    const limit = opts?.limit ?? this.networkEntries.length;
-    return {
-      entries: this.networkEntries.slice(-limit).map((e) => ({ ...e })),
-    };
+    return sliceNetworkEntries(this.networkEntries, opts?.limit);
   }
 
   async responseBody(
@@ -2358,35 +1939,11 @@ export class FastHttpPage implements CairnEnginePage {
     bytes?: number;
     truncated?: boolean;
   }> {
-    const entry = this.responseBodies.get(id);
-    if (!entry) {
-      return { id };
-    }
-    const maxBytes = opts?.maxBytes ?? this.engineOpts.maxBytes;
-    const rawBuf = Buffer.from(entry.body, "utf8");
-    const sliced =
-      rawBuf.byteLength > maxBytes
-        ? rawBuf.subarray(0, maxBytes).toString("utf8")
-        : entry.body;
-    const truncated = entry.truncated || rawBuf.byteLength > maxBytes;
-    let json: unknown;
-    if (entry.mime?.includes("json")) {
-      try {
-        json = JSON.parse(sliced);
-      } catch {
-        // leave undefined
-      }
-    }
-    return {
-      id: entry.id,
-      mime: entry.mime,
-      status: entry.status,
-      body: sliced,
-      text: sliced,
-      ...(json !== undefined ? { json } : {}),
-      bytes: Math.min(entry.bytes, maxBytes),
-      truncated,
-    };
+    return formatStoredResponseBody(
+      id,
+      this.responseBodies.get(id),
+      opts?.maxBytes ?? this.engineOpts.maxBytes,
+    );
   }
 
   async inspectEscalation(): Promise<EscalationSentinelResult> {
@@ -2541,8 +2098,8 @@ export class FastHttpContext implements CairnEngineContext {
     deviceScaleFactor: number;
   };
 
-  private readonly cookieJar = new InMemoryCookieJar();
-  private readonly storage = new InMemoryOriginStorage();
+  private readonly cookieJar = new SharedCookieJar();
+  private readonly storage = new SharedOriginStorage();
   private readonly pages = new Map<string, FastHttpPage>();
   private readonly engineOpts: ResolvedEngineOpts;
 
@@ -2598,25 +2155,14 @@ export class FastHttpContext implements CairnEngineContext {
     if (page) {
       return page.dehydrate();
     }
-    return {
-      schemaVersion: "1.0",
+    return createEmptySessionBundle({
       sourceEngine: "fast-http",
-      timestampMs: Date.now(),
-      currentUrl: "about:blank",
-      ...(this.proxyBindingId ? { proxyBindingId: this.proxyBindingId } : {}),
-      historyStack: [],
-      viewport: {
-        ...this.viewport,
-        userAgent: this.engineOpts.userAgent,
-      },
-      cookies: this.cookieJar.exportAll(),
-      storage: this.storage.exportState(),
-      ephemeralDomDraft: {
-        scrollPosition: { x: 0, y: 0 },
-        dirtyInputs: [],
-      },
-      taintManifest: [],
-    };
+      proxyBindingId: this.proxyBindingId,
+      viewport: this.viewport,
+      userAgent: this.engineOpts.userAgent,
+      cookieJar: this.cookieJar,
+      storage: this.storage,
+    });
   }
 
   async importBundle(bundle: PortableSessionBundle): Promise<FastHttpPage> {
@@ -2626,10 +2172,7 @@ export class FastHttpContext implements CairnEngineContext {
   }
 
   async close(): Promise<void> {
-    for (const page of [...this.pages.values()]) {
-      await page.close();
-    }
-    this.pages.clear();
+    await closeContextPages(this.pages);
   }
 }
 
