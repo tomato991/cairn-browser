@@ -4046,7 +4046,16 @@ function buildGuestBootstrapSource(): string {
 
       case "flushObservers": {
         flushObservers();
-        return _JSON_stringify({ ok: true });
+        let hasPendingObservers = microtaskFlushQueued;
+        if (!hasPendingObservers) {
+          for (const obs of mutationObservers) {
+            if (obs._records.length > 0) {
+              hasPendingObservers = true;
+              break;
+            }
+          }
+        }
+        return _JSON_stringify({ ok: true, mutationCount, hasPendingObservers });
       }
 
       case "exportState": {
@@ -4512,6 +4521,18 @@ export interface WorkerForkSnapshot {
   executedScripts: ExecutedScriptEntry[];
 }
 
+interface SemanticTreeResult {
+  nodes: SemanticNode[];
+  cleanText: string;
+  hiddenTaintedText: string[];
+  taintFlags: TaintLabel[];
+  taintManifest: TaintManifestEntry[];
+  state: ExtractedDomState;
+  layout: LayoutComputationResult;
+  uidByCssPath: Map<string, string>;
+  cssPathByUid: Map<string, string>;
+}
+
 export class WorkerSpaDomSession {
   private readonly opts: WorkerInitOptions;
   private ctx: vm.Context | null = null;
@@ -4543,6 +4564,10 @@ export class WorkerSpaDomSession {
   private scriptTimedOut = false;
   private lastLayout: LayoutComputationResult | null = null;
   private lastExportedState: ExtractedDomState | null = null;
+  private lastBuiltTree: {
+    includeLayout: boolean;
+    result: SemanticTreeResult;
+  } | null = null;
   private executedScripts: ExecutedScriptEntry[] = [];
 
   constructor(opts: WorkerInitOptions) {
@@ -4668,7 +4693,7 @@ export class WorkerSpaDomSession {
           const handle = setTimeout(() => {
             this.activeTimers.delete(id);
             this.runTimer(id);
-            this.wake();
+            this.notifyActivityChange();
           }, delayMs);
           handle.unref();
           this.activeTimers.set(id, { handle, isInterval: false, isShort });
@@ -4683,7 +4708,7 @@ export class WorkerSpaDomSession {
           if (entry.isInterval) clearInterval(entry.handle);
           else clearTimeout(entry.handle);
           this.activeTimers.delete(id);
-          this.wake();
+          this.notifyActivityChange();
         }
         return null;
       }
@@ -4702,7 +4727,7 @@ export class WorkerSpaDomSession {
 
       case "notifyDynamicScript": {
         this.pendingDynamicScriptSignal = true;
-        this.wake();
+        this.notifyActivityChange();
         return null;
       }
 
@@ -4731,6 +4756,8 @@ export class WorkerSpaDomSession {
             };
           }
           if (this.ctx) {
+            this.lastBuiltTree = null;
+            this.lastExportedState = null;
             try {
               this.runDriver("resolveFetch", { reqId, res });
             } catch (err: unknown) {
@@ -4741,7 +4768,7 @@ export class WorkerSpaDomSession {
             }
           }
           this.activeFetches.delete(reqId);
-          this.wake();
+          this.notifyActivityChange();
         })();
         this.activeFetches.set(reqId, p);
         return null;
@@ -4768,6 +4795,10 @@ export class WorkerSpaDomSession {
       children: n.children.map(convert),
     });
     return computeStubFallbackLayout(convert(root), viewport);
+  }
+
+  private notifyActivityChange(): void {
+    this.wake();
   }
 
   private wake(): void {
@@ -4816,6 +4847,8 @@ export class WorkerSpaDomSession {
 
   private runTimer(id: number): void {
     if (!this.ctx) return;
+    this.lastBuiltTree = null;
+    this.lastExportedState = null;
     try {
       this.runDriver("fireTimer", { id });
     } catch (err: unknown) {
@@ -4913,6 +4946,7 @@ export class WorkerSpaDomSession {
     this.scriptTimedOut = false;
     this.lastLayout = null;
     this.lastExportedState = null;
+    this.lastBuiltTree = null;
     this.executedScripts = [];
     this.currentUrl = "about:blank";
     this.lastRawHtml = "";
@@ -4923,6 +4957,8 @@ export class WorkerSpaDomSession {
 
   dispose(): void {
     this.clearTimersAndFetches();
+    this.lastBuiltTree = null;
+    this.lastExportedState = null;
     if (this.bridgeTarget) {
       this.bridgeTarget.session = null;
       this.bridgeTarget = null;
@@ -4986,6 +5022,7 @@ export class WorkerSpaDomSession {
     this.scriptTimedOut = snap.scriptTimedOut;
     this.lastLayout = null;
     this.lastExportedState = null;
+    this.lastBuiltTree = null;
     this.executedScripts = snap.executedScripts.slice();
 
     this.runDriver("restoreForkState", snap.guestState);
@@ -5008,15 +5045,18 @@ export class WorkerSpaDomSession {
     });
   }
 
-  private bumpEpoch(): number {
+  private bumpEpoch(preExportedState?: ExtractedDomState): {
+    epoch: number;
+    built: SemanticTreeResult;
+  } {
     this.epoch += 1;
-    const snap = this.buildSemanticTree(true);
-    this.epochHistory.set(this.epoch, snap.nodes);
+    const built = this.buildSemanticTree(true, preExportedState);
+    this.epochHistory.set(this.epoch, built.nodes);
     if (this.epochHistory.size > MAX_EPOCH_HISTORY) {
       const oldest = this.epochHistory.keys().next().value;
       if (oldest !== undefined) this.epochHistory.delete(oldest);
     }
-    return this.epoch;
+    return { epoch: this.epoch, built };
   }
 
   private countShortTimers(): number {
@@ -5027,9 +5067,20 @@ export class WorkerSpaDomSession {
     return count;
   }
 
+  private hasPendingCausalRoots(rafFrames: number): boolean {
+    if (this.activeFetches.size > 0) return true;
+    if (this.countShortTimers() > 0) return true;
+    if (rafFrames < MAX_RAF_FRAMES_PER_SETTLE && this.activeRafIds.size > 0) {
+      return true;
+    }
+    return this.pendingDynamicScriptSignal;
+  }
+
   private async runDynamicScripts(hostFetch: HostFetchFn): Promise<void> {
     if (!this.pendingDynamicScriptSignal || !this.ctx) return;
     this.pendingDynamicScriptSignal = false;
+    this.lastBuiltTree = null;
+    this.lastExportedState = null;
     const dynamic = this.runDriver<
       Array<{ uid: string; src?: string; type: string; code: string }>
     >("pullDynamicScripts", null);
@@ -5098,6 +5149,7 @@ export class WorkerSpaDomSession {
     timersDrained: number;
     quietWindowMs: number;
   }> {
+    const strictWallClock = this.opts.strictQuiescenceWallClock === true;
     const start = performance.now();
     let rafFrames = 0;
     let timersDrained = 0;
@@ -5115,7 +5167,10 @@ export class WorkerSpaDomSession {
         };
       }
 
-      await this.runDynamicScripts(hostFetch);
+      if (this.pendingDynamicScriptSignal) {
+        await this.runDynamicScripts(hostFetch);
+        continue;
+      }
 
       // Flush up to MAX_RAF_FRAMES_PER_SETTLE animation frames
       if (this.activeRafIds.size > 0 && rafFrames < MAX_RAF_FRAMES_PER_SETTLE) {
@@ -5123,20 +5178,148 @@ export class WorkerSpaDomSession {
         this.activeRafIds.clear();
         rafFrames += 1;
         timersDrained += ids.length;
+        this.lastBuiltTree = null;
+        this.lastExportedState = null;
         try {
           this.runDriver("fireRaf", { ids });
-        } catch (err) {
+        } catch (err: unknown) {
           if (this.isTimeoutError(err)) this.scriptTimedOut = true;
           this.recordUncaughtInGuest(err);
         }
         continue;
       }
 
+      const pendingFetches = this.activeFetches.size;
+      const shortTimers = this.countShortTimers();
+      const pendingRaf =
+        rafFrames < MAX_RAF_FRAMES_PER_SETTLE ? this.activeRafIds.size : 0;
+
+      if (
+        pendingFetches > 0 ||
+        shortTimers > 0 ||
+        pendingRaf > 0 ||
+        this.pendingDynamicScriptSignal
+      ) {
+        const elapsed = performance.now() - start;
+        if (elapsed >= timeoutMs) {
+          const exported = this.runDriver<ExtractedDomState>(
+            "exportState",
+            null,
+          );
+          this.lastExportedState = exported;
+          return {
+            waitedMs: Math.round(elapsed),
+            pendingFetchesAtSettle: pendingFetches,
+            mutationsSettled:
+              Date.now() - exported.lastMutationAtMs >= windowMs,
+            softNavigated: exported.softNavigated,
+            reason: "timeout",
+            timersDrained,
+            quietWindowMs: windowMs,
+          };
+        }
+        if (pendingRaf > 0 || this.pendingDynamicScriptSignal) {
+          continue;
+        }
+        await this.waitTick(Math.max(1, timeoutMs - elapsed));
+        continue;
+      }
+
+      let beforeFlush: { mutationCount: number; hasPendingObservers: boolean };
       try {
-        this.runDriver("flushObservers", null);
-      } catch (err) {
+        beforeFlush = this.runDriver<{
+          mutationCount: number;
+          hasPendingObservers: boolean;
+        }>("flushObservers", null);
+      } catch (err: unknown) {
         if (this.isTimeoutError(err)) this.scriptTimedOut = true;
         this.recordUncaughtInGuest(err);
+        beforeFlush = { mutationCount: -1, hasPendingObservers: false };
+      }
+
+      if (
+        beforeFlush.hasPendingObservers ||
+        this.hasPendingCausalRoots(rafFrames)
+      ) {
+        if (performance.now() - start >= timeoutMs) {
+          const exported = this.runDriver<ExtractedDomState>(
+            "exportState",
+            null,
+          );
+          this.lastExportedState = exported;
+          return {
+            waitedMs: Math.round(performance.now() - start),
+            pendingFetchesAtSettle: this.activeFetches.size,
+            mutationsSettled:
+              Date.now() - exported.lastMutationAtMs >= windowMs,
+            softNavigated: exported.softNavigated,
+            reason: "timeout",
+            timersDrained,
+            quietWindowMs: windowMs,
+          };
+        }
+        continue;
+      }
+
+      if (!strictWallClock) {
+        // Double-drain microtasks + immediate ticks to catch chained continuations
+        await Promise.resolve();
+        await new Promise<void>((r) => setImmediate(r));
+        await Promise.resolve();
+        await new Promise<void>((r) => setImmediate(r));
+
+        if (this.scriptTimedOut) continue;
+        if (this.hasPendingCausalRoots(rafFrames)) {
+          if (performance.now() - start < timeoutMs) continue;
+        }
+
+        let afterFlush: { mutationCount: number; hasPendingObservers: boolean };
+        try {
+          afterFlush = this.runDriver<{
+            mutationCount: number;
+            hasPendingObservers: boolean;
+          }>("flushObservers", null);
+        } catch (err: unknown) {
+          if (this.isTimeoutError(err)) this.scriptTimedOut = true;
+          this.recordUncaughtInGuest(err);
+          afterFlush = { mutationCount: -2, hasPendingObservers: false };
+        }
+
+        const dirty =
+          afterFlush.hasPendingObservers ||
+          afterFlush.mutationCount !== beforeFlush.mutationCount ||
+          this.hasPendingCausalRoots(rafFrames);
+        const elapsed = performance.now() - start;
+        if (dirty) {
+          if (elapsed < timeoutMs) continue;
+          const exported = this.runDriver<ExtractedDomState>(
+            "exportState",
+            null,
+          );
+          this.lastExportedState = exported;
+          return {
+            waitedMs: Math.round(elapsed),
+            pendingFetchesAtSettle: this.activeFetches.size,
+            mutationsSettled:
+              Date.now() - exported.lastMutationAtMs >= windowMs,
+            softNavigated: exported.softNavigated,
+            reason: "timeout",
+            timersDrained,
+            quietWindowMs: windowMs,
+          };
+        }
+
+        const exported = this.runDriver<ExtractedDomState>("exportState", null);
+        this.lastExportedState = exported;
+        return {
+          waitedMs: Math.round(elapsed),
+          pendingFetchesAtSettle: 0,
+          mutationsSettled: true,
+          softNavigated: exported.softNavigated,
+          reason: "settled",
+          timersDrained,
+          quietWindowMs: windowMs,
+        };
       }
 
       const exported = this.runDriver<ExtractedDomState>("exportState", null);
@@ -5144,18 +5327,8 @@ export class WorkerSpaDomSession {
 
       const elapsed = performance.now() - start;
       const sinceMutation = Date.now() - exported.lastMutationAtMs;
-      const shortTimers = this.countShortTimers();
-      const pendingFetches = this.activeFetches.size;
-      const pendingRaf =
-        rafFrames < MAX_RAF_FRAMES_PER_SETTLE ? this.activeRafIds.size : 0;
 
-      if (
-        pendingFetches === 0 &&
-        shortTimers === 0 &&
-        pendingRaf === 0 &&
-        !this.pendingDynamicScriptSignal &&
-        sinceMutation >= windowMs
-      ) {
+      if (sinceMutation >= windowMs) {
         return {
           waitedMs: Math.round(elapsed),
           pendingFetchesAtSettle: 0,
@@ -5170,8 +5343,8 @@ export class WorkerSpaDomSession {
       if (elapsed >= timeoutMs) {
         return {
           waitedMs: Math.round(elapsed),
-          pendingFetchesAtSettle: pendingFetches,
-          mutationsSettled: sinceMutation >= windowMs,
+          pendingFetchesAtSettle: 0,
+          mutationsSettled: false,
           softNavigated: exported.softNavigated,
           reason: "timeout",
           timersDrained,
@@ -5179,16 +5352,16 @@ export class WorkerSpaDomSession {
         };
       }
 
-      const waitBudget =
-        pendingFetches === 0 && shortTimers === 0 && pendingRaf === 0
-          ? Math.max(1, Math.min(windowMs - sinceMutation, timeoutMs - elapsed))
-          : Math.max(2, Math.min(15, timeoutMs - elapsed));
-      await this.waitTick(waitBudget);
+      await this.waitTick(
+        Math.max(1, Math.min(windowMs - sinceMutation, timeoutMs - elapsed)),
+      );
     }
   }
 
   async preHydrate(payload: WorkerPreHydratePayload): Promise<void> {
     this.opts.viewport = { ...payload.viewport };
+    this.lastBuiltTree = null;
+    this.lastExportedState = null;
     this.runDriver("preHydrate", payload);
   }
 
@@ -5203,6 +5376,8 @@ export class WorkerSpaDomSession {
     this.extraTaintManifest = [];
     this.scriptTimedOut = false;
     this.lastLayout = null;
+    this.lastExportedState = null;
+    this.lastBuiltTree = null;
     this.executedScripts = [];
     this.currentUrl = payload.url;
     this.lastStatus = payload.status;
@@ -5317,8 +5492,8 @@ export class WorkerSpaDomSession {
       this.lastExportedState = state;
       this.currentUrl = state.url;
 
-      const epoch = this.bumpEpoch();
-      const escalation = this.evaluateRuntimeEscalation(state);
+      const { epoch, built } = this.bumpEpoch(state);
+      const escalation = this.evaluateRuntimeEscalation(state, built.nodes);
       const elapsedMs = Math.round((performance.now() - start) * 100) / 100;
 
       return {
@@ -5353,18 +5528,27 @@ export class WorkerSpaDomSession {
     }
   }
 
-  private buildSemanticTree(includeHiddenLayoutInfo: boolean): {
-    nodes: SemanticNode[];
-    cleanText: string;
-    hiddenTaintedText: string[];
-    taintFlags: TaintLabel[];
-    taintManifest: TaintManifestEntry[];
-    state: ExtractedDomState;
-    layout: LayoutComputationResult;
-    uidByCssPath: Map<string, string>;
-    cssPathByUid: Map<string, string>;
-  } {
-    const state = this.runDriver<ExtractedDomState>("exportState", null);
+  private buildSemanticTree(
+    includeHiddenLayoutInfo: boolean,
+    preExportedState?: ExtractedDomState,
+  ): SemanticTreeResult {
+    if (!preExportedState && this.lastBuiltTree) {
+      if (this.lastBuiltTree.includeLayout === includeHiddenLayoutInfo) {
+        return this.lastBuiltTree.result;
+      }
+      if (this.lastBuiltTree.includeLayout && !includeHiddenLayoutInfo) {
+        const strippedNodes = this.lastBuiltTree.result.nodes.map(
+          ({ boundingBox: _b, occluded: _o, occludedBy: _ob, ...rest }) => rest,
+        );
+        return {
+          ...this.lastBuiltTree.result,
+          nodes: strippedNodes,
+        };
+      }
+    }
+    const state =
+      preExportedState ??
+      this.runDriver<ExtractedDomState>("exportState", null);
     this.lastExportedState = state;
     const origin = this.safeOrigin(state.url);
 
@@ -5949,7 +6133,7 @@ export class WorkerSpaDomSession {
 
     if (state.root) inspect(state.root, false, undefined);
 
-    return {
+    const result: SemanticTreeResult = {
       nodes,
       cleanText: cleanTextSegments.join("\n"),
       hiddenTaintedText,
@@ -5960,6 +6144,8 @@ export class WorkerSpaDomSession {
       uidByCssPath,
       cssPathByUid,
     };
+    this.lastBuiltTree = { includeLayout: includeHiddenLayoutInfo, result };
+    return result;
   }
 
   private evaluateRuntimeEscalation(
@@ -6247,6 +6433,8 @@ export class WorkerSpaDomSession {
       }
 
       let res: { ok: boolean; detail?: string; navigateTo?: string };
+      this.lastBuiltTree = null;
+      this.lastExportedState = null;
       try {
         res = this.runDriver("performAct", { cmd, uid: targetUid });
       } catch (err) {
@@ -6298,8 +6486,8 @@ export class WorkerSpaDomSession {
         this.lastExportedState ??
         this.runDriver<ExtractedDomState>("exportState", null);
       this.currentUrl = state.url;
-      const epoch = this.bumpEpoch();
-      const escalation = this.evaluateRuntimeEscalation(state);
+      const { epoch, built: postBuilt } = this.bumpEpoch(state);
+      const escalation = this.evaluateRuntimeEscalation(state, postBuilt.nodes);
 
       return {
         ok: true,
@@ -6320,6 +6508,8 @@ export class WorkerSpaDomSession {
 
   evaluate<T = unknown>(expression: string, arg?: unknown): T {
     const res = this.runDriver<{ value: T }>("evaluate", { expression, arg });
+    this.lastBuiltTree = null;
+    this.lastExportedState = null;
     return res?.value as T;
   }
 
@@ -6359,11 +6549,13 @@ export class WorkerSpaDomSession {
   }
 
   replayDraft(payload: WorkerReplayDraftPayload): number {
+    this.lastBuiltTree = null;
+    this.lastExportedState = null;
     this.runDriver("replayDraft", { draft: payload.draft });
     if (payload.taintManifest?.length) {
       this.extraTaintManifest.push(...payload.taintManifest);
     }
-    return this.bumpEpoch();
+    return this.bumpEpoch().epoch;
   }
 
   inspectEscalation(): EscalationSentinelResult {

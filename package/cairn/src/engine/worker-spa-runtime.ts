@@ -1,3 +1,5 @@
+import { isMainThread, parentPort, threadId } from "node:worker_threads";
+import v8 from "node:v8";
 import {
   prewarmVmContextPool,
   WorkerSpaDomSession,
@@ -19,6 +21,7 @@ import type { EngineSnapshotOptions, SemanticActionCommand } from "./types.js";
 import { CAIRN_VERSION } from "../version.js";
 
 const DEFAULT_SLOT_ID = "main";
+const threadPort = !isMainThread ? parentPort : null;
 
 const WORKER_INTERACTIVE_ROLES = new Set([
   "link",
@@ -57,10 +60,27 @@ const pendingHostFetches = new Map<
 >();
 
 function getRssMb(): number {
+  if (threadPort) {
+    // Report per-thread V8 isolate footprint rather than shared host process RSS
+    const heap = v8.getHeapStatistics();
+    return (
+      Math.round(
+        ((heap.total_heap_size + heap.external_memory) / (1024 * 1024)) * 10,
+      ) / 10
+    );
+  }
   return Math.round((process.memoryUsage().rss / (1024 * 1024)) * 10) / 10;
 }
 
 function sendToHost(msg: WorkerToHostMessage): void {
+  if (threadPort) {
+    try {
+      threadPort.postMessage(msg);
+    } catch {
+      // ignore if thread port already closed
+    }
+    return;
+  }
   if (typeof process.send === "function" && process.connected) {
     try {
       process.send(msg);
@@ -317,7 +337,10 @@ async function handleCommand(cmd: WorkerCommandMessage): Promise<void> {
           result: { ok: true },
           rssMb: getRssMb(),
         });
-        setImmediate(() => process.exit(0));
+        setImmediate(() => {
+          threadPort?.close();
+          process.exit(0);
+        });
         return;
       }
 
@@ -346,7 +369,7 @@ async function handleCommand(cmd: WorkerCommandMessage): Promise<void> {
   }
 }
 
-process.on("message", (msg: HostToWorkerMessage) => {
+function onHostMessage(msg: HostToWorkerMessage): void {
   if (!msg || typeof msg !== "object") return;
   if (msg.type === "host_fetch_res") {
     const waiter = pendingHostFetches.get(msg.reqId);
@@ -359,23 +382,33 @@ process.on("message", (msg: HostToWorkerMessage) => {
   if (msg.type === "cmd") {
     void handleCommand(msg);
   }
-});
+}
 
-process.on("disconnect", () => {
-  rejectAllPendingFetches("IPC disconnected");
-  disposeAllSessions();
-  process.exit(0);
-});
+if (threadPort) {
+  threadPort.on("message", onHostMessage);
+  threadPort.on("close", () => {
+    rejectAllPendingFetches("Worker thread port closed");
+    disposeAllSessions();
+  });
+} else {
+  process.on("message", onHostMessage);
 
-process.on("uncaughtException", (err) => {
-  // Keep worker resilient unless fatal
-  if (err && /out of memory|allocation failed/i.test(err.message)) {
-    process.exit(137);
-  }
-});
+  process.on("disconnect", () => {
+    rejectAllPendingFetches("IPC disconnected");
+    disposeAllSessions();
+    process.exit(0);
+  });
+
+  process.on("uncaughtException", (err) => {
+    // Keep worker resilient unless fatal
+    if (err && /out of memory|allocation failed/i.test(err.message)) {
+      process.exit(137);
+    }
+  });
+}
 
 sendToHost({
   type: "ready",
-  pid: process.pid,
+  pid: threadPort ? threadId : process.pid,
   rssMb: getRssMb(),
 });

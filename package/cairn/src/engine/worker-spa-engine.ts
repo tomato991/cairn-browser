@@ -1,6 +1,7 @@
 import { fork, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
 import { normalizeCookieBundle, type CookieRecord } from "../linux/cookies.js";
 import {
   originKey,
@@ -76,8 +77,9 @@ const DEFAULT_RECYCLE_RSS_MB = 140;
 const DEFAULT_IDLE_WORKER_TTL_MS = 60_000;
 const DEFAULT_USER_AGENT = `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Cairn/${CAIRN_VERSION} WorkerSpa/1.0`;
 
-// Module-level child tracking so exit never leaks zombie workers
+// Module-level worker tracking so exit never leaks zombie workers
 const activeChildren = new Set<ChildProcess>();
+const activeThreads = new Set<Worker>();
 let exitHookRegistered = false;
 
 function ensureProcessExitCleanup(): void {
@@ -92,6 +94,14 @@ function ensureProcessExitCleanup(): void {
       }
     }
     activeChildren.clear();
+    for (const thread of activeThreads) {
+      try {
+        void thread.terminate();
+      } catch {
+        // ignore
+      }
+    }
+    activeThreads.clear();
   });
 }
 
@@ -421,8 +431,11 @@ interface QueuedRpc {
   reject: (err: Error) => void;
 }
 
+type WorkerHandle =
+  { mode: "process"; child: ChildProcess } | { mode: "thread"; thread: Worker };
+
 class PooledWorker {
-  readonly child: ChildProcess;
+  readonly handle: WorkerHandle;
   readonly pid: number;
   alive = true;
   ready = false;
@@ -431,6 +444,7 @@ class PooledWorker {
   idleTimer?: ReturnType<typeof setTimeout>;
   stderrTail = "";
 
+  private killedByHost = false;
   private nextCmdId = 1;
   private currentRpc: InFlightRpc | null = null;
   private readonly rpcQueue: QueuedRpc[] = [];
@@ -439,24 +453,36 @@ class PooledWorker {
   private readyReject?: (err: Error) => void;
   readonly readyPromise: Promise<void>;
 
-  constructor(child: ChildProcess) {
-    this.child = child;
-    this.pid = child.pid ?? -1;
-    activeChildren.add(child);
+  constructor(handle: WorkerHandle) {
+    this.handle = handle;
+    this.pid =
+      handle.mode === "process"
+        ? (handle.child.pid ?? -1)
+        : handle.thread.threadId;
+    if (handle.mode === "process") {
+      activeChildren.add(handle.child);
+    } else {
+      activeThreads.add(handle.thread);
+    }
 
     this.readyPromise = new Promise<void>((resolve, reject) => {
       this.readyResolve = resolve;
       this.readyReject = reject;
     });
 
-    child.stdout?.on("data", () => {
+    const stdout =
+      handle.mode === "process" ? handle.child.stdout : handle.thread.stdout;
+    const stderr =
+      handle.mode === "process" ? handle.child.stderr : handle.thread.stderr;
+
+    stdout?.on("data", () => {
       // Drain stdout to avoid pipe backpressure
     });
-    child.stderr?.on("data", (chunk: Buffer) => {
+    stderr?.on("data", (chunk: Buffer) => {
       this.stderrTail = (this.stderrTail + chunk.toString("utf8")).slice(-2048);
     });
 
-    child.on("message", (raw: WorkerToHostMessage) => {
+    const onMessage = (raw: WorkerToHostMessage) => {
       if (!raw || typeof raw !== "object") return;
       if (raw.type === "ready") {
         this.ready = true;
@@ -513,18 +539,24 @@ class PooledWorker {
         }
         this.pumpQueue();
       }
-    });
+    };
 
-    child.on("exit", (code, signal) => {
+    const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
       this.alive = false;
-      activeChildren.delete(child);
+      if (handle.mode === "process") {
+        activeChildren.delete(handle.child);
+      } else {
+        activeThreads.delete(handle.thread);
+      }
       if (this.idleTimer) {
         clearTimeout(this.idleTimer);
         this.idleTimer = undefined;
       }
       const err = new WorkerTerminatedError(
         `Worker pid=${this.pid} exited (code=${code ?? "null"}, signal=${signal ?? "null"})${this.stderrTail ? `: ${this.stderrTail.trim()}` : ""}`,
-        signal === "SIGKILL" ? "WORKER_KILLED" : "WORKER_CRASHED",
+        signal === "SIGKILL" || this.killedByHost
+          ? "WORKER_KILLED"
+          : "WORKER_CRASHED",
       );
       if (!this.ready) {
         this.readyReject?.(err);
@@ -536,16 +568,38 @@ class PooledWorker {
         rpc.reject(err);
       }
       this.rejectQueuedRpcs(err);
-    });
+    };
 
-    child.on("error", (err) => {
+    const onError = (err: Error) => {
       this.alive = false;
-      activeChildren.delete(child);
+      if (handle.mode === "process") {
+        activeChildren.delete(handle.child);
+      } else {
+        activeThreads.delete(handle.thread);
+      }
       if (!this.ready) {
         this.readyReject?.(err);
       }
       this.rejectQueuedRpcs(err);
-    });
+    };
+
+    if (handle.mode === "process") {
+      handle.child.on("message", onMessage);
+      handle.child.on("exit", (code, signal) => onExit(code, signal));
+      handle.child.on("error", onError);
+    } else {
+      handle.thread.on("message", onMessage);
+      handle.thread.on("exit", (code) => onExit(code, null));
+      handle.thread.on("error", onError);
+    }
+  }
+
+  onceExit(cb: () => void): void {
+    if (this.handle.mode === "process") {
+      this.handle.child.once("exit", cb);
+    } else {
+      this.handle.thread.once("exit", cb);
+    }
   }
 
   retainSlot(slotId: string): void {
@@ -612,9 +666,14 @@ class PooledWorker {
   }
 
   private send(msg: unknown): void {
-    if (!this.alive || !this.child.connected) return;
+    if (!this.alive) return;
     try {
-      this.child.send(msg as never);
+      if (this.handle.mode === "process") {
+        if (!this.handle.child.connected) return;
+        this.handle.child.send(msg as never);
+      } else {
+        this.handle.thread.postMessage(msg);
+      }
     } catch {
       // ignore if channel closed mid-flight
     }
@@ -656,17 +715,23 @@ class PooledWorker {
 
   kill(signal: NodeJS.Signals = "SIGKILL"): void {
     this.alive = false;
+    this.killedByHost = true;
     this.activeSlots.clear();
     if (this.idleTimer) {
       clearTimeout(this.idleTimer);
       this.idleTimer = undefined;
     }
     try {
-      this.child.kill(signal);
+      if (this.handle.mode === "process") {
+        this.handle.child.kill(signal);
+        activeChildren.delete(this.handle.child);
+      } else {
+        void this.handle.thread.terminate();
+        activeThreads.delete(this.handle.thread);
+      }
     } catch {
       // ignore
     }
-    activeChildren.delete(this.child);
     this.rejectQueuedRpcs(
       new WorkerTerminatedError(
         `Worker pid=${this.pid} killed`,
@@ -677,6 +742,7 @@ class PooledWorker {
 }
 
 export interface ResolvedWorkerSpaOpts {
+  isolationMode: "process" | "thread";
   poolSize: number;
   maxWorkers: number;
   maxOldSpaceMb: number;
@@ -684,6 +750,7 @@ export interface ResolvedWorkerSpaOpts {
   wallClockTimeoutMs: number;
   quiescenceWindowMs: number;
   quiescenceTimeoutMs: number;
+  strictQuiescenceWallClock: boolean;
   shortTimerThresholdMs: number;
   maxScripts: number;
   maxBytes: number;
@@ -731,6 +798,7 @@ export class WorkerPool {
       scriptTimeoutMs: this.opts.scriptTimeoutMs,
       quiescenceWindowMs: this.opts.quiescenceWindowMs,
       quiescenceTimeoutMs: this.opts.quiescenceTimeoutMs,
+      strictQuiescenceWallClock: this.opts.strictQuiescenceWallClock,
       shortTimerThresholdMs: this.opts.shortTimerThresholdMs,
       maxScripts: this.opts.maxScripts,
       userAgent: this.opts.userAgent,
@@ -741,21 +809,40 @@ export class WorkerPool {
 
   private spawnWorker(): Promise<PooledWorker> {
     this.totalSpawned += 1;
-    const child = fork(this.opts.workerScriptPath, [], {
-      execArgv: [
-        `--max-old-space-size=${this.opts.maxOldSpaceMb}`,
-        "--no-warnings",
-      ],
-      env: {
-        NODE_ENV: "production",
-        CAIRN_WORKER_SPA: "1",
-        TZ: process.env.TZ ?? "UTC",
-      },
-      stdio: ["ignore", "pipe", "pipe", "ipc"],
-    });
-    const worker = new PooledWorker(child);
+    let handle: WorkerHandle;
+    if (this.opts.isolationMode === "thread") {
+      const thread = new Worker(this.opts.workerScriptPath, {
+        execArgv: [],
+        resourceLimits: {
+          maxOldGenerationSizeMb: this.opts.maxOldSpaceMb,
+        },
+        env: {
+          NODE_ENV: "production",
+          CAIRN_WORKER_SPA: "1",
+          TZ: process.env.TZ ?? "UTC",
+        },
+        stdout: true,
+        stderr: true,
+      });
+      handle = { mode: "thread", thread };
+    } else {
+      const child = fork(this.opts.workerScriptPath, [], {
+        execArgv: [
+          `--max-old-space-size=${this.opts.maxOldSpaceMb}`,
+          "--no-warnings",
+        ],
+        env: {
+          NODE_ENV: "production",
+          CAIRN_WORKER_SPA: "1",
+          TZ: process.env.TZ ?? "UTC",
+        },
+        stdio: ["ignore", "pipe", "pipe", "ipc"],
+      });
+      handle = { mode: "process", child };
+    }
+    const worker = new PooledWorker(handle);
     this.allWorkers.add(worker);
-    child.once("exit", () => {
+    worker.onceExit(() => {
       this.allWorkers.delete(worker);
       const idx = this.idleWorkers.indexOf(worker);
       if (idx >= 0) this.idleWorkers.splice(idx, 1);
@@ -781,7 +868,7 @@ export class WorkerPool {
   ensureWarmPool(): void {
     if (this.disposed) return;
     while (
-      this.idleWorkers.length + this.warmingMap.size < this.opts.poolSize &&
+      this.allWorkers.size < this.opts.poolSize &&
       this.allWorkers.size < this.opts.maxWorkers
     ) {
       const p = this.spawnWorker();
@@ -952,7 +1039,7 @@ export class WorkerPool {
               resolve();
             }, 300);
             timer.unref();
-            w.child.once("exit", () => {
+            w.onceExit(() => {
               clearTimeout(timer);
               resolve();
             });
@@ -2401,7 +2488,9 @@ export class WorkerSpaEngine implements CairnEngine {
       ),
     );
 
+    const isolationMode = options.isolationMode ?? "process";
     this.opts = {
+      isolationMode,
       poolSize,
       maxWorkers,
       maxOldSpaceMb,
@@ -2412,6 +2501,7 @@ export class WorkerSpaEngine implements CairnEngine {
         options.quiescenceWindowMs ?? DEFAULT_QUIESCENCE_WINDOW_MS,
       quiescenceTimeoutMs:
         options.quiescenceTimeoutMs ?? DEFAULT_QUIESCENCE_TIMEOUT_MS,
+      strictQuiescenceWallClock: options.strictQuiescenceWallClock ?? false,
       shortTimerThresholdMs:
         options.shortTimerThresholdMs ?? DEFAULT_SHORT_TIMER_THRESHOLD_MS,
       maxScripts: options.maxScripts ?? DEFAULT_MAX_SCRIPTS,
@@ -2436,6 +2526,10 @@ export class WorkerSpaEngine implements CairnEngine {
       idleWorkerTtlMs: options.idleWorkerTtlMs ?? DEFAULT_IDLE_WORKER_TTL_MS,
     };
 
+    this.capabilities =
+      isolationMode === "thread"
+        ? { ...WORKER_SPA_CAPABILITIES, processIsolated: false }
+        : WORKER_SPA_CAPABILITIES;
     this.pool = new WorkerPool(this.opts);
   }
 
@@ -2458,7 +2552,7 @@ export class WorkerSpaEngine implements CairnEngine {
       Math.round((process.memoryUsage().rss / (1024 * 1024)) * 10) / 10;
     return {
       ok: true,
-      detail: `worker-spa ready (contexts=${this.contexts.size}, warm=${stats.warmCount}, active=${stats.totalActive}, avgWorkerRss=${stats.avgRssMb}MB)`,
+      detail: `worker-spa ready (mode=${this.opts.isolationMode}, contexts=${this.contexts.size}, warm=${stats.warmCount}, active=${stats.totalActive}, avgWorkerRss=${stats.avgRssMb}MB)`,
       estimatedMemoryMb: stats.avgRssMb > 0 ? stats.avgRssMb : hostRssMb,
     };
   }
