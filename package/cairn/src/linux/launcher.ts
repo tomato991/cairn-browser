@@ -274,7 +274,7 @@ export async function openChromeAppSocket(
   profileDir: string,
   binary: string,
   url: string,
-  timeoutMs = 30,
+  timeoutMs = 500,
 ): Promise<boolean> {
   if (!profileDir || !binary || !isSafeWindowUrl(url)) return false;
   let socketTarget: string;
