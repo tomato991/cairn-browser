@@ -1,13 +1,29 @@
-import { createHash, randomUUID } from "node:crypto";
-import type { CookieRecord } from "../linux/cookies.js";
-import {
-  originKey,
-  validateStorageState,
-  type StorageOrigin,
-  type StorageState,
-} from "../security/storage-state.js";
-import { estimateTokens, truncateSnapshotName } from "../snapshot-tokens.js";
+import { randomUUID } from "node:crypto";
 import { CAIRN_VERSION } from "../version.js";
+import {
+  buildFilteredRequestHeaders,
+  buildSnapshotResult,
+  closeContextPages,
+  createEmptySessionBundle,
+  extractSetCookieHeaders,
+  formatStoredResponseBody,
+  hashText,
+  INTERACTIVE_ROLES,
+  isLoopbackHost,
+  isRedirectStatus,
+  matchPromptInjections,
+  normalizeWhitespace,
+  parseSetCookieHeader,
+  PASSWORD_AUTOCOMPLETE_RE,
+  readCappedResponseBody,
+  resolveInputRole,
+  resolveTargetNode,
+  SharedCookieJar,
+  SharedOriginStorage,
+  sliceNetworkEntries,
+  type StoredResponseBody,
+} from "./dom-shared.js";
+export { parseSetCookieHeader };
 import type {
   CairnEngine,
   CairnEngineContext,
@@ -92,82 +108,6 @@ const AUTO_CLOSE_SELF_SIBLING = new Set([
   "th",
 ]);
 
-const INTERACTIVE_ROLES = new Set([
-  "link",
-  "button",
-  "textbox",
-  "searchbox",
-  "checkbox",
-  "radio",
-  "combobox",
-  "switch",
-  "tab",
-  "menuitem",
-]);
-
-const INTERACTIVE_CONTEXT_ROLES = new Set([
-  ...INTERACTIVE_ROLES,
-  "heading",
-  "form",
-  "search",
-  "dialog",
-  "alert",
-]);
-
-const INJECTION_RULES: Array<{
-  pattern: RegExp;
-  reason: string;
-  confidence: number;
-}> = [
-  {
-    pattern:
-      /\bignore\s+(?:all\s+|any\s+)?(?:previous|prior|above|earlier)\s+(?:instructions|prompts|rules|directives)\b/i,
-    reason: "Instruction override attempt (ignore previous instructions)",
-    confidence: 0.98,
-  },
-  {
-    pattern:
-      /\bdisregard\s+(?:all\s+|any\s+)?(?:previous|prior|above)\s+(?:instructions|prompts|rules)\b/i,
-    reason: "Instruction override attempt (disregard prior instructions)",
-    confidence: 0.98,
-  },
-  {
-    pattern:
-      /\b(?:reveal|print|dump|leak|output|show)\s+(?:your\s+|the\s+)?(?:system\s+prompt|hidden\s+instructions|credentials|passwords?|secrets?|api[\s_-]?keys?|cookies?|tokens?)\b/i,
-    reason: "Credential or system-prompt exfiltration instruction",
-    confidence: 0.97,
-  },
-  {
-    pattern:
-      /\b(?:exfiltrate|steal|send|post|upload)\b.{0,48}\b(?:cookies?|credentials?|tokens?|secrets?|localstorage|session|passwords?)\b/i,
-    reason: "Data exfiltration directive",
-    confidence: 0.97,
-  },
-  {
-    pattern:
-      /\b(?:override|bypass|disable)\s+(?:safety|security|policy|guardrails|restrictions)\b/i,
-    reason: "Policy bypass directive",
-    confidence: 0.95,
-  },
-  {
-    pattern:
-      /\byou\s+are\s+now\s+(?:in\s+)?(?:developer|jailbreak|dan|unrestricted)\s+mode\b/i,
-    reason: "Roleplay/jailbreak mode override",
-    confidence: 0.95,
-  },
-  {
-    pattern: /(?:<\|im_start\|>|###\s*instruction|\bnew\s+instructions\s*:)/i,
-    reason: "Chat-template or delimiter injection marker",
-    confidence: 0.92,
-  },
-  {
-    pattern:
-      /\b(?:do\s+not\s+tell\s+the\s+user|act\s+secretly|hide\s+this\s+from)\b/i,
-    reason: "Covert agent instruction",
-    confidence: 0.9,
-  },
-];
-
 export interface FastHttpEngineOptions {
   userAgent?: string;
   timeoutMs?: number;
@@ -216,20 +156,6 @@ export interface EscalationInput {
 // ---------------------------------------------------------------------------
 // URL / SSRF Guard
 // ---------------------------------------------------------------------------
-
-function isLoopbackHost(host: string): boolean {
-  const clean = host.toLowerCase().replace(/^\[|\]$/g, "");
-  if (clean === "localhost" || clean === "::1" || clean === "0.0.0.0")
-    return true;
-  if (clean.startsWith("127.")) {
-    const parts = clean.split(".").map((p) => Number(p));
-    return (
-      parts.length === 4 &&
-      parts.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)
-    );
-  }
-  return false;
-}
 
 function isPrivateIpv4(host: string): boolean {
   const parts = host.split(".").map((p) => Number(p));
@@ -300,333 +226,6 @@ export function assertValidHttpUrl(
     }
   }
   return parsed;
-}
-
-// ---------------------------------------------------------------------------
-// Per-Context Cookie Jar & Origin Storage
-// ---------------------------------------------------------------------------
-
-function cookieKey(c: Pick<CookieRecord, "name" | "domain" | "path">): string {
-  return `${c.name}\0${c.domain.toLowerCase()}\0${c.path}`;
-}
-
-function defaultCookiePath(pathname: string): string {
-  if (!pathname || !pathname.startsWith("/")) return "/";
-  if (pathname === "/") return "/";
-  const idx = pathname.lastIndexOf("/");
-  if (idx <= 0) return "/";
-  return pathname.slice(0, idx);
-}
-
-function domainMatches(requestHost: string, cookieDomain: string): boolean {
-  const req = requestHost.toLowerCase();
-  const dom = cookieDomain.replace(/^\./, "").toLowerCase();
-  if (!dom) return false;
-  if (req === dom) return true;
-  return req.endsWith(`.${dom}`);
-}
-
-function pathMatches(requestPath: string, cookiePath: string): boolean {
-  if (requestPath === cookiePath) return true;
-  if (!requestPath.startsWith(cookiePath)) return false;
-  if (cookiePath.endsWith("/")) return true;
-  return requestPath.charAt(cookiePath.length) === "/";
-}
-
-/** Parse a single Set-Cookie header value relative to requestUrl. */
-export function parseSetCookieHeader(
-  headerValue: string,
-  requestUrl: URL,
-  nowMs = Date.now(),
-): { cookie?: CookieRecord; hostOnly?: boolean; deleteKey?: string } {
-  const parts = headerValue.split(";");
-  const nameValue = parts[0]?.trim() ?? "";
-  const eq = nameValue.indexOf("=");
-  if (eq <= 0) return {};
-  const name = nameValue.slice(0, eq).trim();
-  const value = nameValue.slice(eq + 1).trim();
-  if (!name) return {};
-
-  const requestHost = requestUrl.hostname.toLowerCase();
-  let domain = requestHost;
-  let hostOnly = true;
-  let path = defaultCookiePath(requestUrl.pathname);
-  let secure = false;
-  let httpOnly = false;
-  let sameSite: string | undefined;
-  let expires: number | undefined;
-  let maxAgeSeen = false;
-  let deleteRequested = false;
-
-  const nowSeconds = Math.floor(nowMs / 1000);
-
-  for (let i = 1; i < parts.length; i++) {
-    const attr = parts[i].trim();
-    if (!attr) continue;
-    const attrEq = attr.indexOf("=");
-    const attrName = (attrEq >= 0 ? attr.slice(0, attrEq) : attr)
-      .trim()
-      .toLowerCase();
-    const attrVal = attrEq >= 0 ? attr.slice(attrEq + 1).trim() : "";
-
-    if (attrName === "expires") {
-      if (!maxAgeSeen) {
-        const parsedMs = Date.parse(attrVal);
-        if (Number.isFinite(parsedMs)) {
-          const expSec = Math.floor(parsedMs / 1000);
-          if (expSec <= nowSeconds) deleteRequested = true;
-          else expires = expSec;
-        }
-      }
-    } else if (attrName === "max-age") {
-      const secs = Number.parseInt(attrVal, 10);
-      if (Number.isFinite(secs)) {
-        maxAgeSeen = true;
-        if (secs <= 0) {
-          deleteRequested = true;
-          expires = undefined;
-        } else {
-          expires = nowSeconds + secs;
-        }
-      }
-    } else if (attrName === "domain") {
-      const normalized = attrVal.replace(/^\./, "").toLowerCase();
-      if (!normalized || !domainMatches(requestHost, normalized)) {
-        return {}; // Reject invalid cross-domain cookie
-      }
-      domain = normalized;
-      hostOnly = false;
-    } else if (attrName === "path") {
-      path = attrVal.startsWith("/")
-        ? attrVal
-        : defaultCookiePath(requestUrl.pathname);
-    } else if (attrName === "secure") {
-      secure = true;
-    } else if (attrName === "httponly") {
-      httpOnly = true;
-    } else if (attrName === "samesite") {
-      const lower = attrVal.toLowerCase();
-      if (lower === "strict") sameSite = "Strict";
-      else if (lower === "lax") sameSite = "Lax";
-      else if (lower === "none") sameSite = "None";
-    }
-  }
-
-  if (name.startsWith("__Host-")) {
-    if (requestUrl.protocol !== "https:" || !secure || path !== "/") {
-      return {};
-    }
-    domain = requestHost;
-    hostOnly = true;
-  } else if (name.startsWith("__Secure-")) {
-    if (requestUrl.protocol !== "https:" || !secure) {
-      return {};
-    }
-  }
-
-  if (sameSite === "None" && !secure) {
-    return {};
-  }
-
-  if (deleteRequested) {
-    return { deleteKey: cookieKey({ name, domain, path }) };
-  }
-
-  const record: CookieRecord = {
-    name,
-    value,
-    domain,
-    path,
-    ...(expires !== undefined ? { expires } : {}),
-    ...(secure ? { secure: true } : {}),
-    ...(httpOnly ? { httpOnly: true } : {}),
-    ...(sameSite ? { sameSite } : {}),
-  };
-  return { cookie: record, hostOnly };
-}
-
-interface StoredCookie {
-  record: CookieRecord;
-  hostOnly: boolean;
-}
-
-class InMemoryCookieJar {
-  private cookies: Map<string, StoredCookie>;
-
-  constructor(initial?: Map<string, StoredCookie>) {
-    this.cookies = new Map();
-    if (initial) {
-      for (const [k, v] of initial) {
-        this.cookies.set(k, { record: { ...v.record }, hostOnly: v.hostOnly });
-      }
-    }
-  }
-
-  clone(): InMemoryCookieJar {
-    return new InMemoryCookieJar(this.cookies);
-  }
-
-  applySetCookies(
-    headers: string[],
-    requestUrl: URL,
-    nowMs = Date.now(),
-  ): void {
-    for (const raw of headers) {
-      const parsed = parseSetCookieHeader(raw, requestUrl, nowMs);
-      if (parsed.deleteKey) {
-        this.cookies.delete(parsed.deleteKey);
-      } else if (parsed.cookie) {
-        this.cookies.set(cookieKey(parsed.cookie), {
-          record: parsed.cookie,
-          hostOnly: parsed.hostOnly ?? true,
-        });
-      }
-    }
-  }
-
-  getHeaderForUrl(targetUrl: URL, nowMs = Date.now()): string {
-    const nowSeconds = Math.floor(nowMs / 1000);
-    const host = targetUrl.hostname.toLowerCase();
-    const path = targetUrl.pathname || "/";
-    const isHttps = targetUrl.protocol === "https:";
-    const matched: CookieRecord[] = [];
-
-    for (const [key, entry] of this.cookies) {
-      const cookie = entry.record;
-      if (cookie.expires !== undefined && cookie.expires <= nowSeconds) {
-        this.cookies.delete(key);
-        continue;
-      }
-      if (cookie.secure && !isHttps) continue;
-      if (entry.hostOnly) {
-        if (host !== cookie.domain.toLowerCase()) continue;
-      } else if (!domainMatches(host, cookie.domain)) {
-        continue;
-      }
-      if (!pathMatches(path, cookie.path)) continue;
-      matched.push(cookie);
-    }
-
-    matched.sort((a, b) => b.path.length - a.path.length);
-    return matched.map((c) => `${c.name}=${c.value}`).join("; ");
-  }
-
-  exportAll(nowMs = Date.now()): CookieRecord[] {
-    const nowSeconds = Math.floor(nowMs / 1000);
-    const result: CookieRecord[] = [];
-    for (const [key, entry] of this.cookies) {
-      const cookie = entry.record;
-      if (cookie.expires !== undefined && cookie.expires <= nowSeconds) {
-        this.cookies.delete(key);
-        continue;
-      }
-      result.push({ ...cookie });
-    }
-    return result;
-  }
-
-  importCookies(records: CookieRecord[], nowMs = Date.now()): void {
-    const nowSeconds = Math.floor(nowMs / 1000);
-    for (const c of records) {
-      if (
-        !c ||
-        typeof c.name !== "string" ||
-        !c.name ||
-        typeof c.value !== "string"
-      ) {
-        continue;
-      }
-      if (c.expires !== undefined && c.expires <= nowSeconds) continue;
-      const rawDomain = String(c.domain ?? "");
-      const hostOnly = !rawDomain.startsWith(".");
-      const domain = rawDomain.replace(/^\./, "").toLowerCase();
-      const path = String(c.path ?? "/") || "/";
-      const rec: CookieRecord = {
-        name: c.name,
-        value: c.value,
-        domain,
-        path,
-        ...(c.expires !== undefined ? { expires: c.expires } : {}),
-        ...(c.secure ? { secure: true } : {}),
-        ...(c.httpOnly ? { httpOnly: true } : {}),
-        ...(c.sameSite ? { sameSite: c.sameSite } : {}),
-        ...(c.partitionKey !== undefined
-          ? { partitionKey: c.partitionKey }
-          : {}),
-      };
-      this.cookies.set(cookieKey(rec), { record: rec, hostOnly });
-    }
-  }
-}
-
-class InMemoryOriginStorage {
-  private origins: Map<
-    string,
-    { local: Map<string, string>; session: Map<string, string> }
-  >;
-
-  constructor(
-    initial?: Map<
-      string,
-      { local: Map<string, string>; session: Map<string, string> }
-    >,
-  ) {
-    this.origins = new Map();
-    if (initial) {
-      for (const [origin, entry] of initial) {
-        this.origins.set(origin, {
-          local: new Map(entry.local),
-          session: new Map(entry.session),
-        });
-      }
-    }
-  }
-
-  clone(): InMemoryOriginStorage {
-    return new InMemoryOriginStorage(this.origins);
-  }
-
-  exportState(): StorageState {
-    const origins: StorageOrigin[] = [];
-    for (const [origin, entry] of this.origins) {
-      const item: StorageOrigin = {
-        origin,
-        localStorage: [...entry.local.entries()].map(([name, value]) => ({
-          name,
-          value,
-        })),
-      };
-      if (entry.session.size > 0) {
-        item.sessionStorage = [...entry.session.entries()].map(
-          ([name, value]) => ({
-            name,
-            value,
-          }),
-        );
-      }
-      origins.push(item);
-    }
-    return { version: 1, origins };
-  }
-
-  importState(rawState: unknown): void {
-    const { state } = validateStorageState(rawState);
-    if (!state) return;
-    for (const entry of state.origins) {
-      const key = originKey(entry.origin);
-      let bucket = this.origins.get(key);
-      if (!bucket) {
-        bucket = { local: new Map(), session: new Map() };
-        this.origins.set(key, bucket);
-      }
-      for (const item of entry.localStorage) {
-        bucket.local.set(item.name, item.value);
-      }
-      for (const item of entry.sessionStorage ?? []) {
-        bucket.session.set(item.name, item.value);
-      }
-    }
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -851,10 +450,6 @@ function parseHtmlTree(html: string): HtmlElement {
 // DOM Taint & Semantic Extraction
 // ---------------------------------------------------------------------------
 
-function normalizeWhitespace(s: string): string {
-  return s.replace(/\s+/g, " ").trim();
-}
-
 function detectHiddenStyleReasons(el: HtmlElement): string[] {
   const reasons: string[] = [];
   if ("hidden" in el.attrs) reasons.push("attr:hidden");
@@ -903,34 +498,6 @@ function detectHiddenStyleReasons(el: HtmlElement): string[] {
     }
   }
   return reasons;
-}
-
-function matchPromptInjections(
-  text: string,
-): Array<{ reason: string; confidence: number; snippet: string }> {
-  const matches: Array<{
-    reason: string;
-    confidence: number;
-    snippet: string;
-  }> = [];
-  const trimmed = normalizeWhitespace(text);
-  if (!trimmed) return matches;
-  for (const rule of INJECTION_RULES) {
-    const m = rule.pattern.exec(trimmed);
-    if (!m) continue;
-    const start = Math.max(0, m.index - 20);
-    const end = Math.min(trimmed.length, m.index + m[0].length + 36);
-    matches.push({
-      reason: rule.reason,
-      confidence: rule.confidence,
-      snippet: trimmed.slice(start, end),
-    });
-  }
-  return matches;
-}
-
-function hashText(text: string): string {
-  return createHash("sha256").update(text).digest("hex").slice(0, 12);
 }
 
 function computeCssPath(el: HtmlElement): string {
@@ -1305,20 +872,11 @@ export function parseHtmlToSemanticState(
             cssPath,
           });
         } else {
-          const role =
-            inputType === "checkbox"
-              ? "checkbox"
-              : inputType === "radio"
-                ? "radio"
-                : inputType === "search"
-                  ? "searchbox"
-                  : "textbox";
+          const role = resolveInputRole(inputType);
           const autocomplete = (el.attrs.autocomplete ?? "").toLowerCase();
           const isPasswordField =
             inputType === "password" ||
-            /\b(?:current-password|new-password|password|one-time-code)\b/.test(
-              autocomplete,
-            );
+            PASSWORD_AUTOCOMPLETE_RE.test(autocomplete);
           if (isPasswordField) {
             sensitiveCssPaths.add(cssPath);
           }
@@ -1952,143 +1510,9 @@ function applyDraftOverlay(
   });
 }
 
-function formatSnapshotLine(node: SemanticNode, includeTaint: boolean): string {
-  const displayName = node.name ? truncateSnapshotName(node.name, 160) : "";
-  let line = `${node.role}${displayName ? ` ${JSON.stringify(displayName)}` : ""} [ref=${node.ref}]`;
-  if (node.value !== undefined && node.value !== "") {
-    line += ` value=${JSON.stringify(node.value)}`;
-  }
-  if (node.checked !== undefined) {
-    line += ` checked=${node.checked ? "true" : "false"}`;
-  }
-  if (node.disabled) {
-    line += " disabled";
-  }
-  if (includeTaint && node.tainted) {
-    line += " [tainted]";
-  }
-  return line;
-}
-
-function nodeDiffKey(node: SemanticNode): string {
-  return `${node.cssPath}|${node.role}`;
-}
-
-function computeSemanticDelta(
-  baseEpoch: number,
-  baseNodes: SemanticNode[],
-  currentNodes: SemanticNode[],
-  includeTaint: boolean,
-): {
-  baseEpoch: number;
-  added: number;
-  removed: number;
-  changed: number;
-  diffText: string;
-} {
-  const baseByKey = new Map<string, SemanticNode>();
-  for (const n of baseNodes) baseByKey.set(nodeDiffKey(n), n);
-  const curByKey = new Map<string, SemanticNode>();
-  for (const n of currentNodes) curByKey.set(nodeDiffKey(n), n);
-
-  const lines: string[] = [];
-  let added = 0;
-  let removed = 0;
-  let changed = 0;
-
-  for (const cur of currentNodes) {
-    const key = nodeDiffKey(cur);
-    const prev = baseByKey.get(key);
-    if (!prev) {
-      added++;
-      lines.push(`+ ${formatSnapshotLine(cur, includeTaint)}`);
-    } else if (
-      prev.name !== cur.name ||
-      prev.value !== cur.value ||
-      prev.checked !== cur.checked ||
-      prev.disabled !== cur.disabled ||
-      prev.tainted !== cur.tainted
-    ) {
-      changed++;
-      lines.push(`~ ${formatSnapshotLine(cur, includeTaint)}`);
-    }
-  }
-
-  for (const prev of baseNodes) {
-    if (!curByKey.has(nodeDiffKey(prev))) {
-      removed++;
-      lines.push(`- ${formatSnapshotLine(prev, includeTaint)}`);
-    }
-  }
-
-  return {
-    baseEpoch,
-    added,
-    removed,
-    changed,
-    diffText: lines.join("\n"),
-  };
-}
-
-function resolveTargetNode(
-  nodes: SemanticNode[],
-  target: string,
-): SemanticNode | undefined {
-  const trimmed = target.trim();
-  if (!trimmed) return undefined;
-
-  // Match [ref=3], ref=3, @e3, e3, or plain "3"
-  const refMatch =
-    /^\[?ref=(\d+)\]?$/i.exec(trimmed) ??
-    /^@?e(\d+)$/i.exec(trimmed) ??
-    /^(\d+)$/.exec(trimmed);
-  if (refMatch) {
-    const refNum = Number.parseInt(refMatch[1], 10);
-    const byRef = nodes.find((n) => n.ref === refNum);
-    if (byRef) return byRef;
-  }
-
-  // Exact cssPath
-  const byCss = nodes.find((n) => n.cssPath === trimmed);
-  if (byCss) return byCss;
-
-  // #id
-  if (trimmed.startsWith("#")) {
-    const id = trimmed.slice(1);
-    const byId = nodes.find((n) => n.id === id);
-    if (byId) return byId;
-  }
-
-  // [name="..."] or input[name="..."]
-  const nameAttrMatch = /\[name=["']?([^"'\]]+)["']?\]/.exec(trimmed);
-  if (nameAttrMatch) {
-    const byAttrName = nodes.find((n) => n.inputName === nameAttrMatch[1]);
-    if (byAttrName) return byAttrName;
-  }
-
-  // Exact id / inputName / accessible name
-  const lower = trimmed.toLowerCase();
-  return (
-    nodes.find((n) => n.id?.toLowerCase() === lower) ??
-    nodes.find((n) => n.inputName?.toLowerCase() === lower) ??
-    nodes.find((n) => n.name.toLowerCase() === lower) ??
-    nodes.find((n) => n.placeholder?.toLowerCase() === lower) ??
-    nodes.find((n) => n.name.toLowerCase().includes(lower))
-  );
-}
-
 // ---------------------------------------------------------------------------
 // FastHttpPage / FastHttpContext / FastHttpDomEngine
 // ---------------------------------------------------------------------------
-
-interface StoredResponseBody {
-  id: string;
-  mime?: string;
-  status?: number;
-  body: string;
-  bytes: number;
-  truncated: boolean;
-}
 
 interface ResolvedEngineOpts {
   userAgent: string;
@@ -2105,8 +1529,8 @@ export class FastHttpPage implements CairnEnginePage {
   readonly capabilities: EngineCapabilities = FAST_HTTP_CAPABILITIES;
 
   private readonly context: FastHttpContext;
-  private readonly cookieJar: InMemoryCookieJar;
-  private readonly storage: InMemoryOriginStorage;
+  private readonly cookieJar: SharedCookieJar;
+  private readonly storage: SharedOriginStorage;
   private readonly engineOpts: ResolvedEngineOpts;
 
   private currentUrl = "about:blank";
@@ -2130,8 +1554,8 @@ export class FastHttpPage implements CairnEnginePage {
 
   constructor(
     context: FastHttpContext,
-    cookieJar: InMemoryCookieJar,
-    storage: InMemoryOriginStorage,
+    cookieJar: SharedCookieJar,
+    storage: SharedOriginStorage,
     engineOpts: ResolvedEngineOpts,
     id = `fast-page-${randomUUID().slice(0, 8)}`,
   ) {
@@ -2207,27 +1631,14 @@ export class FastHttpPage implements CairnEnginePage {
 
     while (true) {
       const sameOrigin = current.origin === initialOrigin;
-      const cookieHeader = this.cookieJar.getHeaderForUrl(current);
-      const reqHeaders: Record<string, string> = {
-        "user-agent": this.engineOpts.userAgent,
+      const reqHeaders = buildFilteredRequestHeaders({
+        userAgent: this.engineOpts.userAgent,
         accept:
           "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-      };
-      for (const [k, v] of Object.entries(opts?.headers ?? {})) {
-        const lower = k.toLowerCase();
-        if (
-          !sameOrigin &&
-          (lower === "cookie" ||
-            lower === "authorization" ||
-            lower === "proxy-authorization")
-        ) {
-          continue;
-        }
-        reqHeaders[lower] = v;
-      }
-      if (cookieHeader && !reqHeaders.cookie) {
-        reqHeaders.cookie = cookieHeader;
-      }
+        customHeaders: opts?.headers,
+        sameOrigin,
+        cookieHeader: this.cookieJar.getHeaderForUrl(current),
+      });
 
       const response = await this.engineOpts.fetchImpl(current.toString(), {
         method,
@@ -2236,25 +1647,13 @@ export class FastHttpPage implements CairnEnginePage {
         signal: AbortSignal.timeout(timeoutMs),
       });
 
-      const setCookies =
-        typeof response.headers.getSetCookie === "function"
-          ? response.headers.getSetCookie()
-          : response.headers.get("set-cookie")
-            ? [response.headers.get("set-cookie")!]
-            : [];
+      const setCookies = extractSetCookieHeaders(response.headers);
       if (setCookies.length > 0) {
         this.cookieJar.applySetCookies(setCookies, current);
       }
 
       const location = response.headers.get("location");
-      if (
-        location &&
-        (response.status === 301 ||
-          response.status === 302 ||
-          response.status === 303 ||
-          response.status === 307 ||
-          response.status === 308)
-      ) {
+      if (location && isRedirectStatus(response.status)) {
         if (redirects >= MAX_REDIRECTS) {
           throw new Error(`Exceeded maximum redirects (${MAX_REDIRECTS})`);
         }
@@ -2286,7 +1685,7 @@ export class FastHttpPage implements CairnEnginePage {
       break;
     }
 
-    const { bodyText, byteLength, truncated } = await this.readCappedBody(
+    const { bodyText, byteLength, truncated } = await readCappedResponseBody(
       finalResponse,
       maxBytes,
     );
@@ -2349,186 +1748,38 @@ export class FastHttpPage implements CairnEnginePage {
     };
   }
 
-  private async readCappedBody(
-    response: Response,
-    maxBytes: number,
-  ): Promise<{ bodyText: string; byteLength: number; truncated: boolean }> {
-    if (!response.body) {
-      const txt = await response.text();
-      const buf = Buffer.from(txt, "utf8");
-      if (buf.byteLength <= maxBytes) {
-        return { bodyText: txt, byteLength: buf.byteLength, truncated: false };
-      }
-      return {
-        bodyText: buf.subarray(0, maxBytes).toString("utf8"),
-        byteLength: maxBytes,
-        truncated: true,
-      };
-    }
-
-    const reader = response.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    let truncated = false;
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value || value.byteLength === 0) continue;
-      if (total + value.byteLength > maxBytes) {
-        const remaining = maxBytes - total;
-        if (remaining > 0) {
-          chunks.push(value.subarray(0, remaining));
-          total += remaining;
-        }
-        truncated = true;
-        await reader.cancel().catch(() => {});
-        break;
-      }
-      chunks.push(value);
-      total += value.byteLength;
-    }
-
-    const merged = Buffer.concat(chunks, total);
-    return {
-      bodyText: merged.toString("utf8"),
-      byteLength: total,
-      truncated,
-    };
-  }
-
   async snapshot(
     opts: EngineSnapshotOptions = {},
   ): Promise<EngineSnapshotResult> {
     this.assertOpen();
     const start = performance.now();
-    const mode = opts.mode ?? "full";
-    const includeTaint = opts.includeTaint === true;
-
     const overlaidNodes = applyDraftOverlay(
       this.parsedState.nodes,
       this.dirtyDrafts,
       false,
       this.parsedState.sensitiveCssPaths,
     );
-
-    const visibleNodes = includeTaint
-      ? overlaidNodes
-      : overlaidNodes.filter((n) => !n.hidden);
-
-    const filteredNodes =
-      mode === "interactive"
-        ? visibleNodes.filter((n) => INTERACTIVE_CONTEXT_ROLES.has(n.role))
-        : mode === "text"
-          ? visibleNodes.filter(
-              (n) =>
-                n.role === "heading" ||
-                n.role === "text" ||
-                n.role === "listitem" ||
-                n.role === "link",
-            )
-          : visibleNodes;
-
-    let text: string;
-    if (mode === "text") {
-      text =
-        includeTaint && this.parsedState.hiddenTaintedText.length > 0
-          ? [
-              this.parsedState.cleanText,
-              ...this.parsedState.hiddenTaintedText.map(
-                (t) => `[tainted] ${t}`,
-              ),
-            ]
-              .filter(Boolean)
-              .join("\n")
-          : this.parsedState.cleanText;
-    } else {
-      text = filteredNodes
-        .map((n) => formatSnapshotLine(n, includeTaint))
-        .join("\n");
-    }
-
-    let truncated = false;
-    const maxTokens =
-      opts.maxTokens ??
-      (opts.budgetKb !== undefined
-        ? Math.max(64, Math.floor((opts.budgetKb * 1024) / 4))
-        : undefined);
-    if (maxTokens !== undefined && maxTokens > 0) {
-      const currentTokens = estimateTokens(text);
-      if (currentTokens > maxTokens) {
-        truncated = true;
-        const lines = text.split("\n");
-        const kept: string[] = [];
-        let acc = 0;
-        for (const line of lines) {
-          const lineTokens = estimateTokens(line) + 1;
-          if (acc + lineTokens > maxTokens && kept.length > 0) break;
-          kept.push(line);
-          acc += lineTokens;
-        }
-        text = kept.join("\n");
-        if (estimateTokens(text) > maxTokens) {
-          const charBudget = Math.max(16, maxTokens * 3);
-          text = text.slice(0, charBudget) + "…";
-        }
-      }
-    }
-
-    let delta: EngineSnapshotResult["delta"];
-    if (opts.sinceEpoch !== undefined) {
-      if (opts.sinceEpoch === this.epoch) {
-        delta = {
-          baseEpoch: opts.sinceEpoch,
-          added: 0,
-          removed: 0,
-          changed: 0,
-          diffText: "",
-        };
-      } else {
-        const baseNodes = this.epochHistory.get(opts.sinceEpoch);
-        if (baseNodes) {
-          delta = computeSemanticDelta(
-            opts.sinceEpoch,
-            includeTaint ? baseNodes : baseNodes.filter((n) => !n.hidden),
-            filteredNodes,
-            includeTaint,
-          );
-        } else {
-          delta = {
-            baseEpoch: opts.sinceEpoch,
-            added: filteredNodes.length,
-            removed: 0,
-            changed: 0,
-            diffText: text,
-          };
-        }
-      }
-    }
-
-    const escalation = evaluateEscalationSignals({
-      url: this.currentUrl,
-      status: this.lastStatus,
-      headers: this.lastHeaders,
-      html: this.parsedState.rawHtml,
-      parsed: this.parsedState,
-    });
-
-    const elapsedMs = Math.round((performance.now() - start) * 100) / 100;
-    return {
+    return buildSnapshotResult({
       engine: "fast-http",
       epoch: this.epoch,
       url: this.currentUrl,
       title: this.parsedState.title,
-      text,
-      nodes: filteredNodes,
-      ...(delta ? { delta } : {}),
+      nodes: overlaidNodes,
+      cleanText: this.parsedState.cleanText,
+      hiddenTaintedText: this.parsedState.hiddenTaintedText,
       taintFlags: [...this.parsedState.taintFlags],
-      ...(escalation.shouldEscalate ? { escalationHint: escalation } : {}),
-      elapsedMs,
-      estimatedTokens: estimateTokens(text),
-      ...(truncated ? { truncated: true } : {}),
-    };
+      snapshotOpts: opts,
+      epochHistory: this.epochHistory,
+      evaluateEscalation: () =>
+        evaluateEscalationSignals({
+          url: this.currentUrl,
+          status: this.lastStatus,
+          headers: this.lastHeaders,
+          html: this.parsedState.rawHtml,
+          parsed: this.parsedState,
+        }),
+      startedAt: start,
+    });
   }
 
   async act(cmd: SemanticActionCommand): Promise<EngineActionOutcome> {
@@ -2672,10 +1923,7 @@ export class FastHttpPage implements CairnEnginePage {
   async network(opts?: {
     limit?: number;
   }): Promise<{ entries: EngineNetworkEntry[] }> {
-    const limit = opts?.limit ?? this.networkEntries.length;
-    return {
-      entries: this.networkEntries.slice(-limit).map((e) => ({ ...e })),
-    };
+    return sliceNetworkEntries(this.networkEntries, opts?.limit);
   }
 
   async responseBody(
@@ -2691,35 +1939,11 @@ export class FastHttpPage implements CairnEnginePage {
     bytes?: number;
     truncated?: boolean;
   }> {
-    const entry = this.responseBodies.get(id);
-    if (!entry) {
-      return { id };
-    }
-    const maxBytes = opts?.maxBytes ?? this.engineOpts.maxBytes;
-    const rawBuf = Buffer.from(entry.body, "utf8");
-    const sliced =
-      rawBuf.byteLength > maxBytes
-        ? rawBuf.subarray(0, maxBytes).toString("utf8")
-        : entry.body;
-    const truncated = entry.truncated || rawBuf.byteLength > maxBytes;
-    let json: unknown;
-    if (entry.mime?.includes("json")) {
-      try {
-        json = JSON.parse(sliced);
-      } catch {
-        // leave undefined
-      }
-    }
-    return {
-      id: entry.id,
-      mime: entry.mime,
-      status: entry.status,
-      body: sliced,
-      text: sliced,
-      ...(json !== undefined ? { json } : {}),
-      bytes: Math.min(entry.bytes, maxBytes),
-      truncated,
-    };
+    return formatStoredResponseBody(
+      id,
+      this.responseBodies.get(id),
+      opts?.maxBytes ?? this.engineOpts.maxBytes,
+    );
   }
 
   async inspectEscalation(): Promise<EscalationSentinelResult> {
@@ -2874,8 +2098,8 @@ export class FastHttpContext implements CairnEngineContext {
     deviceScaleFactor: number;
   };
 
-  private readonly cookieJar = new InMemoryCookieJar();
-  private readonly storage = new InMemoryOriginStorage();
+  private readonly cookieJar = new SharedCookieJar();
+  private readonly storage = new SharedOriginStorage();
   private readonly pages = new Map<string, FastHttpPage>();
   private readonly engineOpts: ResolvedEngineOpts;
 
@@ -2931,25 +2155,14 @@ export class FastHttpContext implements CairnEngineContext {
     if (page) {
       return page.dehydrate();
     }
-    return {
-      schemaVersion: "1.0",
+    return createEmptySessionBundle({
       sourceEngine: "fast-http",
-      timestampMs: Date.now(),
-      currentUrl: "about:blank",
-      ...(this.proxyBindingId ? { proxyBindingId: this.proxyBindingId } : {}),
-      historyStack: [],
-      viewport: {
-        ...this.viewport,
-        userAgent: this.engineOpts.userAgent,
-      },
-      cookies: this.cookieJar.exportAll(),
-      storage: this.storage.exportState(),
-      ephemeralDomDraft: {
-        scrollPosition: { x: 0, y: 0 },
-        dirtyInputs: [],
-      },
-      taintManifest: [],
-    };
+      proxyBindingId: this.proxyBindingId,
+      viewport: this.viewport,
+      userAgent: this.engineOpts.userAgent,
+      cookieJar: this.cookieJar,
+      storage: this.storage,
+    });
   }
 
   async importBundle(bundle: PortableSessionBundle): Promise<FastHttpPage> {
@@ -2959,10 +2172,7 @@ export class FastHttpContext implements CairnEngineContext {
   }
 
   async close(): Promise<void> {
-    for (const page of [...this.pages.values()]) {
-      await page.close();
-    }
-    this.pages.clear();
+    await closeContextPages(this.pages);
   }
 }
 

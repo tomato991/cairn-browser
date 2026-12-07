@@ -2,20 +2,26 @@ import { fork, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
-import { normalizeCookieBundle, type CookieRecord } from "../linux/cookies.js";
-import {
-  originKey,
-  validateStorageState,
-  type StorageOrigin,
-  type StorageState,
-} from "../security/storage-state.js";
 import { CAIRN_VERSION } from "../version.js";
+import {
+  buildFilteredRequestHeaders,
+  closeContextPages,
+  createEmptySessionBundle,
+  extractSetCookieHeaders,
+  formatStoredResponseBody,
+  isLoopbackHost,
+  isRedirectStatus,
+  readCappedResponseBody,
+  SharedCookieJar,
+  SharedOriginStorage,
+  sliceNetworkEntries,
+  type StoredResponseBody,
+} from "./dom-shared.js";
 import {
   assertValidHttpUrl,
   evaluateEscalationSignals,
   extractExecutableScripts,
   parseHtmlToSemanticState,
-  parseSetCookieHeader,
 } from "./fast-http-engine.js";
 import type {
   CairnEngine,
@@ -44,7 +50,6 @@ import type {
 import {
   WORKER_SPA_CAPABILITIES,
   type WorkerCommandMethod,
-  type WorkerCookieMirrorItem,
   type WorkerDehydrateData,
   type WorkerForkSlotResult,
   type WorkerHostFetchRequest,
@@ -103,297 +108,6 @@ function ensureProcessExitCleanup(): void {
     }
     activeThreads.clear();
   });
-}
-
-function isLoopbackHost(host: string): boolean {
-  const clean = host.toLowerCase().replace(/^\[|\]$/g, "");
-  return (
-    clean === "localhost" ||
-    clean === "127.0.0.1" ||
-    clean === "::1" ||
-    clean.startsWith("127.")
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Host Authoritative CookieJar & OriginStorage (HttpOnly never leaves host)
-// ---------------------------------------------------------------------------
-
-function cookieKey(c: Pick<CookieRecord, "name" | "domain" | "path">): string {
-  return `${c.name}\0${c.domain.toLowerCase()}\0${c.path}`;
-}
-
-function domainMatches(requestHost: string, cookieDomain: string): boolean {
-  const req = requestHost.toLowerCase();
-  const dom = cookieDomain.replace(/^\./, "").toLowerCase();
-  if (!dom) return false;
-  if (req === dom) return true;
-  return req.endsWith(`.${dom}`);
-}
-
-function pathMatches(requestPath: string, cookiePath: string): boolean {
-  if (requestPath === cookiePath) return true;
-  if (!requestPath.startsWith(cookiePath)) return false;
-  if (cookiePath.endsWith("/")) return true;
-  return requestPath.charAt(cookiePath.length) === "/";
-}
-
-class WorkerCookieJar {
-  private cookies = new Map<
-    string,
-    { record: CookieRecord; hostOnly: boolean }
-  >();
-
-  applySetCookies(
-    headers: string[],
-    requestUrl: URL,
-    nowMs = Date.now(),
-  ): void {
-    for (const raw of headers) {
-      const parsed = parseSetCookieHeader(raw, requestUrl, nowMs);
-      if (parsed.deleteKey) {
-        this.cookies.delete(parsed.deleteKey);
-      } else if (parsed.cookie) {
-        this.cookies.set(cookieKey(parsed.cookie), {
-          record: parsed.cookie,
-          hostOnly: parsed.hostOnly ?? true,
-        });
-      }
-    }
-  }
-
-  getHeaderForUrl(targetUrl: URL, nowMs = Date.now()): string {
-    const matched = this.matchForUrl(targetUrl, nowMs, true);
-    return matched.map((c) => `${c.name}=${c.value}`).join("; ");
-  }
-
-  /** Never returns HttpOnly cookies; safe to mirror to Worker VM. */
-  getNonHttpOnlyForUrl(
-    targetUrl: URL,
-    nowMs = Date.now(),
-  ): WorkerCookieMirrorItem[] {
-    const matched = this.matchForUrl(targetUrl, nowMs, false);
-    return matched.map((c) => ({
-      name: c.name,
-      value: c.value,
-      path: c.path,
-    }));
-  }
-
-  mergeNonHttpOnlyFromWorker(
-    items: WorkerCookieMirrorItem[],
-    targetUrl: URL,
-  ): void {
-    const host = targetUrl.hostname.toLowerCase();
-    for (const item of items) {
-      if (!item || !item.name) continue;
-      const key = cookieKey({
-        name: item.name,
-        domain: host,
-        path: item.path || "/",
-      });
-      const existing = this.cookies.get(key);
-      // Never let JS overwrite an HttpOnly cookie
-      if (existing?.record.httpOnly) continue;
-      this.cookies.set(key, {
-        record: {
-          name: item.name,
-          value: item.value,
-          domain: host,
-          path: item.path || "/",
-        },
-        hostOnly: true,
-      });
-    }
-  }
-
-  private matchForUrl(
-    targetUrl: URL,
-    nowMs: number,
-    includeHttpOnly: boolean,
-  ): CookieRecord[] {
-    const nowSeconds = Math.floor(nowMs / 1000);
-    const host = targetUrl.hostname.toLowerCase();
-    const path = targetUrl.pathname || "/";
-    const isHttps = targetUrl.protocol === "https:";
-    const matched: CookieRecord[] = [];
-
-    for (const [key, entry] of this.cookies) {
-      const cookie = entry.record;
-      if (cookie.expires !== undefined && cookie.expires <= nowSeconds) {
-        this.cookies.delete(key);
-        continue;
-      }
-      if (!includeHttpOnly && cookie.httpOnly) continue;
-      if (cookie.secure && !isHttps) continue;
-      if (entry.hostOnly) {
-        if (host !== cookie.domain.toLowerCase()) continue;
-      } else if (!domainMatches(host, cookie.domain)) {
-        continue;
-      }
-      if (!pathMatches(path, cookie.path)) continue;
-      matched.push(cookie);
-    }
-
-    matched.sort((a, b) => b.path.length - a.path.length);
-    return matched;
-  }
-
-  exportAll(nowMs = Date.now()): CookieRecord[] {
-    const nowSeconds = Math.floor(nowMs / 1000);
-    const result: CookieRecord[] = [];
-    for (const [key, entry] of this.cookies) {
-      const cookie = entry.record;
-      if (cookie.expires !== undefined && cookie.expires <= nowSeconds) {
-        this.cookies.delete(key);
-        continue;
-      }
-      result.push({ ...cookie });
-    }
-    return result;
-  }
-
-  importCookies(records: CookieRecord[], nowMs = Date.now()): void {
-    const nowSeconds = Math.floor(nowMs / 1000);
-    const { cookies: normalized } = normalizeCookieBundle(
-      records,
-      [],
-      nowSeconds,
-    );
-    for (const c of normalized) {
-      const rawDomain = String(c.domain ?? "");
-      const hostOnly = !rawDomain.startsWith(".");
-      const domain = rawDomain.replace(/^\./, "").toLowerCase();
-      const path = String(c.path ?? "/") || "/";
-      const rec: CookieRecord = {
-        name: c.name,
-        value: c.value,
-        domain,
-        path,
-        ...(c.expires !== undefined ? { expires: c.expires } : {}),
-        ...(c.secure ? { secure: true } : {}),
-        ...(c.httpOnly ? { httpOnly: true } : {}),
-        ...(c.sameSite ? { sameSite: c.sameSite } : {}),
-        ...(c.partitionKey !== undefined
-          ? { partitionKey: c.partitionKey }
-          : {}),
-      };
-      this.cookies.set(cookieKey(rec), { record: rec, hostOnly });
-    }
-  }
-
-  clone(): WorkerCookieJar {
-    const copy = new WorkerCookieJar();
-    for (const [key, entry] of this.cookies) {
-      copy.cookies.set(key, {
-        record: { ...entry.record },
-        hostOnly: entry.hostOnly,
-      });
-    }
-    return copy;
-  }
-}
-
-class WorkerOriginStorage {
-  private origins = new Map<
-    string,
-    { local: Map<string, string>; session: Map<string, string> }
-  >();
-
-  getOrigin(origin: string): StorageOrigin | undefined {
-    let key: string;
-    try {
-      key = originKey(origin);
-    } catch {
-      return undefined;
-    }
-    const bucket = this.origins.get(key);
-    if (!bucket) return undefined;
-    return {
-      origin: key,
-      localStorage: [...bucket.local.entries()].map(([name, value]) => ({
-        name,
-        value,
-      })),
-      ...(bucket.session.size > 0
-        ? {
-            sessionStorage: [...bucket.session.entries()].map(
-              ([name, value]) => ({ name, value }),
-            ),
-          }
-        : {}),
-    };
-  }
-
-  setOrigin(entry: StorageOrigin): void {
-    let key: string;
-    try {
-      key = originKey(entry.origin);
-    } catch {
-      return;
-    }
-    const bucket = {
-      local: new Map<string, string>(),
-      session: new Map<string, string>(),
-    };
-    for (const item of entry.localStorage ?? []) {
-      bucket.local.set(item.name, item.value);
-    }
-    for (const item of entry.sessionStorage ?? []) {
-      bucket.session.set(item.name, item.value);
-    }
-    this.origins.set(key, bucket);
-  }
-
-  exportState(): StorageState {
-    const origins: StorageOrigin[] = [];
-    for (const [origin, entry] of this.origins) {
-      const item: StorageOrigin = {
-        origin,
-        localStorage: [...entry.local.entries()].map(([name, value]) => ({
-          name,
-          value,
-        })),
-      };
-      if (entry.session.size > 0) {
-        item.sessionStorage = [...entry.session.entries()].map(
-          ([name, value]) => ({ name, value }),
-        );
-      }
-      origins.push(item);
-    }
-    return { version: 1, origins };
-  }
-
-  importState(rawState: unknown): void {
-    const { state } = validateStorageState(rawState);
-    if (!state) return;
-    for (const entry of state.origins) {
-      const key = originKey(entry.origin);
-      let bucket = this.origins.get(key);
-      if (!bucket) {
-        bucket = { local: new Map(), session: new Map() };
-        this.origins.set(key, bucket);
-      }
-      for (const item of entry.localStorage) {
-        bucket.local.set(item.name, item.value);
-      }
-      for (const item of entry.sessionStorage ?? []) {
-        bucket.session.set(item.name, item.value);
-      }
-    }
-  }
-
-  clone(): WorkerOriginStorage {
-    const copy = new WorkerOriginStorage();
-    for (const [origin, bucket] of this.origins) {
-      copy.origins.set(origin, {
-        local: new Map(bucket.local),
-        session: new Map(bucket.session),
-      });
-    }
-    return copy;
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1080,15 +794,6 @@ export class WorkerPool {
 // WorkerSpaPage / WorkerSpaContext / WorkerSpaEngine
 // ---------------------------------------------------------------------------
 
-interface StoredResponseBody {
-  id: string;
-  mime?: string;
-  status?: number;
-  body: string;
-  bytes: number;
-  truncated: boolean;
-}
-
 interface WorkerSpaForkInit {
   slotId: string;
   worker: PooledWorker | null;
@@ -1121,8 +826,8 @@ export class WorkerSpaPage implements CairnEnginePage {
 
   private readonly context: WorkerSpaContext;
   private readonly pool: WorkerPool;
-  private readonly cookieJar: WorkerCookieJar;
-  private readonly storage: WorkerOriginStorage;
+  private readonly cookieJar: SharedCookieJar;
+  private readonly storage: SharedOriginStorage;
   private readonly opts: ResolvedWorkerSpaOpts;
   private readonly writeBarrier?: HostWriteBarrier;
   private readonly branchId?: string;
@@ -1153,8 +858,8 @@ export class WorkerSpaPage implements CairnEnginePage {
   constructor(
     context: WorkerSpaContext,
     pool: WorkerPool,
-    cookieJar: WorkerCookieJar,
-    storage: WorkerOriginStorage,
+    cookieJar: SharedCookieJar,
+    storage: SharedOriginStorage,
     opts: ResolvedWorkerSpaOpts,
     forkInit?: WorkerSpaForkInit,
   ) {
@@ -1269,52 +974,35 @@ export class WorkerSpaPage implements CairnEnginePage {
     return this.currentTitle;
   }
 
-  private async readCappedBody(
-    response: Response,
-    maxBytes: number,
-  ): Promise<{ bodyText: string; byteLength: number; truncated: boolean }> {
-    if (!response.body) {
-      const txt = await response.text();
-      const buf = Buffer.from(txt, "utf8");
-      if (buf.byteLength <= maxBytes) {
-        return { bodyText: txt, byteLength: buf.byteLength, truncated: false };
-      }
-      return {
-        bodyText: buf.subarray(0, maxBytes).toString("utf8"),
-        byteLength: maxBytes,
-        truncated: true,
-      };
-    }
-
-    const reader = response.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    let truncated = false;
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value || value.byteLength === 0) continue;
-      if (total + value.byteLength > maxBytes) {
-        const remaining = maxBytes - total;
-        if (remaining > 0) {
-          chunks.push(value.subarray(0, remaining));
-          total += remaining;
-        }
-        truncated = true;
-        await reader.cancel().catch(() => {});
-        break;
-      }
-      chunks.push(value);
-      total += value.byteLength;
-    }
-
-    const merged = Buffer.concat(chunks, total);
-    return {
-      bodyText: merged.toString("utf8"),
-      byteLength: total,
+  private recordNetworkResponse(
+    method: string,
+    url: string,
+    status: number,
+    mime: string | undefined,
+    type: EngineNetworkEntry["type"],
+    body: string,
+    byteLength: number,
+    truncated: boolean,
+  ): void {
+    const netId = `wreq-${this.networkEntries.length + 1}`;
+    this.networkEntries.push({
+      id: netId,
+      method,
+      url,
+      status,
+      mime,
+      type,
+      size: byteLength,
+      finished: true,
+    });
+    this.responseBodies.set(netId, {
+      id: netId,
+      mime,
+      status,
+      body,
+      bytes: byteLength,
       truncated,
-    };
+    });
   }
 
   private async fetchWithHostPolicy(
@@ -1367,29 +1055,16 @@ export class WorkerSpaPage implements CairnEnginePage {
 
     while (true) {
       const sameOrigin = current.origin === initialOrigin;
-      const cookieHeader = this.cookieJar.getHeaderForUrl(current);
-      const reqHeaders: Record<string, string> = {
-        "user-agent": this.opts.userAgent,
+      const reqHeaders = buildFilteredRequestHeaders({
+        userAgent: this.opts.userAgent,
         accept:
           opts.resourceType === "document"
             ? "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
             : "*/*",
-      };
-      for (const [k, v] of Object.entries(opts.headers ?? {})) {
-        const lower = k.toLowerCase();
-        if (
-          !sameOrigin &&
-          (lower === "cookie" ||
-            lower === "authorization" ||
-            lower === "proxy-authorization")
-        ) {
-          continue;
-        }
-        reqHeaders[lower] = v;
-      }
-      if (cookieHeader && !reqHeaders.cookie) {
-        reqHeaders.cookie = cookieHeader;
-      }
+        customHeaders: opts.headers,
+        sameOrigin,
+        cookieHeader: this.cookieJar.getHeaderForUrl(current),
+      });
 
       if (
         !opts.bypassWriteBarrier &&
@@ -1407,26 +1082,16 @@ export class WorkerSpaPage implements CairnEnginePage {
             decision.syntheticBodyJson,
             "utf8",
           );
-          const netId = `wreq-${this.networkEntries.length + 1}`;
-          const mime = "application/json";
-          this.networkEntries.push({
-            id: netId,
+          this.recordNetworkResponse(
             method,
-            url: current.toString(),
-            status: decision.syntheticStatus,
-            mime,
-            type: opts.resourceType ?? "fetch",
-            size: byteLength,
-            finished: true,
-          });
-          this.responseBodies.set(netId, {
-            id: netId,
-            mime,
-            status: decision.syntheticStatus,
-            body: decision.syntheticBodyJson,
-            bytes: byteLength,
-            truncated: false,
-          });
+            current.toString(),
+            decision.syntheticStatus,
+            "application/json",
+            opts.resourceType ?? "fetch",
+            decision.syntheticBodyJson,
+            byteLength,
+            false,
+          );
           return {
             url: current.toString(),
             status: decision.syntheticStatus,
@@ -1448,25 +1113,13 @@ export class WorkerSpaPage implements CairnEnginePage {
         signal: AbortSignal.timeout(timeoutMs),
       });
 
-      const setCookies =
-        typeof response.headers.getSetCookie === "function"
-          ? response.headers.getSetCookie()
-          : response.headers.get("set-cookie")
-            ? [response.headers.get("set-cookie")!]
-            : [];
+      const setCookies = extractSetCookieHeaders(response.headers);
       if (setCookies.length > 0) {
         this.cookieJar.applySetCookies(setCookies, current);
       }
 
       const location = response.headers.get("location");
-      if (
-        location &&
-        (response.status === 301 ||
-          response.status === 302 ||
-          response.status === 303 ||
-          response.status === 307 ||
-          response.status === 308)
-      ) {
+      if (location && isRedirectStatus(response.status)) {
         if (redirects >= this.opts.maxRedirects) {
           await response.body?.cancel().catch(() => {});
           throw new Error(
@@ -1500,31 +1153,22 @@ export class WorkerSpaPage implements CairnEnginePage {
       break;
     }
 
-    const { bodyText, byteLength, truncated } = await this.readCappedBody(
+    const { bodyText, byteLength, truncated } = await readCappedResponseBody(
       finalResponse,
       this.opts.maxBytes,
     );
 
-    const netId = `wreq-${this.networkEntries.length + 1}`;
     const mime = respHeaders["content-type"]?.split(";")[0]?.trim();
-    this.networkEntries.push({
-      id: netId,
+    this.recordNetworkResponse(
       method,
-      url: current.toString(),
-      status: finalResponse.status,
+      current.toString(),
+      finalResponse.status,
       mime,
-      type: opts.resourceType ?? "fetch",
-      size: byteLength,
-      finished: true,
-    });
-    this.responseBodies.set(netId, {
-      id: netId,
-      mime,
-      status: finalResponse.status,
-      body: bodyText,
-      bytes: byteLength,
+      opts.resourceType ?? "fetch",
+      bodyText,
+      byteLength,
       truncated,
-    });
+    );
 
     return {
       url: current.toString(),
@@ -1576,6 +1220,49 @@ export class WorkerSpaPage implements CairnEnginePage {
           error: err instanceof Error ? err.message : String(err),
         };
       }
+    };
+  }
+
+  private handleWorkerCrash(
+    err: unknown,
+    worker: PooledWorker,
+  ): EscalationSentinelResult {
+    this.pool.destroyWorker(worker);
+    this.worker = null;
+    this.pool.ensureWarmPool();
+    const escalation = this.crashToEscalation(err);
+    this.lastHardEscalation = escalation;
+    return escalation;
+  }
+
+  private escalationSnapshot(
+    escalationHint: EscalationSentinelResult,
+  ): EngineSnapshotResult {
+    return {
+      engine: "worker-spa",
+      epoch: this.epoch,
+      url: this.currentUrl,
+      title: this.currentTitle,
+      text: "",
+      nodes: [],
+      taintFlags: [],
+      escalationHint,
+      elapsedMs: 0,
+      estimatedTokens: 0,
+    };
+  }
+
+  private escalationActionOutcome(
+    escalation: EscalationSentinelResult,
+  ): EngineActionOutcome {
+    return {
+      ok: false,
+      engine: "worker-spa",
+      url: this.currentUrl,
+      epoch: this.epoch,
+      requiresEscalation: escalation,
+      detail: escalation.detail,
+      elapsedMs: 0,
     };
   }
 
@@ -1759,11 +1446,7 @@ export class WorkerSpaPage implements CairnEnginePage {
       };
     } catch (err: unknown) {
       if (err instanceof WorkerTerminatedError) {
-        this.pool.destroyWorker(worker);
-        this.worker = null;
-        this.pool.ensureWarmPool();
-        const escalation = this.crashToEscalation(err);
-        this.lastHardEscalation = escalation;
+        const escalation = this.handleWorkerCrash(err, worker);
         this.epoch += 1;
         const abortQuiescence: QuiescenceMetrics = {
           waitedMs: Math.round(performance.now() - start),
@@ -1794,18 +1477,7 @@ export class WorkerSpaPage implements CairnEnginePage {
   ): Promise<EngineSnapshotResult> {
     this.assertOpen();
     if (this.lastHardEscalation) {
-      return {
-        engine: "worker-spa",
-        epoch: this.epoch,
-        url: this.currentUrl,
-        title: this.currentTitle,
-        text: "",
-        nodes: [],
-        taintFlags: [],
-        escalationHint: this.lastHardEscalation,
-        elapsedMs: 0,
-        estimatedTokens: 0,
-      };
+      return this.escalationSnapshot(this.lastHardEscalation);
     }
     const worker = await this.ensureWorker();
     try {
@@ -1825,23 +1497,7 @@ export class WorkerSpaPage implements CairnEnginePage {
       return snap;
     } catch (err: unknown) {
       if (err instanceof WorkerTerminatedError) {
-        this.pool.destroyWorker(worker);
-        this.worker = null;
-        this.pool.ensureWarmPool();
-        const escalation = this.crashToEscalation(err);
-        this.lastHardEscalation = escalation;
-        return {
-          engine: "worker-spa",
-          epoch: this.epoch,
-          url: this.currentUrl,
-          title: this.currentTitle,
-          text: "",
-          nodes: [],
-          taintFlags: [],
-          escalationHint: escalation,
-          elapsedMs: 0,
-          estimatedTokens: 0,
-        };
+        return this.escalationSnapshot(this.handleWorkerCrash(err, worker));
       }
       throw err;
     }
@@ -1850,15 +1506,7 @@ export class WorkerSpaPage implements CairnEnginePage {
   async act(cmd: SemanticActionCommand): Promise<EngineActionOutcome> {
     this.assertOpen();
     if (this.lastHardEscalation) {
-      return {
-        ok: false,
-        engine: "worker-spa",
-        url: this.currentUrl,
-        epoch: this.epoch,
-        requiresEscalation: this.lastHardEscalation,
-        detail: this.lastHardEscalation.detail,
-        elapsedMs: 0,
-      };
+      return this.escalationActionOutcome(this.lastHardEscalation);
     }
 
     const origin =
@@ -1899,20 +1547,9 @@ export class WorkerSpaPage implements CairnEnginePage {
       return outcome;
     } catch (err: unknown) {
       if (err instanceof WorkerTerminatedError) {
-        this.pool.destroyWorker(worker);
-        this.worker = null;
-        this.pool.ensureWarmPool();
-        const escalation = this.crashToEscalation(err);
-        this.lastHardEscalation = escalation;
-        return {
-          ok: false,
-          engine: "worker-spa",
-          url: this.currentUrl,
-          epoch: this.epoch,
-          requiresEscalation: escalation,
-          detail: escalation.detail,
-          elapsedMs: 0,
-        };
+        return this.escalationActionOutcome(
+          this.handleWorkerCrash(err, worker),
+        );
       }
       throw err;
     }
@@ -1947,10 +1584,7 @@ export class WorkerSpaPage implements CairnEnginePage {
     limit?: number;
   }): Promise<{ entries: EngineNetworkEntry[] }> {
     this.assertOpen();
-    const limit = opts?.limit ?? this.networkEntries.length;
-    return {
-      entries: this.networkEntries.slice(-limit).map((e) => ({ ...e })),
-    };
+    return sliceNetworkEntries(this.networkEntries, opts?.limit);
   }
 
   async responseBody(
@@ -1967,33 +1601,11 @@ export class WorkerSpaPage implements CairnEnginePage {
     truncated?: boolean;
   }> {
     this.assertOpen();
-    const entry = this.responseBodies.get(id);
-    if (!entry) return { id };
-    const maxBytes = opts?.maxBytes ?? this.opts.maxBytes;
-    const rawBuf = Buffer.from(entry.body, "utf8");
-    const sliced =
-      rawBuf.byteLength > maxBytes
-        ? rawBuf.subarray(0, maxBytes).toString("utf8")
-        : entry.body;
-    const truncated = entry.truncated || rawBuf.byteLength > maxBytes;
-    let json: unknown;
-    if (entry.mime?.includes("json")) {
-      try {
-        json = JSON.parse(sliced);
-      } catch {
-        // leave undefined
-      }
-    }
-    return {
-      id: entry.id,
-      mime: entry.mime,
-      status: entry.status,
-      body: sliced,
-      text: sliced,
-      ...(json !== undefined ? { json } : {}),
-      bytes: Math.min(entry.bytes, maxBytes),
-      truncated,
-    };
+    return formatStoredResponseBody(
+      id,
+      this.responseBodies.get(id),
+      opts?.maxBytes ?? this.opts.maxBytes,
+    );
   }
 
   async inspectEscalation(): Promise<EscalationSentinelResult> {
@@ -2095,28 +1707,17 @@ export class WorkerSpaPage implements CairnEnginePage {
       };
     }
 
-    return {
-      schemaVersion: "1.0",
+    return createEmptySessionBundle({
       sourceEngine: "worker-spa",
-      timestampMs: Date.now(),
       currentUrl: this.currentUrl,
-      ...(this.referrer ? { referrer: this.referrer } : {}),
-      ...(this.context.proxyBindingId
-        ? { proxyBindingId: this.context.proxyBindingId }
-        : {}),
-      historyStack: this.historyStack.map((h) => ({ ...h })),
-      viewport: {
-        ...this.context.viewport,
-        userAgent: this.opts.userAgent,
-      },
-      cookies: this.cookieJar.exportAll(),
-      storage: this.storage.exportState(),
-      ephemeralDomDraft: {
-        scrollPosition: { x: 0, y: 0 },
-        dirtyInputs: [],
-      },
-      taintManifest: [],
-    };
+      referrer: this.referrer,
+      proxyBindingId: this.context.proxyBindingId,
+      historyStack: this.historyStack,
+      viewport: this.context.viewport,
+      userAgent: this.opts.userAgent,
+      cookieJar: this.cookieJar,
+      storage: this.storage,
+    });
   }
 
   async hydrate(bundle: PortableSessionBundle): Promise<void> {
@@ -2127,7 +1728,7 @@ export class WorkerSpaPage implements CairnEnginePage {
       );
     }
     if (bundle.cookies?.length) {
-      this.cookieJar.importCookies(bundle.cookies);
+      this.cookieJar.importCookies(bundle.cookies, Date.now(), true);
     }
     if (bundle.storage) {
       this.storage.importState(bundle.storage);
@@ -2372,8 +1973,8 @@ export class WorkerSpaContext implements CairnEngineContext {
 
   private readonly pool: WorkerPool;
   private readonly opts: ResolvedWorkerSpaOpts;
-  private readonly cookieJar = new WorkerCookieJar();
-  private readonly storage = new WorkerOriginStorage();
+  private readonly cookieJar = new SharedCookieJar();
+  private readonly storage = new SharedOriginStorage();
   private readonly pages = new Map<string, WorkerSpaPage>();
 
   constructor(
@@ -2430,25 +2031,14 @@ export class WorkerSpaContext implements CairnEngineContext {
     if (page) {
       return page.dehydrate();
     }
-    return {
-      schemaVersion: "1.0",
+    return createEmptySessionBundle({
       sourceEngine: "worker-spa",
-      timestampMs: Date.now(),
-      currentUrl: "about:blank",
-      ...(this.proxyBindingId ? { proxyBindingId: this.proxyBindingId } : {}),
-      historyStack: [],
-      viewport: {
-        ...this.viewport,
-        userAgent: this.opts.userAgent,
-      },
-      cookies: this.cookieJar.exportAll(),
-      storage: this.storage.exportState(),
-      ephemeralDomDraft: {
-        scrollPosition: { x: 0, y: 0 },
-        dirtyInputs: [],
-      },
-      taintManifest: [],
-    };
+      proxyBindingId: this.proxyBindingId,
+      viewport: this.viewport,
+      userAgent: this.opts.userAgent,
+      cookieJar: this.cookieJar,
+      storage: this.storage,
+    });
   }
 
   async importBundle(bundle: PortableSessionBundle): Promise<WorkerSpaPage> {
@@ -2458,10 +2048,7 @@ export class WorkerSpaContext implements CairnEngineContext {
   }
 
   async close(): Promise<void> {
-    for (const page of [...this.pages.values()]) {
-      await page.close();
-    }
-    this.pages.clear();
+    await closeContextPages(this.pages);
   }
 }
 
