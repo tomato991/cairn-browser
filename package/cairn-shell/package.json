@@ -1,0 +1,15 @@
+{
+  "name": "cairn-shell",
+  "version": "1.8.0",
+  "private": true,
+  "type": "module",
+  "description": "Cairn Native Desktop Shell (Electron BaseWindow + WebContentsView).",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/build.mjs && node --test \"src/main/*.test.mjs\""
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
