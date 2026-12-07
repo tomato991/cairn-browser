@@ -336,11 +336,15 @@ Categories=Network;WebBrowser;
 MimeType=x-scheme-handler/http;x-scheme-handler/https;
 StartupNotify=false
 StartupWMClass=Cairn
-Actions=new-window;
+Actions=new-window;app-shell;
 
 [Desktop Action new-window]
 Name=New Window
-Exec=/usr/bin/cairn open %u
+Exec=/usr/bin/cairn open --new-window %u
+
+[Desktop Action app-shell]
+Name=App Shell (Minimal)
+Exec=/usr/bin/cairn open --app %u
 DESKTOP
 chmod 0644 "$PKG/usr/share/applications/cairn.desktop" \
 	"$PKG/usr/share/icons/hicolor/scalable/apps/cairn.svg" \

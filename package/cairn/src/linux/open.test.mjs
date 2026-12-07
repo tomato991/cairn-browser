@@ -439,7 +439,7 @@ test("resolveOpenMode honors CAIRN_OPEN_MODE > EGO_OPEN_MODE > auto", () => {
   assert.equal(resolveOpenMode({ CAIRN_OPEN_MODE: "invalid" }), "auto");
 });
 
-test("headed open routes home to openAppWindow with shell=app and respects mode overrides", async () => {
+test("headed open defaults to browser window and routes explicit app mode to openAppWindow", async () => {
   const directory = await mkdtemp(join(tmpdir(), "cairn-open-headed-"));
   const shared = [
     { id: 7, name: "Cairn", ownership: "agent", isolation: "shared" },
@@ -449,9 +449,10 @@ test("headed open routes home to openAppWindow with shell=app and respects mode 
     await openLinuxWindow(undefined, homeAuto.connect, {
       EGO_LINUX_STATE_DIR: directory,
     });
-    const appCall = homeAuto.calls.find((c) => c.method === "openAppWindow");
-    assert.ok(appCall);
-    assert.equal(new URL(appCall.args[0]).searchParams.get("shell"), "app");
+    const autoTabCall = homeAuto.calls.find((c) => c.method === "createTab");
+    assert.ok(autoTabCall);
+    assert.equal(new URL(autoTabCall.args[0]).searchParams.has("shell"), false);
+    assert.ok(!homeAuto.calls.some((c) => c.method === "openAppWindow"));
 
     const homeBrowser = fixture(shared, { headless: false });
     await openLinuxWindow(undefined, homeBrowser.connect, {
@@ -462,6 +463,15 @@ test("headed open routes home to openAppWindow with shell=app and respects mode 
     assert.ok(tabCall);
     assert.equal(new URL(tabCall.args[0]).searchParams.has("shell"), false);
     assert.ok(!homeBrowser.calls.some((c) => c.method === "openAppWindow"));
+
+    const homeApp = fixture(shared, { headless: false });
+    await openLinuxWindow(undefined, homeApp.connect, {
+      EGO_LINUX_STATE_DIR: directory,
+      CAIRN_OPEN_MODE: "app",
+    });
+    const appCall = homeApp.calls.find((c) => c.method === "openAppWindow");
+    assert.ok(appCall);
+    assert.equal(new URL(appCall.args[0]).searchParams.get("shell"), "app");
 
     const extAuto = fixture(shared, { headless: false });
     await openLinuxWindow("example.com", extAuto.connect, {
@@ -493,6 +503,7 @@ test("headed open routes home to openAppWindow with shell=app and respects mode 
     });
     await openLinuxWindow(undefined, fallback.connect, {
       EGO_LINUX_STATE_DIR: directory,
+      CAIRN_OPEN_MODE: "app",
     });
     assert.deepEqual(
       fallback.calls.map((c) => c.method),

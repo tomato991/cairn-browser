@@ -1626,9 +1626,7 @@ export class LinuxHost {
       process.env.CAIRN_HOME === "0" ||
       process.env.EGO_HOME === "0";
     const bundledHome = homeDisabled ? undefined : homeUrl();
-    const isHome = !normalizedUrl && Boolean(bundledHome);
-    const useAppShell =
-      !this.chrome.headless && (mode === "app" || (mode === "auto" && isHome));
+    const useAppShell = !this.chrome.headless && mode === "app";
 
     let target: string;
     if (normalizedUrl) {
@@ -1655,56 +1653,82 @@ export class LinuxHost {
     const attachablePages = livePages.filter(
       (t: any) => t.attached !== false && this.targets.has(t.targetId),
     );
+    const homeBase = bundledHome ?? homeUrl();
+    const isAppShellPage = (t: any) =>
+      isBundledHomeUrl(t.url, homeBase) && String(t.url).includes("shell=app");
     const sid = sanitizeStartupId(payload.startupId);
     const iconDisabled =
       Boolean(payload.iconDisabled) || process.env.CAIRN_WINDOW_ICON === "0";
 
     if (!normalizedUrl && !payload.newWindow && attachablePages.length > 0) {
-      const activeId = this.active.get(space.id);
-      const activePage =
-        (activeId
-          ? attachablePages.find((t: any) => t.targetId === activeId)
-          : undefined) ?? attachablePages[0];
-      const targetId = activePage.targetId as string;
-      const sessionId = await this.attachAx(targetId);
-      if (
-        (activePage.url === "about:blank" || !activePage.url) &&
-        target !== "about:blank"
-      ) {
-        await this.chrome.bridge.call(
-          "Page.navigate",
-          { url: target },
-          sessionId,
-        );
-      } else if (isBundledHomeUrl(activePage.url, bundledHome ?? homeUrl())) {
-        const quoted = JSON.stringify(target);
-        await this.chrome.bridge
-          .call(
-            "Runtime.evaluate",
-            {
-              expression: `history.replaceState(null, "", ${quoted}); window.dispatchEvent(new CustomEvent("cairn-refresh-telemetry", { detail: { url: ${quoted} } }));`,
-            },
-            sessionId,
-          )
-          .catch(() => {});
-      }
-      this.sendX11HelperCommand(`ACTIVATE ${sid}\n`);
-      await this.chrome.bridge
-        .call("Page.bringToFront", {}, sessionId)
-        .catch(() => {});
-      this.active.set(space.id, targetId);
-      this.touchTab(targetId);
-      this.persistSoon();
-      console.error(
-        `[cairn-host] openWindow resolution=focus mode=focus elapsedMs=${Date.now() - startedMs} url=${sanitizeLogUrl(target)}`,
+      const browserPages = attachablePages.filter(
+        (t: any) => !isAppShellPage(t),
       );
-      return {
-        url: target,
-        headless: this.chrome.headless,
-        targetId,
-        mode: "focus",
-        focused: true,
-      };
+      const focusPool =
+        mode === "browser"
+          ? browserPages
+          : mode === "app"
+            ? attachablePages.filter((t: any) => isAppShellPage(t))
+            : browserPages.length > 0
+              ? browserPages
+              : attachablePages;
+      if (focusPool.length > 0) {
+        const activeId = this.active.get(space.id);
+        const activePage =
+          (activeId
+            ? focusPool.find((t: any) => t.targetId === activeId)
+            : undefined) ?? focusPool[0];
+        const targetId = activePage.targetId as string;
+        let focusTarget = target;
+        if (
+          focusTarget !== "about:blank" &&
+          isAppShellPage(activePage) &&
+          !useAppShell
+        ) {
+          const focusUrl = new URL(focusTarget);
+          focusUrl.searchParams.set("shell", "app");
+          focusTarget = focusUrl.toString();
+        }
+        const sessionId = await this.attachAx(targetId);
+        if (
+          (activePage.url === "about:blank" || !activePage.url) &&
+          focusTarget !== "about:blank"
+        ) {
+          await this.chrome.bridge.call(
+            "Page.navigate",
+            { url: focusTarget },
+            sessionId,
+          );
+        } else if (isBundledHomeUrl(activePage.url, homeBase)) {
+          const quoted = JSON.stringify(focusTarget);
+          await this.chrome.bridge
+            .call(
+              "Runtime.evaluate",
+              {
+                expression: `history.replaceState(null, "", ${quoted}); window.dispatchEvent(new CustomEvent("cairn-refresh-telemetry", { detail: { url: ${quoted} } }));`,
+              },
+              sessionId,
+            )
+            .catch(() => {});
+        }
+        this.sendX11HelperCommand(`ACTIVATE ${sid}\n`);
+        await this.chrome.bridge
+          .call("Page.bringToFront", {}, sessionId)
+          .catch(() => {});
+        this.active.set(space.id, targetId);
+        this.touchTab(targetId);
+        this.persistSoon();
+        console.error(
+          `[cairn-host] openWindow resolution=focus mode=focus elapsedMs=${Date.now() - startedMs} url=${sanitizeLogUrl(focusTarget)}`,
+        );
+        return {
+          url: focusTarget,
+          headless: this.chrome.headless,
+          targetId,
+          mode: "focus",
+          focused: true,
+        };
+      }
     }
 
     await this.enforceQuota(space.id, "tabs");
@@ -1740,12 +1764,7 @@ export class LinuxHost {
       !this.chrome.headless &&
       (!attachablePages.length ||
         Boolean(payload.newWindow) ||
-        (!isHome &&
-          attachablePages.every(
-            (t: any) =>
-              isBundledHomeUrl(t.url, homeUrl()) &&
-              String(t.url).includes("shell=app"),
-          )));
+        attachablePages.every(isAppShellPage));
     const result = await this.createBrowserTabTarget(space, target, {
       newWindow: needNewWindow,
     });

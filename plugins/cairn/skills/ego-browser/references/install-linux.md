@@ -121,7 +121,9 @@ The menu entry installs to `~/.local/share/applications/cairn.desktop` with the
 icon under `~/.local/share/icons/hicolor/scalable/apps/`; the installer
 refreshes the desktop and icon caches when the tools are available. A headed
 host starts Chrome with `--no-startup-window`, so `open` leaves one window
-showing the requested page.
+showing the requested page. By default, `cairn open` opens a full themed
+browser window with native tabs, address bar, and browser menu; pass `--app`
+(or set `CAIRN_OPEN_MODE=app`) to launch the minimal frameless App Shell.
 
 Stop the host and discard its contexts with:
 
