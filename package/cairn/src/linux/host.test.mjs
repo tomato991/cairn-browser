@@ -1035,11 +1035,11 @@ test("openAppWindow validates schemes, falls back headless, and opens shared app
   }
 });
 
-test("HOST_VERSION is 5 and createTaskSpace honors deferInitialTab on shared spaces", async () => {
-  assert.equal(HOST_VERSION, "5");
+test("HOST_VERSION is 6 and createTaskSpace honors deferInitialTab on shared spaces", async () => {
+  assert.equal(HOST_VERSION, "6");
   const { a, call, calls } = fixture(true);
   const hello = await call(a, "hello");
-  assert.equal(hello.hostVersion, "5");
+  assert.equal(hello.hostVersion, "6");
 
   const deferred = await call(a, "createTaskSpace", null, [
     "Cairn",
@@ -1478,5 +1478,539 @@ test("Target.targetDestroyed clears targetChrome ownership for profile spaces", 
     assert.equal((await f.call(f.a, "listTabs", 1)).tabs.length, 0);
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+function richHandoffFixture(stateDir = "", envOverrides = {}) {
+  const prevEnv = {};
+  for (const [k, v] of Object.entries(envOverrides)) {
+    prevEnv[k] = process.env[k];
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  const calls = [];
+  const targets = [];
+  const bindings = [];
+  const addedScripts = [];
+  const removedScripts = [];
+  const cookiesByContext = new Map();
+  const storageByOrigin = new Map();
+  const sessionOrigins = new Map();
+  let sequence = 0;
+  let scriptSeq = 0;
+  let worldSeq = 0;
+
+  const chrome = {
+    headless: false,
+    bridge: {
+      async call(method, params, sessionId) {
+        calls.push({ method, params, ...(sessionId ? { sessionId } : {}) });
+        if (method === "Target.createBrowserContext") {
+          const id = `ctx-${++sequence}`;
+          cookiesByContext.set(id, []);
+          return { browserContextId: id };
+        }
+        if (method === "Target.createTarget") {
+          const target = {
+            targetId: `tab-${++sequence}`,
+            browserContextId: params.browserContextId,
+            type: "page",
+            url: params.url ?? "about:blank",
+          };
+          targets.push(target);
+          return { targetId: target.targetId };
+        }
+        if (method === "Target.getTargets") return { targetInfos: targets };
+        if (method === "Target.attachToTarget") {
+          const sid = `session-${++sequence}`;
+          const t = targets.find((item) => item.targetId === params.targetId);
+          if (t?.url) {
+            try {
+              sessionOrigins.set(sid, new URL(t.url).origin);
+            } catch {}
+          }
+          return { sessionId: sid };
+        }
+        if (method === "Page.getFrameTree") {
+          return { frameTree: { frame: { id: "frame-main" } } };
+        }
+        if (method === "Page.createIsolatedWorld") {
+          return { executionContextId: ++worldSeq };
+        }
+        if (method === "Page.addScriptToEvaluateOnNewDocument") {
+          const id = `script-${++scriptSeq}`;
+          addedScripts.push({ id, sessionId, ...params });
+          return { identifier: id };
+        }
+        if (method === "Page.removeScriptToEvaluateOnNewDocument") {
+          removedScripts.push({ sessionId, identifier: params.identifier });
+          return {};
+        }
+        if (method === "Runtime.addBinding") {
+          bindings.push({ sessionId, ...params });
+          return {};
+        }
+        if (method === "Page.navigate") {
+          return { frameId: "frame-main" };
+        }
+        if (method === "Storage.setCookies") {
+          const list = cookiesByContext.get(params.browserContextId) ?? [];
+          list.push(...(params.cookies ?? []));
+          cookiesByContext.set(params.browserContextId, list);
+          return {};
+        }
+        if (method === "Storage.getCookies") {
+          return {
+            cookies: cookiesByContext.get(params.browserContextId) ?? [],
+          };
+        }
+        if (method === "Runtime.evaluate") {
+          const expr = String(params?.expression ?? "");
+          if (expr === "location.origin" || expr === "window.location.origin") {
+            return {
+              result: { value: sessionOrigins.get(sessionId) ?? "null" },
+            };
+          }
+          if (expr.includes("window.localStorage")) {
+            const origin = sessionOrigins.get(sessionId);
+            const data = storageByOrigin.get(origin)?.localStorage ?? [];
+            return { result: { value: data.map((i) => [i.name, i.value]) } };
+          }
+          if (expr.includes("window.sessionStorage")) {
+            const origin = sessionOrigins.get(sessionId);
+            const data = storageByOrigin.get(origin)?.sessionStorage ?? [];
+            return { result: { value: data.map((i) => [i.name, i.value]) } };
+          }
+          return { result: { value: undefined } };
+        }
+        return {};
+      },
+    },
+  };
+
+  const host = new LinuxHost(chrome, stateDir);
+  function makeClient() {
+    const events = [];
+    const socket = new EventEmitter();
+    socket.write = (text) => events.push(JSON.parse(text));
+    socket.destroyed = false;
+    const c = host.add(socket);
+    return { client: c, events };
+  }
+  const a = makeClient();
+  const b = makeClient();
+  let reqSeq = 0;
+  const call = (c, method, spaceId = null, args = []) =>
+    host.enqueue(c.client, { id: ++reqSeq, method, spaceId, args });
+  const restoreEnv = () => {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  };
+  return {
+    calls,
+    targets,
+    bindings,
+    addedScripts,
+    removedScripts,
+    cookiesByContext,
+    storageByOrigin,
+    sessionOrigins,
+    host,
+    a,
+    b,
+    call,
+    chrome,
+    restoreEnv,
+  };
+}
+
+test("native handoff overlay verifies binding payloads, handles handback/cancel/timeout, and bypasses control lane", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-handoff-unit-"));
+  const f = richHandoffFixture(dir);
+  try {
+    const task = await f.call(f.a, "createTaskSpace", null, [
+      "login-flow",
+      { persistAuth: true },
+    ]);
+    const tab1 = (await f.call(f.a, "listTabs", task.id)).tabs[0].targetId;
+    f.targets[0].url = "https://app.example.test/login";
+
+    await f.call(f.a, "handOffTaskSpace", task.id, [
+      { reason: "Sign in", actionLabel: "Resume AI", timeoutMs: 30_000 },
+    ]);
+
+    // Dedicated handoff session attaches Runtime.addBinding + isolated world without Accessibility.enable.
+    assert.equal(f.bindings.length, 1);
+    const binding = f.bindings[0];
+    assert.ok(binding.name.startsWith("__cairn_ho_"));
+    assert.ok(binding.executionContextName.startsWith("cairn_handoff_"));
+    const handoffScript = f.addedScripts.find(
+      (s) => s.worldName === binding.executionContextName,
+    );
+    assert.ok(handoffScript);
+    assert.equal(
+      f.calls.some(
+        (c) =>
+          c.method === "Accessibility.enable" &&
+          c.sessionId === binding.sessionId,
+      ),
+      false,
+    );
+
+    // Extract generated nonce from overlay script config literal for positive test; verify spoof attempts fail.
+    const nonceMatch = handoffScript.source.match(/"nonce":"([^"]+)"/);
+    assert.ok(nonceMatch);
+    const realNonce = nonceMatch[1];
+
+    // New popup target created during handoff gets attached automatically.
+    const popupTarget = {
+      targetId: "tab-popup",
+      browserContextId: task.browserContextId,
+      type: "page",
+      url: "https://idp.example.test/auth",
+    };
+    f.targets.push(popupTarget);
+    f.chrome.bridge.onEvent({
+      method: "Target.targetCreated",
+      params: { targetInfo: popupTarget },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(f.bindings.length, 2);
+    const popupBinding = f.bindings[1];
+
+    // Start waiting in client b while control/timeout tests run.
+    const waitPromise = f.call(f.b, "waitForHandoff", task.id, [
+      { spaceId: task.id, timeoutMs: 5000 },
+    ]);
+
+    // Waiter timeout on a second short-lived waiter resolves only that waiter without changing ownership.
+    const shortTimeout = await f.call(f.b, "waitForHandoff", task.id, [
+      { spaceId: task.id, timeoutMs: 25 },
+    ]);
+    assert.equal(shortTimeout.resumed, false);
+    assert.equal(shortTimeout.resolution, "timeout");
+    assert.equal(
+      (await f.call(f.a, "listTaskSpaces")).taskSpaces.find(
+        (s) => s.id === task.id,
+      ).ownership,
+      "agentDelegatedToUser",
+    );
+
+    // Unrelated/spoofed Runtime.bindingCalled events are rejected.
+    for (const spoof of [
+      {
+        sessionId: "forged-session",
+        params: {
+          name: binding.name,
+          payload: JSON.stringify({
+            spaceId: task.id,
+            nonce: realNonce,
+            action: "handback",
+          }),
+        },
+      },
+      {
+        sessionId: binding.sessionId,
+        params: {
+          name: "wrong_binding",
+          payload: JSON.stringify({
+            spaceId: task.id,
+            nonce: realNonce,
+            action: "handback",
+          }),
+        },
+      },
+      {
+        sessionId: binding.sessionId,
+        params: {
+          name: binding.name,
+          payload: JSON.stringify({
+            spaceId: task.id,
+            nonce: "bad-nonce",
+            action: "handback",
+          }),
+        },
+      },
+      {
+        sessionId: binding.sessionId,
+        params: {
+          name: binding.name,
+          payload: JSON.stringify({
+            spaceId: task.id + 1,
+            nonce: realNonce,
+            action: "handback",
+          }),
+        },
+      },
+    ]) {
+      f.chrome.bridge.onEvent({ method: "Runtime.bindingCalled", ...spoof });
+    }
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(
+      (await f.call(f.a, "listTaskSpaces")).taskSpaces.find(
+        (s) => s.id === task.id,
+      ).ownership,
+      "agentDelegatedToUser",
+    );
+
+    // Record visited OAuth origin during handoff via Page.loadEventFired on popup session.
+    f.sessionOrigins.set(popupBinding.sessionId, "https://idp.example.test");
+    f.storageByOrigin.set("https://idp.example.test", {
+      localStorage: [{ name: "idp_token", value: "IDP-SECRET" }],
+      sessionStorage: [],
+    });
+    f.chrome.bridge.onEvent({
+      method: "Page.loadEventFired",
+      sessionId: popupBinding.sessionId,
+      params: { timestamp: 1 },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+
+    // Live tab origin & cookie on handback.
+    f.targets[0].url = "https://app.example.test/dashboard";
+    f.cookiesByContext.set(task.browserContextId, [
+      {
+        name: "__Host-sid",
+        value: "HOST-COOKIE-1",
+        domain: "",
+        url: "https://app.example.test/dashboard",
+        path: "/",
+        secure: true,
+        httpOnly: true,
+      },
+    ]);
+    f.chrome.bridge.onEvent({
+      method: "Runtime.bindingCalled",
+      sessionId: binding.sessionId,
+      params: {
+        name: binding.name,
+        payload: JSON.stringify({
+          spaceId: task.id,
+          nonce: realNonce,
+          action: "handback",
+        }),
+      },
+    });
+
+    const outcome = await waitPromise;
+    assert.equal(outcome.resumed, true);
+    assert.equal(outcome.resolution, "user_handed_back");
+    assert.equal(outcome.url, "https://app.example.test/dashboard");
+    assert.equal(
+      (await f.call(f.a, "listTaskSpaces")).taskSpaces.find(
+        (s) => s.id === task.id,
+      ).ownership,
+      "agent",
+    );
+
+    // Late cross-process waiter sees lastHandoffOutcome immediately.
+    const lateOutcome = await f.call(f.b, "waitForHandoff", task.id, [
+      { spaceId: task.id, timeoutMs: 1000 },
+    ]);
+    assert.equal(lateOutcome.resumed, true);
+    assert.equal(lateOutcome.resolution, "user_handed_back");
+
+    // Broadcast event reached connected client.
+    assert.ok(
+      f.b.events.some(
+        (m) =>
+          m.event?.method === "Ego.handoffResolved" &&
+          m.event?.params?.resolution === "user_handed_back",
+      ),
+    );
+
+    // Verify encrypted auth file was saved on handback without plaintext leaks.
+    const authPath = join(dir, "spaces", "login-flow.state.enc");
+    const encRaw = await readFile(authPath, "utf8");
+    assert.equal(encRaw.includes("HOST-COOKIE-1"), false);
+    assert.equal(encRaw.includes("IDP-SECRET"), false);
+
+    // Second handoff cancelled -> ownership=user, does NOT save auth.
+    await f.call(f.a, "handOffTaskSpace", task.id);
+    const secondScript = f.addedScripts.at(-1);
+    const secondBinding = f.bindings.at(-1);
+    const secondNonce = secondScript.source.match(/"nonce":"([^"]+)"/)[1];
+    f.cookiesByContext.set(task.browserContextId, [
+      {
+        name: "cancelled_cookie",
+        value: "MUST-NOT-SAVE",
+        domain: "app.example.test",
+        path: "/",
+      },
+    ]);
+    const waitCancel = f.call(f.b, "waitForHandoff", task.id, [
+      { timeoutMs: 2000 },
+    ]);
+    f.chrome.bridge.onEvent({
+      method: "Runtime.bindingCalled",
+      sessionId: secondBinding.sessionId,
+      params: {
+        name: secondBinding.name,
+        payload: JSON.stringify({
+          spaceId: task.id,
+          nonce: secondNonce,
+          action: "cancel",
+        }),
+      },
+    });
+    const cancelOutcome = await waitCancel;
+    assert.equal(cancelOutcome.resumed, false);
+    assert.equal(cancelOutcome.resolution, "user_cancelled");
+    assert.equal(
+      (await f.call(f.a, "listTaskSpaces")).taskSpaces.find(
+        (s) => s.id === task.id,
+      ).ownership,
+      "user",
+    );
+
+    // Reclaim via claimTaskSpace & start third handoff -> takeOverTaskSpace dismisses overlay and unblocks waiter.
+    await f.call(f.a, "claimTaskSpace", null, [task.id]);
+    await f.call(f.a, "handOffTaskSpace", task.id);
+    const waitTakeover = f.call(f.b, "waitForHandoff", task.id, [
+      { timeoutMs: 2000 },
+    ]);
+    await f.call(f.a, "takeOverTaskSpace", task.id);
+    const takeoverOutcome = await waitTakeover;
+    assert.equal(takeoverOutcome.resumed, true);
+    assert.equal(takeoverOutcome.resolution, "user_handed_back");
+
+    // Destroying the last page target during handoff resolves as user_cancelled.
+    await f.call(f.a, "handOffTaskSpace", task.id);
+    const waitDestroyed = f.call(f.b, "waitForHandoff", task.id, [
+      { timeoutMs: 2000 },
+    ]);
+    f.targets.length = 0;
+    f.chrome.bridge.onEvent({
+      method: "Target.targetDestroyed",
+      params: { targetId: tab1 },
+    });
+    const destroyedOutcome = await waitDestroyed;
+    assert.equal(destroyedOutcome.resumed, false);
+    assert.equal(destroyedOutcome.resolution, "user_cancelled");
+  } finally {
+    f.restoreEnv();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("persistAuth restores cookies and pre-JS isolated-world hydration across restarts and clears after navigation", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-persist-unit-"));
+  const f1 = richHandoffFixture(dir);
+  try {
+    const t1 = await f1.call(f1.a, "createTaskSpace", null, [
+      "My Shop/1",
+      { persistAuth: "shop-slot" },
+    ]);
+    assert.equal(t1.persistAuth, "shop-slot");
+    const firstTab = (await f1.call(f1.a, "listTabs", t1.id)).tabs[0].targetId;
+    f1.targets[0].url = "https://shop.example.test/home";
+    f1.storageByOrigin.set("https://shop.example.test", {
+      localStorage: [{ name: "auth", value: "TOKEN-ABC" }],
+      sessionStorage: [{ name: "sess", value: "SESS-XYZ" }],
+    });
+    f1.cookiesByContext.set(t1.browserContextId, [
+      {
+        name: "__Host-auth",
+        value: "HOST-VAL",
+        domain: "",
+        url: "https://shop.example.test/",
+        path: "/",
+        secure: true,
+      },
+    ]);
+    const saved = await f1.call(f1.a, "spaceAuthSave", t1.id);
+    assert.equal(saved.saved, true);
+    assert.equal(saved.safeName, "shop-slot");
+    // closeTaskSpace with skipAuthSave: true does not overwrite saved auth.
+    await f1.call(f1.a, "closeTaskSpace", t1.id, [{ skipAuthSave: true }]);
+  } finally {
+    f1.restoreEnv();
+  }
+
+  // Simulate host restart with fresh fixture against same stateDir.
+  const f2 = richHandoffFixture(dir);
+  try {
+    const t2 = await f2.call(f2.a, "createTaskSpace", null, [
+      "Another Space",
+      { persistAuth: "shop-slot" },
+    ]);
+    const restoredCookies = f2.cookiesByContext.get(t2.browserContextId) ?? [];
+    assert.equal(restoredCookies.length, 1);
+    assert.equal(restoredCookies[0].name, "__Host-auth");
+    assert.equal(restoredCookies[0].url, "https://shop.example.test/");
+
+    // Hydration script registered in cairn_auth_hydrate before returning from createTaskSpace.
+    const initialHydrate = f2.addedScripts.find(
+      (s) => s.worldName === "cairn_auth_hydrate",
+    );
+    assert.ok(initialHydrate);
+    assert.match(initialHydrate.source, /TOKEN-ABC/);
+    assert.match(initialHydrate.source, /SESS-XYZ/);
+
+    // createTab for pending origin creates at about:blank -> installs script -> Page.navigate.
+    const tabCallStart = f2.calls.length;
+    await f2.call(f2.a, "createTab", t2.id, [
+      "https://shop.example.test/account",
+    ]);
+    const tabCalls = f2.calls.slice(tabCallStart);
+    const createCall = tabCalls.find((c) => c.method === "Target.createTarget");
+    assert.equal(createCall.params.url, "about:blank");
+    const navCall = tabCalls.find((c) => c.method === "Page.navigate");
+    assert.equal(navCall.params.url, "https://shop.example.test/account");
+
+    // Top-frame Page.frameNavigated removes origin from pending hydration & removes preload scripts.
+    f2.chrome.bridge.onEvent({
+      method: "Page.frameNavigated",
+      sessionId: navCall.sessionId,
+      params: { frame: { url: "https://shop.example.test/account" } },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.ok(f2.removedScripts.length >= 1);
+
+    // No-op save when persistAuth is not configured.
+    const plain = await f2.call(f2.a, "createTaskSpace", null, ["plain"]);
+    assert.deepEqual(await f2.call(f2.a, "spaceAuthSave", plain.id), {
+      saved: false,
+    });
+  } finally {
+    f2.restoreEnv();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("strict security tier and EGO_STORAGE_STATE=0 reject persistAuth and spaceAuthSave", async () => {
+  const dir1 = await mkdtemp(join(tmpdir(), "cairn-persist-gate-1-"));
+  const dir2 = await mkdtemp(join(tmpdir(), "cairn-persist-gate-2-"));
+  const strictFix = richHandoffFixture(dir1, {
+    EGO_BROWSER_SECURITY: "strict",
+  });
+  try {
+    await assert.rejects(
+      strictFix.call(strictFix.a, "createTaskSpace", null, [
+        "strict-auth",
+        { persistAuth: true },
+      ]),
+      { error_code: "EGO_POLICY_DENIED" },
+    );
+  } finally {
+    strictFix.restoreEnv();
+  }
+
+  const disabledFix = richHandoffFixture(dir2, { EGO_STORAGE_STATE: "0" });
+  try {
+    await assert.rejects(
+      disabledFix.call(disabledFix.a, "createTaskSpace", null, [
+        "disabled-auth",
+        { persistAuth: true },
+      ]),
+      { error_code: "EGO_UNSUPPORTED" },
+    );
+  } finally {
+    disabledFix.restoreEnv();
+    await new Promise((r) => setTimeout(r, 350));
+    await rm(dir1, { recursive: true, force: true });
+    await rm(dir2, { recursive: true, force: true });
   }
 });

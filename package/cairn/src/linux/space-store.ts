@@ -41,6 +41,7 @@ export type PersistedSpace = {
   instanceId?: string;
   bundleId?: string;
   chromeId?: string;
+  persistAuth?: string;
   quota?: {
     tabs: number;
     memoryBytes: number;
@@ -95,6 +96,11 @@ function validSpace(value: any): value is PersistedSpace {
   if (!Number.isInteger(value.id) || value.id <= 0) return false;
   if (typeof value.name !== "string" || !value.name) return false;
   if (!["agent", "user", "agentDelegatedToUser"].includes(value.ownership))
+    return false;
+  if (
+    value.persistAuth !== undefined &&
+    (typeof value.persistAuth !== "string" || !value.persistAuth)
+  )
     return false;
   if (!Number.isInteger(value.epoch) || value.epoch < 0) return false;
   if (!Array.isArray(value.tabs)) return false;

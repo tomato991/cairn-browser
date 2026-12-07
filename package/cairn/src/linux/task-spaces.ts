@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { CdpCall } from "./bridge.js";
 import { listProfileDirs } from "./profiles.js";
+import { resolvePersistAuthKey } from "./space-auth.js";
 
 export function egoError(
   error_code: string,
@@ -30,6 +31,7 @@ export type TaskSpace = {
   instanceId: string;
   bundleId?: string;
   chromeId?: string;
+  persistAuth?: string;
   quota: {
     tabs: number;
     memoryBytes: number;
@@ -132,6 +134,7 @@ export class LinuxTaskSpaces {
     }
     const quota = normalizeQuota(options?.quota);
     const bundleId = options?.bundleId || options?.cookieBundleId;
+    const resolvedAuth = resolvePersistAuthKey(name, options?.persistAuth);
     const space: TaskSpace = {
       id: ++this.nextId,
       taskId: name,
@@ -146,6 +149,7 @@ export class LinuxTaskSpaces {
       instanceId: randomUUID(),
       ...(bundleId ? { bundleId: String(bundleId) } : {}),
       ...(options?.chromeId ? { chromeId: String(options.chromeId) } : {}),
+      ...(resolvedAuth ? { persistAuth: resolvedAuth.authKey } : {}),
       quota,
       lockIds: [],
     };
@@ -179,6 +183,11 @@ export class LinuxTaskSpaces {
   handOffTaskSpace(id: number) {
     this.require(id).ownership = "agentDelegatedToUser";
     return `${id} handed off to user.`;
+  }
+  setOwnership(id: number, ownership: TaskSpace["ownership"]): TaskSpace {
+    const space = this.require(id, false);
+    space.ownership = ownership;
+    return { ...space };
   }
   takeOverTaskSpace(id: number) {
     const space = this.require(id, false);

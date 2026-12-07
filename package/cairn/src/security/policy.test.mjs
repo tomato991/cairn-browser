@@ -303,6 +303,10 @@ test("cdp blacklist, strict allowlist, eval gating and dialog decisions", () => 
   );
   assert.equal(cdpBlocked(strict, "Runtime.compileScript"), true);
   assert.equal(cdpBlocked(strict, "Runtime.runScript"), true);
+  assert.equal(cdpBlocked(balanced, "Runtime.addBinding"), true);
+  assert.equal(cdpBlocked(balanced, "Runtime.removeBinding"), true);
+  assert.equal(cdpBlocked(strict, "Runtime.addBinding"), true);
+  assert.equal(cdpBlocked(strict, "Runtime.removeBinding"), true);
   assert.equal(
     cdpBlocked(
       resolveSecurityPolicy({ EGO_BROWSER_SECURITY: "open" }),
