@@ -14,7 +14,6 @@ import {
   navigateNewPageOrClose,
   parseDocumentCookieFallback,
   parseTargetRef,
-  readFirstNonEmptyCookies,
   resolveTargetCssPath,
   toBoundedDomDraft,
   validateHydrationBundle,
@@ -1388,41 +1387,38 @@ export class RemoteCdpPage implements CairnEnginePage {
     const currentUrl = extracted?.url || this.#lastUrl;
     const title = extracted?.title || this.#lastTitle;
 
-    let rawCookies = await readFirstNonEmptyCookies([
-      async () =>
-        (
-          await this.#transport.call<{ cookies?: unknown[] }>(
-            "Network.getAllCookies",
-            {},
-            this.#sessionId,
-          )
-        )?.cookies,
-      async () =>
-        (
-          await this.#transport.call<{ cookies?: unknown[] }>(
-            "Storage.getCookies",
-            { browserContextId: this.#context.browserContextId },
-          )
-        )?.cookies,
-      async () =>
-        (
-          await this.#transport.call<{ cookies?: unknown[] }>(
-            "Storage.getCookies",
-            {},
-            this.#sessionId,
-          )
-        )?.cookies,
-      async () =>
-        currentUrl.startsWith("http")
-          ? (
-              await this.#transport.call<{ cookies?: unknown[] }>(
-                "Network.getCookies",
-                { urls: [currentUrl] },
-                this.#sessionId,
-              )
-            )?.cookies
-          : undefined,
-    ]);
+    const cookieAttempts: [string, Record<string, unknown>, string?][] = [
+      ["Network.getAllCookies", {}, this.#sessionId],
+      [
+        "Storage.getCookies",
+        { browserContextId: this.#context.browserContextId },
+      ],
+      ["Storage.getCookies", {}, this.#sessionId],
+    ];
+    if (currentUrl.startsWith("http")) {
+      cookieAttempts.push([
+        "Network.getCookies",
+        { urls: [currentUrl] },
+        this.#sessionId,
+      ]);
+    }
+
+    let rawCookies: unknown[] = [];
+    for (const [method, params, sessionId] of cookieAttempts) {
+      try {
+        const res = await this.#transport.call<{ cookies?: unknown[] }>(
+          method,
+          params,
+          sessionId,
+        );
+        if (Array.isArray(res?.cookies) && res.cookies.length > 0) {
+          rawCookies = res.cookies;
+          break;
+        }
+      } catch {
+        // Fallback through remaining CDP cookie queries.
+      }
+    }
     if (rawCookies.length === 0) {
       rawCookies = parseDocumentCookieFallback(
         extracted?.documentCookie || "",

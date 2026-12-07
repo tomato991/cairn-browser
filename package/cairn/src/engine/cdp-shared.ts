@@ -299,20 +299,6 @@ export function buildEscalationOutcome(
   };
 }
 
-export async function readFirstNonEmptyCookies(
-  attempts: readonly (() => Promise<unknown[] | undefined>)[],
-): Promise<unknown[]> {
-  for (const attempt of attempts) {
-    try {
-      const cookies = await attempt();
-      if (Array.isArray(cookies) && cookies.length > 0) {
-        return cookies;
-      }
-    } catch {}
-  }
-  return [];
-}
-
 export function assemblePortableSessionBundle(opts: {
   sourceEngine: EngineKind;
   currentUrl: string;
