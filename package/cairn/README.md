@@ -1,4 +1,4 @@
-# Cairn (`v1.7.0` Cognitive Runtime & Node Helper SDK)
+# Cairn (`v1.8.0` Cognitive Runtime & Node Helper SDK)
 
 Cairn is a Linux-native, multi-kernel cognitive browser OS and persistent
 Chrome/CDP host compatible with the `ego-browser` harness. It pairs zero-Chrome
@@ -78,7 +78,7 @@ document/frame.
 10. `profile-isolation` (`CAIRN_PROFILE_ISOLATION`)
 11. `mcp` (stdio MCP bundle availability)
 12. `disk` (free disk space thresholds)
-13. `cairn-version` (Cairn CLI version `1.7.0` and host protocol alignment)
+13. `cairn-version` (Cairn CLI version `1.8.0` and host protocol alignment)
 14. `worker-spa-bundle` (`dist/out/worker-spa-runtime.js` readability and non-zero size)
 15. `remote-cdp` (`CAIRN_REMOTE_CDP_URL` / `CAIRN_REMOTE_CDP_ENDPOINT`)
 16. `firefox-bidi` (`CAIRN_BIDI_ENDPOINT` / `CAIRN_FIREFOX_BIN` or passive `PATH` version probe)
@@ -151,7 +151,9 @@ JS
 
 Use `-h` or `--help` to print the local CLI usage.
 
-## `v1.7.0` Workflow & Control-Plane CLI (`Tabbit Leap`)
+## `v1.8.0` Runtime Slimming, Tier-1 Fast-Settle & Workflow CLI
+
+- **Engine Consolidation, Tier-1 Fast-Settle & Spatial Grid (`v1.8.0`)**: deduplicated shared DOM/CDP helpers (`-728` LOC across `123` TypeScript source files; bundled CLI `-24,127 B` to `2,529,334 B`, runtime `dependencies` locked at `1`: `acorn`), added causal zero-idle quiescence fast-settle + opt-in `isolationMode: "thread"` (`worker_threads`) in `WorkerSpaEngine`, and accelerated `layout-2d.ts` with spatial grid hit-testing guarded by 16-seed randomized oracle property tests.
 
 - **`cairn record <compile|list|inspect|delete>`** (`src/record-playbook.ts`): compiles recorded step/causal traces into zero-plaintext `CausalPlaybookStoreV2` playbooks (`0o700`/`0o600`), linearly scrubbing headers, cookies, queries, JSON/form secrets, and literal tokens into `{{cred:...}}` or `cred://` handles (`--cred-style template|uri`, 8 MiB cap, symlink rejection).
 - **`cairn schedule <add|list|get|pause|resume|remove|next|tick>`** (`src/scheduler.ts`): Space-isolated Vixie Cron (`DOM`/`DOW` union, `@every`, century non-leap safe) with `read-only` vs fail-closed `barrier-commit` policy and `maxSteps` / `timeoutMs` / `maxConsecutiveFailures` circuit breakers.
@@ -306,7 +308,7 @@ different spaces so failures and receipts stay unambiguous.
 ```text
 src/
   index.ts                 CLI entry & command router (cairn, mcp, doctor, theme, open, status, stop, skill, teleport, router, record, schedule, archive, export)
-  version.ts               CAIRN_VERSION (1.7.0)
+  version.ts               CAIRN_VERSION (1.8.0)
   record-playbook.ts       zero-plaintext demonstration-to-playbook compiler (cairn record)
   scheduler.ts             Space-isolated bitmask Cron scheduler & circuit breaker (cairn schedule)
   teleport.ts              AES-256-GCM session teleport & PSL-guarded --domain slicing (cairn teleport)
