@@ -7,11 +7,14 @@ import {
   createHash,
   randomBytes,
 } from "node:crypto";
+import type { Stats } from "node:fs";
 import {
   chmod,
+  lstat,
   mkdir,
   open,
   readFile,
+  rename,
   unlink,
   writeFile,
 } from "node:fs/promises";
@@ -33,7 +36,7 @@ const MAX_BUNDLE_BYTES = 2 * 1024 * 1024;
 const MAX_STORAGE_BUNDLE_BYTES = 8 * 1024 * 1024;
 const BUNDLE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
-async function loadOrCreateKey(keyFile: string): Promise<Buffer> {
+export async function loadOrCreateKey(keyFile: string): Promise<Buffer> {
   const configured = process.env.EGO_COOKIE_KEY;
   if (configured) {
     const raw = Buffer.from(configured, "base64");
@@ -42,9 +45,17 @@ async function loadOrCreateKey(keyFile: string): Promise<Buffer> {
     if (hex.length === 32) return hex;
   }
   try {
+    const info = await lstat(keyFile);
+    if (info.isSymbolicLink() || !info.isFile()) {
+      throw Object.assign(new Error("cookie key is invalid"), {
+        error_code: "EGO_INVALID_ARGUMENT",
+      });
+    }
     const raw = await readFile(keyFile);
     if (raw.length === 32) return raw;
-  } catch {}
+  } catch (error: any) {
+    if (error?.error_code) throw error;
+  }
   await mkdir(dirname(keyFile), { recursive: true, mode: 0o700 });
   const raw = randomBytes(32);
   await writeFile(keyFile, raw, { mode: 0o600, flag: "wx" }).catch(
@@ -52,6 +63,13 @@ async function loadOrCreateKey(keyFile: string): Promise<Buffer> {
       if (error?.code !== "EEXIST") throw error;
     },
   );
+  await chmod(keyFile, 0o600).catch(() => {});
+  const info = await lstat(keyFile);
+  if (info.isSymbolicLink() || !info.isFile()) {
+    throw Object.assign(new Error("cookie key is invalid"), {
+      error_code: "EGO_INVALID_ARGUMENT",
+    });
+  }
   const stored = await readFile(keyFile);
   if (stored.length !== 32) throw new Error("cookie key is invalid");
   return stored;
@@ -336,6 +354,13 @@ export class CookieBundleStore {
 export type StorageBundlePayload = {
   storage: unknown;
   cookies: CookieRecord[];
+  authKey?: string;
+};
+
+export type StorageStateBundleStoreOptions = {
+  subdir?: string;
+  extension?: string;
+  aadPrefix?: string;
 };
 
 type StorageEnvelope = {
@@ -347,6 +372,47 @@ type StorageEnvelope = {
   savedAt: number;
 };
 
+async function assertRegularOrMissing(
+  targetPath: string,
+  message: string,
+  allowMissing: boolean,
+): Promise<Stats | null> {
+  let info: Stats;
+  try {
+    info = await lstat(targetPath);
+  } catch (error: any) {
+    if (allowMissing && error?.code === "ENOENT") return null;
+    throw error;
+  }
+  if (info.isSymbolicLink() || !info.isFile()) {
+    throw Object.assign(new Error(message), {
+      error_code: "EGO_INVALID_ARGUMENT",
+    });
+  }
+  return info;
+}
+
+async function ensurePrivateDirectory(dir: string): Promise<void> {
+  try {
+    const info = await lstat(dir);
+    if (info.isSymbolicLink() || !info.isDirectory()) {
+      throw Object.assign(new Error("storage directory is invalid"), {
+        error_code: "EGO_INVALID_ARGUMENT",
+      });
+    }
+  } catch (error: any) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const created = await lstat(dir);
+  if (created.isSymbolicLink() || !created.isDirectory()) {
+    throw Object.assign(new Error("storage directory is invalid"), {
+      error_code: "EGO_INVALID_ARGUMENT",
+    });
+  }
+  await chmod(dir, 0o700).catch(() => {});
+}
+
 /**
  * Encrypted authentication-state bundles: cookies plus per-origin web storage.
  * Same key file as cookie bundles, but a separate directory, AAD bound to the
@@ -355,15 +421,29 @@ type StorageEnvelope = {
 export class StorageStateBundleStore {
   readonly directory: string;
   readonly keyFile: string;
+  private readonly extension: string;
+  private readonly aadPrefix: string;
   private key?: Buffer;
 
-  constructor(stateDir: string) {
-    this.directory = join(stateDir, "storage");
+  constructor(stateDir: string, options: StorageStateBundleStoreOptions = {}) {
+    this.directory = join(stateDir, options.subdir ?? "storage");
     this.keyFile = join(stateDir, ".key");
+    this.extension = options.extension ?? ".bin";
+    this.aadPrefix = options.aadPrefix ?? "";
   }
 
   private async loadKey(): Promise<Buffer> {
+    if (process.env.EGO_COOKIE_KEY) return loadOrCreateKey(this.keyFile);
     return (this.key ??= await loadOrCreateKey(this.keyFile));
+  }
+
+  private buildAad(
+    bundleId: string,
+    origins: readonly string[],
+    aadExtra?: string,
+  ): Buffer {
+    const base = `${this.aadPrefix}${bundleId}|${origins.map(String).join(",")}`;
+    return Buffer.from(aadExtra !== undefined ? `${base}|${aadExtra}` : base);
   }
 
   file(bundleId: string): string {
@@ -371,13 +451,14 @@ export class StorageStateBundleStore {
       throw Object.assign(new Error("invalid bundle id"), {
         error_code: "EGO_INVALID_ARGUMENT",
       });
-    return join(this.directory, `${bundleId}.bin`);
+    return join(this.directory, `${bundleId}${this.extension}`);
   }
 
   async save(
     bundleId: string,
     payload: StorageBundlePayload,
     origins: string[],
+    aadExtra?: string,
   ): Promise<{ bytes: number; sha256: string }> {
     const key = await this.loadKey();
     const envelope: StorageEnvelope = {
@@ -388,7 +469,7 @@ export class StorageStateBundleStore {
       origins,
       savedAt: Date.now(),
     };
-    const aad = Buffer.from(`${bundleId}|${origins.join(",")}`);
+    const aad = this.buildAad(bundleId, origins, aadExtra);
     const iv = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", key, iv);
     cipher.setAAD(aad);
@@ -399,32 +480,78 @@ export class StorageStateBundleStore {
     envelope.iv = iv.toString("base64");
     envelope.tag = cipher.getAuthTag().toString("base64");
     envelope.data = data.toString("base64");
-    await mkdir(this.directory, { recursive: true, mode: 0o700 });
+    await ensurePrivateDirectory(this.directory);
     const path = this.file(bundleId);
+    await assertRegularOrMissing(
+      path,
+      "storage bundle path is not a regular file",
+      true,
+    );
     const bytes = Buffer.from(JSON.stringify(envelope), "utf8");
-    await writeFile(path, bytes, { mode: 0o600 });
-    await chmod(path, 0o600).catch(() => {});
+    if (bytes.length > MAX_STORAGE_BUNDLE_BYTES)
+      throw Object.assign(new Error("storage bundle is too large"), {
+        error_code: "EGO_INVALID_ARGUMENT",
+      });
+    const tmp = `${path}.${process.pid}.${Date.now()}.${randomBytes(4).toString("hex")}.tmp`;
+    const handle = await open(tmp, "wx", 0o600);
+    try {
+      await handle.writeFile(bytes);
+      await handle.sync();
+    } catch (error) {
+      await handle.close().catch(() => {});
+      await unlink(tmp).catch(() => {});
+      throw error;
+    }
+    await handle.close();
+    try {
+      await chmod(tmp, 0o600);
+      await rename(tmp, path);
+    } catch (error) {
+      await unlink(tmp).catch(() => {});
+      throw error;
+    }
     return {
       bytes: bytes.length,
       sha256: createHash("sha256").update(bytes).digest("hex"),
     };
   }
 
-  async load(bundleId: string): Promise<{
+  async load(
+    bundleId: string,
+    aadExtra?: string,
+  ): Promise<{
     storage: unknown;
     cookies: CookieRecord[];
+    authKey?: string;
     origins: string[];
     bytes: number;
     sha256: string;
   }> {
     const path = this.file(bundleId);
+    const info = await assertRegularOrMissing(
+      path,
+      "storage bundle path is not a regular file",
+      false,
+    );
+    if (info && info.size > MAX_STORAGE_BUNDLE_BYTES)
+      throw Object.assign(new Error("storage bundle is too large"), {
+        error_code: "EGO_INVALID_ARGUMENT",
+      });
     const raw = await readFile(path);
     if (raw.length > MAX_STORAGE_BUNDLE_BYTES)
       throw Object.assign(new Error("storage bundle is too large"), {
         error_code: "EGO_INVALID_ARGUMENT",
       });
-    const envelope = JSON.parse(raw.toString("utf8")) as StorageEnvelope;
+    let envelope: StorageEnvelope;
+    try {
+      envelope = JSON.parse(raw.toString("utf8")) as StorageEnvelope;
+    } catch {
+      throw Object.assign(new Error("storage bundle is invalid"), {
+        error_code: "EGO_INVALID_ARGUMENT",
+      });
+    }
     if (
+      !envelope ||
       envelope.v !== 1 ||
       !envelope.iv ||
       !envelope.tag ||
@@ -435,9 +562,7 @@ export class StorageStateBundleStore {
         error_code: "EGO_INVALID_ARGUMENT",
       });
     const key = await this.loadKey();
-    const aad = Buffer.from(
-      `${bundleId}|${envelope.origins.map(String).join(",")}`,
-    );
+    const aad = this.buildAad(bundleId, envelope.origins, aadExtra);
     const decipher = createDecipheriv(
       "aes-256-gcm",
       key,
@@ -461,6 +586,9 @@ export class StorageStateBundleStore {
     return {
       storage: payload?.storage,
       cookies: Array.isArray(payload?.cookies) ? payload.cookies : [],
+      ...(typeof payload?.authKey === "string"
+        ? { authKey: payload.authKey }
+        : {}),
       origins: envelope.origins.map(String),
       bytes: raw.length,
       sha256: createHash("sha256").update(raw).digest("hex"),
@@ -468,6 +596,15 @@ export class StorageStateBundleStore {
   }
 
   async delete(bundleId: string): Promise<void> {
-    await unlink(this.file(bundleId)).catch(() => {});
+    const path = this.file(bundleId);
+    const info = await assertRegularOrMissing(
+      path,
+      "storage bundle path is not a regular file",
+      true,
+    );
+    if (!info) return;
+    await unlink(path).catch((error: any) => {
+      if (error?.code !== "ENOENT") throw error;
+    });
   }
 }
