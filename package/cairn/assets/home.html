@@ -593,7 +593,7 @@
     .shell-brand-nav {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       min-width: 0;
       flex-shrink: 0;
     }
@@ -642,12 +642,12 @@
     }
     .shell-view-pill {
       min-height: 28px;
-      padding: 5px 9px;
+      padding: 5px 7px;
       border: 1px solid transparent;
       border-radius: 7px;
       background: transparent;
       color: var(--muted);
-      font: 600 11.5px/1 var(--font-ui);
+      font: 600 11px/1 var(--font-ui);
       white-space: nowrap;
       cursor: pointer;
       transition: color 160ms var(--ease), background-color 160ms var(--ease), border-color 160ms var(--ease);
@@ -665,8 +665,8 @@
       display: flex;
       align-items: center;
       gap: 6px;
-      flex: 1 1 220px;
-      min-width: 0;
+      flex: 1 1 240px;
+      min-width: 190px;
       min-height: 38px;
       padding: 3px 4px 3px 10px;
       border: 1px solid var(--glass-border);
@@ -741,7 +741,7 @@
       gap: 6px;
       flex-shrink: 0;
       min-height: 36px;
-      padding: 0 10px;
+      padding: 0 9px;
       border: 1px solid var(--glass-border);
       border-radius: 10px;
       background: var(--panel);
@@ -750,6 +750,12 @@
       white-space: nowrap;
       cursor: pointer;
       transition: border-color 180ms var(--ease), background-color 180ms var(--ease), color 180ms var(--ease);
+    }
+    #header-theme-label {
+      max-width: 68px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .shell-action-btn:hover {
       border-color: var(--accent);
@@ -2135,7 +2141,7 @@
 
     @media (max-width: 760px) {
       .shell-bar-row { flex-wrap: wrap; }
-      .shell-omnibox { order: 3; flex-basis: 100%; }
+      .shell-omnibox { order: 3; flex-basis: 100%; min-width: 0; }
       .shell-action-label { display: none; }
     }
 
@@ -2266,7 +2272,7 @@
               <circle cx="12" cy="12" r="8.5"/>
               <path d="M3.8 12h16.4M12 3.5a13 13 0 0 1 0 17M12 3.5a13 13 0 0 0 0 17"/>
             </svg>
-            <input id="header-url-input" type="text" placeholder="Enter URL or search command (Ctrl+K)..." aria-label="Target URL or command" autocomplete="off" spellcheck="false">
+            <input id="header-url-input" type="text" placeholder="Open URL or command..." aria-label="Target URL or command" autocomplete="off" spellcheck="false">
             <button class="cmdk-pill" type="button" id="cmdk-trigger" aria-haspopup="dialog" aria-controls="cmdk-dialog" aria-label="Command Palette (Ctrl+K)" title="Command Palette (Ctrl+K)">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>
