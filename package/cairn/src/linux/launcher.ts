@@ -320,10 +320,11 @@ function isValidShellAppDir(dir: string): boolean {
  */
 export function findNativeShell(
   env: NodeJS.ProcessEnv = process.env,
-  options: { home?: string; pkgRoot?: string } = {},
+  options: { home?: string; pkgRoot?: string; optShellDir?: string } = {},
 ): NativeShellPaths | null {
   const pkgRoot = options.pkgRoot ?? cairnPackageRoot();
   const home = options.home ?? homedir();
+  const optShellDir = options.optShellDir ?? "/opt/cairn/shell";
 
   let binary: string | undefined;
   if (env.CAIRN_SHELL_BIN !== undefined) {
@@ -343,7 +344,7 @@ export function findNativeShell(
       }
     } catch {}
     const binCandidates = [
-      "/opt/cairn/shell/electron",
+      join(optShellDir, "electron"),
       join(pkgRoot, "..", "cairn-shell", "dist", "electron"),
       ...cachedBins,
     ];
@@ -363,8 +364,8 @@ export function findNativeShell(
     appDir = explicitApp;
   } else {
     const appCandidates = [
-      "/opt/cairn/shell/app",
       join(pkgRoot, "..", "cairn-shell", "dist"),
+      join(optShellDir, "app"),
     ];
     for (const candidate of appCandidates) {
       if (isValidShellAppDir(candidate)) {
