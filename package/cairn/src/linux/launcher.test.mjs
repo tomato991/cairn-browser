@@ -15,6 +15,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { createServer } from "node:net";
 import {
+  BUNDLED_CHROME_PATH,
   CHROME_DECLUTTER_PREFS,
   cftChromeCandidates,
   chromeArguments,
@@ -22,13 +23,17 @@ import {
   clearStaleSingleton,
   declutterEnabled,
   detectLocalProxy,
+  findBundledChrome,
   findChrome,
+  isBundledChromeBinary,
   needsProxyDetection,
   openChromeAppWindow,
+  preferCft,
   proxyCandidates,
   resolveHeadless,
   resolveProxyArgs,
   seedChromePreferences,
+  useBundledChrome,
 } from "../../dist/src/linux/launcher.js";
 
 async function makeExecutable(root, relative) {
@@ -330,7 +335,10 @@ test("Chrome for Testing discovery takes the newest executable cache", async () 
       "not executable",
     );
 
-    assert.equal(findChrome({ PATH: "" }, { home }), newest);
+    assert.equal(
+      findChrome({ PATH: "" }, { home, bundledChrome: null }),
+      newest,
+    );
     assert.deepEqual(cftChromeCandidates(home), [
       join(
         home,
@@ -348,27 +356,34 @@ test("Chrome for Testing discovery takes the newest executable cache", async () 
   }
 });
 
-test("an explicit CAIRN_CHROME_BIN or EGO_CHROME_BIN wins over CfT", async () => {
+test("an explicit CAIRN_CHROME_BIN or EGO_CHROME_BIN wins over bundledChrome and CfT", async () => {
   const home = await mkdtemp(join(tmpdir(), "cft-home-"));
   try {
     await makeExecutable(
       home,
       ".cache/puppeteer/chrome/linux-152.0.7977.75/chrome-linux64/chrome",
     );
+    const bundledChrome = await makeExecutable(home, "opt/cairn/chrome/chrome");
     const explicit = await makeExecutable(home, "custom/chrome");
     assert.equal(
-      findChrome({ PATH: "", CAIRN_CHROME_BIN: explicit }, { home }),
+      findChrome(
+        { PATH: "", CAIRN_CHROME_BIN: explicit },
+        { home, bundledChrome },
+      ),
       explicit,
     );
     assert.equal(
-      findChrome({ PATH: "", EGO_CHROME_BIN: explicit }, { home }),
+      findChrome(
+        { PATH: "", EGO_CHROME_BIN: explicit },
+        { home, bundledChrome },
+      ),
       explicit,
     );
-    // A misspelled explicit path does not silently fall back to CfT.
+    // A misspelled explicit path does not silently fall back to bundledChrome or CfT.
     assert.equal(
       findChrome(
         { PATH: "", CAIRN_CHROME_BIN: join(home, "missing") },
-        { home },
+        { home, bundledChrome },
       ),
       undefined,
     );
@@ -377,8 +392,44 @@ test("an explicit CAIRN_CHROME_BIN or EGO_CHROME_BIN wins over CfT", async () =>
   }
 });
 
-test("CAIRN_PREFER_CFT=0 falls back to PATH browsers", async () => {
+test("system Chrome wins over CfT by default; CAIRN_PREFER_CFT=1 promotes CfT", async () => {
   const home = await mkdtemp(join(tmpdir(), "cft-home-"));
+  try {
+    const cft = await makeExecutable(
+      home,
+      ".cache/puppeteer/chrome/linux-152.0.7977.75/chrome-linux64/chrome",
+    );
+    const bin = join(home, "bin");
+    const systemChrome = await makeExecutable(home, "bin/google-chrome");
+    assert.equal(preferCft({}), false);
+    assert.equal(preferCft({ CAIRN_PREFER_CFT: "1" }), true);
+    assert.equal(preferCft({ EGO_PREFER_CFT: "1" }), true);
+    assert.equal(
+      findChrome({ PATH: bin }, { home, bundledChrome: null }),
+      systemChrome,
+    );
+    assert.equal(
+      findChrome(
+        { PATH: bin, CAIRN_PREFER_CFT: "1" },
+        { home, bundledChrome: null },
+      ),
+      cft,
+    );
+    assert.equal(
+      findChrome(
+        { PATH: bin, EGO_PREFER_CFT: "1" },
+        { home, bundledChrome: null },
+      ),
+      cft,
+    );
+    assert.equal(findChrome({ PATH: "" }, { home, bundledChrome: null }), cft);
+  } finally {
+    await rm(home, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
+test("bundled Chromium wins over system Chrome and CfT unless disabled", async () => {
+  const home = await mkdtemp(join(tmpdir(), "bundled-home-"));
   try {
     await makeExecutable(
       home,
@@ -386,17 +437,38 @@ test("CAIRN_PREFER_CFT=0 falls back to PATH browsers", async () => {
     );
     const bin = join(home, "bin");
     const systemChrome = await makeExecutable(home, "bin/google-chrome");
+    const bundledChrome = await makeExecutable(home, "opt/cairn/chrome/chrome");
+
+    assert.equal(useBundledChrome({}), true);
+    assert.equal(useBundledChrome({ CAIRN_USE_BUNDLED_CHROME: "0" }), false);
+    assert.equal(useBundledChrome({ EGO_USE_BUNDLED_CHROME: "0" }), false);
+
     assert.equal(
-      findChrome({ PATH: bin, CAIRN_PREFER_CFT: "0" }, { home }),
+      findChrome({ PATH: bin, CAIRN_PREFER_CFT: "1" }, { home, bundledChrome }),
+      bundledChrome,
+    );
+    assert.equal(
+      findChrome(
+        { PATH: bin, CAIRN_USE_BUNDLED_CHROME: "0" },
+        { home, bundledChrome },
+      ),
       systemChrome,
     );
     assert.equal(
-      findChrome({ PATH: bin, EGO_PREFER_CFT: "0" }, { home }),
+      findChrome(
+        { PATH: bin, EGO_USE_BUNDLED_CHROME: "0" },
+        { home, bundledChrome },
+      ),
       systemChrome,
     );
+
+    const execRoot = join(home, "app");
+    const execPath = await makeExecutable(execRoot, "node/bin/cairn-node");
+    const relativeBundled = await makeExecutable(execRoot, "chrome/chrome");
+    assert.equal(findBundledChrome({}, { execPath }), relativeBundled);
     assert.equal(
-      findChrome({ PATH: "" }, { home })?.includes("puppeteer"),
-      true,
+      findBundledChrome({}, { bundledChrome: join(home, "missing-chrome") }),
+      undefined,
     );
   } finally {
     await rm(home, { recursive: true, force: true, maxRetries: 5 });
@@ -439,8 +511,32 @@ test("chrome arguments honor an explicit theme mode over the env", () => {
   assert.ok(load.endsWith(join("assets", "chrome-theme-light")));
 });
 
-test("binary classification distinguishes CfT, Chromium and official Chrome", () => {
+test("binary classification distinguishes CfT, Chromium, bundled Chromium and official Chrome", () => {
   assert.equal(classifyChromeBinary(undefined), "none");
+  assert.equal(isBundledChromeBinary(undefined), false);
+  assert.equal(isBundledChromeBinary(BUNDLED_CHROME_PATH), true);
+  assert.equal(isBundledChromeBinary("/tmp/app/cairn/chrome/chrome"), true);
+  assert.equal(
+    isBundledChromeBinary("/tmp/custom/chrome", "/tmp/custom/chrome"),
+    true,
+  );
+  assert.equal(isBundledChromeBinary("/usr/bin/google-chrome"), false);
+  assert.equal(
+    classifyChromeBinary(BUNDLED_CHROME_PATH, "Chromium 141.0.7390.37"),
+    "chromium",
+  );
+  assert.equal(classifyChromeBinary(BUNDLED_CHROME_PATH), "chromium");
+  assert.equal(
+    classifyChromeBinary(BUNDLED_CHROME_PATH, "Google Chrome 141.0.7390.37"),
+    "system",
+  );
+  assert.equal(
+    classifyChromeBinary(
+      BUNDLED_CHROME_PATH,
+      "Google Chrome for Testing 141.0.7390.37",
+    ),
+    "cft",
+  );
   assert.equal(
     classifyChromeBinary(
       "/home/u/.cache/puppeteer/chrome/linux-152.0.7977.75/chrome-linux64/chrome",

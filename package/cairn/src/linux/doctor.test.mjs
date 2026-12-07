@@ -187,6 +187,20 @@ test("theme check loads with CfT and warns for official Chrome", async () => {
     official.find((check) => check.name === "chrome-binary").detail,
     /official Chrome/,
   );
+
+  const bundled = await collect(
+    {
+      findChrome: () => "/opt/cairn/chrome/chrome",
+      chromeVersionText: () => "Chromium 141.0.7390.37",
+    },
+    { DISPLAY: ":1" },
+  );
+  const bundledBinary = bundled.find((check) => check.name === "chrome-binary");
+  assert.equal(bundledBinary.status, "ok");
+  assert.match(bundledBinary.detail, /bundled Chromium/);
+  const bundledTheme = bundled.find((check) => check.name === "theme");
+  assert.equal(bundledTheme.status, "ok");
+  assert.match(bundledTheme.detail, /theme extension will load/);
 });
 
 test("theme check honors CAIRN_CHROME_THEME=0 and missing assets", async () => {
