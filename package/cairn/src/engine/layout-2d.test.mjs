@@ -744,3 +744,313 @@ test("computeLayout2d: 500-node stress benchmark meets p95 <= 10ms", () => {
     `Expected 500-node computeLayout2d min <= 20ms, p50 <= 45ms under parallel contention, got min=${samples[0].toFixed(2)}ms p50=${p50.toFixed(2)}ms (samples=${samples.map((s) => s.toFixed(2)).join(",")})`,
   );
 });
+
+test("property-based fuzz: randomized box scenes match reference occlusion and hitTestPoint oracles", () => {
+  function mulberry32(seed) {
+    let t = seed >>> 0;
+    return () => {
+      t = (t + 0x6d2b79f5) >>> 0;
+      let r = Math.imul(t ^ (t >>> 15), 1 | t);
+      r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+      return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function hasExplicitZ(style) {
+    const raw = style.zIndex;
+    if (!raw || raw === "auto") return false;
+    return Number.isFinite(parseInt(raw, 10));
+  }
+
+  function createsStackingCtx(node, parentIsFlexOrGrid, isRoot) {
+    if (isRoot) return true;
+    const st = node.style || {};
+    const pos = st.position || "static";
+    if ((pos !== "static" || parentIsFlexOrGrid) && hasExplicitZ(st)) {
+      return true;
+    }
+    if (st.opacity !== undefined && parseFloat(st.opacity) < 1) return true;
+    if (st.transform && st.transform !== "none") return true;
+    return false;
+  }
+
+  function isOccludingSurface(node) {
+    const st = node.style || {};
+    if (
+      st.backgroundColor &&
+      st.backgroundColor !== "rgba(0, 0, 0, 0)" &&
+      st.backgroundColor !== "transparent"
+    ) {
+      return true;
+    }
+    if (st.border && st.border !== "none") return true;
+    return false;
+  }
+
+  function buildOraclePaintOrder(rootNode, nodesMap) {
+    const enterMap = new Map();
+    const exitMap = new Map();
+    const sourceMap = new Map();
+    let tick = 0;
+
+    function indexTree(node) {
+      enterMap.set(node.uid, ++tick);
+      sourceMap.set(node.uid, node);
+      for (const ch of node.children || []) indexTree(ch);
+      exitMap.set(node.uid, ++tick);
+    }
+    indexTree(rootNode);
+
+    function gather(parent, parentDisplay, flowNormal, posZero, negSc, posSc) {
+      const parentFlexOrGrid =
+        parentDisplay === "flex" || parentDisplay === "grid";
+      for (const ch of parent.children || []) {
+        const m = nodesMap.get(ch.uid);
+        const st = ch.style || {};
+        if (st.display === "none") continue;
+        if (createsStackingCtx(ch, parentFlexOrGrid, false)) {
+          if (m.zIndex < 0) negSc.push(ch);
+          else if (m.zIndex === 0) posZero.push(ch);
+          else posSc.push(ch);
+        } else {
+          const pos = st.position || "static";
+          (pos !== "static" ? posZero : flowNormal).push(ch);
+          gather(ch, st.display || "block", flowNormal, posZero, negSc, posSc);
+        }
+      }
+    }
+
+    const ordered = [];
+    function collect(scRoot) {
+      const flowNormal = [];
+      const posZero = [];
+      const negSc = [];
+      const posSc = [];
+      const disp = (scRoot.style && scRoot.style.display) || "block";
+      gather(scRoot, disp, flowNormal, posZero, negSc, posSc);
+
+      negSc.sort(
+        (a, b) => nodesMap.get(a.uid).zIndex - nodesMap.get(b.uid).zIndex,
+      );
+      for (const ch of negSc) {
+        ordered.push(ch.uid);
+        collect(ch);
+      }
+      for (const ch of flowNormal) ordered.push(ch.uid);
+      for (const ch of posZero) {
+        ordered.push(ch.uid);
+        if (createsStackingCtx(ch, disp === "flex" || disp === "grid", false)) {
+          collect(ch);
+        }
+      }
+      posSc.sort(
+        (a, b) => nodesMap.get(a.uid).zIndex - nodesMap.get(b.uid).zIndex,
+      );
+      for (const ch of posSc) {
+        ordered.push(ch.uid);
+        collect(ch);
+      }
+    }
+
+    ordered.push(rootNode.uid);
+    collect(rootNode);
+    return { ordered, enterMap, exitMap, sourceMap };
+  }
+
+  for (let seed = 1; seed <= 16; seed++) {
+    const rng = mulberry32(seed * 977 + 13);
+    const totalBoxes = seed <= 6 ? 18 : 65; // Exercises both linear and spatial-grid passes
+    const scrollX = seed % 3 === 0 ? 18 : 0;
+    const scrollY = (seed % 4) * 90;
+    let uidSeq = 0;
+
+    function makeRandomBox(depth) {
+      const uid = `box-${++uidSeq}`;
+      const posChoices = ["static", "relative", "absolute", "fixed", "sticky"];
+      const pos = posChoices[Math.floor(rng() * posChoices.length)];
+      const zChoices = [undefined, "-2", "0", "4", "25"];
+      const zIndex = zChoices[Math.floor(rng() * zChoices.length)];
+      const opChoices = [undefined, "0", "0.04", "0.65", "1"];
+      const opacity = opChoices[Math.floor(rng() * opChoices.length)];
+      const pe = rng() < 0.18 ? "none" : undefined;
+      const bgChoices = [
+        undefined,
+        "rgba(0, 0, 0, 0)",
+        "#3b82f6",
+        "#ef4444",
+        "rgba(16, 185, 129, 0.9)",
+      ];
+      const backgroundColor = bgChoices[Math.floor(rng() * bgChoices.length)];
+      const border = rng() < 0.2 ? "2px solid #111827" : undefined;
+      const isWideOverlay = rng() < 0.12;
+      const width = isWideOverlay ? 900 : 40 + Math.floor(rng() * 180);
+      const height = isWideOverlay ? 360 : 30 + Math.floor(rng() * 140);
+      const style = {
+        display: "block",
+        position: pos,
+        boxSizing: "border-box",
+        width: `${width}px`,
+        height: `${height}px`,
+      };
+      if (pos !== "static") {
+        style.left = `${Math.floor(rng() * 600) - 40}px`;
+        style.top = `${Math.floor(rng() * 500) - 20}px`;
+      } else {
+        style.marginTop = `${Math.floor(rng() * 16)}px`;
+        style.marginLeft = `${Math.floor(rng() * 40)}px`;
+      }
+      if (zIndex !== undefined) style.zIndex = zIndex;
+      if (opacity !== undefined) style.opacity = opacity;
+      if (pe !== undefined) style.pointerEvents = pe;
+      if (backgroundColor !== undefined)
+        style.backgroundColor = backgroundColor;
+      if (border !== undefined) style.border = border;
+      if (rng() < 0.1) style.overflow = "hidden";
+      if (rng() < 0.08) style.transform = "translate(12px, 8px)";
+      if (rng() < 0.05) style.clipPath = "inset(50%)";
+
+      const children = [];
+      if (depth < 2 && uidSeq < totalBoxes) {
+        const childCount = Math.min(
+          totalBoxes - uidSeq,
+          1 + Math.floor(rng() * 3),
+        );
+        for (let c = 0; c < childCount; c++) {
+          children.push(makeRandomBox(depth + 1));
+        }
+      }
+      return { uid, tag: "div", style, children };
+    }
+
+    const rootChildren = [];
+    while (uidSeq < totalBoxes) {
+      rootChildren.push(makeRandomBox(0));
+    }
+
+    const root = {
+      uid: "fuzz-root",
+      tag: "main",
+      style: {
+        display: seed % 2 === 0 ? "flex" : "block",
+        flexWrap: seed % 2 === 0 ? "wrap" : undefined,
+        width: "1200px",
+        height: "900px",
+      },
+      children: rootChildren,
+    };
+    if (seed % 2 !== 0) delete root.style.flexWrap;
+
+    const layout = computeLayout2d(root, {
+      width: 1280,
+      height: 800,
+      scrollX,
+      scrollY,
+    });
+    const { ordered, enterMap, exitMap, sourceMap } = buildOraclePaintOrder(
+      root,
+      layout.nodes,
+    );
+    const oracleOccludedIds = new Set();
+
+    // Verify occlusion parity for every node against reference oracle
+    for (let i = 0; i < ordered.length; i++) {
+      const aUid = ordered[i];
+      const a = layout.nodes.get(aUid);
+      const aEnter = enterMap.get(aUid);
+      const aExit = exitMap.get(aUid);
+      let expectedOccBy;
+
+      if (a.visible && a.box.width > 0 && a.box.height > 0) {
+        const cx = a.box.x + a.box.width / 2;
+        const cy = a.box.y + a.box.height / 2;
+        for (let j = ordered.length - 1; j > i; j--) {
+          const bUid = ordered[j];
+          const b = layout.nodes.get(bUid);
+          if (!b.visible || b.effectiveOpacity <= 0 || b.pointerEventsNone)
+            continue;
+          if (b.box.width <= 0 || b.box.height <= 0) continue;
+          if (!isOccludingSurface(sourceMap.get(bUid))) continue;
+          const bEnter = enterMap.get(bUid);
+          const bExit = exitMap.get(bUid);
+          const isAnc = bEnter <= aEnter && aExit <= bExit;
+          const isDesc = aEnter <= bEnter && bExit <= aExit;
+          if (isAnc || isDesc) continue;
+          if (
+            cx >= b.box.x &&
+            cx <= b.box.x + b.box.width &&
+            cy >= b.box.y &&
+            cy <= b.box.y + b.box.height
+          ) {
+            expectedOccBy = bUid;
+            break;
+          }
+        }
+      }
+
+      const actual = isElementOccluded(layout, aUid);
+      if (expectedOccBy) {
+        oracleOccludedIds.add(aUid);
+        assert.deepEqual(
+          actual,
+          { occluded: true, occludedBy: expectedOccBy },
+          `seed=${seed} uid=${aUid} occlusion mismatch`,
+        );
+      } else {
+        assert.deepEqual(
+          actual,
+          { occluded: false },
+          `seed=${seed} uid=${aUid} unexpected occlusion`,
+        );
+      }
+    }
+
+    assert.deepEqual(
+      new Set(layout.occludedIds),
+      oracleOccludedIds,
+      `seed=${seed} occludedIds mismatch`,
+    );
+
+    // Verify hitTestPoint parity across box centers and seeded viewport samples
+    const probePoints = [];
+    for (const uid of ordered) {
+      const m = layout.nodes.get(uid);
+      if (m.box.width > 0 && m.box.height > 0) {
+        probePoints.push([
+          m.box.x + m.box.width * 0.5,
+          m.box.y + m.box.height * 0.5,
+        ]);
+      }
+    }
+    for (let k = 0; k < 25; k++) {
+      probePoints.push([
+        Math.floor(rng() * 1280) - 50,
+        Math.floor(rng() * 900) - 50,
+      ]);
+    }
+    for (const [px, py] of probePoints) {
+      let expectedHitUid;
+      for (let j = ordered.length - 1; j >= 0; j--) {
+        const m = layout.nodes.get(ordered[j]);
+        if (
+          m.visible &&
+          m.effectiveOpacity > 0 &&
+          !m.pointerEventsNone &&
+          m.box.width > 0 &&
+          m.box.height > 0 &&
+          px >= m.box.x &&
+          px < m.box.x + m.box.width &&
+          py >= m.box.y &&
+          py < m.box.y + m.box.height
+        ) {
+          expectedHitUid = m.uid;
+          break;
+        }
+      }
+      assert.equal(
+        hitTestPoint(layout, px, py)?.uid,
+        expectedHitUid,
+        `seed=${seed} hitTest (${px},${py})`,
+      );
+    }
+  }
+});
