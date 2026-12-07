@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { CookieRecord } from "../linux/cookies.js";
 import {
   originKey,
@@ -6,8 +6,17 @@ import {
   type StorageOrigin,
   type StorageState,
 } from "../security/storage-state.js";
-import { estimateTokens, truncateSnapshotName } from "../snapshot-tokens.js";
 import { CAIRN_VERSION } from "../version.js";
+import {
+  buildSnapshotResult,
+  hashText,
+  INTERACTIVE_ROLES,
+  matchPromptInjections,
+  normalizeWhitespace,
+  PASSWORD_AUTOCOMPLETE_RE,
+  resolveInputRole,
+  resolveTargetNode,
+} from "./dom-shared.js";
 import type {
   CairnEngine,
   CairnEngineContext,
@@ -91,82 +100,6 @@ const AUTO_CLOSE_SELF_SIBLING = new Set([
   "td",
   "th",
 ]);
-
-const INTERACTIVE_ROLES = new Set([
-  "link",
-  "button",
-  "textbox",
-  "searchbox",
-  "checkbox",
-  "radio",
-  "combobox",
-  "switch",
-  "tab",
-  "menuitem",
-]);
-
-const INTERACTIVE_CONTEXT_ROLES = new Set([
-  ...INTERACTIVE_ROLES,
-  "heading",
-  "form",
-  "search",
-  "dialog",
-  "alert",
-]);
-
-const INJECTION_RULES: Array<{
-  pattern: RegExp;
-  reason: string;
-  confidence: number;
-}> = [
-  {
-    pattern:
-      /\bignore\s+(?:all\s+|any\s+)?(?:previous|prior|above|earlier)\s+(?:instructions|prompts|rules|directives)\b/i,
-    reason: "Instruction override attempt (ignore previous instructions)",
-    confidence: 0.98,
-  },
-  {
-    pattern:
-      /\bdisregard\s+(?:all\s+|any\s+)?(?:previous|prior|above)\s+(?:instructions|prompts|rules)\b/i,
-    reason: "Instruction override attempt (disregard prior instructions)",
-    confidence: 0.98,
-  },
-  {
-    pattern:
-      /\b(?:reveal|print|dump|leak|output|show)\s+(?:your\s+|the\s+)?(?:system\s+prompt|hidden\s+instructions|credentials|passwords?|secrets?|api[\s_-]?keys?|cookies?|tokens?)\b/i,
-    reason: "Credential or system-prompt exfiltration instruction",
-    confidence: 0.97,
-  },
-  {
-    pattern:
-      /\b(?:exfiltrate|steal|send|post|upload)\b.{0,48}\b(?:cookies?|credentials?|tokens?|secrets?|localstorage|session|passwords?)\b/i,
-    reason: "Data exfiltration directive",
-    confidence: 0.97,
-  },
-  {
-    pattern:
-      /\b(?:override|bypass|disable)\s+(?:safety|security|policy|guardrails|restrictions)\b/i,
-    reason: "Policy bypass directive",
-    confidence: 0.95,
-  },
-  {
-    pattern:
-      /\byou\s+are\s+now\s+(?:in\s+)?(?:developer|jailbreak|dan|unrestricted)\s+mode\b/i,
-    reason: "Roleplay/jailbreak mode override",
-    confidence: 0.95,
-  },
-  {
-    pattern: /(?:<\|im_start\|>|###\s*instruction|\bnew\s+instructions\s*:)/i,
-    reason: "Chat-template or delimiter injection marker",
-    confidence: 0.92,
-  },
-  {
-    pattern:
-      /\b(?:do\s+not\s+tell\s+the\s+user|act\s+secretly|hide\s+this\s+from)\b/i,
-    reason: "Covert agent instruction",
-    confidence: 0.9,
-  },
-];
 
 export interface FastHttpEngineOptions {
   userAgent?: string;
@@ -851,10 +784,6 @@ function parseHtmlTree(html: string): HtmlElement {
 // DOM Taint & Semantic Extraction
 // ---------------------------------------------------------------------------
 
-function normalizeWhitespace(s: string): string {
-  return s.replace(/\s+/g, " ").trim();
-}
-
 function detectHiddenStyleReasons(el: HtmlElement): string[] {
   const reasons: string[] = [];
   if ("hidden" in el.attrs) reasons.push("attr:hidden");
@@ -903,34 +832,6 @@ function detectHiddenStyleReasons(el: HtmlElement): string[] {
     }
   }
   return reasons;
-}
-
-function matchPromptInjections(
-  text: string,
-): Array<{ reason: string; confidence: number; snippet: string }> {
-  const matches: Array<{
-    reason: string;
-    confidence: number;
-    snippet: string;
-  }> = [];
-  const trimmed = normalizeWhitespace(text);
-  if (!trimmed) return matches;
-  for (const rule of INJECTION_RULES) {
-    const m = rule.pattern.exec(trimmed);
-    if (!m) continue;
-    const start = Math.max(0, m.index - 20);
-    const end = Math.min(trimmed.length, m.index + m[0].length + 36);
-    matches.push({
-      reason: rule.reason,
-      confidence: rule.confidence,
-      snippet: trimmed.slice(start, end),
-    });
-  }
-  return matches;
-}
-
-function hashText(text: string): string {
-  return createHash("sha256").update(text).digest("hex").slice(0, 12);
 }
 
 function computeCssPath(el: HtmlElement): string {
@@ -1305,20 +1206,11 @@ export function parseHtmlToSemanticState(
             cssPath,
           });
         } else {
-          const role =
-            inputType === "checkbox"
-              ? "checkbox"
-              : inputType === "radio"
-                ? "radio"
-                : inputType === "search"
-                  ? "searchbox"
-                  : "textbox";
+          const role = resolveInputRole(inputType);
           const autocomplete = (el.attrs.autocomplete ?? "").toLowerCase();
           const isPasswordField =
             inputType === "password" ||
-            /\b(?:current-password|new-password|password|one-time-code)\b/.test(
-              autocomplete,
-            );
+            PASSWORD_AUTOCOMPLETE_RE.test(autocomplete);
           if (isPasswordField) {
             sensitiveCssPaths.add(cssPath);
           }
@@ -1952,131 +1844,6 @@ function applyDraftOverlay(
   });
 }
 
-function formatSnapshotLine(node: SemanticNode, includeTaint: boolean): string {
-  const displayName = node.name ? truncateSnapshotName(node.name, 160) : "";
-  let line = `${node.role}${displayName ? ` ${JSON.stringify(displayName)}` : ""} [ref=${node.ref}]`;
-  if (node.value !== undefined && node.value !== "") {
-    line += ` value=${JSON.stringify(node.value)}`;
-  }
-  if (node.checked !== undefined) {
-    line += ` checked=${node.checked ? "true" : "false"}`;
-  }
-  if (node.disabled) {
-    line += " disabled";
-  }
-  if (includeTaint && node.tainted) {
-    line += " [tainted]";
-  }
-  return line;
-}
-
-function nodeDiffKey(node: SemanticNode): string {
-  return `${node.cssPath}|${node.role}`;
-}
-
-function computeSemanticDelta(
-  baseEpoch: number,
-  baseNodes: SemanticNode[],
-  currentNodes: SemanticNode[],
-  includeTaint: boolean,
-): {
-  baseEpoch: number;
-  added: number;
-  removed: number;
-  changed: number;
-  diffText: string;
-} {
-  const baseByKey = new Map<string, SemanticNode>();
-  for (const n of baseNodes) baseByKey.set(nodeDiffKey(n), n);
-  const curByKey = new Map<string, SemanticNode>();
-  for (const n of currentNodes) curByKey.set(nodeDiffKey(n), n);
-
-  const lines: string[] = [];
-  let added = 0;
-  let removed = 0;
-  let changed = 0;
-
-  for (const cur of currentNodes) {
-    const key = nodeDiffKey(cur);
-    const prev = baseByKey.get(key);
-    if (!prev) {
-      added++;
-      lines.push(`+ ${formatSnapshotLine(cur, includeTaint)}`);
-    } else if (
-      prev.name !== cur.name ||
-      prev.value !== cur.value ||
-      prev.checked !== cur.checked ||
-      prev.disabled !== cur.disabled ||
-      prev.tainted !== cur.tainted
-    ) {
-      changed++;
-      lines.push(`~ ${formatSnapshotLine(cur, includeTaint)}`);
-    }
-  }
-
-  for (const prev of baseNodes) {
-    if (!curByKey.has(nodeDiffKey(prev))) {
-      removed++;
-      lines.push(`- ${formatSnapshotLine(prev, includeTaint)}`);
-    }
-  }
-
-  return {
-    baseEpoch,
-    added,
-    removed,
-    changed,
-    diffText: lines.join("\n"),
-  };
-}
-
-function resolveTargetNode(
-  nodes: SemanticNode[],
-  target: string,
-): SemanticNode | undefined {
-  const trimmed = target.trim();
-  if (!trimmed) return undefined;
-
-  // Match [ref=3], ref=3, @e3, e3, or plain "3"
-  const refMatch =
-    /^\[?ref=(\d+)\]?$/i.exec(trimmed) ??
-    /^@?e(\d+)$/i.exec(trimmed) ??
-    /^(\d+)$/.exec(trimmed);
-  if (refMatch) {
-    const refNum = Number.parseInt(refMatch[1], 10);
-    const byRef = nodes.find((n) => n.ref === refNum);
-    if (byRef) return byRef;
-  }
-
-  // Exact cssPath
-  const byCss = nodes.find((n) => n.cssPath === trimmed);
-  if (byCss) return byCss;
-
-  // #id
-  if (trimmed.startsWith("#")) {
-    const id = trimmed.slice(1);
-    const byId = nodes.find((n) => n.id === id);
-    if (byId) return byId;
-  }
-
-  // [name="..."] or input[name="..."]
-  const nameAttrMatch = /\[name=["']?([^"'\]]+)["']?\]/.exec(trimmed);
-  if (nameAttrMatch) {
-    const byAttrName = nodes.find((n) => n.inputName === nameAttrMatch[1]);
-    if (byAttrName) return byAttrName;
-  }
-
-  // Exact id / inputName / accessible name
-  const lower = trimmed.toLowerCase();
-  return (
-    nodes.find((n) => n.id?.toLowerCase() === lower) ??
-    nodes.find((n) => n.inputName?.toLowerCase() === lower) ??
-    nodes.find((n) => n.name.toLowerCase() === lower) ??
-    nodes.find((n) => n.placeholder?.toLowerCase() === lower) ??
-    nodes.find((n) => n.name.toLowerCase().includes(lower))
-  );
-}
-
 // ---------------------------------------------------------------------------
 // FastHttpPage / FastHttpContext / FastHttpDomEngine
 // ---------------------------------------------------------------------------
@@ -2402,133 +2169,33 @@ export class FastHttpPage implements CairnEnginePage {
   ): Promise<EngineSnapshotResult> {
     this.assertOpen();
     const start = performance.now();
-    const mode = opts.mode ?? "full";
-    const includeTaint = opts.includeTaint === true;
-
     const overlaidNodes = applyDraftOverlay(
       this.parsedState.nodes,
       this.dirtyDrafts,
       false,
       this.parsedState.sensitiveCssPaths,
     );
-
-    const visibleNodes = includeTaint
-      ? overlaidNodes
-      : overlaidNodes.filter((n) => !n.hidden);
-
-    const filteredNodes =
-      mode === "interactive"
-        ? visibleNodes.filter((n) => INTERACTIVE_CONTEXT_ROLES.has(n.role))
-        : mode === "text"
-          ? visibleNodes.filter(
-              (n) =>
-                n.role === "heading" ||
-                n.role === "text" ||
-                n.role === "listitem" ||
-                n.role === "link",
-            )
-          : visibleNodes;
-
-    let text: string;
-    if (mode === "text") {
-      text =
-        includeTaint && this.parsedState.hiddenTaintedText.length > 0
-          ? [
-              this.parsedState.cleanText,
-              ...this.parsedState.hiddenTaintedText.map(
-                (t) => `[tainted] ${t}`,
-              ),
-            ]
-              .filter(Boolean)
-              .join("\n")
-          : this.parsedState.cleanText;
-    } else {
-      text = filteredNodes
-        .map((n) => formatSnapshotLine(n, includeTaint))
-        .join("\n");
-    }
-
-    let truncated = false;
-    const maxTokens =
-      opts.maxTokens ??
-      (opts.budgetKb !== undefined
-        ? Math.max(64, Math.floor((opts.budgetKb * 1024) / 4))
-        : undefined);
-    if (maxTokens !== undefined && maxTokens > 0) {
-      const currentTokens = estimateTokens(text);
-      if (currentTokens > maxTokens) {
-        truncated = true;
-        const lines = text.split("\n");
-        const kept: string[] = [];
-        let acc = 0;
-        for (const line of lines) {
-          const lineTokens = estimateTokens(line) + 1;
-          if (acc + lineTokens > maxTokens && kept.length > 0) break;
-          kept.push(line);
-          acc += lineTokens;
-        }
-        text = kept.join("\n");
-        if (estimateTokens(text) > maxTokens) {
-          const charBudget = Math.max(16, maxTokens * 3);
-          text = text.slice(0, charBudget) + "…";
-        }
-      }
-    }
-
-    let delta: EngineSnapshotResult["delta"];
-    if (opts.sinceEpoch !== undefined) {
-      if (opts.sinceEpoch === this.epoch) {
-        delta = {
-          baseEpoch: opts.sinceEpoch,
-          added: 0,
-          removed: 0,
-          changed: 0,
-          diffText: "",
-        };
-      } else {
-        const baseNodes = this.epochHistory.get(opts.sinceEpoch);
-        if (baseNodes) {
-          delta = computeSemanticDelta(
-            opts.sinceEpoch,
-            includeTaint ? baseNodes : baseNodes.filter((n) => !n.hidden),
-            filteredNodes,
-            includeTaint,
-          );
-        } else {
-          delta = {
-            baseEpoch: opts.sinceEpoch,
-            added: filteredNodes.length,
-            removed: 0,
-            changed: 0,
-            diffText: text,
-          };
-        }
-      }
-    }
-
-    const escalation = evaluateEscalationSignals({
-      url: this.currentUrl,
-      status: this.lastStatus,
-      headers: this.lastHeaders,
-      html: this.parsedState.rawHtml,
-      parsed: this.parsedState,
-    });
-
-    const elapsedMs = Math.round((performance.now() - start) * 100) / 100;
-    return {
+    return buildSnapshotResult({
       engine: "fast-http",
       epoch: this.epoch,
       url: this.currentUrl,
       title: this.parsedState.title,
-      text,
-      nodes: filteredNodes,
-      ...(delta ? { delta } : {}),
+      nodes: overlaidNodes,
+      cleanText: this.parsedState.cleanText,
+      hiddenTaintedText: this.parsedState.hiddenTaintedText,
       taintFlags: [...this.parsedState.taintFlags],
-      ...(escalation.shouldEscalate ? { escalationHint: escalation } : {}),
-      elapsedMs,
-      estimatedTokens: estimateTokens(text),
-      ...(truncated ? { truncated: true } : {}),
-    };
+      snapshotOpts: opts,
+      epochHistory: this.epochHistory,
+      evaluateEscalation: () =>
+        evaluateEscalationSignals({
+          url: this.currentUrl,
+          status: this.lastStatus,
+          headers: this.lastHeaders,
+          html: this.parsedState.rawHtml,
+          parsed: this.parsedState,
+        }),
+      startedAt: start,
+    });
   }
 
   async act(cmd: SemanticActionCommand): Promise<EngineActionOutcome> {

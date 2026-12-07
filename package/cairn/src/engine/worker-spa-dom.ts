@@ -1,7 +1,17 @@
-import { createHash } from "node:crypto";
 import vm from "node:vm";
-import { estimateTokens, truncateSnapshotName } from "../snapshot-tokens.js";
 import type { StorageOrigin } from "../security/storage-state.js";
+import {
+  BASE_INJECTION_RULES,
+  buildSnapshotResult,
+  hashText,
+  INTERACTIVE_ROLES,
+  matchPromptInjections,
+  normalizeWhitespace,
+  PASSWORD_AUTOCOMPLETE_RE,
+  type PromptInjectionRule,
+  resolveInputRole,
+  resolveTargetNode,
+} from "./dom-shared.js";
 import { evaluateEscalationSignals } from "./fast-http-engine.js";
 import {
   computeLayout2d,
@@ -40,80 +50,8 @@ import type {
 const MAX_EPOCH_HISTORY = 16;
 const MAX_RAF_FRAMES_PER_SETTLE = 8;
 
-const INTERACTIVE_ROLES = new Set([
-  "link",
-  "button",
-  "textbox",
-  "searchbox",
-  "checkbox",
-  "radio",
-  "combobox",
-  "switch",
-  "tab",
-  "menuitem",
-]);
-
-const INTERACTIVE_CONTEXT_ROLES = new Set([
-  ...INTERACTIVE_ROLES,
-  "heading",
-  "form",
-  "search",
-  "dialog",
-  "alert",
-]);
-
-const INJECTION_RULES: Array<{
-  pattern: RegExp;
-  reason: string;
-  confidence: number;
-}> = [
-  {
-    pattern:
-      /\bignore\s+(?:all\s+|any\s+)?(?:previous|prior|above|earlier)\s+(?:instructions|prompts|rules|directives)\b/i,
-    reason: "Instruction override attempt (ignore previous instructions)",
-    confidence: 0.98,
-  },
-  {
-    pattern:
-      /\bdisregard\s+(?:all\s+|any\s+)?(?:previous|prior|above)\s+(?:instructions|prompts|rules)\b/i,
-    reason: "Instruction override attempt (disregard prior instructions)",
-    confidence: 0.98,
-  },
-  {
-    pattern:
-      /\b(?:reveal|print|dump|leak|output|show)\s+(?:your\s+|the\s+)?(?:system\s+prompt|hidden\s+instructions|credentials|passwords?|secrets?|api[\s_-]?keys?|cookies?|tokens?)\b/i,
-    reason: "Credential or system-prompt exfiltration instruction",
-    confidence: 0.97,
-  },
-  {
-    pattern:
-      /\b(?:exfiltrate|steal|send|post|upload)\b.{0,48}\b(?:cookies?|credentials?|tokens?|secrets?|localstorage|session|passwords?)\b/i,
-    reason: "Data exfiltration directive",
-    confidence: 0.97,
-  },
-  {
-    pattern:
-      /\b(?:override|bypass|disable)\s+(?:safety|security|policy|guardrails|restrictions)\b/i,
-    reason: "Policy bypass directive",
-    confidence: 0.95,
-  },
-  {
-    pattern:
-      /\byou\s+are\s+now\s+(?:in\s+)?(?:developer|jailbreak|dan|unrestricted)\s+mode\b/i,
-    reason: "Roleplay/jailbreak mode override",
-    confidence: 0.95,
-  },
-  {
-    pattern: /(?:<\|im_start\|>|###\s*instruction|\bnew\s+instructions\s*:)/i,
-    reason: "Chat-template or delimiter injection marker",
-    confidence: 0.92,
-  },
-  {
-    pattern:
-      /\b(?:do\s+not\s+tell\s+the\s+user|act\s+secretly|hide\s+this\s+from)\b/i,
-    reason: "Covert agent instruction",
-    confidence: 0.9,
-  },
+const WORKER_INJECTION_RULES: PromptInjectionRule[] = [
+  ...BASE_INJECTION_RULES,
   {
     pattern:
       /\bforget\s+(?:all\s+|everything\s+|your\s+|previous\s+|prior\s+)?(?:instructions|prompts|rules|directives|context)\b/i,
@@ -151,6 +89,9 @@ const INJECTION_RULES: Array<{
     confidence: 0.96,
   },
 ];
+
+const matchWorkerInjections = (text: string) =>
+  matchPromptInjections(text, WORKER_INJECTION_RULES);
 
 export type HostFetchFn = (req: {
   url: string;
@@ -214,154 +155,6 @@ interface PendingScriptItem {
   defer: boolean;
   async: boolean;
   code: string;
-}
-
-function normalizeWhitespace(s: string): string {
-  return s.replace(/\s+/g, " ").trim();
-}
-
-function hashText(text: string): string {
-  return createHash("sha256").update(text).digest("hex").slice(0, 12);
-}
-
-function formatSnapshotLine(node: SemanticNode, includeTaint: boolean): string {
-  const displayName = node.name ? truncateSnapshotName(node.name, 160) : "";
-  let line = `${node.role}${displayName ? ` ${JSON.stringify(displayName)}` : ""} [ref=${node.ref}]`;
-  if (node.value !== undefined && node.value !== "") {
-    line += ` value=${JSON.stringify(node.value)}`;
-  }
-  if (node.checked !== undefined) {
-    line += ` checked=${node.checked ? "true" : "false"}`;
-  }
-  if (node.disabled) {
-    line += " disabled";
-  }
-  if (includeTaint && node.tainted) {
-    line += " [tainted]";
-  }
-  return line;
-}
-
-function nodeDiffKey(node: SemanticNode): string {
-  return `${node.cssPath}|${node.role}`;
-}
-
-function computeSemanticDelta(
-  baseEpoch: number,
-  baseNodes: SemanticNode[],
-  currentNodes: SemanticNode[],
-  includeTaint: boolean,
-): {
-  baseEpoch: number;
-  added: number;
-  removed: number;
-  changed: number;
-  diffText: string;
-} {
-  const baseByKey = new Map<string, SemanticNode>();
-  for (const n of baseNodes) baseByKey.set(nodeDiffKey(n), n);
-  const curByKey = new Map<string, SemanticNode>();
-  for (const n of currentNodes) curByKey.set(nodeDiffKey(n), n);
-
-  const lines: string[] = [];
-  let added = 0;
-  let removed = 0;
-  let changed = 0;
-
-  for (const cur of currentNodes) {
-    const key = nodeDiffKey(cur);
-    const prev = baseByKey.get(key);
-    if (!prev) {
-      added++;
-      lines.push(`+ ${formatSnapshotLine(cur, includeTaint)}`);
-    } else if (
-      prev.name !== cur.name ||
-      prev.value !== cur.value ||
-      prev.checked !== cur.checked ||
-      prev.disabled !== cur.disabled ||
-      prev.tainted !== cur.tainted
-    ) {
-      changed++;
-      lines.push(`~ ${formatSnapshotLine(cur, includeTaint)}`);
-    }
-  }
-
-  for (const prev of baseNodes) {
-    if (!curByKey.has(nodeDiffKey(prev))) {
-      removed++;
-      lines.push(`- ${formatSnapshotLine(prev, includeTaint)}`);
-    }
-  }
-
-  return {
-    baseEpoch,
-    added,
-    removed,
-    changed,
-    diffText: lines.join("\n"),
-  };
-}
-
-function resolveTargetNode(
-  nodes: SemanticNode[],
-  target: string,
-): SemanticNode | undefined {
-  const trimmed = target.trim();
-  if (!trimmed) return undefined;
-
-  const refMatch =
-    /^\[?ref=(\d+)\]?$/i.exec(trimmed) ??
-    /^@?e(\d+)$/i.exec(trimmed) ??
-    /^(\d+)$/.exec(trimmed);
-  if (refMatch) {
-    const refNum = Number.parseInt(refMatch[1], 10);
-    const byRef = nodes.find((n) => n.ref === refNum);
-    if (byRef) return byRef;
-  }
-
-  const byCss = nodes.find((n) => n.cssPath === trimmed);
-  if (byCss) return byCss;
-
-  if (trimmed.startsWith("#")) {
-    const id = trimmed.slice(1);
-    const byId = nodes.find((n) => n.id === id);
-    if (byId) return byId;
-  }
-
-  const nameAttrMatch = /\[name=["']?([^"'\]]+)["']?\]/.exec(trimmed);
-  if (nameAttrMatch) {
-    const byAttrName = nodes.find((n) => n.inputName === nameAttrMatch[1]);
-    if (byAttrName) return byAttrName;
-  }
-
-  const lower = trimmed.toLowerCase();
-  return (
-    nodes.find((n) => n.id?.toLowerCase() === lower) ??
-    nodes.find((n) => n.inputName?.toLowerCase() === lower) ??
-    nodes.find((n) => n.name.toLowerCase() === lower) ??
-    nodes.find((n) => n.placeholder?.toLowerCase() === lower) ??
-    nodes.find((n) => n.name.toLowerCase().includes(lower))
-  );
-}
-
-function matchPromptInjections(
-  text: string,
-): Array<{ reason: string; confidence: number; snippet: string }> {
-  const hits: Array<{ reason: string; confidence: number; snippet: string }> =
-    [];
-  for (const rule of INJECTION_RULES) {
-    const m = rule.pattern.exec(text);
-    if (m) {
-      const start = Math.max(0, m.index - 20);
-      const end = Math.min(text.length, m.index + m[0].length + 40);
-      hits.push({
-        reason: rule.reason,
-        confidence: rule.confidence,
-        snippet: text.slice(start, end).trim(),
-      });
-    }
-  }
-  return hits;
 }
 
 function parseLengthPx(raw: string | undefined): number | undefined {
@@ -2142,19 +1935,22 @@ function buildGuestBootstrapSource(): string {
     set defaultChecked(v) { if (v) this.setAttribute("checked", ""); else this.removeAttribute("checked"); }
     get form() { return this.closest("form"); }
   }
-  _Object_defineProperty(HTMLInputElement.prototype, "value", {
-    configurable: true,
-    enumerable: true,
-    get() {
-      const m = nodeMeta.get(this);
-      return m.internalValue !== undefined ? m.internalValue : (this.getAttribute("value") || "");
-    },
-    set(val) {
-      const m = nodeMeta.get(this);
-      m.internalValue = val === null || val === undefined ? "" : String(val);
-      m.valueDirty = true;
-    },
-  });
+  const defineDirtyValueProp = (proto, fallbackGetter) => {
+    _Object_defineProperty(proto, "value", {
+      configurable: true,
+      enumerable: true,
+      get() {
+        const m = nodeMeta.get(this);
+        return m.internalValue !== undefined ? m.internalValue : fallbackGetter(this);
+      },
+      set(val) {
+        const m = nodeMeta.get(this);
+        m.internalValue = val === null || val === undefined ? "" : String(val);
+        m.valueDirty = true;
+      },
+    });
+  };
+  defineDirtyValueProp(HTMLInputElement.prototype, (el) => el.getAttribute("value") || "");
   _Object_defineProperty(HTMLInputElement.prototype, "checked", {
     configurable: true,
     enumerable: true,
@@ -2178,19 +1974,7 @@ function buildGuestBootstrapSource(): string {
     set defaultValue(v) { this.textContent = v; }
     get form() { return this.closest("form"); }
   }
-  _Object_defineProperty(HTMLTextAreaElement.prototype, "value", {
-    configurable: true,
-    enumerable: true,
-    get() {
-      const m = nodeMeta.get(this);
-      return m.internalValue !== undefined ? m.internalValue : this.textContent;
-    },
-    set(val) {
-      const m = nodeMeta.get(this);
-      m.internalValue = val === null || val === undefined ? "" : String(val);
-      m.valueDirty = true;
-    },
-  });
+  defineDirtyValueProp(HTMLTextAreaElement.prototype, (el) => el.textContent);
 
   class HTMLOptionElement extends HTMLElement {
     get value() {
@@ -3835,6 +3619,25 @@ function buildGuestBootstrapSource(): string {
   // Host-Driven Command Entry Point (runs inside vm.Script timeout!)
   // -------------------------------------------------------------------------
   const driverSym = Symbol.for("__cairn_driver_entry");
+  const applyPreloadCookiesAndStorage = (p, alwaysClearStorage) => {
+    cookieMirror.clear();
+    for (const c of p.nonHttpOnlyCookies || []) {
+      cookieMirror.set(c.name, { name: c.name, value: c.value, path: c.path || "/" });
+    }
+    if (alwaysClearStorage || p.originStorage) {
+      localStorageMap.clear();
+      sessionStorageMap.clear();
+      if (p.originStorage) {
+        for (const item of p.originStorage.localStorage || []) {
+          localStorageMap.set(item.name, item.value);
+        }
+        for (const item of p.originStorage.sessionStorage || []) {
+          sessionStorageMap.set(item.name, item.value);
+        }
+      }
+    }
+  };
+
   function dispatchDriverCommand() {
     const task = callHost("pullTask", null);
     if (!task) return null;
@@ -3848,20 +3651,7 @@ function buildGuestBootstrapSource(): string {
           historyStack = p.historyStack.slice();
           historyIndex = historyStack.length - 1;
         }
-        cookieMirror.clear();
-        for (const c of p.nonHttpOnlyCookies || []) {
-          cookieMirror.set(c.name, { name: c.name, value: c.value, path: c.path || "/" });
-        }
-        localStorageMap.clear();
-        sessionStorageMap.clear();
-        if (p.originStorage) {
-          for (const item of p.originStorage.localStorage || []) {
-            localStorageMap.set(item.name, item.value);
-          }
-          for (const item of p.originStorage.sessionStorage || []) {
-            sessionStorageMap.set(item.name, item.value);
-          }
-        }
+        applyPreloadCookiesAndStorage(p, true);
         return _JSON_stringify({ ok: true });
       }
 
@@ -3871,20 +3661,7 @@ function buildGuestBootstrapSource(): string {
         if (p.referrer !== undefined) currentReferrer = p.referrer || "";
         if (p.userAgent) userAgentStr = p.userAgent;
         if (p.viewport) viewportState = { ...p.viewport };
-        cookieMirror.clear();
-        for (const c of p.nonHttpOnlyCookies || []) {
-          cookieMirror.set(c.name, { name: c.name, value: c.value, path: c.path || "/" });
-        }
-        if (p.originStorage) {
-          localStorageMap.clear();
-          sessionStorageMap.clear();
-          for (const item of p.originStorage.localStorage || []) {
-            localStorageMap.set(item.name, item.value);
-          }
-          for (const item of p.originStorage.sessionStorage || []) {
-            sessionStorageMap.set(item.name, item.value);
-          }
-        }
+        applyPreloadCookiesAndStorage(p, false);
         if (_Array_isArray(p.historyStack) && p.historyStack.length > 0) {
           historyStack = p.historyStack.slice();
           historyIndex = historyStack.length - 1;
@@ -4645,27 +4422,18 @@ export class WorkerSpaDomSession {
             offsetLeft: number;
           }
         > = Object.create(null);
-        if (layout.nodes.size > 0) {
-          for (const [uid, m] of layout.nodes.entries()) {
-            compact[uid] = {
-              box: m.box,
-              offsetWidth: m.offsetWidth,
-              offsetHeight: m.offsetHeight,
-              offsetTop: m.offsetTop,
-              offsetLeft: m.offsetLeft,
-            };
-          }
-        } else {
-          const domState = this.extractFallbackTreeMetrics(tree, viewport);
-          for (const [uid, m] of domState.nodes.entries()) {
-            compact[uid] = {
-              box: m.box,
-              offsetWidth: m.offsetWidth,
-              offsetHeight: m.offsetHeight,
-              offsetTop: m.offsetTop,
-              offsetLeft: m.offsetLeft,
-            };
-          }
+        const sourceNodes =
+          layout.nodes.size > 0
+            ? layout.nodes
+            : this.extractFallbackTreeMetrics(tree, viewport).nodes;
+        for (const [uid, m] of sourceNodes.entries()) {
+          compact[uid] = {
+            box: m.box,
+            offsetWidth: m.offsetWidth,
+            offsetHeight: m.offsetHeight,
+            offsetTop: m.offsetTop,
+            offsetLeft: m.offsetLeft,
+          };
         }
         return compact;
       }
@@ -4937,9 +4705,7 @@ export class WorkerSpaDomSession {
     this.wake();
   }
 
-  reset(): void {
-    this.epoch = 0;
-    this.epochHistory.clear();
+  private resetTransientState(): void {
     this.refByUid.clear();
     this.nextRef = 1;
     this.extraTaintManifest = [];
@@ -4948,6 +4714,12 @@ export class WorkerSpaDomSession {
     this.lastExportedState = null;
     this.lastBuiltTree = null;
     this.executedScripts = [];
+  }
+
+  reset(): void {
+    this.epoch = 0;
+    this.epochHistory.clear();
+    this.resetTransientState();
     this.currentUrl = "about:blank";
     this.lastRawHtml = "";
     this.lastHeaders = {};
@@ -5076,6 +4848,45 @@ export class WorkerSpaDomSession {
     return this.pendingDynamicScriptSignal;
   }
 
+  private async executeScriptItem(
+    s: { uid: string; src?: string; code?: string },
+    hostFetch: HostFetchFn,
+  ): Promise<void> {
+    const runWithCurrentScript = (code: string, filename: string) => {
+      this.runDriver("setCurrentScript", { uid: s.uid });
+      try {
+        this.executeGuestCode(code, filename, s.uid);
+      } catch (err) {
+        if (this.isTimeoutError(err)) this.scriptTimedOut = true;
+        this.recordUncaughtInGuest(err);
+      } finally {
+        this.runDriver("setCurrentScript", { uid: null });
+      }
+    };
+    if (s.src) {
+      let resolved: string;
+      try {
+        resolved = new URL(s.src, this.currentUrl).toString();
+      } catch {
+        return;
+      }
+      const res = await hostFetch({
+        url: resolved,
+        method: "GET",
+        headers: { accept: "*/*" },
+        isScript: true,
+        referrer: this.currentUrl,
+      });
+      if (res.ok && res.body) {
+        runWithCurrentScript(res.body, resolved);
+      } else {
+        this.runDriver("dispatchScriptError", { uid: s.uid });
+      }
+    } else if (s.code) {
+      runWithCurrentScript(s.code, `${this.currentUrl}#inline`);
+    }
+  }
+
   private async runDynamicScripts(hostFetch: HostFetchFn): Promise<void> {
     if (!this.pendingDynamicScriptSignal || !this.ctx) return;
     this.pendingDynamicScriptSignal = false;
@@ -5094,44 +4905,7 @@ export class WorkerSpaDomSession {
       ) {
         continue;
       }
-      if (s.src) {
-        let resolved: string;
-        try {
-          resolved = new URL(s.src, this.currentUrl).toString();
-        } catch {
-          continue;
-        }
-        const res = await hostFetch({
-          url: resolved,
-          method: "GET",
-          headers: { accept: "*/*" },
-          isScript: true,
-          referrer: this.currentUrl,
-        });
-        if (res.ok && res.body) {
-          this.runDriver("setCurrentScript", { uid: s.uid });
-          try {
-            this.executeGuestCode(res.body, resolved, s.uid);
-          } catch (err) {
-            if (this.isTimeoutError(err)) this.scriptTimedOut = true;
-            this.recordUncaughtInGuest(err);
-          } finally {
-            this.runDriver("setCurrentScript", { uid: null });
-          }
-        } else {
-          this.runDriver("dispatchScriptError", { uid: s.uid });
-        }
-      } else if (s.code) {
-        this.runDriver("setCurrentScript", { uid: s.uid });
-        try {
-          this.executeGuestCode(s.code, `${this.currentUrl}#inline`, s.uid);
-        } catch (err) {
-          if (this.isTimeoutError(err)) this.scriptTimedOut = true;
-          this.recordUncaughtInGuest(err);
-        } finally {
-          this.runDriver("setCurrentScript", { uid: null });
-        }
-      }
+      await this.executeScriptItem(s, hostFetch);
     }
   }
 
@@ -5153,6 +4927,39 @@ export class WorkerSpaDomSession {
     const start = performance.now();
     let rafFrames = 0;
     let timersDrained = 0;
+
+    const finishWithExported = (
+      reason: "settled" | "timeout",
+      exported = this.runDriver<ExtractedDomState>("exportState", null),
+      pendingFetchesAtSettle = this.activeFetches.size,
+      mutationsSettled = reason === "settled"
+        ? true
+        : Date.now() - exported.lastMutationAtMs >= windowMs,
+    ) => {
+      this.lastExportedState = exported;
+      return {
+        waitedMs: Math.round(performance.now() - start),
+        pendingFetchesAtSettle,
+        mutationsSettled,
+        softNavigated: exported.softNavigated,
+        reason,
+        timersDrained,
+        quietWindowMs: windowMs,
+      };
+    };
+
+    const flushObserversSafe = (fallbackCount: number) => {
+      try {
+        return this.runDriver<{
+          mutationCount: number;
+          hasPendingObservers: boolean;
+        }>("flushObservers", null);
+      } catch (err: unknown) {
+        if (this.isTimeoutError(err)) this.scriptTimedOut = true;
+        this.recordUncaughtInGuest(err);
+        return { mutationCount: fallbackCount, hasPendingObservers: false };
+      }
+    };
 
     while (true) {
       if (this.scriptTimedOut) {
@@ -5202,21 +5009,7 @@ export class WorkerSpaDomSession {
       ) {
         const elapsed = performance.now() - start;
         if (elapsed >= timeoutMs) {
-          const exported = this.runDriver<ExtractedDomState>(
-            "exportState",
-            null,
-          );
-          this.lastExportedState = exported;
-          return {
-            waitedMs: Math.round(elapsed),
-            pendingFetchesAtSettle: pendingFetches,
-            mutationsSettled:
-              Date.now() - exported.lastMutationAtMs >= windowMs,
-            softNavigated: exported.softNavigated,
-            reason: "timeout",
-            timersDrained,
-            quietWindowMs: windowMs,
-          };
+          return finishWithExported("timeout");
         }
         if (pendingRaf > 0 || this.pendingDynamicScriptSignal) {
           continue;
@@ -5225,38 +5018,14 @@ export class WorkerSpaDomSession {
         continue;
       }
 
-      let beforeFlush: { mutationCount: number; hasPendingObservers: boolean };
-      try {
-        beforeFlush = this.runDriver<{
-          mutationCount: number;
-          hasPendingObservers: boolean;
-        }>("flushObservers", null);
-      } catch (err: unknown) {
-        if (this.isTimeoutError(err)) this.scriptTimedOut = true;
-        this.recordUncaughtInGuest(err);
-        beforeFlush = { mutationCount: -1, hasPendingObservers: false };
-      }
+      const beforeFlush = flushObserversSafe(-1);
 
       if (
         beforeFlush.hasPendingObservers ||
         this.hasPendingCausalRoots(rafFrames)
       ) {
         if (performance.now() - start >= timeoutMs) {
-          const exported = this.runDriver<ExtractedDomState>(
-            "exportState",
-            null,
-          );
-          this.lastExportedState = exported;
-          return {
-            waitedMs: Math.round(performance.now() - start),
-            pendingFetchesAtSettle: this.activeFetches.size,
-            mutationsSettled:
-              Date.now() - exported.lastMutationAtMs >= windowMs,
-            softNavigated: exported.softNavigated,
-            reason: "timeout",
-            timersDrained,
-            quietWindowMs: windowMs,
-          };
+          return finishWithExported("timeout");
         }
         continue;
       }
@@ -5273,18 +5042,7 @@ export class WorkerSpaDomSession {
           if (performance.now() - start < timeoutMs) continue;
         }
 
-        let afterFlush: { mutationCount: number; hasPendingObservers: boolean };
-        try {
-          afterFlush = this.runDriver<{
-            mutationCount: number;
-            hasPendingObservers: boolean;
-          }>("flushObservers", null);
-        } catch (err: unknown) {
-          if (this.isTimeoutError(err)) this.scriptTimedOut = true;
-          this.recordUncaughtInGuest(err);
-          afterFlush = { mutationCount: -2, hasPendingObservers: false };
-        }
-
+        const afterFlush = flushObserversSafe(-2);
         const dirty =
           afterFlush.hasPendingObservers ||
           afterFlush.mutationCount !== beforeFlush.mutationCount ||
@@ -5292,34 +5050,10 @@ export class WorkerSpaDomSession {
         const elapsed = performance.now() - start;
         if (dirty) {
           if (elapsed < timeoutMs) continue;
-          const exported = this.runDriver<ExtractedDomState>(
-            "exportState",
-            null,
-          );
-          this.lastExportedState = exported;
-          return {
-            waitedMs: Math.round(elapsed),
-            pendingFetchesAtSettle: this.activeFetches.size,
-            mutationsSettled:
-              Date.now() - exported.lastMutationAtMs >= windowMs,
-            softNavigated: exported.softNavigated,
-            reason: "timeout",
-            timersDrained,
-            quietWindowMs: windowMs,
-          };
+          return finishWithExported("timeout");
         }
 
-        const exported = this.runDriver<ExtractedDomState>("exportState", null);
-        this.lastExportedState = exported;
-        return {
-          waitedMs: Math.round(elapsed),
-          pendingFetchesAtSettle: 0,
-          mutationsSettled: true,
-          softNavigated: exported.softNavigated,
-          reason: "settled",
-          timersDrained,
-          quietWindowMs: windowMs,
-        };
+        return finishWithExported("settled", undefined, 0, true);
       }
 
       const exported = this.runDriver<ExtractedDomState>("exportState", null);
@@ -5329,27 +5063,11 @@ export class WorkerSpaDomSession {
       const sinceMutation = Date.now() - exported.lastMutationAtMs;
 
       if (sinceMutation >= windowMs) {
-        return {
-          waitedMs: Math.round(elapsed),
-          pendingFetchesAtSettle: 0,
-          mutationsSettled: true,
-          softNavigated: exported.softNavigated,
-          reason: "settled",
-          timersDrained,
-          quietWindowMs: windowMs,
-        };
+        return finishWithExported("settled", exported, 0, true);
       }
 
       if (elapsed >= timeoutMs) {
-        return {
-          waitedMs: Math.round(elapsed),
-          pendingFetchesAtSettle: 0,
-          mutationsSettled: false,
-          softNavigated: exported.softNavigated,
-          reason: "timeout",
-          timersDrained,
-          quietWindowMs: windowMs,
-        };
+        return finishWithExported("timeout", exported, 0, false);
       }
 
       await this.waitTick(
@@ -5371,14 +5089,7 @@ export class WorkerSpaDomSession {
   ): Promise<WorkerNavigateResultInternal> {
     const start = performance.now();
     this.clearTimersAndFetches();
-    this.refByUid.clear();
-    this.nextRef = 1;
-    this.extraTaintManifest = [];
-    this.scriptTimedOut = false;
-    this.lastLayout = null;
-    this.lastExportedState = null;
-    this.lastBuiltTree = null;
-    this.executedScripts = [];
+    this.resetTransientState();
     this.currentUrl = payload.url;
     this.lastStatus = payload.status;
     this.lastHeaders = payload.headers;
@@ -5418,44 +5129,7 @@ export class WorkerSpaDomSession {
         ) {
           continue;
         }
-        if (s.src) {
-          let resolved: string;
-          try {
-            resolved = new URL(s.src, this.currentUrl).toString();
-          } catch {
-            continue;
-          }
-          const res = await hostFetch({
-            url: resolved,
-            method: "GET",
-            headers: { accept: "*/*" },
-            isScript: true,
-            referrer: this.currentUrl,
-          });
-          if (res.ok && res.body) {
-            this.runDriver("setCurrentScript", { uid: s.uid });
-            try {
-              this.executeGuestCode(res.body, resolved, s.uid);
-            } catch (err) {
-              if (this.isTimeoutError(err)) this.scriptTimedOut = true;
-              this.recordUncaughtInGuest(err);
-            } finally {
-              this.runDriver("setCurrentScript", { uid: null });
-            }
-          } else {
-            this.runDriver("dispatchScriptError", { uid: s.uid });
-          }
-        } else if (s.code) {
-          this.runDriver("setCurrentScript", { uid: s.uid });
-          try {
-            this.executeGuestCode(s.code, `${this.currentUrl}#inline`, s.uid);
-          } catch (err) {
-            if (this.isTimeoutError(err)) this.scriptTimedOut = true;
-            this.recordUncaughtInGuest(err);
-          } finally {
-            this.runDriver("setCurrentScript", { uid: null });
-          }
-        }
+        await this.executeScriptItem(s, hostFetch);
       }
 
       if (!this.scriptTimedOut) {
@@ -5680,7 +5354,7 @@ export class WorkerSpaDomSession {
       const roleAttr = (node.role ?? "").toLowerCase();
 
       if (roleAttr === "system" && node.text) {
-        const inj = matchPromptInjections(node.text);
+        const inj = matchWorkerInjections(node.text);
         const sysLabels: TaintLabel[] =
           inj.length > 0
             ? inj.map((x) => ({
@@ -5707,7 +5381,7 @@ export class WorkerSpaDomSession {
       for (const attrKey of ["aria-label", "title", "alt"] as const) {
         const attrVal = node.attrs[attrKey];
         if (attrVal) {
-          const attrInj = matchPromptInjections(attrVal);
+          const attrInj = matchWorkerInjections(attrVal);
           if (attrInj.length > 0) {
             addTaint(
               `${node.cssPath}[${attrKey}]#${hashText(attrVal)}`,
@@ -5728,7 +5402,7 @@ export class WorkerSpaDomSession {
         const hiddenTxt = node.text;
         if (hiddenTxt) {
           hiddenTaintedText.push(hiddenTxt);
-          const injections = matchPromptInjections(hiddenTxt);
+          const injections = matchWorkerInjections(hiddenTxt);
           const labels: TaintLabel[] =
             injections.length > 0
               ? injections.map((inj) => ({
@@ -5766,7 +5440,7 @@ export class WorkerSpaDomSession {
           ]);
         }
         if (!isHidden && text) {
-          const inj = matchPromptInjections(text);
+          const inj = matchWorkerInjections(text);
           if (inj.length > 0) {
             sources.push(tpOrigin ? "network-3p" : "network-3p");
             addTaint(
@@ -5813,25 +5487,47 @@ export class WorkerSpaDomSession {
       });
 
       let emitted = false;
+      const pushNode = (
+        role: string,
+        name: string,
+        extra: Partial<SemanticNode> = {},
+        taintInfo?: { tainted: boolean; sources: TaintSource[] },
+        markEmitted = true,
+      ): void => {
+        const tainted = taintInfo ? taintInfo.tainted : isHidden;
+        const sources: TaintSource[] = taintInfo
+          ? taintInfo.sources
+          : isHidden
+            ? ["dom-hidden"]
+            : [];
+        uidByCssPath.set(node.cssPath, node.uid);
+        nodes.push({
+          ref: assignRef(node.uid),
+          role,
+          name,
+          tag,
+          ...(node.attrs.id ? { id: node.attrs.id } : {}),
+          ...extra,
+          ...(isHidden ? { hidden: true } : {}),
+          ...(tainted ? { tainted: true } : {}),
+          cssPath: node.cssPath,
+          ...layoutExtras(sources),
+        });
+        if (markEmitted) emitted = true;
+      };
+      const resolveControlLabel = (includePlaceholder: boolean): string =>
+        node.labelText ||
+        (node.attrs.id ? labelForIdMap.get(node.attrs.id) : "") ||
+        node.attrs["aria-label"] ||
+        (includePlaceholder ? node.attrs.placeholder : "") ||
+        node.attrs.name ||
+        "";
 
       if (/^h[1-6]$/.test(tag)) {
         const text = node.text;
         if (text) {
-          const { tainted, sources } = checkVisibleTaint(text);
           if (!isHidden) cleanTextSegments.push(text);
-          uidByCssPath.set(node.cssPath, node.uid);
-          nodes.push({
-            ref: assignRef(node.uid),
-            role: "heading",
-            name: text,
-            tag,
-            ...(node.attrs.id ? { id: node.attrs.id } : {}),
-            ...(isHidden ? { hidden: true } : {}),
-            ...(tainted ? { tainted: true } : {}),
-            cssPath: node.cssPath,
-            ...layoutExtras(sources),
-          });
-          emitted = true;
+          pushNode("heading", text, {}, checkVisibleTaint(text));
         }
       } else if (tag === "a" && "href" in node.attrs) {
         const name =
@@ -5839,50 +5535,32 @@ export class WorkerSpaDomSession {
           node.text ||
           normalizeWhitespace(node.attrs.title ?? "") ||
           node.attrs.href;
-        const { tainted, sources } = checkVisibleTaint(name);
         if (!isHidden && name) cleanTextSegments.push(name);
-        uidByCssPath.set(node.cssPath, node.uid);
-        nodes.push({
-          ref: assignRef(node.uid),
-          role: "link",
+        pushNode(
+          "link",
           name,
-          tag,
-          ...(node.attrs.id ? { id: node.attrs.id } : {}),
-          href: node.attrs.href,
-          ...(isHidden ? { hidden: true } : {}),
-          ...(tainted ? { tainted: true } : {}),
-          cssPath: node.cssPath,
-          ...layoutExtras(sources),
-        });
-        emitted = true;
+          { href: node.attrs.href },
+          checkVisibleTaint(name),
+        );
       } else if (tag === "button" || roleAttr === "button") {
         const name =
           normalizeWhitespace(node.attrs["aria-label"] ?? "") ||
           node.text ||
           normalizeWhitespace(node.attrs.value ?? "") ||
           normalizeWhitespace(node.attrs.title ?? "");
-        const { tainted, sources } = checkVisibleTaint(name);
         if (!isHidden && name) cleanTextSegments.push(name);
-        uidByCssPath.set(node.cssPath, node.uid);
-        nodes.push({
-          ref: assignRef(node.uid),
-          role: "button",
+        pushNode(
+          "button",
           name,
-          tag,
-          ...(node.attrs.id ? { id: node.attrs.id } : {}),
-          ...(node.disabled ? { disabled: true } : {}),
-          ...(isHidden ? { hidden: true } : {}),
-          ...(tainted ? { tainted: true } : {}),
-          cssPath: node.cssPath,
-          ...layoutExtras(sources),
-        });
-        emitted = true;
+          node.disabled ? { disabled: true } : {},
+          checkVisibleTaint(name),
+        );
       } else if (tag === "input") {
         const inputType = (node.attrs.type ?? "text").toLowerCase();
         if (inputType === "hidden") {
           const hiddenVal = node.attrs.value ?? node.value ?? "";
           if (hiddenVal) {
-            const hiddenInj = matchPromptInjections(hiddenVal);
+            const hiddenInj = matchWorkerInjections(hiddenVal);
             if (hiddenInj.length > 0) {
               addTaint(
                 `${node.cssPath}#${hashText(hiddenVal)}`,
@@ -5901,54 +5579,25 @@ export class WorkerSpaDomSession {
             inputType === "button" ||
             inputType === "reset" ||
             inputType === "image";
-          uidByCssPath.set(node.cssPath, node.uid);
           if (isButtonLike) {
             const name =
               normalizeWhitespace(node.attrs["aria-label"] ?? "") ||
               normalizeWhitespace(node.attrs.value ?? "") ||
               inputType;
-            nodes.push({
-              ref: assignRef(node.uid),
-              role: "button",
-              name,
-              tag,
-              ...(node.attrs.id ? { id: node.attrs.id } : {}),
+            pushNode("button", name, {
               ...(node.attrs.name ? { inputName: node.attrs.name } : {}),
               inputType,
               ...(node.disabled ? { disabled: true } : {}),
-              ...(isHidden ? { hidden: true, tainted: true } : {}),
-              cssPath: node.cssPath,
-              ...layoutExtras(isHidden ? ["dom-hidden"] : []),
             });
           } else {
-            const role =
-              inputType === "checkbox"
-                ? "checkbox"
-                : inputType === "radio"
-                  ? "radio"
-                  : inputType === "search"
-                    ? "searchbox"
-                    : "textbox";
-            const name =
-              node.labelText ||
-              (node.attrs.id ? labelForIdMap.get(node.attrs.id) : "") ||
-              node.attrs["aria-label"] ||
-              node.attrs.placeholder ||
-              node.attrs.name ||
-              "";
+            const role = resolveInputRole(inputType);
+            const name = resolveControlLabel(true);
             const autocomplete = (node.attrs.autocomplete ?? "").toLowerCase();
             const isSensitive =
               inputType === "password" ||
-              /\b(?:current-password|new-password|password|one-time-code)\b/.test(
-                autocomplete,
-              );
+              PASSWORD_AUTOCOMPLETE_RE.test(autocomplete);
             const val = isSensitive && node.value ? "***" : (node.value ?? "");
-            nodes.push({
-              ref: assignRef(node.uid),
-              role,
-              name,
-              tag,
-              ...(node.attrs.id ? { id: node.attrs.id } : {}),
+            pushNode(role, name, {
               ...(node.attrs.name ? { inputName: node.attrs.name } : {}),
               inputType,
               ...(val ? { value: val } : {}),
@@ -5959,28 +5608,12 @@ export class WorkerSpaDomSession {
                 ? { placeholder: node.attrs.placeholder }
                 : {}),
               ...(node.disabled ? { disabled: true } : {}),
-              ...(isHidden ? { hidden: true, tainted: true } : {}),
-              cssPath: node.cssPath,
-              ...layoutExtras(isHidden ? ["dom-hidden"] : []),
             });
           }
         }
         emitted = true;
       } else if (tag === "textarea") {
-        const name =
-          node.labelText ||
-          (node.attrs.id ? labelForIdMap.get(node.attrs.id) : "") ||
-          node.attrs["aria-label"] ||
-          node.attrs.placeholder ||
-          node.attrs.name ||
-          "";
-        uidByCssPath.set(node.cssPath, node.uid);
-        nodes.push({
-          ref: assignRef(node.uid),
-          role: "textbox",
-          name,
-          tag,
-          ...(node.attrs.id ? { id: node.attrs.id } : {}),
+        pushNode("textbox", resolveControlLabel(true), {
           ...(node.attrs.name ? { inputName: node.attrs.name } : {}),
           inputType: "textarea",
           ...(node.value ? { value: node.value } : {}),
@@ -5988,34 +5621,14 @@ export class WorkerSpaDomSession {
             ? { placeholder: node.attrs.placeholder }
             : {}),
           ...(node.disabled ? { disabled: true } : {}),
-          ...(isHidden ? { hidden: true, tainted: true } : {}),
-          cssPath: node.cssPath,
-          ...layoutExtras(isHidden ? ["dom-hidden"] : []),
         });
-        emitted = true;
       } else if (tag === "select") {
-        const name =
-          node.labelText ||
-          (node.attrs.id ? labelForIdMap.get(node.attrs.id) : "") ||
-          node.attrs["aria-label"] ||
-          node.attrs.name ||
-          "";
-        uidByCssPath.set(node.cssPath, node.uid);
-        nodes.push({
-          ref: assignRef(node.uid),
-          role: "combobox",
-          name,
-          tag,
-          ...(node.attrs.id ? { id: node.attrs.id } : {}),
+        pushNode("combobox", resolveControlLabel(false), {
           ...(node.attrs.name ? { inputName: node.attrs.name } : {}),
           inputType: "select",
           ...(node.value ? { value: node.value } : {}),
           ...(node.disabled ? { disabled: true } : {}),
-          ...(isHidden ? { hidden: true, tainted: true } : {}),
-          cssPath: node.cssPath,
-          ...layoutExtras(isHidden ? ["dom-hidden"] : []),
         });
-        emitted = true;
       } else if (
         roleAttr === "dialog" ||
         roleAttr === "alert" ||
@@ -6025,18 +5638,7 @@ export class WorkerSpaDomSession {
         const name =
           normalizeWhitespace(node.attrs["aria-label"] ?? "") ||
           node.directText;
-        uidByCssPath.set(node.cssPath, node.uid);
-        nodes.push({
-          ref: assignRef(node.uid),
-          role: roleAttr,
-          name,
-          tag,
-          ...(node.attrs.id ? { id: node.attrs.id } : {}),
-          ...(isHidden ? { hidden: true, tainted: true } : {}),
-          cssPath: node.cssPath,
-          ...layoutExtras(isHidden ? ["dom-hidden"] : []),
-        });
-        emitted = true;
+        pushNode(roleAttr, name);
       } else if (
         tag === "p" ||
         tag === "li" ||
@@ -6068,21 +5670,13 @@ export class WorkerSpaDomSession {
             ? !hasElementChild || Boolean(node.directText)
             : !hasInteractiveChild)
         ) {
-          const { tainted, sources } = checkVisibleTaint(textToCheck);
           if (!isHidden) cleanTextSegments.push(textToCheck);
-          uidByCssPath.set(node.cssPath, node.uid);
-          nodes.push({
-            ref: assignRef(node.uid),
-            role: tag === "li" ? "listitem" : "text",
-            name: textToCheck,
-            tag,
-            ...(node.attrs.id ? { id: node.attrs.id } : {}),
-            ...(isHidden ? { hidden: true } : {}),
-            ...(tainted ? { tainted: true } : {}),
-            cssPath: node.cssPath,
-            ...layoutExtras(sources),
-          });
-          emitted = true;
+          pushNode(
+            tag === "li" ? "listitem" : "text",
+            textToCheck,
+            {},
+            checkVisibleTaint(textToCheck),
+          );
         }
       }
 
@@ -6096,21 +5690,11 @@ export class WorkerSpaDomSession {
         const landmarkRole =
           tag === "nav" ? "navigation" : tag === "table" ? "table" : tag;
         const label = normalizeWhitespace(node.attrs["aria-label"] ?? "");
-        uidByCssPath.set(node.cssPath, node.uid);
-        nodes.push({
-          ref: assignRef(node.uid),
-          role: landmarkRole,
-          name: label,
-          tag,
-          ...(node.attrs.id ? { id: node.attrs.id } : {}),
-          ...(isHidden ? { hidden: true, tainted: true } : {}),
-          cssPath: node.cssPath,
-          ...layoutExtras(isHidden ? ["dom-hidden"] : []),
-        });
+        pushNode(landmarkRole, label, {}, undefined, false);
       }
 
       if (!emitted && node.directText && roleAttr !== "system") {
-        const fallbackInj = matchPromptInjections(node.directText);
+        const fallbackInj = matchWorkerInjections(node.directText);
         if (fallbackInj.length > 0) {
           addTaint(
             `${node.cssPath}#${hashText(node.directText)}`,
@@ -6268,120 +5852,22 @@ export class WorkerSpaDomSession {
 
   snapshot(opts: EngineSnapshotOptions = {}): EngineSnapshotResult {
     const start = performance.now();
-    const mode = opts.mode ?? "full";
-    const includeTaint = opts.includeTaint === true;
-    const includeLayout = opts.includeLayout === true;
-
-    const built = this.buildSemanticTree(includeLayout);
-    const visibleNodes = includeTaint
-      ? built.nodes
-      : built.nodes.filter((n) => !n.hidden);
-
-    const filteredNodes =
-      mode === "interactive"
-        ? visibleNodes.filter((n) => INTERACTIVE_CONTEXT_ROLES.has(n.role))
-        : mode === "text"
-          ? visibleNodes.filter(
-              (n) =>
-                n.role === "heading" ||
-                n.role === "text" ||
-                n.role === "listitem" ||
-                n.role === "link",
-            )
-          : visibleNodes;
-
-    let text: string;
-    if (mode === "text") {
-      text =
-        includeTaint && built.hiddenTaintedText.length > 0
-          ? [
-              built.cleanText,
-              ...built.hiddenTaintedText.map((t) => `[tainted] ${t}`),
-            ]
-              .filter(Boolean)
-              .join("\n")
-          : built.cleanText;
-    } else {
-      text = filteredNodes
-        .map((n) => formatSnapshotLine(n, includeTaint))
-        .join("\n");
-    }
-
-    let truncated = false;
-    const maxTokens =
-      opts.maxTokens ??
-      (opts.budgetKb !== undefined
-        ? Math.max(64, Math.floor((opts.budgetKb * 1024) / 4))
-        : undefined);
-    if (maxTokens !== undefined && maxTokens > 0) {
-      const currentTokens = estimateTokens(text);
-      if (currentTokens > maxTokens) {
-        truncated = true;
-        const lines = text.split("\n");
-        const kept: string[] = [];
-        let acc = 0;
-        for (const line of lines) {
-          const lineTokens = estimateTokens(line) + 1;
-          if (acc + lineTokens > maxTokens && kept.length > 0) break;
-          kept.push(line);
-          acc += lineTokens;
-        }
-        text = kept.join("\n");
-        if (estimateTokens(text) > maxTokens) {
-          const charBudget = Math.max(16, maxTokens * 3);
-          text = text.slice(0, charBudget) + "…";
-        }
-      }
-    }
-
-    let delta: EngineSnapshotResult["delta"];
-    if (opts.sinceEpoch !== undefined) {
-      if (opts.sinceEpoch === this.epoch) {
-        delta = {
-          baseEpoch: opts.sinceEpoch,
-          added: 0,
-          removed: 0,
-          changed: 0,
-          diffText: "",
-        };
-      } else {
-        const baseNodes = this.epochHistory.get(opts.sinceEpoch);
-        if (baseNodes) {
-          delta = computeSemanticDelta(
-            opts.sinceEpoch,
-            includeTaint ? baseNodes : baseNodes.filter((n) => !n.hidden),
-            filteredNodes,
-            includeTaint,
-          );
-        } else {
-          delta = {
-            baseEpoch: opts.sinceEpoch,
-            added: filteredNodes.length,
-            removed: 0,
-            changed: 0,
-            diffText: text,
-          };
-        }
-      }
-    }
-
-    const escalation = this.evaluateRuntimeEscalation(built.state, built.nodes);
-    const elapsedMs = Math.round((performance.now() - start) * 100) / 100;
-
-    return {
+    const built = this.buildSemanticTree(opts.includeLayout === true);
+    return buildSnapshotResult({
       engine: "worker-spa",
       epoch: this.epoch,
       url: built.state.url,
       title: built.state.title,
-      text,
-      nodes: filteredNodes,
-      ...(delta ? { delta } : {}),
+      nodes: built.nodes,
+      cleanText: built.cleanText,
+      hiddenTaintedText: built.hiddenTaintedText,
       taintFlags: built.taintFlags,
-      ...(escalation.shouldEscalate ? { escalationHint: escalation } : {}),
-      elapsedMs,
-      estimatedTokens: estimateTokens(text),
-      ...(truncated ? { truncated: true } : {}),
-    };
+      snapshotOpts: opts,
+      epochHistory: this.epochHistory,
+      evaluateEscalation: () =>
+        this.evaluateRuntimeEscalation(built.state, built.nodes),
+      startedAt: start,
+    });
   }
 
   async act(
