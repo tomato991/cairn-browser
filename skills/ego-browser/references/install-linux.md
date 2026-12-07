@@ -146,11 +146,47 @@ banner and retains `--load-extension` theme support.
   directory containing executable `chrome`).
 - `CAIRN_BUNDLE_CHROME_TRIM_LOCALES=1|0`: default `1` (keeps `en-US`, `en-GB`,
   `zh-CN`, `zh-TW`, `ja`, and `ko` locale packs).
+- `CAIRN_BUNDLE_CHROME_STRIP=1|0`: default `1` (strips unneeded symbols from the
+  staged `/opt/cairn/chrome/chrome` binary to cut ~190 MB uncompressed without
+  touching the download cache).
+- `CAIRN_FORCE_BUNDLED_CHROME=1` (or `EGO_FORCE_BUNDLED_CHROME=1`): forces the
+  bundled `/opt/cairn/chrome/chrome` ahead of system Chrome/Chromium.
 - `CAIRN_USE_BUNDLED_CHROME=0`: skips `/opt/cairn/chrome/chrome` at runtime and
   uses host browser discovery instead.
 - `CAIRN_PREFER_CFT=1`: prefers a Chrome for Testing installation over the
   bundled or system browser when present.
 - `CAIRN_CHROME_BIN=<path>`: explicitly overrides the browser executable path.
+
+### Hybrid Chrome discovery, themes, and infobars
+
+At runtime, Cairn resolves the browser executable in this priority order:
+
+1. Explicit `CAIRN_CHROME_BIN` / `EGO_CHROME_BIN`.
+2. Bundled `/opt/cairn/chrome/chrome` when `CAIRN_FORCE_BUNDLED_CHROME=1` (or
+   `EGO_FORCE_BUNDLED_CHROME=1`).
+3. Chrome for Testing when `CAIRN_PREFER_CFT=1`.
+4. System `PATH` Chrome/Chromium (`google-chrome`, `google-chrome-stable`,
+   `chromium`, `chromium-browser`, `/snap/bin/chromium`) when its major version
+   is `>=` the bundled Chromium's major version (gains latest security updates,
+   H.264/AAC, and Widevine DRM inside an isolated Cairn profile without touching
+   personal Chrome data).
+5. Bundled open-source Chromium `/opt/cairn/chrome/chrome` (automatic
+   zero-dependency fallback on bare/offline Linux hosts or when system Chrome is
+   older than bundled; disable with `CAIRN_USE_BUNDLED_CHROME=0`).
+6. Cached Chrome for Testing as a last-resort fallback.
+
+- **Themes & HandOff**: Official Google Chrome 137+ loads Cairn themes
+  automatically over CDP (`Extensions.loadUnpacked`), while the HandOff overlay
+  uses a CDP isolated world (no `--load-extension` needed).
+- **Zero-infobar declutter**: Default declutter suppresses browser infobars
+  cleanly by adding `--test-type` alongside
+  `--disable-blink-features=AutomationControlled` (without weakening TLS
+  validation) and defaulting `GOOGLE_API_KEY=no`, `GOOGLE_DEFAULT_CLIENT_ID=no`,
+  and `GOOGLE_DEFAULT_CLIENT_SECRET=no` for unbranded Chromium.
+- **Per-channel profile isolation**: Default profiles are isolated per browser
+  channel (`profile-headed-system`, `profile-headed-bundled`,
+  `profile-headed-cft`, and `profile-headless-*`) with automatic non-destructive
+  backup (`.bak-<ts>`) on major-version downgrade.
 
 ## Security policy
 
