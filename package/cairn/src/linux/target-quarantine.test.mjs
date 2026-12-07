@@ -450,3 +450,204 @@ test("LinuxHost native shell mode delegates createTab, setTheme (0 restart), set
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("LinuxHost native shell ephemeral TaskSpace uses Electron partitions, re-keys browserContextId for popups, and awaits closeSpace", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-native-ephemeral-"));
+  const sockPath = join(dir, "shell-ctl.sock");
+  const shellCalls = [];
+  let tabSeq = 0;
+  let closeSpaceResolvedInShell = false;
+  let cdpBridge;
+  let cdpTargets;
+
+  const server = createServer((conn) => {
+    conn.on("error", () => {});
+    conn.setEncoding("utf8");
+    let buf = "";
+    conn.on("data", (chunk) => {
+      buf += chunk;
+      let idx;
+      while ((idx = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, idx).trim();
+        buf = buf.slice(idx + 1);
+        if (!line) continue;
+        const req = JSON.parse(line);
+        shellCalls.push(req);
+        if (req.method === "createTab") {
+          const n = ++tabSeq;
+          const tabId = `eph-tab-${n}`;
+          const correlationId = `eph-corr-${n}`;
+          const targetId = `eph-tgt-${n}`;
+          setTimeout(() => {
+            const info = {
+              targetId,
+              type: "page",
+              url: `about:blank#__cairn_corr=${correlationId}`,
+              browserContextId: `electron-partition-ctx-${req.params.spaceId}`,
+            };
+            cdpTargets.push(info);
+            cdpBridge.onEvent?.({
+              method: "Target.targetCreated",
+              params: { targetInfo: info },
+            });
+          }, 10);
+          if (!conn.destroyed) {
+            conn.write(
+              JSON.stringify({
+                id: req.id,
+                ok: true,
+                result: {
+                  tabId,
+                  correlationId,
+                  windowId: 1,
+                  partition: `ephemeral:${req.params.spaceId}`,
+                },
+              }) + "\n",
+            );
+          }
+          continue;
+        }
+        if (req.method === "closeSpace") {
+          setTimeout(() => {
+            closeSpaceResolvedInShell = true;
+            if (!conn.destroyed) {
+              conn.write(
+                JSON.stringify({
+                  id: req.id,
+                  ok: true,
+                  result: { closedTabs: 2 },
+                }) + "\n",
+              );
+            }
+          }, 40);
+          continue;
+        }
+        if (!conn.destroyed) {
+          conn.write(
+            JSON.stringify({ id: req.id, ok: true, result: { ok: true } }) +
+              "\n",
+          );
+        }
+      }
+    });
+  });
+
+  await new Promise((resolve) => server.listen(sockPath, resolve));
+
+  const calls = [];
+  const targets = [];
+  let seq = 0;
+  const bridge = {
+    onEvent: undefined,
+    async call(method, params) {
+      calls.push({ method, params });
+      if (
+        method === "Target.createBrowserContext" ||
+        method === "Target.disposeBrowserContext"
+      ) {
+        throw new Error(`Electron pipe rejects ${method}`);
+      }
+      if (method === "Target.getTargets") return { targetInfos: targets };
+      if (method === "Target.attachToTarget") {
+        return { sessionId: `session-${++seq}` };
+      }
+      return {};
+    },
+  };
+  cdpBridge = bridge;
+  cdpTargets = targets;
+
+  const chrome = {
+    headless: false,
+    binary: "/opt/cairn/shell/electron",
+    shellMode: "native",
+    shellSockPath: sockPath,
+    bridge,
+    process: new EventEmitter(),
+    async close() {},
+  };
+  const host = new LinuxHost(chrome, dir);
+  const clientEvents = [];
+  const socket = new EventEmitter();
+  socket.destroyed = false;
+  socket.write = (line) => {
+    clientEvents.push(JSON.parse(line));
+    return true;
+  };
+  const client = host.add(socket);
+  const call = (method, spaceId = null, args = []) =>
+    host.enqueue(client, { method, spaceId, args });
+
+  try {
+    await host.bootstrap();
+
+    const space = await call("createTaskSpace", null, ["verify-ephemeral"]);
+    assert.equal(space.isolation, "ephemeral");
+    assert.equal(space.browserContextId, `electron-partition-ctx-${space.id}`);
+    assert.equal(
+      calls.some((c) => c.method === "Target.createBrowserContext"),
+      false,
+    );
+
+    const createTabReq = shellCalls.find((c) => c.method === "createTab");
+    assert.equal(createTabReq?.params.isolation, "ephemeral");
+    assert.equal(createTabReq?.params.spaceId, String(space.id));
+
+    // Simulate a popup (window.open / target="_blank") created in the same Electron partition.
+    await call("cdp", space.id, [
+      { method: "Target.setDiscoverTargets", params: { discover: true } },
+    ]);
+    const popupInfo = {
+      targetId: "eph-popup-1",
+      type: "page",
+      url: "https://example.com/popup",
+      browserContextId: space.browserContextId,
+    };
+    targets.push(popupInfo);
+    bridge.onEvent?.({
+      method: "Target.targetCreated",
+      params: { targetInfo: popupInfo },
+    });
+
+    const listed = await call("listTabs", space.id);
+    assert.deepEqual(
+      listed.tabs.map((t) => t.targetId),
+      ["eph-tgt-1", "eph-popup-1"],
+    );
+    assert.ok(
+      clientEvents.some(
+        (msg) =>
+          msg.spaceId === space.id &&
+          msg.event?.method === "Target.targetCreated" &&
+          msg.event?.params?.targetInfo?.targetId === "eph-popup-1",
+      ),
+    );
+
+    await call("closeTaskSpace", space.id, [{ skipAuthSave: true }]);
+    assert.equal(closeSpaceResolvedInShell, true);
+    assert.equal(
+      calls.some((c) => c.method === "Target.disposeBrowserContext"),
+      false,
+    );
+  } finally {
+    host.closeShellBridge();
+    await new Promise((resolve) => server.close(resolve));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("LinuxHost standard Chrome mode still creates and disposes BrowserContexts for ephemeral TaskSpaces", async () => {
+  const fx = createCdpFixture({ shellMode: "chrome" });
+  const space = await fx.call("createTaskSpace", null, ["chrome-ephemeral"]);
+  assert.equal(space.isolation, "ephemeral");
+  assert.ok(fx.calls.some((c) => c.method === "Target.createBrowserContext"));
+
+  await fx.call("closeTaskSpace", space.id, [{ skipAuthSave: true }]);
+  assert.ok(
+    fx.calls.some(
+      (c) =>
+        c.method === "Target.disposeBrowserContext" &&
+        c.params?.browserContextId === space.browserContextId,
+    ),
+  );
+});
