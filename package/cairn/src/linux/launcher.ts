@@ -265,6 +265,71 @@ export function isSafeWindowUrl(url: unknown): url is string {
 }
 
 /**
+ * Dispatch an `--app=<url>` open directly over Chrome's `SingletonSocket`
+ * (`ProcessSingleton` wire protocol) to avoid spawning a transient Chrome
+ * process. Returns `true` on `"ACK"`, or `false` on any error/timeout so the
+ * caller can fall back to `openChromeAppWindow`.
+ */
+export async function openChromeAppSocket(
+  profileDir: string,
+  binary: string,
+  url: string,
+  timeoutMs = 30,
+): Promise<boolean> {
+  if (!profileDir || !binary || !isSafeWindowUrl(url)) return false;
+  let socketTarget: string;
+  try {
+    socketTarget = await readlink(join(profileDir, "SingletonSocket"));
+  } catch {
+    return false;
+  }
+  if (!socketTarget) return false;
+  const socketPath = isAbsolute(socketTarget)
+    ? socketTarget
+    : join(profileDir, socketTarget);
+  const payload = [
+    "START",
+    process.cwd(),
+    binary,
+    `--user-data-dir=${profileDir}`,
+    "--class=Cairn",
+    `--app=${url}`,
+  ].join("\0");
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let received = "";
+    const socket = createConnection(socketPath);
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(false), Math.max(1, timeoutMs));
+    timer.unref?.();
+    socket.once("error", () => finish(false));
+    socket.once("close", () => finish(false));
+    socket.once("end", () => finish(received.startsWith("ACK")));
+    socket.once("connect", () => {
+      if (settled) return;
+      socket.end(payload);
+    });
+    socket.on("data", (chunk) => {
+      received += chunk.toString("utf8");
+      if (received.startsWith("ACK")) {
+        finish(true);
+        return;
+      }
+      if (received.length >= 3 || !"ACK".startsWith(received)) {
+        finish(false);
+      }
+    });
+  });
+}
+
+/**
  * Ask the running Chrome session (matching `profileDir`) to open an App-Shell
  * window (`--app=<url>`) with `WM_CLASS=Cairn`.
  */

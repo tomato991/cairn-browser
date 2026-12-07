@@ -11,17 +11,18 @@ import {
   unlink,
 } from "node:fs/promises";
 import {
+  dirname,
   isAbsolute,
   join as joinPath,
   relative,
   resolve,
   sep,
 } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createHash, randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { execFile } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import {
   decideAction,
   escalateForTaint,
@@ -29,9 +30,10 @@ import {
   type PolicyRule,
 } from "../security/action-policy.js";
 import { join } from "node:path";
-import { homeUrl } from "./assets.js";
+import { assetsDirectory, homeUrl } from "./assets.js";
 import {
   environmentTheme,
+  isResolvedTheme,
   isThemeMode,
   preferredThemeMode,
   resolveTheme,
@@ -49,6 +51,7 @@ import {
   clearStaleSingleton,
   isSafeWindowUrl,
   launchChrome,
+  openChromeAppSocket,
   openChromeAppWindow,
   type ChromeInstance,
 } from "./launcher.js";
@@ -146,6 +149,56 @@ export function isBundledHomeUrl(
   } catch {
     return false;
   }
+}
+
+function isHomeOrBlankUrl(url: unknown, home: string | undefined): boolean {
+  if (typeof url !== "string" || !url || url === "about:blank") return true;
+  return isBundledHomeUrl(url, home);
+}
+
+function formatUptime(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  return [hours, minutes, seconds]
+    .map((part) => String(part).padStart(2, "0"))
+    .join(":");
+}
+
+function sanitizeStartupId(startupId: unknown): string {
+  if (typeof startupId !== "string") return "-";
+  const cleaned = startupId.replace(/[\r\n]+/g, "").trim();
+  return cleaned || "-";
+}
+
+function normalizeWindowUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.startsWith("-")) {
+    invalid("Window URL must use http://, https://, file://, or about:blank");
+  }
+  const candidate =
+    /^[a-z][a-z0-9+.-]*:/i.test(trimmed) || trimmed.startsWith("/")
+      ? trimmed
+      : `https://${trimmed}`;
+  if (!isSafeWindowUrl(candidate)) {
+    invalid("Window URL must use http://, https://, file://, or about:blank");
+  }
+  return candidate;
+}
+
+function resolveOpenModeValue(
+  mode: unknown,
+  env: NodeJS.ProcessEnv = process.env,
+): "auto" | "app" | "browser" {
+  if (mode === "app" || mode === "browser" || mode === "auto") return mode;
+  const raw = (
+    env.CAIRN_OPEN_MODE?.trim() ||
+    env.EGO_OPEN_MODE?.trim() ||
+    "auto"
+  ).toLowerCase();
+  if (raw === "app" || raw === "browser") return raw;
+  return "auto";
 }
 
 export type SpaceRequestKind = "read" | "write";
@@ -596,6 +649,9 @@ export class LinuxHost {
   private identity: Promise<{ ua: string; version: string } | null> | undefined;
   private prewarm = process.env.EGO_AX_PREWARM !== "0";
   private themeHandler?: (mode: ThemeMode) => Promise<ThemeApplyResult>;
+  private appliedTheme?: ResolvedTheme;
+  private x11Helper?: ChildProcess;
+  private targetWaiters = new Set<(info: any) => void>();
   private lanes = new Map<string, Promise<unknown>>();
   private controlTail: Promise<unknown> = Promise.resolve();
   private spaceScheduler = new SpaceScheduler();
@@ -806,7 +862,9 @@ export class LinuxHost {
         "EGO_OPERATION_FAILED",
         "theme switching is unavailable in this host",
       );
-    return this.themeHandler(mode);
+    const result = await this.themeHandler(mode);
+    this.appliedTheme = result.resolved;
+    return result;
   }
 
   beginRecovery(): void {
@@ -1031,6 +1089,7 @@ export class LinuxHost {
 
   private forgetTarget(targetId: unknown): void {
     if (typeof targetId !== "string") return;
+    this.tabOwner.delete(targetId);
     this.tabLastUsed.delete(targetId);
     this.deleteDiffBaselinesForTarget(targetId);
     for (const [spaceId, tabs] of this.spaceTabs) {
@@ -1100,12 +1159,16 @@ export class LinuxHost {
   private async createBrowserTabTarget(
     space: { id: number; isolation?: string; browserContextId: string },
     url: string,
+    options: { newWindow?: boolean } = {},
   ): Promise<{ targetId: string }> {
     const result = await this.chrome.bridge.call("Target.createTarget", {
       url,
       ...(space.isolation === "shared"
         ? {}
         : { browserContextId: space.browserContextId }),
+      ...(options.newWindow && !this.chrome.headless
+        ? { newWindow: true }
+        : {}),
     });
     if (space.isolation === "shared")
       this.tabOwner.set(result.targetId, space.id);
@@ -1129,15 +1192,6 @@ export class LinuxHost {
     for (const info of before?.targetInfos ?? []) {
       if (info?.type === "page" && info.targetId) knownIds.add(info.targetId);
     }
-    try {
-      await openChromeAppWindow(
-        this.chrome.binary,
-        this.chrome.profileDir,
-        url,
-      );
-    } catch {
-      return undefined;
-    }
     const home = homeUrl();
     const pickNewTarget = (candidates: Iterable<any>) => {
       let fallback: any;
@@ -1153,10 +1207,53 @@ export class LinuxHost {
       }
       return fallback;
     };
-    const deadline = Date.now() + 2500;
-    while (Date.now() <= deadline) {
-      let found = pickNewTarget(this.targets.values());
-      if (!found) {
+
+    let matched: { targetId: string; info: any } | undefined;
+    let resolveWaiter:
+      ((target: { targetId: string; info: any }) => void) | undefined;
+    const waiterPromise = new Promise<{ targetId: string; info: any }>(
+      (resolve) => {
+        resolveWaiter = resolve;
+      },
+    );
+    const onTarget = (info: any) => {
+      if (
+        info?.type !== "page" ||
+        !info.targetId ||
+        knownIds.has(info.targetId)
+      ) {
+        return;
+      }
+      this.targetWaiters.delete(onTarget);
+      matched = { targetId: info.targetId, info };
+      resolveWaiter?.(matched);
+    };
+    this.targetWaiters.add(onTarget);
+
+    try {
+      const usedSocket = await openChromeAppSocket(
+        this.chrome.profileDir,
+        this.chrome.binary,
+        url,
+      );
+      if (!usedSocket) {
+        try {
+          await openChromeAppWindow(
+            this.chrome.binary,
+            this.chrome.profileDir,
+            url,
+          );
+        } catch {
+          return undefined;
+        }
+      }
+      if (matched) return matched;
+      const immediate = pickNewTarget(this.targets.values());
+      if (immediate) return { targetId: immediate.targetId, info: immediate };
+
+      const pollTargets = async (): Promise<
+        { targetId: string; info: any } | undefined
+      > => {
         const res = await this.chrome.bridge
           .call("Target.getTargets", {})
           .catch(() => undefined);
@@ -1167,12 +1264,307 @@ export class LinuxHost {
             this.targetChrome.set(info.targetId, this.currentChromeId);
           }
         }
-        found = pickNewTarget(list);
+        const found = pickNewTarget(list);
+        return found ? { targetId: found.targetId, info: found } : undefined;
+      };
+
+      if (!usedSocket) {
+        const polled = await pollTargets();
+        if (polled) return polled;
       }
-      if (found) return { targetId: found.targetId, info: found };
-      await new Promise<void>((resolve) => setTimeout(resolve, 50));
+
+      const deadline = Date.now() + 2500;
+      while (Date.now() <= deadline) {
+        const stepMs = Math.min(50, Math.max(1, deadline - Date.now()));
+        let timer: NodeJS.Timeout | undefined;
+        const fromEvent = await Promise.race([
+          waiterPromise,
+          new Promise<undefined>((resolve) => {
+            timer = setTimeout(() => resolve(undefined), stepMs);
+            timer.unref?.();
+          }),
+        ]);
+        if (timer) clearTimeout(timer);
+        if (fromEvent) return fromEvent;
+        const polled = await pollTargets();
+        if (polled) return polled;
+      }
+      return undefined;
+    } finally {
+      this.targetWaiters.delete(onTarget);
     }
-    return undefined;
+  }
+
+  private sendX11HelperCommand(line: string): void {
+    if (
+      this.chrome.headless ||
+      (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY)
+    ) {
+      return;
+    }
+    const existing = this.x11Helper;
+    if (
+      existing &&
+      (existing.exitCode !== null ||
+        existing.signalCode !== null ||
+        !existing.stdin ||
+        existing.stdin.destroyed ||
+        !existing.stdin.writable)
+    ) {
+      this.x11Helper = undefined;
+    }
+    if (!this.x11Helper) {
+      const hostDir = dirname(fileURLToPath(import.meta.url));
+      const helperBin = join(hostDir, "bin", "cairn-x11-helper");
+      const argbPath = join(
+        assetsDirectory() ?? join(hostDir, "assets"),
+        "cairn-128.argb",
+      );
+      if (!existsSync(helperBin) || !existsSync(argbPath)) return;
+      try {
+        const child = spawn(helperBin, ["--argb", argbPath], {
+          detached: false,
+          stdio: ["pipe", "ignore", "ignore"],
+        });
+        this.x11Helper = child;
+        child.once("exit", () => {
+          if (this.x11Helper === child) this.x11Helper = undefined;
+        });
+        child.once("error", () => {
+          if (this.x11Helper === child) this.x11Helper = undefined;
+        });
+        child.stdin?.on("error", () => {
+          if (this.x11Helper === child) this.x11Helper = undefined;
+        });
+      } catch {
+        return;
+      }
+    }
+    try {
+      this.x11Helper?.stdin?.write(line);
+    } catch {}
+  }
+
+  closeX11Helper(): void {
+    const child = this.x11Helper;
+    this.x11Helper = undefined;
+    if (!child) return;
+    try {
+      child.stdin?.end();
+    } catch {}
+  }
+
+  private async openWindow(rawPayload: unknown): Promise<{
+    url: string;
+    headless: boolean;
+    targetId: string;
+    mode: "focus" | "app" | "browser";
+    focused?: boolean;
+  }> {
+    const payload =
+      rawPayload && typeof rawPayload === "object"
+        ? (rawPayload as Record<string, any>)
+        : {};
+
+    let appliedTheme: ThemeApplyResult | undefined;
+    if (isThemeMode(payload.themeRequested)) {
+      appliedTheme = await this.applyTheme(payload.themeRequested);
+    }
+    const resolvedTheme: ResolvedTheme = isResolvedTheme(payload.theme)
+      ? payload.theme
+      : isResolvedTheme(appliedTheme?.resolved)
+        ? appliedTheme.resolved
+        : (this.appliedTheme ??
+          (this.appliedTheme = resolveTheme(
+            preferredThemeMode(process.env),
+            process.env,
+          )));
+
+    if (payload.url !== undefined && typeof payload.url !== "string") {
+      invalid("Window URL must be a string");
+    }
+    const rawUrl = typeof payload.url === "string" ? payload.url.trim() : "";
+    const normalizedUrl = rawUrl ? normalizeWindowUrl(rawUrl) : undefined;
+
+    const allSpaces = this.spaces.snapshot();
+    let space = allSpaces.find(
+      (item) =>
+        item.name === "Cairn" &&
+        item.ownership === "agent" &&
+        item.isolation === "shared",
+    );
+    const legacy = !space
+      ? allSpaces.find(
+          (item) =>
+            item.name === "Cairn" &&
+            item.ownership === "agent" &&
+            item.isolation !== "shared",
+        )
+      : undefined;
+    if (!space) {
+      const sharedAllowed =
+        process.env.EGO_ISOLATION_SHARED !== "0" &&
+        this.policy.tier !== "strict";
+      if (sharedAllowed) {
+        space = await this.spaces.createTaskSpace("Cairn", undefined, {
+          isolation: "shared",
+          deferInitialTab: true,
+        });
+        try {
+          await this.applySpacePolicy(space);
+        } catch (error) {
+          await this.spaces.closeTaskSpace(space.id).catch(() => {});
+          throw error;
+        }
+        if (legacy) {
+          const home = homeUrl();
+          const legacyTabs = (
+            await this.targetsFor(legacy.id).catch(() => [])
+          ).filter((t: any) => t.type === "page");
+          if (legacyTabs.every((t: any) => isHomeOrBlankUrl(t.url, home))) {
+            await this.closeSpace(legacy.id).catch(() => {});
+          }
+        }
+      } else if (legacy) {
+        space = legacy;
+      } else {
+        space = await this.spaces.createTaskSpace("Cairn", undefined, {
+          isolation: "ephemeral",
+        });
+        try {
+          await this.applySpacePolicy(space);
+        } catch (error) {
+          await this.spaces.closeTaskSpace(space.id).catch(() => {});
+          throw error;
+        }
+      }
+    }
+
+    const mode = resolveOpenModeValue(payload.mode, process.env);
+    const homeDisabled =
+      Boolean(payload.homeDisabled) ||
+      process.env.CAIRN_HOME === "0" ||
+      process.env.EGO_HOME === "0";
+    const bundledHome = homeDisabled ? undefined : homeUrl();
+    const isHome = !normalizedUrl && Boolean(bundledHome);
+    const useAppShell =
+      !this.chrome.headless && (mode === "app" || (mode === "auto" && isHome));
+
+    let target: string;
+    if (normalizedUrl) {
+      target = normalizedUrl;
+    } else if (bundledHome) {
+      const params = new URLSearchParams();
+      params.set("theme", resolvedTheme);
+      const chromeVer = this.chromeVersion?.version?.trim();
+      params.set(
+        "chrome",
+        chromeVer && chromeVer !== "unknown" ? chromeVer : "Chrome/CDP",
+      );
+      params.set("sessions", String(this.spaces.snapshot().length));
+      params.set("uptime", formatUptime(Date.now() - this.startedAt));
+      if (useAppShell) params.set("shell", "app");
+      target = `${bundledHome}?${params.toString()}`;
+    } else {
+      target = "about:blank";
+    }
+
+    const livePages = (await this.targetsFor(space.id)).filter(
+      (t: any) => t.type === "page",
+    );
+    const sid = sanitizeStartupId(payload.startupId);
+    const iconDisabled =
+      Boolean(payload.iconDisabled) || process.env.CAIRN_WINDOW_ICON === "0";
+
+    if (!normalizedUrl && !payload.newWindow && livePages.length > 0) {
+      const activeId = this.active.get(space.id);
+      const activePage =
+        (activeId
+          ? livePages.find((t: any) => t.targetId === activeId)
+          : undefined) ?? livePages[0];
+      const targetId = activePage.targetId as string;
+      const sessionId = await this.attachAx(targetId);
+      if (
+        (activePage.url === "about:blank" || !activePage.url) &&
+        target !== "about:blank"
+      ) {
+        await this.chrome.bridge.call(
+          "Page.navigate",
+          { url: target },
+          sessionId,
+        );
+      } else if (isBundledHomeUrl(activePage.url, bundledHome ?? homeUrl())) {
+        const quoted = JSON.stringify(target);
+        await this.chrome.bridge
+          .call(
+            "Runtime.evaluate",
+            {
+              expression: `history.replaceState(null, "", ${quoted}); window.dispatchEvent(new CustomEvent("cairn-refresh-telemetry", { detail: { url: ${quoted} } }));`,
+            },
+            sessionId,
+          )
+          .catch(() => {});
+      }
+      await this.chrome.bridge
+        .call("Page.bringToFront", {}, sessionId)
+        .catch(() => {});
+      this.sendX11HelperCommand(`ACTIVATE ${sid}\n`);
+      this.active.set(space.id, targetId);
+      this.touchTab(targetId);
+      this.persistSoon();
+      return {
+        url: target,
+        headless: this.chrome.headless,
+        targetId,
+        mode: "focus",
+        focused: true,
+      };
+    }
+
+    await this.enforceQuota(space.id, "tabs");
+    if (useAppShell && space.isolation === "shared" && this.chrome.profileDir) {
+      const appTarget = await this.openSharedAppTarget(target);
+      if (appTarget) {
+        this.tabOwner.set(appTarget.targetId, space.id);
+        this.active.set(space.id, appTarget.targetId);
+        this.touchTab(appTarget.targetId);
+        this.noteTarget(appTarget.info);
+        void this.attachAx(appTarget.targetId).catch(() => {});
+        this.persistSoon();
+        if (!iconDisabled) {
+          this.sendX11HelperCommand(`APPLY ${sid}\n`);
+        }
+        return {
+          url: target,
+          headless: this.chrome.headless,
+          targetId: appTarget.targetId,
+          mode: "app",
+        };
+      }
+    }
+
+    const needNewWindow =
+      !this.chrome.headless &&
+      (!livePages.length ||
+        Boolean(payload.newWindow) ||
+        (!isHome &&
+          livePages.every(
+            (t: any) =>
+              isBundledHomeUrl(t.url, homeUrl()) &&
+              String(t.url).includes("shell=app"),
+          )));
+    const result = await this.createBrowserTabTarget(space, target, {
+      newWindow: needNewWindow,
+    });
+    if (!iconDisabled) {
+      this.sendX11HelperCommand(`APPLY ${sid}\n`);
+    }
+    return {
+      url: target,
+      headless: this.chrome.headless,
+      targetId: result.targetId,
+      mode: "browser",
+    };
   }
 
   private async recreateSpaces(spaces: PersistedSpace[]): Promise<{
@@ -1303,7 +1695,11 @@ export class LinuxHost {
               failedOrdinals.push(tab.ordinal);
             }
           }
-          if (!tabs.size) {
+          const skipEmptySharedCairnTab =
+            saved.isolation === "shared" &&
+            saved.name === "Cairn" &&
+            saved.tabs.length === 0;
+          if (!tabs.size && !skipEmptySharedCairnTab) {
             try {
               const createTarget = () =>
                 this.chrome.bridge.call(
@@ -1947,8 +2343,10 @@ export class LinuxHost {
       if (
         event.method === "Target.targetCreated" ||
         event.method === "Target.targetInfoChanged"
-      )
+      ) {
         this.noteTarget(info);
+        for (const waiter of [...this.targetWaiters]) waiter(info);
+      }
     }
     if (event.method === "Target.targetDestroyed")
       this.forgetTarget(event.params?.targetId);
@@ -4802,15 +5200,22 @@ export class LinuxHost {
         }
         try {
           await this.applySpacePolicy(space);
-          const created = await this.chrome.bridge.call("Target.createTarget", {
-            url: "about:blank",
-            ...(space.isolation === "shared"
-              ? {}
-              : { browserContextId: space.browserContextId }),
-          });
-          if (space.isolation === "shared" && created?.targetId)
-            this.tabOwner.set(created.targetId, space.id);
-          this.touchTab(created?.targetId);
+          const deferInitialTab =
+            space.isolation === "shared" && options?.deferInitialTab === true;
+          if (!deferInitialTab) {
+            const created = await this.chrome.bridge.call(
+              "Target.createTarget",
+              {
+                url: "about:blank",
+                ...(space.isolation === "shared"
+                  ? {}
+                  : { browserContextId: space.browserContextId }),
+              },
+            );
+            if (space.isolation === "shared" && created?.targetId)
+              this.tabOwner.set(created.targetId, space.id);
+            this.touchTab(created?.targetId);
+          }
           if (options?.cookieBundleId)
             await this.injectCookieBundle(
               space,
@@ -5116,6 +5521,8 @@ export class LinuxHost {
         await this.revoke(spaceId);
         return this.closeSpace(spaceId);
       }
+      case "openWindow":
+        return this.openWindow(args[0]);
       default:
         invalid(`Unsupported Linux host operation: ${method}`);
     }
@@ -5216,6 +5623,7 @@ export async function runLinuxHost(directory: string) {
           .then(async () => {
             if (request.method === "stop") {
               stopping = true;
+              host?.closeX11Helper();
               await store.delete().catch(() => {});
               await host?.flushDiffBaselines().catch(() => {});
               await chrome?.close().catch(() => {});
@@ -5279,6 +5687,7 @@ export async function runLinuxHost(directory: string) {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       if (deleteState) await store.delete().catch(() => {});
       await store.flush().catch(() => {});
+      host?.closeX11Helper();
       await host?.flushDiffBaselines().catch(() => {});
       await host?.closeProfileInstances().catch(() => {});
       await chrome?.close().catch(() => {});
@@ -5332,6 +5741,7 @@ export async function runLinuxHost(directory: string) {
         await store.quarantine(new Error("restart circuit breaker"));
       await supervisorLog.append({ event: "giveup", reason: decision.reason });
       await store.flush().catch(() => {});
+      host?.closeX11Helper();
       await host?.flushDiffBaselines().catch(() => {});
       process.exitCode = 1;
       setTimeout(() => process.exit(1), 10).unref?.();
@@ -5369,6 +5779,7 @@ export async function runLinuxHost(directory: string) {
         error: String(restartError?.message ?? restartError).slice(0, 400),
       });
       await store.flush().catch(() => {});
+      host?.closeX11Helper();
       await host?.flushDiffBaselines().catch(() => {});
       process.exitCode = 1;
       setTimeout(() => process.exit(1), 10).unref?.();
