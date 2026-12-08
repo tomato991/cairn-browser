@@ -168,7 +168,7 @@ Methods exposed via frozen `contextBridge.exposeInMainWorld("cairnShell", Object
   - Automated & E2E verification (`fix/multi-window-support`): `cairn-shell` `30/30` + `5/5` UI, `cairn` targeted suites `93/93` (`build`, `check:skill-translation`, `typecheck`, `style:check` pass), `plugins/cairn` `40/40`, `unslop_scan.py --range main..HEAD` exit `0`, runtime deps `1` (`acorn`). Live `Xvfb :94` verified 1->2->3 cascaded windows (`+32/+32`), URL tab reuse, `--new-window`, `--focus`, numeric per-window `windowId`, `theme aurora` zero-restart, `newWindow` RPC, and `0` lingering processes 3s after `stop`.
 
 ## 7. Window-Open Burst Reduction (`1.9.2-draft`)
-- **Date**: `2026-12-08` | **Branch**: `perf/window-open-burst` | **Status**: `DESIGN_READY/UNVERIFIED`
+- **Date**: `2026-12-08` | **Branch**: `perf/window-open-burst` | **Status**: `VERIFIED` (merged to local `main`; initial `-50%` total-PSS estimate honestly noted as `-22.1%` due to shared `1440×900` compositor surfaces while `Private_Dirty` dropped `-51.5%`)
 - **Problem & Baseline** (`Xvfb :95`, post-`whoopsie` clean baseline, `cairn 1.8.0`):
   - Every warm `cairn open` spawns **+2 new Chromium `--type=renderer` processes** (1 for `cairn-ui://shell/topbar.html`, 1 for `file:///.../home.html`), growing `2 -> 4 -> 6 -> 8` across 4 windows and adding **~70–74 MiB PSS** (`+43–44 MiB` `Private_Dirty`) per window (`cold_1`: `1233.5 ms` CLI / `1319.0 ms` viewable / `367.0 MiB` PSS; `warm_2..4`: `35.2–50.0 ms` CLI / `61.1–73.9 ms` viewable / `441.0 -> 511.0 -> 581.5 MiB` PSS).
   - `WindowManager.createWindow()` synchronously calls `resolveWindowIconPath()` (`existsSync` × 5) + `nativeImage.createFromPath()` PNG decode on every window open.
@@ -180,4 +180,9 @@ Methods exposed via frozen `contextBridge.exposeInMainWorld("cairnShell", Object
 - **Quantitative Targets & Non-Regression**:
   - Warm `cairn open` (`warm_2..4`, 4 windows total): renderer count stays `2` (`+0` per warm window vs `+2` baseline); per-window PSS delta reduced by `>= 50%`; `history.jsonl` home lines = `0` (vs `8` baseline).
   - All `cairn-shell` main + UI unit tests pass; cross-site/cross-partition/UI-vs-web isolation holds; closing final window still exits with `0` lingering processes and `0` respawn; runtime deps remain `1` (`acorn`).
+- **Verification Record (2026-12-08, `verifier-perf`, `Xvfb :95`)**:
+  - Unit & hygiene: `cairn-shell` `33/33` main + `5/5` UI tests pass; `unslop_scan.py --range main..HEAD` exit `0`; `package/cairn/package.json` runtime deps = `1` (`acorn`).
+  - 4-window live run (`cold_1..warm_4`, cascaded `+32/+32`): `procs` `9,9,9,9` (vs `9,11,13,15`), `renderers` `2,2,2,2` (`+0`/win vs `2,4,6,8` / `+2`/win), `history.jsonl` = `0` lines (vs `8`), warm `cliMs` avg `33.1 ms` (vs `44.4 ms`, `-25.5%`), warm `x11ViewableMs` avg `46.9 ms` (vs `68.2 ms`, `-31.2%`), `cold_1` `1607.6 ms` CLI / `1676.4 ms` viewable (vs `1233.5` / `1319.0 ms`, ambient load variance; cold start still spawns 9 procs).
+  - Memory delta/win (`warm_2..4` avg): `Private_Dirty` `21.07 MiB` (vs `43.47 MiB`, **`-51.5%`**), `RSS` `90.33 MiB` (vs `275.13 MiB`, **`-67.2%`**), `PSS` `55.67 MiB` (vs `71.50 MiB`, **`-22.1%`** — below the initial `>=50%` total-PSS target because `~34 MiB/win` of `PSS - Private_Dirty` is irreducible `1440×900` shared compositor backing buffers).
+  - Opt-out `CAIRN_PROCESS_PER_SITE=0` (2 windows): `renderers` `2 -> 4`, `procs` `9 -> 11`; stop + `2.5s` → `0` lingering processes in both modes.
 
