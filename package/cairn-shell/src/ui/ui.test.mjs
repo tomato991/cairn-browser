@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -280,5 +281,128 @@ describe("cairn-shell UI themes & design hygiene", () => {
       assert.equal(result.errors.length, 0, `${entry} esbuild errors`);
       assert.ok(result.outputFiles[0].text.length > 500, `${entry} bundle unexpectedly small`);
     }
+  });
+
+  it("filters rendered tab strip and activeTab fallback strictly to state.windowId", async () => {
+    const esbuild = await loadEsbuild();
+    const bundled = await esbuild.build({
+      entryPoints: [path.join(__dirname, "topbar.ts")],
+      bundle: true,
+      platform: "browser",
+      format: "iife",
+      write: false,
+    });
+
+    const elements = new Map();
+    const makeNode = (tag = "div") => {
+      const node = {
+        tagName: tag.toUpperCase(),
+        className: "",
+        dataset: {},
+        attrs: {},
+        children: [],
+        style: {},
+        textContent: "",
+        title: "",
+        value: "",
+        hidden: false,
+        disabled: false,
+        parentNode: null,
+        get childNodes() { return this.children; },
+        setAttribute(k, v) { this.attrs[k] = String(v); },
+        getAttribute(k) { return Object.hasOwn(this.attrs, k) ? this.attrs[k] : null; },
+        addEventListener() {},
+        focus() {},
+        select() {},
+        blur() {},
+        getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 32 }),
+        appendChild(item) { return this.insertBefore(item, null); },
+        append(...items) { for (const x of items) this.insertBefore(x, null); },
+        replaceChildren(...items) {
+          for (const c of this.children) c.parentNode = null;
+          this.children = [];
+          this.append(...items);
+        },
+        insertBefore(item, ref) {
+          if (item.parentNode) {
+            item.parentNode.children = item.parentNode.children.filter((c) => c !== item);
+          }
+          item.parentNode = this;
+          if (!ref) { this.children.push(item); return item; }
+          const idx = this.children.indexOf(ref);
+          if (idx >= 0) this.children.splice(idx, 0, item);
+          else this.children.push(item);
+          return item;
+        },
+        remove() {
+          if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this);
+          this.parentNode = null;
+        },
+      };
+      return node;
+    };
+
+    for (const id of [
+      "space-pill", "space-dot", "space-name", "space-iso", "tab-strip", "win-max-btn",
+      "nav-back-btn", "nav-forward-btn", "nav-reload-btn", "omnibox-chip", "omnibox-chip-label",
+      "omnibox-input", "zoom-badge", "bookmark-btn", "bookmark-star-path", "handoff-pill",
+      "handoff-dot", "handoff-label", "downloads-btn", "dl-progress-ring", "dl-ring-fill",
+      "dl-badge", "theme-orb-dot", "theme-orb-btn", "cairn-menu-btn", "home-emblem-btn", "new-tab-btn",
+      "win-min-btn", "win-close-btn", "nav-home-btn",
+    ]) {
+      elements.set(id, makeNode());
+    }
+
+    let stateListener = null;
+    const baseState = {
+      version: "1.8.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+      windowId: 1, activeSpaceId: "default", activeTabId: "t1", activeOverlay: "none",
+      windowMaximized: false, fullscreen: false, canReopenClosedTab: false,
+      spaces: [{ spaceId: "default", name: "Default", isolation: "shared", status: "idle", tabCount: 2 }],
+      tabs: [
+        { tabId: "t1", spaceId: "default", windowId: 1, title: "Win1", url: "https://win1.example/", loading: false, canGoBack: false, canGoForward: false, audible: false, muted: false, active: true, bookmarked: false, zoomFactor: 1 },
+        { tabId: "t2", spaceId: "default", windowId: 2, title: "Win2", url: "https://win2.example/", loading: false, canGoBack: true, canGoForward: false, audible: false, muted: false, active: false, bookmarked: false, zoomFactor: 1 },
+      ],
+      downloads: [], bookmarks: [], findState: { active: false, text: "", activeMatchOrdinal: 0, matches: 0 },
+    };
+
+    const sandbox = {
+      document: {
+        documentElement: makeNode("html"),
+        activeElement: null,
+        getElementById: (id) => elements.get(id) ?? null,
+        createElement: (tag) => makeNode(tag),
+        createElementNS: (_ns, tag) => makeNode(tag),
+      },
+      window: {
+        cairnShell: {
+          getState: async () => baseState,
+          onState: (cb) => { stateListener = cb; },
+          onFocusOmnibox: () => {},
+        },
+        addEventListener() {},
+      },
+    };
+    vm.runInNewContext(bundled.outputFiles[0].text, sandbox);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(typeof stateListener, "function");
+
+    const tabStrip = elements.get("tab-strip");
+    assert.deepEqual(tabStrip.children.map((n) => n.dataset.tabId), ["t1"]);
+    assert.equal(elements.get("omnibox-input").value, "https://win1.example/");
+    assert.equal(elements.get("nav-back-btn").disabled, true);
+
+    // Even when activeTabId is null and Window #2 has an active tab in the same space, Window #1 must not pick it up
+    stateListener({
+      ...baseState,
+      activeTabId: null,
+      tabs: [
+        { ...baseState.tabs[0], active: false },
+        { ...baseState.tabs[1], active: true },
+      ],
+    });
+    assert.deepEqual(tabStrip.children.map((n) => n.dataset.tabId), ["t1"]);
+    assert.equal(elements.get("omnibox-input").value, "");
+    assert.equal(elements.get("nav-back-btn").disabled, true);
   });
 });

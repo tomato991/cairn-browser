@@ -131,9 +131,21 @@ function updateTabIcon(refs: TabNodeRefs, tab: TabSummary): void {
   refs.iconSlot.replaceChildren(fallback());
 }
 
+function windowTabs(state: ShellState): TabSummary[] {
+  return typeof state.windowId === "number"
+    ? state.tabs.filter((t) => t.windowId === state.windowId)
+    : state.tabs;
+}
+
+function findActiveTab(state: ShellState): TabSummary | undefined {
+  const winTabs = windowTabs(state);
+  return winTabs.find((t) => t.tabId === state.activeTabId) ?? winTabs.find((t) => t.active);
+}
+
 function renderTabs(state: ShellState): void {
-  const spaceTabs = state.tabs.filter((t) => t.spaceId === state.activeSpaceId);
-  const visible = spaceTabs.length > 0 ? spaceTabs : state.tabs;
+  const winTabs = windowTabs(state);
+  const spaceTabs = winTabs.filter((t) => t.spaceId === state.activeSpaceId);
+  const visible = spaceTabs.length > 0 ? spaceTabs : winTabs;
   const keep = new Set(visible.map((t) => t.tabId));
   for (const [id, refs] of tabNodes) if (!keep.has(id)) { refs.root.remove(); tabNodes.delete(id); }
 
@@ -219,7 +231,7 @@ function render(state: ShellState): void {
 
   renderTabs(state);
 
-  const activeTab = state.tabs.find((t) => t.tabId === state.activeTabId) ?? state.tabs.find((t) => t.active);
+  const activeTab = findActiveTab(state);
   navBackBtn.disabled = !activeTab?.canGoBack;
   navForwardBtn.disabled = !activeTab?.canGoForward;
   const isLoading = Boolean(activeTab?.loading);
@@ -269,7 +281,7 @@ const CLICK_MAP: Record<string, (ev: MouseEvent) => void> = {
   "nav-back-btn": () => void shellApi()?.goBack(),
   "nav-forward-btn": () => void shellApi()?.goForward(),
   "nav-reload-btn": () => {
-    const t = latestState?.tabs.find((x) => x.tabId === latestState?.activeTabId) ?? latestState?.tabs.find((x) => x.active);
+    const t = latestState ? findActiveTab(latestState) : undefined;
     void (t?.loading ? shellApi()?.stop() : shellApi()?.reload());
   },
   "nav-home-btn": () => void shellApi()?.openHome(),
