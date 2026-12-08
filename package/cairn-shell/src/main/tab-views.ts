@@ -3,6 +3,7 @@ import { session, WebContentsView, type WebContents } from "electron";
 import { attachPageContextMenu } from "./context-menu.js";
 import type { DownloadsManager } from "./downloads-bridge.js";
 import type { ShellPersistence } from "./persistence.js";
+import { installSessionSecurity } from "./security.js";
 import * as T from "./types.js";
 import type { WindowManager } from "./window-manager.js";
 
@@ -32,36 +33,101 @@ export class TabViewManager {
   private readonly webContentsToTabId = new Map<number, string>();
   private readonly targetIdToTabId = new Map<string, string>();
   private readonly activeTabByWindow = new Map<number, string>();
+  private readonly activeSpaceByWindow = new Map<number, string>();
+  private readonly overlayByWindow = new Map<number, { kind: T.OverlayKind; anchor?: T.OverlayAnchor }>();
+  private readonly findStateByWindow = new Map<number, T.FindState>();
   private readonly configuredSessions = new WeakSet<Electron.Session>();
   private activeSpaceId = "default";
   private activeTabId: string | null = null;
-  private activeOverlay: T.OverlayKind = "none";
-  private overlayAnchor: T.OverlayAnchor | undefined;
-  private findState: T.FindState = { ...EMPTY_FIND };
 
-  private readonly ctrlKeys: Record<string, (shift: boolean) => void> = {
-    t: (s) => (s ? this.reopenClosedTab() : this.newTabFromUi(undefined, this.activeSpaceId)),
-    w: () => this.activeTabId && this.closeTab({ tabId: this.activeTabId }, true),
-    n: () => this.newWindowFromUi(), l: () => this.opts.windowManager.focusOmnibox(), f: () => this.openOverlay("find"),
-    r: () => this.reload(), h: () => this.openOverlay("history"), j: () => this.openOverlay("downloads"), p: () => this.printPage(),
-    "=": () => this.setZoom("in"), "+": () => this.setZoom("in"), "-": () => this.setZoom("out"), _: () => this.setZoom("out"), "0": () => this.setZoom("reset"),
+  private readonly ctrlKeys: Record<string, (shift: boolean, winId?: number) => void> = {
+    t: (s, winId) => (s ? this.reopenClosedTab(winId) : this.newTabFromUi(undefined, this.getActiveSpaceId(winId), winId)),
+    w: (_s, winId) => { const id = this.getActiveTabId(winId); if (id) this.closeTab({ tabId: id }, true); },
+    n: () => this.newWindowFromUi(), l: (_s, winId) => this.opts.windowManager.focusOmnibox(winId),
+    f: (_s, winId) => this.openOverlay("find", undefined, winId),
+    r: (_s, winId) => this.reload(winId), h: (_s, winId) => this.openOverlay("history", undefined, winId),
+    j: (_s, winId) => this.openOverlay("downloads", undefined, winId), p: (_s, winId) => this.printPage(winId),
+    "=": (_s, winId) => this.setZoom("in", winId), "+": (_s, winId) => this.setZoom("in", winId),
+    "-": (_s, winId) => this.setZoom("out", winId), _: (_s, winId) => this.setZoom("out", winId),
+    "0": (_s, winId) => this.setZoom("reset", winId),
   };
-  private readonly altKeys: Record<string, () => void> = {
-    arrowleft: () => this.goBack(), arrowright: () => this.goForward(), f: () => this.openOverlay(this.activeOverlay === "menu" ? "none" : "menu"),
+  private readonly altKeys: Record<string, (winId?: number) => void> = {
+    arrowleft: (winId) => this.goBack(winId), arrowright: (winId) => this.goForward(winId),
+    f: (winId) => this.openOverlay(this.getActiveOverlay(winId) === "menu" ? "none" : "menu", undefined, winId),
   };
-  private readonly bareKeys: Record<string, () => void> = { f5: () => this.reload(), f11: () => this.opts.windowManager.toggleFullscreen(), f12: () => this.openDevTools() };
+  private readonly bareKeys: Record<string, (winId?: number) => void> = {
+    f5: (winId) => this.reload(winId),
+    f11: (winId) => this.opts.windowManager.toggleFullscreen(winId),
+    f12: (winId) => this.openDevTools(winId),
+  };
 
   constructor(opts: TabManagerOptions) {
     this.opts = opts;
     this.spaces.set("default", { spaceId: "default", name: "Default", isolation: "shared", status: "idle" });
   }
 
-  getActiveSpaceId(): string { return this.activeSpaceId; }
-  getActiveTabId(): string | null { return this.activeTabId; }
-  getActiveOverlay(): T.OverlayKind { return this.activeOverlay; }
-  getOverlayAnchor(): T.OverlayAnchor | undefined { return this.overlayAnchor; }
-  getFindState(): T.FindState { return { ...this.findState }; }
-  getActiveTab(): TabRecord | undefined { return this.activeTabId ? this.tabs.get(this.activeTabId) : undefined; }
+  private resolveWindowId(windowId?: number): number | undefined {
+    return windowId ?? this.opts.windowManager.getActiveWindowId() ?? undefined;
+  }
+
+  getWindowIdForWebContents(wc?: WebContents): number | undefined {
+    if (!wc) return undefined;
+    const tabId = this.webContentsToTabId.get(wc.id);
+    if (tabId) return this.tabs.get(tabId)?.windowId;
+    return this.opts.windowManager.getWindowIdForWebContents(wc);
+  }
+
+  handleWindowFocused(windowId: number): void {
+    const winTabId = this.activeTabByWindow.get(windowId) ?? null;
+    if (winTabId && this.tabs.has(winTabId)) {
+      this.activeTabId = winTabId;
+      this.activeSpaceId = this.tabs.get(winTabId)!.spaceId;
+    } else {
+      this.activeTabId = null;
+      const winSpace = this.activeSpaceByWindow.get(windowId);
+      if (winSpace && this.spaces.has(winSpace)) this.activeSpaceId = winSpace;
+    }
+    this.opts.emitState();
+  }
+
+  getActiveSpaceId(windowId?: number): string {
+    const winId = this.resolveWindowId(windowId);
+    if (winId !== undefined) {
+      const winSpace = this.activeSpaceByWindow.get(winId);
+      if (winSpace && this.spaces.has(winSpace)) return winSpace;
+      const winTabId = this.activeTabByWindow.get(winId);
+      const winTab = winTabId ? this.tabs.get(winTabId) : undefined;
+      if (winTab) return winTab.spaceId;
+    }
+    return this.activeSpaceId;
+  }
+
+  getActiveTabId(windowId?: number): string | null {
+    const winId = this.resolveWindowId(windowId);
+    if (winId !== undefined) return this.activeTabByWindow.get(winId) ?? null;
+    return this.activeTabId;
+  }
+
+  getActiveOverlay(windowId?: number): T.OverlayKind {
+    const winId = this.resolveWindowId(windowId);
+    return (winId !== undefined ? this.overlayByWindow.get(winId)?.kind : undefined) ?? "none";
+  }
+
+  getOverlayAnchor(windowId?: number): T.OverlayAnchor | undefined {
+    const winId = this.resolveWindowId(windowId);
+    return winId !== undefined ? this.overlayByWindow.get(winId)?.anchor : undefined;
+  }
+
+  getFindState(windowId?: number): T.FindState {
+    const winId = this.resolveWindowId(windowId);
+    const state = winId !== undefined ? this.findStateByWindow.get(winId) : undefined;
+    return state ? { ...state } : { ...EMPTY_FIND };
+  }
+
+  getActiveTab(windowId?: number): TabRecord | undefined {
+    const tabId = this.getActiveTabId(windowId);
+    return tabId ? this.tabs.get(tabId) : undefined;
+  }
 
   getSpacesSummary(): T.SpaceSummary[] {
     const counts = new Map<string, number>();
@@ -69,14 +135,15 @@ export class TabViewManager {
     return Array.from(this.spaces.values(), (s) => ({ ...s, tabCount: counts.get(s.spaceId) ?? 0 }));
   }
 
-  getTabsSummary(): T.TabSummary[] {
+  getTabsSummary(windowId?: number): T.TabSummary[] {
+    const activeForWin = windowId !== undefined ? this.getActiveTabId(windowId) : this.activeTabId;
     const out: T.TabSummary[] = [];
     for (const id of this.tabOrder) {
       const t = this.tabs.get(id);
       if (t) out.push({
-        tabId: t.tabId, targetId: t.targetId, spaceId: t.spaceId, title: t.title || "New Tab", url: t.url,
+        tabId: t.tabId, targetId: t.targetId, spaceId: t.spaceId, windowId: t.windowId, title: t.title || "New Tab", url: t.url,
         favicon: t.favicon, loading: t.loading, canGoBack: t.canGoBack, canGoForward: t.canGoForward,
-        audible: t.audible, muted: t.muted, active: t.tabId === this.activeTabId,
+        audible: t.audible, muted: t.muted, active: t.tabId === activeForWin,
         bookmarked: this.opts.persistence.isBookmarked(t.url), zoomFactor: t.zoomFactor,
       });
     }
@@ -99,24 +166,28 @@ export class TabViewManager {
     return created;
   }
 
+  private hasTabsInWindow(windowId: number): boolean {
+    for (const tab of this.tabs.values()) {
+      if (tab.windowId === windowId) return true;
+    }
+    return false;
+  }
+
   private findEmptyWindow(): ReturnType<WindowManager["createWindow"]> | undefined {
     for (const win of this.opts.windowManager.getAllWindows()) {
-      let hasTab = false;
-      for (const tab of this.tabs.values()) {
-        if (tab.windowId === win.windowId) { hasTab = true; break; }
-      }
-      if (!hasTab) return win;
+      if (!this.hasTabsInWindow(win.windowId)) return win;
     }
     return undefined;
   }
 
   openTab(urlOrOpts: string | OpenTabOptions, extra?: Omit<OpenTabOptions, "url">): TabRecord {
     const opts: OpenTabOptions = typeof urlOrOpts === "string" ? { ...extra, url: urlOrOpts } : urlOrOpts;
-    const space = this.ensureSpace(opts.spaceId?.trim() || this.activeSpaceId || "default", { name: opts.spaceName, isolation: opts.isolation, profileId: opts.profileId });
+    const space = this.ensureSpace(opts.spaceId?.trim() || this.getActiveSpaceId(opts.windowId) || "default", { name: opts.spaceName, isolation: opts.isolation, profileId: opts.profileId });
+    const canAdoptEmpty = Boolean(opts.correlationOnly) || (this.tabs.size === 0 && this.opts.windowManager.getWindowCount() <= 1);
     const managedWin = opts.windowId !== undefined
       ? (this.opts.windowManager.getWindow(opts.windowId) ?? this.opts.windowManager.ensureActiveWindow())
       : opts.newWindow
-        ? (this.findEmptyWindow() ?? this.opts.windowManager.createWindow())
+        ? ((canAdoptEmpty ? this.findEmptyWindow() : undefined) ?? this.opts.windowManager.createWindow())
         : this.opts.windowManager.ensureActiveWindow();
     const tabId = randomUUID();
     const correlationId = randomUUID();
@@ -125,6 +196,7 @@ export class TabViewManager {
     const sess = session.fromPartition(partition);
     if (!this.configuredSessions.has(sess)) {
       this.configuredSessions.add(sess);
+      installSessionSecurity(sess);
       sess.setUserAgent(this.opts.getUserAgent());
       this.opts.downloads.attachToSession(sess, (wcId) => {
         const ownerId = this.webContentsToTabId.get(wcId);
@@ -157,13 +229,19 @@ export class TabViewManager {
   newWindowFromRpc(params: T.NewWindowParams): T.CreateTabResult {
     return this.createTabFromRpc({ ...params, spaceId: params.spaceId?.trim() || this.activeSpaceId || "default", activate: true, newWindow: true });
   }
-  newTabFromUi(url?: string, spaceId?: string): TabRecord { return this.openTab({ url, spaceId, activate: true }); }
-  newWindowFromUi(url?: string): TabRecord { return this.openTab({ url, activate: true, newWindow: true }); }
+  newTabFromUi(url?: string, spaceId?: string, windowId?: number, activate = true): TabRecord {
+    return this.openTab({ url, spaceId: spaceId ?? this.getActiveSpaceId(windowId), windowId, activate });
+  }
+  newWindowFromUi(url?: string, spaceId?: string): TabRecord {
+    return this.openTab({ url, spaceId, activate: true, newWindow: true });
+  }
 
-  newIsolatedSpace(): SpaceRecord {
+  newIsolatedSpace(windowId?: number): SpaceRecord {
+    const winId = this.resolveWindowId(windowId);
     const space = this.ensureSpace(`space-${randomUUID().slice(0, 6)}`, { name: `Isolated ${this.spaces.size + 1}`, isolation: "ephemeral" });
-    this.activeSpaceId = space.spaceId;
-    this.newTabFromUi(this.opts.getHomeUrl(), space.spaceId);
+    if (winId !== undefined) this.activeSpaceByWindow.set(winId, space.spaceId);
+    if (winId === undefined || winId === this.opts.windowManager.getActiveWindowId()) this.activeSpaceId = space.spaceId;
+    this.newTabFromUi(this.opts.getHomeUrl(), space.spaceId, winId);
     return space;
   }
 
@@ -192,12 +270,18 @@ export class TabViewManager {
       const next = this.findNeighborTab(closedWin, tab.spaceId, idx) ?? this.findNeighborTab(closedWin, undefined, idx);
       if (next) this.activateTabInternal(next.tabId, false);
       else { this.activeTabByWindow.delete(closedWin); this.opts.windowManager.mountTabView(closedWin, null); if (this.activeTabId === tab.tabId) this.activeTabId = null; }
-    } else if (this.activeTabId === tab.tabId) this.activeTabId = this.tabOrder[this.tabOrder.length - 1] ?? null;
+    } else if (this.activeTabId === tab.tabId) {
+      const activeWin = this.opts.windowManager.getActiveWindowId();
+      this.activeTabId = (activeWin !== null ? this.activeTabByWindow.get(activeWin) : undefined) ?? this.tabOrder[this.tabOrder.length - 1] ?? null;
+    }
 
     this.destroyTabView(tab.view);
     if (byUser) {
       this.opts.emitEvent("tabClosedByUser", { tabId: tab.tabId, targetId: tab.targetId, spaceId: tab.spaceId });
-      if (this.tabs.size === 0) this.newTabFromUi(this.opts.getHomeUrl(), this.activeSpaceId);
+      if (!this.hasTabsInWindow(closedWin)) {
+        if (this.opts.windowManager.getWindowCount() > 1) this.opts.windowManager.closeWindow(closedWin);
+        else if (this.tabs.size === 0) this.newTabFromUi(this.opts.getHomeUrl(), this.getActiveSpaceId(closedWin), closedWin);
+      }
     }
     this.opts.emitState();
     return { closed: true, remainingTabs: this.tabs.size };
@@ -207,24 +291,32 @@ export class TabViewManager {
     const tab = this.findTab(params.tabId, params.targetId);
     if (!tab) return { activated: false };
     this.activateTabInternal(tab.tabId, byUser);
-    return { activated: true };
+    return { activated: true, windowId: tab.windowId };
   }
 
-  reopenClosedTab(): boolean {
+  reopenClosedTab(windowId?: number): boolean {
     const closed = this.opts.persistence.popClosedTab();
     if (!closed) return false;
     this.ensureSpace(closed.spaceId, { isolation: closed.isolation, profileId: closed.profileId });
-    this.newTabFromUi(closed.url, closed.spaceId);
+    this.newTabFromUi(closed.url, closed.spaceId, windowId);
     this.opts.emitState();
     return true;
   }
 
-  setSpace(spaceId: string): boolean {
+  setSpace(spaceId: string, windowId?: number): boolean {
     const space = this.spaces.get(spaceId);
     if (!space) return false;
-    this.activeSpaceId = space.spaceId;
-    for (const id of this.tabOrder) { const t = this.tabs.get(id); if (t && t.spaceId === spaceId) { this.activateTabInternal(t.tabId, true); return true; } }
-    this.newTabFromUi(this.opts.getHomeUrl(), spaceId);
+    const winId = this.resolveWindowId(windowId);
+    if (winId !== undefined) this.activeSpaceByWindow.set(winId, space.spaceId);
+    if (winId === undefined || winId === this.opts.windowManager.getActiveWindowId()) this.activeSpaceId = space.spaceId;
+    for (const id of this.tabOrder) {
+      const t = this.tabs.get(id);
+      if (t && t.spaceId === spaceId && (winId === undefined || t.windowId === winId)) {
+        this.activateTabInternal(t.tabId, true);
+        return true;
+      }
+    }
+    this.newTabFromUi(this.opts.getHomeUrl(), spaceId, winId);
     return true;
   }
 
@@ -244,10 +336,10 @@ export class TabViewManager {
     return { ok: true };
   }
 
-  toggleHandOffFromUi(): void {
-    const space = this.spaces.get(this.activeSpaceId);
+  toggleHandOffFromUi(windowId?: number): void {
+    const space = this.spaces.get(this.getActiveSpaceId(windowId));
     if (!space) return;
-    this.opts.emitEvent("handOffToggleByUser", { spaceId: space.spaceId, targetId: this.getActiveTab()?.targetId });
+    this.opts.emitEvent("handOffToggleByUser", { spaceId: space.spaceId, targetId: this.getActiveTab(windowId)?.targetId });
     space.status = space.status === "handoff" ? "idle" : "handoff";
     if (space.status === "idle") space.reason = undefined;
     this.opts.emitState();
@@ -264,7 +356,13 @@ export class TabViewManager {
       await sess.clearStorageData().catch(() => {});
       await sess.clearCache?.().catch(() => {});
     }
-    if (params.spaceId !== "default") { this.spaces.delete(params.spaceId); if (this.activeSpaceId === params.spaceId) this.activeSpaceId = "default"; }
+    if (params.spaceId !== "default") {
+      this.spaces.delete(params.spaceId);
+      if (this.activeSpaceId === params.spaceId) this.activeSpaceId = "default";
+      for (const [winId, spId] of this.activeSpaceByWindow) {
+        if (spId === params.spaceId) this.activeSpaceByWindow.set(winId, "default");
+      }
+    }
     this.opts.emitState();
     return { closedTabs };
   }
@@ -278,36 +376,39 @@ export class TabViewManager {
     return tab.muted;
   }
 
-  navigate(input: string): void {
+  navigate(input: string, windowId?: number): void {
     const trimmed = input.trim();
     const route = trimmed.match(/^cairn:\/\/(bookmarks|history|downloads)\/?$/i)?.[1]?.toLowerCase();
-    if (route && Object.hasOwn(OVERLAY_ROUTES, route)) { this.openOverlay(OVERLAY_ROUTES[route]); return; }
+    if (route && Object.hasOwn(OVERLAY_ROUTES, route)) { this.openOverlay(OVERLAY_ROUTES[route], undefined, windowId); return; }
     const url = T.normalizeNavigationInput(trimmed, this.opts.getHomeUrl());
-    const tab = this.getActiveTab();
-    if (!tab) { this.newTabFromUi(url, this.activeSpaceId); return; }
+    const tab = this.getActiveTab(windowId);
+    if (!tab) { this.newTabFromUi(url, this.getActiveSpaceId(windowId), windowId); return; }
     tab.url = url; this.opts.emitState();
     void tab.view.webContents.loadURL(url).catch(() => {});
   }
 
-  openHome(view?: string): void {
-    if (view && Object.hasOwn(OVERLAY_ROUTES, view)) { this.openOverlay(OVERLAY_ROUTES[view]); return; }
+  openHome(view?: string, windowId?: number): void {
+    if (view && Object.hasOwn(OVERLAY_ROUTES, view)) { this.openOverlay(OVERLAY_ROUTES[view], undefined, windowId); return; }
     const home = this.opts.getHomeUrl();
     const targetUrl = view ? `${home}#${encodeURIComponent(view)}` : home;
-    const tab = this.getActiveTab();
-    if (!tab) this.newTabFromUi(targetUrl, this.activeSpaceId);
+    const tab = this.getActiveTab(windowId);
+    if (!tab) this.newTabFromUi(targetUrl, this.getActiveSpaceId(windowId), windowId);
     else void tab.view.webContents.loadURL(targetUrl).catch(() => {});
   }
 
-  private getWc(): WebContents | undefined { const wc = this.getActiveTab()?.view.webContents; return wc && !wc.isDestroyed() ? wc : undefined; }
-  goBack(): void { const nh = this.getWc()?.navigationHistory; if (nh?.canGoBack?.()) nh.goBack(); }
-  goForward(): void { const nh = this.getWc()?.navigationHistory; if (nh?.canGoForward?.()) nh.goForward(); }
-  reload(): void { this.getWc()?.reload(); }
-  stop(): void { this.getWc()?.stop(); }
-  printPage(): void { this.getWc()?.print(); }
-  openDevTools(): void { this.getWc()?.openDevTools({ mode: "detach" }); }
+  private getWc(windowId?: number): WebContents | undefined {
+    const wc = this.getActiveTab(windowId)?.view.webContents;
+    return wc && !wc.isDestroyed() ? wc : undefined;
+  }
+  goBack(windowId?: number): void { const nh = this.getWc(windowId)?.navigationHistory; if (nh?.canGoBack?.()) nh.goBack(); }
+  goForward(windowId?: number): void { const nh = this.getWc(windowId)?.navigationHistory; if (nh?.canGoForward?.()) nh.goForward(); }
+  reload(windowId?: number): void { this.getWc(windowId)?.reload(); }
+  stop(windowId?: number): void { this.getWc(windowId)?.stop(); }
+  printPage(windowId?: number): void { this.getWc(windowId)?.print(); }
+  openDevTools(windowId?: number): void { this.getWc(windowId)?.openDevTools({ mode: "detach" }); }
 
-  setZoom(action: T.ZoomAction): number {
-    const tab = this.getActiveTab();
+  setZoom(action: T.ZoomAction, windowId?: number): number {
+    const tab = this.getActiveTab(windowId);
     if (!tab) return 1;
     const cur = tab.zoomFactor || 1;
     const next = action === "in" ? Math.min(3, Math.round((cur + 0.1) * 100) / 100) : action === "out" ? Math.max(0.25, Math.round((cur - 0.1) * 100) / 100) : 1;
@@ -317,61 +418,89 @@ export class TabViewManager {
     return next;
   }
 
-  findInPage(text: string, opts?: T.FindOptions): void {
-    const tab = this.getActiveTab();
-    if (!tab) return;
-    if (!text) { this.stopFindInPage(); return; }
-    this.findState = { ...this.findState, active: true, text };
+  findInPage(text: string, opts?: T.FindOptions, windowId?: number): void {
+    const winId = this.resolveWindowId(windowId);
+    const tab = this.getActiveTab(winId);
+    if (!tab || winId === undefined) return;
+    if (!text) { this.stopFindInPage(winId); return; }
+    const cur = this.findStateByWindow.get(winId) ?? { ...EMPTY_FIND };
+    this.findStateByWindow.set(winId, { ...cur, active: true, text });
     tab.view.webContents.findInPage(text, { forward: opts?.forward ?? true, findNext: opts?.findNext ?? false, matchCase: opts?.matchCase ?? false });
     this.opts.emitState();
   }
 
-  stopFindInPage(): void {
-    this.getWc()?.stopFindInPage("clearSelection");
-    this.findState = { ...EMPTY_FIND };
-    if (this.activeOverlay === "find") this.closeOverlay(); else this.opts.emitState();
+  stopFindInPage(windowId?: number): void {
+    const winId = this.resolveWindowId(windowId);
+    this.getWc(winId)?.stopFindInPage("clearSelection");
+    if (winId !== undefined) this.findStateByWindow.set(winId, { ...EMPTY_FIND });
+    if (this.getActiveOverlay(winId) === "find") this.closeOverlay(winId); else this.opts.emitState();
   }
 
-  openOverlay(kind: T.OverlayKind, anchor?: T.OverlayAnchor): void {
-    this.activeOverlay = kind; this.overlayAnchor = anchor;
-    if (kind === "find") this.findState = { ...this.findState, active: true };
-    this.opts.windowManager.setOverlayState(kind, anchor);
+  openOverlay(kind: T.OverlayKind, anchor?: T.OverlayAnchor, windowId?: number): void {
+    const winId = this.resolveWindowId(windowId);
+    if (winId === undefined) return;
+    if (kind === "none") { this.closeOverlay(winId); return; }
+    this.overlayByWindow.set(winId, { kind, anchor });
+    if (kind === "find") {
+      const cur = this.findStateByWindow.get(winId) ?? { ...EMPTY_FIND };
+      this.findStateByWindow.set(winId, { ...cur, active: true });
+    }
+    this.opts.windowManager.setOverlayState(kind, anchor, winId);
     this.opts.emitState();
   }
 
-  closeOverlay(): void {
-    if (this.activeOverlay === "none") return;
-    if (this.activeOverlay === "find") { this.getWc()?.stopFindInPage("clearSelection"); this.findState = { ...EMPTY_FIND }; }
-    this.activeOverlay = "none"; this.overlayAnchor = undefined;
-    this.opts.windowManager.setOverlayState("none", undefined);
+  closeOverlay(windowId?: number): void {
+    const winId = this.resolveWindowId(windowId);
+    if (winId === undefined) return;
+    const current = this.getActiveOverlay(winId);
+    if (current === "none") return;
+    if (current === "find") {
+      this.getWc(winId)?.stopFindInPage("clearSelection");
+      this.findStateByWindow.set(winId, { ...EMPTY_FIND });
+    }
+    this.overlayByWindow.set(winId, { kind: "none", anchor: undefined });
+    this.opts.windowManager.setOverlayState("none", undefined, winId);
     this.opts.emitState();
   }
 
   handleWindowClosed(windowId: number): void {
+    const notifyHost = this.opts.windowManager.getWindowCount() > 0;
     for (let i = this.tabOrder.length - 1; i >= 0; i -= 1) {
       const tab = this.tabs.get(this.tabOrder[i]);
       if (!tab || tab.windowId !== windowId) continue;
-      this.tabOrder.splice(i, 1); this.deleteTabMaps(tab); this.destroyTabView(tab.view);
+      this.tabOrder.splice(i, 1);
+      this.deleteTabMaps(tab);
+      this.destroyTabView(tab.view);
+      if (notifyHost) this.opts.emitEvent("tabClosedByUser", { tabId: tab.tabId, targetId: tab.targetId, spaceId: tab.spaceId });
     }
     this.activeTabByWindow.delete(windowId);
-    if (this.activeTabId && !this.tabs.has(this.activeTabId)) {
+    this.activeSpaceByWindow.delete(windowId);
+    this.overlayByWindow.delete(windowId);
+    this.findStateByWindow.delete(windowId);
+    const nextActiveWin = this.opts.windowManager.getActiveWindowId();
+    const nextActiveTabId = nextActiveWin !== null ? (this.activeTabByWindow.get(nextActiveWin) ?? null) : null;
+    if (nextActiveTabId && this.tabs.has(nextActiveTabId)) {
+      this.activeTabId = nextActiveTabId;
+      this.activeSpaceId = this.tabs.get(nextActiveTabId)!.spaceId;
+    } else if (this.activeTabId && !this.tabs.has(this.activeTabId)) {
       this.activeTabId = this.tabOrder[this.tabOrder.length - 1] ?? null;
       if (this.activeTabId) this.activateTabInternal(this.activeTabId, false);
     }
     this.opts.emitState();
   }
 
-  handleKeyboardShortcut(input: Electron.Input, event: Electron.Event, _sourceWebContents: WebContents): void {
+  handleKeyboardShortcut(input: Electron.Input, event: Electron.Event, sourceWebContents: WebContents): void {
     if (input.type !== "keyDown") return;
+    const winId = this.getWindowIdForWebContents(sourceWebContents);
     const lower = input.key.toLowerCase();
-    if (input.control && !input.alt && !input.meta && Object.hasOwn(this.ctrlKeys, lower)) { event.preventDefault(); this.ctrlKeys[lower](Boolean(input.shift)); return; }
-    if (input.alt && !input.control && !input.meta && Object.hasOwn(this.altKeys, lower)) { event.preventDefault(); this.altKeys[lower](); return; }
+    if (input.control && !input.alt && !input.meta && Object.hasOwn(this.ctrlKeys, lower)) { event.preventDefault(); this.ctrlKeys[lower](Boolean(input.shift), winId); return; }
+    if (input.alt && !input.control && !input.meta && Object.hasOwn(this.altKeys, lower)) { event.preventDefault(); this.altKeys[lower](winId); return; }
     if (!input.control && !input.alt && !input.meta) {
-      if (Object.hasOwn(this.bareKeys, lower)) { event.preventDefault(); this.bareKeys[lower](); return; }
+      if (Object.hasOwn(this.bareKeys, lower)) { event.preventDefault(); this.bareKeys[lower](winId); return; }
       if (lower === "escape") {
-        if (this.activeOverlay !== "none") { event.preventDefault(); this.closeOverlay(); }
-        else if (this.getActiveTab()?.loading) { event.preventDefault(); this.stop(); }
-        else if (this.opts.windowManager.isPrimaryFullscreen()) { event.preventDefault(); this.opts.windowManager.toggleFullscreen(); }
+        if (this.getActiveOverlay(winId) !== "none") { event.preventDefault(); this.closeOverlay(winId); }
+        else if (this.getActiveTab(winId)?.loading) { event.preventDefault(); this.stop(winId); }
+        else if (this.opts.windowManager.isWindowFullscreen(winId)) { event.preventDefault(); this.opts.windowManager.toggleFullscreen(winId); }
       }
     }
   }
@@ -379,10 +508,25 @@ export class TabViewManager {
   private wireWebContents(record: TabRecord): void {
     const wc = record.view.webContents;
     let lastHistUrl = ""; let lastHistTitle = "";
-    attachPageContextMenu(wc, { openLinkInNewTab: (linkUrl) => this.newTabFromUi(linkUrl, record.spaceId) });
-    wc.setWindowOpenHandler(({ url }) => {
+    attachPageContextMenu(wc, {
+      openLinkInNewTab: (linkUrl) => this.newTabFromUi(linkUrl, record.spaceId, record.windowId),
+      openLinkInNewWindow: (linkUrl) => this.newWindowFromUi(linkUrl, record.spaceId),
+    });
+    wc.setWindowOpenHandler(({ url, disposition, features }) => {
       const trimmed = url.trim();
-      if (trimmed && !/^(cairn-ui|javascript):/i.test(trimmed)) this.newTabFromUi(trimmed, record.spaceId);
+      if (!trimmed || /^(cairn-ui|javascript):/i.test(trimmed)) return { action: "deny" };
+      const wantsNewWindow = disposition === "new-window" || /(?:^|,)\s*(?:popup|width|height)\b/i.test(features ?? "");
+      if (wantsNewWindow) {
+        const homeBase = this.opts.getHomeUrl().split(/[?#]/, 1)[0];
+        const recordBase = record.url.split(/[?#]/, 1)[0];
+        if (trimmed === "about:blank" && homeBase && recordBase === homeBase) {
+          this.newWindowFromUi(undefined, record.spaceId);
+        } else {
+          this.newWindowFromUi(trimmed, record.spaceId);
+        }
+      } else {
+        this.newTabFromUi(trimmed, record.spaceId, record.windowId, disposition !== "background-tab");
+      }
       return { action: "deny" };
     });
     const sync = (recordHist: boolean) => {
@@ -405,7 +549,11 @@ export class TabViewManager {
     on("did-navigate", (_e, url) => { record.url = url; sync(true); });
     on("did-navigate-in-page", (_e, url) => { record.url = url; sync(false); });
     on("audio-state-changed", (e) => { record.audible = e.audible; this.opts.emitState(); });
-    on("found-in-page", (_e, res) => { this.findState = { ...this.findState, active: true, activeMatchOrdinal: res.activeMatchOrdinal, matches: res.matches }; this.opts.emitState(); });
+    on("found-in-page", (_e, res) => {
+      const cur = this.findStateByWindow.get(record.windowId) ?? { ...EMPTY_FIND };
+      this.findStateByWindow.set(record.windowId, { ...cur, active: true, activeMatchOrdinal: res.activeMatchOrdinal, matches: res.matches });
+      this.opts.emitState();
+    });
     on("enter-html-full-screen", () => this.opts.windowManager.setHtmlFullscreen(record.windowId, true));
     on("leave-html-full-screen", () => this.opts.windowManager.setHtmlFullscreen(record.windowId, false));
     on("before-input-event", (event, input) => this.handleKeyboardShortcut(input, event, wc));
@@ -414,8 +562,12 @@ export class TabViewManager {
   private activateTabInternal(tabId: string, byUser: boolean): void {
     const tab = this.tabs.get(tabId);
     if (!tab) return;
-    this.activeTabId = tab.tabId; this.activeSpaceId = tab.spaceId;
     this.activeTabByWindow.set(tab.windowId, tab.tabId);
+    this.activeSpaceByWindow.set(tab.windowId, tab.spaceId);
+    if (tab.windowId === this.opts.windowManager.getActiveWindowId() || byUser || this.activeTabId === null) {
+      this.activeTabId = tab.tabId;
+      this.activeSpaceId = tab.spaceId;
+    }
     this.opts.windowManager.mountTabView(tab.windowId, tab.view);
     if (byUser) this.opts.emitEvent("tabActivatedByUser", { tabId: tab.tabId, targetId: tab.targetId, spaceId: tab.spaceId });
     this.opts.emitState();

@@ -1,6 +1,9 @@
 import { clipboard, Menu, type ContextMenuParams, type MenuItemConstructorOptions, type WebContents } from "electron";
 
-export interface ContextMenuActions { openLinkInNewTab: (url: string) => void; }
+export interface ContextMenuActions {
+  openLinkInNewTab: (url: string) => void;
+  openLinkInNewWindow?: (url: string) => void;
+}
 
 export function attachPageContextMenu(webContents: WebContents, actions: ContextMenuActions): void {
   webContents.on("context-menu", (_event, params: ContextMenuParams) => {
@@ -17,8 +20,13 @@ export function attachPageContextMenu(webContents: WebContents, actions: Context
       tpl.push({ label: "Copy", enabled: params.editFlags.canCopy, role: "copy" });
     }
     if (params.linkURL) {
-      tpl.push({ type: "separator" }, { label: "Open Link in New Tab", click: () => actions.openLinkInNewTab(params.linkURL) },
-        { label: "Copy Link Address", click: () => clipboard.writeText(params.linkURL) }, { label: "Save Link As...", click: () => webContents.downloadURL(params.linkURL) });
+      tpl.push(
+        { type: "separator" },
+        { label: "Open Link in New Tab", click: () => actions.openLinkInNewTab(params.linkURL) },
+        ...(actions.openLinkInNewWindow ? [{ label: "Open Link in New Window", click: () => actions.openLinkInNewWindow!(params.linkURL) }] : []),
+        { label: "Copy Link Address", click: () => clipboard.writeText(params.linkURL) },
+        { label: "Save Link As...", click: () => webContents.downloadURL(params.linkURL) },
+      );
     }
     if (params.mediaType === "image" && params.srcURL) {
       tpl.push({ type: "separator" }, { label: "Save Image As...", click: () => webContents.downloadURL(params.srcURL) }, { label: "Copy Image Address", click: () => clipboard.writeText(params.srcURL) });

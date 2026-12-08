@@ -13,7 +13,7 @@ export interface BookmarkItem { url: string; title: string; createdAt: number; }
 export interface HistoryItem { url: string; title: string; visitedAt: number; }
 
 export interface TabSummary {
-  tabId: string; targetId?: string; spaceId: string; title: string; url: string; favicon?: string;
+  tabId: string; targetId?: string; spaceId: string; windowId: number; title: string; url: string; favicon?: string;
   loading: boolean; canGoBack: boolean; canGoForward: boolean; audible: boolean; muted: boolean;
   active: boolean; bookmarked: boolean; zoomFactor: number;
 }
@@ -26,7 +26,7 @@ export interface DownloadSummary {
 }
 export interface ShellState {
   version: string; chromeVersion: string; electronVersion: string; theme: ThemeChoice; resolvedTheme: ResolvedTheme;
-  activeSpaceId: string; activeTabId: string | null; activeOverlay: OverlayKind; overlayAnchor?: OverlayAnchor;
+  windowId?: number; activeSpaceId: string; activeTabId: string | null; activeOverlay: OverlayKind; overlayAnchor?: OverlayAnchor;
   windowMaximized: boolean; fullscreen: boolean; canReopenClosedTab: boolean;
   spaces: SpaceSummary[]; tabs: TabSummary[]; downloads: DownloadSummary[]; bookmarks: BookmarkItem[]; findState: FindState;
 }
@@ -41,7 +41,7 @@ export interface BindTargetParams { tabId: string; targetId: string; }
 export interface CloseTabParams { tabId?: string; targetId?: string; }
 export interface CloseTabResult { closed: boolean; remainingTabs: number; }
 export interface ActivateTabParams { tabId?: string; targetId?: string; }
-export interface ActivateTabResult { activated: boolean; }
+export interface ActivateTabResult { activated: boolean; windowId?: number; }
 export interface FocusWindowParams { windowId?: number; startupId?: string; }
 export interface FocusWindowResult { focused: boolean; }
 export interface NewWindowParams { url?: string; spaceId?: string; spaceName?: string; isolation?: IsolationMode; profileId?: string; }

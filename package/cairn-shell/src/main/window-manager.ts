@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { BaseWindow, nativeImage, WebContentsView, type Rectangle, type WebContents } from "electron";
+import { isInternalUiNavigationAllowed } from "./security.js";
 import { SHELL_TOPBAR_HEIGHT, THEME_BG_HEX, type OverlayAnchor, type OverlayKind, type ResolvedTheme, type ShellState, type WindowAction } from "./types.js";
 
 export const UI_PARTITION = "cairn-internal-ui";
@@ -33,6 +34,7 @@ function listenOnce(target: WebContents, event: string, fn: () => void): void {
 export interface ManagedWindow {
   windowId: number; win: BaseWindow; topBarView: WebContentsView; overlayView: WebContentsView | null;
   mountedTabView: WebContentsView | null; fullscreen: boolean; startupId?: string;
+  activeOverlay: OverlayKind; lastBroadcastOverlay: OverlayKind; overlayAnchor?: OverlayAnchor;
 }
 
 export function resolveWindowIconPath(appPath: string): string | undefined {
@@ -44,20 +46,19 @@ export function resolveWindowIconPath(appPath: string): string | undefined {
 }
 
 export interface WindowManagerOptions {
-  preloadPath: string; appPath: string; getInitialTheme: () => ResolvedTheme; getState: () => ShellState;
+  preloadPath: string; appPath: string; getInitialTheme: () => ResolvedTheme; getState: (windowId?: number) => ShellState;
   onWindowClosed: (windowId: number) => void; onWindowStateChanged: () => void;
+  onWindowFocused?: (windowId: number) => void;
   onUiKeyEvent?: (input: Electron.Input, event: Electron.Event, webContents: WebContents) => void;
 }
 
 export class WindowManager {
   private readonly opts: WindowManagerOptions;
   private readonly windows = new Map<number, ManagedWindow>();
+  private readonly uiWebContentsToWindowId = new Map<number, number>();
   private readonly revealStates = new Map<number, RevealState>();
   private readonly boundsCache = new WeakMap<WebContentsView, Rectangle>();
   private activeWindowId: number | null = null;
-  private activeOverlay: OverlayKind = "none";
-  private lastBroadcastOverlay: OverlayKind = "none";
-  private overlayAnchor: OverlayAnchor | undefined;
   private hasCreatedInitialWindow = false;
 
   constructor(opts: WindowManagerOptions) { this.opts = opts; }
@@ -73,19 +74,30 @@ export class WindowManager {
     return { partition: UI_PARTITION, preload: this.opts.preloadPath, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false };
   }
 
-  private wireUiWebContents(wc: WebContents): void {
+  getWindowIdForWebContents(wc: WebContents): number | undefined {
+    return this.uiWebContentsToWindowId.get(wc.id);
+  }
+
+  private wireUiWebContents(wc: WebContents, windowId: number): void {
+    this.uiWebContentsToWindowId.set(wc.id, windowId);
+    wc.on("destroyed", () => { this.uiWebContentsToWindowId.delete(wc.id); });
+    const guardedWc = wc as WebContents & { setWindowOpenHandler?: (fn: () => { action: "deny" }) => void };
+    guardedWc.setWindowOpenHandler?.(() => ({ action: "deny" }));
+    wc.on("will-navigate", (ev, url) => {
+      if (!isInternalUiNavigationAllowed(url)) ev.preventDefault();
+    });
     if (this.opts.onUiKeyEvent) {
       const handler = this.opts.onUiKeyEvent;
       wc.on("before-input-event", (ev, input) => handler(input, ev, wc));
     }
-    wc.on("did-finish-load", () => { if (!wc.isDestroyed()) wc.send("cairn:state", this.opts.getState()); });
+    wc.on("did-finish-load", () => { if (!wc.isDestroyed()) wc.send("cairn:state", this.opts.getState(windowId)); });
   }
 
   private ensureOverlayView(m: ManagedWindow): WebContentsView {
     if (m.overlayView) return m.overlayView;
     const overlayView = new WebContentsView({ webPreferences: this.uiPrefs() });
     overlayView.setBackgroundColor("#00000000");
-    this.wireUiWebContents(overlayView.webContents);
+    this.wireUiWebContents(overlayView.webContents, m.windowId);
     m.overlayView = overlayView;
     m.win.contentView.addChildView(overlayView);
     void overlayView.webContents.loadURL(OVERLAY_URL);
@@ -123,14 +135,34 @@ export class WindowManager {
     }
   }
 
+  private pickCascadeReference(): ManagedWindow | undefined {
+    const active = this.activeWindowId !== null ? this.windows.get(this.activeWindowId) : undefined;
+    if (active && !active.win.isDestroyed()) return active;
+    let last: ManagedWindow | undefined;
+    for (const candidate of this.windows.values()) {
+      if (!candidate.win.isDestroyed()) last = candidate;
+    }
+    return last;
+  }
+
   createWindow(startupId?: string): ManagedWindow {
     const isInitialWindow = !this.hasCreatedInitialWindow;
     this.hasCreatedInitialWindow = true;
     const bgColor = THEME_BG_HEX[this.opts.getInitialTheme()];
     const iconPath = resolveWindowIconPath(this.opts.appPath);
     const icon = iconPath ? nativeImage.createFromPath(iconPath) : undefined;
+    let posOpts: { x?: number; y?: number } = {};
+    if (this.windows.size > 0) {
+      const ref = this.pickCascadeReference();
+      const getBounds = (ref?.win as unknown as { getBounds?: () => Rectangle } | undefined)?.getBounds;
+      if (ref && !ref.win.isMaximized() && typeof getBounds === "function") {
+        const refBounds = getBounds.call(ref.win);
+        const offset = this.windows.size % 7 === 0 ? -32 * 6 : 32;
+        posOpts = { x: refBounds.x + offset, y: refBounds.y + offset };
+      }
+    }
     const win = new BaseWindow({
-      width: 1440, height: 900, minWidth: 720, minHeight: 500, frame: false,
+      ...posOpts, width: 1440, height: 900, minWidth: 720, minHeight: 500, frame: false,
       backgroundColor: bgColor, title: "Cairn", icon: icon && !icon.isEmpty() ? icon : undefined, show: false,
     });
     const topBarView = new WebContentsView({ webPreferences: this.uiPrefs() });
@@ -138,7 +170,10 @@ export class WindowManager {
     win.contentView.addChildView(topBarView);
 
     const windowId = win.id;
-    const managed: ManagedWindow = { windowId, win, topBarView, overlayView: null, mountedTabView: null, fullscreen: false, startupId };
+    const managed: ManagedWindow = {
+      windowId, win, topBarView, overlayView: null, mountedTabView: null, fullscreen: false, startupId,
+      activeOverlay: "none", lastBroadcastOverlay: "none",
+    };
     this.windows.set(windowId, managed);
     this.activeWindowId = windowId;
 
@@ -152,7 +187,7 @@ export class WindowManager {
     revealState.absTimer.unref?.();
     this.revealStates.set(windowId, revealState);
 
-    this.wireUiWebContents(topBarView.webContents);
+    this.wireUiWebContents(topBarView.webContents, windowId);
     const scheduleTopBarReady = () => {
       if (revealState.revealed || revealState.topBarReady || revealState.frameTimer) return;
       revealState.frameTimer = setTimeout(() => {
@@ -173,8 +208,13 @@ export class WindowManager {
       setImmediate(() => { resizePending = false; this.layoutWindow(windowId); });
     });
     for (const ev of ["maximize", "unmaximize"] as const) win.on(ev, () => { this.layoutWindow(windowId); this.opts.onWindowStateChanged(); });
-    win.on("focus", () => { this.activeWindowId = windowId; });
+    win.on("focus", () => { this.activeWindowId = windowId; this.opts.onWindowFocused?.(windowId); });
     win.on("closed", () => {
+      const closedWin = this.windows.get(windowId);
+      if (closedWin) {
+        this.uiWebContentsToWindowId.delete(closedWin.topBarView.webContents.id);
+        if (closedWin.overlayView) this.uiWebContentsToWindowId.delete(closedWin.overlayView.webContents.id);
+      }
       const st = this.revealStates.get(windowId);
       if (st) { this.clearRevealTimers(st); this.revealStates.delete(windowId); }
       this.windows.delete(windowId);
@@ -187,11 +227,25 @@ export class WindowManager {
 
   getWindow(windowId: number): ManagedWindow | undefined { return this.windows.get(windowId); }
   getActiveWindow(): ManagedWindow | undefined { return (this.activeWindowId !== null ? this.windows.get(this.activeWindowId) : undefined) ?? this.windows.values().next().value; }
+  getActiveWindowId(): number | null { return this.getActiveWindow()?.windowId ?? null; }
+  getWindowCount(): number { return this.windows.size; }
   ensureActiveWindow(): ManagedWindow { return this.getActiveWindow() ?? this.createWindow(); }
   getAllWindows(): ManagedWindow[] { return Array.from(this.windows.values()); }
-  isPrimaryMaximized(): boolean { return this.getActiveWindow()?.win.isMaximized() ?? false; }
-  isPrimaryFullscreen(): boolean { return this.getActiveWindow()?.fullscreen ?? false; }
-  getOverlayAnchor(): OverlayAnchor | undefined { return this.overlayAnchor; }
+  closeWindow(windowId: number): void { const m = this.windows.get(windowId); if (m && !m.win.isDestroyed()) m.win.close(); }
+  isWindowMaximized(windowId?: number): boolean {
+    const m = windowId !== undefined ? this.windows.get(windowId) : this.getActiveWindow();
+    return m?.win.isMaximized() ?? false;
+  }
+  isWindowFullscreen(windowId?: number): boolean {
+    const m = windowId !== undefined ? this.windows.get(windowId) : this.getActiveWindow();
+    return m?.fullscreen ?? false;
+  }
+  isPrimaryMaximized(): boolean { return this.isWindowMaximized(); }
+  isPrimaryFullscreen(): boolean { return this.isWindowFullscreen(); }
+  getOverlayAnchor(windowId?: number): OverlayAnchor | undefined {
+    const m = windowId !== undefined ? this.windows.get(windowId) : this.getActiveWindow();
+    return m?.overlayAnchor;
+  }
   getOverlayView(windowId?: number): WebContentsView | null {
     const m = windowId !== undefined ? this.windows.get(windowId) : this.getActiveWindow();
     return m?.overlayView ?? null;
@@ -236,27 +290,23 @@ export class WindowManager {
     this.layoutWindow(windowId);
   }
 
-  setOverlayState(kind: OverlayKind, anchor?: OverlayAnchor): void {
-    const prev = this.activeOverlay;
-    this.activeOverlay = kind;
-    this.overlayAnchor = anchor;
-    for (const m of this.windows.values()) {
-      if (m.win.isDestroyed()) continue;
-      if (kind !== "none") {
-        const overlayView = this.ensureOverlayView(m);
-        m.win.contentView.addChildView(overlayView);
-        this.layoutWindow(m.windowId);
-      } else if (m.overlayView) {
-        this.layoutWindow(m.windowId);
-      }
-    }
-    const active = this.getActiveWindow();
-    if (!active) return;
+  setOverlayState(kind: OverlayKind, anchor?: OverlayAnchor, windowId?: number): void {
+    const targetId = windowId ?? this.activeWindowId;
+    const m = (targetId !== null ? this.windows.get(targetId) : undefined) ?? this.getActiveWindow();
+    if (!m || m.win.isDestroyed()) return;
+    const prev = m.activeOverlay;
+    m.activeOverlay = kind;
+    m.overlayAnchor = anchor;
     if (kind !== "none") {
-      const overlayView = this.ensureOverlayView(active);
+      const overlayView = this.ensureOverlayView(m);
+      m.win.contentView.addChildView(overlayView);
+      this.layoutWindow(m.windowId);
       if (!overlayView.webContents.isDestroyed()) overlayView.webContents.focus();
-    } else if (prev !== "none" && kind === "none" && active.mountedTabView && !active.mountedTabView.webContents.isDestroyed()) {
-      active.mountedTabView.webContents.focus();
+    } else {
+      if (m.overlayView) this.layoutWindow(m.windowId);
+      if (prev !== "none" && m.mountedTabView && !m.mountedTabView.webContents.isDestroyed()) {
+        m.mountedTabView.webContents.focus();
+      }
     }
   }
 
@@ -277,9 +327,9 @@ export class WindowManager {
     if (m.mountedTabView) this.setBoundsIfChanged(m.mountedTabView, { x: 0, y: topOffset, width: winW, height: bodyH });
     if (m.overlayView) {
       const boxW = Math.min(460, winW);
-      const overlayBounds: Rectangle = this.activeOverlay === "find"
+      const overlayBounds: Rectangle = m.activeOverlay === "find"
         ? { x: Math.max(0, winW - boxW), y: topOffset, width: boxW, height: Math.min(96, bodyH) }
-        : this.activeOverlay !== "none" ? { x: 0, y: topOffset, width: winW, height: bodyH } : { x: 0, y: 0, width: 0, height: 0 };
+        : m.activeOverlay !== "none" ? { x: 0, y: topOffset, width: winW, height: bodyH } : { x: 0, y: 0, width: 0, height: 0 };
       this.setBoundsIfChanged(m.overlayView, overlayBounds);
     }
   }
@@ -340,11 +390,12 @@ export class WindowManager {
     wc.send("cairn:focusOmnibox");
   }
 
-  broadcastState(state: ShellState): void {
-    const sendOverlay = state.activeOverlay !== "none" || this.lastBroadcastOverlay !== "none";
-    this.lastBroadcastOverlay = state.activeOverlay;
+  broadcastState(stateOrFn: ShellState | ((windowId: number) => ShellState)): void {
     for (const m of this.windows.values()) {
       if (m.win.isDestroyed()) continue;
+      const state = typeof stateOrFn === "function" ? stateOrFn(m.windowId) : stateOrFn;
+      const sendOverlay = state.activeOverlay !== "none" || m.lastBroadcastOverlay !== "none";
+      m.lastBroadcastOverlay = state.activeOverlay;
       if (!m.topBarView.webContents.isDestroyed()) m.topBarView.webContents.send("cairn:state", state);
       if (sendOverlay && m.overlayView && !m.overlayView.webContents.isDestroyed()) m.overlayView.webContents.send("cairn:state", state);
     }
