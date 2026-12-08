@@ -107,7 +107,7 @@ const BEVEL_WIDTH_MAX = 0.25;
 const BEVEL_SEGMENTS_MAX = 6;
 const INPUT_MAX_DEPTH = 8;
 const INPUT_MAX_ITEMS = 8192;
-const PART_NAME_RE = /^[A-Za-z0-9_.-]{1,64}$/;
+const PART_NAME_RE = /^[A-Za-z0-9_.-]{1,56}$/;
 const PART_ALLOWED_KEYS = new Set([
   "name",
   "primitive",
@@ -151,7 +151,7 @@ export const PRESET_BASE_METADATA = Object.freeze({
     ["torso_chest_upper", false], ["torso_sternum_crest", false], ["torso_arc_housing", false],
     ["torso_arc_ring", false], ["torso_arc_core", false], ["torso_chest_plate", true],
     ["torso_intake_vent", true], ["torso_intake_slat", true], ["torso_collar_guard", true],
-    ["torso_shoulder_socket", true], ["torso_back_spine", false], ["torso_pack_mount", false],
+    ["torso_neck_shroud", false], ["torso_shoulder_socket", true], ["torso_back_spine", false], ["torso_pack_mount", false],
     ["head_neck", false], ["head_cranium", false], ["head_helmet_top", false],
     ["head_crest", false], ["head_visor", false], ["head_faceplate", false],
     ["head_chin", false], ["head_ear_pod", true], ["head_vfin_center", false],
@@ -161,10 +161,11 @@ export const PRESET_BASE_METADATA = Object.freeze({
     ["arm_elbow", true], ["arm_forearm", true], ["arm_forearm_shield", true],
     ["arm_wrist_cuff", true], ["arm_hand", true], ["seraph_pack_core", false],
     ["seraph_pack_crest", false], ["seraph_reactor_vent", false], ["seraph_thruster_bell", true],
-    ["seraph_thruster_glow", true], ["seraph_pylon_upper", true], ["seraph_wing_up_outer", true],
+    ["seraph_thruster_glow", true], ["seraph_pylon_upper", true], ["seraph_pylon_lower", true], ["seraph_wing_up_outer", true],
     ["seraph_wing_up_inner", true], ["seraph_wing_up_beam", true], ["seraph_wing_up_tip", true],
     ["seraph_wing_low_outer", true], ["seraph_wing_low_frame", true], ["seraph_wing_low_beam", true],
-    ["seraph_feather_a", true], ["seraph_feather_b", true], ["plasma_pommel", false],
+    ["seraph_feather_spar", true], ["seraph_feather_strut_a", true], ["seraph_feather_a", true],
+    ["seraph_feather_strut_b", true], ["seraph_feather_b", true], ["plasma_pommel", false],
     ["plasma_hilt", false], ["plasma_guard", false], ["plasma_emitter", false],
     ["plasma_blade_core", false], ["plasma_blade_edge", false], ["plasma_blade_tip", false],
     ["rail_stock", false], ["rail_receiver", false], ["rail_shroud", false],
@@ -339,18 +340,17 @@ export function scanLocalBlenderAddons({
   const visitedDirs = new Set();
   const stack = [];
   let scannedFiles = 0;
-  let truncated = false;
-  let fileLimitReached = false;
+  let fileLimitTruncated = false;
+  let byteLimitTruncated = false;
 
   const inspectFile = (filePath, size) => {
     if (scannedFiles >= fileLimit) {
-      truncated = true;
-      fileLimitReached = true;
+      fileLimitTruncated = true;
       return false;
     }
     scannedFiles += 1;
     if (size > byteLimit) {
-      truncated = true;
+      byteLimitTruncated = true;
     }
     try {
       const content = readBoundedPrefix(filePath, size, byteLimit);
@@ -390,7 +390,7 @@ export function scanLocalBlenderAddons({
     }
   }
 
-  while (stack.length > 0 && !fileLimitReached) {
+  while (stack.length > 0 && !fileLimitTruncated) {
     const currentDir = stack.pop();
     let dirStat;
     try {
@@ -415,7 +415,7 @@ export function scanLocalBlenderAddons({
     }
 
     for (const entryName of entries) {
-      if (fileLimitReached) break;
+      if (fileLimitTruncated) break;
       const childPath = path.join(currentDir, entryName);
       collectDenylistMatches(
         childPath.replace(/\\/g, "/"),
@@ -449,7 +449,9 @@ export function scanLocalBlenderAddons({
   return {
     clean: findings.length === 0,
     scannedFiles,
-    truncated,
+    truncated: fileLimitTruncated || byteLimitTruncated,
+    fileLimitTruncated,
+    byteLimitTruncated,
     findings,
   };
 }
@@ -488,13 +490,14 @@ export function assertNoBlenderIoc(inputStrings = [], scanResult = null) {
     }
   }
 
-  if (scanResult?.truncated) {
+  if (scanResult?.fileLimitTruncated) {
     const err = new Error(
       "Blocked by Cairn Blender 8-IOC supply-chain guard: addon scan truncated before completion",
     );
     err.code = "CAIRN_BLENDER_IOC_BLOCKED";
     err.findings = findings;
     err.truncated = true;
+    err.fileLimitTruncated = true;
     throw err;
   }
 
@@ -642,6 +645,11 @@ function validateAssemblyPart(rawPart, idx) {
   if (!PART_NAME_RE.test(name)) {
     throw new RangeError(
       `parts[${idx}].name must match ${PART_NAME_RE.source}`,
+    );
+  }
+  if (name === "assembly_root" || ASSEMBLY_RIG_GROUPS.has(name)) {
+    throw new RangeError(
+      `parts[${idx}].name '${name}' is reserved for assembly rig hierarchy`,
     );
   }
   const primitive = assertNonEmptyString(
