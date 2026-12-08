@@ -11,8 +11,8 @@ import {
 import { buildPrimitive, normalizeMaterial } from "./primitives.mjs";
 import {
   computeAabb,
-  computeManifoldStats,
-  computeSignedVolume,
+  computeManifoldStatsFromTriangles,
+  computeSignedVolumeFromTriangles,
   runCsgOp,
   tessellateMesh,
   transformMesh,
@@ -54,12 +54,66 @@ function validateNodeId(id) {
   return id.trim();
 }
 
+function freezeSnapshot(value) {
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    ArrayBuffer.isView(value)
+  ) {
+    return value;
+  }
+  if (Object.isFrozen(value)) return value;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      freezeSnapshot(value[i]);
+    }
+  } else {
+    for (const key of Object.keys(value)) {
+      freezeSnapshot(value[key]);
+    }
+  }
+  return Object.freeze(value);
+}
+
+function cloneMaterialSnapshot(mat) {
+  return {
+    name: mat.name,
+    baseColorFactor: [...mat.baseColorFactor],
+    metallicFactor: mat.metallicFactor,
+    roughnessFactor: mat.roughnessFactor,
+    emissiveFactor: [...mat.emissiveFactor],
+  };
+}
+
+function cloneTransformSnapshot(t) {
+  return {
+    position: [...t.position],
+    rotation: [...t.rotation],
+    scale: [...t.scale],
+  };
+}
+
 export class StudioScene {
   constructor() {
     this.nodes = new Map();
     this.revision = 1;
     this.lastEngine = "builtin-csg";
     this._listeners = new Set();
+    this._clearCache();
+  }
+
+  _clearCache() {
+    this._cache = {
+      revision: this.revision,
+      inspect: null,
+      worldMeshes: null,
+      localNodes: null,
+      glb: null,
+      stl: null,
+      obj: null,
+      jsonBuffer: null,
+      jsonBufferThree: null,
+    };
   }
 
   /** Subscribe to scene mutations; returns an unsubscribe function. */
@@ -72,6 +126,7 @@ export class StudioScene {
 
   _bumpRevision(reason = "update") {
     this.revision += 1;
+    this._clearCache();
     const payload = { revision: this.revision, reason };
     for (const listener of this._listeners) {
       try {
@@ -241,41 +296,93 @@ export class StudioScene {
 
   /** Return world-transformed meshes for visible nodes (or a single nodeId). */
   toWorldMeshes(nodeId = undefined) {
+    if (
+      nodeId === undefined &&
+      this._cache.revision === this.revision &&
+      this._cache.worldMeshes
+    ) {
+      return this._cache.worldMeshes;
+    }
     const list = nodeId ? [this.getNode(nodeId)] : [...this.nodes.values()];
-    return list
-      .filter((n) => n.visible)
-      .map((n) => {
-        const mesh = isIdentityTransform(n.transform)
-          ? n.mesh
-          : transformMesh(n.mesh, n.transform);
-        return {
-          id: n.id,
-          material: n.material,
-          mesh,
-          triangles: tessellateMesh(mesh),
-        };
-      });
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      const n = list[i];
+      if (!n.visible) continue;
+      const mesh = isIdentityTransform(n.transform)
+        ? n.mesh
+        : transformMesh(n.mesh, n.transform);
+      const entry = {
+        id: n.id,
+        material: n.material,
+        mesh,
+        triangles: tessellateMesh(mesh),
+      };
+      if (nodeId === undefined) Object.freeze(entry);
+      out.push(entry);
+    }
+    if (nodeId === undefined) {
+      Object.freeze(out);
+      this._cache.worldMeshes = out;
+    }
+    return out;
   }
 
   /** Return local meshes + 4x4 column-major matrices for glTF export. */
   toLocalNodes(nodeId = undefined) {
+    if (
+      nodeId === undefined &&
+      this._cache.revision === this.revision &&
+      this._cache.localNodes
+    ) {
+      return this._cache.localNodes;
+    }
     const list = nodeId ? [this.getNode(nodeId)] : [...this.nodes.values()];
-    return list
-      .filter((n) => n.visible)
-      .map((n) => ({
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      const n = list[i];
+      if (!n.visible) continue;
+      const isIdent = isIdentityTransform(n.transform);
+      const entry = {
         id: n.id,
         material: n.material,
         mesh: n.mesh,
-        matrix: isIdentityTransform(n.transform)
-          ? mat4Identity()
-          : mat4FromTransform(n.transform),
-        isIdentity: isIdentityTransform(n.transform),
+        matrix: isIdent ? mat4Identity() : mat4FromTransform(n.transform),
+        isIdentity: isIdent,
         triangles: tessellateMesh(n.mesh),
-      }));
+      };
+      if (nodeId === undefined) Object.freeze(entry);
+      out.push(entry);
+    }
+    if (nodeId === undefined) {
+      Object.freeze(out);
+      this._cache.localNodes = out;
+    }
+    return out;
+  }
+
+  /** Return a revision-cached JSON Buffer for /scene.json responses. */
+  getJsonBuffer(threeAdapterAvailable = false) {
+    const useThree = Boolean(threeAdapterAvailable);
+    const slot = useThree ? "jsonBufferThree" : "jsonBuffer";
+    if (this._cache.revision === this.revision && this._cache[slot]) {
+      return this._cache[slot];
+    }
+    const buf = Buffer.from(
+      JSON.stringify({
+        ...this.inspect(),
+        threeAdapterAvailable: useThree,
+      }),
+      "utf8",
+    );
+    this._cache[slot] = buf;
+    return buf;
   }
 
   /** Compute full inspection metrics for the scene and every node. */
   inspect() {
+    if (this._cache.revision === this.revision && this._cache.inspect) {
+      return this._cache.inspect;
+    }
     let sceneAabb = emptyAabb();
     let totalTriangles = 0;
     let totalVertices = 0;
@@ -286,8 +393,12 @@ export class StudioScene {
         ? node.mesh
         : transformMesh(node.mesh, node.transform);
       const aabb = computeAabb(worldMesh);
-      const manifold = computeManifoldStats(worldMesh);
-      const signedVolume = computeSignedVolume(worldMesh);
+      const tris = tessellateMesh(worldMesh);
+      const manifold = computeManifoldStatsFromTriangles(
+        tris,
+        worldMesh.polygons.length,
+      );
+      const signedVolume = computeSignedVolumeFromTriangles(tris);
       if (node.visible) {
         sceneAabb = mergeAabb(sceneAabb, aabb);
         totalTriangles += manifold.triangleCount;
@@ -303,13 +414,13 @@ export class StudioScene {
         manifold,
         aabb,
         size: aabbSize(aabb),
-        material: node.material,
-        transform: node.transform,
-        meta: node.meta,
+        material: cloneMaterialSnapshot(node.material),
+        transform: cloneTransformSnapshot(node.transform),
+        meta: node.meta ? { ...node.meta } : node.meta,
       });
     }
 
-    return {
+    const result = freezeSnapshot({
       revision: this.revision,
       engine: this.lastEngine,
       nodeCount: nodeSummaries.length,
@@ -320,7 +431,9 @@ export class StudioScene {
         : { min: [0, 0, 0], max: [0, 0, 0] },
       size: Number.isFinite(sceneAabb.min[0]) ? aabbSize(sceneAabb) : [0, 0, 0],
       nodes: nodeSummaries,
-    };
+    });
+    this._cache.inspect = result;
+    return result;
   }
 }
 
