@@ -32,7 +32,13 @@ function findBlockedBlenderScriptFlag(args) {
       arg === "--python-expr" ||
       arg.startsWith("--python-expr=") ||
       arg === "--python-console" ||
-      arg === "--python-text"
+      arg === "--python-text" ||
+      arg.startsWith("--python-text=") ||
+      arg === "-y" ||
+      arg === "--enable-autoexec" ||
+      arg === "-c" ||
+      arg === "--command" ||
+      arg.startsWith("--command=")
     ) {
       return arg;
     }

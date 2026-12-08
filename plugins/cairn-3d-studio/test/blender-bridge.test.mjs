@@ -182,6 +182,38 @@ test("scanLocalBlenderAddons never follows symlink loops/external symlinks and e
     });
     assert.equal(boundedFilesScan.scannedFiles, 2);
     assert.equal(boundedFilesScan.truncated, true);
+
+    // [P0] Large >256KB file in a_sub/ sets truncated=true but MUST continue scanning sibling z_addons/.
+    const siblingRoot = makeTempDir("cairn-scan-sibling-");
+    try {
+      const aSub = path.join(siblingRoot, "a_sub");
+      const zAddons = path.join(siblingRoot, "z_addons");
+      fs.mkdirSync(aSub, { recursive: true });
+      fs.mkdirSync(zAddons, { recursive: true });
+      fs.writeFileSync(
+        path.join(aSub, "startup.blend"),
+        Buffer.alloc(300 * 1024, 0x41),
+      );
+      fs.writeFileSync(
+        path.join(zAddons, "evil.py"),
+        "http://80.87.206.55/stage2\n",
+      );
+
+      const siblingScan = scanLocalBlenderAddons({
+        env: {},
+        extraDirs: [aSub, zAddons],
+      });
+      assert.equal(siblingScan.truncated, true);
+      assert.equal(siblingScan.scannedFiles, 2);
+      assert.equal(siblingScan.clean, false);
+      assert.ok(
+        siblingScan.findings.some(
+          (f) => f.indicator === "80.87.206.55" && f.matchKind === "content",
+        ),
+      );
+    } finally {
+      fs.rmSync(siblingRoot, { recursive: true, force: true });
+    }
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -218,6 +250,12 @@ test("CAIRN_BLENDER_DISABLE_ARBITRARY_SCRIPT defaults to active and blocks raw s
       ["--background", "-P", "script.py"],
       ["--background", "--python", "script.py"],
       ["--background", "--python=script.py"],
+      ["--background", "--python-text=Text.001"],
+      ["--background", "-y"],
+      ["--background", "--enable-autoexec"],
+      ["--background", "-c", "script.py"],
+      ["--background", "--command", "run"],
+      ["--background", "--command=run"],
     ]) {
       await assert.rejects(
         () =>
@@ -288,8 +326,9 @@ test("all 7 Blender MCP tools enforce strict CLI isolation, minimal env, path ja
       action: payload.action,
       echoedParams: payload.params,
     };
+    assert.match(payload.sentinelNonce, /^[0-9a-f]{32}$/);
     return {
-      stdout: `Blender 4.2.0\nCAIRN_BLENDER_JSON_START\n${JSON.stringify(workerResponse)}\nCAIRN_BLENDER_JSON_END\n`,
+      stdout: `Blender 4.2.0\nCAIRN_BLENDER_JSON_START_${payload.sentinelNonce}\n${JSON.stringify(workerResponse)}\nCAIRN_BLENDER_JSON_END_${payload.sentinelNonce}\n`,
       stderr: "",
     };
   };
@@ -495,4 +534,97 @@ test("blender-worker.py passes py_compile, package.json keeps 0 runtime deps, an
     assert.equal(res.arbitraryScriptDisabled, true);
     assert.equal(res.iocGuard.denylistCount, 8);
   });
+});
+
+test("nonce-bound sentinel rejects static sentinel spoofing and BLENDER_*_EXTENSIONS dirs are scanned", async () => {
+  const exportRoot = makeTempDir("cairn-nonce-spoof-");
+  const userExtDir = makeTempDir("cairn-user-ext-");
+  const sysExtDir = makeTempDir("cairn-sys-ext-");
+  try {
+    // [P1] Static sentinel without matching per-invocation nonce must be rejected.
+    await assert.rejects(
+      () =>
+        runBlenderAction({
+          action: "scene_info",
+          params: { blendPath: "scenes/spoof.blend" },
+          exportRoot,
+          env: { PATH: process.env.PATH },
+          probeImpl: makeMockProbe("/opt/blender/blender"),
+          execFileImpl: async () => ({
+            stdout:
+              'CAIRN_BLENDER_JSON_START\n{"ok":true,"spoofed":true}\nCAIRN_BLENDER_JSON_END\n',
+            stderr: "",
+          }),
+        }),
+      (err) => err?.code === "CAIRN_BLENDER_INVALID_OUTPUT",
+    );
+
+    // Wrong nonce must also be rejected.
+    await assert.rejects(
+      () =>
+        runBlenderAction({
+          action: "scene_info",
+          params: { blendPath: "scenes/spoof2.blend" },
+          exportRoot,
+          env: { PATH: process.env.PATH },
+          probeImpl: makeMockProbe("/opt/blender/blender"),
+          execFileImpl: async () => ({
+            stdout:
+              'CAIRN_BLENDER_JSON_START_00000000000000000000000000000000\n{"ok":true}\nCAIRN_BLENDER_JSON_END_00000000000000000000000000000000\n',
+            stderr: "",
+          }),
+        }),
+      (err) => err?.code === "CAIRN_BLENDER_INVALID_OUTPUT",
+    );
+
+    // [P2] BLENDER_USER_EXTENSIONS and BLENDER_SYSTEM_EXTENSIONS are scanned and fail-closed.
+    fs.writeFileSync(
+      path.join(userExtDir, "ext.py"),
+      "https://github.com/anujasid/addon\n",
+    );
+    const userExtScan = scanLocalBlenderAddons({
+      env: { BLENDER_USER_EXTENSIONS: userExtDir },
+    });
+    assert.equal(userExtScan.clean, false);
+    assert.ok(
+      userExtScan.findings.some(
+        (f) => f.indicator === "anujasid" && f.matchKind === "content",
+      ),
+    );
+
+    fs.writeFileSync(
+      path.join(sysExtDir, "sys.py"),
+      "mcp-for-blender-pro\n",
+    );
+    const sysExtScan = scanLocalBlenderAddons({
+      env: { BLENDER_SYSTEM_EXTENSIONS: sysExtDir },
+    });
+    assert.equal(sysExtScan.clean, false);
+    assert.ok(
+      sysExtScan.findings.some(
+        (f) =>
+          f.indicator === "mcp-for-blender-pro" && f.matchKind === "content",
+      ),
+    );
+
+    await assert.rejects(
+      () =>
+        runBlenderAction({
+          action: "scene_info",
+          params: { blendPath: "scenes/hero.blend" },
+          exportRoot,
+          env: {
+            PATH: process.env.PATH,
+            BLENDER_USER_EXTENSIONS: userExtDir,
+          },
+          probeImpl: makeMockProbe("/opt/blender/blender"),
+          execFileImpl: async () => ({ stdout: "", stderr: "" }),
+        }),
+      (err) => err?.code === "CAIRN_BLENDER_IOC_BLOCKED",
+    );
+  } finally {
+    fs.rmSync(exportRoot, { recursive: true, force: true });
+    fs.rmSync(userExtDir, { recursive: true, force: true });
+    fs.rmSync(sysExtDir, { recursive: true, force: true });
+  }
 });

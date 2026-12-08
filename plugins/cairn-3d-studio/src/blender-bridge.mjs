@@ -1,6 +1,7 @@
 // Hardened MIT process-isolated Blender bridge and 8-IOC supply-chain guard.
 
 import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -84,6 +85,8 @@ function resolveCandidateAddonDirs(env, extraDirs) {
 
   pushDir(env?.BLENDER_USER_SCRIPTS);
   pushDir(env?.BLENDER_SYSTEM_SCRIPTS);
+  pushDir(env?.BLENDER_USER_EXTENSIONS);
+  pushDir(env?.BLENDER_SYSTEM_EXTENSIONS);
 
   const home =
     env?.HOME ??
@@ -180,10 +183,12 @@ export function scanLocalBlenderAddons({
   const stack = [];
   let scannedFiles = 0;
   let truncated = false;
+  let fileLimitReached = false;
 
   const inspectFile = (filePath, size) => {
     if (scannedFiles >= fileLimit) {
       truncated = true;
+      fileLimitReached = true;
       return false;
     }
     scannedFiles += 1;
@@ -228,7 +233,7 @@ export function scanLocalBlenderAddons({
     }
   }
 
-  while (stack.length > 0 && !truncated) {
+  while (stack.length > 0 && !fileLimitReached) {
     const currentDir = stack.pop();
     let dirStat;
     try {
@@ -253,6 +258,7 @@ export function scanLocalBlenderAddons({
     }
 
     for (const entryName of entries) {
+      if (fileLimitReached) break;
       const childPath = path.join(currentDir, entryName);
       collectDenylistMatches(
         childPath.replace(/\\/g, "/"),
@@ -668,16 +674,20 @@ function collectInputStrings(value, out = []) {
   return out;
 }
 
-function parseWorkerStdout(stdout) {
-  const text = String(stdout ?? "");
-  const startIdx = text.lastIndexOf(JSON_START);
-  const endIdx = text.lastIndexOf(JSON_END);
+function parseWorkerStdout(stdout, sentinelNonce) {
+  const normalized = `\n${String(stdout ?? "")}`;
+  const startMarker = `\n${JSON_START}_${sentinelNonce}\n`;
+  const endMarker = `\n${JSON_END}_${sentinelNonce}\n`;
+  const startIdx = normalized.lastIndexOf(startMarker);
+  const endIdx = normalized.lastIndexOf(endMarker);
   if (startIdx === -1 || endIdx === -1 || endIdx <= startIdx) {
     const err = new Error("Blender worker did not emit sentinel JSON output");
     err.code = "CAIRN_BLENDER_INVALID_OUTPUT";
     throw err;
   }
-  const rawJson = text.slice(startIdx + JSON_START.length, endIdx).trim();
+  const rawJson = normalized
+    .slice(startIdx + startMarker.length, endIdx)
+    .trim();
   if (Buffer.byteLength(rawJson, "utf8") > MAX_WORKER_JSON_BYTES) {
     const err = new Error("Blender worker JSON output exceeded bounded size");
     err.code = "CAIRN_BLENDER_INVALID_OUTPUT";
@@ -776,12 +786,13 @@ export async function runBlenderAction({
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cairn-blender-"));
   const payloadPath = path.join(tmpDir, "payload.json");
+  const sentinelNonce = randomBytes(16).toString("hex");
   const runExec = execFileImpl ?? execFileAsync;
 
   try {
     fs.writeFileSync(
       payloadPath,
-      JSON.stringify({ action, params: normalized }),
+      JSON.stringify({ action, params: normalized, sentinelNonce }),
       { mode: 0o600 },
     );
     fs.chmodSync(payloadPath, 0o600);
@@ -807,9 +818,11 @@ export async function runBlenderAction({
         maxBuffer: DEFAULT_MAX_BUFFER,
       });
     } catch (err) {
-      const stdoutText = String(err?.stdout ?? "");
-      if (stdoutText.includes(JSON_START) && stdoutText.includes(JSON_END)) {
-        parseWorkerStdout(stdoutText);
+      const stdoutText = `\n${String(err?.stdout ?? "")}`;
+      const startMarker = `\n${JSON_START}_${sentinelNonce}\n`;
+      const endMarker = `\n${JSON_END}_${sentinelNonce}\n`;
+      if (stdoutText.includes(startMarker) && stdoutText.includes(endMarker)) {
+        parseWorkerStdout(err.stdout, sentinelNonce);
       }
       const wrapped = new Error(err?.message ?? "Blender execution failed");
       wrapped.code = "CAIRN_BLENDER_EXEC_FAILED";
@@ -817,7 +830,7 @@ export async function runBlenderAction({
       throw wrapped;
     }
 
-    const workerResult = parseWorkerStdout(execResult?.stdout);
+    const workerResult = parseWorkerStdout(execResult?.stdout, sentinelNonce);
     const result = {
       ...workerResult,
       ok: true,

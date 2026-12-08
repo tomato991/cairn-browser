@@ -11,9 +11,10 @@ JSON_END = "CAIRN_BLENDER_JSON_END"
 MAX_SCENE_OBJECTS = 500
 
 
-def emit_json(payload):
+def emit_json(payload, sentinel_nonce=None):
+    suffix = f"_{sentinel_nonce}" if sentinel_nonce else ""
     sys.stdout.write(
-        f"\n{JSON_START}\n{json.dumps(payload, separators=(',', ':'))}\n{JSON_END}\n"
+        f"\n{JSON_START}{suffix}\n{json.dumps(payload, separators=(',', ':'))}\n{JSON_END}{suffix}\n"
     )
     sys.stdout.flush()
 
@@ -450,12 +451,21 @@ ACTION_HANDLERS = {
 
 
 def main():
+    sentinel_nonce = None
     try:
         payload_path = parse_payload_path(sys.argv)
         with open(payload_path, "r", encoding="utf-8") as fh:
             payload = json.load(fh)
         if not isinstance(payload, dict):
             raise ValueError("Payload root must be a JSON object")
+        raw_nonce = payload.get("sentinelNonce")
+        if (
+            not isinstance(raw_nonce, str)
+            or len(raw_nonce) < 16
+            or not raw_nonce.isalnum()
+        ):
+            raise ValueError("Missing or invalid sentinelNonce")
+        sentinel_nonce = raw_nonce
         action = payload.get("action")
         params = payload.get("params")
         if action not in ACTION_HANDLERS:
@@ -466,10 +476,10 @@ def main():
         import bpy  # noqa: PLC0415
 
         result = ACTION_HANDLERS[action](bpy, params)
-        emit_json(result)
+        emit_json(result, sentinel_nonce)
         return 0
     except Exception as exc:  # noqa: BLE001
-        emit_json({"ok": False, "error": str(exc)})
+        emit_json({"ok": False, "error": str(exc)}, sentinel_nonce)
         sys.stderr.write(f"cairn-blender-worker error: {exc}\n")
         return 1
 
