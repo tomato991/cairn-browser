@@ -420,18 +420,23 @@ export async function probeH3Engine({
     });
     stdout = res?.stdout;
   } catch (err) {
-    const reason =
-      err?.code === "ENOENT"
-        ? `tela binary unavailable: ${bin}`
-        : err?.message || "tela doctor execution failed";
-    return {
-      available: false,
-      ok: false,
-      version: null,
-      gpu: null,
-      models: null,
-      reason,
-    };
+    const errStdout = typeof err?.stdout === "string" ? err.stdout.trim() : "";
+    if (err?.code !== "ENOENT" && errStdout.startsWith("{")) {
+      stdout = errStdout;
+    } else {
+      const reason =
+        err?.code === "ENOENT"
+          ? `tela binary unavailable: ${bin}`
+          : err?.message || "tela doctor execution failed";
+      return {
+        available: false,
+        ok: false,
+        version: null,
+        gpu: null,
+        models: null,
+        reason,
+      };
+    }
   }
 
   let parsed;
