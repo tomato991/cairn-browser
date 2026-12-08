@@ -90,7 +90,7 @@ Commands:
   cairn stop       stop the shared Linux host
   cairn theme [system|dark|light|aurora|amber|crimson|paper]
                    print or set the browser shell theme
-  cairn open [URL] [--browser|--app] [--new-window] [--engine=native|chrome]
+  cairn open [URL] [--browser|--app] [--new-window] [--focus] [--engine=native|chrome]
                    open URL (default: the Cairn home page) in a browser window
   cairn teleport <export|import|inspect|revoke> [--origin <url>] [--domain <pattern>] [options]
                    zero-plaintext AES-256-GCM session/cookie teleportation
@@ -117,7 +117,7 @@ export const USAGE = `Usage:
   JS
 
   cairn nodejs [--sdk-path <path>] [-e <code>]
-  cairn open [URL] [--browser|--app] [--new-window] [--engine=native|chrome]
+  cairn open [URL] [--browser|--app] [--new-window] [--focus] [--engine=native|chrome]
   cairn theme [system|dark|light|aurora|amber|crimson|paper]
   cairn doctor [--json] [--strict]
   cairn teleport <export|import|inspect|revoke> [--origin <url>] [--domain <pattern>] [options]
@@ -204,6 +204,7 @@ export async function runMain(options: RunMainOptions = {}) {
     let url: string | undefined;
     let mode: "browser" | "app" | undefined;
     let newWindow = false;
+    let focus = false;
     let engine: "native" | "chrome" | undefined;
     const args = argv.slice(1);
     for (let i = 0; i < args.length; i++) {
@@ -218,7 +219,19 @@ export async function runMain(options: RunMainOptions = {}) {
         continue;
       }
       if (arg === "--new-window") {
+        if (focus) {
+          write(stderr, USAGE);
+          return 2;
+        }
         newWindow = true;
+        continue;
+      }
+      if (arg === "--focus") {
+        if (newWindow) {
+          write(stderr, USAGE);
+          return 2;
+        }
+        focus = true;
         continue;
       }
       if (arg === "--engine" || arg.startsWith("--engine=")) {
@@ -252,7 +265,7 @@ export async function runMain(options: RunMainOptions = {}) {
       ...(engine ? { CAIRN_SHELL: engine } : {}),
     };
     const opened = await openLinuxWindow(url, undefined, openEnv, {
-      newWindow,
+      newWindow: newWindow || (!url?.trim() && !focus),
       ...(engine ? { engine } : {}),
     });
     write(stdout, `Opened ${opened.url}\n`);

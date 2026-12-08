@@ -2609,3 +2609,200 @@ test("native shell mode skips Browser.setDownloadBehavior CDP call and unavailab
     await rm(stateDir, { recursive: true, force: true, maxRetries: 5 });
   }
 });
+
+test("openWindow adopts pre-warmed native shell boot tab when newWindow is true on cold start", async () => {
+  const home = homeUrl();
+  const calls = [];
+  const preWarmedTarget = {
+    targetId: "boot-target-cold",
+    type: "page",
+    browserContextId: "ctx-default",
+    url: `${home}?theme=dark`,
+  };
+  const fakeBridge = {
+    isConnected: () => true,
+    onEvent: () => () => {},
+    close() {},
+    async getState() {
+      return {
+        tabs: [
+          {
+            tabId: "boot-tab-cold",
+            spaceId: "default",
+            url: `${home}?theme=dark`,
+          },
+        ],
+      };
+    },
+    async createTab(params) {
+      calls.push({ method: "createTab", params });
+      return {
+        tabId: "unexpected-tab",
+        correlationId: "corr-unexpected",
+        windowId: 1,
+        partition: "persist:cairn-default",
+      };
+    },
+    async bindTarget(params) {
+      calls.push({ method: "bindTarget", params });
+      return { ok: true };
+    },
+    async setSpaceState() {
+      return { ok: true };
+    },
+    async activateTab(params) {
+      calls.push({ method: "activateTab", params });
+      return { activated: true, windowId: 1 };
+    },
+    async focusWindow(params) {
+      calls.push({ method: "focusWindow", params });
+      return { focused: true };
+    },
+  };
+  const chrome = {
+    headless: false,
+    shellMode: "native",
+    bridge: {
+      async call(method) {
+        if (method === "Target.getTargets") {
+          return { targetInfos: [preWarmedTarget] };
+        }
+        if (method === "Target.attachToTarget") {
+          return { sessionId: "session-boot-cold" };
+        }
+        return {};
+      },
+    },
+    async close() {},
+  };
+  const host = new LinuxHost(chrome, "", { shellBridge: fakeBridge });
+  const socket = new EventEmitter();
+  socket.write = () => {};
+  socket.destroyed = false;
+  const client = host.add(socket);
+
+  const opened = await host.enqueue(client, {
+    method: "openWindow",
+    spaceId: null,
+    args: [{ theme: "dark", newWindow: true }],
+  });
+
+  assert.equal(opened.targetId, "boot-target-cold");
+  assert.equal(calls.filter((c) => c.method === "createTab").length, 0);
+  assert.deepEqual(calls.find((c) => c.method === "focusWindow")?.params, {
+    windowId: 1,
+  });
+  await host.shutdownCleanup(true);
+});
+
+test("openWindow forwards activateTab windowId to focusWindow and clears tab/target mappings on Target.targetDestroyed", async () => {
+  const home = homeUrl();
+  const calls = [];
+  let targets = [
+    {
+      targetId: "boot-target-reuse",
+      type: "page",
+      browserContextId: "ctx-default",
+      url: `${home}?theme=dark`,
+    },
+  ];
+  const fakeBridge = {
+    isConnected: () => true,
+    onEvent: () => () => {},
+    close() {},
+    async getState() {
+      return {
+        tabs: [
+          {
+            tabId: "boot-tab-reuse",
+            spaceId: "default",
+            url: `${home}?theme=dark`,
+          },
+        ],
+      };
+    },
+    async createTab(params) {
+      calls.push({ method: "createTab", params });
+      return {
+        tabId: "unexpected-tab",
+        correlationId: "corr-unexpected",
+        windowId: 1,
+        partition: "persist:cairn-default",
+      };
+    },
+    async bindTarget(params) {
+      calls.push({ method: "bindTarget", params });
+      return { ok: true };
+    },
+    async setSpaceState() {
+      return { ok: true };
+    },
+    async activateTab(params) {
+      calls.push({ method: "activateTab", params });
+      return { activated: true, windowId: 77 };
+    },
+    async focusWindow(params) {
+      calls.push({ method: "focusWindow", params });
+      return { focused: true };
+    },
+  };
+  const chrome = {
+    headless: false,
+    shellMode: "native",
+    bridge: {
+      async call(method) {
+        if (method === "Target.getTargets") return { targetInfos: targets };
+        if (method === "Target.attachToTarget")
+          return { sessionId: "session-reuse-1" };
+        return {};
+      },
+    },
+    async close() {},
+  };
+  const host = new LinuxHost(chrome, "", { shellBridge: fakeBridge });
+  const socket = new EventEmitter();
+  socket.write = () => {};
+  socket.destroyed = false;
+  const client = host.add(socket);
+
+  // Adopt boot tab first.
+  const first = await host.enqueue(client, {
+    method: "openWindow",
+    spaceId: null,
+    args: [{ theme: "dark" }],
+  });
+  assert.equal(first.targetId, "boot-target-reuse");
+
+  // Second openWindow({}) focuses existing page and forwards windowId from activateTab.
+  const focused = await host.enqueue(client, {
+    method: "openWindow",
+    spaceId: null,
+    args: [{}],
+  });
+  assert.equal(focused.mode, "focus");
+  const focusCalls = calls.filter((c) => c.method === "focusWindow");
+  assert.deepEqual(focusCalls.at(-1)?.params, { windowId: 77 });
+
+  // Destroying the target clears both tabIdByTargetId and targetIdByTabId so boot-tab-reuse is unbound again.
+  targets = [];
+  chrome.bridge.onEvent({
+    method: "Target.targetDestroyed",
+    params: { targetId: "boot-target-reuse" },
+  });
+  targets = [
+    {
+      targetId: "boot-target-reuse-2",
+      type: "page",
+      browserContextId: "ctx-default",
+      url: `${home}?theme=dark`,
+    },
+  ];
+  const reAdopted = await host.enqueue(client, {
+    method: "openWindow",
+    spaceId: null,
+    args: [{ theme: "dark" }],
+  });
+  assert.equal(reAdopted.targetId, "boot-target-reuse-2");
+  assert.equal(calls.filter((c) => c.method === "createTab").length, 0);
+  await host.shutdownCleanup(true);
+});

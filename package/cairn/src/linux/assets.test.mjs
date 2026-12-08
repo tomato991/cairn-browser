@@ -363,6 +363,7 @@ test("unified Cairn shell header supports App Shell, omnibox, new window, about 
   assert.match(home, /data-menu-action="about-cairn"/);
   assert.match(home, /id="about-dialog"/);
   assert.match(home, /noopener,noreferrer/);
+  assert.match(home, /noopener,noreferrer,popup/);
   assert.match(home, /event\.key\.toLowerCase\(\) === "l"/);
   assert.match(home, /if \(!isAppShell\) return;/);
   assert.match(home, /\[data-shell="browser"\] \.shell-omnibox/);
