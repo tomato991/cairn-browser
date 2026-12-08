@@ -98,7 +98,15 @@ async function buildMultiWindowHarness(dir) {
         close() { if (this.destroyed) return; this.destroyed = true; this.emit("closed"); }
         show() {} restore() {} focus() { this.emit("focus"); } isMinimized() { return false; }
       }
-      export const nativeImage = { createFromPath: () => ({ isEmpty: () => true }) };
+      export const iconCalls = [];
+      let customIcon = null;
+      export function setMockIcon(icon) { customIcon = icon; }
+      export const nativeImage = {
+        createFromPath: (p) => {
+          iconCalls.push(p);
+          return customIcon ?? { isEmpty: () => true };
+        },
+      };
       export const session = {
         fromPartition: () => ({
           setUserAgent() {},
@@ -183,7 +191,7 @@ function createManagers(wmMod, tvMod, dir) {
     emitState,
     emitEvent: (event, data) => events.push({ event, data }),
   });
-  return { wm, tm, events };
+  return { wm, tm, events, store };
 }
 
 afterEach(async () => {
@@ -376,5 +384,81 @@ test("setWindowOpenHandler and context menu route new-window, popup, foreground-
   newWinItem.click();
   assert.equal(wm.getWindowCount(), 3);
 
+  for (const w of wm.getAllWindows()) w.win.close();
+});
+
+test("WindowManager caches resolved window icon per instance and treats empty icons as undefined", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-mw-icon-"));
+  tempDirs.push(dir);
+  const iconFile = join(dir, "cairn-test.png");
+  await writeFile(iconFile, "fake-png");
+  const { wmMod, tvMod, electronStub } = await buildMultiWindowHarness(dir);
+
+  const prevIconPath = process.env.CAIRN_ICON_PATH;
+  process.env.CAIRN_ICON_PATH = iconFile;
+  try {
+    const fakeIcon = { isEmpty: () => false, id: "cached-cairn-icon" };
+    electronStub.setMockIcon(fakeIcon);
+    electronStub.iconCalls.length = 0;
+
+    const { wm: wm1 } = createManagers(wmMod, tvMod, dir);
+    const nonEmptyWins = [wm1.createWindow(), wm1.createWindow(), wm1.createWindow()];
+    assert.equal(electronStub.iconCalls.length, 1);
+    assert.equal(electronStub.iconCalls[0], iconFile);
+    for (const m of nonEmptyWins) assert.equal(m.win.opts.icon, fakeIcon);
+    for (const m of nonEmptyWins) m.win.close();
+
+    // Fresh WindowManager instance keeps cache instance-scoped and treats empty icon as undefined
+    electronStub.setMockIcon({ isEmpty: () => true });
+    electronStub.iconCalls.length = 0;
+
+    const { wm: wm2 } = createManagers(wmMod, tvMod, dir);
+    const emptyWins = [wm2.createWindow(), wm2.createWindow(), wm2.createWindow()];
+    assert.equal(electronStub.iconCalls.length, 1);
+    assert.equal(electronStub.iconCalls[0], iconFile);
+    for (const m of emptyWins) assert.equal(m.win.opts.icon, undefined);
+    for (const m of emptyWins) m.win.close();
+  } finally {
+    if (prevIconPath === undefined) delete process.env.CAIRN_ICON_PATH;
+    else process.env.CAIRN_ICON_PATH = prevIconPath;
+  }
+});
+
+test("TabViewManager skips appendHistory for bundled home URLs while recording user file:// and https:// pages", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-mw-home-hist-"));
+  tempDirs.push(dir);
+  const { wmMod, tvMod } = await buildMultiWindowHarness(dir);
+  const { wm, tm, store } = createManagers(wmMod, tvMod, dir);
+
+  const histCalls = [];
+  const origAppendHistory = store.appendHistory.bind(store);
+  store.appendHistory = async (url, title) => {
+    histCalls.push({ url, title });
+    return origAppendHistory(url, title);
+  };
+
+  const tab = tm.newTabFromUi("file:///opt/cairn/assets/home.html");
+  const wc = tab.view.webContents;
+  wc.emit("did-navigate", {}, "file:///opt/cairn/assets/home.html");
+  wc.emit("did-stop-loading");
+  assert.equal(histCalls.length, 0);
+
+  const homeQueryUrl = "file:///opt/cairn/assets/home.html?theme=light&uptime=00:00:00";
+  tm.navigate(homeQueryUrl, tab.windowId);
+  wc.emit("did-navigate", {}, homeQueryUrl);
+  wc.emit("did-stop-loading");
+  assert.equal(histCalls.length, 0);
+
+  const userFileUrl = "file:///tmp/user-notes.html";
+  tm.navigate(userFileUrl, tab.windowId);
+  wc.emit("did-navigate", {}, userFileUrl);
+  wc.emit("did-stop-loading");
+
+  const webUrl = "https://example.com";
+  tm.navigate(webUrl, tab.windowId);
+  wc.emit("did-navigate", {}, webUrl);
+  wc.emit("did-stop-loading");
+
+  assert.deepEqual(histCalls.map((c) => c.url), [userFileUrl, webUrl]);
   for (const w of wm.getAllWindows()) w.win.close();
 });
