@@ -3,11 +3,12 @@ import { dirname, resolve } from "node:path";
 import * as electron from "electron";
 import { BaseWindow, nativeImage, WebContentsView, type Rectangle, type WebContents } from "electron";
 import { isInternalUiNavigationAllowed } from "./security.js";
-import { SHELL_TOPBAR_HEIGHT, THEME_BG_HEX, type OverlayAnchor, type OverlayKind, type ResolvedTheme, type ShellState, type WindowAction } from "./types.js";
+import { COCKPIT_DEFAULT_WIDTH, SHELL_TOPBAR_HEIGHT, THEME_BG_HEX, type OverlayAnchor, type OverlayKind, type ResolvedTheme, type ShellState, type WindowAction } from "./types.js";
 
 export const UI_PARTITION = "cairn-internal-ui";
 export const TOPBAR_URL = "cairn-ui://shell/topbar.html";
 export const OVERLAY_URL = "cairn-ui://shell/overlay.html";
+export const COCKPIT_URL = "cairn-ui://shell/cockpit.html";
 export const INITIAL_REVEAL_TAB_WAIT_MS = 180;
 export const INITIAL_REVEAL_ABS_CAP_MS = 350;
 export const WARM_REVEAL_CAP_MS = 100;
@@ -34,6 +35,7 @@ function listenOnce(target: WebContents, event: string, fn: () => void): void {
 
 export interface ManagedWindow {
   windowId: number; win: BaseWindow; topBarView: WebContentsView; overlayView: WebContentsView | null;
+  cockpitView: WebContentsView | null; cockpitOpen: boolean; cockpitWidth: number; lastBroadcastCockpitOpen: boolean;
   mountedTabView: WebContentsView | null; fullscreen: boolean; startupId?: string;
   activeOverlay: OverlayKind; lastBroadcastOverlay: OverlayKind; overlayAnchor?: OverlayAnchor;
   pendingMaximize?: boolean; lastNormalBounds?: Rectangle;
@@ -122,6 +124,19 @@ export class WindowManager {
     m.win.contentView.addChildView(overlayView);
     void overlayView.webContents.loadURL(OVERLAY_URL);
     return overlayView;
+  }
+
+  private ensureCockpitView(m: ManagedWindow): WebContentsView {
+    if (m.cockpitView) return m.cockpitView;
+    const bgColor = THEME_BG_HEX[this.opts.getInitialTheme()];
+    const cockpitView = new WebContentsView({ webPreferences: this.uiPrefs() });
+    cockpitView.setBackgroundColor(bgColor);
+    this.wireUiWebContents(cockpitView.webContents, m.windowId);
+    m.cockpitView = cockpitView;
+    m.win.contentView.addChildView(cockpitView);
+    if (m.overlayView) m.win.contentView.addChildView(m.overlayView);
+    void cockpitView.webContents.loadURL(COCKPIT_URL);
+    return cockpitView;
   }
 
   revealWindow(windowId: number): boolean {
@@ -218,7 +233,9 @@ export class WindowManager {
 
     const windowId = win.id;
     const managed: ManagedWindow = {
-      windowId, win, topBarView, overlayView: null, mountedTabView: null, fullscreen: false, startupId: opts.startupId,
+      windowId, win, topBarView, overlayView: null,
+      cockpitView: null, cockpitOpen: false, cockpitWidth: COCKPIT_DEFAULT_WIDTH, lastBroadcastCockpitOpen: false,
+      mountedTabView: null, fullscreen: false, startupId: opts.startupId,
       activeOverlay: "none", lastBroadcastOverlay: "none",
       pendingMaximize: Boolean(opts.maximized),
       lastNormalBounds: restoredBounds,
@@ -278,6 +295,7 @@ export class WindowManager {
       if (closedWin) {
         this.uiWebContentsToWindowId.delete(closedWin.topBarView.webContents.id);
         if (closedWin.overlayView) this.uiWebContentsToWindowId.delete(closedWin.overlayView.webContents.id);
+        if (closedWin.cockpitView) this.uiWebContentsToWindowId.delete(closedWin.cockpitView.webContents.id);
       }
       const st = this.revealStates.get(windowId);
       if (st) { this.clearRevealTimers(st); this.revealStates.delete(windowId); }
@@ -358,6 +376,7 @@ export class WindowManager {
       }
     }
     // Keep overlayView topmost after mounting any tab view when initialized.
+    if (m.cockpitView) m.win.contentView.addChildView(m.cockpitView);
     if (m.overlayView) m.win.contentView.addChildView(m.overlayView);
     this.layoutWindow(windowId);
   }
@@ -397,7 +416,20 @@ export class WindowManager {
     const topOffset = m.fullscreen ? 0 : SHELL_TOPBAR_HEIGHT;
     const bodyH = Math.max(0, winH - topOffset);
     this.setBoundsIfChanged(m.topBarView, m.fullscreen ? { x: 0, y: 0, width: 0, height: 0 } : { x: 0, y: 0, width: winW, height: SHELL_TOPBAR_HEIGHT });
-    if (m.mountedTabView) this.setBoundsIfChanged(m.mountedTabView, { x: 0, y: topOffset, width: winW, height: bodyH });
+
+    const showCockpit = m.cockpitOpen && !m.fullscreen;
+    const cockpitW = showCockpit ? Math.min(m.cockpitWidth, Math.floor(winW * 0.45)) : 0;
+    const tabW = Math.max(0, winW - cockpitW);
+
+    if (m.mountedTabView) this.setBoundsIfChanged(m.mountedTabView, { x: 0, y: topOffset, width: tabW, height: bodyH });
+    if (m.cockpitView) {
+      this.setBoundsIfChanged(
+        m.cockpitView,
+        showCockpit
+          ? { x: Math.max(0, winW - cockpitW), y: topOffset, width: cockpitW, height: bodyH }
+          : { x: 0, y: 0, width: 0, height: 0 },
+      );
+    }
     if (m.overlayView) {
       const boxW = Math.min(460, winW);
       const overlayBounds: Rectangle = m.activeOverlay === "find"
@@ -405,6 +437,33 @@ export class WindowManager {
         : m.activeOverlay !== "none" ? { x: 0, y: topOffset, width: winW, height: bodyH } : { x: 0, y: 0, width: 0, height: 0 };
       this.setBoundsIfChanged(m.overlayView, overlayBounds);
     }
+  }
+
+  isCockpitOpen(windowId?: number): boolean {
+    const m = windowId !== undefined ? this.windows.get(windowId) : this.getActiveWindow();
+    return m?.cockpitOpen ?? false;
+  }
+
+  toggleCockpit(windowId?: number, forceOpen?: boolean): boolean {
+    const m = windowId !== undefined ? this.windows.get(windowId) : this.getActiveWindow();
+    if (!m || m.win.isDestroyed()) return false;
+    const nextOpen = typeof forceOpen === "boolean" ? forceOpen : !m.cockpitOpen;
+    if (nextOpen === m.cockpitOpen) return m.cockpitOpen;
+    m.cockpitOpen = nextOpen;
+    if (nextOpen) {
+      const cockpitView = this.ensureCockpitView(m);
+      this.layoutWindow(m.windowId);
+      if (m.activeOverlay === "none" && !cockpitView.webContents.isDestroyed()) {
+        cockpitView.webContents.focus();
+      }
+    } else {
+      this.layoutWindow(m.windowId);
+      if (m.activeOverlay === "none" && m.mountedTabView && !m.mountedTabView.webContents.isDestroyed()) {
+        m.mountedTabView.webContents.focus();
+      }
+    }
+    this.opts.onWindowStateChanged();
+    return m.cockpitOpen;
   }
 
   private applyFullscreen(m: ManagedWindow, active: boolean): void {
@@ -428,7 +487,13 @@ export class WindowManager {
 
   applyTheme(resolvedTheme: ResolvedTheme): void {
     const bgHex = THEME_BG_HEX[resolvedTheme];
-    for (const m of this.windows.values()) if (!m.win.isDestroyed()) { m.win.setBackgroundColor(bgHex); m.topBarView.setBackgroundColor(bgHex); }
+    for (const m of this.windows.values()) {
+      if (!m.win.isDestroyed()) {
+        m.win.setBackgroundColor(bgHex);
+        m.topBarView.setBackgroundColor(bgHex);
+        m.cockpitView?.setBackgroundColor(bgHex);
+      }
+    }
   }
 
   focusWindow(params: { windowId?: number; startupId?: string } = {}): boolean {
@@ -469,8 +534,12 @@ export class WindowManager {
       const state = typeof stateOrFn === "function" ? stateOrFn(m.windowId) : stateOrFn;
       const sendOverlay = state.activeOverlay !== "none" || m.lastBroadcastOverlay !== "none";
       m.lastBroadcastOverlay = state.activeOverlay;
+      const cockpitOpen = Boolean(state.cockpitOpen);
+      const sendCockpit = cockpitOpen || m.lastBroadcastCockpitOpen;
+      m.lastBroadcastCockpitOpen = cockpitOpen;
       if (!m.topBarView.webContents.isDestroyed()) m.topBarView.webContents.send("cairn:state", state);
       if (sendOverlay && m.overlayView && !m.overlayView.webContents.isDestroyed()) m.overlayView.webContents.send("cairn:state", state);
+      if (sendCockpit && m.cockpitView && !m.cockpitView.webContents.isDestroyed()) m.cockpitView.webContents.send("cairn:state", state);
     }
   }
 }

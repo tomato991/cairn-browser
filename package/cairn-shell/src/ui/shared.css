@@ -52,4 +52,289 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--shell-accen
   flex: none;
 }
 
-.panel-list, .panel-menu, .omnibox-list { scrollbar-width: thin; scrollbar-color: var(--shell-border) transparent; }
+.panel-list, .panel-menu, .omnibox-list, .cockpit-transcript { scrollbar-width: thin; scrollbar-color: var(--shell-border) transparent; }
+
+.cockpit-toggle-btn[aria-pressed="true"] {
+  background: var(--shell-accent-soft);
+  border-color: color-mix(in srgb, var(--shell-accent) 44%, transparent);
+  color: var(--shell-text-accent);
+}
+
+.cockpit-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100vh;
+  margin: 0;
+  background: var(--shell-bg);
+  color: var(--shell-text);
+  font: 400 var(--fs-base)/1.45 var(--shell-font-ui);
+  border-left: 1px solid var(--shell-border);
+  contain: layout style paint;
+}
+
+.cockpit-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 12px 10px 14px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--shell-surface) 88%, var(--shell-elevated)) 0%, var(--shell-bg) 100%);
+  border-bottom: 1px solid var(--shell-divider);
+  flex: none;
+}
+
+.cockpit-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cockpit-brand-icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--shell-accent-soft);
+  color: var(--shell-text-accent);
+  border: 1px solid color-mix(in srgb, var(--shell-accent) 32%, transparent);
+  flex: none;
+}
+
+.cockpit-title {
+  margin: 0;
+  font: 600 var(--fs-md)/1.2 var(--shell-font-ui);
+  color: var(--shell-text);
+  letter-spacing: -0.01em;
+}
+
+.cockpit-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.cockpit-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--shell-border);
+  background: var(--shell-elevated);
+  color: var(--shell-muted);
+  font: 600 var(--fs-xs)/1 var(--shell-font-mono);
+}
+
+.cockpit-mode-badge[data-mode="loopback"] {
+  background: color-mix(in srgb, var(--shell-success) 16%, transparent);
+  border-color: color-mix(in srgb, var(--shell-success) 42%, transparent);
+  color: var(--shell-success);
+}
+
+.cockpit-mode-badge[data-mode="blocked"] {
+  background: color-mix(in srgb, var(--shell-danger) 16%, transparent);
+  border-color: color-mix(in srgb, var(--shell-danger) 42%, transparent);
+  color: var(--shell-danger);
+}
+
+.cockpit-context {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  background: var(--shell-surface);
+  border-bottom: 1px solid var(--shell-divider);
+  flex: none;
+}
+
+.cockpit-origin-chip {
+  min-width: 0;
+  flex: 1 1 auto;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--shell-elevated);
+  border: 1px solid var(--shell-border);
+  color: var(--shell-text);
+  font: 500 var(--fs-xs)/1.3 var(--shell-font-mono);
+}
+
+.cockpit-tab-meta {
+  flex: none;
+  color: var(--shell-muted);
+  font: 500 var(--fs-xs)/1.2 var(--shell-font-ui);
+}
+
+.cockpit-commands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--shell-divider);
+  background: color-mix(in srgb, var(--shell-surface) 60%, var(--shell-bg));
+  flex: none;
+}
+
+.cockpit-cmd-pill {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--shell-border);
+  border-radius: 999px;
+  background: var(--shell-surface);
+  color: var(--shell-text);
+  font: 600 var(--fs-xs)/1 var(--shell-font-mono);
+  cursor: pointer;
+  transition: background-color var(--shell-dur) var(--shell-ease), border-color var(--shell-dur) var(--shell-ease), color var(--shell-dur) var(--shell-ease);
+}
+
+.cockpit-cmd-pill:hover {
+  background: var(--shell-elevated);
+  border-color: var(--shell-accent);
+  color: var(--shell-text-accent);
+}
+
+.cockpit-transcript {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cockpit-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--shell-border);
+  background: var(--shell-surface);
+  box-shadow: inset 0 1px 0 var(--shell-specular);
+}
+
+.cockpit-msg[data-role="user"] {
+  align-self: flex-end;
+  max-width: 90%;
+  background: var(--shell-accent-soft);
+  border-color: color-mix(in srgb, var(--shell-accent) 36%, transparent);
+}
+
+.cockpit-msg[data-role="assistant"] {
+  align-self: stretch;
+  background: var(--shell-surface);
+}
+
+.cockpit-msg[data-role="error"] {
+  align-self: stretch;
+  background: color-mix(in srgb, var(--shell-danger) 12%, var(--shell-surface));
+  border-color: color-mix(in srgb, var(--shell-danger) 42%, transparent);
+}
+
+.cockpit-msg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cockpit-msg-role {
+  font: 600 var(--fs-xs)/1.1 var(--shell-font-mono);
+  color: var(--shell-text-accent);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.cockpit-msg[data-role="error"] .cockpit-msg-role {
+  color: var(--shell-danger);
+}
+
+.cockpit-msg-meta {
+  font: 500 var(--fs-xs)/1.1 var(--shell-font-mono);
+  color: var(--shell-muted);
+}
+
+.cockpit-msg-body {
+  margin: 0;
+  font: 400 var(--fs-sm)/1.5 var(--shell-font-ui);
+  color: var(--shell-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+.cockpit-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  background: var(--shell-surface);
+  border-top: 1px solid var(--shell-border);
+  flex: none;
+}
+
+.cockpit-input {
+  width: 100%;
+  min-height: 58px;
+  max-height: 140px;
+  padding: 9px 11px;
+  border: 1px solid var(--shell-border);
+  border-radius: 10px;
+  background: var(--shell-bg-deep);
+  color: var(--shell-text);
+  font: 400 var(--fs-base)/1.4 var(--shell-font-ui);
+  resize: vertical;
+}
+
+.cockpit-input::placeholder {
+  color: var(--shell-muted);
+}
+
+.cockpit-input:focus-visible {
+  outline: 2px solid var(--shell-accent);
+  outline-offset: 1px;
+  border-color: var(--shell-accent);
+}
+
+.cockpit-composer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cockpit-hint {
+  color: var(--shell-muted);
+  font: 400 var(--fs-xs)/1.2 var(--shell-font-ui);
+}
+
+.cockpit-send-btn {
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--shell-accent);
+  color: var(--shell-accent-ink);
+  font: 600 var(--fs-sm)/1 var(--shell-font-ui);
+  cursor: pointer;
+  transition: opacity var(--shell-dur) var(--shell-ease), transform var(--shell-dur) var(--shell-ease);
+}
+
+.cockpit-send-btn:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+.cockpit-send-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.cockpit-send-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

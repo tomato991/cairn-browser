@@ -74,6 +74,7 @@ const bookmarkStarPath = document.getElementById("bookmark-star-path");
 const handoffPill = byId<HTMLButtonElement>("handoff-pill");
 const handoffDot = byId<HTMLSpanElement>("handoff-dot");
 const handoffLabel = byId<HTMLSpanElement>("handoff-label");
+const cockpitToggleBtn = byId<HTMLButtonElement>("cockpit-toggle");
 const downloadsBtn = byId<HTMLButtonElement>("downloads-btn");
 const dlProgressRing = document.getElementById("dl-progress-ring");
 const dlRingFill = document.getElementById("dl-ring-fill");
@@ -197,6 +198,7 @@ omniboxChannel?.addEventListener("message", (ev) => {
 const prev = {
   theme: "", maximized: null as boolean | null, loading: null as boolean | null,
   spaceKey: "", handoffKey: "", orbTheme: "", overlay: "", zoomPct: 100, bookmarked: null as boolean | null,
+  cockpitOpen: null as boolean | null,
 };
 
 interface TabNodeRefs {
@@ -377,6 +379,11 @@ function render(state: ShellState): void {
     bookmarkBtn.title = bookmarked ? "Remove bookmark" : "Bookmark this page";
     bookmarkStarPath?.setAttribute("fill", bookmarked ? "currentColor" : "none");
   }
+  const cockpitOpen = Boolean((state as ShellState & { cockpitOpen?: boolean }).cockpitOpen);
+  if (prev.cockpitOpen !== cockpitOpen) {
+    prev.cockpitOpen = cockpitOpen;
+    cockpitToggleBtn.setAttribute("aria-pressed", cockpitOpen ? "true" : "false");
+  }
   renderDownloads(state.downloads || []);
 }
 
@@ -404,6 +411,7 @@ const CLICK_MAP: Record<string, (ev: MouseEvent) => void> = {
   "zoom-badge": () => void shellApi()?.setZoom("reset"),
   "bookmark-btn": () => void shellApi()?.toggleBookmark(),
   "handoff-pill": () => void shellApi()?.toggleHandOff(),
+  "cockpit-toggle": () => void (shellApi() as (ReturnType<typeof shellApi> & { toggleCockpit?: () => Promise<unknown> }) | undefined)?.toggleCockpit?.(),
   "downloads-btn": () => toggleOverlay("downloads", downloadsBtn),
   "theme-orb-btn": (ev) => {
     const api = shellApi();

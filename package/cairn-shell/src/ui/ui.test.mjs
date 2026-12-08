@@ -146,7 +146,7 @@ describe("cairn-shell UI themes & design hygiene", () => {
   });
 
   it("contains zero external CDN links, zero emojis, zero inline scripts, and zero Google Chrome branding", () => {
-    const files = ["themes.css", "shared.css", "shared.ts", "omnibox-rank.ts", "topbar.html", "topbar.ts", "overlay.html", "overlay.ts"];
+    const files = ["themes.css", "shared.css", "shared.ts", "omnibox-rank.ts", "topbar.html", "topbar.ts", "overlay.html", "overlay.ts", "cockpit.html", "cockpit.ts"];
     const forbiddenExternal = [
       /https:\/\/fonts\./i,
       /cdn\.jsdelivr/i,
@@ -179,16 +179,22 @@ describe("cairn-shell UI themes & design hygiene", () => {
       );
     }
 
-    for (const htmlFile of ["topbar.html", "overlay.html"]) {
+    for (const htmlFile of ["topbar.html", "overlay.html", "cockpit.html"]) {
       const html = readUiFile(htmlFile);
       assert.match(html, /href=["']\.\/themes\.css["']/, `${htmlFile} must link themes.css`);
       assert.match(html, /href=["']\.\/shared\.css["']/, `${htmlFile} must link shared.css`);
       const scriptTags = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
       assert.ok(scriptTags.length >= 1, `${htmlFile} should include its compiled script`);
       for (const tag of scriptTags) {
-        assert.match(tag[1], /\bsrc=["']\.\/(topbar|overlay)\.js["']/);
+        assert.match(tag[1], /\bsrc=["']\.\/(topbar|overlay|cockpit)\.js["']/);
         assert.equal(tag[2].trim(), "", `${htmlFile} must not use inline script bodies`);
       }
+    }
+    const cockpitTs = readUiFile("cockpit.ts");
+    assert.equal(/\binnerHTML\b/.test(cockpitTs), false, "cockpit.ts must never use innerHTML");
+    for (const uiScript of ["topbar.ts", "overlay.ts", "cockpit.ts"]) {
+      const src = readUiFile(uiScript);
+      assert.equal(/\b(fetch|XMLHttpRequest|WebSocket)\b/.test(src), false, `${uiScript} must not perform network calls under connect-src 'none'`);
     }
   });
 
@@ -205,6 +211,7 @@ describe("cairn-shell UI themes & design hygiene", () => {
       "id=\"new-tab-btn\"",
       "id=\"space-pill\"",
       "id=\"handoff-pill\"",
+      "id=\"cockpit-toggle\"",
       "id=\"downloads-btn\"",
       "id=\"theme-orb-btn\"",
       "id=\"bookmark-btn\"",
@@ -226,13 +233,13 @@ describe("cairn-shell UI themes & design hygiene", () => {
     assert.ok(Number(emblemSvgMatch[1]) >= 26 && Number(emblemSvgMatch[2]) >= 26, "emblem SVG must be >= 26px");
 
     assert.equal(overlayHtml.includes("backdrop-filter"), false, "overlay.html must have 0 backdrop-filter occurrences");
-    for (const uiAsset of ["themes.css", "shared.css", "topbar.html", "overlay.html"]) {
+    for (const uiAsset of ["themes.css", "shared.css", "topbar.html", "overlay.html", "cockpit.html"]) {
       assert.equal(readUiFile(uiAsset).includes("backdrop-filter"), false, `${uiAsset} must have 0 backdrop-filter occurrences`);
     }
     assert.match(overlayHtml, /contain:\s*layout style paint/);
     assert.match(topbarHtml, /contain:\s*layout style paint/);
 
-    for (const [name, content] of [["topbar.html", topbarHtml], ["overlay.html", overlayHtml], ["shared.css", sharedCss]]) {
+    for (const [name, content] of [["topbar.html", topbarHtml], ["overlay.html", overlayHtml], ["cockpit.html", readUiFile("cockpit.html")], ["shared.css", sharedCss]]) {
       for (const m of content.matchAll(/(?:font-size:|font:\s*\d+\s+)(\d+(?:\.\d+)?)px/g)) {
         assert.ok(Number(m[1]) >= 11.5, `${name} contains sub-11.5px font-size: ${m[0]}`);
       }
@@ -268,9 +275,9 @@ describe("cairn-shell UI themes & design hygiene", () => {
     }
   });
 
-  it("bundles topbar.ts and overlay.ts cleanly with esbuild without errors", async () => {
+  it("bundles topbar.ts, overlay.ts, and cockpit.ts cleanly with esbuild without errors", async () => {
     const esbuild = await loadEsbuild();
-    for (const entry of ["topbar.ts", "overlay.ts"]) {
+    for (const entry of ["topbar.ts", "overlay.ts", "cockpit.ts"]) {
       const result = await esbuild.build({
         entryPoints: [path.join(__dirname, entry)],
         bundle: true,
@@ -346,7 +353,7 @@ describe("cairn-shell UI themes & design hygiene", () => {
       "space-pill", "space-dot", "space-name", "space-iso", "tab-strip", "win-max-btn",
       "nav-back-btn", "nav-forward-btn", "nav-reload-btn", "omnibox-chip", "omnibox-chip-label",
       "omnibox-input", "zoom-badge", "bookmark-btn", "bookmark-star-path", "handoff-pill",
-      "handoff-dot", "handoff-label", "downloads-btn", "dl-progress-ring", "dl-ring-fill",
+      "handoff-dot", "handoff-label", "cockpit-toggle", "downloads-btn", "dl-progress-ring", "dl-ring-fill",
       "dl-badge", "theme-orb-dot", "theme-orb-btn", "cairn-menu-btn", "home-emblem-btn", "new-tab-btn",
       "win-min-btn", "win-close-btn", "nav-home-btn",
     ]) {
@@ -513,7 +520,7 @@ describe("cairn-shell UI themes & design hygiene", () => {
       "space-pill", "space-dot", "space-name", "space-iso", "tab-strip", "win-max-btn",
       "nav-back-btn", "nav-forward-btn", "nav-reload-btn", "omnibox-chip", "omnibox-chip-label",
       "omnibox-input", "zoom-badge", "bookmark-btn", "bookmark-star-path", "handoff-pill",
-      "handoff-dot", "handoff-label", "downloads-btn", "dl-progress-ring", "dl-ring-fill",
+      "handoff-dot", "handoff-label", "cockpit-toggle", "downloads-btn", "dl-progress-ring", "dl-ring-fill",
       "dl-badge", "theme-orb-dot", "theme-orb-btn", "cairn-menu-btn", "home-emblem-btn", "new-tab-btn",
       "win-min-btn", "win-close-btn", "nav-home-btn",
     ]) {
@@ -671,5 +678,196 @@ describe("cairn-shell UI themes & design hygiene", () => {
     });
     assert.equal(prevented, false);
     assert.equal(input.value, "");
+  });
+
+  it("syncs #cockpit-toggle aria-pressed, invokes toggleCockpit(), and renders cockpit.ts safely via textContent across all 6 themes", async () => {
+    const esbuild = await loadEsbuild();
+    const [topbarBundle, cockpitBundle] = await Promise.all(
+      ["topbar.ts", "cockpit.ts"].map((entry) =>
+        esbuild.build({
+          entryPoints: [path.join(__dirname, entry)],
+          bundle: true,
+          platform: "browser",
+          format: "iife",
+          write: false,
+        }),
+      ),
+    );
+
+    const makeDomNode = (tag = "div") => ({
+      tagName: tag.toUpperCase(),
+      className: "",
+      dataset: {},
+      attrs: {},
+      children: [],
+      listeners: {},
+      style: {},
+      textContent: "",
+      title: "",
+      value: "",
+      hidden: false,
+      disabled: false,
+      scrollTop: 0,
+      scrollHeight: 100,
+      parentNode: null,
+      get childNodes() { return this.children; },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      getAttribute(k) { return Object.hasOwn(this.attrs, k) ? this.attrs[k] : null; },
+      addEventListener(type, fn) {
+        if (!this.listeners[type]) this.listeners[type] = [];
+        this.listeners[type].push(fn);
+      },
+      emit(type, ev = {}) {
+        for (const fn of this.listeners[type] ?? []) fn(ev);
+      },
+      focus() {},
+      select() {},
+      blur() {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 32 }),
+      appendChild(item) { return this.insertBefore(item, null); },
+      append(...items) { for (const x of items) this.insertBefore(x, null); },
+      replaceChildren(...items) {
+        for (const c of this.children) c.parentNode = null;
+        this.children = [];
+        this.append(...items);
+      },
+      insertBefore(item, ref) {
+        if (item.parentNode) item.parentNode.children = item.parentNode.children.filter((c) => c !== item);
+        item.parentNode = this;
+        if (!ref) { this.children.push(item); return item; }
+        const idx = this.children.indexOf(ref);
+        if (idx >= 0) this.children.splice(idx, 0, item);
+        else this.children.push(item);
+        return item;
+      },
+      remove() {
+        if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this);
+        this.parentNode = null;
+      },
+    });
+
+    const topbarEls = new Map();
+    for (const id of [
+      "space-pill", "space-dot", "space-name", "space-iso", "tab-strip", "win-max-btn",
+      "nav-back-btn", "nav-forward-btn", "nav-reload-btn", "omnibox-chip", "omnibox-chip-label",
+      "omnibox-input", "zoom-badge", "bookmark-btn", "bookmark-star-path", "handoff-pill",
+      "handoff-dot", "handoff-label", "cockpit-toggle", "downloads-btn", "dl-progress-ring", "dl-ring-fill",
+      "dl-badge", "theme-orb-dot", "theme-orb-btn", "cairn-menu-btn", "home-emblem-btn", "new-tab-btn",
+      "win-min-btn", "win-close-btn", "nav-home-btn",
+    ]) {
+      topbarEls.set(id, makeDomNode());
+    }
+
+    const cockpitEls = new Map();
+    for (const id of [
+      "cockpit-mode-badge", "cockpit-close-btn", "cockpit-origin-chip", "cockpit-tab-meta",
+      "cockpit-transcript", "cockpit-form", "cockpit-input", "cockpit-send-btn",
+      "cmd-status", "cmd-tabs", "cmd-spaces", "cmd-help",
+    ]) {
+      cockpitEls.set(id, makeDomNode());
+    }
+    cockpitEls.get("cmd-status").setAttribute("data-cmd", "/status");
+
+    const toggleCalls = [];
+    const stateListeners = [];
+    let currentState = {
+      version: "1.9.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+      windowId: 1, activeSpaceId: "default", activeTabId: "t1", activeOverlay: "none",
+      windowMaximized: false, fullscreen: false, cockpitOpen: false, canReopenClosedTab: false,
+      spaces: [{ spaceId: "default", name: "Default", isolation: "shared", status: "idle", tabCount: 1 }],
+      tabs: [
+        { tabId: "t1", spaceId: "default", windowId: 1, title: "Docs", url: "https://user:pw@app.example.com:8443/p?token=xyz", loading: false, canGoBack: false, canGoForward: false, audible: false, muted: false, active: true, bookmarked: false, zoomFactor: 1 },
+      ],
+      downloads: [], bookmarks: [], findState: { active: false, text: "", activeMatchOrdinal: 0, matches: 0 },
+    };
+
+    const sharedApi = {
+      getState: async () => currentState,
+      onState: (cb) => { stateListeners.push(cb); },
+      onFocusOmnibox: () => {},
+      toggleCockpit: async (open) => {
+        toggleCalls.push(open);
+        const next = typeof open === "boolean" ? open : !currentState.cockpitOpen;
+        currentState = { ...currentState, cockpitOpen: next };
+        for (const fn of stateListeners) fn(currentState);
+        return next;
+      },
+      cockpitStatus: async () => ({ mode: "offline", endpoint: null, reason: "Offline local mode" }),
+      cockpitQuery: async (prompt) => ({
+        ok: true,
+        mode: "offline",
+        reply: `Echo: ${prompt} <img src=x onerror=alert(1)>`,
+      }),
+    };
+
+    const topbarDoc = {
+      documentElement: makeDomNode("html"),
+      activeElement: null,
+      getElementById: (id) => topbarEls.get(id) ?? null,
+      createElement: (tag) => makeDomNode(tag),
+      createElementNS: (_ns, tag) => makeDomNode(tag),
+    };
+    const cockpitDoc = {
+      documentElement: makeDomNode("html"),
+      activeElement: null,
+      getElementById: (id) => cockpitEls.get(id) ?? null,
+      createElement: (tag) => makeDomNode(tag),
+      createElementNS: (_ns, tag) => makeDomNode(tag),
+    };
+
+    vm.runInNewContext(topbarBundle.outputFiles[0].text, {
+      document: topbarDoc,
+      setTimeout,
+      clearTimeout,
+      window: { cairnShell: sharedApi, addEventListener() {} },
+    });
+    vm.runInNewContext(cockpitBundle.outputFiles[0].text, {
+      document: cockpitDoc,
+      URL,
+      setTimeout,
+      clearTimeout,
+      window: { cairnShell: sharedApi, addEventListener() {} },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    const toggleBtn = topbarEls.get("cockpit-toggle");
+    assert.equal(toggleBtn.getAttribute("aria-pressed"), "false");
+    toggleBtn.emit("click");
+    await new Promise((r) => setImmediate(r));
+    assert.equal(toggleCalls.length, 1);
+    assert.equal(toggleBtn.getAttribute("aria-pressed"), "true");
+
+    // Verify all 6 themes propagate to cockpit html[data-theme]
+    for (const theme of THEMES) {
+      currentState = { ...currentState, resolvedTheme: theme };
+      for (const fn of stateListeners) fn(currentState);
+      assert.equal(cockpitDoc.documentElement.getAttribute("data-theme"), theme);
+    }
+
+    // Verify origin chip strips query parameters and credentials
+    assert.equal(cockpitEls.get("cockpit-origin-chip").textContent, "https://app.example.com:8443");
+
+    // Verify XSS payload is rendered strictly as literal textContent (zero innerHTML)
+    const xssPayload = "<script>alert(1)</script>";
+    const cockpitInput = cockpitEls.get("cockpit-input");
+    cockpitInput.value = xssPayload;
+    cockpitEls.get("cockpit-form").emit("submit", { preventDefault() {} });
+    await new Promise((r) => setImmediate(r));
+
+    const transcript = cockpitEls.get("cockpit-transcript");
+    const lastTwo = transcript.children.slice(-2);
+    assert.equal(lastTwo.length, 2);
+    assert.equal(lastTwo[0].getAttribute("data-role"), "user");
+    assert.equal(lastTwo[0].children[1].tagName, "P");
+    assert.equal(lastTwo[0].children[1].textContent, xssPayload);
+    assert.equal(lastTwo[0].children[1].innerHTML, undefined);
+    assert.equal(lastTwo[1].getAttribute("data-role"), "assistant");
+    assert.equal(lastTwo[1].children[1].textContent, `Echo: ${xssPayload} <img src=x onerror=alert(1)>`);
+
+    // Verify Escape closes cockpit
+    cockpitInput.emit("keydown", { key: "Escape", preventDefault() {} });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(toggleCalls.at(-1), false);
+    assert.equal(toggleBtn.getAttribute("aria-pressed"), "false");
   });
 });
