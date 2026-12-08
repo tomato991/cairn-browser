@@ -990,7 +990,8 @@ export const TOOLS: McpTool[] = [
           type: "integer",
           minimum: 10,
           maximum: 60,
-          description: "Target capture frame rate for record_video (default 30).",
+          description:
+            "Target capture frame rate for record_video (default 30).",
         },
         includeAudio: {
           type: "boolean",
@@ -1011,6 +1012,7 @@ export const TOOLS: McpTool[] = [
           type: "string",
           enum: [
             "set_layout",
+            "set_hud",
             "load_scene_preset",
             "load_glb_base64",
             "load_glb_path",
@@ -1025,6 +1027,11 @@ export const TOOLS: McpTool[] = [
           type: "string",
           enum: ["single", "split-arena"],
           description: "Viewport layout mode for studio_action set_layout.",
+        },
+        visible: {
+          type: "boolean",
+          description:
+            "Show or hide studio HUD chrome for studio_action set_hud (default false).",
         },
         preset: {
           type: "string",
@@ -1044,7 +1051,8 @@ export const TOOLS: McpTool[] = [
         },
         label: {
           type: "string",
-          description: "Display label for an imported GLB model in studio_action.",
+          description:
+            "Display label for an imported GLB model in studio_action.",
         },
         elapsedSec: {
           type: "number",

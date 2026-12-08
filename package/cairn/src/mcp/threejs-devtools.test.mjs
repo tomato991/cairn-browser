@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -808,10 +816,7 @@ test("threejs_devtools qa_audit passes on cairn-studio and detects GROUND_CLIP /
 
   // 2. External Three.js fallback: GROUND_CLIP + BLANK_FRAME detection with suggestedPatch
   const identity16 = Float32Array.from([
-    1, 0, 0, 0,
-    0, 1, 0, 0,
-    0, 0, 1, 0,
-    0, 0, 0, 1,
+    1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,
   ]);
   const externalScene = {
     uuid: "ext-scene",
@@ -835,10 +840,7 @@ test("threejs_devtools qa_audit passes on cairn-studio and detects GROUND_CLIP /
         },
         matrixWorld: {
           elements: Float32Array.from([
-            1, 0, 0, 0,
-            0, 1, 0, 0,
-            0, 0, 1, 0,
-            0, -1, 0, 1,
+            1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1,
           ]),
         },
         children: [],
@@ -927,6 +929,8 @@ test("threejs_devtools studio_action drives arena ops, enforces load_glb_path ja
 
   for (const args of [
     { action: "studio_action", studioOp: "set_layout", layout: "split-arena" },
+    { action: "studio_action", studioOp: "set_hud", visible: false },
+    { action: "studio_action", studioOp: "set_hud", visible: true },
     {
       action: "studio_action",
       studioOp: "load_scene_preset",
@@ -951,9 +955,32 @@ test("threejs_devtools studio_action drives arena ops, enforces load_glb_path ja
     assert.equal(res.studioOp, args.studioOp);
   }
 
+  // set_hud defaults visible to false when omitted and rejects non-boolean values
+  const defaultHudRes = parseUntrustedPayload(
+    await runtime.call(
+      "threejs_devtools",
+      { action: "studio_action", studioOp: "set_hud" },
+      {},
+    ),
+  );
+  assert.equal(defaultHudRes.ok, true);
+  assert.equal(studioCalls.at(-1).studioOp, "set_hud");
+  assert.equal(studioCalls.at(-1).visible, false);
+
+  const badHudRes = await runtime.call(
+    "threejs_devtools",
+    { action: "studio_action", studioOp: "set_hud", visible: "false" },
+    {},
+  );
+  assert.equal(badHudRes.isError, true);
+  assert.match(badHudRes.text, /^\[EGO_INVALID_ARGUMENT\]/);
+
   // Valid load_glb_path from CAIRN_3D_EXPORT_ROOT converts .glb to base64
   const exportRoot = await mkdtemp(join(testStateDir, "exports-"));
-  const glbBytes = Buffer.from("glTF\x02\x00\x00\x00\x14\x00\x00\x00", "latin1");
+  const glbBytes = Buffer.from(
+    "glTF\x02\x00\x00\x00\x14\x00\x00\x00",
+    "latin1",
+  );
   const validGlb = join(exportRoot, "raijin.glb");
   await writeFile(validGlb, glbBytes);
   const prevExportRoot = process.env.CAIRN_3D_EXPORT_ROOT;
@@ -1041,7 +1068,11 @@ test("threejs_devtools record_video writes .webm inside runtimeStateDir, guards 
         recorder: {
           async start(opts) {
             recCalls.push({ op: "start", opts });
-            return { ok: true, mimeType: "video/webm;codecs=vp9,opus", hasAudioTrack: true };
+            return {
+              ok: true,
+              mimeType: "video/webm;codecs=vp9,opus",
+              hasAudioTrack: true,
+            };
           },
           async stop() {
             recCalls.push({ op: "stop" });
@@ -1078,7 +1109,12 @@ test("threejs_devtools record_video writes .webm inside runtimeStateDir, guards 
   const started = parseUntrustedPayload(
     await runtime.call(
       "threejs_devtools",
-      { action: "record_video", recordMode: "start", fps: 30, durationMs: 2000 },
+      {
+        action: "record_video",
+        recordMode: "start",
+        fps: 30,
+        durationMs: 2000,
+      },
       {},
     ),
   );
@@ -1250,7 +1286,9 @@ test("threejs_devtools record_video writes .webm inside runtimeStateDir, guards 
       if (forceMrError && this.onerror) {
         this.onerror({ error: new Error("encoder failure") });
       } else if (this.ondataavailable) {
-        this.ondataavailable({ data: { size: bigChunk.byteLength, chunk: bigChunk } });
+        this.ondataavailable({
+          data: { size: bigChunk.byteLength, chunk: bigChunk },
+        });
       }
     }
     stop() {
@@ -1263,7 +1301,10 @@ test("threejs_devtools record_video writes .webm inside runtimeStateDir, guards 
       this.buf = parts[0]?.chunk ?? new Uint8Array(0);
     }
     async arrayBuffer() {
-      return this.buf.buffer.slice(this.buf.byteOffset, this.buf.byteOffset + this.buf.byteLength);
+      return this.buf.buffer.slice(
+        this.buf.byteOffset,
+        this.buf.byteOffset + this.buf.byteLength,
+      );
     }
   }
   const fallbackCanvas = {
@@ -1285,7 +1326,12 @@ test("threejs_devtools record_video writes .webm inside runtimeStateDir, guards 
   const fbOk = parseUntrustedPayload(
     await fbRt.call(
       "threejs_devtools",
-      { action: "record_video", recordMode: "record_timeline", durationMs: 250, includeAudio: false },
+      {
+        action: "record_video",
+        recordMode: "record_timeline",
+        durationMs: 250,
+        includeAudio: false,
+      },
       {},
     ),
   );
@@ -1295,7 +1341,12 @@ test("threejs_devtools record_video writes .webm inside runtimeStateDir, guards 
   forceMrError = true;
   const fbErrRes = await fbRt.call(
     "threejs_devtools",
-    { action: "record_video", recordMode: "record_timeline", durationMs: 250, includeAudio: false },
+    {
+      action: "record_video",
+      recordMode: "record_timeline",
+      durationMs: 250,
+      includeAudio: false,
+    },
     {},
   );
   assert.equal(fbErrRes.isError, true);

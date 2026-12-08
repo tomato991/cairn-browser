@@ -135,6 +135,7 @@ export interface QaAuditResult {
 export interface StudioActionParams {
   studioOp:
     | "set_layout"
+    | "set_hud"
     | "load_scene_preset"
     | "load_glb_base64"
     | "deploy_battle"
@@ -142,6 +143,7 @@ export interface StudioActionParams {
     | "set_timers"
     | "get_status";
   layout?: "single" | "split-arena";
+  visible?: boolean;
   preset?: "default" | "urban-cyberpunk";
   glbBase64?: string;
   label?: string;
@@ -2312,6 +2314,7 @@ function createStudioController(): CairnThreeDevToolsV1 {
   }
 
   let layoutMode: "single" | "split-arena" = "single";
+  let hudVisible = true;
   let globalWireframe = false;
   let dirty = false;
   let rafId = 0;
@@ -2772,6 +2775,35 @@ function createStudioController(): CairnThreeDevToolsV1 {
     btn?.setAttribute("aria-pressed", String(nextLayout === "split-arena"));
     if (leftTimerEl) {
       leftTimerEl.hidden = nextLayout !== "split-arena" && !battleActive;
+    }
+    syncCanvasSize(canvas);
+    syncCanvasSize(previewCanvas);
+    renderFrame();
+  };
+
+  const setHudVisible = (visible: boolean): void => {
+    hudVisible = visible;
+    const hudHidden = visible ? "false" : "true";
+    if (typeof document !== "undefined" && document.body) {
+      if (document.body.dataset) {
+        document.body.dataset.hudHidden = hudHidden;
+      } else {
+        document.body.setAttribute?.("data-hud-hidden", hudHidden);
+      }
+    }
+    if (workspaceMain) {
+      if (workspaceMain.dataset) {
+        workspaceMain.dataset.hudHidden = hudHidden;
+      } else {
+        workspaceMain.setAttribute?.("data-hud-hidden", hudHidden);
+      }
+    }
+    if (viewportStage) {
+      if (viewportStage.dataset) {
+        viewportStage.dataset.hudHidden = hudHidden;
+      } else {
+        viewportStage.setAttribute("data-hud-hidden", hudHidden);
+      }
     }
     syncCanvasSize(canvas);
     syncCanvasSize(previewCanvas);
@@ -5089,6 +5121,14 @@ function createStudioController(): CairnThreeDevToolsV1 {
           setArenaLayout(params.layout);
           return { ok: true, layout: layoutMode };
         }
+        case "set_hud": {
+          if (params.visible !== undefined && typeof params.visible !== "boolean") {
+            return { ok: false, error: "set_hud requires boolean visible" };
+          }
+          const visible = Boolean(params.visible);
+          setHudVisible(visible);
+          return { ok: true, hudVisible };
+        }
         case "load_scene_preset": {
           if (params.preset !== "default" && params.preset !== "urban-cyberpunk") {
             return { ok: false, error: `Unknown preset: ${String(params.preset)}` };
@@ -5151,6 +5191,7 @@ function createStudioController(): CairnThreeDevToolsV1 {
           return {
             ok: true,
             layout: layoutMode,
+            hudVisible,
             preset: activePreset,
             hasImportedGlb: importedGlb !== null,
             glbLabel: importedLabel,

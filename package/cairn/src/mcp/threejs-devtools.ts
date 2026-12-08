@@ -1,7 +1,24 @@
 import { execFile } from "node:child_process";
 import { constants as fsConstants } from "node:fs";
-import { lstat, mkdir, open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
-import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
+import {
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  stat,
+} from "node:fs/promises";
+import {
+  basename,
+  dirname,
+  extname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+} from "node:path";
 import { promisify } from "node:util";
 
 import { runtimeStateDir } from "../env.js";
@@ -45,7 +62,8 @@ const INLINE_SCREENSHOT_LIMIT = 1024 * 1024;
 const MAX_GLB_BYTES = 32 * 1024 * 1024;
 const MAX_GLB_BASE64_LEN = Math.ceil(MAX_GLB_BYTES / 3) * 4 + 16;
 const MAX_RECORD_VIDEO_BYTES = 64 * 1024 * 1024;
-const MAX_RECORD_VIDEO_BASE64_LEN = Math.ceil(MAX_RECORD_VIDEO_BYTES / 3) * 4 + 16;
+const MAX_RECORD_VIDEO_BASE64_LEN =
+  Math.ceil(MAX_RECORD_VIDEO_BYTES / 3) * 4 + 16;
 const DEFAULT_RECORD_DURATION_MS = 4000;
 const MIN_RECORD_DURATION_MS = 250;
 const MAX_RECORD_DURATION_MS = 30000;
@@ -55,6 +73,7 @@ const MAX_RECORD_FPS = 60;
 const FFMPEG_TIMEOUT_MS = 25000;
 const STUDIO_OPS = new Set([
   "set_layout",
+  "set_hud",
   "load_scene_preset",
   "load_glb_base64",
   "load_glb_path",
@@ -1551,7 +1570,11 @@ async function resolveSafeJailedPath(
   mustExist: boolean,
   failure: ThreejsDevtoolsContext["failure"],
 ): Promise<{ path?: string; error?: ThreejsToolCallResult }> {
-  if (typeof rawPath !== "string" || rawPath.length === 0 || rawPath.length > 1024) {
+  if (
+    typeof rawPath !== "string" ||
+    rawPath.length === 0 ||
+    rawPath.length > 1024
+  ) {
     return {
       error: failure(
         "EGO_INVALID_ARGUMENT",
@@ -1567,7 +1590,10 @@ async function resolveSafeJailedPath(
   const rawSegments = rawPath.split(/[\\/]/);
   if (rawSegments.includes("..")) {
     return {
-      error: failure("EGO_INVALID_ARGUMENT", "path traversal (..) is not allowed"),
+      error: failure(
+        "EGO_INVALID_ARGUMENT",
+        "path traversal (..) is not allowed",
+      ),
     };
   }
   const ext = extname(rawPath).toLowerCase();
@@ -1600,9 +1626,17 @@ async function resolveSafeJailedPath(
     const relFromAbs = relative(absRoot, candidate);
     const relFromReal = relative(realRoot, candidate);
     let rel: string | null = null;
-    if (relFromReal && !relFromReal.startsWith("..") && !isAbsolute(relFromReal)) {
+    if (
+      relFromReal &&
+      !relFromReal.startsWith("..") &&
+      !isAbsolute(relFromReal)
+    ) {
       rel = relFromReal;
-    } else if (relFromAbs && !relFromAbs.startsWith("..") && !isAbsolute(relFromAbs)) {
+    } else if (
+      relFromAbs &&
+      !relFromAbs.startsWith("..") &&
+      !isAbsolute(relFromAbs)
+    ) {
       rel = relFromAbs;
     }
     if (!rel) continue;
@@ -1627,14 +1661,20 @@ async function resolveSafeJailedPath(
           break;
         }
         return {
-          error: failure("EGO_INVALID_ARGUMENT", `cannot inspect path: ${err?.message ?? err}`),
+          error: failure(
+            "EGO_INVALID_ARGUMENT",
+            `cannot inspect path: ${err?.message ?? err}`,
+          ),
         };
       }
     }
 
     if (symlinkBlocked) {
       return {
-        error: failure("EGO_INVALID_ARGUMENT", "symbolic links are not permitted in jailed path"),
+        error: failure(
+          "EGO_INVALID_ARGUMENT",
+          "symbolic links are not permitted in jailed path",
+        ),
       };
     }
     if (mustExist) {
@@ -1646,7 +1686,10 @@ async function resolveSafeJailedPath(
       const finalRel = relative(realRoot, realFile);
       if (!finalRel || finalRel.startsWith("..") || isAbsolute(finalRel)) {
         return {
-          error: failure("EGO_INVALID_ARGUMENT", "resolved file escapes allowed root"),
+          error: failure(
+            "EGO_INVALID_ARGUMENT",
+            "resolved file escapes allowed root",
+          ),
         };
       }
       return { path: realFile };
@@ -1654,7 +1697,10 @@ async function resolveSafeJailedPath(
 
     if (!missing && lastStat && lastStat.isDirectory()) {
       return {
-        error: failure("EGO_INVALID_ARGUMENT", "outputPath must be a file path, not a directory"),
+        error: failure(
+          "EGO_INVALID_ARGUMENT",
+          "outputPath must be a file path, not a directory",
+        ),
       };
     }
     return { path: join(realRoot, ...parts) };
@@ -1673,7 +1719,10 @@ async function resolveSafeJailedPath(
 async function validateStudioAction(
   args: Record<string, unknown>,
   failure: ThreejsDevtoolsContext["failure"],
-): Promise<{ studioArgs?: Record<string, unknown>; error?: ThreejsToolCallResult }> {
+): Promise<{
+  studioArgs?: Record<string, unknown>;
+  error?: ThreejsToolCallResult;
+}> {
   const studioOp = args.studioOp;
   if (typeof studioOp !== "string" || !STUDIO_OPS.has(studioOp)) {
     return {
@@ -1694,6 +1743,23 @@ async function validateStudioAction(
       };
     }
     return { studioArgs: { studioOp, layout: args.layout } };
+  }
+
+  if (studioOp === "set_hud") {
+    if (args.visible !== undefined && typeof args.visible !== "boolean") {
+      return {
+        error: failure(
+          "EGO_INVALID_ARGUMENT",
+          "studio_action set_hud requires boolean visible",
+        ),
+      };
+    }
+    return {
+      studioArgs: {
+        studioOp,
+        visible: args.visible === undefined ? false : args.visible,
+      },
+    };
   }
 
   if (studioOp === "load_scene_preset") {
@@ -1722,7 +1788,9 @@ async function validateStudioAction(
       };
     }
     if (args.label !== undefined && typeof args.label !== "string") {
-      return { error: failure("EGO_INVALID_ARGUMENT", "label must be a string") };
+      return {
+        error: failure("EGO_INVALID_ARGUMENT", "label must be a string"),
+      };
     }
     if (
       args.elapsedSec !== undefined &&
@@ -1730,21 +1798,29 @@ async function validateStudioAction(
         !Number.isFinite(args.elapsedSec) ||
         args.elapsedSec < 0)
     ) {
-      return { error: failure("EGO_INVALID_ARGUMENT", "elapsedSec must be >= 0") };
+      return {
+        error: failure("EGO_INVALID_ARGUMENT", "elapsedSec must be >= 0"),
+      };
     }
     return {
       studioArgs: {
         studioOp,
         glbBase64: args.glbBase64,
-        ...(typeof args.label === "string" ? { label: clampString(args.label) } : {}),
-        ...(typeof args.elapsedSec === "number" ? { elapsedSec: args.elapsedSec } : {}),
+        ...(typeof args.label === "string"
+          ? { label: clampString(args.label) }
+          : {}),
+        ...(typeof args.elapsedSec === "number"
+          ? { elapsedSec: args.elapsedSec }
+          : {}),
       },
     };
   }
 
   if (studioOp === "load_glb_path") {
     if (args.label !== undefined && typeof args.label !== "string") {
-      return { error: failure("EGO_INVALID_ARGUMENT", "label must be a string") };
+      return {
+        error: failure("EGO_INVALID_ARGUMENT", "label must be a string"),
+      };
     }
     if (
       args.elapsedSec !== undefined &&
@@ -1752,7 +1828,9 @@ async function validateStudioAction(
         !Number.isFinite(args.elapsedSec) ||
         args.elapsedSec < 0)
     ) {
-      return { error: failure("EGO_INVALID_ARGUMENT", "elapsedSec must be >= 0") };
+      return {
+        error: failure("EGO_INVALID_ARGUMENT", "elapsedSec must be >= 0"),
+      };
     }
     const allowedRoots = [runtimeStateDir()];
     if (process.env.CAIRN_3D_EXPORT_ROOT) {
@@ -1793,7 +1871,9 @@ async function validateStudioAction(
         label: clampString(
           typeof args.label === "string" ? args.label : basename(pathRes.path),
         ),
-        ...(typeof args.elapsedSec === "number" ? { elapsedSec: args.elapsedSec } : {}),
+        ...(typeof args.elapsedSec === "number"
+          ? { elapsedSec: args.elapsedSec }
+          : {}),
       },
     };
   }
@@ -1817,26 +1897,42 @@ async function validateStudioAction(
   if (studioOp === "set_timers") {
     const out: Record<string, unknown> = { studioOp };
     if (args.leftSec !== undefined) {
-      if (typeof args.leftSec !== "number" || !Number.isFinite(args.leftSec) || args.leftSec < 0) {
-        return { error: failure("EGO_INVALID_ARGUMENT", "leftSec must be >= 0") };
+      if (
+        typeof args.leftSec !== "number" ||
+        !Number.isFinite(args.leftSec) ||
+        args.leftSec < 0
+      ) {
+        return {
+          error: failure("EGO_INVALID_ARGUMENT", "leftSec must be >= 0"),
+        };
       }
       out.leftSec = args.leftSec;
     }
     if (args.rightSec !== undefined) {
-      if (typeof args.rightSec !== "number" || !Number.isFinite(args.rightSec) || args.rightSec < 0) {
-        return { error: failure("EGO_INVALID_ARGUMENT", "rightSec must be >= 0") };
+      if (
+        typeof args.rightSec !== "number" ||
+        !Number.isFinite(args.rightSec) ||
+        args.rightSec < 0
+      ) {
+        return {
+          error: failure("EGO_INVALID_ARGUMENT", "rightSec must be >= 0"),
+        };
       }
       out.rightSec = args.rightSec;
     }
     if (args.leftLabel !== undefined) {
       if (typeof args.leftLabel !== "string") {
-        return { error: failure("EGO_INVALID_ARGUMENT", "leftLabel must be a string") };
+        return {
+          error: failure("EGO_INVALID_ARGUMENT", "leftLabel must be a string"),
+        };
       }
       out.leftLabel = clampString(args.leftLabel);
     }
     if (args.rightLabel !== undefined) {
       if (typeof args.rightLabel !== "string") {
-        return { error: failure("EGO_INVALID_ARGUMENT", "rightLabel must be a string") };
+        return {
+          error: failure("EGO_INVALID_ARGUMENT", "rightLabel must be a string"),
+        };
       }
       out.rightLabel = clampString(args.rightLabel);
     }
@@ -1944,7 +2040,10 @@ async function validateRecordVideo(
       ),
     };
   }
-  if (args.includeAudio !== undefined && typeof args.includeAudio !== "boolean") {
+  if (
+    args.includeAudio !== undefined &&
+    typeof args.includeAudio !== "boolean"
+  ) {
     return {
       error: failure("EGO_INVALID_ARGUMENT", "includeAudio must be a boolean"),
     };
@@ -2013,7 +2112,12 @@ async function validateRecordVideo(
 async function remuxWebmToMp4(
   webmPath: string,
   mp4Path: string,
-): Promise<{ remuxed: boolean; mp4Path?: string; mp4Bytes?: number; remuxNote?: string }> {
+): Promise<{
+  remuxed: boolean;
+  mp4Path?: string;
+  mp4Bytes?: number;
+  remuxNote?: string;
+}> {
   const tmpMp4 = join(
     dirname(mp4Path),
     `.cairn_${process.pid}_${Date.now()}_${Math.random().toString(16).slice(2, 8)}.mp4`,
@@ -2294,7 +2398,8 @@ export async function handleThreejsDevtools(
       const startPayload = sanitizeJsonValue({
         ok: true,
         recordMode: "start",
-        mimeType: typeof raw.mimeType === "string" ? raw.mimeType : "video/webm",
+        mimeType:
+          typeof raw.mimeType === "string" ? raw.mimeType : "video/webm",
         hasAudioTrack: Boolean(raw.hasAudioTrack),
       });
       return ctx.untrusted(

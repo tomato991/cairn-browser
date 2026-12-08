@@ -310,6 +310,7 @@ test("3d-studio.js exposes v2 hooks, urban-cyberpunk qaAudit, GLB deploy/battle,
     children: [],
     options: [],
     style: {},
+    dataset: {},
     attrs: {},
     listeners: {},
     clientWidth: 1280,
@@ -411,7 +412,7 @@ test("3d-studio.js exposes v2 hooks, urban-cyberpunk qaAudit, GLB deploy/battle,
 
   const els = new Map();
   for (const id of [
-    "viewport-stage", "studio-viewport", "arena-preview-viewport", "webgl-fallback",
+    "studio-workspace", "viewport-stage", "studio-viewport", "arena-preview-viewport", "webgl-fallback",
     "renderer-badge", "scene-tree-list", "node-count-pill",
     "stat-calls", "stat-tris", "stat-draws", "stat-viewport",
     "mat-target-select", "mat-target-badge", "mat-color", "mat-emissive",
@@ -530,12 +531,14 @@ test("3d-studio.js exposes v2 hooks, urban-cyberpunk qaAudit, GLB deploy/battle,
   }
 
   const windowObj = { devicePixelRatio: 1, addEventListener() {} };
+  const bodyEl = makeEl("body");
   const rafQueue = new Map();
   let nextRafId = 1;
 
   vm.runInNewContext(studioJs, {
     window: windowObj,
     document: {
+      body: bodyEl,
       getElementById: (id) => els.get(id) ?? null,
       createElement: (tag) => {
         const el = makeEl(tag);
@@ -694,6 +697,34 @@ test("3d-studio.js exposes v2 hooks, urban-cyberpunk qaAudit, GLB deploy/battle,
   api.studioAction({ studioOp: "set_timers", leftSec: Number.NaN, leftLabel: "Battle" });
   assert.equal(els.get("arena-left-timer").textContent, "Battle · 0.0s");
 
+  // set_hud toggles HUD visibility, triggers canvas resize, and validates visible
+  const vpCanvas = els.get("studio-viewport");
+  vpCanvas.clientWidth = 1280;
+  vpCanvas.clientHeight = 704;
+  const hideHudRes = api.studioAction({ studioOp: "set_hud", visible: false });
+  assert.equal(hideHudRes.ok, true);
+  assert.equal(hideHudRes.hudVisible, false);
+  assert.equal(bodyEl.dataset.hudHidden, "true");
+  assert.equal(els.get("studio-workspace").dataset.hudHidden, "true");
+  assert.equal(els.get("viewport-stage").dataset.hudHidden, "true");
+  assert.equal(vpCanvas.width, 1280);
+  assert.equal(vpCanvas.height, 704);
+  assert.equal(api.studioAction({ studioOp: "get_status" }).hudVisible, false);
+
+  vpCanvas.clientWidth = 1280;
+  vpCanvas.clientHeight = 720;
+  const showHudRes = api.studioAction({ studioOp: "set_hud", visible: true });
+  assert.equal(showHudRes.ok, true);
+  assert.equal(showHudRes.hudVisible, true);
+  assert.equal(bodyEl.dataset.hudHidden, "false");
+  assert.equal(vpCanvas.height, 720);
+
+  const defaultHideRes = api.studioAction({ studioOp: "set_hud" });
+  assert.equal(defaultHideRes.ok, true);
+  assert.equal(defaultHideRes.hudVisible, false);
+  assert.equal(bodyEl.dataset.hudHidden, "true");
+  assert.equal(api.studioAction({ studioOp: "set_hud", visible: "bogus" }).ok, false);
+
   // Concurrent start() + immediate stop() during AudioContext.resume() aborts cleanly
   const startPromise = api.recorder.start({ fps: 30, includeAudio: true });
   const abortStop = await api.recorder.stop();
@@ -719,6 +750,11 @@ test("split-arena 640x660 layout collapses sidebars, preserves 1:1 aspect in rec
   const studioJs = await readFile(join(pkgRoot, "dist", "studio", "3d-studio.js"), "utf8");
 
   assert.match(css, /\[data-layout="split-arena"\][\s\S]*\.studio-sidebar[\s\S]*display:\s*none/);
+  assert.match(
+    css,
+    /body\[data-hud-hidden="true"\][\s\S]*\.studio-toolbar[\s\S]*\.studio-sidebar[\s\S]*\.viewport-hud-bottom[\s\S]*\.arena-hud-badge[\s\S]*\.hud-pill[\s\S]*display:\s*none\s*!important/,
+  );
+  assert.match(css, /body\[data-hud-hidden="true"\]\s*\.viewport-stage[\s\S]*width:\s*100vw[\s\S]*height:\s*100vh/);
   assert.ok(html.includes('id="studio-workspace"'));
   assert.ok(html.includes("Blender GLB · 0.0s"));
 
@@ -734,6 +770,7 @@ test("split-arena 640x660 layout collapses sidebars, preserves 1:1 aspect in rec
     children: [],
     options: [],
     style: {},
+    dataset: {},
     attrs: {},
     listeners: {},
     clientWidth: 1280,
