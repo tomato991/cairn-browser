@@ -232,7 +232,6 @@ test("renderH3Storyboard invokes exact fl2va-pika-6step CLI argv, sets chain:fal
     assert.deepEqual(seenStoryboards[0], {
       shots: [
         {
-          name: "intro_pan",
           prompt: "Slow crane push over neon mecha hangar",
           frames: 96,
           seed: 42,

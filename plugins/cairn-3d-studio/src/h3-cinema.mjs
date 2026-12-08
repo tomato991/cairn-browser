@@ -285,7 +285,8 @@ function normalizeShot(shot, index, realRoot) {
   }
 
   const normalized = { prompt, frames };
-  if (name !== undefined) normalized.name = name;
+  // tela v0.5.16 strictly rejects unknown shot JSON keys (e.g. "name"); validate `name` for MCP callers but omit from tela payload.
+  void name;
   if (seed !== undefined) normalized.seed = seed;
   // INVARIANT: disable cross-cut latent chaining whenever a keyframe is pinned.
   if (firstFrame !== undefined) {
