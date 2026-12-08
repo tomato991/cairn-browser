@@ -159,6 +159,15 @@ Cairn 不是又一个页面自动化封装库，而是一个常驻 Linux 宿主�
 | **Lightpanda `1.0.6`** | 4/5 (80%) | 20 | 9,721 / 10,054<br><sub>9,721 + 333</sub> | 1,342.25 ms | 11,896.06 ms | 13,242.62 ms | `shadow-dom-form` 失败 |
 | **chrome-devtools-mcp `1.15.0`** | 2/5 (40%) | 22 | 9,572 / 9,852<br><sub>9,572 + 280</sub> | 2,757.64 ms | 10,606.05 ms | 13,367.49 ms | `spa-catalog-filter`、`cart-checkout-flow`、`shadow-dom-form` 失败 |
 
+### 表 5 · 外部 Agent CLI 端到端实测（已安装 `cairn 1.8.0` `.deb`，`2026-12-08`）
+
+<sub>外部 Agent CLI 在独立 `Xvfb` 虚拟显示与临时状态目录中调用已安装的 `/usr/bin/cairn`（`1.8.0`，原生 `cairn-shell`），使用每次随机生成的防幻觉动态令牌夹具验证核心能力（CLI/自检、双窗级联/`--focus`/冲突参数退出码 `2`/`theme aurora`、真实 Chromium JS + 表单 `POST /api/verify` + 表格过滤求和、`17` 项 MCP 工具发现、`0` 残留关闭；Kimi 额外增加了实时 Tier-2 `page.snapshot()` 隐蔽注入探针）。</sub>
+
+| 外部 CLI 与模型 | 核心 14 项 | 扩展总计 | 步数 / 工具调用 | Token 消耗（`输入 [未缓存 + 缓存命中]` + `输出`） | 耗时 | 实测结论与诚实发现 |
+| :--- | :---: | :---: | :---: | :--- | ---: | :--- |
+| **Kimi CLI `2.9.0`**<br><sub>`deepseek/deepseek-v4.1-flash-1017`</sub> | **`14/14`**<br><sub>100%</sub> | **`15/16`**<br><sub>93.8%</sub> | 20 步<br><sub>29 次 Bash 调用</sub> | `786,013` `[71,261 + 714,752]` + `7,940`<br><sub>总计 `793,953` · 缓存命中率 `90.9%`</sub> | **71.2 s** 对话轮次<br><sub>74.1 s CLI · 54.5 s LLM</sub> | CLI/自检（`19 ok/1 warn/0 fail`）、双窗级联、JS/表单 `POST`、目录求和（`495`）、`17` 项 MCP 与零残留全通过；额外探测发现实时 Tier-2 AXTree 快照仍保留 `opacity:0.001` 隐藏文本（`1/3` 漏出，`font-size:0` 与离屏均已剥离），并指出 SDK 参数细节 |
+| **OpenCode `1.19.2`**<br><sub>`opencode/deepseek-v4.1-flash-free`</sub> | **`14/14`**<br><sub>100%</sub> | `14/14`<br><sub>100%</sub> | `--pure --auto`<br><sub>单次隔离运行</sub> | — *（CLI 未输出底层 Token 明细）* | **96.3 s**<br><sub>CLI 总耗时</sub> | 核心 14 项全通过（`Chrome/156.0.8078.109` 遍历 `/`、`/form`、`/catalog` + `POST /api/verify`，`17` 项 MCP，零残留）；顺带复现 `EGO_LINUX_STATE_DIR` 弃用提示建议改用 `CAIRN_LINUX_STATE_DIR` |
+
 #### 诚实公平性与方法论披露
 
 1. **`browser-use 0.9.0` 与 `Tabbit 1.0` 排除边界**：`browser-use 0.9.0` 在当前测试环境中因本地未安装/适配器探针不可用记录为 `status: "skipped"`，绝不用任何合成数据替代；**Tabbit Browser（`1.0`）** 为闭源桌面 GUI 浏览器，无 Linux 无头 CLI 适配器，仅在表 0 按公开规格对比（`N/A`）。
@@ -168,6 +177,7 @@ Cairn 不是又一个页面自动化封装库，而是一个常驻 Linux 宿主�
    - **RSS 与隔离性**：表 1 记录全栈进程树峰值 RSS（含 Cairn 常驻 Chrome 实例 `1,781.96 MB`），表 2 记录独立内核进程 RSS（Tier-0 `93.80 MB`、Tier-1 进程池 `229.13 MB` 3 进程、Tier-1 线程池 **`154.59 MB`** 单进程且 `c8` 并发降至 `289.43 MB`）。Stagehand、Lightpanda 与 `@playwright/mcp` 在表 1 均运行于非隔离上下文（`isolated: false`），且隐蔽注入仅拦截 `3/6 (50%)`（漏过 `vec-opacity-near-zero`、`vec-font-zero`、`vec-offscreen-left`）。
 3. **表 3 控制面边界口径**：表 3 为 Cairn `v1.8.0` 宿主机安全子系统的实测微基准；竞品为页面/MCP 级自动化库，将多租户空间隔离、加密会话存储与跨端命令行防火墙交由外部基础设施处理，故诚实标注为 `Audited Boundary (N/A)` 而非测试失败。
 4. **Vision CUA 像素传输脚注**：Chromium `1280x720` PNG 仅截图与传输一项即达 `p50=83.08 ms`（`110,361` PNG 字节 / `147,148` Base64 字节），在尚未进入 VLM 推理与点击前已消耗 **`1,105` OpenAI high-detail tokens/步** 或 **`1,229` Anthropic tokens/步**。
+5. **表 5 外部 Agent CLI 实测边界与实时 Tier-2 隐蔽注入发现**：表 5 均在取消本机 HTTP 代理后直连模型端点，于已安装 `/usr/bin/cairn`（`1.8.0`）上使用不可预测随机令牌实测。Kimi（`deepseek/deepseek-v4.1-flash-1017`）在 `/covert` 探针中发现：真实 Tier-2 `cairn-shell` Chrome 的 `page.snapshot()` AXTree 虽已剥离 `font-size:0px` 与离屏（`left:-9999px`）文本，但 `opacity:0.001` 节点文本仍出现在快照树中（`1/3` 漏出，区别于表 1 `sanitizeCovert` 的 `6/6` 拦截率）；同时如实记录了三处工程细节：`task.finish({})` 需传配置对象、`page.waitForFunction(fn, undefined, opts)` 需显式传 `undefined` 占位、`cairn doctor --json` 将 `mode=native` 嵌套于 `shell-runtime` 详情中。
 
 ---
 
