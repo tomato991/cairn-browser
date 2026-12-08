@@ -1,16 +1,17 @@
 <div align="center">
 
-<img src="docs/assets/cairn-hero-architecture.svg" alt="Cairn v1.3.0 Architecture" width="100%" />
+<img src="docs/assets/cairn-hero-architecture.svg" alt="Cairn v1.9.0 Architecture" width="100%" />
 
 # Cairn
 
 **Нативный для Linux мульти-ядерный браузер для ИИ-агентов и Chrome/CDP-хост, совместимый с harness `ego-browser`.**
 
-Cairn объединяет движки без Chrome (`FastHttpDomEngine`) и изолированные SPA-ядра (`WorkerSpaEngine`) с постоянным Chrome/CDP, `RemoteCdp`, `FirefoxBiDi` и внешними процессами `ExternalProc` — предоставляя пространства `TaskSpace`, инкрементальные `diff`-снимки, спекулятивный CoW `fork()` с `HostWriteBarrier`, самовосстанавливающиеся причинные плейбуки (`CausalPlaybookStoreV2`) и MCP-сервер с 17 инструментами.
+Cairn объединяет движки без Chrome (`FastHttpDomEngine`) и изолированные SPA-ядра (`WorkerSpaEngine`: `process` / опциональный `thread`) с нативной оболочкой `cairn-shell` на базе Castlabs Electron, постоянным Chrome/CDP, `RemoteCdp`, `FirefoxBiDi` и внешними процессами `ExternalProc` — предоставляя эластичную изоляцию `Profile × Space`, инкрементальные `diff`-снимки, спекулятивный CoW `fork()` с `HostWriteBarrier`, самовосстанавливающиеся причинные плейбуки (`CausalPlaybookStoreV2`), контур автоматизации (`record`/`schedule`/`teleport`/`archive`/`export`) и MCP-сервер с 17 инструментами при строго **1 runtime-зависимости (`acorn`)**.
 
-[![Version v1.3.0](https://img.shields.io/badge/version-v1.3.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
-[![Live Bench 25/32 PASS](https://img.shields.io/badge/live_bench-25%2F32_PASS-34D399?style=flat-square&labelColor=0B0F19)](package/cairn/scripts/bench/README.md)
+[![Version v1.9.0](https://img.shields.io/badge/version-v1.9.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
+[![Matrix 5/5 4B | 6/6 Covert](https://img.shields.io/badge/matrix_bench-5%2F5_4B_%7C_6%2F6_Covert-34D399?style=flat-square&labelColor=0B0F19)](#подтверждённые-бенчмарки-и-e2e-аудит-внешних-клиентов-cli)
 [![MCP 17 Tools](https://img.shields.io/badge/MCP-17_Tools-38BDF8?style=flat-square&labelColor=0B0F19)](docs/mcp.md)
+[![Runtime Deps: 1 (acorn)](https://img.shields.io/badge/runtime_deps-1_(acorn)-2DD4BF?style=flat-square&labelColor=0B0F19)](package/cairn/package.json)
 [![Linux x86_64 | Node >=22](https://img.shields.io/badge/platform-Linux_x86__64_%7C_Node_%3E%3D22-A78BFA?style=flat-square&labelColor=0B0F19)](docs/release.md)
 [![MIT License](https://img.shields.io/badge/license-MIT-F5B041?style=flat-square&labelColor=0B0F19)](LICENSE)
 
@@ -26,7 +27,7 @@ Cairn объединяет движки без Chrome (`FastHttpDomEngine`) и �
   <b>Русский</b>
 </p>
 
-[Почему Cairn](#почему-нативный-cdpdom--agent-os-быстрее-computer-use) · [4-уровневая архитектура](#4-уровневая-гибридная-архитектура-и-усиление-v130) · [Бенчмарки](#подтверждённые-бенчмарки-v130) · [Установка и запуск](#реальная-установка-и-использование-в-linux) · [Безопасность](#безопасность-ноль-телеметрии-и-совместимость)
+[Почему Cairn](#почему-нативный-cdpdom--agent-os-быстрее-computer-use) · [Архитектура и новинки v1.9.0](#4-уровневая-гибридная-архитектура-и-ключевые-улучшения-v190) · [Бенчмарки и Table 5](#подтверждённые-бенчмарки-и-e2e-аудит-внешних-клиентов-cli) · [Установка и запуск](#установка-и-использование-в-linux) · [Безопасность](#безопасность-ноль-телеметрии-и-совместимость)
 
 </div>
 
@@ -42,81 +43,95 @@ Cairn объединяет движки без Chrome (`FastHttpDomEngine`) и �
 
 Скриншотные агенты («Computer Use») тратят **`2 000–8 000 мс`** на каждый шаг на рендеринг пикселей, передачу изображений в LLM и угадывание координат клика. Cairn работает напрямую со структурированным деревом **Accessibility / DOM / Network** и компилирует повторяющиеся сценарии в детерминированные HTTP-плейбуки:
 
-- **На порядки выше скорость**: парсинг Tier-0 за **`1,17–3,62 мс`** (`276–852 стр./с`), стабилизация SPA `Quiescence` за **`82,07 мс`** (`p50`) и воспроизведение плейбука за **`1,34 мс`** (`p50`, ускорение **`88,54x`** на горячем кэше и **`32,58x`** амортизированное на 100 запусках).
+- **На порядки выше скорость**: тёплая навигация Tier-0 за **`1,16 мс`** `p50` (**`469,75x`** быстрее Chromium; холодная **`2,50 мс`** / **`228,71x`**), тёплый Tier-1 Process **`56,34 мс`** `p50` (холодный **`59,25 мс`** / **`9,65x`**), воспроизведение плейбука **`1,34 мс`** (`p50`, ускорение **`88,54x`** на горячем кэше и **`32,58x`** амортизированное на 100 запусках).
 - **Кратная экономия токенов и шагов**: **`87,96%`** экономии токенов за 100 запусков (`59 196` сохранённых токенов, снижение с `673` до `68,96` токенов/запуск). В 6-сценарном бенчмарке Agent-OS (`bench:agent`) число ходов снижается в **`3,67x`** (`33 -> 9`), `tokens_v1` — в **`10,04x`** (`110 045 -> 10 965`), а композитный индекс эффективности достигает **`36,85x`**.
-- **Спекулятивный CoW `fork()` + `HostWriteBarrier`**: клонирует изолированную VM-ветку за **`1,26 мс` `p50`** (`3,098 мс` `p95`), пока `HostWriteBarrier` перехватывает неидемпотентные запросы (`POST`/`PUT`/`PATCH`/`DELETE`), гарантируя **`0` случайных отправок на origin** при откате (`fork_discard`) и воспроизведение с `HttpOnly`-куки при фиксации (`fork_commit`).
+- **Спекулятивный CoW `fork()` + `HostWriteBarrier`**: клонирует изолированную VM-ветку за **`1,27 мс` `p50`** (**`0,96 мс`** в режиме `thread`), пока `HostWriteBarrier` перехватывает неидемпотентные запросы (`POST`/`PUT`/`PATCH`/`DELETE`), гарантируя **`0` случайных отправок на origin** при откате (`fork_discard`) и воспроизведение с `HttpOnly`-куки при фиксации (`fork_commit`).
 - **Самовосстанавливающиеся причинные плейбуки (`CausalPlaybookStoreV2`)**: автоматически распознаёт `401`/`403`/`410` или дрейф схемы (`schema_drift`) и перезаписывает план (`125,2 мс` при `401` на 51-м запуске; `132,3 мс` при 3 нарушениях схемы), соблюдая хранение `0o700`/`0o600` без открытых секретов.
 
 ---
 
-## 4-уровневая гибридная архитектура и усиление `v1.3.0`
+## 4-уровневая гибридная архитектура и ключевые улучшения `v1.9.0`
 
 `HybridEngineRouter` направляет каждый переход к самому лёгкому движку и при необходимости повышает уровень с сохранением состояния через `PortableSessionBundle` (`HttpOnly`-куки, `localStorage`/`sessionStorage`, DOM-черновик и манифест `TaintBit`):
 
-| Уровень / Движок | ID | Механизм и усиление `v1.3.0` | Когда выбирается |
+| Уровень / Движок | ID | Механизм и усиления | Когда выбирается |
 | :--- | :--- | :--- | :--- |
-| **Уровень 0** (`FastHttpDomEngine`) | `fast-http` | HTTP/DOM-парсер без Chrome (`1,17–3,62 мс`). Агностическое обнаружение **HTTP-200 Bot / Cookie / Anubis-PoW заглушек** (`interstitial:bot_check`, `interstitial:js_pow_or_cookie_gate`), классифицирующее `codeberg-explore` и `kernel-git` как `waf_or_challenge` без обхода. | Статические страницы, SSR, JSON-LD, документация. |
-| **Уровень 1** (`WorkerSpaEngine`) | `worker-spa` | `child_process.fork` + `node:vm` + `Layout2D` AABB (`p50=4,00 мс`) + `Quiescence` (`p50=82,07 мс`) + CoW `fork()` и `HostWriteBarrier`. Выявляет **пустой DOM после quiescence** и автоматически повышает до Уровня 2 (`0` ложных `empty_dom`). | Гидратируемые SPA, формы, виртуальные списки и спекулятивные ветки. |
-| **Уровень 2 Нативный** (`ChromeCdpEngine` / `RemoteCdpEngine` / `FirefoxBiDiEngine`) | `chrome-cdp`, `remote-cdp`, `firefox-bidi` | Постоянный Linux Chrome через `--remote-debugging-pipe` (без TCP-порта), беззависимый RFC 6455 WebSocket (`remote-cdp`) и `FirefoxBiDiEngine` (Firefox `136+`) с изоляцией `storageKey` (`userContext` + `sourceOrigin`). | WebGL, сложные редакторы, OOPIF, скриншоты, авторизация или эскалация после `empty_dom` (напр. `crates-serde`). |
+| **Уровень 0** (`FastHttpDomEngine`) | `fast-http` | HTTP/DOM-парсер без Chrome (тёплый `1,16 мс` `p50`). Агностическое обнаружение **HTTP-200 Bot / Cookie / Anubis-PoW заглушек** (`interstitial:bot_check`, `interstitial:js_pow_or_cookie_gate`), классифицирующее их как `waf_or_challenge` без обхода. | Статические страницы, SSR, JSON-LD, документация. |
+| **Уровень 1** (`WorkerSpaEngine`) | `worker-spa` | `child_process.fork` (по умолчанию) или опциональный `isolationMode: "thread"` + `node:vm` + пространственная сетка `Layout2D` (`0,752 мс` `p50`) + причинная стабилизация `Quiescence` без холостых пауз + CoW `fork()` и `HostWriteBarrier`. | Гидратируемые SPA, формы, виртуальные списки и спекулятивные ветки. |
+| **Уровень 2 Нативный** (`cairn-shell` / `ChromeCdpEngine` / `RemoteCdpEngine` / `FirefoxBiDiEngine`) | `cairn-shell`, `chrome-cdp`, `remote-cdp`, `firefox-bidi` | Нативная оболочка **`cairn-shell`** на базе Castlabs Electron, постоянный Linux Chrome через `--remote-debugging-pipe` (без TCP-порта), беззависимый RFC 6455 WebSocket (`remote-cdp`) и `FirefoxBiDiEngine` (Firefox `136+`) с изоляцией `storageKey`. | WebGL, сложные редакторы, OOPIF, скриншоты, авторизация или эскалация после `empty_dom`. |
 | **Уровень 2 IPC** (`ExternalProcEngine`) | `external-proc` | Внешний протокол NDJSON `cairn-ext-v1` через `stdio` или Unix-сокет с очищенным окружением и watchdog. | Изоляция сторонних движков и лицензионный барьер. |
 
-### Ключевые улучшения `v1.3.0`
+### Ключевые улучшения `v1.9.0`
 
-- **Персистентные базовые линии diff (`DiffBaselineStore`)**: сохраняет базу инкрементальных снимков в `diff-baselines.json` (атомарная запись `0o600`, LRU `64` записи, TTL `24h`, лимит `2 МиБ`) между перезапусками хоста.
-- **Изоляция iframe и OOPIF по `frameId`**: привязывает diff-ключи и отпечатки восстановления (`stale-ref`) к `frameId:backendNodeId`, устраняя коллизии между однопроцессными iframe и OOPIF.
-- **Автосборка `.deb` в CI и 19 проверок `cairn doctor`**: автоматическая публикация `.deb`-пакетов и `SHA256SUMS` на GitHub Releases (`tomato991/cairn-browser`) и расширение `cairn doctor` до **19 проверок**.
+- **Нативный `cairn-shell` на Castlabs Electron и изоляция окон (`.deb` `126M`)**: по-оконная изоляция (`cairn open` с каскадом окон, `--new-window`, `--focus`, мгновенный откат `--engine=chrome` / `CAIRN_SHELL=chrome`), объединение процессов `--process-per-site`, профиль AppArmor 4.0 и оптимизация встроенного Node (`strip`), уменьшившая `.deb`-пакет до **`126M`** (`382 408 KB` после установки).
+- **`P0-1` Анти-инъекционный фильтр AXTree `opacity < 0.05` (Tier-2)**: единая пакетная CDP-проверка в `snapshot-ax.ts` отфильтровывает невидимые/почти прозрачные узлы (`effectiveOpacity < 0.05`, включая унаследованную прозрачность предков), сохраняя легитимные прозрачные интерактивные элементы `<input>`/`<button>` (отключается через `EGO_SNAPSHOT_OPACITY_FILTER=0`).
+- **`P0-2` Эргономика SDK и `doctor --json`**: поддержка вызова `task.finish()` без аргументов, безопасная 2-аргументная форма `waitForFunction(fn, opts)` (с сохранением обратной совместимости для 3 аргументов), а также верхнеуровневые поля `shellMode` и `summary` в выводе `cairn doctor --json` (**20 проверок**).
+- **`P0-4` Санитайзер перенесённых OAuth-URL при вставке**: автоматическое склеивание многострочных переносов и лишних пробелов при вставке `https?://` URL в омнибокс (`#omnibox-input`) и обработчик навигации, устраняющее ошибку Google OAuth `Error 401: invalid_client` из-за разрывов в `client_id`.
+- **`P1-1` Ленивое восстановление сессий (только `shared`/`profile`)**: сохранение и ленивое восстановление открытых окон/вкладок (неактивные вкладки остаются выгруженными до активации) строго для пространств `shared` и `profile` — пространства **`ephemeral` никогда не сохраняются** (`CAIRN_SESSION_RESTORE=0`).
+- **`P1-2` Автодополнение в омнибоксе и зелёный прогон тестов**: выпадающие подсказки в `topbar` + `overlay` поверх существующих preload-API `getHistory`/`getBookmarks` (**`0` новых IPC-каналов**, строго **`1` runtime-зависимость `acorn`**); пройдены все тесты: **`1 547/1 547`** (`cairn`) + **`42/42`** (`cairn-shell` main) + **`11/11`** (`cairn-shell` UI).
 
 ---
 
-## Подтверждённые бенчмарки (`v1.3.0`)
+## Подтверждённые бенчмарки и E2E-аудит внешних клиентов CLI
 
 <div align="center">
 
-<img src="docs/assets/cairn-benchmarks-infographic.svg" alt="Cairn v1.3.0 Verified Benchmarks" width="100%" />
+<img src="docs/assets/cairn-v16-competitor-matrix.svg" alt="Cairn Cross-Competitor & Cross-Paradigm Matrix" width="100%" />
 
 </div>
 
-| Набор / Метрика | Измеренный результат (`v1.3.0`) | Условия и детали |
-| :--- | :--- | :--- |
-| **Кривая самовосстанавливающегося плейбука (100 запусков)** | **`32,58x` амортизированно** (`429,1 мс` против `13 980,0 мс`), **`88,54x` горячий кэш** (`1,34 мс` `p50`, `98/100` попаданий), **экономия токенов `87,96%`** | `R1` холодный `149,1 мс` -> `R2-50` `1,49 мс` `p50` -> `R51` самовосстановление `401` (`125,2 мс`) -> `R52-100` `1,26 мс` `p50`; лечение `schema_drift` за `132,3 мс`. |
-| **Live Public-Web Bench (32 реальных сайта)** | **`25/32` PASS онлайн** (`78,1%`, `liveNetworkVerified: true`), **`0` `empty_dom`**, `0` таймаутов | `24` Tier-0 `fast-http`, `1` Tier-2 `remote-cdp` (`crates-serde`), `7` `waf_or_challenge` пропущены без обхода; среднее `811,67 мс` (`p50=656,22 мс`), оценка экономии памяти `4 320 МБ`. |
-| **Agent-OS 6 сценариев (`bench:agent`)** | **В `3,67x` меньше ходов** (`33 -> 9`), **в `10,04x` меньше `tokens_v1`** (`110 045 -> 10 965`), **индекс `36,85x`** | `100,0%` точности извлечения/форм и `3/3` срабатывания защиты от атак. |
-| **Сжатие токенов в снимках** | **`-84,3%`** (`list`), **`-95,4%`** (`table`), **`-98,3%`** (`long`) в режиме `interactive` | Сохраняет интерактивные элементы, отсекая лишний текст. |
-| **CoW `fork()` и плотность контекстов** | `fork()` **`p50=1,26 мс / p95=3,098 мс`**; **`300` изолированных контекстов** по **`73,15 КБ/конт.`** | `+21,43 МБ` RSS сверх `56,2 МБ` базы; корпус `100/100` и `20/20` блокировок Red-Team. |
+### Table 5 · E2E-аудит возможностей внешними агентскими CLI (`LIVE`, установленный `.deb` `cairn 1.8.0`, `2026-12-08`)
 
-Методика и скрипты воспроизведения описаны в [package/cairn/scripts/bench/README.md](package/cairn/scripts/bench/README.md).
+<sub>Независимые агентские CLI управляли установленным `/usr/bin/cairn` (`1.8.0`, нативный `cairn-shell`) в изолированном `Xvfb` + эфемерных каталогах состояния против локальных динамических HTTP-фикстур с nonce (`CLI/doctor`, каскад из 2 окон/`--focus`/конфликт с кодом `2`/`theme aurora`, реальный Chromium JS + `POST /api/verify` + арифметика фильтруемой таблицы, 17-инструментный MCP stdio handshake и выход с `0` фоновых процессов; Kimi также протестировал скрытые ловушки в живом Tier-2 `page.snapshot()`).</sub>
+
+| CLI-клиент и модель | Базовые 14 проверок | Расширенный итог | Шаги / Вызовы | Токены (`In [Uncached + Cache]` + `Out`) | Время | Подтверждённые результаты и замечания |
+| :--- | :---: | :---: | :---: | :--- | ---: | :--- |
+| **Kimi CLI `2.9.0`**<br><sub>`deepseek/deepseek-v4.1-flash-1017`</sub> | **`14/14`**<br><sub>100%</sub> | **`15/16`**<br><sub>93.8%</sub> | 20 steps<br><sub>29 bash calls</sub> | `786,013` `[71,261 + 714,752]` + `7,940`<br><sub>`793,953` всего · `90.9%` cache read</sub> | **71.2&nbsp;s** turn<br><sub>74.1&nbsp;s CLI · 54.5&nbsp;s LLM</sub> | Пройдены CLI/doctor (`19 ok/1 warn/0 fail`), каскад 2 окон, JS/форма/`POST` (`BETA`), сумма каталога (`495`), `17` MCP-инструментов и `0` процессов; выявлена **1/3 утечка AXTree** (`opacity:0.001`) и замечания по SDK/`doctor --json` (**исправлено в `v1.9.0`: `P0-1`, `P0-2`**). |
+| **OpenCode `1.19.2`**<br><sub>`opencode/deepseek-v4.1-flash-free`</sub> | **`14/14`**<br><sub>100%</sub> | `14/14`<br><sub>100%</sub> | `--pure --auto`<br><sub>1 изолированный прогон</sub> | — *(не выводится CLI-клиентом)* | **96.3&nbsp;s**<br><sub>CLI wall</sub> | Пройдены все 14 базовых проверок (`Chrome/156.0.8078.109` на `/`, `/form`, `/catalog`, `POST /api/verify`, `17` MCP-инструментов, `0` процессов); зафиксировано предупреждение об устаревании `EGO_LINUX_STATE_DIR` → `CAIRN_LINUX_STATE_DIR`. |
+
+### Ключевые показатели производительности (`v1.8.0` матрица и базовые ориентиры `v1.3.0`)
+
+| Набор / Метрика | Измеренный результат | Условия и детали |
+| :--- | :--- | :--- |
+| **Локальный замкнутый тест `Qwen3.5-4B` (5 задач)** (`v1.8.0`) | **`5/5` PASS** (`100%`), `18` шагов, `7 296` токенов, общее время **`9 578,98 мс`** | В **`2,18x`** быстрее по общему времени и в **`6,33x`** по браузеру относительно `@playwright/mcp` (`20 928,45 мс`), при полной изоляции `c8` и **`6/6`** блокировке скрытых инъекций. |
+| **Сравнение в едином harness (20 повторов)** (`v1.8.0`) | Извлечение Tier-0 **`3,24 мс`**, `773 tok` (2 шага), **`6/6` защита**, 20 итераций **`2 216,75 мс`** (лидер) | Параллельная изоляция `c8` **`41,98 ops/s`** (`167,34 мс`); режим Tier-1 `thread` снижает RSS одного процесса до `154,59 МБ` (`c8` `289,43 МБ`, в `2,45x` меньше пула процессов). |
+| **Кривая самовосстанавливающегося плейбука (100 запусков)** (`v1.3.0`) | **`32,58x` амортизированно** (`429,1 мс` против `13 980,0 мс`), **`88,54x` горячий кэш** (`1,34 мс` `p50`, `98/100` попаданий), **экономия токенов `87,96%`** | `R1` холодный `149,1 мс` -> `R2-50` `1,49 мс` `p50` -> `R51` самовосстановление `401` (`125,2 мс`) -> `R52-100` `1,26 мс` `p50`; лечение `schema_drift` за `132,3 мс`. |
+| **Agent-OS 6 сценариев (`bench:agent`)** (`v1.3.0`) | **В `3,67x` меньше ходов** (`33 -> 9`), **в `10,04x` меньше `tokens_v1`** (`110 045 -> 10 965`), **индекс `36,85x`** | `100,0%` точности извлечения/форм и `3/3` срабатывания защиты от атак. |
+| **CoW `fork()` и плотность контекстов** | `fork()` **`p50=1,27 мс`** (`thread` **`0,96 мс`**); **`300` изолированных контекстов** по **`73,15 КБ/конт.`** | В `v1.9.0` пройдены все тесты: **`1 547/1 547`** (`cairn`) + **`42/42`** (`cairn-shell` main) + **`11/11`** (`cairn-shell` UI). |
+
+Методика и скрипты воспроизведения описаны в [README.md](README.md) и [package/cairn/scripts/bench/README.md](package/cairn/scripts/bench/README.md).
 
 ---
 
-## Реальная установка и использование в Linux
+## Установка и использование в Linux
 
 ### Системные требования
 
 - **ОС**: Linux `x86_64` (песочница Chrome всегда остаётся включённой).
-- **Node.js**: **`>= 22`** для сборки из исходников и тестов (`.deb`-пакеты содержат встроенный runtime Node 22).
+- **Node.js**: **`>= 22`** для сборки из исходников и тестов (`.deb`-пакет включает встроенный runtime Node 22 и нативную оболочку `cairn-shell` на Castlabs Electron).
 - **Браузер**: Chrome или Chromium **`140–170`** (опционально `CAIRN_CHROME_BIN`); опционально Firefox `136+` для `FirefoxBiDiEngine`.
 
 ### 1. Установка из `.deb`-релиза (`tomato991/cairn-browser`) или из исходников
 
-Скачайте `cairn_1.3.0_amd64.deb` (и при желании `cairn-ego-compat_1.3.0_amd64.deb`) со страницы Releases репозитория `tomato991/cairn-browser`, проверьте `SHA256SUMS` и установите:
+Скачайте `cairn_1.9.0_amd64.deb` (`126M`, и при желании `cairn-ego-compat_1.9.0_amd64.deb`) со страницы Releases репозитория `tomato991/cairn-browser`, проверьте `SHA256SUMS` и установите:
 
 ```bash
-sudo dpkg -i cairn_1.3.0_amd64.deb
-sudo dpkg -i cairn-ego-compat_1.3.0_amd64.deb   # опциональный shim для ego-browser
-cairn doctor
+sudo dpkg -i cairn_1.9.0_amd64.deb
+sudo dpkg -i cairn-ego-compat_1.9.0_amd64.deb   # опциональный shim для ego-browser
+cairn doctor --json
 ```
 
 Или соберите и установите из локального клона репозитория:
 
 ```bash
 sh skills/ego-browser/scripts/install-linux.sh
-CAIRN_DEB_VERSION=1.3.0 sh skills/ego-browser/scripts/build-deb.sh
+CAIRN_DEB_VERSION=1.9.0 sh skills/ego-browser/scripts/build-deb.sh
 cairn doctor
 ```
 
-`cairn doctor` выполняет **19 проверок** (Node, версия Chrome, headless-проба, дисплей, прокси, права каталога состояния, изоляция профилей, MCP, `DiffBaselineStore` и детектор заглушек).
+`cairn doctor` выполняет **20 проверок** (Node, версия Chrome, headless-проба, дисплей, прокси, права каталога состояния, изоляция профилей, MCP, `DiffBaselineStore`, детектор заглушек, `shell-runtime` и др.).
 
-### 2. Запуск JS-скриптов (`cairn nodejs`) и MCP-сервера (`cairn mcp`)
+### 2. Запуск JS-скриптов (`cairn nodejs`), окон (`cairn open`) и MCP-сервера (`cairn mcp`)
 
 ```bash
 cairn nodejs <<'EOF'
@@ -125,24 +140,31 @@ const page = task.page('p1')
 await page.goto('https://example.com')
 console.log(await page.snapshot({ mode: 'interactive' }))
 await page.click('a')
+await task.finish()
 EOF
+
+cairn open                              # открыть новое каскадное окно
+cairn open https://example.com          # открыть вкладку в активном окне
+cairn open --new-window https://example.com
+cairn open --focus                      # сфокусироваться на существующем окне
+cairn open --engine=chrome              # мгновенный откат на системный Chrome
 ```
 
-Откройте управляемое окно Chrome (`cairn open https://example.com`) или подключите MCP-клиент (Claude Code, Cursor, Codex) по `stdio` с **17 инструментами** (**8 только для чтения**; настраивается через `CAIRN_MCP_READONLY=1`, `CAIRN_MCP_TOOLS=snapshot,network`, `CAIRN_MCP_DISABLE=1`):
+Подключите MCP-клиент (Claude Code, Cursor, Codex) по `stdio` с **17 инструментами** (**8 только для чтения**; настраивается через `CAIRN_MCP_READONLY=1`, `CAIRN_MCP_TOOLS=snapshot,network`, `CAIRN_MCP_DISABLE=1`):
 
 ```json
 { "mcpServers": { "cairn": { "command": "cairn", "args": ["mcp"] } } }
 ```
 
-Полная схема MCP описана в [docs/mcp.md](docs/mcp.md), а 6 визуальных тем (`cairn theme <id>`) — в [README.md](README.md).
+Полная схема MCP описана в [docs/mcp.md](docs/mcp.md), а команды автоматизации (`record`/`schedule`/`teleport`/`archive`/`export`/`router`) и 6 визуальных тем (`cairn theme <id>`) — в [README.md](README.md).
 
 ---
 
 ## Безопасность, ноль телеметрии и совместимость
 
-- **Ноль телеметрии и изоляция синтетических профилей**: Cairn **не собирает никаких данных об использовании или телеметрии**, и **никогда не импортирует ваши личные входы или cookie из Chrome** при первом запуске; все профили создаются в изолированных синтетических каталогах (`0o700`/`0o600`).
-- **Политика на стороне хоста (вне промпта)**: загрузки, выгрузки, диалоги и разрешения запрещены по умолчанию; подстановка учётных данных `{{cred:...}}` только на хосте; зашифрованные AES-GCM бандлы (`0600`); журнал аудита JSONL (`0600`); блокировка SSRF и метка `TaintBit` против промпт-инъекций в скрытом тексте.
-- **Жёсткие границы**: без JS-подмены отпечатка браузера, без обхода CAPTCHA и антибот-систем (только `handoff` оператору) и без отключения песочницы Chrome.
+- **Ноль телеметрии и изоляция синтетических профилей**: Cairn **не собирает никаких данных об использовании или телеметрии**, и **никогда не импортирует ваши личные входы или cookie из Chrome** при первом запуске; все профили создаются в изолированных синтетических каталогах (`0o700`/`0o600`), а пространства `ephemeral` не сохраняются и при восстановлении сессий.
+- **Политика на стороне хоста (вне промпта)**: загрузки, выгрузки, диалоги и разрешения запрещены по умолчанию; подстановка учётных данных `cred://` и `{{cred:...}}` только на хосте; зашифрованные AES-256-GCM бандлы (`0600`); журнал аудита JSONL (`0600`); блокировка SSRF, Layer 0 защита `cairn router` и метка `TaintBit` + фильтр `opacity < 0.05` против промпт-инъекций в скрытом тексте.
+- **Жёсткие границы**: без JS-подмены отпечатка браузера, без обхода CAPTCHA и антибот-систем (только `handoff` оператору) и без отключения песочницы Chrome. Число runtime-зависимостей строго ограничено **1 пакетом (`acorn`)**.
 - **Совместимость и происхождение**: основным префиксом переменных является `CAIRN_*` (с совместимым отображением `EGO_*`), сохраняются `globalThis.ego`, 16 helper-функций и формат `role "name" [ref=N]`. Cairn — независимый Linux-проект, производный от `ego-lite` (MIT, © CitroLabs), не аффилированный с CitroLabs и не спонсируемый ими.
 
 [Changelog](CHANGELOG.md) · [Документация MCP](docs/mcp.md) · [Руководство по релизам](docs/release.md) · [Бенчмарки](package/cairn/scripts/bench/README.md) · [Безопасность](SECURITY.md) · [Участие](CONTRIBUTING.md) · [Поддержка](SUPPORT.md) · [Уведомления](NOTICE) · [Лицензия MIT](LICENSE)

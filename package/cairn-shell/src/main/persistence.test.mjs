@@ -1,16 +1,23 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { afterEach, test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   CLOSED_TAB_MAX_ENTRIES,
   HISTORY_MAX_ENTRIES,
   ShellPersistence,
+  atomicWriteFile,
   readStoredThemeChoice,
+  sanitizeSessionSnapshot,
   shouldRecordHistory,
   writeStoredThemeChoice,
 } from "../../dist/lib/persistence.mjs";
+
+const testDir = dirname(fileURLToPath(import.meta.url));
+const pkgRoot = dirname(dirname(testDir));
 
 const tempDirs = [];
 
@@ -272,4 +279,156 @@ test("session persistence enforces 0600 mode and double-gated ephemeral/internal
   // Corrupt JSON returns null gracefully.
   await writeFile(store.sessionPath, "{truncated-json", { mode: 0o600 });
   assert.equal(store.loadSessionSync(), null);
+});
+
+test("sanitizeSessionSnapshot enforces tabs[activeTabIndex].spaceId === activeSpaceId with same-space fallback", () => {
+  const strippedActiveWithSameSpaceFallback = sanitizeSessionSnapshot({
+    version: 1,
+    savedAt: 1700000000010,
+    activeWindowIndex: 0,
+    windows: [
+      {
+        maximized: false,
+        activeSpaceId: "work",
+        activeTabIndex: 1,
+        tabs: [
+          { url: "https://work-surviving.example", title: "Work", spaceId: "work", spaceName: "Work", isolation: "profile", profileId: "p1" },
+          { url: "javascript:alert(1)", title: "Bad", spaceId: "work", spaceName: "Work", isolation: "shared" },
+          { url: "https://default.example", title: "Default", spaceId: "default", spaceName: "Default", isolation: "shared" },
+        ],
+      },
+    ],
+  });
+  assert.ok(strippedActiveWithSameSpaceFallback);
+  const win0 = strippedActiveWithSameSpaceFallback.windows[0];
+  assert.equal(win0.activeTabIndex, 0);
+  assert.equal(win0.activeSpaceId, "work");
+  assert.equal(win0.tabs[win0.activeTabIndex].spaceId, win0.activeSpaceId);
+
+  const mismatchedSpaceAlignedToActiveTab = sanitizeSessionSnapshot({
+    version: 1,
+    savedAt: 1700000000011,
+    activeWindowIndex: 0,
+    windows: [
+      {
+        maximized: false,
+        activeSpaceId: "work",
+        activeTabIndex: 0,
+        tabs: [
+          { url: "https://default.example", title: "Default", spaceId: "default", spaceName: "Default", isolation: "shared" },
+          { url: "https://work.example", title: "Work", spaceId: "work", spaceName: "Work", isolation: "shared" },
+        ],
+      },
+    ],
+  });
+  assert.ok(mismatchedSpaceAlignedToActiveTab);
+  const winAligned = mismatchedSpaceAlignedToActiveTab.windows[0];
+  assert.equal(winAligned.activeTabIndex, 0);
+  assert.equal(winAligned.activeSpaceId, "default");
+  assert.equal(winAligned.tabs[winAligned.activeTabIndex].spaceId, winAligned.activeSpaceId);
+});
+
+test("atomicWriteFile removes temp files on rename error and saveSession drains newer queued snapshot after transient error", async () => {
+  const dir = await makeTempStateDir();
+  const targetDir = join(dir, "occupied-dir");
+  await mkdir(join(targetDir, "nested"), { recursive: true });
+  await assert.rejects(() => atomicWriteFile(targetDir, "data\n", 0o600));
+  const leftovers = (await readdir(dir)).filter((name) => name.endsWith(".tmp"));
+  assert.deepEqual(leftovers, []);
+
+  // Deterministic transient-error drain test: stub node:fs/promises rename so call #1 fails after a newer snapshot is queued.
+  let esbuildPath = "";
+  for (const p of [
+    resolve(pkgRoot, "..", "cairn", "node_modules", "esbuild", "lib", "main.js"),
+    resolve(pkgRoot, "node_modules", "esbuild", "lib", "main.js"),
+  ]) {
+    if (existsSync(p)) {
+      esbuildPath = p;
+      break;
+    }
+  }
+  const esbuild = esbuildPath ? await import(pathToFileURL(esbuildPath).href) : await import("esbuild");
+  const outFile = join(dir, "persistence-stubbed.mjs");
+  await esbuild.build({
+    entryPoints: [join(pkgRoot, "src", "main", "persistence.ts")],
+    outfile: outFile,
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    plugins: [
+      {
+        name: "stub-fs-promises",
+        setup(build) {
+          build.onResolve({ filter: /^node:fs\/promises$/ }, (args) =>
+            args.namespace === "file" ? { path: "stub-fsp", namespace: "stub" } : undefined,
+          );
+          build.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
+            contents: `
+              import * as real from "node:fs/promises";
+              export const { appendFile, mkdir, open, unlink } = real;
+              export async function rename(src, dst) {
+                if (typeof globalThis.__onRename === "function") {
+                  await globalThis.__onRename(src, dst, real.rename);
+                  return;
+                }
+                return real.rename(src, dst);
+              }
+            `,
+            loader: "js",
+          }));
+        },
+      },
+    ],
+    logLevel: "silent",
+  });
+
+  const { ShellPersistence: StubbedPersistence } = await import(pathToFileURL(outFile).href);
+  const stateDir2 = await makeTempStateDir();
+  const store2 = new StubbedPersistence(stateDir2);
+  const makeSnap = (url) => ({
+    version: 1,
+    savedAt: 1700000000020,
+    activeWindowIndex: 0,
+    windows: [
+      {
+        maximized: false,
+        activeSpaceId: "default",
+        activeTabIndex: 0,
+        tabs: [{ url, title: url, spaceId: "default", spaceName: "Default", isolation: "shared" }],
+      },
+    ],
+  });
+
+  let renameAttempts = 0;
+  globalThis.__onRename = async (src, dst, realRename) => {
+    renameAttempts += 1;
+    if (renameAttempts === 1) {
+      // Queue newer snapshot while snapshot #1 is in-flight, then fail snapshot #1.
+      void store2.saveSession(makeSnap("https://newer-recovered.example"));
+      throw Object.assign(new Error("transient EIO"), { code: "EIO" });
+    }
+    return realRename(src, dst);
+  };
+  try {
+    await store2.saveSession(makeSnap("https://stale-failed.example"));
+  } finally {
+    delete globalThis.__onRename;
+  }
+
+  assert.equal(renameAttempts, 2);
+  const persisted = store2.loadSessionSync();
+  assert.ok(persisted);
+  assert.equal(persisted.windows[0].tabs[0].url, "https://newer-recovered.example");
+  const shellLeftovers = (await readdir(store2.shellDir)).filter((name) => name.endsWith(".tmp"));
+  assert.deepEqual(shellLeftovers, []);
+
+  // If the final queued write fails, saveSession still rejects.
+  globalThis.__onRename = async () => {
+    throw Object.assign(new Error("persistent EIO"), { code: "EIO" });
+  };
+  try {
+    await assert.rejects(() => store2.saveSession(makeSnap("https://final-fail.example")), /persistent EIO/);
+  } finally {
+    delete globalThis.__onRename;
+  }
 });

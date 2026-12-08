@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { appendFile, mkdir, open, rename } from "node:fs/promises";
+import { appendFile, mkdir, open, rename, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { isThemeChoice, parseBootUrl, resolvePartition, type BookmarkItem, type HistoryItem, type IsolationMode, type ThemeChoice } from "./types.js";
@@ -113,9 +113,12 @@ export function sanitizeSessionSnapshot(raw: unknown): SessionSnapshot | null {
       });
     }
     if (tabs.length === 0) continue;
-    if (!matchedActiveTab) activeTabIndex = Math.min(Math.max(0, rawActiveTabIdx), tabs.length - 1);
     const rawSpaceId = typeof winObj.activeSpaceId === "string" ? winObj.activeSpaceId.trim() : "";
-    const activeSpaceId = rawSpaceId && tabs.some((t) => t.spaceId === rawSpaceId) ? rawSpaceId : tabs[activeTabIndex].spaceId;
+    if (!matchedActiveTab) {
+      const fallbackInSpace = rawSpaceId ? tabs.findIndex((t) => t.spaceId === rawSpaceId) : -1;
+      activeTabIndex = fallbackInSpace >= 0 ? fallbackInSpace : Math.min(Math.max(0, rawActiveTabIdx), tabs.length - 1);
+    }
+    const activeSpaceId = tabs[activeTabIndex].spaceId;
     if (wi === rawActiveWinIdx) { activeWindowIndex = windows.length; matchedActiveWindow = true; }
     const bounds = sanitizeSessionBounds(winObj.bounds);
     windows.push({
@@ -136,9 +139,14 @@ export function sanitizeSessionSnapshot(raw: unknown): SessionSnapshot | null {
 export async function atomicWriteFile(filePath: string, content: string, mode = 0o600): Promise<void> {
   await mkdir(dirname(filePath), { recursive: true, mode: 0o700 });
   const tempPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
-  const handle = await open(tempPath, "w", mode);
-  try { await handle.writeFile(content, "utf8"); await handle.sync(); } finally { await handle.close(); }
-  await rename(tempPath, filePath);
+  try {
+    const handle = await open(tempPath, "w", mode);
+    try { await handle.writeFile(content, "utf8"); await handle.sync(); } finally { await handle.close(); }
+    await rename(tempPath, filePath);
+  } catch (err) {
+    await unlink(tempPath).catch(() => {});
+    throw err;
+  }
 }
 
 export function readStoredThemeChoice(stateDir: string): ThemeChoice {
@@ -250,11 +258,21 @@ export class ShellPersistence {
     if (!this.sessionFlush) {
       this.sessionFlush = (async () => {
         await Promise.resolve();
+        let hasError = false;
+        let lastErr: unknown;
         while (this.pendingSession) {
           const next = this.pendingSession;
           this.pendingSession = null;
-          await atomicWriteFile(this.sessionPath, `${JSON.stringify(next, null, 2)}\n`, 0o600);
+          try {
+            await atomicWriteFile(this.sessionPath, `${JSON.stringify(next, null, 2)}\n`, 0o600);
+            hasError = false;
+            lastErr = undefined;
+          } catch (err) {
+            hasError = true;
+            lastErr = err;
+          }
         }
+        if (hasError) throw lastErr;
       })().finally(() => { this.sessionFlush = null; });
     }
     return this.sessionFlush;

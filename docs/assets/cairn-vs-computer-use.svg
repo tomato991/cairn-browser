@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-labelledby="vs-title vs-desc">
-  <title id="vs-title">Cairn v1.8.0 vs. Vision Computer Use &amp; Raw Playwright/CDP</title>
-  <desc id="vs-desc">Comparison of Vision Screenshot Computer Use (VLM Click), Raw Playwright/CDP, and Cairn v1.8.0 Cognitive Browser OS across latency, token cost, and determinism and safety.</desc>
+  <title id="vs-title">Cairn v1.9.0 vs. Vision Computer Use &amp; Raw Playwright/CDP</title>
+  <desc id="vs-desc">Comparison of Vision Screenshot Computer Use (VLM Click), Raw Playwright/CDP, and Cairn v1.9.0 Cognitive Browser OS across latency, token cost, and determinism and safety.</desc>
   <defs>
     <radialGradient id="obs-bg" cx="0.28" cy="0.18" r="0.95">
       <stop offset="0%" stop-color="#161D2D" />
@@ -61,7 +61,7 @@
         <polygon points="256,104 310,162 304,184 256,177" fill="#94A3B8" />
         <polygon points="256,59 261,70 272,75 261,80 256,91 251,80 240,75 251,70" fill="#E0F7FF" />
       </g>
-      <text x="46" y="19" fill="#F4F6FA" font-size="17" font-weight="700">Cairn v1.8.0 vs. Vision &quot;Computer Use&quot; &amp; Raw Playwright/CDP</text>
+      <text x="46" y="19" fill="#F4F6FA" font-size="17" font-weight="700">Cairn v1.9.0 vs. Vision &quot;Computer Use&quot; &amp; Raw Playwright/CDP</text>
       <text x="46" y="36" fill="#9AA9BE" font-size="11">Paradigm comparison across end-to-end latency, LLM token footprint, determinism &amp; isolation safety</text>
 
       <rect x="844" y="4" width="300" height="26" rx="13" fill="#0B221D" stroke="#34D399" stroke-opacity="0.55" />
@@ -147,12 +147,12 @@
       <text x="20" y="247" fill="#9AA9BE" font-size="10">Breaks on 401/schema_drift without auto-heal</text>
     </g>
 
-    <!-- Column 3: Cairn v1.8.0 Cognitive Browser OS (Highlighted) -->
+    <!-- Column 3: Cairn v1.9.0 Cognitive Browser OS (Highlighted) -->
     <g transform="translate(846, 76)">
       <rect x="0" y="0" width="326" height="266" rx="14" fill="#081C18" fill-opacity="0.92" stroke="url(#cairn-bevel)" stroke-width="1.5" />
       <rect x="0" y="0" width="326" height="42" rx="14" fill="#072822" />
       <rect x="0" y="28" width="326" height="14" fill="#072822" />
-      <text x="16" y="19" fill="#F4F6FA" font-size="12.5" font-weight="700">Cairn v1.8.0 Cognitive Browser OS</text>
+      <text x="16" y="19" fill="#F4F6FA" font-size="12.5" font-weight="700">Cairn v1.9.0 Cognitive Browser OS</text>
       <text x="16" y="34" fill="#6EE7B7" font-size="10">4-Tier Hybrid + CoW + Self-Healing Playbooks</text>
 
       <!-- Latency Cell -->
