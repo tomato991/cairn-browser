@@ -31,7 +31,7 @@ export type ShellPingResult = S<"electronVersion" | "chromeVersion"> &
 export type ShellTabSummary = S<"tabId" | "spaceId" | "title" | "url"> &
   B<Tb1 | Tb2> &
   Opt<"targetId" | "favicon"> &
-  N<"zoomFactor">;
+  N<"zoomFactor"> & { windowId?: number };
 export type ShellSpaceSummary = S<"spaceId" | "name"> &
   Opt<"reason"> & { isolation: Iso; status: SpaceStatus; tabCount: number };
 export type ShellState = S<
@@ -44,6 +44,7 @@ export type ShellState = S<
     activeTabId: string | null;
     activeOverlay: OverlayKind;
     overlayAnchor?: Rect;
+    windowId?: number;
     spaces: ShellSpaceSummary[];
     tabs: ShellTabSummary[];
     findState: B<"active"> & S<"text"> & N<"activeMatchOrdinal" | "matches">;
@@ -55,6 +56,7 @@ export type CreateShellTabResult = S<"tabId" | "correlationId" | "partition"> &
 export type BindTargetParams = S<"tabId" | "targetId">;
 export type CloseTabParams = TabRef;
 export type ActivateTabParams = TabRef;
+export type ActivateTabResult = B<"activated"> & { windowId?: number };
 export type FocusWindowParams = { windowId?: number; startupId?: string };
 export type NewWindowParams = SpaceTab;
 export type SetThemeParams = { theme: ThemeChoice; resolved: ResolvedTheme };
@@ -208,7 +210,7 @@ export class ShellControlBridge {
   closeTab = (p: CloseTabParams) =>
     this.request<B<"closed"> & N<"remainingTabs">>("closeTab", p);
   activateTab = (p: ActivateTabParams) =>
-    this.request<B<"activated">>("activateTab", p);
+    this.request<ActivateTabResult>("activateTab", p);
   focusWindow = (p: FocusWindowParams = {}) =>
     this.request<B<"focused">>("focusWindow", p);
   newWindow = (p: NewWindowParams) => this.request<TabRes>("newWindow", p);

@@ -4167,7 +4167,11 @@
         }
         if (isAppShell || opts.newWindow) {
           // NOTE: Per HTML spec, noopener always returns null; never fall back to location.href.
-          window.open(target, "_blank", "noopener,noreferrer");
+          window.open(
+            target,
+            "_blank",
+            opts.newWindow ? "noopener,noreferrer,popup" : "noopener,noreferrer",
+          );
           showThemeStatus(
             target === "about:blank"
               ? "Opened new browser window"

@@ -15,6 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { promisify } from "node:util";
+import { hostDirectory } from "../../dist/src/linux/client.js";
 import {
   openLinuxWindow,
   openTargetUrl,
@@ -712,6 +713,34 @@ test("cairn-fast-open falls back cleanly on missing socket and succeeds against 
         },
       ]);
 
+      received.length = 0;
+      const noUrlRes = await execFileAsync(fastOpenBin, ["open"], {
+        env: okEnv,
+      });
+      assert.equal(noUrlRes.stderr, "");
+      assert.equal(received[1].method, "openWindow");
+      assert.equal(received[1].args[0].url, undefined);
+      assert.equal(received[1].args[0].newWindow, true);
+
+      received.length = 0;
+      const focusRes = await execFileAsync(fastOpenBin, ["open", "--focus"], {
+        env: okEnv,
+      });
+      assert.equal(focusRes.stderr, "");
+      assert.equal(received[1].method, "openWindow");
+      assert.equal(received[1].args[0].url, undefined);
+      assert.equal(received[1].args[0].newWindow, false);
+
+      const conflictRes = await execFileAsync(
+        fastOpenBin,
+        ["open", "--new-window", "--focus"],
+        { env: okEnv },
+      );
+      assert.equal(
+        conflictRes.stdout,
+        'FB:["open","--new-window","--focus"]\n',
+      );
+
       // Falls back cleanly when host reports headless=true or CAIRN_THEME is set.
       headlessReply = true;
       const fbHeadless = await execFileAsync(fastOpenBin, ["open"], {
@@ -845,6 +874,115 @@ server.listen(join(dir, "host.sock"));
     const recorded2 = JSON.parse(await readFile(envLog, "utf8"));
     assert.equal(recorded2.bootUrl, "https://example.com/boot");
   } finally {
+    await rm(work, { recursive: true, force: true }).catch(() => {});
+  }
+});
+
+test("cairn open defaults no-URL to newWindow, supports --focus, keeps URL in tab, and rejects --new-window --focus", async () => {
+  for (const argv of [
+    ["open", "--new-window", "--focus"],
+    ["open", "--focus", "--new-window"],
+  ]) {
+    let stderr = "";
+    const code = await runMain({
+      argv,
+      stdout: { write() {} },
+      stderr: {
+        write(chunk) {
+          stderr += chunk;
+        },
+      },
+      stdinText: "",
+    });
+    assert.equal(code, 2);
+    assert.match(
+      stderr,
+      /cairn open \[URL\] \[--browser\|--app\] \[--new-window\] \[--focus\]/,
+    );
+  }
+
+  const work = await mkdtemp(join(tmpdir(), "cairn-open-cli-flags-"));
+  const prevCairnState = process.env.CAIRN_LINUX_STATE_DIR;
+  const prevEgoState = process.env.EGO_LINUX_STATE_DIR;
+  process.env.CAIRN_LINUX_STATE_DIR = join(work, "state");
+  process.env.EGO_LINUX_STATE_DIR = join(work, "state");
+  const hostDir = hostDirectory(process.env);
+  await mkdir(hostDir, { recursive: true, mode: 0o700 });
+  const sockPath = join(hostDir, "host.sock");
+
+  const openCalls = [];
+  const server = createServer((conn) => {
+    let buf = "";
+    conn.setEncoding("utf8");
+    conn.on("data", (chunk) => {
+      buf += chunk;
+      let idx;
+      while ((idx = buf.indexOf("\n")) >= 0) {
+        const msg = JSON.parse(buf.slice(0, idx));
+        buf = buf.slice(idx + 1);
+        if (msg.method === "hello") {
+          conn.write(
+            JSON.stringify({
+              id: msg.id,
+              result: {
+                instanceId: "mock-cli",
+                hostVersion: HOST_VERSION,
+                headless: false,
+              },
+            }) + "\n",
+          );
+        } else if (msg.method === "openWindow") {
+          openCalls.push(msg.args[0]);
+          conn.write(
+            JSON.stringify({
+              id: msg.id,
+              result: {
+                url: msg.args[0]?.url ?? "file:///home.html",
+                headless: false,
+                mode: "browser",
+              },
+            }) + "\n",
+          );
+        }
+      }
+    });
+  });
+  await new Promise((resolve) => server.listen(sockPath, resolve));
+
+  try {
+    let stdout = "";
+    const sink = {
+      stdout: {
+        write(chunk) {
+          stdout += chunk;
+        },
+      },
+      stderr: { write() {} },
+      stdinText: "",
+    };
+
+    assert.equal(await runMain({ argv: ["open"], ...sink }), 0);
+    assert.equal(await runMain({ argv: ["open", "--focus"], ...sink }), 0);
+    assert.equal(
+      await runMain({ argv: ["open", "https://example.com"], ...sink }),
+      0,
+    );
+
+    assert.equal(openCalls.length, 3);
+    assert.equal(openCalls[0].url, undefined);
+    assert.equal(openCalls[0].newWindow, true);
+    assert.equal(openCalls[1].url, undefined);
+    assert.equal(openCalls[1].newWindow, false);
+    assert.equal(openCalls[2].url, "https://example.com");
+    assert.equal(openCalls[2].newWindow, false);
+    assert.match(stdout, /Opened file:\/\/\/home\.html/);
+    assert.match(stdout, /Opened https:\/\/example\.com/);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    if (prevCairnState === undefined) delete process.env.CAIRN_LINUX_STATE_DIR;
+    else process.env.CAIRN_LINUX_STATE_DIR = prevCairnState;
+    if (prevEgoState === undefined) delete process.env.EGO_LINUX_STATE_DIR;
+    else process.env.EGO_LINUX_STATE_DIR = prevEgoState;
     await rm(work, { recursive: true, force: true }).catch(() => {});
   }
 });

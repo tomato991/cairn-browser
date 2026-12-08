@@ -1184,6 +1184,25 @@ export class LinuxHost {
     return undefined;
   }
 
+  private async activateAndFocusShellWindow(
+    shellBridge: ShellControlBridge,
+    targetId: string,
+    tabId: string | undefined,
+    sid: string,
+  ): Promise<void> {
+    const activated = await shellBridge
+      .activateTab({ targetId, ...(tabId ? { tabId } : {}) })
+      .catch(() => undefined);
+    await shellBridge
+      .focusWindow({
+        ...(sid !== "-" ? { startupId: sid } : {}),
+        ...(typeof activated?.windowId === "number"
+          ? { windowId: activated.windowId }
+          : {}),
+      })
+      .catch(() => {});
+  }
+
   isUserClosed(): boolean {
     return this.userClosed;
   }
@@ -2251,13 +2270,12 @@ export class LinuxHost {
             ? await this.getShellBridge()
             : undefined;
         if (shellBridge?.isConnected()) {
-          const tabId = this.tabIdByTargetId.get(targetId);
-          await shellBridge
-            .activateTab({ targetId, ...(tabId ? { tabId } : {}) })
-            .catch(() => {});
-          await shellBridge
-            .focusWindow({ ...(sid !== "-" ? { startupId: sid } : {}) })
-            .catch(() => {});
+          await this.activateAndFocusShellWindow(
+            shellBridge,
+            targetId,
+            this.tabIdByTargetId.get(targetId),
+            sid,
+          );
         } else {
           this.sendX11HelperCommand(`ACTIVATE ${sid}\n`);
           await this.chrome.bridge
@@ -2283,7 +2301,6 @@ export class LinuxHost {
     await this.enforceQuota(space.id, "tabs");
     if (
       this.chrome.shellMode === "native" &&
-      !payload.newWindow &&
       space.isolation === "shared" &&
       attachablePages.length === 0
     ) {
@@ -2366,12 +2383,12 @@ export class LinuxHost {
                 )
                 .catch(() => {});
             }
-            await shellBridge
-              .activateTab({ targetId, tabId: bootTab.tabId })
-              .catch(() => {});
-            await shellBridge
-              .focusWindow({ ...(sid !== "-" ? { startupId: sid } : {}) })
-              .catch(() => {});
+            await this.activateAndFocusShellWindow(
+              shellBridge,
+              targetId,
+              bootTab.tabId,
+              sid,
+            );
             this.persistSoon();
             console.error(
               `[cairn-host] openWindow resolution=adopt mode=browser elapsedMs=${Date.now() - startedMs} url=${sanitizeLogUrl(target)}`,
@@ -3531,6 +3548,14 @@ export class LinuxHost {
           if (session.targetId === destroyedTargetId)
             this.forgetSession(client, id);
       if (typeof destroyedTargetId === "string") {
+        const tabId = this.tabIdByTargetId.get(destroyedTargetId);
+        this.tabIdByTargetId.delete(destroyedTargetId);
+        if (tabId) this.targetIdByTabId.delete(tabId);
+        for (const [tid, mappedTargetId] of this.targetIdByTabId) {
+          if (mappedTargetId === destroyedTargetId) {
+            this.targetIdByTabId.delete(tid);
+          }
+        }
         void this.handleHandoffTargetDestroyed(destroyedTargetId);
       }
     }

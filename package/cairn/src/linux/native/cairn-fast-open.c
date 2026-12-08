@@ -389,6 +389,7 @@ int main(int argc, char **argv) {
   if ((!is_open && !is_theme) || has_fallback_env()) goto fb;
 
   bool new_window = false;
+  bool focus_existing = false;
   bool force_native = false;
   const char *mode_str = NULL;
   const char *url = NULL;
@@ -403,7 +404,11 @@ int main(int argc, char **argv) {
         if (mode_str && mode_str[0] == 'b') goto fb;
         mode_str = "app";
       } else if (strcmp(arg, "--new-window") == 0) {
+        if (focus_existing) goto fb;
         new_window = true;
+      } else if (strcmp(arg, "--focus") == 0) {
+        if (new_window) goto fb;
+        focus_existing = true;
       } else if (strcmp(arg, "--engine=native") == 0) {
         force_native = true;
       } else if (strcmp(arg, "--engine") == 0 && i + 1 < argc &&
@@ -431,6 +436,7 @@ int main(int argc, char **argv) {
       }
       if (url_len == 0) url = NULL;
     }
+    if (url == NULL && !focus_existing) new_window = true;
   }
 
   char host_dir[96];
