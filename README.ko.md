@@ -68,7 +68,7 @@ Cairn은 Chrome 없는 HTTP/DOM 커널(`FastHttpDomEngine`)과 격리된 Worker-
 - **`P0-2` SDK 및 `doctor --json` 사용성 개선**: 무인자 `task.finish()`, 2인자 호출 지원 `waitForFunction(fn, opts)`(기존 3인자 호출 호환 유지), 그리고 `cairn doctor --json`(**20개 항목**) 최상위 `shellMode` 및 `summary` 필드를 추가했습니다.
 - **`P0-4` OAuth 줄바꿈 URL 붙여넣기 정규화**: 터미널에서 복사된 여러 줄 줄바꿈·공백 패딩 `https?://` URL을 주소창(`#omnibox-input`) 붙여넣기 및 탐색 입력 시 자동 정리해, `client_id` 내 공백 유입으로 발생하는 Google OAuth `Error 401: invalid_client`를 방지합니다.
 - **`P1-1` 지연 세션 복원(`shared`/`profile` 전용)**: `shared` 및 `profile` 공간의 열린 창·탭을 저장하고 비활성 탭은 포커스 시 지연 로드합니다. **`ephemeral` 공간은 절대 저장하지 않습니다**(`CAIRN_SESSION_RESTORE=0`으로 비활성화 가능).
-- **`P1-2` 주소창 자동완성 및 전체 테스트 통과**: 기존 `getHistory` / `getBookmarks` 프리로드 API를 재사용해 **신규 IPC 채널 `0`개**·런타임 의존성 **`acorn` 단 `1`개**를 유지하며 드롭다운 자동완성을 구현했습니다. **`1,547/1,547`**(`cairn`) + **`39/39`**(`cairn-shell` main) + **`11/11`**(`cairn-shell` UI) 테스트가 모두 통과했습니다.
+- **`P1-2` 주소창 자동완성 및 전체 테스트 통과**: 기존 `getHistory` / `getBookmarks` 프리로드 API를 재사용해 **신규 IPC 채널 `0`개**·런타임 의존성 **`acorn` 단 `1`개**를 유지하며 드롭다운 자동완성을 구현했습니다. **`1,547/1,547`**(`cairn`) + **`42/42`**(`cairn-shell` main) + **`11/11`**(`cairn-shell` UI) 테스트가 모두 통과했습니다.
 
 ---
 
@@ -97,7 +97,7 @@ Cairn은 Chrome 없는 HTTP/DOM 커널(`FastHttpDomEngine`)과 격리된 Worker-
 | **동일 하네스 다중 러너 비교(20회 반복)**(`v1.8.0`) | Tier-0 추출 **`3.24 ms`**, `773 tok`(2턴), **`6/6` 차단**, 20회 총 **`2,216.75 ms`**(최고 속도) | 병렬 `c8` 격리 **`41.98 ops/s`**(`167.34 ms`); Tier-1 `thread` 모드는 단일 프로세스 RSS `154.59 MB`(`c8` `289.43 MB`, 프로세스 풀 대비 `2.45x` 절감). |
 | **100회 자가 치유 플레이북 곡선**(`v1.3.0` 기준선) | **분할 상환 `32.58x` 가속**(`429.1 ms` vs `13,980.0 ms`), **웜 `88.54x`**(`1.34 ms` `p50`, `98/100` 적중), **토큰 `87.96%` 절감** | `R1` 콜드 `149.1 ms` -> `R2-50` `1.49 ms` `p50` -> `R51` `401` 자가 치유 `125.2 ms` -> `R52-100` `1.26 ms` `p50`; `schema_drift` 치유 `132.3 ms`. |
 | **Agent-OS 6개 시나리오(`bench:agent`)**(`v1.3.0` 기준선) | **턴 수 `3.67x` 감소**(`33 -> 9`), **`tokens_v1` `10.04x` 감소**(`110,045 -> 10,965`), **종합 효율 지수 `36.85x`** | 추출/폼 정확도 `100.0%`, 적대적 프롬프트 주입 등 `3/3` 안전 게이트 탐지. |
-| **CoW `fork()` 및 컨텍스트 밀도** | `fork()` **`p50=1.27 ms`**(`thread` **`0.96 ms`**); **`300`개 격리 컨텍스트** **`73.15 KB/ctx`** | `cairn` **`1,547/1,547`** + `cairn-shell` main **`39/39`** + UI **`11/11`** 테스트 PASS(`v1.9.0`). |
+| **CoW `fork()` 및 컨텍스트 밀도** | `fork()` **`p50=1.27 ms`**(`thread` **`0.96 ms`**); **`300`개 격리 컨텍스트** **`73.15 KB/ctx`** | `cairn` **`1,547/1,547`** + `cairn-shell` main **`42/42`** + UI **`11/11`** 테스트 PASS(`v1.9.0`). |
 
 전체 방법론 및 실행 스크립트는 [README.md](README.md) 및 [package/cairn/scripts/bench/README.md](package/cairn/scripts/bench/README.md)를 참고하세요.
 

@@ -68,7 +68,7 @@ Les agents basés sur la capture d'écran (« Computer Use ») consacrent **`2 0
 - **Ergonomie SDK et `doctor --json` (`P0-2`)** : `task.finish()` s'appelle sans argument obligatoire, `page.waitForFunction(fn, opts)` supporte la signature à 2 arguments et `cairn doctor --json` remonte `shellMode` au niveau racine.
 - **Assainissement des URL OAuth au collage (`P0-4`)** : supprime les retours à la ligne et espaces parasites lors du collage d'URL OAuth tronquées sur plusieurs lignes.
 - **Restauration différée de session (`P1-1`)** : restauration paresseuse (*lazy*) des onglets activée uniquement pour les espaces `shared` et `profile` (jamais `ephemeral`).
-- **Autocomplétion de l'omnibox (`P1-2`) et validation complète** : autocomplétion dans l'omnibox avec **`0`** nouvel IPC, en conservant **`1`** seule dépendance d'exécution (`acorn`) ; **`1,547/1,547`** tests `cairn` + **`39/39`** tests main `cairn-shell` + **`11/11`** tests UI `cairn-shell` passent.
+- **Autocomplétion de l'omnibox (`P1-2`) et validation complète** : autocomplétion dans l'omnibox avec **`0`** nouvel IPC, en conservant **`1`** seule dépendance d'exécution (`acorn`) ; **`1,547/1,547`** tests `cairn` + **`42/42`** tests main `cairn-shell` + **`11/11`** tests UI `cairn-shell` passent.
 
 <details>
 <summary><strong>Socle consolidé de <code>v1.3.0</code>–<code>v1.8.0</code></strong></summary>

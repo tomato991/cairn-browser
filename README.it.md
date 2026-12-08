@@ -68,7 +68,7 @@ Gli agenti basati su screenshot ("Computer Use") impiegano **`2.000–8.000 ms`*
 - **Ergonomia SDK e `doctor --json` (`P0-2`)**: `task.finish()` accetta invocazioni senza argomenti, `page.waitForFunction(fn, opts)` supporta la firma a 2 argomenti e `cairn doctor --json` espone `shellMode` direttamente al livello principale.
 - **Sanificazione URL OAuth negli appunti (`P0-4`)**: ripulisce a capo e spazi spezzati quando si incollano URL OAuth su più righe.
 - **Ripristino lazy delle sessioni (`P1-1`)**: ripristino differito delle schede abilitato esclusivamente per gli spazi `shared` e `profile` (mai `ephemeral`).
-- **Autocompletamento omnibox (`P1-2`) e suite di verifica completa**: completamento automatico nella barra omnibox con **`0`** nuovi canali IPC e **`1`** sola dipendenza runtime (`acorn`); **`1,547/1,547`** test `cairn` + **`39/39`** test main `cairn-shell` + **`11/11`** test UI `cairn-shell` superati.
+- **Autocompletamento omnibox (`P1-2`) e suite di verifica completa**: completamento automatico nella barra omnibox con **`0`** nuovi canali IPC e **`1`** sola dipendenza runtime (`acorn`); **`1,547/1,547`** test `cairn` + **`42/42`** test main `cairn-shell` + **`11/11`** test UI `cairn-shell` superati.
 
 <details>
 <summary><strong>Base consolidata <code>v1.3.0</code>–<code>v1.8.0</code></strong></summary>

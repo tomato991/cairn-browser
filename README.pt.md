@@ -68,7 +68,7 @@ O `HybridEngineRouter` encaminha cada navegação ao kernel mais leve capaz de p
 - **Ergonomia de SDK e `doctor --json` (`P0-2`)**: `task.finish()` aceita chamada sem argumentos, `page.waitForFunction(fn, opts)` aceita a assinatura de 2 argumentos e `cairn doctor --json` expõe `shellMode` no nível principal.
 - **Sanitização de URLs OAuth ao colar (`P0-4`)**: remove quebras de linha e espaços partidos ao colar URLs de autenticação OAuth quebradas em múltiplas linhas.
 - **Restauração preguiçosa (*lazy*) de sessão (`P1-1`)**: restauração sob demanda de abas ativada apenas em espaços `shared` e `profile` (nunca em `ephemeral`).
-- **Autocompletar da omnibox (`P1-2`) e verificação completa**: autocompletar na barra omnibox com **`0`** novos IPCs e apenas **`1`** dependência de runtime (`acorn`); **`1,547/1,547`** testes do `cairn` + **`39/39`** testes do processo principal do `cairn-shell` + **`11/11`** testes de UI do `cairn-shell` aprovados.
+- **Autocompletar da omnibox (`P1-2`) e verificação completa**: autocompletar na barra omnibox com **`0`** novos IPCs e apenas **`1`** dependência de runtime (`acorn`); **`1,547/1,547`** testes do `cairn` + **`42/42`** testes do processo principal do `cairn-shell` + **`11/11`** testes de UI do `cairn-shell` aprovados.
 
 <details>
 <summary><strong>Base consolidada de <code>v1.3.0</code>–<code>v1.8.0</code></strong></summary>
