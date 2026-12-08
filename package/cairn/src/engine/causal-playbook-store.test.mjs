@@ -1022,3 +1022,71 @@ test("runDistilledOrHeal fails closed if reRecord produces plaintext secret with
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("CausalPlaybookStoreV2 serializes concurrent fast_hit updates, honors flush/delete ordering, clamps NaN opts, and re-validates on disk flush", async () => {
+  const root = makeTempDir();
+  try {
+    const storeDir = join(root, "pb-batch");
+    const store = new CausalPlaybookStoreV2({
+      baseDir: storeDir,
+      statsFlushBatchSize: 8,
+      statsFlushMaxAgeMs: 60_000,
+    });
+    const pb = makeSafePlaybook({ id: "concurrent-flow" });
+    await store.save(pb);
+
+    // 20 concurrent fast_hit updates crossing multiple batch boundaries -> 0 lost updates
+    await Promise.all(
+      Array.from({ length: 20 }, (_, idx) =>
+        store.recordRun("concurrent-flow", {
+          kind: "fast_hit",
+          speedupRatio: 10 + idx,
+        }),
+      ),
+    );
+    const inMem = await store.get("concurrent-flow");
+    assert.equal(inMem?.stats.runs, 20);
+    assert.equal(inMem?.stats.fastHits, 20);
+
+    // Explicit flush persists exact stats to disk for fresh store instances
+    await store.flush("concurrent-flow");
+    const freshReader = new CausalPlaybookStoreV2({ baseDir: storeDir });
+    const onDisk = await freshReader.get("concurrent-flow");
+    assert.equal(onDisk?.stats.runs, 20);
+    assert.equal(onDisk?.stats.fastHits, 20);
+
+    // Concurrent recordRun + delete must never resurrect a deleted playbook
+    await Promise.all([
+      store.recordRun("concurrent-flow", { kind: "fast_hit" }),
+      store.delete("concurrent-flow"),
+      store.flush("concurrent-flow"),
+    ]);
+    assert.equal(await store.get("concurrent-flow"), undefined);
+    const readerAfterDelete = new CausalPlaybookStoreV2({ baseDir: storeDir });
+    assert.equal(await readerAfterDelete.get("concurrent-flow"), undefined);
+
+    // In-place playbook mutation after save/get still fails closed on disk write
+    const saved = await store.save(makeSafePlaybook({ id: "mutate-guard" }));
+    await store.recordRun("mutate-guard", { kind: "fast_hit" });
+    saved.playbook.steps[0].headersTemplate.authorization =
+      "Bearer sk-secret-mutated-in-place";
+    await assert.rejects(
+      () => store.flush("mutate-guard"),
+      /Zero-plaintext violation/,
+    );
+
+    // NaN / negative constructor options clamp safely instead of disabling batching
+    const sanitized = new CausalPlaybookStoreV2({
+      baseDir: join(root, "pb-sanitized"),
+      statsFlushBatchSize: Number.NaN,
+      statsFlushMaxAgeMs: -1,
+      maxCacheEntries: 0,
+    });
+    await sanitized.save(makeSafePlaybook({ id: "clamp-ok" }));
+    await sanitized.recordRun("clamp-ok", { kind: "fast_hit" });
+    await sanitized.flush();
+    assert.equal((await sanitized.get("clamp-ok"))?.stats.fastHits, 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
