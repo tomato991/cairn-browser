@@ -7,6 +7,26 @@ Cairn releases follow SemVer (`1.0.0+`; previously `0.N.M`). The harness API and
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
+## Unreleased (post-1.8.0)
+
+Native shell multi-window isolation, P0 security/packaging hardening, and window-open burst reduction (package version remains `1.8.0`; runtime `dependencies` remain strictly `1`: `acorn`).
+
+- **Multi-Window Isolation & Launch Semantics (`package/cairn-shell`, `package/cairn/src/run.ts`, `cairn-fast-open.c`, `host.ts`, `assets/home.html`)**:
+  - `cairn open` with no URL now defaults to opening a new cascaded window (`+32, +32`, wrapping every 7 windows); `cairn open <URL>` opens a tab in the active window unless `--new-window` is passed; added `--focus` (mutually exclusive with `--new-window`, exits `2`). Cold start continues adopting the initial boot tab so launch produces strictly `1` window.
+  - Added per-window `windowId` scoping across `TabSummary`, `ShellState`, `WindowManager` overlays, `TabViewManager` active spaces/find state/keyboard shortcuts, UI IPC sender resolution, and `topbar.ts` tab strips; closing the last tab of a secondary window closes that window (single-window home fallback and zero-background-process exit on last window close preserved).
+  - Enabled popup/`new-window` handling in `setWindowOpenHandler`, passed `noopener,noreferrer,popup` from `home.html` new-window actions, added `Open Link in New Window` to page context menu, and cleared `tabIdByTargetId` / `targetIdByTabId` maps on `Target.targetDestroyed`.
+- **Window-Open Burst Reduction (`package/cairn-shell/src/main/{security,shell-app,window-manager,tab-views}.ts`)**:
+  - Enabled Chromium `--process-per-site` by default via `shouldEnableProcessPerSite()` (opt out with `CAIRN_PROCESS_PER_SITE=0`), eliminating warm per-window renderer forks (`+2 -> +0` renderers across 4 windows; installed `Private_Dirty` delta `43.5 -> 19.7 MiB/win` `-54.6%`, `PSS` delta `71.5 -> 44.5 MiB/win` `-37.8%`, `RSS` delta `275.1 -> 70.1 MiB/win` `-74.5%`, warm `x11Viewable` `68.2 -> 46.9 ms` branch / `52.5 ms` installed warm-cache) while preserving cross-origin, cross-partition (TaskSpace), and internal-UI-vs-web process isolation with sandbox enabled.
+  - Cached the decoded window `NativeImage` per `WindowManager` instance instead of re-reading/decoding on every window open.
+  - Skipped recording bundled `home.html` URLs in `history.jsonl` (`8 -> 0` noise lines across 4 windows; user `file://` pages remain recorded).
+- **P0 Security Hardening (`package/cairn-shell/src/main/{security,shell-app,tab-views,window-manager}.ts`)**:
+  - Added default-deny permission allowlists (`fullscreen` and `clipboard-sanitized-write` for web; `clipboard-sanitized-write` only for internal UI), fail-closed `setDevicePermissionHandler`, `will-navigate` + popup lock on internal `cairn-ui://shell/` views, fail-closed `certificate-error` handling with origin-only logging, removed `http:` from `INTERNAL_UI_CSP` `img-src`, and fixed standalone `resolveHomeUrl` fallback to `/opt/cairn/lib/out/assets/home.html`.
+- **Packaging Slimming, AppArmor 4.0 & CI (`skills/ego-browser/scripts/build-deb.sh`, synced plugin mirror, `.github/workflows/ci.yml`)**:
+  - Routed both `open` and `theme` in `/usr/bin/cairn` through `cairn-fast-open` for zero-restart instant theme switching on native shell.
+  - Staged only `node/bin/node` (+ `LICENSE`) stripped via `strip --strip-unneeded` (`CAIRN_BUNDLE_NODE_STRIP=1` default, `120M -> 103M`, `include/lib/share` removed, host `NODE_SRC` untouched), cutting `.deb` `Installed-Size` from `485,228 KB` to `382,408 KB` (`-21.19%` / `-100.4 MiB`) and compressed size from `137.2 MB` to `131.3 MB` (`126M`).
+  - Staged `/opt/cairn/shell/apparmor-cairn` and gated installation to `/etc/apparmor.d/cairn` in `postinst` on `[ -f /etc/apparmor.d/abi/4.0 ]` (Ubuntu 24.04+; safely skipped on Ubuntu 20.04/22.04), unloading via `apparmor_parser -R` before removal in `postrm`.
+  - Wired `cairn-shell` main + UI tests, cached SHA-256-verified Castlabs Electron `v45.5.0+wvcus` download, and `cairn-*` release archive naming in `.github/workflows/ci.yml`.
+
 ## 1.8.0 - 2026-12-07
 
 Engine slimming, Tier-1 quiescence fast-settle, and spatial layout acceleration release (runtime `dependencies` strictly locked at `1`: `acorn`).

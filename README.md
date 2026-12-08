@@ -251,7 +251,7 @@ CAIRN_DEB_VERSION=1.8.0 sh skills/ego-browser/scripts/build-deb.sh
 cairn doctor
 ```
 
-`cairn doctor` runs **19 read-only diagnostic checks** (`node`, `chrome-binary`, `chrome-version`, `theme`, `debugging-pipe`, `display`, `proxy`, `state-dir`, `host`, `profile-isolation`, `mcp`, `disk`, `cairn-version`, `worker-spa-bundle`, `remote-cdp`, `firefox-bidi`, `external-proc`, `diff-baseline-store`, and `bot-interstitial-escalation`). Pass `--json` or `--strict`. See [docs/release.md](docs/release.md) for upgrade, rollback, and signing details.
+`cairn doctor` runs **20 read-only diagnostic checks** (`node`, `chrome-binary`, `chrome-version`, `theme`, `debugging-pipe`, `display`, `proxy`, `state-dir`, `host`, `profile-isolation`, `mcp`, `disk`, `cairn-version`, `worker-spa-bundle`, `remote-cdp`, `firefox-bidi`, `external-proc`, `diff-baseline-store`, `bot-interstitial-escalation`, and `shell-runtime`). Pass `--json` or `--strict`. See [docs/release.md](docs/release.md) for upgrade, rollback, and signing details.
 
 ### Run Scripts, Control-Plane Workflows, Teleport & Router (`v1.8.0`)
 
@@ -265,10 +265,16 @@ console.log(await page.snapshot({ mode: 'interactive' }))
 await page.click('a')                  // CSS selector or snapshot ref like '@1'
 EOF
 
-# 2. Open, check, and stop a persistent managed Chrome host
-cairn open https://example.com
+# 2. Open, manage multiple windows, check, and stop the host
+#    Closing the last window exits completely with 0 background processes.
+cairn open                              # open a new cascaded window (Command Deck home)
+cairn open https://example.com          # open URL in a tab of the active window
+cairn open --new-window https://example.com  # force a new window for a URL
+cairn open --focus                      # focus an existing window without opening a new one
+cairn open --engine=chrome              # 1-flag fallback to system Chrome
 cairn status
 cairn stop
+# Optional: CAIRN_PROCESS_PER_SITE=0 disables same-site renderer sharing in cairn-shell.
 
 # 3. Compile a zero-plaintext self-healing playbook from a recorded trace
 cairn record compile --from-json ./trace.json --id sync-orders --origin https://app.example.com --service acme --cred-style template --json
@@ -686,7 +692,7 @@ The Chrome tab strip, toolbar, new-tab chrome, and Command Deck stay synchronize
 | `system` | **System** | Auto | Follows OS `prefers-color-scheme: dark` → `dark` (Obsidian) / `light` → `light` (Alabaster) |
 
 ```bash
-cairn theme aurora                    # persist theme and sync Chrome MV3 shell
+cairn theme aurora                    # persist theme via fast-path (instant / zero-restart on native shell; syncs MV3 on Chrome)
 CAIRN_THEME=amber cairn open          # override theme for a single launch
 CAIRN_THEME_SWITCH=0 cairn open       # limit theme toggle to the current page without restarting the shell
 ```
@@ -728,7 +734,7 @@ The agent may act with the operator's logged-in browser state while page content
 | Snapshot modes (`full`/`interactive`/`text`), viewport-first capture, persistent diff baselines (`0o600`), OOPIF & semantic table compression | `package/cairn/src/linux/diff-baseline-store.ts`, `package/cairn/src/linux/snapshot-diff.ts`, `package/cairn/src/linux/snapshot-ax.ts`, `package/cairn/src/linux/snapshot-semantic.ts` |
 | MCP stdio server with 17 tools (`12` core + `5` Agent-OS + `enginePreference` + `fork_*` + `api_*`) | `cairn mcp`, `package/cairn/src/mcp/tools.ts`, `package/cairn/src/mcp/runtime.ts`, [docs/mcp.md](docs/mcp.md) |
 | Agent-OS super-tools (`sense`, `extract`, `discoverApis`/`queryApi`, `smartFill`, `actWithIntent`, `playbook`, `parallel`, `diagnose`) | `package/cairn/src/agent-os/`, `npm run bench:agent`, `npm run agent-os:e2e` |
-| Crash recovery (`kill -9` space/tab restore), action diff receipts, `page.batch()`, `page.prewarm()`, & 19-check `cairn doctor` | `package/cairn/src/linux/supervisor.ts`, `package/cairn/src/linux/instance-supervisor.ts`, `package/cairn/src/linux/doctor.ts` |
+| Crash recovery (`kill -9` space/tab restore), action diff receipts, `page.batch()`, `page.prewarm()`, & 20-check `cairn doctor` | `package/cairn/src/linux/supervisor.ts`, `package/cairn/src/linux/instance-supervisor.ts`, `package/cairn/src/linux/doctor.ts` |
 | Telemetry overlay, set-of-marks screenshots, Command Deck, Control Menu (`M`) & 6 Studio Themes | `cairn theme`, `page.overlay()`, `package/cairn/assets/home.html`, `package/cairn/src/overlay-design.ts` |
 
 ---

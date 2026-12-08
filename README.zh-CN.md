@@ -244,7 +244,7 @@ CAIRN_DEB_VERSION=1.8.0 sh skills/ego-browser/scripts/build-deb.sh
 cairn doctor
 ```
 
-`cairn doctor` 会执行 **19 项只读诊断检查**（`node`、`chrome-binary`、`chrome-version`、`theme`、`debugging-pipe`、`display`、`proxy`、`state-dir`、`host`、`profile-isolation`、`mcp`、`disk`、`cairn-version`、`worker-spa-bundle`、`remote-cdp`、`firefox-bidi`、`external-proc`、`diff-baseline-store` 与 `bot-interstitial-escalation`）；传入 `--json` 可输出结构化结果，`--strict` 会将警告转为非零退出码。升级、回滚与签名说明见 [docs/release.md](docs/release.md)。
+`cairn doctor` 会执行 **20 项只读诊断检查**（`node`、`chrome-binary`、`chrome-version`、`theme`、`debugging-pipe`、`display`、`proxy`、`state-dir`、`host`、`profile-isolation`、`mcp`、`disk`、`cairn-version`、`worker-spa-bundle`、`remote-cdp`、`firefox-bidi`、`external-proc`、`diff-baseline-store`、`bot-interstitial-escalation` 与 `shell-runtime`）；传入 `--json` 可输出结构化结果，`--strict` 会将警告转为非零退出码。升级、回滚与签名说明见 [docs/release.md](docs/release.md)。
 
 ### 运行脚本或打开持久化窗口
 
@@ -263,7 +263,11 @@ EOF
 打开一个在 CLI 轮次结束后仍持续存在的 Chrome 窗口，或使用 `v1.7.0+` 自主工作流 CLI：
 
 ```bash
-cairn open https://example.com
+cairn open                                   # 无参默认新开一个错位级联窗口（关最后一个窗口彻底退出、零后台常驻）
+cairn open https://example.com               # 在当前窗口新开标签页
+cairn open --new-window https://example.com  # 强制为指定 URL 新开窗口
+cairn open --focus                           # 仅聚焦已有窗口，不新开窗（与 --new-window 互斥）
+cairn open --engine=chrome                   # 单参数回退系统 Chrome（CAIRN_PROCESS_PER_SITE=0 可关闭同站进程复用）
 
 # 示教转剧本、Cron 调度、域名级迁徙、BM25+ 离线归档与安全导出
 cairn record compile --from-json ./trace.json --id sync-orders --origin https://app.example.com --service acme --json
@@ -745,7 +749,7 @@ Chrome 标签栏、工具栏、新标签页外壳与控制台页面在 **6 套 W
 | `system`          | **System（跟随系统）**  | 自动 | 跟随系统 `prefer-dark` -> `dark` / `prefer-light` -> `light` |
 
 ```bash
-cairn theme aurora                    # 持久化切换主题并同步 Chrome MV3 外壳
+cairn theme aurora                    # 通过快速通道持久化切换主题（原生壳体零重启即时生效，Chrome 模式同步 MV3 外壳）
 CAIRN_THEME=amber cairn open          # 单次启动临时指定主题
 CAIRN_THEME_SWITCH=0 cairn open       # 仅页面内切换而不重启浏览器外壳
 ```
