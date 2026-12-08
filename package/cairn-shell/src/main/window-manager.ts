@@ -92,13 +92,6 @@ export class WindowManager {
     return overlayView;
   }
 
-  private markWindowRevealed(windowId: number): void {
-    const state = this.revealStates.get(windowId);
-    if (!state) return;
-    state.revealed = true;
-    this.clearRevealTimers(state);
-  }
-
   revealWindow(windowId: number): boolean {
     const m = this.windows.get(windowId);
     const state = this.revealStates.get(windowId);
@@ -320,11 +313,12 @@ export class WindowManager {
     if (!target && params.startupId) for (const m of this.windows.values()) if (m.startupId === params.startupId) { target = m; break; }
     target = target ?? this.getActiveWindow();
     if (!target || target.win.isDestroyed()) return false;
+    this.activeWindowId = target.windowId;
+    const revealState = this.revealStates.get(target.windowId);
+    if (revealState && !revealState.revealed) return true;
     if (target.win.isMinimized()) target.win.restore();
-    this.markWindowRevealed(target.windowId);
     target.win.show();
     target.win.focus();
-    this.activeWindowId = target.windowId;
     return true;
   }
 

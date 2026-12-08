@@ -219,6 +219,9 @@ test("WindowManager creates hidden theme-matched BaseWindow and reveals cleanly 
 
   const tab1 = new m1.topBarView.constructor();
   wm1.mountTabView(m1.windowId, tab1);
+  // focusWindow before reveal must not bypass the zero-flash reveal latch
+  assert.equal(wm1.focusWindow({ windowId: m1.windowId }), true);
+  assert.equal(m1.win.showCalls, 0);
   m1.topBarView.webContents.emit("did-finish-load");
   await new Promise((r) => setTimeout(r, 25));
   assert.equal(m1.win.showCalls, 0, "Window should wait briefly for mounted initial tab after topBar ready");
@@ -232,6 +235,11 @@ test("WindowManager creates hidden theme-matched BaseWindow and reveals cleanly 
   assert.equal(tab1.webContents.execCalls, 1);
   assert.equal(m1.win.showCalls, 1);
   assert.equal(m1.win.focusCalls, 1);
+
+  // focusWindow after reveal works normally
+  assert.equal(wm1.focusWindow({ windowId: m1.windowId }), true);
+  assert.equal(m1.win.showCalls, 2);
+  assert.equal(m1.win.focusCalls, 2);
 
   // Opening an overlay lazily creates overlayView and loads OVERLAY_URL
   wm1.setOverlayState("menu");
