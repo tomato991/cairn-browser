@@ -184,8 +184,9 @@ test("LinuxHost enforceQuota honors CAIRN_ELASTIC_TABS=1 while keeping default 8
   const prevEgoElastic = process.env.EGO_ELASTIC_TABS;
   const prevMax = process.env.CAIRN_ELASTIC_MAX_TABS;
   const dir = await mkdtemp(join(tmpdir(), "cairn-v16-elastic-"));
+  const hosts = [];
   try {
-    const createHost = () => {
+    const createHost = (hostDir) => {
       const targets = [];
       let seq = 0;
       const chrome = {
@@ -213,9 +214,10 @@ test("LinuxHost enforceQuota honors CAIRN_ELASTIC_TABS=1 while keeping default 8
           },
         },
       };
-      const host = new LinuxHost(chrome, dir, {
+      const host = new LinuxHost(chrome, hostDir, {
         readProcFile: async () => "Pss: 102400 kB\n",
       });
+      hosts.push(host);
       const socket = new EventEmitter();
       socket.write = () => {};
       socket.destroyed = false;
@@ -228,7 +230,7 @@ test("LinuxHost enforceQuota honors CAIRN_ELASTIC_TABS=1 while keeping default 8
     delete process.env.CAIRN_ELASTIC_TABS;
     delete process.env.EGO_ELASTIC_TABS;
     delete process.env.CAIRN_ELASTIC_MAX_TABS;
-    const strict = createHost();
+    const strict = createHost(join(dir, "strict"));
     const s1 = await strict.call("createTaskSpace", null, ["default-cap"]);
     for (let i = 0; i < 7; i += 1) {
       await strict.call("createTab", s1.id, ["about:blank"]);
@@ -239,7 +241,7 @@ test("LinuxHost enforceQuota honors CAIRN_ELASTIC_TABS=1 while keeping default 8
     );
 
     process.env.CAIRN_ELASTIC_TABS = "1";
-    const elastic = createHost();
+    const elastic = createHost(join(dir, "elastic"));
     const s2 = await elastic.call("createTaskSpace", null, ["elastic-cap"]);
     for (let i = 0; i < 10; i += 1) {
       await elastic.call("createTab", s2.id, ["about:blank"]);
@@ -253,6 +255,7 @@ test("LinuxHost enforceQuota honors CAIRN_ELASTIC_TABS=1 while keeping default 8
     else process.env.EGO_ELASTIC_TABS = prevEgoElastic;
     if (prevMax === undefined) delete process.env.CAIRN_ELASTIC_MAX_TABS;
     else process.env.CAIRN_ELASTIC_MAX_TABS = prevMax;
+    await Promise.allSettled(hosts.map((host) => host.shutdownCleanup(true)));
     await rm(dir, {
       recursive: true,
       force: true,

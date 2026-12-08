@@ -7,7 +7,7 @@ Cairn releases follow SemVer (`1.0.0+`; previously `0.N.M`). The harness API and
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
-## [1.9.0] - 2026-12-08
+## 1.9.0 - 2026-12-08
 
 Native `cairn-shell` desktop browser release with multi-window isolation, `.deb` packaging slimming (`126M`), Tier-2 AX anti-injection hardening, SDK/`doctor --json` ergonomics, OAuth wrapped-URL paste sanitization, lazy session restore, and omnibox autocomplete (runtime `dependencies` remain strictly `1`: `acorn` in `cairn`, `0` in `cairn-shell`).
 
@@ -25,7 +25,7 @@ Native `cairn-shell` desktop browser release with multi-window isolation, `.deb`
   - Filtered covert near-zero-opacity (`opacity < 0.05`) DOM text nodes from live Tier-2 Chrome `page.snapshot()` AXTree output (closing the `opacity:0.001` trap surfaced during `1.8.0` Kimi CLI E2E testing while preserving accessible off-screen labels/clean fast-gate latency).
 - **`P0-2` SDK & `doctor --json` Ergonomics (`package/cairn/src/page-model.ts`, `src/linux/doctor.ts`)**:
   - Made `task.finish()` options argument optional (`task.finish()` works alongside `task.finish({})`); added 2-arg `page.waitForFunction(fn, opts)` overload alongside `(fn, arg, opts)`.
-  - Promoted `shellMode` (`"native" | "chrome"`) to top-level `cairn doctor --json` output and clarified on-demand `host` diagnostic wording (`"Linux host not running (benign before first launch; host starts automatically on demand)"`).
+  - Promoted `shellMode` (`"native" | "chrome"`) and `summary` to top-level `cairn doctor --json` output and clarified on-demand `host` diagnostic wording (`"Linux host not running (benign before first launch; host starts automatically on demand)"`).
 - **`P0-3` SSOT Documentation Alignment (`AGENTS.md`, `docs/rfc-v1.9-native-shell.md`)**:
   - Synchronized `AGENTS.md` MCP tool count (`17`) and `docs/rfc-v1.9-native-shell.md` Section 3 contracts (`INTERNAL_UI_CSP`, `OverlayKind` with `"history"` + `"omnibox"`, `TabSummary.windowId`, `ShellState.windowId`, `onFocusOmnibox`).
 - **`P0-4` Google OAuth Wrapped-URL Paste & Navigation Sanitizer (`package/cairn-shell/src/main/types.ts`, `src/ui/shared.ts`, `src/ui/topbar.ts`)**:
@@ -39,7 +39,7 @@ Native `cairn-shell` desktop browser release with multi-window isolation, `.deb`
   - Staged only `node/bin/node` (+ `LICENSE`) stripped via `strip --strip-unneeded` (`CAIRN_BUNDLE_NODE_STRIP=1` default, `120M -> 103M`, `include/lib/share` removed, host `NODE_SRC` untouched), cutting `.deb` `Installed-Size` from `485,228 KB` to `382,408 KB` (`-21.19%` / `-100.4 MiB`) and compressed `.deb` size to `126M` (`131.3 MB`).
   - Staged `/opt/cairn/shell/apparmor-cairn` and gated installation to `/etc/apparmor.d/cairn` in `postinst` on `[ -f /etc/apparmor.d/abi/4.0 ]` (Ubuntu 24.04+; safely skipped on Ubuntu 20.04/22.04), unloading via `apparmor_parser -R` before removal in `postrm`.
   - Wired `cairn-shell` main + UI tests, cached SHA-256-verified Castlabs Electron `v45.5.0+wvcus` download, and `cairn-*` release archive naming in `.github/workflows/ci.yml`.
-- **Verification**: `1,547/1,547` `package/cairn` tests PASS + `42/42` `cairn-shell` main tests PASS + `11/11` `cairn-shell` UI tests PASS; `package/cairn` runtime deps strictly `1` (`acorn`), `package/cairn-shell` `0` runtime deps.
+- **Verification**: `1,548/1,548` `package/cairn` tests PASS + `42/42` `cairn-shell` main tests PASS + `11/11` `cairn-shell` UI tests PASS; `package/cairn` runtime deps strictly `1` (`acorn`), `package/cairn-shell` `0` runtime deps.
 
 ## 1.8.0 - 2026-12-07
 

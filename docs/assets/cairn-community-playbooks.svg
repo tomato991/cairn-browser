@@ -273,7 +273,7 @@
     <g transform="translate(28, 696)">
       <rect x="0" y="0" width="1144" height="46" rx="12" fill="#0D1422" fill-opacity="0.92" stroke="url(#card-bevel)" stroke-width="1.2" />
       <circle cx="24" cy="23" r="4" fill="#34D399" />
-      <text x="42" y="27" fill="#CBD5E1" font-size="12" font-weight="600">Cairn v1.9.0 · Drop-in ego-browser / ego-lite compatibility on Linux &amp; CI · 1 runtime dep (acorn) · 1,547/1,547 verified tests</text>
+      <text x="42" y="27" fill="#CBD5E1" font-size="12" font-weight="600">Cairn v1.9.0 · Drop-in ego-browser / ego-lite compatibility on Linux &amp; CI · 1 runtime dep (acorn) · 1,548/1,548 verified tests</text>
     </g>
 
     <!-- Outer Top-Lit Bevel Frame -->

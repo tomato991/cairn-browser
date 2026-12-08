@@ -65,17 +65,17 @@ Gli agenti basati su screenshot ("Computer Use") impiegano **`2.000–8.000 ms`*
 
 - **Shell nativo `cairn-shell` su Castlabs Electron + isolamento multi-finestra (`.deb` `126M`)**: integra la shell nativa `cairn-shell` basata su Castlabs Electron con isolamento per finestra di stato, overlay, scorciatoie e popup in un pacchetto `.deb` ottimizzato da `126M`.
 - **Filtro anti-iniezione AXTree Tier-2 (`P0-1`)**: filtra gli elementi CSS con `opacity < 0.05` nello snapshot AXTree live di Livello 2, eliminando la falla `opacity:0.001`.
-- **Ergonomia SDK e `doctor --json` (`P0-2`)**: `task.finish()` accetta invocazioni senza argomenti, `page.waitForFunction(fn, opts)` supporta la firma a 2 argomenti e `cairn doctor --json` espone `shellMode` direttamente al livello principale.
+- **Ergonomia SDK e `doctor --json` (`P0-2`)**: `task.finish()` accetta invocazioni senza argomenti, `page.waitForFunction(fn, opts)` supporta la firma a 2 argomenti e `cairn doctor --json` espone `shellMode` e `summary` direttamente al livello principale.
 - **Sanificazione URL OAuth negli appunti (`P0-4`)**: ripulisce a capo e spazi spezzati quando si incollano URL OAuth su più righe.
 - **Ripristino lazy delle sessioni (`P1-1`)**: ripristino differito delle schede abilitato esclusivamente per gli spazi `shared` e `profile` (mai `ephemeral`).
-- **Autocompletamento omnibox (`P1-2`) e suite di verifica completa**: completamento automatico nella barra omnibox con **`0`** nuovi canali IPC e **`1`** sola dipendenza runtime (`acorn`); **`1,547/1,547`** test `cairn` + **`42/42`** test main `cairn-shell` + **`11/11`** test UI `cairn-shell` superati.
+- **Autocompletamento omnibox (`P1-2`) e suite di verifica completa**: completamento automatico nella barra omnibox con **`0`** nuovi canali IPC e **`1`** sola dipendenza runtime (`acorn`); **`1,548/1,548`** test `cairn` + **`42/42`** test main `cairn-shell` + **`11/11`** test UI `cairn-shell` superati.
 
 <details>
 <summary><strong>Base consolidata <code>v1.3.0</code>–<code>v1.8.0</code></strong></summary>
 
 - **Persistenza delle baseline diff (`DiffBaselineStore`)**: salva le baseline degli snapshot incrementali in `diff-baselines.json` (scrittura atomica `0o600`, LRU `64` voci, TTL `24h`, limite `2 MiB`) attraverso i riavvii dell'host.
 - **Isolamento per `frameId` per iframe e OOPIF**: isola chiavi diff e fingerprint di auto-riparazione (`stale-ref`) con `frameId:backendNodeId`, eliminando collisioni tra iframe dello stesso processo e OOPIF.
-- **CI di rilascio `.deb` e `cairn doctor` a 19 controlli**: packaging automatizzato su GitHub Releases (`tomato991/cairn-browser`) con `SHA256SUMS` e `cairn doctor` esteso a **19 verifiche**.
+- **CI di rilascio `.deb` e `cairn doctor` a 20 controlli**: packaging automatizzato su GitHub Releases (`tomato991/cairn-browser`) con `SHA256SUMS` e `cairn doctor` esteso a **20 verifiche**.
 
 </details>
 
@@ -101,7 +101,7 @@ Gli agenti basati su screenshot ("Computer Use") impiegano **`2.000–8.000 ms`*
 
 <sub>Agenti CLI indipendenti hanno pilotato il binario installato `/usr/bin/cairn` (`1.8.0`, `cairn-shell` nativo) in `Xvfb` isolato + directory di stato effimere contro fixture HTTP locali dinamiche con *nonce* (`CLI/doctor`, cascata a `2` finestre/`--focus`/conflitto exit `2`/`theme aurora`, JS reale su Chromium + `POST /api/verify` + aritmetica su tabelle filtrate, handshake MCP `stdio` a `17` strumenti e arresto con `0` processi residui; Kimi ha inoltre testato trappole nascoste via `page.snapshot()` Tier-2 live).</sub>
 
-| Runner CLI e Modello | Core (14 controlli) | Totale Esteso | Passi / Chiamate | Token (`In [Senza cache + Cache]` + `Out`) | Tempo Totalee | Risultati Verificati e Lacune Osservate |
+| Runner CLI e Modello | Core (14 controlli) | Totale Esteso | Passi / Chiamate | Token (`In [Senza cache + Cache]` + `Out`) | Tempo Totale | Risultati Verificati e Lacune Osservate |
 | :--- | :---: | :---: | :---: | :--- | ---: | :--- |
 | **Kimi CLI `2.9.0`**<br><sub>`deepseek/deepseek-v4.1-flash-1017`</sub> | **`14/14`**<br><sub>100%</sub> | **`15/16`**<br><sub>93.8%</sub> | 20 passaggi<br><sub>29 chiamate bash</sub> | `786,013` `[71,261 + 714,752]` + `7,940`<br><sub>`793,953` totali · `90.9%` cache hit</sub> | **71.2&nbsp;s** turno<br><sub>74.1&nbsp;s CLI · 54.5&nbsp;s LLM</sub> | Superati CLI/doctor (`19 ok/1 warn/0 fail`), cascata 2 finestre, JS/form/`POST` (`BETA`), somma catalogo (`495`), `17` strumenti MCP e `0` processi; rilevata **fuga AXTree 1/3 live** (`opacity:0.001`; `font-size:0` e fuori schermo filtrati) + nota su argomenti SDK |
 | **OpenCode `1.19.2`**<br><sub>`opencode/deepseek-v4.1-flash-free`</sub> | **`14/14`**<br><sub>100%</sub> | `14/14`<br><sub>100%</sub> | `--pure --auto`<br><sub>1 esecuzione isolata</sub> | — *(non emesso dal runner CLI)* | **96.3&nbsp;s**<br><sub>CLI totale</sub> | Superati tutti i 14 controlli core (`Chrome/156.0.8078.109` su `/`, `/form`, `/catalog`, `POST /api/verify`, `17` strumenti MCP, `0` processi); segnalato avviso di deprecazione `EGO_LINUX_STATE_DIR` → `CAIRN_LINUX_STATE_DIR` |
@@ -138,7 +138,7 @@ CAIRN_DEB_VERSION=1.9.0 sh skills/ego-browser/scripts/build-deb.sh
 cairn doctor
 ```
 
-`cairn doctor` esegue **19 controlli** (Node, versione Chrome, probe headless, display, proxy, permessi state-dir, isolamento profili, MCP, `DiffBaselineStore` e rilevamento interstiziali).
+`cairn doctor` esegue **20 controlli** (Node, versione Chrome, probe headless, display, proxy, permessi state-dir, isolamento profili, MCP, `DiffBaselineStore`, rilevamento interstiziali e `shell-runtime`).
 
 ### 2. Eseguire script JS (`cairn nodejs`) e server MCP (`cairn mcp`)
 

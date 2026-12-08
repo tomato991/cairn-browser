@@ -2,6 +2,7 @@
 // (tmp + fsync + rename), debounced, and validated on load. No cookies, form
 // state, response bodies or logs are stored.
 
+import { randomBytes } from "node:crypto";
 import {
   appendFile,
   chmod,
@@ -20,6 +21,7 @@ export const MAX_STATE_BYTES = 1024 * 1024;
 export const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
 const DEBOUNCE_MS = 300;
 const MAX_DEBOUNCE_MS = 2000;
+let nextTmpSeq = 0;
 
 export type PersistedTab = {
   ordinal: number;
@@ -149,13 +151,21 @@ export class SpaceStore {
   private timer?: NodeJS.Timeout;
   private firstTimer?: NodeJS.Timeout;
   private pending?: PersistedState;
-  private writing = false;
+  private writePromise?: Promise<void>;
+  private closed = false;
   private lastWrite = 0;
 
   constructor(directory: string) {
     this.directory = directory;
     this.file = join(directory, "spaces.json");
     this.quarantineFile = join(directory, "spaces.json.quarantine");
+  }
+
+  private clearTimers(): void {
+    if (this.timer) clearTimeout(this.timer);
+    if (this.firstTimer) clearTimeout(this.firstTimer);
+    this.timer = undefined;
+    this.firstTimer = undefined;
   }
 
   /** Load and validate; invalid/expired files are quarantined. */
@@ -189,48 +199,69 @@ export class SpaceStore {
 
   /** Debounced save: coalesce 300ms, force a write after 2s of churn. */
   schedule(state: PersistedState): void {
+    if (this.closed) return;
     this.pending = state;
-    if (!this.firstTimer)
-      this.firstTimer = setTimeout(() => void this.flush(), MAX_DEBOUNCE_MS);
+    if (!this.firstTimer) {
+      this.firstTimer = setTimeout(
+        () => void this.flush().catch(() => {}),
+        MAX_DEBOUNCE_MS,
+      );
+      this.firstTimer.unref?.();
+    }
     if (this.timer) clearTimeout(this.timer);
-    this.timer = setTimeout(() => void this.flush(), DEBOUNCE_MS);
+    this.timer = setTimeout(
+      () => void this.flush().catch(() => {}),
+      DEBOUNCE_MS,
+    );
+    this.timer.unref?.();
   }
 
   async flush(): Promise<void> {
-    if (this.timer) clearTimeout(this.timer);
-    if (this.firstTimer) clearTimeout(this.firstTimer);
-    this.timer = undefined;
-    this.firstTimer = undefined;
-    if (this.writing || !this.pending) return;
-    const state = this.pending;
-    this.pending = undefined;
-    this.writing = true;
-    try {
-      await this.write(state);
-      this.lastWrite = Date.now();
-    } finally {
-      this.writing = false;
-      if (this.pending) this.schedule(this.pending);
+    this.clearTimers();
+    if (this.closed) {
+      this.pending = undefined;
+      if (this.writePromise) await this.writePromise.catch(() => {});
+      return;
+    }
+    while (this.pending || this.writePromise) {
+      if (this.writePromise) {
+        await this.writePromise;
+        continue;
+      }
+      const state = this.pending;
+      this.pending = undefined;
+      if (!state) break;
+      this.writePromise = this.write(state)
+        .then(() => {
+          this.lastWrite = Date.now();
+        })
+        .finally(() => {
+          this.writePromise = undefined;
+        });
+      await this.writePromise;
     }
   }
 
-  private tmpSeq = 0;
-
   private async write(state: PersistedState): Promise<void> {
     await mkdir(dirname(this.file), { recursive: true, mode: 0o700 });
-    const tmp = `${this.file}.${process.pid}.${Date.now()}.${++this.tmpSeq}.tmp`;
+    const tmp = `${this.file}.${process.pid}.${Date.now()}.${++nextTmpSeq}.${randomBytes(4).toString("hex")}.tmp`;
     const payload = `${JSON.stringify({ ...state, savedAt: Date.now() })}\n`;
     if (Buffer.byteLength(payload, "utf8") > MAX_STATE_BYTES)
       throw new Error("state too large to persist");
     const handle = await open(tmp, "wx", 0o600);
     try {
-      await handle.writeFile(payload, "utf8");
-      await handle.sync();
-    } finally {
-      await handle.close();
+      try {
+        await handle.writeFile(payload, "utf8");
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      await chmod(tmp, 0o600);
+      await rename(tmp, this.file);
+    } catch (error) {
+      await unlink(tmp).catch(() => {});
+      throw error;
     }
-    await chmod(tmp, 0o600);
-    await rename(tmp, this.file);
     try {
       const directory = await open(dirname(this.file), "r");
       try {
@@ -259,12 +290,17 @@ export class SpaceStore {
   }
 
   async delete(): Promise<void> {
-    if (this.timer) clearTimeout(this.timer);
-    if (this.firstTimer) clearTimeout(this.firstTimer);
-    this.timer = undefined;
-    this.firstTimer = undefined;
+    this.clearTimers();
     this.pending = undefined;
+    if (this.writePromise) await this.writePromise.catch(() => {});
     await unlink(this.file).catch(() => {});
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    this.clearTimers();
+    this.pending = undefined;
+    if (this.writePromise) await this.writePromise.catch(() => {});
   }
 
   get idleMs(): number {
