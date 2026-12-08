@@ -27,7 +27,7 @@ export interface OpenTabOptions {
 }
 export interface TabManagerOptions {
   windowManager: WindowManager; persistence: ShellPersistence; downloads: DownloadsManager;
-  getHomeUrl: () => string; getUserAgent: () => string; emitState: () => void; emitEvent: (event: string, data: unknown) => void;
+  getHomeUrl: () => string; getStudioUrl?: () => string; getUserAgent: () => string; emitState: () => void; emitEvent: (event: string, data: unknown) => void;
   sessionPersistenceEnabled?: boolean;
 }
 
@@ -254,7 +254,7 @@ export class TabViewManager {
     const view = new WebContentsView({ webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true } });
     const startUrl = opts.correlationOnly
       ? `about:blank${T.CORRELATION_HASH_PREFIX}${correlationId}`
-      : opts.url ? T.normalizeNavigationInput(opts.url, this.opts.getHomeUrl()) : this.opts.getHomeUrl();
+      : opts.url ? this.resolveNavigationTarget(opts.url) : this.opts.getHomeUrl();
     const record: TabRecord = {
       tabId, correlationId, spaceId: space.spaceId, windowId: managedWin.windowId, partition, view, discarded: false,
       title: "New Tab", url: startUrl, loading: true, canGoBack: false, canGoForward: false, audible: false, muted: false, zoomFactor: 1,
@@ -425,11 +425,15 @@ export class TabViewManager {
     return tab.muted;
   }
 
+  private resolveNavigationTarget(input: string): string {
+    return T.normalizeNavigationInput(input, this.opts.getHomeUrl(), this.opts.getStudioUrl?.());
+  }
+
   navigate(input: string, windowId?: number): void {
     const trimmed = input.trim();
     const route = trimmed.match(/^cairn:\/\/(bookmarks|history|downloads)\/?$/i)?.[1]?.toLowerCase();
     if (route && Object.hasOwn(OVERLAY_ROUTES, route)) { this.openOverlay(OVERLAY_ROUTES[route], undefined, windowId); return; }
-    const url = T.normalizeNavigationInput(trimmed, this.opts.getHomeUrl());
+    const url = this.resolveNavigationTarget(trimmed);
     const tab = this.getActiveTab(windowId);
     if (!tab) { this.newTabFromUi(url, this.getActiveSpaceId(windowId), windowId); return; }
     tab.url = url; this.opts.emitState();

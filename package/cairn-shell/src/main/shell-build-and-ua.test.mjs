@@ -32,9 +32,12 @@ test("resolvePartition maps shared, ephemeral, and profile isolation modes accur
   assert.equal(resolvePartition("sp1", "profile", "work-1"), "persist:profile-work-1");
 });
 
-test("normalizeNavigationInput handles cairn://home, URLs, localhost, and search queries", () => {
+test("normalizeNavigationInput handles cairn://home, cairn://3d, URLs, localhost, and search queries", () => {
   const home = "file:///opt/cairn/assets/home.html";
+  const studio = "file:///opt/cairn/shell/app/studio/3d-studio.html";
   assert.equal(normalizeNavigationInput("cairn://home", home), home);
+  assert.equal(normalizeNavigationInput("cairn://3d", home, studio), studio);
+  assert.equal(normalizeNavigationInput("CAIRN://3D/", home, studio), studio);
   assert.equal(normalizeNavigationInput("https://example.com", home), "https://example.com");
   assert.equal(normalizeNavigationInput("localhost:3000/app", home), "http://localhost:3000/app");
   assert.equal(normalizeNavigationInput("github.com/trending", home), "https://github.com/trending");
@@ -82,12 +85,15 @@ test("sanitizeHttpNavigationUrl and normalizeNavigationInput unwrap terminal-wra
   );
 });
 
-test("build.mjs emits dist/main.cjs, dist/preload-ui.cjs, and dist/package.json", async () => {
+test("build.mjs emits dist/main.cjs, dist/preload-ui.cjs, dist/package.json, and dist/studio/3d-studio.{html,js,css}", async () => {
   await buildShell();
   const distDir = join(pkgRoot, "dist");
   assert.equal(existsSync(join(distDir, "main.cjs")), true);
   assert.equal(existsSync(join(distDir, "preload-ui.cjs")), true);
   assert.equal(existsSync(join(distDir, "package.json")), true);
+  assert.equal(existsSync(join(distDir, "studio", "3d-studio.html")), true);
+  assert.equal(existsSync(join(distDir, "studio", "3d-studio.js")), true);
+  assert.equal(existsSync(join(distDir, "studio", "3d-studio.css")), true);
 
   const distPkg = JSON.parse(await readFile(join(distDir, "package.json"), "utf8"));
   assert.equal(distPkg.name, "cairn-shell");

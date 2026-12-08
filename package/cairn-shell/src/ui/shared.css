@@ -117,6 +117,33 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--shell-accen
   flex: none;
 }
 
+.cockpit-studio-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--shell-accent) 36%, var(--shell-border));
+  background: var(--shell-accent-soft);
+  color: var(--shell-text-accent);
+  font: 600 var(--fs-xs)/1 var(--shell-font-ui);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--shell-dur) var(--shell-ease), border-color var(--shell-dur) var(--shell-ease), color var(--shell-dur) var(--shell-ease);
+}
+
+.cockpit-studio-btn:hover {
+  background: color-mix(in srgb, var(--shell-accent) 24%, transparent);
+  border-color: var(--shell-accent);
+  color: var(--shell-text);
+}
+
+.cockpit-studio-btn svg {
+  flex: none;
+  pointer-events: none;
+}
+
 .cockpit-mode-badge {
   display: inline-flex;
   align-items: center;

@@ -45,6 +45,18 @@ function resolveHomeUrl(appPath: string): string {
   return hit ? pathToFileURL(hit).href : "about:blank";
 }
 
+export function resolveStudioUrl(appPath: string): string {
+  const explicit = process.env.CAIRN_STUDIO_URL?.trim();
+  if (explicit) return explicit;
+  const hit = [
+    resolve(appPath, "studio", "3d-studio.html"),
+    resolve(appPath, "dist", "studio", "3d-studio.html"),
+    resolve(appPath, "..", "cairn-shell", "dist", "studio", "3d-studio.html"),
+    "/opt/cairn/shell/app/studio/3d-studio.html",
+  ].find((p) => existsSync(p));
+  return hit ? pathToFileURL(hit).href : "about:blank";
+}
+
 function registerInternalUiProtocol(uiDir: string): void {
   const resolvedRoot = resolve(uiDir);
   let realRoot: string | null = null;
@@ -152,6 +164,7 @@ async function bootstrap(): Promise<void> {
   const uiSession = session.fromPartition(UI_PARTITION);
   const appPath = app.getAppPath();
   const homeUrl = resolveHomeUrl(appPath);
+  const studioUrl = resolveStudioUrl(appPath);
   const stateDir = resolveStateDir();
   registerInternalUiProtocol(join(appPath, "ui"));
 
@@ -213,7 +226,7 @@ async function bootstrap(): Promise<void> {
     onUiKeyEvent: (input, ev, wc) => tabManager.handleKeyboardShortcut(input, ev, wc),
   });
   tabManager = new TabViewManager({
-    windowManager, persistence: store, downloads, getHomeUrl: () => homeUrl, getUserAgent: () => cleanUserAgent,
+    windowManager, persistence: store, downloads, getHomeUrl: () => homeUrl, getStudioUrl: () => studioUrl, getUserAgent: () => cleanUserAgent,
     emitState, emitEvent, sessionPersistenceEnabled: sessionRestoreEnabled,
   });
   activeTabManager = tabManager;
