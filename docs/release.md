@@ -2,7 +2,9 @@
 
 ## Artifacts
 
-- `cairn_1.8.0_amd64.deb` — main package; installs `/usr/bin/cairn`, `/opt/cairn` (bundled Node 22 runtime, harness build, and 6 Chrome MV3 themes), the `Cairn` desktop entry, multi-resolution SVG/PNG icons, and `postinst`/`postrm` hicolor icon-cache hooks.
+- `cairn_1.8.0_amd64.deb` — main package (`~126M` compressed, `382,408 KB` `Installed-Size`); installs `/usr/bin/cairn` (with `cairn-fast-open` native C fast-path for `open` and `theme`), `/opt/cairn` (stripped Node 22 binary + `LICENSE`, Castlabs Electron `v45.5.0+wvcus` native shell when `CAIRN_BUNDLE_SHELL=1`, harness build, 6 Chrome MV3 themes, and staged `/opt/cairn/shell/apparmor-cairn`), the `Cairn` desktop entry (`StartupWMClass=cairn-shell`), multi-resolution SVG/PNG icons, and `postinst`/`postrm` hicolor icon-cache + conditional Ubuntu 24.04+ AppArmor 4.0 hooks.
+- On Ubuntu 24.04+ (detected via `/etc/apparmor.d/abi/4.0`), `postinst` installs and loads `/etc/apparmor.d/cairn` and `postrm` unloads it via `apparmor_parser -R` before deleting; Ubuntu 20.04/22.04 skip it cleanly.
+- Build switches: `CAIRN_BUNDLE_NODE_STRIP=1` (default; strips staged `node/bin/node` without modifying `CAIRN_NODE_SRC`), `CAIRN_BUNDLE_SHELL=1` (default; set `CAIRN_SHELL_ELECTRON_DIR` to the unpacked Castlabs Electron runtime). Runtime switch: `CAIRN_PROCESS_PER_SITE=0` disables same-site renderer coalescing if strict per-tab same-site isolation is needed.
 - `cairn-ego-compat_1.8.0_amd64.deb` — opt-in legacy shim (not built by default); installs `/usr/bin/ego-browser` and depends on `cairn (= 1.8.0)` when built locally with `CAIRN_DEB_BUILD_COMPAT=1`.
 - Built by `skills/ego-browser/scripts/build-deb.sh` (emits only `cairn_<version>_amd64.deb` by default; set `CAIRN_DEB_BUILD_COMPAT=1` to also emit `cairn-ego-compat_<version>_amd64.deb`). Verify tagged release downloads with `SHA256SUMS` (`sha256sum --ignore-missing -c SHA256SUMS`), or record the SHA256 when building locally.
 
@@ -54,7 +56,7 @@ sudo dpkg -r cairn
 
 ## Release checklist
 
-1. From `package/cairn`: `npm test`, `npm run style:check`, `npm run bench -- --only tokens`.
+1. From `package/cairn`: `npm test`, `npm run style:check`, `npm run bench -- --only tokens`. From `package/cairn-shell`: `npm run test && node --test src/ui/ui.test.mjs`.
 2. Build the harness and `.deb` from a clean tree (set `CAIRN_DEB_BUILD_COMPAT=1` if building the opt-in legacy compat shim).
 3. Run `cairn doctor` and `node scripts/linux-smoke.mjs` on a fresh profile.
 4. Record SHA256 for released artifacts.
