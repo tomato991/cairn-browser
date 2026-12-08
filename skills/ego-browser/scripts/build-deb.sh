@@ -257,7 +257,7 @@ if [ "$BUNDLE_SHELL" = "1" ]; then
 	log "Building Cairn Native Shell ($("$NODE_BIN" --version)) ..."
 	(cd "$SHELL_DIR" && PATH="$(dirname "$NODE_BIN"):$PATH" "$NODE_BIN" scripts/build.mjs >/dev/null) ||
 		die "package/cairn-shell build failed"
-	for shell_req in main.cjs preload-ui.cjs package.json ui/topbar.html ui/topbar.js ui/overlay.html ui/overlay.js ui/themes.css ui/shared.css; do
+	for shell_req in main.cjs preload-ui.cjs package.json ui/topbar.html ui/topbar.js ui/overlay.html ui/overlay.js ui/themes.css ui/shared.css studio/3d-studio.html studio/3d-studio.js studio/3d-studio.css; do
 		[ -f "$SHELL_DIR/dist/$shell_req" ] ||
 			die "package/cairn-shell/dist/$shell_req is missing after build"
 	done
@@ -318,7 +318,7 @@ if [ "$BUNDLE_SHELL" = "1" ]; then
 	rm -rf "$PKG/opt/cairn/shell/app"
 	mkdir -p "$PKG/opt/cairn/shell/app"
 	cp -a "$SHELL_DIR/dist/." "$PKG/opt/cairn/shell/app/"
-	for shell_req in main.cjs preload-ui.cjs package.json ui/topbar.html ui/topbar.js ui/overlay.html ui/overlay.js ui/themes.css ui/shared.css; do
+	for shell_req in main.cjs preload-ui.cjs package.json ui/topbar.html ui/topbar.js ui/overlay.html ui/overlay.js ui/themes.css ui/shared.css studio/3d-studio.html studio/3d-studio.js studio/3d-studio.css; do
 		[ -f "$PKG/opt/cairn/shell/app/$shell_req" ] ||
 			die "staged shell app file is missing: $PKG/opt/cairn/shell/app/$shell_req"
 	done
