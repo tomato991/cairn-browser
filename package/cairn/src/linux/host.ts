@@ -1224,6 +1224,7 @@ export class LinuxHost {
     this.dialogTimers.clear();
     if (deleteState) await this.store?.delete().catch(() => {});
     else await this.store?.flush().catch(() => {});
+    await this.store?.close().catch(() => {});
     await this.flushDiffBaselines().catch(() => {});
     await this.closeProfileInstances().catch(() => {});
     this.endRecovery();
@@ -8152,6 +8153,7 @@ export async function runLinuxHost(directory: string) {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       if (deleteState) await store.delete().catch(() => {});
       await store.flush().catch(() => {});
+      await store.close().catch(() => {});
       if (host) await host.shutdownCleanup(deleteState).catch(() => {});
       await chrome?.close().catch(() => {});
       await unlink(socketPath).catch(() => {});

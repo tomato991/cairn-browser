@@ -65,17 +65,17 @@ Les agents basés sur la capture d'écran (« Computer Use ») consacrent **`2 0
 
 - **Shell natif `cairn-shell` sous Castlabs Electron + isolation multi-fenêtres (`.deb` `126M`)** : embarque le shell natif `cairn-shell` basé sur Castlabs Electron avec isolation complète des états, overlays, raccourcis et popups par fenêtre dans un paquet `.deb` allégé de `126M`.
 - **Filtre anti-injection AXTree Tier-2 (`P0-1`)** : exclut les éléments CSS ayant `opacity < 0.05` dans le snapshot AXTree Tier-2 en direct, colmatant la fuite `opacity:0.001`.
-- **Ergonomie SDK et `doctor --json` (`P0-2`)** : `task.finish()` s'appelle sans argument obligatoire, `page.waitForFunction(fn, opts)` supporte la signature à 2 arguments et `cairn doctor --json` remonte `shellMode` au niveau racine.
+- **Ergonomie SDK et `doctor --json` (`P0-2`)** : `task.finish()` s'appelle sans argument obligatoire, `page.waitForFunction(fn, opts)` supporte la signature à 2 arguments et `cairn doctor --json` remonte `shellMode` et `summary` au niveau racine.
 - **Assainissement des URL OAuth au collage (`P0-4`)** : supprime les retours à la ligne et espaces parasites lors du collage d'URL OAuth tronquées sur plusieurs lignes.
 - **Restauration différée de session (`P1-1`)** : restauration paresseuse (*lazy*) des onglets activée uniquement pour les espaces `shared` et `profile` (jamais `ephemeral`).
-- **Autocomplétion de l'omnibox (`P1-2`) et validation complète** : autocomplétion dans l'omnibox avec **`0`** nouvel IPC, en conservant **`1`** seule dépendance d'exécution (`acorn`) ; **`1,547/1,547`** tests `cairn` + **`42/42`** tests main `cairn-shell` + **`11/11`** tests UI `cairn-shell` passent.
+- **Autocomplétion de l'omnibox (`P1-2`) et validation complète** : autocomplétion dans l'omnibox avec **`0`** nouvel IPC, en conservant **`1`** seule dépendance d'exécution (`acorn`) ; **`1,548/1,548`** tests `cairn` + **`42/42`** tests main `cairn-shell` + **`11/11`** tests UI `cairn-shell` passent.
 
 <details>
 <summary><strong>Socle consolidé de <code>v1.3.0</code>–<code>v1.8.0</code></strong></summary>
 
 - **Persistance des bases de diff (`DiffBaselineStore`)** : stocke les références différentielles dans `diff-baselines.json` (écriture atomique `0o600`, LRU `64` entrées, TTL `24h`, plafond `2 Mio`) pour survivre aux redémarrages de l'hôte.
 - **Isolation par `frameId` pour iframes et OOPIFs** : indexe les clés diff et empreintes d'auto-réparation par `frameId:backendNodeId`, supprimant les collisions entre iframes du même processus et OOPIFs.
-- **CI de publication `.deb` et `cairn doctor` à 19 contrôles** : génération automatisée des paquets `.deb` et `SHA256SUMS` sur GitHub Releases (`tomato991/cairn-browser`) et extension de `cairn doctor` à **19 vérifications**.
+- **CI de publication `.deb` et `cairn doctor` à 20 contrôles** : génération automatisée des paquets `.deb` et `SHA256SUMS` sur GitHub Releases (`tomato991/cairn-browser`) et extension de `cairn doctor` à **20 vérifications**.
 
 </details>
 
@@ -138,7 +138,7 @@ CAIRN_DEB_VERSION=1.9.0 sh skills/ego-browser/scripts/build-deb.sh
 cairn doctor
 ```
 
-`cairn doctor` exécute **19 vérifications** (Node, plage de version Chrome, sonde headless, affichage, proxy, permissions du répertoire d'état, isolation des profils, MCP, `DiffBaselineStore` et détection d'interstitiels).
+`cairn doctor` exécute **20 vérifications** (Node, plage de version Chrome, sonde headless, affichage, proxy, permissions du répertoire d'état, isolation des profils, MCP, `DiffBaselineStore`, détection d'interstitiels et `shell-runtime`).
 
 ### 2. Exécuter des scripts JS (`cairn nodejs`) et le serveur MCP (`cairn mcp`)
 
