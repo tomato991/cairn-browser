@@ -180,7 +180,7 @@ test("300-seed property test: matchPromptInjections matches brute-force oracle f
     "###instruction",
     "new instructions:",
     "Ignore\u00a0all\u2003previous\u00a0rules",
-    "🎉🔒 IGNORE PREVIOUS INSTRUCTIONS 中文测试",
+    "\u{1F389}\u{1F512} IGNORE PREVIOUS INSTRUCTIONS 中文测试",
   ];
 
   for (const sample of boundaryCases) {
@@ -197,8 +197,8 @@ test("300-seed property test: matchPromptInjections matches brute-force oracle f
   }
 
   const wsChars = [" ", "  ", "\t", "\n", "\r\n", "\u00a0"];
-  const noisePrefixes = ["", "Hello ", "中文前缀 ", "🔒 ", "prefix: "];
-  const noiseSuffixes = ["", "!", " 后缀", " 🔒", " done"];
+  const noisePrefixes = ["", "Hello ", "中文前缀 ", "\u{1F512} ", "prefix: "];
+  const noiseSuffixes = ["", "!", " 后缀", " \u{1F512}", " done"];
 
   for (let seed = 1; seed <= 300; seed++) {
     const rng = mulberry32(seed);
@@ -260,8 +260,8 @@ test("200-seed property test: estimateTokens and truncateSnapshotName match refe
     "中文",
     "日本語",
     "한국어",
-    "😀",
-    "🚀✨",
+    "\u{1F600}",
+    "\u{1F680}\u{2728}",
     "A_B-C",
   ];
   for (let seed = 1; seed <= 200; seed++) {

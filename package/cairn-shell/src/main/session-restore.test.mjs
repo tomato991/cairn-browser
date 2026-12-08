@@ -551,3 +551,109 @@ test("beginQuitAndSaveSession is idempotent, restoreSession falls back when acti
 
   for (const w of wm.getAllWindows()) w.win.close();
 });
+
+test("overlapping saveSessionNow and beginQuitAndSaveSession serialize writes and last-window close awaits in-flight save", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-sr-serialize-"));
+  tempDirs.push(dir);
+  const { wmMod, tvMod } = await buildSessionHarness(dir);
+
+  // Part 1: overlapping saveSessionNow() + beginQuitAndSaveSession() must serialize without stale overwrite.
+  const dir1 = join(dir, "part1");
+  await mkdir(dir1, { recursive: true });
+  const { tm: tm1, store: store1 } = createManagers(wmMod, tvMod, dir1);
+  const origSave1 = store1.saveSession.bind(store1);
+  let releaseFirstWrite;
+  const firstWriteGate = new Promise((resolve) => { releaseFirstWrite = resolve; });
+  let firstWriteStartedResolve;
+  const firstWriteStarted = new Promise((resolve) => { firstWriteStartedResolve = resolve; });
+  const saveEvents1 = [];
+  store1.saveSession = async (snapshot) => {
+    const idx = saveEvents1.length;
+    saveEvents1.push(snapshot.windows[0]?.tabs.map((t) => t.url) ?? []);
+    if (idx === 0) {
+      firstWriteStartedResolve();
+      await firstWriteGate;
+    }
+    return origSave1(snapshot);
+  };
+
+  tm1.newWindowFromUi("https://first-tab.example");
+  const firstSave = tm1.saveSessionNow();
+  await firstWriteStarted;
+
+  tm1.newTabFromUi("https://second-tab.example", "default");
+  const quitSave = tm1.beginQuitAndSaveSession();
+
+  // Second write must wait behind the in-flight saveSessionNow() write.
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(saveEvents1.length, 1);
+
+  releaseFirstWrite();
+  await Promise.all([firstSave, quitSave]);
+  await store1.flush();
+
+  assert.equal(saveEvents1.length, 2);
+  const persisted1 = JSON.parse(await readFile(store1.sessionPath, "utf8"));
+  assert.deepEqual(
+    persisted1.windows[0].tabs.map((t) => t.url),
+    ["https://first-tab.example", "https://second-tab.example"],
+  );
+
+  // Part 2: saveSessionNow() followed by last-window close (windowCount === 0) awaits the in-flight write.
+  const dir2 = join(dir, "part2");
+  await mkdir(dir2, { recursive: true });
+  const store2 = new ShellPersistence(dir2);
+  let tm2;
+  const wm2 = new wmMod.WindowManager({
+    preloadPath: join(pkgRoot, "dist", "preload-ui.cjs"),
+    appPath: pkgRoot,
+    getInitialTheme: () => "dark",
+    getState: () => ({}),
+    onWindowClosed: (id) => tm2.handleWindowClosed(id),
+    onWindowStateChanged: () => {},
+  });
+  tm2 = new tvMod.TabViewManager({
+    windowManager: wm2,
+    persistence: store2,
+    downloads: { attachToSession() {} },
+    getHomeUrl: () => "file:///opt/cairn/assets/home.html",
+    getUserAgent: () => "Mozilla/5.0",
+    emitState: () => {},
+    emitEvent: () => {},
+    sessionPersistenceEnabled: true,
+  });
+
+  const origSave2 = store2.saveSession.bind(store2);
+  let releaseInFlight;
+  const inFlightGate = new Promise((resolve) => { releaseInFlight = resolve; });
+  let inFlightStartedResolve;
+  const inFlightStarted = new Promise((resolve) => { inFlightStartedResolve = resolve; });
+  store2.saveSession = async (snapshot) => {
+    inFlightStartedResolve();
+    await inFlightGate;
+    return origSave2(snapshot);
+  };
+
+  tm2.newWindowFromUi("https://inflight-close.example");
+  const inFlightSave = tm2.saveSessionNow();
+  await inFlightStarted;
+
+  for (const w of wm2.getAllWindows()) w.win.close();
+  assert.equal(wm2.getWindowCount(), 0);
+
+  let quitSettled = false;
+  const quitAfterClose = tm2.beginQuitAndSaveSession().then(() => { quitSettled = true; });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(quitSettled, false, "beginQuitAndSaveSession after last-window close must await in-flight save");
+
+  releaseInFlight();
+  await Promise.all([inFlightSave, quitAfterClose]);
+  await store2.flush();
+  assert.equal(quitSettled, true);
+
+  const persisted2 = JSON.parse(await readFile(store2.sessionPath, "utf8"));
+  assert.deepEqual(
+    persisted2.windows[0].tabs.map((t) => t.url),
+    ["https://inflight-close.example"],
+  );
+});
