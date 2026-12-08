@@ -1,0 +1,263 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const PKG_DIR = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+);
+const BIN_PATH = path.join(PKG_DIR, "bin", "cairn-3d-studio.mjs");
+
+class RpcClient {
+  constructor(child) {
+    this.child = child;
+    this.nextId = 1;
+    this.pending = new Map();
+    this.buffer = "";
+    this.stderrChunks = [];
+
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      this.buffer += chunk;
+      const lines = this.buffer.split("\n");
+      this.buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        const msg = JSON.parse(trimmed);
+        if (msg.id !== undefined && this.pending.has(msg.id)) {
+          const { resolve } = this.pending.get(msg.id);
+          this.pending.delete(msg.id);
+          resolve(msg);
+        }
+      }
+    });
+
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (c) => this.stderrChunks.push(c));
+  }
+
+  request(method, params = {}) {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`RPC timeout on ${method}`));
+      }, 5_000);
+      this.pending.set(id, {
+        resolve: (msg) => {
+          clearTimeout(timer);
+          resolve(msg);
+        },
+      });
+      this.child.stdin.write(
+        `${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`,
+      );
+    });
+  }
+
+  notify(method, params = {}) {
+    this.child.stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`,
+    );
+  }
+
+  async callTool(name, args = {}) {
+    const resp = await this.request("tools/call", { name, arguments: args });
+    assert.equal(
+      resp.error,
+      undefined,
+      `Unexpected RPC error: ${JSON.stringify(resp.error)}`,
+    );
+    const text = resp.result.content[0].text;
+    return {
+      isError: Boolean(resp.result.isError),
+      text,
+      data: resp.result.isError ? null : JSON.parse(text),
+    };
+  }
+}
+
+test("CLI --version prints 0.1.0", async () => {
+  const out = await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [BIN_PATH, "--version"]);
+    let stdout = "";
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (c) => (stdout += c));
+    child.on("error", reject);
+    child.on("exit", (code) => {
+      assert.equal(code, 0);
+      resolve(stdout.trim());
+    });
+  });
+  assert.equal(out, "0.1.0");
+});
+
+test("spawned stdio MCP server executes all 7 tools and exits cleanly on stdin EOF", async () => {
+  const exportRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cairn-3d-mcp-"));
+  const child = spawn(
+    process.execPath,
+    [BIN_PATH, "mcp", "--export-root", exportRoot],
+    {
+      stdio: ["pipe", "pipe", "pipe"],
+    },
+  );
+  const rpc = new RpcClient(child);
+
+  try {
+    const init = await rpc.request("initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "test-client", version: "1.0" },
+    });
+    assert.equal(init.result.protocolVersion, "2025-06-18");
+    assert.equal(init.result.serverInfo.name, "cairn-3d-studio");
+
+    rpc.notify("notifications/initialized", {});
+    const ping = await rpc.request("ping", {});
+    assert.deepEqual(ping.result, {});
+
+    const list = await rpc.request("tools/list", {});
+    const toolNames = list.result.tools.map((t) => t.name);
+    assert.deepEqual(toolNames, [
+      "studio_create_primitive",
+      "studio_boolean",
+      "studio_set_material",
+      "studio_inspect_scene",
+      "studio_export_model",
+      "studio_preview_control",
+      "studio_probe_backends",
+    ]);
+
+    // 1. studio_probe_backends
+    const probe = await rpc.callTool("studio_probe_backends", {});
+    assert.equal(probe.isError, false);
+    assert.equal(probe.data.activeDefault, "builtin-csg");
+
+    // 2. studio_create_primitive
+    const block = await rpc.callTool("studio_create_primitive", {
+      id: "block",
+      type: "box",
+      params: { width: 2, height: 2, depth: 2 },
+    });
+    assert.equal(block.data.ok, true);
+
+    const bore = await rpc.callTool("studio_create_primitive", {
+      id: "bore",
+      type: "cylinder",
+      params: { radius: 0.4, height: 3, radialSegments: 16 },
+    });
+    assert.equal(bore.data.ok, true);
+
+    // 3. studio_boolean
+    const csg = await rpc.callTool("studio_boolean", {
+      id: "drilled_block",
+      op: "subtract",
+      targetId: "block",
+      toolId: "bore",
+    });
+    assert.equal(csg.data.ok, true);
+    assert.equal(csg.data.manifold.isWatertight, true);
+
+    // 4. studio_set_material
+    const mat = await rpc.callTool("studio_set_material", {
+      id: "drilled_block",
+      name: "emerald_metal",
+      baseColorFactor: [0.13, 0.77, 0.37, 1],
+      metallicFactor: 0.9,
+      roughnessFactor: 0.2,
+    });
+    assert.equal(mat.data.material.name, "emerald_metal");
+    assert.equal(mat.data.material.metallicFactor, 0.9);
+
+    // 5. studio_inspect_scene
+    const inspect = await rpc.callTool("studio_inspect_scene", {});
+    assert.equal(inspect.data.nodeCount, 1);
+    assert.equal(inspect.data.nodes[0].id, "drilled_block");
+
+    // 6. studio_export_model (glb, stl, obj + traversal rejection)
+    const glbExport = await rpc.callTool("studio_export_model", {
+      path: "parts/block.glb",
+    });
+    assert.equal(glbExport.data.format, "glb");
+    assert.ok(fs.existsSync(glbExport.data.path));
+    assert.equal(
+      fs.readFileSync(glbExport.data.path).readUInt32LE(0),
+      0x46546c67,
+    );
+
+    const stlExport = await rpc.callTool("studio_export_model", {
+      path: "parts/block.stl",
+    });
+    assert.equal(stlExport.data.format, "stl");
+    assert.equal(stlExport.data.bytes, 84 + 50 * inspect.data.totalTriangles);
+
+    const objExport = await rpc.callTool("studio_export_model", {
+      path: "parts/block.obj",
+    });
+    assert.equal(objExport.data.format, "obj");
+    assert.ok(
+      fs.readFileSync(objExport.data.path, "utf8").includes("o drilled_block"),
+    );
+
+    const badExport = await rpc.callTool("studio_export_model", {
+      path: "../escape.glb",
+    });
+    assert.equal(badExport.isError, true);
+
+    // 7. studio_preview_control (start, live fetch, load_demo, status, stop)
+    const started = await rpc.callTool("studio_preview_control", {
+      action: "start",
+    });
+    assert.equal(started.data.running, true);
+    assert.match(started.data.url, /^http:\/\/127\.0\.0\.1:\d+$/);
+
+    const glbResp = await fetch(`${started.data.url}/scene.glb`);
+    assert.equal(glbResp.status, 200);
+    const liveGlb = Buffer.from(await glbResp.arrayBuffer());
+    assert.equal(liveGlb.readUInt32LE(0), 0x46546c67);
+
+    const demoLoaded = await rpc.callTool("studio_preview_control", {
+      action: "load_demo",
+    });
+    assert.equal(demoLoaded.data.nodeCount, 4);
+
+    const status = await rpc.callTool("studio_preview_control", {
+      action: "status",
+    });
+    assert.equal(status.data.running, true);
+
+    const stopped = await rpc.callTool("studio_preview_control", {
+      action: "stop",
+    });
+    assert.equal(stopped.data.running, false);
+
+    // Re-start preview right before stdin EOF to verify clean teardown leaves 0 lingering servers
+    const restarted = await rpc.callTool("studio_preview_control", {
+      action: "start",
+    });
+    assert.equal(restarted.data.running, true);
+
+    const exitPromise = new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error("MCP server hung on stdin EOF")),
+        1500,
+      );
+      child.once("exit", (code, signal) => {
+        clearTimeout(timer);
+        resolve({ code, signal });
+      });
+    });
+    child.stdin.end();
+    const { code, signal } = await exitPromise;
+    assert.equal(code, 0);
+    assert.equal(signal, null);
+  } finally {
+    if (child.exitCode === null) child.kill("SIGKILL");
+    fs.rmSync(exportRoot, { recursive: true, force: true });
+  }
+});
