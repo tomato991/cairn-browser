@@ -352,9 +352,9 @@ export function loadDemoScene(scene = new StudioScene()) {
   };
   const collarMat = {
     name: "gunmetal_steel",
-    baseColorFactor: [0.22, 0.27, 0.36, 1.0],
-    metallicFactor: 0.78,
-    roughnessFactor: 0.36,
+    baseColorFactor: [0.3, 0.38, 0.52, 1.0],
+    metallicFactor: 0.8,
+    roughnessFactor: 0.3,
   };
 
   scene.addPrimitive(
@@ -420,12 +420,12 @@ export function loadDemoScene(scene = new StudioScene()) {
     "seal_ring",
     "torus",
     {
-      majorRadius: 0.49,
-      minorRadius: 0.055,
+      majorRadius: 0.53,
+      minorRadius: 0.048,
       radialSegments: 24,
       tubularSegments: 12,
     },
-    { position: [0, 0.36, 0], rotation: [Math.PI * 0.5, 0, 0] },
+    { position: [0, 0.4, 0], rotation: [Math.PI * 0.5, 0, 0] },
     sealMat,
   );
 
@@ -451,19 +451,32 @@ export function loadDemoScene(scene = new StudioScene()) {
     material: pinMat,
   });
 
-  // Notched hexagonal mounting collar extruded below the plate
+  // CSG-bored hexagonal retaining collar seated visibly on the top boss around locator_pin
   const hexPts = [];
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
-    hexPts.push([0.66 * Math.cos(a), 0.66 * Math.sin(a)]);
+    hexPts.push([0.42 * Math.cos(a), 0.42 * Math.sin(a)]);
   }
   scene.addPrimitive(
-    "clamp_collar",
+    "collar_blank",
     "extrude",
-    { polygon: hexPts, height: 0.2 },
-    { position: [0, -0.28, 0], rotation: [Math.PI * 0.5, 0, 0] },
+    { polygon: hexPts, height: 0.15 },
+    { position: [0, 0.43, 0], rotation: [Math.PI * 0.5, 0, 0] },
     collarMat,
   );
+  scene.addPrimitive(
+    "collar_bore",
+    "cylinder",
+    { radius: 0.22, height: 0.4, radialSegments: 20 },
+    { position: [0, 0.43, 0] },
+  );
+  scene.booleanOp({
+    id: "clamp_collar",
+    op: "subtract",
+    targetId: "collar_blank",
+    toolId: "collar_bore",
+    material: collarMat,
+  });
 
   return scene;
 }
