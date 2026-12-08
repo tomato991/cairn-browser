@@ -216,20 +216,19 @@ test("WindowManager creates hidden theme-matched BaseWindow and reveals cleanly 
   const tab1 = new m1.topBarView.constructor();
   wm1.mountTabView(m1.windowId, tab1);
   m1.topBarView.webContents.emit("did-finish-load");
-  await new Promise((r) => setTimeout(r, 25));
   assert.equal(m1.win.showCalls, 0, "Window should wait briefly for mounted initial tab after topBar ready");
 
-  tab1.webContents.emit("did-finish-load");
+  tab1.webContents.emit("dom-ready");
   assert.equal(m1.win.showCalls, 1);
   assert.equal(m1.win.focusCalls, 1);
 
-  // Subsequent warm window: reveals on topBar ready without waiting on tab
+  // Subsequent warm window: reveals on topBar ready via setImmediate without waiting on tab
   const m2 = wm1.createWindow();
   assert.equal(m2.win.opts.show, false);
   const tab2 = new m2.topBarView.constructor();
   wm1.mountTabView(m2.windowId, tab2);
   m2.topBarView.webContents.emit("did-finish-load");
-  await new Promise((r) => setTimeout(r, 25));
+  await new Promise((r) => setImmediate(r));
   assert.equal(m2.win.showCalls, 1, "Warm subsequent window must reveal immediately once topBar paints");
   m1.win.close();
   m2.win.close();

@@ -9,7 +9,6 @@ export const OVERLAY_URL = "cairn-ui://shell/overlay.html";
 export const INITIAL_REVEAL_TAB_WAIT_MS = 180;
 export const INITIAL_REVEAL_ABS_CAP_MS = 350;
 export const WARM_REVEAL_CAP_MS = 100;
-const FRAME_PAINT_DELAY_MS = 16;
 
 interface RevealState {
   isInitialWindow: boolean;
@@ -18,7 +17,6 @@ interface RevealState {
   initialTabWatched: boolean;
   initialTabReady: boolean;
   absTimer?: ReturnType<typeof setTimeout>;
-  frameTimer?: ReturnType<typeof setTimeout>;
   tabWaitTimer?: ReturnType<typeof setTimeout>;
 }
 
@@ -62,7 +60,6 @@ export class WindowManager {
 
   private clearRevealTimers(state: RevealState): void {
     if (state.absTimer) { clearTimeout(state.absTimer); state.absTimer = undefined; }
-    if (state.frameTimer) { clearTimeout(state.frameTimer); state.frameTimer = undefined; }
     if (state.tabWaitTimer) { clearTimeout(state.tabWaitTimer); state.tabWaitTimer = undefined; }
   }
 
@@ -145,13 +142,16 @@ export class WindowManager {
       }
       wc.on("did-finish-load", () => { if (!wc.isDestroyed()) wc.send("cairn:state", this.opts.getState()); });
     }
+    let topBarFlushScheduled = false;
     const scheduleTopBarReady = () => {
-      if (revealState.revealed || revealState.topBarReady || revealState.frameTimer) return;
-      revealState.frameTimer = setTimeout(() => {
-        revealState.frameTimer = undefined;
+      if (revealState.revealed || revealState.topBarReady) return;
+      if (revealState.isInitialWindow && revealState.initialTabWatched && !revealState.initialTabReady) {
         this.onTopBarReady(windowId);
-      }, FRAME_PAINT_DELAY_MS);
-      revealState.frameTimer.unref?.();
+        return;
+      }
+      if (topBarFlushScheduled) return;
+      topBarFlushScheduled = true;
+      setImmediate(() => this.onTopBarReady(windowId));
     };
     listenOnce(topBarView.webContents, "did-finish-load", scheduleTopBarReady);
     listenOnce(topBarView.webContents, "did-fail-load", scheduleTopBarReady);
@@ -204,6 +204,7 @@ export class WindowManager {
           revealState.initialTabReady = true;
           if (revealState.topBarReady) this.revealWindow(windowId);
         };
+        listenOnce(tabView.webContents, "dom-ready", onTabReady);
         listenOnce(tabView.webContents, "did-finish-load", onTabReady);
         listenOnce(tabView.webContents, "did-fail-load", onTabReady);
         listenOnce(tabView.webContents, "destroyed", onTabReady);
