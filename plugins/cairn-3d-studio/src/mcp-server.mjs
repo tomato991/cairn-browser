@@ -14,6 +14,20 @@ import {
 } from "./blender-bridge.mjs";
 import { probeBackends } from "./external-cli.mjs";
 import { exportGlb, exportObj, exportStl } from "./exporters.mjs";
+import {
+  DEFAULT_H3_AUDIO_MODE,
+  DEFAULT_H3_PRESET,
+  H3_PRESET_ARGS,
+  MAX_H3_FRAMES,
+  MAX_H3_HEIGHT,
+  MAX_H3_SHOTS,
+  MAX_H3_WIDTH,
+  MAX_H3_RENDER_TIMEOUT_MS,
+  MIN_H3_DIM,
+  MIN_H3_FRAMES,
+  probeH3Engine,
+  renderH3Storyboard,
+} from "./h3-cinema.mjs";
 import { resolveSafeExportPath } from "./path-guard.mjs";
 import { createPreviewServer } from "./preview-server.mjs";
 import { loadDemoScene, StudioScene } from "./scene.mjs";
@@ -422,6 +436,82 @@ export const MCP_TOOLS = [
       },
     },
   },
+  {
+    name: "h3_doctor",
+    description:
+      "Probe MiniMax H3 (sfumato-ai/tela) neural cinema engine availability, version, GPU, and installed model checkpoints via tela doctor --json.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+    },
+  },
+  {
+    name: "h3_render_storyboard",
+    description:
+      "Render a 1-8 shot 3D storyboard (with optional FL2VA PNG/JPG/WEBP keyframes inside exportRoot) into an MP4 video with native 32kHz stereo audio via MiniMax H3 (tela).",
+    inputSchema: {
+      type: "object",
+      required: ["shots", "outputPath"],
+      properties: {
+        shots: {
+          type: "array",
+          minItems: 1,
+          maxItems: MAX_H3_SHOTS,
+          items: {
+            type: "object",
+            required: ["prompt"],
+            properties: {
+              name: { type: "string", minLength: 1 },
+              prompt: { type: "string", minLength: 1 },
+              firstFrame: { type: "string", minLength: 1 },
+              lastFrame: { type: "string", minLength: 1 },
+              frames: {
+                type: "integer",
+                minimum: MIN_H3_FRAMES,
+                maximum: MAX_H3_FRAMES,
+              },
+              seed: { type: "integer" },
+            },
+          },
+        },
+        outputPath: { type: "string", minLength: 1 },
+        width: {
+          type: "integer",
+          minimum: MIN_H3_DIM,
+          maximum: MAX_H3_WIDTH,
+        },
+        height: {
+          type: "integer",
+          minimum: MIN_H3_DIM,
+          maximum: MAX_H3_HEIGHT,
+        },
+        audioMode: {
+          type: "string",
+          enum: ["generate", "none"],
+          default: DEFAULT_H3_AUDIO_MODE,
+        },
+        preset: {
+          type: "string",
+          enum: Object.keys(H3_PRESET_ARGS),
+          default: DEFAULT_H3_PRESET,
+        },
+        vramBudget: {
+          type: "string",
+          pattern: "^[0-9]+([mM][bB]|[gG][bB])$",
+        },
+        ramBudget: {
+          type: "string",
+          pattern: "^[0-9]+([mM][bB]|[gG][bB])$",
+        },
+        spillDir: { type: "string", minLength: 1 },
+        timeoutMs: {
+          type: "number",
+          exclusiveMinimum: 0,
+          maximum: MAX_H3_RENDER_TIMEOUT_MS,
+        },
+      },
+    },
+  },
 ];
 
 const BLENDER_TOOL_ACTION_MAP = Object.freeze({
@@ -451,13 +541,15 @@ function rpcError(id, code, message, data = undefined) {
  */
 export function createStudioMcpHandler({
   scene = new StudioScene(),
-  exportRoot = process.cwd(),
+  exportRoot = undefined,
   threeDir = undefined,
   env = process.env,
   execFileImpl = undefined,
   probeImpl = undefined,
   extraScanDirs = [],
 } = {}) {
+  const resolvedExportRoot =
+    exportRoot || env?.CAIRN_3D_EXPORT_ROOT?.trim() || process.cwd();
   let preview = null;
 
   function previewState() {
@@ -538,8 +630,8 @@ export function createStudioMcpHandler({
         };
       }
       case "studio_export_model": {
-        fs.mkdirSync(exportRoot, { recursive: true });
-        const safePath = resolveSafeExportPath(exportRoot, args.path);
+        fs.mkdirSync(resolvedExportRoot, { recursive: true });
+        const safePath = resolveSafeExportPath(resolvedExportRoot, args.path);
         const ext = path.extname(safePath).slice(1).toLowerCase();
         const format = (args.format ?? ext).toLowerCase();
         if (format !== ext) {
@@ -571,7 +663,10 @@ export function createStudioMcpHandler({
         return {
           ok: true,
           path: safePath,
-          relativePath: path.relative(fs.realpathSync(exportRoot), safePath),
+          relativePath: path.relative(
+            fs.realpathSync(resolvedExportRoot),
+            safePath,
+          ),
           format,
           bytes: payload.byteLength,
         };
@@ -622,13 +717,23 @@ export function createStudioMcpHandler({
           probeImpl,
         });
       }
+      case "h3_doctor": {
+        return probeH3Engine({ env, execFileImpl });
+      }
+      case "h3_render_storyboard": {
+        return renderH3Storyboard(args, {
+          exportRoot: resolvedExportRoot,
+          env,
+          execFileImpl,
+        });
+      }
       default: {
         const blenderAction = BLENDER_TOOL_ACTION_MAP[name];
         if (blenderAction) {
           return runBlenderAction({
             action: blenderAction,
             params: args,
-            exportRoot,
+            exportRoot: resolvedExportRoot,
             env,
             execFileImpl,
             probeImpl,
@@ -666,13 +771,20 @@ export function startMcpStdioServer({
   stdout = process.stdout,
   stderr = process.stderr,
   scene = new StudioScene(),
-  exportRoot = process.cwd(),
+  exportRoot = undefined,
   threeDir = undefined,
   env = process.env,
+  execFileImpl = undefined,
   registerSignals = true,
   onShutdown = undefined,
 } = {}) {
-  const handler = createStudioMcpHandler({ scene, exportRoot, threeDir, env });
+  const handler = createStudioMcpHandler({
+    scene,
+    exportRoot,
+    threeDir,
+    env,
+    execFileImpl,
+  });
   let buffer = "";
   let queue = Promise.resolve();
   let closing = false;

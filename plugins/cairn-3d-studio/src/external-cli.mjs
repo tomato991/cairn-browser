@@ -46,13 +46,49 @@ function findBlockedBlenderScriptFlag(args) {
   return null;
 }
 
-/** Build minimal allowlisted environment variables for external CAD subprocesses. */
-export function buildMinimalEnv(env = process.env) {
+const BASE_MINIMAL_ENV_KEYS = [
+  "PATH",
+  "HOME",
+  "TMPDIR",
+  "DISPLAY",
+  "XAUTHORITY",
+  "XDG_RUNTIME_DIR",
+];
+
+const TELA_MINIMAL_ENV_KEYS = [
+  "PATH",
+  "HOME",
+  "TMPDIR",
+  "TELA_MODELS",
+  "TELA_OVERWRITE",
+  "TELA_CACHE",
+];
+
+function pickAllowedEnv(env, keys) {
   const safe = {};
-  for (const key of ["PATH", "HOME", "TMPDIR"]) {
+  if (!env || typeof env !== "object") return safe;
+  for (const key of keys) {
     if (typeof env[key] === "string" && env[key].length > 0) {
       safe[key] = env[key];
     }
+  }
+  return safe;
+}
+
+/** Build minimal allowlisted environment variables for external CAD subprocesses. */
+export function buildMinimalEnv(env = process.env) {
+  return pickAllowedEnv(env, BASE_MINIMAL_ENV_KEYS);
+}
+
+/** Build minimal allowlisted environment variables for sfumato-ai/tela subprocesses. */
+export function buildTelaMinimalEnv(env = process.env) {
+  const safe = pickAllowedEnv(env, TELA_MINIMAL_ENV_KEYS);
+  const modelsDir =
+    typeof env?.CAIRN_H3_MODELS_DIR === "string"
+      ? env.CAIRN_H3_MODELS_DIR.trim()
+      : "";
+  if (modelsDir) {
+    safe.TELA_MODELS = modelsDir;
   }
   return safe;
 }

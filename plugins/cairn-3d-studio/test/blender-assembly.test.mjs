@@ -158,7 +158,7 @@ function readPngLumaRange(pngPath) {
 }
 
 test("blender_build_assembly preserves arbitraryScriptDisabled, static Python purity, and MCP registration", async () => {
-  assert.equal(MCP_TOOLS.length, 15);
+  assert.equal(MCP_TOOLS.length, 17);
   const tool = MCP_TOOLS.find((t) => t.name === "blender_build_assembly");
   assert.ok(tool, "blender_build_assembly tool must be registered in MCP_TOOLS");
   assert.deepEqual(tool.inputSchema.required, ["blendPath", "glbPath"]);
