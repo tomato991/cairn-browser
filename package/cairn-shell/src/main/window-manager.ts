@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import * as electron from "electron";
 import { BaseWindow, nativeImage, WebContentsView, type Rectangle, type WebContents } from "electron";
 import { isInternalUiNavigationAllowed } from "./security.js";
 import { SHELL_TOPBAR_HEIGHT, THEME_BG_HEX, type OverlayAnchor, type OverlayKind, type ResolvedTheme, type ShellState, type WindowAction } from "./types.js";
@@ -35,6 +36,13 @@ export interface ManagedWindow {
   windowId: number; win: BaseWindow; topBarView: WebContentsView; overlayView: WebContentsView | null;
   mountedTabView: WebContentsView | null; fullscreen: boolean; startupId?: string;
   activeOverlay: OverlayKind; lastBroadcastOverlay: OverlayKind; overlayAnchor?: OverlayAnchor;
+  pendingMaximize?: boolean; lastNormalBounds?: Rectangle;
+}
+
+export interface CreateWindowOptions {
+  startupId?: string;
+  bounds?: Rectangle;
+  maximized?: boolean;
 }
 
 export function resolveWindowIconPath(appPath: string): string | undefined {
@@ -48,6 +56,8 @@ export function resolveWindowIconPath(appPath: string): string | undefined {
 export interface WindowManagerOptions {
   preloadPath: string; appPath: string; getInitialTheme: () => ResolvedTheme; getState: (windowId?: number) => ShellState;
   onWindowClosed: (windowId: number) => void; onWindowStateChanged: () => void;
+  onWindowClosing?: (windowId: number, remainingBeforeClose: number) => void;
+  onWindowBoundsChanged?: () => void;
   onWindowFocused?: (windowId: number) => void;
   onUiKeyEvent?: (input: Electron.Input, event: Electron.Event, webContents: WebContents) => void;
 }
@@ -127,6 +137,10 @@ export class WindowManager {
       this.clearRevealTimers(state);
     }
     m.win.show();
+    if (m.pendingMaximize) {
+      m.pendingMaximize = false;
+      m.win.maximize();
+    }
     m.win.focus();
     return true;
   }
@@ -155,22 +169,47 @@ export class WindowManager {
     return last;
   }
 
-  createWindow(startupId?: string): ManagedWindow {
+  private clampBoundsToWorkArea(bounds: Rectangle): Rectangle {
+    let width = Math.max(720, Math.round(bounds.width));
+    let height = Math.max(500, Math.round(bounds.height));
+    let x = Math.round(bounds.x);
+    let y = Math.round(bounds.y);
+    const electronScreen = (electron as unknown as { screen?: Electron.Screen }).screen;
+    const area = electronScreen?.getDisplayMatching?.({ x, y, width, height })?.workArea
+      ?? electronScreen?.getPrimaryDisplay?.()?.workArea;
+    if (area) {
+      width = Math.min(width, area.width);
+      height = Math.min(height, area.height);
+      if (area.width >= 720) width = Math.max(720, width);
+      if (area.height >= 500) height = Math.max(500, height);
+      x = Math.min(Math.max(x, area.x), area.x + Math.max(0, area.width - width));
+      y = Math.min(Math.max(y, area.y), area.y + Math.max(0, area.height - height));
+    }
+    return { x, y, width, height };
+  }
+
+  createWindow(startupIdOrOpts?: string | CreateWindowOptions): ManagedWindow {
+    const opts: CreateWindowOptions = typeof startupIdOrOpts === "string"
+      ? { startupId: startupIdOrOpts }
+      : (startupIdOrOpts ?? {});
     const isInitialWindow = !this.hasCreatedInitialWindow;
     this.hasCreatedInitialWindow = true;
     const bgColor = THEME_BG_HEX[this.opts.getInitialTheme()];
-    let posOpts: { x?: number; y?: number } = {};
-    if (this.windows.size > 0) {
+    const restoredBounds = opts.bounds ? this.clampBoundsToWorkArea(opts.bounds) : undefined;
+    let posOpts: { x?: number; y?: number; width: number; height: number } = restoredBounds
+      ? restoredBounds
+      : { width: 1440, height: 900 };
+    if (!restoredBounds && this.windows.size > 0) {
       const ref = this.pickCascadeReference();
       const getBounds = (ref?.win as unknown as { getBounds?: () => Rectangle } | undefined)?.getBounds;
       if (ref && !ref.win.isMaximized() && typeof getBounds === "function") {
         const refBounds = getBounds.call(ref.win);
         const offset = this.windows.size % 7 === 0 ? -32 * 6 : 32;
-        posOpts = { x: refBounds.x + offset, y: refBounds.y + offset };
+        posOpts = { ...posOpts, x: refBounds.x + offset, y: refBounds.y + offset };
       }
     }
     const win = new BaseWindow({
-      ...posOpts, width: 1440, height: 900, minWidth: 720, minHeight: 500, frame: false,
+      ...posOpts, minWidth: 720, minHeight: 500, frame: false,
       backgroundColor: bgColor, title: "Cairn", icon: this.getWindowIcon(), show: false,
     });
     const topBarView = new WebContentsView({ webPreferences: this.uiPrefs() });
@@ -179,8 +218,10 @@ export class WindowManager {
 
     const windowId = win.id;
     const managed: ManagedWindow = {
-      windowId, win, topBarView, overlayView: null, mountedTabView: null, fullscreen: false, startupId,
+      windowId, win, topBarView, overlayView: null, mountedTabView: null, fullscreen: false, startupId: opts.startupId,
       activeOverlay: "none", lastBroadcastOverlay: "none",
+      pendingMaximize: Boolean(opts.maximized),
+      lastNormalBounds: restoredBounds,
     };
     this.windows.set(windowId, managed);
     this.activeWindowId = windowId;
@@ -209,14 +250,29 @@ export class WindowManager {
 
     void topBarView.webContents.loadURL(TOPBAR_URL);
 
+    const recordNormalBounds = () => {
+      if (win.isDestroyed() || win.isMaximized() || managed.fullscreen) return;
+      const getBounds = (win as unknown as { getBounds?: () => Rectangle }).getBounds;
+      if (typeof getBounds === "function") managed.lastNormalBounds = getBounds.call(win);
+      this.opts.onWindowBoundsChanged?.();
+    };
     let resizePending = false;
     win.on("resize", () => {
       if (resizePending) return;
       resizePending = true;
-      setImmediate(() => { resizePending = false; this.layoutWindow(windowId); });
+      setImmediate(() => { resizePending = false; this.layoutWindow(windowId); recordNormalBounds(); });
     });
-    for (const ev of ["maximize", "unmaximize"] as const) win.on(ev, () => { this.layoutWindow(windowId); this.opts.onWindowStateChanged(); });
+    win.on("move", () => { recordNormalBounds(); });
+    for (const ev of ["maximize", "unmaximize"] as const) {
+      win.on(ev, () => {
+        if (ev === "maximize") managed.pendingMaximize = false;
+        this.layoutWindow(windowId);
+        this.opts.onWindowStateChanged();
+        this.opts.onWindowBoundsChanged?.();
+      });
+    }
     win.on("focus", () => { this.activeWindowId = windowId; this.opts.onWindowFocused?.(windowId); });
+    win.on("close", () => { this.opts.onWindowClosing?.(windowId, this.windows.size); });
     win.on("closed", () => {
       const closedWin = this.windows.get(windowId);
       if (closedWin) {
@@ -242,7 +298,15 @@ export class WindowManager {
   closeWindow(windowId: number): void { const m = this.windows.get(windowId); if (m && !m.win.isDestroyed()) m.win.close(); }
   isWindowMaximized(windowId?: number): boolean {
     const m = windowId !== undefined ? this.windows.get(windowId) : this.getActiveWindow();
-    return m?.win.isMaximized() ?? false;
+    return Boolean(m?.pendingMaximize || m?.win.isMaximized());
+  }
+  getWindowBoundsSnapshot(windowId: number): { bounds?: Rectangle; maximized: boolean } {
+    const m = this.windows.get(windowId);
+    if (!m || m.win.isDestroyed()) return { maximized: false };
+    const maximized = Boolean(m.pendingMaximize || m.win.isMaximized());
+    const winWithBounds = m.win as unknown as { getNormalBounds?: () => Rectangle; getBounds?: () => Rectangle };
+    const bounds = winWithBounds.getNormalBounds?.() ?? (!maximized ? winWithBounds.getBounds?.() : undefined) ?? m.lastNormalBounds;
+    return { bounds, maximized };
   }
   isWindowFullscreen(windowId?: number): boolean {
     const m = windowId !== undefined ? this.windows.get(windowId) : this.getActiveWindow();
@@ -309,10 +373,11 @@ export class WindowManager {
       const overlayView = this.ensureOverlayView(m);
       m.win.contentView.addChildView(overlayView);
       this.layoutWindow(m.windowId);
-      if (!overlayView.webContents.isDestroyed()) overlayView.webContents.focus();
+      // INVARIANT: "omnibox" keeps keyboard focus in the topbar address input.
+      if (kind !== "omnibox" && !overlayView.webContents.isDestroyed()) overlayView.webContents.focus();
     } else {
       if (m.overlayView) this.layoutWindow(m.windowId);
-      if (prev !== "none" && m.mountedTabView && !m.mountedTabView.webContents.isDestroyed()) {
+      if (prev !== "none" && prev !== "omnibox" && m.mountedTabView && !m.mountedTabView.webContents.isDestroyed()) {
         m.mountedTabView.webContents.focus();
       }
     }
