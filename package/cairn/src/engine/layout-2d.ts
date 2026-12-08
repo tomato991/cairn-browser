@@ -120,6 +120,7 @@ const M_COLOR = 1 << 14;
 const M_RARE = 1 << 15;
 const M_PAD_SIDE = 1 << 16;
 const M_MAR_SIDE = 1 << 17;
+const M_BORDER_SIDE = 1 << 18;
 
 const F_VISIBLE = 1 << 0;
 const F_HIDDEN = 1 << 1;
@@ -159,6 +160,11 @@ for (const k of "marginTop margin-top marginRight margin-right marginBottom marg
   " ",
 )) {
   STYLE_MASK_MAP[k] |= M_MAR_SIDE;
+}
+for (const k of "borderTop border-top borderTopWidth border-top-width borderRight border-right borderRightWidth border-right-width borderBottom border-bottom borderBottomWidth border-bottom-width borderLeft border-left borderLeftWidth border-left-width".split(
+  " ",
+)) {
+  STYLE_MASK_MAP[k] |= M_BORDER_SIDE;
 }
 
 const BLOCK_TAGS = new Set(
@@ -288,6 +294,60 @@ const borderShorthandCache = new Map<
   string,
   { sides: BoxSides; visible: boolean }
 >();
+const gridTracksCache = new Map<string, readonly GridTrack[]>();
+const DEFAULT_GRID_COLS: readonly GridTrack[] = Object.freeze([
+  Object.freeze({ kind: "fr", value: 1 }),
+]);
+const EMPTY_GRID_TRACKS: readonly GridTrack[] = Object.freeze([]);
+interface GridScratch {
+  colW: Float64Array;
+  colOff: Float64Array;
+  rowH: Float64Array;
+  rowOff: Float64Array;
+  pCol: Int32Array;
+  pColSpan: Int32Array;
+  pRow: Int32Array;
+  pRowSpan: Int32Array;
+}
+const gridScratchPool: GridScratch[] = [];
+function acquireGridScratch(
+  numCols: number,
+  maxRows: number,
+  n: number,
+): GridScratch {
+  let s = gridScratchPool.pop();
+  if (!s) {
+    s = {
+      colW: new Float64Array(Math.max(16, numCols)),
+      colOff: new Float64Array(Math.max(16, numCols)),
+      rowH: new Float64Array(Math.max(64, maxRows)),
+      rowOff: new Float64Array(Math.max(64, maxRows)),
+      pCol: new Int32Array(Math.max(64, n)),
+      pColSpan: new Int32Array(Math.max(64, n)),
+      pRow: new Int32Array(Math.max(64, n)),
+      pRowSpan: new Int32Array(Math.max(64, n)),
+    };
+    return s;
+  }
+  if (s.colW.length < numCols) {
+    const cap = Math.max(16, numCols);
+    s.colW = new Float64Array(cap);
+    s.colOff = new Float64Array(cap);
+  }
+  if (s.rowH.length < maxRows) {
+    const cap = Math.max(64, maxRows + (maxRows >> 1));
+    s.rowH = new Float64Array(cap);
+    s.rowOff = new Float64Array(cap);
+  }
+  if (s.pCol.length < n) {
+    const cap = Math.max(64, n + (n >> 1));
+    s.pCol = new Int32Array(cap);
+    s.pColSpan = new Int32Array(cap);
+    s.pRow = new Int32Array(cap);
+    s.pRowSpan = new Int32Array(cap);
+  }
+  return s;
+}
 const paintOrderCache = new WeakMap<
   LayoutComputationResult,
   LayoutNodeMetrics[]
@@ -473,24 +533,34 @@ export function estimateTextMetrics(
       : Infinity;
   const spaceW = 0.28 * fs;
   let latinCount = 0;
+  let cjkCount = 0;
   let fastW = 0;
   let prevSpace = false;
   let fastOk = true;
   for (let i = 0; i < len; i++) {
     const c = raw.charCodeAt(i);
-    if (c >= 128 || c === 10) {
+    if (c < 128) {
+      if (c === 10) {
+        fastOk = false;
+        break;
+      }
+      if (isAsciiSpaceOrTab(c)) {
+        if (!prevSpace) {
+          fastW += spaceW;
+          prevSpace = true;
+        }
+      } else {
+        prevSpace = false;
+        latinCount++;
+        fastW += ASCII_WIDTH_FACTOR[c] * fs;
+      }
+    } else if (c >= 0x4e00 && c <= 0x9fff) {
+      prevSpace = false;
+      cjkCount++;
+      fastW += fs;
+    } else {
       fastOk = false;
       break;
-    }
-    if (isAsciiSpaceOrTab(c)) {
-      if (!prevSpace) {
-        fastW += spaceW;
-        prevSpace = true;
-      }
-    } else {
-      prevSpace = false;
-      latinCount++;
-      fastW += ASCII_WIDTH_FACTOR[c] * fs;
     }
     if (fastW > wrapLimit) {
       fastOk = false;
@@ -502,12 +572,12 @@ export function estimateTextMetrics(
       width: Math.ceil(fastW),
       height: fs === 0 ? 0 : Math.ceil(fs * 1.25),
       lineCount: 1,
-      cjkCount: 0,
+      cjkCount,
       latinCount,
     };
   }
 
-  let cjkCount = 0;
+  cjkCount = 0;
   latinCount = 0;
   let curW = 0;
   let maxW = 0;
@@ -526,19 +596,24 @@ export function estimateTextMetrics(
     let isSpecialBreak = false;
 
     if (!isWsOrLine && c0 >= 128) {
-      if (c0 >= 0xd800 && c0 <= 0xdbff && i + 1 < len) {
-        const c1 = raw.charCodeAt(i + 1);
-        if (c1 >= 0xdc00 && c1 <= 0xdfff) {
-          cp = ((c0 - 0xd800) << 10) + (c1 - 0xdc00) + 0x10000;
-          step = 2;
+      if (c0 >= 0x4e00 && c0 <= 0x9fff) {
+        isCjk = true;
+        isSpecialBreak = true;
+      } else {
+        if (c0 >= 0xd800 && c0 <= 0xdbff && i + 1 < len) {
+          const c1 = raw.charCodeAt(i + 1);
+          if (c1 >= 0xdc00 && c1 <= 0xdfff) {
+            cp = ((c0 - 0xd800) << 10) + (c1 - 0xdc00) + 0x10000;
+            step = 2;
+          }
         }
+        if (isZeroWidthCodePoint(cp)) {
+          i += step;
+          continue;
+        }
+        isCjk = isCjkCodePoint(cp);
+        isSpecialBreak = isCjk || isEmojiCodePoint(cp);
       }
-      if (isZeroWidthCodePoint(cp)) {
-        i += step;
-        continue;
-      }
-      isCjk = isCjkCodePoint(cp);
-      isSpecialBreak = isCjk || isEmojiCodePoint(cp);
     }
 
     if (isWsOrLine || isSpecialBreak) {
@@ -1029,33 +1104,42 @@ function parseBoxSides(
     }
   }
 
-  if (shorthand && noOverrides && isContextFreeLenStr(shorthand)) {
+  if (shorthand !== undefined && noOverrides) {
     if (!allowAuto) {
-      if (shorthand.indexOf(" ") < 0) {
-        const v = lenCtx(shorthand, pct, em, ctx);
-        if (v !== undefined) {
-          if (Number.isInteger(v) && v >= 0 && v <= 64) return PAD_PX_CACHE[v];
-          const c = Math.max(0, v);
-          return { top: c, right: c, bottom: c, left: c };
-        }
-      } else {
+      const sp = parseSmallPxInt(shorthand);
+      if (sp >= 0) return PAD_PX_CACHE[sp];
+      if (shorthand.indexOf(" ") >= 0) {
         const cached = padMultiCache.get(shorthand);
         if (cached !== undefined) return cached;
-        const [t, r, b, l] = expandFourSideLengths(
-          shorthand,
-          pct,
-          em,
-          ctx,
-          true,
-        );
-        const res = { top: t, right: r, bottom: b, left: l };
-        if (padMultiCache.size >= 1024) padMultiCache.clear();
-        padMultiCache.set(shorthand, res);
-        return res;
       }
     } else {
       const cached = marginPxCache.get(shorthand);
       if (cached !== undefined) return cached;
+    }
+    if (isContextFreeLenStr(shorthand)) {
+      if (!allowAuto) {
+        if (shorthand.indexOf(" ") < 0) {
+          const v = lenCtx(shorthand, pct, em, ctx);
+          if (v !== undefined) {
+            if (Number.isInteger(v) && v >= 0 && v <= 64)
+              return PAD_PX_CACHE[v];
+            const c = Math.max(0, v);
+            return { top: c, right: c, bottom: c, left: c };
+          }
+        } else {
+          const [t, r, b, l] = expandFourSideLengths(
+            shorthand,
+            pct,
+            em,
+            ctx,
+            true,
+          );
+          const res = { top: t, right: r, bottom: b, left: l };
+          if (padMultiCache.size >= 1024) padMultiCache.clear();
+          padMultiCache.set(shorthand, res);
+          return res;
+        }
+      }
     }
   }
 
@@ -1160,6 +1244,7 @@ function parseBorderShorthand(
 
 function parseBorderInfo(
   style: Record<string, string>,
+  styleMask: number,
   em: number,
   ctx: LayoutCtx,
 ): { sides: BoxSides; visible: boolean } {
@@ -1167,36 +1252,41 @@ function parseBorderInfo(
   const bw = style.borderWidth ?? style["border-width"];
   const bs = style.borderStyle ?? style["border-style"];
   const bc = style.borderColor ?? style["border-color"];
-  const sideRaw = [
-    style.borderTop ?? style["border-top"],
-    style.borderTopWidth ?? style["border-top-width"],
-    style.borderRight ?? style["border-right"],
-    style.borderRightWidth ?? style["border-right-width"],
-    style.borderBottom ?? style["border-bottom"],
-    style.borderBottomWidth ?? style["border-bottom-width"],
-    style.borderLeft ?? style["border-left"],
-    style.borderLeftWidth ?? style["border-left-width"],
-  ];
+  const hasSideBorder = (styleMask & M_BORDER_SIDE) !== 0;
 
   if (
     bAll !== undefined &&
     bw === undefined &&
     bs === undefined &&
     bc === undefined &&
-    sideRaw.every((v) => v === undefined) &&
-    isContextFreeLenStr(bAll)
+    !hasSideBorder
   ) {
     const cached = borderShorthandCache.get(bAll);
     if (cached !== undefined) return cached;
-    const p = parseBorderShorthand(bAll, em, ctx);
-    const entry = {
-      sides: { top: p.w, right: p.w, bottom: p.w, left: p.w },
-      visible: p.visible,
-    };
-    if (borderShorthandCache.size >= 1024) borderShorthandCache.clear();
-    borderShorthandCache.set(bAll, entry);
-    return entry;
+    if (isContextFreeLenStr(bAll)) {
+      const p = parseBorderShorthand(bAll, em, ctx);
+      const entry = {
+        sides: { top: p.w, right: p.w, bottom: p.w, left: p.w },
+        visible: p.visible,
+      };
+      if (borderShorthandCache.size >= 1024) borderShorthandCache.clear();
+      borderShorthandCache.set(bAll, entry);
+      return entry;
+    }
   }
+
+  const sideRaw = hasSideBorder
+    ? [
+        style.borderTop ?? style["border-top"],
+        style.borderTopWidth ?? style["border-top-width"],
+        style.borderRight ?? style["border-right"],
+        style.borderRightWidth ?? style["border-right-width"],
+        style.borderBottom ?? style["border-bottom"],
+        style.borderBottomWidth ?? style["border-bottom-width"],
+        style.borderLeft ?? style["border-left"],
+        style.borderLeftWidth ?? style["border-left-width"],
+      ]
+    : undefined;
 
   let top = 0;
   let right = 0;
@@ -1221,21 +1311,23 @@ function parseBorderInfo(
     if (col && col.a <= 0) borderColorVisible = false;
   }
 
-  const outArr = [top, right, bottom, left];
-  for (let i = 0; i < 4; i++) {
-    const bSide = sideRaw[i * 2];
-    const bWidth = sideRaw[i * 2 + 1];
-    if (bSide) {
-      const p = parseBorderShorthand(bSide, em, ctx);
-      outArr[i] = p.w;
-      if (p.visible) hasBorderStyle = true;
+  if (sideRaw) {
+    const outArr = [top, right, bottom, left];
+    for (let i = 0; i < 4; i++) {
+      const bSide = sideRaw[i * 2];
+      const bWidth = sideRaw[i * 2 + 1];
+      if (bSide) {
+        const p = parseBorderShorthand(bSide, em, ctx);
+        outArr[i] = p.w;
+        if (p.visible) hasBorderStyle = true;
+      }
+      if (bWidth !== undefined) {
+        const sideW = lenCtx(bWidth, 0, em, ctx);
+        if (sideW !== undefined) outArr[i] = Math.max(0, sideW);
+      }
     }
-    if (bWidth !== undefined) {
-      const sideW = lenCtx(bWidth, 0, em, ctx);
-      if (sideW !== undefined) outArr[i] = Math.max(0, sideW);
-    }
+    [top, right, bottom, left] = outArr;
   }
-  [top, right, bottom, left] = outArr;
   const hasWidth = top > 0 || right > 0 || bottom > 0 || left > 0;
   return {
     sides: { top, right, bottom, left },
@@ -1354,8 +1446,10 @@ function parseGridTracks(
   gapPx: number,
   em: number,
   ctx: LayoutCtx,
-): GridTrack[] {
-  if (!raw || raw === "none") return [];
+): readonly GridTrack[] {
+  if (!raw || raw === "none") return EMPTY_GRID_TRACKS;
+  const cached = gridTracksCache.get(raw);
+  if (cached !== undefined) return cached;
   const trimmed = raw.trim();
 
   const autoFillMatch = trimmed.match(RE_REPEAT_AUTO);
@@ -1422,6 +1516,14 @@ function parseGridTracks(
           : { kind: "auto", value: 0 },
       );
     }
+  }
+  if (
+    isContextFreeLenStr(raw) &&
+    trimmed.indexOf("auto-") < 0 &&
+    trimmed.indexOf("AUTO-") < 0
+  ) {
+    if (gridTracksCache.size >= 512) gridTracksCache.clear();
+    gridTracksCache.set(raw, tracks);
   }
   return tracks;
 }
@@ -1604,7 +1706,18 @@ function buildTree(
   const parentEffectiveBg = parent ? parent.effectiveBg : DEFAULT_CANVAS_BG;
   const parentOpacity = parent ? parent.effectiveOpacity : 1;
 
-  const tag = (src.tag || "div").toLowerCase();
+  const rawTag = src.tag;
+  const tag = rawTag
+    ? rawTag === "div" ||
+      rawTag === "p" ||
+      rawTag === "button" ||
+      rawTag === "span" ||
+      rawTag === "a" ||
+      rawTag === "li" ||
+      rawTag === "input"
+      ? rawTag
+      : rawTag.toLowerCase()
+    : "div";
   const attrs = src.attrs;
   let style = src.style ?? EMPTY_REC;
   let styleMask = 0;
@@ -1698,7 +1811,7 @@ function buildTree(
 
   const borderInfo =
     styleMask & M_BORDER
-      ? parseBorderInfo(style, fontSizePx, ctx)
+      ? parseBorderInfo(style, styleMask, fontSizePx, ctx)
       : NO_BORDER_INFO;
   let flags = pFlags & (F_VIS_HIDDEN | F_PE_NONE | F_ANC_CLIPPED);
   if (!isDisplayNone && (pFlags & F_VIS_HIDDEN) === 0) flags |= F_VISIBLE;
@@ -1706,7 +1819,8 @@ function buildTree(
   if (parent === null) flags |= F_CREATES_SC;
   if (INTRINSIC_TAGS.has(tag)) flags |= F_INTRINSIC_TAG;
 
-  const role = (src.role ?? attrs?.role ?? "").toLowerCase();
+  const rawRole = src.role ?? attrs?.role;
+  const role = rawRole ? rawRole.toLowerCase() : "";
   if (
     (ownBgColor !== null && ownBgColor.a > 0) ||
     hasBgImageOrGradient ||
@@ -2771,7 +2885,7 @@ function layoutGridContainer(
   );
   const { gapRow: rowGap, gapCol: colGap } = ctx;
 
-  const colTracks = parseGridTracks(
+  let colTracks = parseGridTracks(
     getStyleProp(
       container.style,
       "gridTemplateColumns",
@@ -2782,37 +2896,8 @@ function layoutGridContainer(
     container.fontSizePx,
     ctx,
   );
-  if (colTracks.length === 0) colTracks.push({ kind: "fr", value: 1 });
+  if (colTracks.length === 0) colTracks = DEFAULT_GRID_COLS;
   const numCols = colTracks.length;
-
-  const totalColGap = Math.max(0, numCols - 1) * colGap;
-  let fixedColWidth = 0;
-  let totalFr = 0;
-  for (let c = 0; c < numCols; c++) {
-    const tr = colTracks[c];
-    if (tr.kind === "px") fixedColWidth += tr.value;
-    else if (tr.kind === "fr") totalFr += tr.value;
-  }
-  const remainingColW = Math.max(0, contentW - fixedColWidth - totalColGap);
-  const colWidths = new Float64Array(numCols);
-  const colOffsets = new Float64Array(numCols);
-  let cx = 0;
-  let totalW = totalColGap;
-  for (let c = 0; c < numCols; c++) {
-    const tr = colTracks[c];
-    let w: number;
-    if (tr.kind === "px") w = tr.value;
-    else if (tr.kind === "fr") {
-      const rawW = totalFr > 0 ? (remainingColW * tr.value) / totalFr : 0;
-      w = tr.minPx !== undefined ? Math.max(tr.minPx, rawW) : rawW;
-    } else {
-      w = Math.max(tr.minPx ?? 0, totalFr === 0 ? remainingColW : 0);
-    }
-    colWidths[c] = w;
-    colOffsets[c] = cx;
-    cx += w + colGap;
-    totalW += w;
-  }
 
   const n = items.length;
   if (n === 0) {
@@ -2829,121 +2914,165 @@ function layoutGridContainer(
     }
   }
 
-  const pCol = new Int32Array(n);
-  const pColSpan = new Int32Array(n);
-  const pRow = new Int32Array(n);
-  const pRowSpan = new Int32Array(n);
-  let maxRowCount: number;
-
-  if (!hasExplicitPlacement) {
-    for (let i = 0; i < n; i++) {
-      pCol[i] = i % numCols;
-      pRow[i] = (i / numCols) | 0;
-      pColSpan[i] = 1;
-      pRowSpan[i] = 1;
-    }
-    maxRowCount = Math.ceil(n / numCols);
-  } else {
-    maxRowCount = placeExplicitGridItems(
-      items,
-      numCols,
+  const maxRowEst = hasExplicitPlacement
+    ? Math.max(n, 16)
+    : Math.ceil(n / numCols);
+  const scratch = acquireGridScratch(numCols, maxRowEst, n);
+  try {
+    const {
+      colW: colWidths,
+      colOff: colOffsets,
       pCol,
       pColSpan,
       pRow,
       pRowSpan,
-    );
-  }
-
-  const rowTracks = parseGridTracks(
-    getStyleProp(container.style, "gridTemplateRows", "grid-template-rows"),
-    explicitContentH ?? availH,
-    rowGap,
-    container.fontSizePx,
-    ctx,
-  );
-  const rowHeights = new Float64Array(maxRowCount);
-  for (let r = 0; r < maxRowCount; r++) {
-    if (r < rowTracks.length && rowTracks[r].kind === "px") {
-      rowHeights[r] = rowTracks[r].value;
+    } = scratch;
+    const totalColGap = Math.max(0, numCols - 1) * colGap;
+    let fixedColWidth = 0;
+    let totalFr = 0;
+    for (let c = 0; c < numCols; c++) {
+      const tr = colTracks[c];
+      if (tr.kind === "px") fixedColWidth += tr.value;
+      else if (tr.kind === "fr") totalFr += tr.value;
     }
-  }
-
-  for (let i = 0; i < n; i++) {
-    const col = pCol[i];
-    const colSpan = pColSpan[i];
-    const row = pRow[i];
-    const rowSpan = pRowSpan[i];
-    let spanW = (colSpan - 1) * colGap;
-    for (let dc = 0; dc < colSpan; dc++) spanW += colWidths[col + dc] ?? 0;
-
-    const ch = items[i];
-    const chMargin =
-      ch.styleMask & M_MARGIN
-        ? parseBoxSides(ch, spanW, ctx, true)
-        : ZERO_MARGIN_SIDES;
-    const cellAvailW = Math.max(0, spanW - chMargin.left - chMargin.right);
-    const explicitRowH =
-      rowSpan === 1 && row < rowTracks.length && rowTracks[row].kind === "px"
-        ? rowTracks[row].value
-        : undefined;
-    layoutNode(
-      ctx,
-      ch,
-      spanW,
-      explicitRowH ?? explicitContentH ?? availH,
-      originX + colOffsets[col],
-      originY,
-      offsetParentNode,
-      absQueue,
-      false,
-      ch.styleMask & M_WIDTH && getStyleProp(ch.style, "width")
-        ? undefined
-        : cellAvailW,
-      undefined,
-      chMargin,
-    );
-    const outerH = ch.borderBoxH + ch.margin.top + ch.margin.bottom;
-    if (rowSpan === 1 && outerH > rowHeights[row]) rowHeights[row] = outerH;
-  }
-
-  if (explicitContentH !== undefined && rowTracks.length > 0) {
-    let fixedRowH = 0;
-    let totalRowFr = 0;
-    for (let r = 0; r < maxRowCount; r++) {
-      const tr = rowTracks[r];
-      if (tr && tr.kind === "fr") totalRowFr += tr.value;
-      else fixedRowH += rowHeights[r];
+    const remainingColW = Math.max(0, contentW - fixedColWidth - totalColGap);
+    let cx = 0;
+    let totalW = totalColGap;
+    for (let c = 0; c < numCols; c++) {
+      const tr = colTracks[c];
+      let w: number;
+      if (tr.kind === "px") w = tr.value;
+      else if (tr.kind === "fr") {
+        const rawW = totalFr > 0 ? (remainingColW * tr.value) / totalFr : 0;
+        w = tr.minPx !== undefined ? Math.max(tr.minPx, rawW) : rawW;
+      } else {
+        w = Math.max(tr.minPx ?? 0, totalFr === 0 ? remainingColW : 0);
+      }
+      colWidths[c] = w;
+      colOffsets[c] = cx;
+      cx += w + colGap;
+      totalW += w;
     }
-    if (totalRowFr > 0) {
-      const remH = Math.max(
-        0,
-        explicitContentH - fixedRowH - Math.max(0, maxRowCount - 1) * rowGap,
+
+    let maxRowCount: number;
+    if (!hasExplicitPlacement) {
+      for (let i = 0; i < n; i++) {
+        pCol[i] = i % numCols;
+        pRow[i] = (i / numCols) | 0;
+        pColSpan[i] = 1;
+        pRowSpan[i] = 1;
+      }
+      maxRowCount = Math.ceil(n / numCols);
+    } else {
+      maxRowCount = placeExplicitGridItems(
+        items,
+        numCols,
+        pCol,
+        pColSpan,
+        pRow,
+        pRowSpan,
       );
-      for (let r = 0; r < maxRowCount; r++) {
-        const tr = rowTracks[r];
-        if (tr && tr.kind === "fr")
-          rowHeights[r] = Math.max(
-            rowHeights[r],
-            (remH * tr.value) / totalRowFr,
-          );
+      if (scratch.rowH.length < maxRowCount) {
+        const cap = Math.max(64, maxRowCount + (maxRowCount >> 1));
+        scratch.rowH = new Float64Array(cap);
+        scratch.rowOff = new Float64Array(cap);
       }
     }
-  }
 
-  const rowOffsets = new Float64Array(maxRowCount);
-  let ry = 0;
-  for (let r = 0; r < maxRowCount; r++) {
-    rowOffsets[r] = ry;
-    ry += rowHeights[r] + (r < maxRowCount - 1 ? rowGap : 0);
+    const rowTracks = parseGridTracks(
+      getStyleProp(container.style, "gridTemplateRows", "grid-template-rows"),
+      explicitContentH ?? availH,
+      rowGap,
+      container.fontSizePx,
+      ctx,
+    );
+    const rowHeights = scratch.rowH;
+    const rowOffsets = scratch.rowOff;
+    rowHeights.fill(0, 0, maxRowCount);
+    for (let r = 0; r < maxRowCount; r++) {
+      if (r < rowTracks.length && rowTracks[r].kind === "px") {
+        rowHeights[r] = rowTracks[r].value;
+      }
+    }
+
+    for (let i = 0; i < n; i++) {
+      const col = pCol[i];
+      const colSpan = pColSpan[i];
+      const row = pRow[i];
+      const rowSpan = pRowSpan[i];
+      let spanW = (colSpan - 1) * colGap;
+      for (let dc = 0; dc < colSpan; dc++) spanW += colWidths[col + dc];
+
+      const ch = items[i];
+      const chMargin =
+        ch.styleMask & M_MARGIN
+          ? parseBoxSides(ch, spanW, ctx, true)
+          : ZERO_MARGIN_SIDES;
+      const cellAvailW = Math.max(0, spanW - chMargin.left - chMargin.right);
+      const explicitRowH =
+        rowSpan === 1 && row < rowTracks.length && rowTracks[row].kind === "px"
+          ? rowTracks[row].value
+          : undefined;
+      layoutNode(
+        ctx,
+        ch,
+        spanW,
+        explicitRowH ?? explicitContentH ?? availH,
+        originX + colOffsets[col],
+        originY,
+        offsetParentNode,
+        absQueue,
+        false,
+        ch.styleMask & M_WIDTH && getStyleProp(ch.style, "width")
+          ? undefined
+          : cellAvailW,
+        undefined,
+        chMargin,
+      );
+      const outerH = ch.borderBoxH + ch.margin.top + ch.margin.bottom;
+      if (rowSpan === 1 && outerH > rowHeights[row]) rowHeights[row] = outerH;
+    }
+
+    if (explicitContentH !== undefined && rowTracks.length > 0) {
+      let fixedRowH = 0;
+      let totalRowFr = 0;
+      for (let r = 0; r < maxRowCount; r++) {
+        const tr = rowTracks[r];
+        if (tr && tr.kind === "fr") totalRowFr += tr.value;
+        else fixedRowH += rowHeights[r];
+      }
+      if (totalRowFr > 0) {
+        const remH = Math.max(
+          0,
+          explicitContentH - fixedRowH - Math.max(0, maxRowCount - 1) * rowGap,
+        );
+        for (let r = 0; r < maxRowCount; r++) {
+          const tr = rowTracks[r];
+          if (tr && tr.kind === "fr")
+            rowHeights[r] = Math.max(
+              rowHeights[r],
+              (remH * tr.value) / totalRowFr,
+            );
+        }
+      }
+    }
+
+    let ry = 0;
+    for (let r = 0; r < maxRowCount; r++) {
+      rowOffsets[r] = ry;
+      ry += rowHeights[r] + (r < maxRowCount - 1 ? rowGap : 0);
+    }
+    for (let i = 0; i < n; i++) {
+      const ch = items[i];
+      const dx = originX + colOffsets[pCol[i]] - (ch.docX - ch.margin.left);
+      const dy = originY + rowOffsets[pRow[i]] - (ch.docY - ch.margin.top);
+      if (dx !== 0 || dy !== 0) shiftSubtree(ch, dx, dy);
+    }
+    ctx.outW = totalW;
+    ctx.outH = ry;
+  } finally {
+    gridScratchPool.push(scratch);
   }
-  for (let i = 0; i < n; i++) {
-    const ch = items[i];
-    const dx = originX + colOffsets[pCol[i]] - (ch.docX - ch.margin.left);
-    const dy = originY + rowOffsets[pRow[i]] - (ch.docY - ch.margin.top);
-    if (dx !== 0 || dy !== 0) shiftSubtree(ch, dx, dy);
-  }
-  ctx.outW = totalW;
-  ctx.outH = ry;
 }
 
 function layoutOutOfFlowNode(
