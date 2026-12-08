@@ -1,0 +1,102 @@
+# Cairn Task Priority & Scheduling Matrix (`v1.8.0+` -> `v1.9.0` -> `v2.0`)
+
+> Canonical execution queue, dependency DAG, Micro-PR ownership, and verification redlines for Cairn after `main @ 6822270` (`v1.8.0+` native `cairn-shell` + P0 hardening).
+>
+> Companion architectural roadmap: [`roadmap-linux-agent-browser.md`](./roadmap-linux-agent-browser.md).
+
+**Baseline:** `main @ 6822270` (`v1.8.0+`) | **Last updated:** 2026-12-08 | **Execution rule:** Branch from `main`, Micro-PRs (`<= 3` source files + tests), merge via `--no-ff` only after mechanical gates pass.
+
+---
+
+## 1. Verified Baseline & Triggering Evidence
+
+| Signal | Verified State (`main @ 6822270`) | Source / Audit Basis |
+| --- | --- | --- |
+| **Runtime & Shell** | `cairn-browser` `1.8.0` (`1` runtime dep: `acorn`); native `cairn-shell` `1.8.0` on Castlabs Electron `v45.5.0+wvcus` (Chromium `156.0.8078.109`, Node `24.22.3`); `--engine=chrome` / `CAIRN_SHELL=chrome` instant rollback | `package/cairn/package.json`, `package/cairn-shell/package.json`, `docs/rfc-v1.9-native-shell.md` |
+| **Packaging & Memory** | `.deb` slimmed to `126M` (`382,408 KB`); multi-window isolation + `--process-per-site` coalescing (`+0` renderers/window, `-51.5%` `Private_Dirty`, `-22.1%` PSS); `cd / && cairn doctor --json` -> `19 ok, 1 warn, 0 fail`, `0` lingering procs | PR #14 (`8d3661d`), `docs/rfc-v1.9-native-shell.md` Sec 6–7 |
+| **External Agent E2E** | OpenCode (`deepseek-v4.1-flash-free`): `14/14` in `96.3s`; Kimi (`deepseek-v4.1-flash-1017`): `14/14` core, `15/16` extended (`71.2s` turn, `90.9%` prompt cache hit) | PR #15 (`6822270`), `README.md` Table 5 |
+| **Open Findings Driving Queue** | 1. **Tier-2 `snapshot-ax.ts` `opacity < 0.05` leak (`1/3` covert injection failed in Kimi E2E)** (`layout-2d.ts`, `fast-http-engine.ts`, `worker-spa-dom.ts` already filter `< 0.05`, `snapshot-ax.ts` has `0` opacity checks)<br/>2. **SDK/CLI ergonomics friction**: `task.finish({})` requires an argument (`task.close` undefined), `waitForFunction(fn, undefined, opts)` requires explicit `undefined`, `doctor --json` nests `mode=native` inside `shell-runtime` + logs `1 warn` (`host` on-demand)<br/>3. **SSOT doc drift**: `AGENTS.md` L28 states `12` MCP tools vs actual `17` (`tools.ts`); `docs/rfc-v1.9-native-shell.md` Sec 3 lists stale `img-src ... http:`, omits `TabSummary.windowId`/`ShellState.windowId`/`OverlayKind "history"`/`onFocusOmnibox` | Kimi E2E audit (`README.md` Table 5), source grep (`snapshot-ax.ts`), `AGENTS.md` L28, `docs/rfc-v1.9-native-shell.md` Sec 3 vs Sec 6 & `package/cairn-shell/src/main/types.ts` |
+
+---
+
+## 2. Master Priority & Scheduling Matrix (`P0`–`P2`)
+
+| ID | Priority | Track | Deliverable & Scope | Target Files / Boundary | Effort | ROI | Risk | Depends On | Rollback / Opt-Out | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **`P0-1`** | **P0** | Security / Anti-Injection | **`fix/tier2-ax-opacity-filter`**: Filter invisible/near-transparent nodes (`effectiveOpacity < 0.05`, including ancestor opacity propagation) in Tier-2 AXTree snapshot via **single batched CDP check** (never per-node IPC loops), while preserving genuinely transparent interactive `<input>`/`<button>` controls where applicable | `package/cairn/src/linux/snapshot-ax.ts` (+ unit/E2E regression test) | S (1–2d) | **Critical** | Medium (over-filtering transparent overlays vs leak bypass) | None | `EGO_SNAPSHOT_OPACITY_FILTER=0` / revert PR | `VERIFIED` |
+| **`P0-2`** | **P0** | SDK / CLI Ergonomics | **`fix/sdk-cli-agent-ergonomics`**: `task.finish(opts = {})` default arg; safe 2-arg `waitForFunction(fn, opts)` (`fn.length === 0` + known wait-opt keys only); top-level `shellMode` + `summary` in `cairn doctor --json` and clearer `on-demand host` warn text | `package/cairn/src/page-model.ts`, `package/cairn/src/public-api-schema.ts`, `package/cairn/src/linux/doctor.ts` (+ SDK/doctor tests) | S (1–2d) | **High** | Low (pure additive backward-compat) | None | Revert isolated PR | `VERIFIED` |
+| **`P0-3`** | **P0** | SSOT Docs Alignment | Align `AGENTS.md` (`12` -> `17` MCP tools matching `docs/mcp.md` & `tools.ts`) and `docs/rfc-v1.9-native-shell.md` Sec 3 (`img-src`, `TabSummary.windowId`, `ShellState.windowId`, `"history"`, `"omnibox"`, `onFocusOmnibox`) | `AGENTS.md`, `docs/rfc-v1.9-native-shell.md` | XS (<1d) | Medium | Zero | None | Git revert | `VERIFIED` |
+| **`P0-4`** | **P0** | Native Shell / OAuth Hotfix | **`fix/oauth-wrapped-url-paste`**: Unwrap terminal multi-line (`[\r\n]` + indent) and space-padded (`[ \t]{2,}` / authority spaces) `https?://` URLs in `#omnibox-input` `paste` handler and `normalizeNavigationInput()`, fixing Google OAuth `Error 401: invalid_client` caused by embedded continuation spaces in `client_id` | `package/cairn-shell/src/main/types.ts`, `package/cairn-shell/src/ui/shared.ts`, `package/cairn-shell/src/ui/topbar.ts` (+ main/UI tests) | XS (<1d) | **Critical** | Low (`https?://` only; preserves query single spaces, `file://`, search queries) | None | Git revert | `VERIFIED` |
+| **`P1-1`** | **P1** | Native Shell UX | **Session Restore (`shared`/`profile` spaces only)**: persist/restore open windows & tabs in `persistence.ts` aligned with `space-store.ts`; **NEVER** persist `ephemeral` spaces; lazy/discarded load for inactive tabs | `package/cairn-shell/src/main/persistence.ts`, `package/cairn-shell/src/main/tab-views.ts`, `package/cairn-shell/src/main/window-manager.ts`, `package/cairn-shell/src/main/shell-app.ts` (+ shell tests) | M (3–5d) | **High** | Medium (`ephemeral` privacy leak or startup burst regression) | `P0-3` (RFC boundary sync) | `CAIRN_SESSION_RESTORE=0` | `VERIFIED` |
+| **`P1-2`** | **P1** | Native Shell UX | **Omnibox Autocomplete**: dropdown suggestions in `topbar.ts` + `overlayView` reusing frozen `window.cairnShell.getHistory`/`getBookmarks` (zero new IPC channels, zero extra npm deps) | `package/cairn-shell/src/ui/omnibox-rank.ts`, `package/cairn-shell/src/ui/topbar.ts`, `package/cairn-shell/src/ui/overlay.ts`, `package/cairn-shell/src/ui/shared.css` (+ UI tests) | S–M (2–4d) | **High** | Low (pure UI over existing preload APIs) | None (`P0-3` recommended) | Guarded by existing omnibox input path | `VERIFIED` |
+| **`P1-3`** | **P1** | Release & Ecosystem | **`v1.9.0` Lockstep Release & 7-Locale README Sync**: bump `package/cairn`, `package/cairn-shell`, `skills/ego-browser/scripts/build-deb.sh` + verify `.deb`; sync `README.{es,fr,it,ja,ko,pt,ru}.md` with `README.md` Table 5 & `v1.9.0` features | `package/*/package.json`, `skills/ego-browser/scripts/build-deb.sh`, `README.*.md` (`7` locales) | S–M (2–3d) | Medium | Low (mechanical lockstep check) | `P0-1`, `P0-2`, `P0-3`, `P0-4`, `P1-1`, `P1-2` | Keep `v1.8.0` release tag intact | `READY` |
+| **`P2-1`** | **P2** | AI Shell Surface | **AI Cockpit Collapsible Sidebar**: internal panel (`cairn-internal-ui`) talking to `agy-gemini-bridge` / external agent runner; strictly decoupled with **0** LLM deps in `package/cairn` | `package/cairn-shell/src/ui/*`, `plugins/*` or optional bridge IPC | M–L (1–2w) | Medium | Medium (CSP / origin / token leakage boundary) | `P1-3` | Disabled unless sidebar toggled; `CAIRN_SHELL=chrome` unaffected | `PLANNED` |
+| **`P2-2`** | **P2** | Desktop Lifecycle | **Optional Keep-Alive / System Tray**: opt-in `CAIRN_KEEP_ALIVE=1` tray icon (`default = OFF`) so CLI/agent runs preserve `0` lingering processes contract unless explicitly opted in | `package/cairn-shell/src/main/shell-app.ts` (+ tray helper) | S–M (2–3d) | Medium | Medium (violating `0` lingering procs contract if default-on) | `P1-1` | Default **OFF** (`CAIRN_KEEP_ALIVE=0` / unset) | `PLANNED` |
+| **`P2-4`** | **P2** | Optional External Plugin | **`plugins/cairn-3d-studio`**: companion plugin pairing **~1.8 MB Forma-class pure-Rust/WASM 3D CSG modeling engine** (`.glb`/`.stl`/`.obj` export + MCP server) with **sandboxed Three.js WebGL2/WebGPU preview** on `http://127.0.0.1:<port>` inside `cairn-shell` `WebContentsView` | `plugins/cairn-3d-studio/` (outside `package/cairn`, outside `package/cairn-shell`, outside `cairn-ext-v1`) | M (1–2w) | Medium–High (for 3D authoring & interactive verification) | Medium (sandbox/WebGL GPU boundary & process cleanup) | `P1-3` (and Decision #3) | Standalone optional plugin — uninstalling leaves Cairn 100% untouched | `NEEDS_SIGN_OFF` |
+| **`P2-3`** | **P2** | Micro-Perf | Cold-start (`~1341 ms`, `9` procs) & shared framebuffer (`~34 MiB/win` PSS) micro-tuning | Electron shell startup flags | M–L | Low | High (Chromium flag fragility) | Triggered only if bottleneck recurs | Revert flags | `DEFERRED` |
+
+---
+
+## 3. Execution Waves, Dependencies & Parallelism Plan
+
+Strict concurrency discipline: parallel branches **must** own disjoint file sets and merge via clean `--no-ff` commits only after targeted tests pass.
+
+```text
+Wave 1 (Immediate, Parallel OK)
+  ├── [Branch A] P0-1: fix/tier2-ax-opacity-filter       (package/cairn/src/linux/snapshot-ax.ts)
+  └── [Branch B] P0-2: fix/sdk-cli-agent-ergonomics      (package/cairn/src/linux/sdk/* + doctor.ts)
+          │
+          ▼
+Wave 2 (Docs + Cairn-Shell UX, Parallel OK across disjoint dirs)
+  ├── [Branch C] P0-3: docs/ssot-contract-alignment      (AGENTS.md + docs/rfc-v1.9-native-shell.md)
+  ├── [Branch D] P1-1: feat/shell-session-restore        (package/cairn-shell/src/main/persistence.ts, window-manager.ts)
+  └── [Branch E] P1-2: feat/shell-omnibox-autocomplete   (package/cairn-shell/src/ui/topbar.ts, overlay)
+          │
+          ▼
+Wave 3 (Integration & Release Lockstep)
+  └── [Branch F] P1-3: chore/release-v1.9.0-and-i18n     (manifests, build-deb.sh, 7 locale READMEs, CI .deb verify)
+          │
+          ▼
+Wave 4 (Optional Decoupled Tracks — Run independently as user prioritizes)
+  ├── P2-1: AI Cockpit Sidebar (cairn-internal-ui + agy-gemini-bridge)
+  ├── P2-2: Optional Tray / CAIRN_KEEP_ALIVE=1 (default OFF)
+  └── P2-4: Optional plugins/cairn-3d-studio (Three.js + ~1.8 MB Rust/WASM 3D CSG MCP)
+  (Deferred: P2-3 cold-start & framebuffer micro-tuning)
+```
+
+---
+
+## 4. Architecture Boundary for `P2-4`: `plugins/cairn-3d-studio` (Three.js + ~1.8 MB 3D Engine)
+
+Because recent ~1.8 MB Rust/WASM CSG tools (such as **Forma**, ~1.7–1.8 MB native / ~0.8–0.99 MB WASM, `.glb`/`.stl`/`.obj` export) differ fundamentally from full Blender (`bpy`/Cycles/EEVEE), and Three.js excels at live WebGL2/WebGPU visualization inside Chromium:
+
+| Layer | Choice | Hard Isolation Rule |
+| --- | --- | --- |
+| **Core NPM Package (`package/cairn`)** | **Zero edits / zero new deps** | Strictly preserve `dependencies: {"acorn": "^8.19.0"}` (`1` runtime dep) and headless agent footprint. |
+| **Desktop `.deb` (`package/cairn-shell`)** | **Reuse existing Chromium `WebContentsView` + WebGL2/WebGPU** | Zero `.deb` size inflation beyond the verified `126M` baseline. |
+| **Kernel SPI (`cairn-ext-v1`)** | **Do NOT use `cairn-ext-v1`** | `docs/external-proc-protocol.md` governs *browser DOM/nav kernels* (`navigate`, `snapshot`, `act`), not CAD/3D mesh authoring. |
+| **Plugin Runtime (`plugins/cairn-3d-studio`)** | **Two decoupled local modules:**<br/>1. MCP + headless ~1.8 MB Rust/WASM CSG builder -> writes/validates `.glb`/`.stl`/`.obj` + manifest in workspace temp/output dir;<br/>2. Local sandboxed `http://127.0.0.1:<port>` Three.js viewer opened in Cairn (`--engine=cairn-shell` / `navigate` / `screenshot`) for multi-angle visual & `pendingLoads===0` QA. | Bound strictly to `127.0.0.1`, explicit port/process teardown on exit (`0` lingering procs), CSP locked to `self`/`blob:` assets, zero privilege escalation to `cairn-ui://shell/`. |
+
+---
+
+## 5. Non-Negotiable Invariants & Mechanical Verification Gates
+
+Every Micro-PR must pass before `--no-ff` merge to `main`:
+
+1. **Zero-Dependency Core Invariant**: `package/cairn/package.json` stays `{"acorn": "^8.19.0"}` (`<= 1` runtime dependency).
+2. **Rollback & Compatibility Invariant**: `CAIRN_SHELL=chrome` / `--engine=chrome` remains intact; MCP stays additive on the 17-tool contract (`docs/mcp.md`); `0` lingering OS processes or stray `/tmp/cairn*` files after normal shutdown (`cairn doctor --json` = `0 fail`).
+3. **Wave-Specific Quantitative Gates**:
+   - **`P0-1` (`snapshot-ax.ts`)**: `0/3` covert leaks on Kimi adversarial suite (`opacity:0.001`, `opacity:0`, inherited parent `opacity:0.01`); genuine transparent interactive `<input>` controls remain actionable; batched CDP overhead `<= +5 ms` median and `<= +10 ms` p99 on fixture suite.
+   - **`P0-2` (`sdk` + `doctor`)**: zero-arg `task.finish()` succeeds; 2-arg `waitForFunction(fn, { timeout })` works while 3-arg `waitForFunction(fn, arg, opts)` preserves full compatibility; `doctor --json` exposes top-level `shellMode` + `summary` and full `npm test` + `npm run typecheck` pass.
+   - **`P1-1` (`persistence.ts`)**: `0` URLs/tabs from `ephemeral` spaces written to disk across restarts; restored inactive tabs stay lazy/discarded so PSS matches clean window budget.
+   - **`P1-3` (`v1.9.0`)**: `skills/ego-browser/scripts/build-deb.sh` produces valid `.deb`, `cd / && cairn doctor --json` shows `0 fail`, and E2E headless verification passes.
+
+---
+
+## 6. Open Design Decisions Requiring Sign-Off Before Execution
+
+| # | Track | Question | Recommended Default |
+| --- | --- | --- | --- |
+| **1** | `P0-2` | Keep `task.close()` undocumented compatibility alias alongside `task.finish(opts = {})`, or standardize strictly on optional `opts = {}`? | Keep `task.finish(opts = {})` canonical; decide whether to add deprecated `task.close()` shim |
+| **2** | `P0-1` | Unified single batched CDP style query covering `opacity < 0.05` + `visibility: hidden` + `display: none`, and main-frame vs OOPIF `iframe` scope in Wave 1? | Single batched pass (`opacity < 0.05` + ancestor propagation + interactive `<input>` guard) across accessible frames with `<= +5 ms` p50 gate |
+| **3** | `P2-4` | Ship `plugins/cairn-3d-studio` as a standalone optional companion plugin repo/dir with its own MCP server, or integrated opt-in Cairn plugin command (`cairn plugin 3d-studio`)? | Standalone optional companion directory `plugins/cairn-3d-studio` (zero coupling to `package/cairn` & `.deb`) |

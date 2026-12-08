@@ -5,13 +5,14 @@
 > `tomato991/ego-lite-linux`), with `cairn` as the primary command and
 > `ego-browser` as a compatible alias.
 
-**Status:** Phase 1–5 VERIFIED (`v0.5.1`) | Phase 6A–6C VERIFIED (`v1.0.0`) | Milestone 2 VERIFIED (`v1.1.0`) | Milestone 3 VERIFIED (`v1.2.0` -> `v1.3.0`) | 2026-12-05
-**Branch:** `main` / `feat/linux-host` (`v1.3.0`) <- `feat/cairn-v1.3.0-milestone3` (Milestone 3 Hardening)
+**Status:** Phase 1–6 VERIFIED (`v1.0.0`) | Milestone 2–3 VERIFIED (`v1.1.0–v1.3.0`) | Native Shell & P0 Hardening VERIFIED (`v1.8.0+`, `main @ 6822270`) | `v1.9.0+` Planning ACTIVE | 2026-12-08
+**Branch:** `main` (`v1.8.0+`) <- `docs/roadmap-and-task-matrix`
 **Phase 1–4:** complete & verified (`v0.4.0` Agent-OS).
 **Phase 5 (Cairn 0.5.0–0.5.1 Cinema Brand, Control Menu & Stability):** VERIFIED — Sculpted Obsidian Waystone logo (`cairn.svg` + `128/256/512` transparent-corner PNGs), 6 MV3 Chrome themes (`dark`, `light`, `aurora`, `amber`, `crimson`, `paper` + `system`), cinema Command Deck `home.html` with live `#themes` Studio & `Cmd/Ctrl+K` combobox palette, glassmorphic telemetry HUD, global min WCAG contrast `>= 4.78:1`, `0.5.1` shared-context fix for Chrome 152 native 3-dot crash (`openLinuxWindow`), redesigned top-right Cairn Control Menu (`#app-menu-btn`, shortcut `M`), X11 128px `_NET_WM_ICON` cap + hicolor `postinst`/`postrm` icon cache refresh, and `0.5.1` `.deb` verified.
 **Phase 6 (Cairn 0.6.0 -> 1.0.0 Pluggable Browser Engine SPI & AI-Native Kernel):** **Phase 6A–6C VERIFIED** (`1,232/1,232` unit tests, `npm run bench:engine`, `npm run engine:e2e`, `npm run bench:spa`, `npm run worker-spa:e2e`, `npm run bench:corpus`, `npm run phase6c:e2e`, and `npm run bench:live` script lockstep for `v1.0.0`).
-**Scope:** Our Linux port (`feat/linux-host` -> `feat/cairn-v060-engine-spi`), not upstream ego-lite.
-**Related:** [`skills/ego-browser/references/install-linux.md`](../skills/ego-browser/references/install-linux.md)
+**Milestone 4 (`v1.8.0+` Native `cairn-shell`, Multi-Window, Slimming & External Agent Audits):** VERIFIED (`main @ 6822270`) — Castlabs Electron `v45.5.0+wvcus` native shell (`package/cairn-shell`), `.deb` slimmed to `126M` (`382,408 KB`), multi-window isolation + `--process-per-site` burst perf (`+0` renderers/window, `-51.5% Private_Dirty`, `-22.1% PSS`), `CI/test` & `CI/bench` green, OpenCode (`14/14`) & Kimi `deepseek-v4.1-flash-1017` (`14/14` core, `15/16` extended) E2E audits merged (`README.md` Table 5).
+**Scope:** Our Linux port (`main` / `cairn-browser` + `cairn-shell`), not upstream ego-lite.
+**Related:** [`task-priority-matrix.md`](./task-priority-matrix.md) | [`rfc-v1.9-native-shell.md`](./rfc-v1.9-native-shell.md) | [`skills/ego-browser/references/install-linux.md`](../skills/ego-browser/references/install-linux.md)
 
 ## 1. Positioning
 
@@ -206,6 +207,37 @@ Phase 4 collapses multi-turn browser choreography into deterministic, zero-exter
 | **Milestone 3 (`v1.2.0`)** <br/> _(Wish Closure & Online Live-Web Baseline VERIFIED)_                                                             | 1. **Plugin CI & Script Sync**: `plugins/cairn/skills/ego-browser/scripts/{build-deb.sh,install-linux.sh}` synchronized with canonical scripts (`40/40` plugin tests green);<br/>2. **Priority + RR + Aging Semaphore (`src/linux/locks.ts`)**: `interactive`/`normal`/`bulk` priority lanes, per-`spaceKey` round-robin fairness, `agingWindowMs` anti-starvation;<br/>3. **Linux PSS Quotas, `60s/120%` Tab Reclaim & Profile Template Copy (`task-spaces.ts`, `profiles.ts`)**: `/proc/<pid>/smaps_rollup` PSS reader (`readProcessPssBytes()`, `readProcessTreePssBytes()`), `selectReclaimableBackgroundTabs()`, `copyProfileTemplate()`;<br/>4. **MCP `task_space` Normalization & `auth_state` E2E (`src/mcp/runtime.ts`)** + **32-Site Online `live-web-bench` Baseline (`scripts/bench/artifacts/live-web-latest.json`)** + **Full-Stack `1.2.0` Lockstep**.                                                         | 1. **`plugins/cairn` `40/40`** PASS + `locks.test.mjs`, `profiles.test.mjs`, `task-spaces-quota.test.mjs`, `runtime.test.mjs`, `assets.test.mjs` PASS;<br/>2. **32-Site Online `live-web-bench` (`liveNetworkVerified: true`)**: **`27/32`** succeeded (`26` Tier-0 `fast-http`, `1` Tier-1 `worker-spa`), `5` `waf_or_challenge` (skipped without bypass), `0` network errors, `0` timeouts; succeeded `mean 601.15 ms` / `p50 595.68 ms` / `p95 1200.22 ms`; `4,815 MB` est memory saved; `static-ssr 5/5`, `docs 7/7`, `spa 6/6`, `dev-platform 4/5`, `registry 4/5`, `status-page 1/4`.                          | —                                                                                                                                                                                                                                                                           |
 | **Milestone 3+ (`v1.3.0`)** <br/> _(Production Hardening, 100-Run Heal Curve & Automated Release CI VERIFIED)_                                        | 1. **HTTP-200 Bot/PoW Interstitial & Empty-DOM Escalation (`fast-http-engine.ts`, `worker-spa-engine.ts`)**: generic `interstitial:bot_check` / `interstitial:js_pow_or_cookie_gate` guards + post-quiescence empty-DOM `WorkerSpaEngine -> Tier-2` escalation;<br/>2. **Persistent Diff Baselines & `frameId` Isolation (`diff-baseline-store.ts`, `snapshot-diff.ts`, `stale-heal.ts`)**: atomic `0o600` `diff-baselines.json` (LRU `64`, `24h` TTL) + `frameId:backendNodeId` scoping across iframes/OOPIFs;<br/>3. **100-Run Self-Healing Benchmark (`playbook-heal-100-bench.mjs`)**: `npm run bench:playbook-heal` + `tests/bench/*.test.mjs` in `npm test`;<br/>4. **Automated `.deb` Release CI & 19-Check `cairn doctor` (`.github/workflows/ci.yml`, `doctor.ts`)** + **Full-Stack `1.3.0` Lockstep & Luminous Obsidian SVGs**. | 1. **`playbook-heal-100-latest.json` (`v1.3.0`)**: **`32.58x`** amortized (`429.1 ms` vs `13,980.0 ms`), **`88.54x`** warm (`1.34 ms` `p50`, `98/100` hits), **`87.96%`** tokens saved (`59,196` tokens), `R51` `401` heal `125.2 ms`, `schema_drift` (`3`) `132.3 ms`, `zeroPlaintextVerified: true`;<br/>2. **32-Site Online `live-web-bench` (`v1.3.0`, `liveNetworkVerified: true`)**: **`25/32`** succeeded (`24` Tier-0 `fast-http`, `1` Tier-2 `remote-cdp` `crates-serde` `escalated_ok`), `7` `waf_or_challenge` (`codeberg-explore` & `kernel-git` caught cleanly), **`0` `empty_dom`**, `0` timeouts, succeeded `p50 656.22 ms`, `4,320 MB` est saved;<br/>3. **`cairn doctor` `19` checks** + `plugins/cairn` + full `npm test` green. | —                                                                                                                                                                                                                                                                           |
 
+## 4.8. Milestone 4 (`v1.4.0 -> v1.8.0+`) & Phase 7 (`v1.8.0+ -> v1.9.0 -> v2.0`)
+
+> Full dependency DAG, parallel Micro-PR wave plan, and verification redlines live in [`task-priority-matrix.md`](./task-priority-matrix.md).
+
+### Verified Milestone 4 Baseline (`main @ 6822270`, `v1.8.0+`)
+
+| Track | Core Deliverables | Verified Metrics & Evidence |
+| --- | --- | --- |
+| **Native `cairn-shell` + Multi-Window + `.deb` Slimming (`PR #14`, `8d3661d`)** | 1. Native frameless `package/cairn-shell` on Castlabs Electron `v45.5.0+wvcus` (Chromium `156.0.8078.109`, Node `24.22.3`, `shell-ctl.sock` `0o600`, `--engine=chrome` / `CAIRN_SHELL=chrome` instant rollback);<br/>2. Per-window `BrowserWindow` + `windowId` isolation, `--process-per-site` renderer coalescing (`CAIRN_PROCESS_PER_SITE=0` opt-out), cached window icon, home history noise filter, and P0 `.deb` slimming. | `.deb` slimmed to **`126M`** (`382,408 KB`), `package/cairn/package.json` stays **`1`** runtime dep (`acorn`), **`+0`** renderers/window, **`-51.5%` `Private_Dirty`**, **`-22.1%` PSS**, `cd / && cairn doctor --json` -> `19 ok, 1 warn, 0 fail`, `0` lingering procs. |
+| **External Agent E2E Audits (`PR #15`, `6822270`, `README.md` Table 5)** | Unprompted headless E2E evaluations via external agent harnesses (`Xvfb`) testing cold navigation, dynamic forms, MCP (`17` tools), multi-tab, and prompt-injection defense. | OpenCode (`opencode/deepseek-v4.1-flash-free`): **`14/14`** (`96.3s`); Kimi (`deepseek/deepseek-v4.1-flash-1017`): **`14/14` core, `15/16` extended** (`71.2s` turn, `90.9%` cache hit; surfaced Tier-2 AX `opacity:0.001` covert-injection gap driving `P0-1`). |
+
+### Staged Next-Wave Roadmap (`P0–P2`)
+
+Following `main @ 6822270`, upcoming engineering work is prioritized into three strict tiers while preserving the single-dependency core (`acorn`), `0` lingering processes contract, and `CAIRN_SHELL=chrome` rollback guarantee:
+
+1. **P0 — Immediate Security, Agent Ergonomics & SSOT Alignment (`Wave 1–2`):**
+   - **`P0-1` Tier-2 AXTree `opacity < 0.05` Filter (`fix/tier2-ax-opacity-filter`):** Close the `1/3` covert prompt-injection leak discovered in Kimi E2E (`opacity:0.001` passes `package/cairn/src/linux/snapshot-ax.ts`, whereas Tier-0/Tier-1 already filter `effectiveOpacity < 0.05`). Implement a single batched CDP style check (no per-node IPC loops) preserving genuine transparent `<input>` controls (`<= +5 ms` median, `<= +10 ms` p99, `0` leaks).
+   - **`P0-2` SDK & CLI Ergonomics (`fix/sdk-cli-agent-ergonomics`):** Default `task.finish(opts = {})`, safe 2-arg `waitForFunction(fn, opts)` compatibility, and top-level `shellMode` + `summary` in `cairn doctor --json` with clearer `host` on-demand status.
+   - **`P0-3` SSOT Documentation Sync:** Align `AGENTS.md` (`12` -> `17` MCP tools matching `docs/mcp.md` & `tools.ts`) and `docs/rfc-v1.9-native-shell.md` Section 3 (`img-src`, `TabSummary.windowId`, `ShellState.windowId`, `"history"`, `onFocusOmnibox`).
+
+2. **P1 — Native `cairn-shell` UX & `v1.9.0` Release Lockstep (`Wave 2–3`):**
+   - **`P1-1` Session Restore:** Persist and lazily restore open windows/tabs in `package/cairn-shell/src/main/persistence.ts` aligned with `space-store.ts` (`shared`/`profile` spaces only; **NEVER** persist `ephemeral` spaces; `CAIRN_SESSION_RESTORE=0` opt-out).
+   - **`P1-2` Omnibox Autocomplete:** Add history & bookmark completion in `package/cairn-shell/src/ui/topbar.ts` + `overlayView` reusing frozen `window.cairnShell.getHistory`/`getBookmarks` (zero new IPC channels or dependencies).
+   - **`P1-3` `v1.9.0` Lockstep Release & 7-Locale README Sync:** Bump `package/cairn`, `package/cairn-shell`, and `skills/ego-browser/scripts/build-deb.sh`, verify `.deb` + headless E2E, and sync `README.{es,fr,it,ja,ko,pt,ru}.md`.
+
+3. **P2 — Optional Decoupled Capabilities & External Plugins (`Wave 4`):**
+   - **`P2-1` AI Cockpit Sidebar:** Optional collapsible internal sidebar (`cairn-internal-ui`) paired with `agy-gemini-bridge` / external orchestrators (strictly decoupled; `0` LLM dependencies in `package/cairn`).
+   - **`P2-2` Optional Keep-Alive / System Tray:** Strictly opt-in (`CAIRN_KEEP_ALIVE=1`, default **OFF**) so CLI/agent runs always exit with `0` lingering processes.
+   - **`P2-3` Deferred Cold-Start & Framebuffer Micro-Tuning:** Low-ROI native flag tweaks (`~1341 ms` cold start, `~34 MiB/win` shared PSS) held in `DEFERRED` unless bottlenecks recur.
+   - **`P2-4` Optional External `plugins/cairn-3d-studio` (Three.js + ~1.8 MB Pure-Rust/WASM 3D CSG Engine):** Combine a ~1.8 MB Forma-class pure-Rust/WASM 3D polyhedral/CSG modeling engine (`.glb`/`.stl`/`.obj` export + MCP server — *not* full Blender `bpy`/Cycles) with a sandboxed local `http://127.0.0.1:<port>` Three.js WebGL2/WebGPU preview view inside `cairn-shell` `WebContentsView`. Strictly kept out of `package/cairn` core, out of `.deb` (`126M`), and off `cairn-ext-v1` (which remains strictly for browser kernel SPI).
+
 ## 5. Guiding principle
 
 Model the cost of an agent step honestly:
@@ -257,7 +289,9 @@ end.
 
 ## 7. Current baseline
 
-The following is already implemented on `feat/linux-host`. It is listed so the
+> **Note (`2026-12-08`):** The historical Phase 1 baseline below has since been superseded by `v1.0.0–v1.8.0+` (`main @ 6822270`), including `CairnEngine` SPI, `17` MCP tools, native `cairn-shell`, and `--process-per-site` multi-window isolation; see Sections `4.7`–`4.8` and [`task-priority-matrix.md`](./task-priority-matrix.md).
+
+The following was already implemented on the initial `feat/linux-host` baseline. It is listed so the
 roadmap does not re-plan it.
 
 - **Real Chrome 158 over CDP** through `--remote-debugging-pipe`; no port 9222
@@ -475,6 +509,6 @@ An item without a stated measurement is not scheduled. Every phase item above
 names the metric it moves; a phase is complete only when its acceptance criteria
 are reproduced on the fixture set.
 
-> 中文说明：本文档描述本仓库 Linux 移植版的 agent 专用浏览器路线图，范围仅限 `feat/linux-host`，不包含上游 ego-lite。
+> 中文说明：本文档记录 Cairn Linux 端口（`main` / `cairn-browser` + `cairn-shell`）从 Phase 1 到 `v1.8.0+ -> v1.9.0 -> v2.0` 的完整路线图；具体任务优先级、并行波次与门禁红线见 [`task-priority-matrix.md`](./task-priority-matrix.md)。
 
-_Last updated: 2026-12-05._
+_Last updated: 2026-12-08._

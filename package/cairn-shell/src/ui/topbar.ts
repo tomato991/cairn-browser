@@ -1,7 +1,11 @@
 import {
-  type AnchorRect, type DownloadSummary, type OverlayKind, type ShellState,
-  type SvgNode, type TabSummary, THEME_CYCLE, el, shellApi, svg,
+  type AnchorRect, type BookmarkItem, type DownloadSummary, type OverlayKind, type ShellState,
+  type SvgNode, type TabSummary, THEME_CYCLE, el, sanitizeHttpNavigationUrl, shellApi, svg,
 } from "./shared";
+import {
+  OMNIBOX_CHANNEL_NAME, type OmniboxChannelMessage, type OmniboxSuggestion,
+  rankOmniboxSuggestions, selectHistoryQueryToken,
+} from "./omnibox-rank";
 
 const ICONS: Record<string, readonly SvgNode[]> = {
   cairn: ["M8 2.25L12.5 6.5L11 13.25H5L3.5 6.5Z", ["line", { x1: "5.25", y1: "9.25", x2: "10.75", y2: "9.25" }]],
@@ -80,6 +84,114 @@ const cairnMenuBtn = byId<HTMLButtonElement>("cairn-menu-btn");
 let latestState: ShellState | null = null;
 let lastRenderedActiveUrl = "";
 let omniboxEditing = false;
+let omniboxOpen = false;
+let omniboxQuery = "";
+let omniboxItems: OmniboxSuggestion[] = [];
+let omniboxSelectedIndex = -1;
+let omniboxBookmarks: BookmarkItem[] = [];
+let omniboxSeq = 0;
+let omniboxDebounceTimer: ReturnType<typeof setTimeout> | undefined;
+let omniboxBlurTimer: ReturnType<typeof setTimeout> | undefined;
+let omniboxSelectedRecently = false;
+
+const omniboxChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel(OMNIBOX_CHANNEL_NAME) : null;
+const currentWindowId = (): number => latestState?.windowId ?? 0;
+const omniboxAnchorEl = (): HTMLElement =>
+  (omniboxInput as HTMLElement & { parentElement?: HTMLElement | null }).parentElement ?? omniboxInput;
+
+function postOmniboxMessage(msg: OmniboxChannelMessage): void {
+  omniboxChannel?.postMessage(msg);
+}
+
+function postOmniboxState(): void {
+  if (!omniboxOpen) return;
+  postOmniboxMessage({
+    type: "state",
+    windowId: currentWindowId(),
+    anchor: rectOf(omniboxAnchorEl()),
+    query: omniboxQuery,
+    items: omniboxItems,
+    selectedIndex: omniboxSelectedIndex,
+  });
+}
+
+function closeOmniboxDropdown(notifyMain: boolean): void {
+  const wasOpen = omniboxOpen || latestState?.activeOverlay === "omnibox";
+  omniboxOpen = false;
+  omniboxItems = [];
+  omniboxSelectedIndex = -1;
+  if (notifyMain && wasOpen) void shellApi()?.closeOverlay?.();
+}
+
+async function refreshOmniboxSuggestions(rawQuery: string, forceOpen = false): Promise<void> {
+  const seq = ++omniboxSeq;
+  const api = shellApi();
+  const bookmarks = omniboxBookmarks.length > 0 ? omniboxBookmarks : (latestState?.bookmarks ?? []);
+  let history: Awaited<ReturnType<NonNullable<typeof api>["getHistory"]>> = [];
+  try {
+    const res = await api?.getHistory?.(selectHistoryQueryToken(rawQuery));
+    if (Array.isArray(res)) history = res;
+  } catch {
+    history = [];
+  }
+  if (seq !== omniboxSeq || !omniboxEditing) return;
+
+  const items = rankOmniboxSuggestions(rawQuery, bookmarks, history, { limit: 8 });
+  omniboxQuery = rawQuery;
+  omniboxItems = items;
+  omniboxSelectedIndex = -1;
+
+  if (items.length === 0 && !forceOpen) {
+    closeOmniboxDropdown(true);
+    return;
+  }
+  omniboxOpen = true;
+  const anchor = rectOf(omniboxAnchorEl());
+  postOmniboxMessage({
+    type: "state",
+    windowId: currentWindowId(),
+    anchor,
+    query: omniboxQuery,
+    items: omniboxItems,
+    selectedIndex: omniboxSelectedIndex,
+  });
+  if (latestState?.activeOverlay !== "omnibox") {
+    void api?.openOverlay?.("omnibox", anchor);
+  }
+}
+
+omniboxChannel?.addEventListener("message", (ev) => {
+  const msg = ev.data as OmniboxChannelMessage | undefined;
+  if (!msg || (msg.windowId ?? 0) !== currentWindowId()) return;
+  if (msg.type === "sync") {
+    postOmniboxState();
+  } else if (msg.type === "hover") {
+    if (omniboxOpen && msg.index >= -1 && msg.index < omniboxItems.length) {
+      omniboxSelectedIndex = msg.index;
+    }
+  } else if (msg.type === "select") {
+    clearTimeout(omniboxBlurTimer);
+    clearTimeout(omniboxDebounceTimer);
+    omniboxSeq += 1;
+    omniboxSelectedRecently = true;
+    omniboxEditing = false;
+    omniboxOpen = false;
+    omniboxItems = [];
+    omniboxSelectedIndex = -1;
+    omniboxInput.value = msg.url || lastRenderedActiveUrl;
+    omniboxInput.blur();
+  } else if (msg.type === "dismiss") {
+    clearTimeout(omniboxBlurTimer);
+    clearTimeout(omniboxDebounceTimer);
+    omniboxSeq += 1;
+    omniboxEditing = false;
+    omniboxOpen = false;
+    omniboxItems = [];
+    omniboxSelectedIndex = -1;
+    omniboxInput.value = lastRenderedActiveUrl;
+    omniboxInput.blur();
+  }
+});
 
 // Dirty-state cache prevents redundant DOM/SVG swaps on high-frequency state pushes.
 const prev = {
@@ -221,6 +333,10 @@ function render(state: ShellState): void {
     spacePill.setAttribute("aria-expanded", state.activeOverlay === "spaces" ? "true" : "false");
     downloadsBtn.setAttribute("aria-expanded", state.activeOverlay === "downloads" ? "true" : "false");
     cairnMenuBtn.setAttribute("aria-expanded", state.activeOverlay === "menu" ? "true" : "false");
+    if (state.activeOverlay !== "omnibox" && omniboxOpen) {
+      omniboxOpen = false;
+      omniboxSelectedIndex = -1;
+    }
   }
   if (prev.maximized !== state.windowMaximized) {
     prev.maximized = state.windowMaximized;
@@ -302,17 +418,92 @@ const CLICK_MAP: Record<string, (ev: MouseEvent) => void> = {
 };
 for (const [id, handler] of Object.entries(CLICK_MAP)) byId(id).addEventListener("click", handler);
 
-omniboxInput.addEventListener("focus", () => { omniboxEditing = true; omniboxInput.select(); });
-omniboxInput.addEventListener("input", () => { omniboxEditing = true; });
-omniboxInput.addEventListener("blur", () => { omniboxEditing = false; omniboxInput.value = lastRenderedActiveUrl; });
+function scheduleOmniboxSuggestions(): void {
+  omniboxEditing = true;
+  clearTimeout(omniboxDebounceTimer);
+  const val = omniboxInput.value;
+  omniboxDebounceTimer = setTimeout(() => { void refreshOmniboxSuggestions(val); }, 80);
+}
+
+omniboxInput.addEventListener("focus", () => {
+  clearTimeout(omniboxBlurTimer);
+  omniboxBlurTimer = undefined;
+  omniboxSelectedRecently = false;
+  omniboxEditing = true;
+  omniboxInput.select();
+  void shellApi()?.getBookmarks?.().then((items) => {
+    if (Array.isArray(items)) omniboxBookmarks = items;
+  }).catch(() => {});
+});
+omniboxInput.addEventListener("input", scheduleOmniboxSuggestions);
+omniboxInput.addEventListener("paste", (ev) => {
+  const raw = ev.clipboardData?.getData("text/plain");
+  if (typeof raw !== "string") return;
+  const trimmed = raw.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return;
+  const sanitized = sanitizeHttpNavigationUrl(raw);
+  if (sanitized === trimmed && !/[\r\n]/.test(raw)) return;
+  ev.preventDefault();
+  const start = typeof omniboxInput.selectionStart === "number" ? omniboxInput.selectionStart : null;
+  const end = typeof omniboxInput.selectionEnd === "number" ? omniboxInput.selectionEnd : null;
+  if (start !== null && end !== null) {
+    omniboxInput.value = `${omniboxInput.value.slice(0, start)}${sanitized}${omniboxInput.value.slice(end)}`;
+    const caret = start + sanitized.length;
+    omniboxInput.setSelectionRange?.(caret, caret);
+  } else {
+    omniboxInput.value = sanitized;
+  }
+  scheduleOmniboxSuggestions();
+});
+omniboxInput.addEventListener("blur", () => {
+  omniboxEditing = false;
+  clearTimeout(omniboxDebounceTimer);
+  clearTimeout(omniboxBlurTimer);
+  omniboxBlurTimer = setTimeout(() => {
+    omniboxBlurTimer = undefined;
+    if (omniboxEditing) return;
+    if (!omniboxSelectedRecently) omniboxInput.value = lastRenderedActiveUrl;
+    omniboxSelectedRecently = false;
+    closeOmniboxDropdown(true);
+  }, 120);
+});
 omniboxInput.addEventListener("keydown", (ev) => {
-  if (ev.key === "Enter") {
+  if (ev.key === "ArrowDown") {
     ev.preventDefault();
-    const target = omniboxInput.value.trim();
-    omniboxEditing = false; omniboxInput.blur();
+    if (!omniboxOpen) {
+      clearTimeout(omniboxDebounceTimer);
+      void refreshOmniboxSuggestions(omniboxInput.value, true);
+    } else if (omniboxItems.length > 0) {
+      omniboxSelectedIndex = omniboxSelectedIndex + 1 >= omniboxItems.length ? -1 : omniboxSelectedIndex + 1;
+      postOmniboxState();
+    }
+  } else if (ev.key === "ArrowUp") {
+    if (omniboxOpen && omniboxItems.length > 0) {
+      ev.preventDefault();
+      omniboxSelectedIndex = omniboxSelectedIndex <= -1
+        ? omniboxItems.length - 1
+        : omniboxSelectedIndex - 1;
+      postOmniboxState();
+    }
+  } else if (ev.key === "Enter") {
+    ev.preventDefault();
+    clearTimeout(omniboxDebounceTimer);
+    omniboxSeq += 1;
+    const selected = omniboxOpen && omniboxSelectedIndex >= 0 ? omniboxItems[omniboxSelectedIndex] : undefined;
+    const target = (selected?.url ?? omniboxInput.value).trim();
+    omniboxSelectedRecently = Boolean(selected);
+    closeOmniboxDropdown(true);
+    omniboxEditing = false;
+    omniboxInput.blur();
     if (target) void shellApi()?.navigate(target);
   } else if (ev.key === "Escape") {
-    ev.preventDefault(); omniboxEditing = false; omniboxInput.value = lastRenderedActiveUrl; omniboxInput.blur();
+    ev.preventDefault();
+    clearTimeout(omniboxDebounceTimer);
+    omniboxSeq += 1;
+    closeOmniboxDropdown(true);
+    omniboxEditing = false;
+    omniboxInput.value = lastRenderedActiveUrl;
+    omniboxInput.blur();
   }
 });
 

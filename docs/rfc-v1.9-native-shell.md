@@ -48,18 +48,19 @@ Transport: Unix domain socket at `$CAIRN_SHELL_SOCK` (`<stateDir>/shell-ctl.sock
 
 ## 3. Frozen Preload API (`window.cairnShell`, `cairn-ui://` ONLY)
 
-`cairn-ui://shell/*` runs in partition `cairn-internal-ui` (`sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`, strict CSP `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; object-src 'none'`).
+`cairn-ui://shell/*` runs in partition `cairn-internal-ui` (`sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`, strict CSP `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; object-src 'none'`).
 
 ```ts
 export type ThemeChoice = "system" | "dark" | "light" | "aurora" | "amber" | "crimson" | "paper";
 export type ResolvedTheme = Exclude<ThemeChoice, "system">;
 export type SpaceStatus = "idle" | "planning" | "acting" | "handoff";
-export type OverlayKind = "none" | "menu" | "spaces" | "downloads" | "bookmarks" | "find" | "about";
+export type OverlayKind = "none" | "menu" | "spaces" | "downloads" | "bookmarks" | "history" | "find" | "omnibox" | "about";
 
 export interface TabSummary {
   tabId: string;
   targetId?: string;
   spaceId: string;
+  windowId: number;
   title: string;
   url: string;
   favicon?: string;
@@ -111,6 +112,7 @@ export interface ShellState {
   electronVersion: string;
   theme: ThemeChoice;
   resolvedTheme: ResolvedTheme;
+  windowId?: number;
   activeSpaceId: string;
   activeTabId: string | null;
   activeOverlay: OverlayKind;
@@ -127,7 +129,7 @@ export interface ShellState {
 ```
 
 Methods exposed via frozen `contextBridge.exposeInMainWorld("cairnShell", Object.freeze({ ... }))`:
-- State: `getState()`, `onState(cb)`
+- State: `getState()`, `onState(cb)`, `onFocusOmnibox(cb)`
 - Tabs & Spaces: `newTab(url?, spaceId?)`, `newWindow(url?)`, `newIsolatedSpace()`, `closeTab(tabId)`, `activateTab(tabId)`, `reopenClosedTab()`, `setSpace(spaceId)`, `toggleMute(tabId)`
 - Navigation: `navigate(input)`, `goBack()`, `goForward()`, `reload()`, `stop()`, `openHome(view?)`
 - Overlays & Menu: `openOverlay(kind, anchor?)`, `closeOverlay()`, `setTheme(theme)`, `setZoom(action: "in"|"out"|"reset")`, `toggleFullscreen()`, `findInPage(text, opts?)`, `stopFindInPage()`, `printPage()`, `openDevTools()`, `toggleHandOff()`, `openInSystemChrome(url?)`

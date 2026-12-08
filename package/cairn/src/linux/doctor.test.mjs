@@ -18,6 +18,7 @@ import {
   collectDoctorChecks,
   defaultWorkerSpaBundleCandidates,
   DOCTOR_CHECK_NAMES,
+  resolveShellRuntime,
   runDoctor,
   summarizeDoctor,
 } from "../../dist/src/linux/doctor.js";
@@ -809,4 +810,92 @@ test("shell-runtime reports native shell when detected and stays ok on Chrome fa
   assert.equal(detCheck.status, "ok");
   assert.match(detCheck.detail, /cairn-shell detected/);
   assert.match(detCheck.detail, /mode=native/);
+});
+
+test("doctor --json exposes top-level shellMode consistent with shell-runtime and benign host warn wording", async () => {
+  const nativeShell = () => ({
+    binary: "/opt/cairn/shell/electron",
+    appDir: "/opt/cairn/shell/app",
+  });
+
+  const cases = [
+    {
+      label: "default auto-detect with native shell",
+      deps: {
+        findNativeShell: nativeShell,
+        hostStatus: async () => ({ running: false }),
+      },
+      env: { DISPLAY: ":1", EGO_CHROME_PROXY: "auto" },
+      expectedShellMode: "native",
+    },
+    {
+      label: "default auto-detect without native shell",
+      deps: { findNativeShell: () => null },
+      env: { DISPLAY: ":1", EGO_CHROME_PROXY: "auto" },
+      expectedShellMode: "chrome",
+    },
+    {
+      label: "CAIRN_SHELL=chrome overrides detected native shell",
+      deps: { findNativeShell: nativeShell },
+      env: { DISPLAY: ":1", EGO_CHROME_PROXY: "auto", CAIRN_SHELL: "chrome" },
+      expectedShellMode: "chrome",
+    },
+    {
+      label: "CAIRN_SHELL=native forces native",
+      deps: { findNativeShell: () => null },
+      env: { DISPLAY: ":1", EGO_CHROME_PROXY: "auto", CAIRN_SHELL: "native" },
+      expectedShellMode: "native",
+    },
+    {
+      label: "headless forces chrome",
+      deps: { findNativeShell: nativeShell },
+      env: { EGO_CHROME_PROXY: "auto" },
+      expectedShellMode: "chrome",
+    },
+  ];
+
+  for (const tc of cases) {
+    const made = await makeDeps(tc.deps);
+    const stdout = sink();
+    const stderr = sink();
+    try {
+      const code = await runDoctor({
+        json: true,
+        stdout,
+        stderr,
+        deps: made.deps,
+        env: tc.env,
+      });
+      assert.equal(code, 0, tc.label);
+      const parsed = JSON.parse(stdout.text);
+      assert.equal(parsed.shellMode, tc.expectedShellMode, tc.label);
+      const shellCheck = parsed.checks.find((c) => c.name === "shell-runtime");
+      assert.match(
+        shellCheck.detail,
+        new RegExp(`\\bmode=${tc.expectedShellMode}\\b`),
+        tc.label,
+      );
+      assert.equal(
+        parsed.shellMode,
+        resolveShellRuntime(tc.env, tc.deps.findNativeShell).mode,
+        tc.label,
+      );
+      assert.deepEqual(Object.keys(parsed.summary).sort(), [
+        "fail",
+        "ok",
+        "warn",
+      ]);
+      assert.deepEqual(
+        parsed.checks.map((c) => c.name),
+        [...DOCTOR_CHECK_NAMES],
+      );
+      if (tc.deps.hostStatus) {
+        const hostCheck = parsed.checks.find((c) => c.name === "host");
+        assert.equal(hostCheck.status, "warn");
+        assert.match(hostCheck.detail, /starts automatically on demand/i);
+      }
+    } finally {
+      await made.cleanup();
+    }
+  }
 });

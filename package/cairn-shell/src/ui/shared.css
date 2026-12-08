@@ -52,4 +52,4 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--shell-accen
   flex: none;
 }
 
-.panel-list, .panel-menu { scrollbar-width: thin; scrollbar-color: var(--shell-border) transparent; }
+.panel-list, .panel-menu, .omnibox-list { scrollbar-width: thin; scrollbar-color: var(--shell-border) transparent; }

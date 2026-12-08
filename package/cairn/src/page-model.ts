@@ -554,6 +554,8 @@ type PageWaitForEventOptions = {
 type PageWaitForFunctionOptions = {
   timeout?: number;
   polling?: number;
+  pollInterval?: number;
+  signal?: AbortSignal;
 };
 
 export type PageFetchOptions = {
@@ -1723,8 +1725,10 @@ class TaskSpace {
     }
   }
 
-  /** Finish the task with an explicit managed-Page retention policy. */
-  async finish(options: FinishOptions): Promise<TaskFinishReceipt> {
+  /** Finish the task with a managed-Page retention policy (defaults to `{ keep: [] }`). */
+  async finish(
+    options: FinishOptions = { keep: [] },
+  ): Promise<TaskFinishReceipt> {
     validatePublicApiOptions("TaskSpace.finish", options);
     if (!Object.hasOwn(options, "keep") || options.keep === undefined) {
       throw new TypeError(
@@ -3542,39 +3546,55 @@ class Page {
    * `page.evaluate()`.
    */
   async waitForFunction(
+    expression: () => unknown | Promise<unknown>,
+    options?: PageWaitForFunctionOptions,
+  ): Promise<true>;
+  async waitForFunction(
     expression: string | ((argument: any) => unknown | Promise<unknown>),
     argument?: unknown,
+    options?: PageWaitForFunctionOptions,
+  ): Promise<true>;
+  async waitForFunction(
+    expression: string | ((argument: any) => unknown | Promise<unknown>),
+    argumentOrOptions?: unknown,
     options: PageWaitForFunctionOptions = {},
   ): Promise<true> {
-    if (
+    const coerceTwoArgOptions =
       arguments.length === 2 &&
       typeof expression === "function" &&
       expression.length === 0 &&
-      looksLikeWaitForFunctionOptions(argument)
-    ) {
-      const signature = publicApiEntry("Page.waitForFunction")?.signature;
-      throw new TypeError(
-        `page.waitForFunction options are the third argument; pass undefined when omitting the callback argument. Expected: ${signature}`,
-      );
-    }
-    validatePublicApiOptions("Page.waitForFunction", options);
+      looksLikeWaitForFunctionOptions(argumentOrOptions);
+    const argument = coerceTwoArgOptions ? undefined : argumentOrOptions;
+    const resolvedOptions = coerceTwoArgOptions
+      ? (argumentOrOptions as PageWaitForFunctionOptions)
+      : options;
+    validatePublicApiOptions("Page.waitForFunction", resolvedOptions);
     // Passing `undefined` is how callers omit the optional argument while
     // supplying the third options parameter, matching Playwright's shape.
-    const hasArgument = arguments.length >= 2 && argument !== undefined;
+    const hasArgument =
+      !coerceTwoArgOptions && arguments.length >= 2 && argument !== undefined;
     const serializedArgument = validateEvaluateInput(
       "page.waitForFunction",
       expression,
       hasArgument,
       argument,
     );
-    const timeoutMs = options.timeout ?? 10_000;
-    const pollingMs = options.polling ?? 100;
+    const timeoutMs = resolvedOptions.timeout ?? 10_000;
+    const pollingMs =
+      resolvedOptions.polling ?? resolvedOptions.pollInterval ?? 100;
+    const signal = resolvedOptions.signal;
+    if (signal?.aborted) {
+      throw waitForFunctionAbortError(signal);
+    }
     const source = waitForFunctionExpression(
       expression,
       hasArgument,
       serializedArgument,
     );
     const page = await this.#resolve();
+    if (signal?.aborted) {
+      throw waitForFunctionAbortError(signal);
+    }
 
     return this.#services.gate.withPage(page, async ({ sessionId }) => {
       await this.#activate(page.targetId);
@@ -3583,6 +3603,9 @@ class Page {
       let lastTitle = "";
       try {
         while (this.#services.now() <= deadline) {
+          if (signal?.aborted) {
+            throw waitForFunctionAbortError(signal);
+          }
           const remaining = Math.max(1, deadline - this.#services.now());
           const executionTimeoutMs = remaining;
           const transportTimeoutMs =
@@ -3591,23 +3614,32 @@ class Page {
           try {
             let response;
             try {
-              response = await this.#services.cdp(
-                "Runtime.evaluate",
-                {
-                  expression: source,
-                  returnByValue: true,
-                  awaitPromise: true,
-                  timeout: executionTimeoutMs,
-                },
-                sessionId,
-                transportTimeoutMs,
+              response = await raceWithAbortSignal(
+                this.#services.cdp(
+                  "Runtime.evaluate",
+                  {
+                    expression: source,
+                    returnByValue: true,
+                    awaitPromise: true,
+                    timeout: executionTimeoutMs,
+                  },
+                  sessionId,
+                  transportTimeoutMs,
+                ),
+                signal,
               );
             } catch (error) {
+              if (signal?.aborted) {
+                throw waitForFunctionAbortError(signal);
+              }
               throw normalizeProtocolExecutionTimeout(
                 error,
                 this.#services.now() - evaluationStartedAt,
                 executionTimeoutMs,
               );
+            }
+            if (signal?.aborted) {
+              throw waitForFunctionAbortError(signal);
             }
             const state = runtimeValue(response, source);
             if (isWaitForFunctionState(state)) {
@@ -3616,6 +3648,9 @@ class Page {
               if (state.matched) return true as const;
             }
           } catch (error) {
+            if (signal?.aborted) {
+              throw waitForFunctionAbortError(signal);
+            }
             if (isEvaluationExecutionDeadlineError(error)) {
               break;
             }
@@ -3637,14 +3672,23 @@ class Page {
             if (this.#services.now() >= deadline) break;
           }
 
+          if (signal?.aborted) {
+            throw waitForFunctionAbortError(signal);
+          }
           const waitMs = deadline - this.#services.now();
           if (waitMs <= 0) break;
-          await this.#services.sleep(Math.min(pollingMs, waitMs));
+          await raceWithAbortSignal(
+            this.#services.sleep(Math.min(pollingMs, waitMs)),
+            signal,
+          );
         }
       } finally {
         // The predicate may mutate the DOM, so snapshot refs are no longer
         // guaranteed to identify the same elements.
         await this.#invalidateRefs(page);
+      }
+      if (signal?.aborted) {
+        throw waitForFunctionAbortError(signal);
       }
       throw waitForFunctionTimeoutError(
         this.spaceId,
@@ -6527,13 +6571,60 @@ async function fetchInPage({
   }
 }
 
+const WAIT_FOR_FUNCTION_OPTION_KEYS = new Set([
+  "timeout",
+  "polling",
+  "pollInterval",
+  "signal",
+]);
+
 function looksLikeWaitForFunctionOptions(value: unknown): boolean {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== null && proto !== Object.prototype) return false;
   const keys = Object.keys(value);
   return (
     keys.length > 0 &&
-    keys.every((key) => key === "timeout" || key === "polling")
+    keys.every((key) => WAIT_FOR_FUNCTION_OPTION_KEYS.has(key))
   );
+}
+
+function waitForFunctionAbortError(signal: AbortSignal): Error {
+  if (signal.reason instanceof Error) {
+    return signal.reason;
+  }
+  const message =
+    signal.reason !== undefined
+      ? `page.waitForFunction aborted: ${String(signal.reason)}`
+      : "page.waitForFunction aborted";
+  return Object.assign(new Error(message), {
+    name: "AbortError",
+    error_code: "EGO_CANCELLED",
+    ...(signal.reason !== undefined ? { cause: signal.reason } : {}),
+  });
+}
+
+async function raceWithAbortSignal<T>(
+  promise: Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    throw waitForFunctionAbortError(signal);
+  }
+  void promise.catch(() => {});
+  let onAbort: (() => void) | undefined;
+  const abortPromise = new Promise<never>((_, reject) => {
+    onAbort = () => reject(waitForFunctionAbortError(signal));
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([promise, abortPromise]);
+  } finally {
+    if (onAbort) {
+      signal.removeEventListener("abort", onAbort);
+    }
+  }
 }
 
 function isNoJavaScriptDialogError(error: unknown): boolean {
