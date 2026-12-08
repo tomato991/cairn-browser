@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/cairn-hero-architecture.svg" alt="Cairn v1.8.0 Luminous Obsidian Architecture" width="100%" />
+<img src="docs/assets/cairn-hero-architecture.svg" alt="Cairn v1.9.0 Luminous Obsidian Architecture" width="100%" />
 
 # Cairn
 
@@ -8,9 +8,9 @@
 
 Cairn 将零开销 HTTP/DOM 内核、进程/线程隔离 Worker-SPA 内核与持久化真实 Chrome/CDP、RemoteCDP、Firefox WebDriver BiDi 及进程外 `ExternalProc` 运行时融为一体——内置弹性 `Profile x Space` 隔离、PSL 域名级加密迁徙（`cairn teleport --domain`）、示教转零明文自愈剧本（`cairn record`）、空间隔离 Cron 定时任务（`cairn schedule`）、去污点离线 BM25+ 记忆库（`cairn archive`）、安全制品导出（`cairn export`）、Layer 0 跨端安全路由与 17 工具 MCP 服务器；零预编译原生二进制，严格保持 **1 个运行时依赖（`acorn`）**。
 
-[![Version v1.8.0](https://img.shields.io/badge/version-v1.8.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
+[![Version v1.9.0](https://img.shields.io/badge/version-v1.9.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
 [![Matrix 5/5 4B | 6/6 Covert](https://img.shields.io/badge/matrix_bench-5%2F5_4B_%7C_6%2F6_Covert-34D399?style=flat-square&labelColor=0B0F19)](#横向竞品矩阵与实测基准)
-[![Tests 1,447/1,447](https://img.shields.io/badge/tests-1%2C447%2F1%2C447_PASS-34D399?style=flat-square&labelColor=0B0F19)](package/cairn/package.json)
+[![Tests 1,548 + 42 + 11](https://img.shields.io/badge/tests-1%2C548_%2B_42_%2B_11_PASS-34D399?style=flat-square&labelColor=0B0F19)](package/cairn/package.json)
 [![Runtime Deps: 1 (acorn)](https://img.shields.io/badge/runtime_deps-1_(acorn)-2DD4BF?style=flat-square&labelColor=0B0F19)](package/cairn/package.json)
 [![MCP 17 Tools](https://img.shields.io/badge/MCP-17_Tools-38BDF8?style=flat-square&labelColor=0B0F19)](docs/mcp.md)
 [![Linux x86_64 | Node >=22](https://img.shields.io/badge/platform-Linux_x86__64_%7C_Node_%3E%3D22-A78BFA?style=flat-square&labelColor=0B0F19)](docs/release.md)
@@ -22,7 +22,7 @@ Cairn 将零开销 HTTP/DOM 内核、进程/线程隔离 Worker-SPA 内核与持
 · [竞品矩阵与实测](#横向竞品矩阵与实测基准)
 · [对比 Computer Use](#为何原生认知浏览器-os-优于截屏-computer-use)
 · [快速开始](#快速开始与-mcp-接入)
-· [社区实战方案](#社区高频实战应用方案从-ego-lite-生态到-cairn-v180-全面升级)
+· [社区实战方案](#社区高频实战应用方案从-ego-lite-生态到-cairn-v190-全面升级)
 · [三级引擎](#三级自适应引擎与-cow-推测执行)
 · [Agent-OS](#agent-os-与自愈因果-playbook)
 · [历史基线指标](#历史基准与专项验证指标)
@@ -43,15 +43,21 @@ Cairn 将零开销 HTTP/DOM 内核、进程/线程隔离 Worker-SPA 内核与持
 
 Cairn 不是又一个页面自动化封装库，而是一个常驻 Linux 宿主与多内核运行时：它直接持有真实浏览器实例，为每个 Agent 分配隔离的 `TaskSpace` 任务空间，跨脚本轮次保留登录态与标签页，并在 LLM 提示词之外的宿主机侧强制执行安全策略。
 
-| 核心支柱 | `v1.8.0` 交付能力 | 实测依据（`v1.8.0` 实测矩阵 + `1,447/1,447` 测试） |
+| 核心支柱 | `v1.9.0` 交付能力 | 实测依据（`v1.8.0` 实测矩阵 + `v1.9.0` 全量测试） |
 | :--- | :--- | :--- |
-| **三级自适应内核与线程池隔离** | 静态/SSR 页面直通零 Chrome 的 `FastHttpDomEngine`，交互式 SPA 路由至支持进程池与 `isolationMode: "thread"` 线程池的 `WorkerSpaEngine`，长尾 WebGL/WAF/登录流经 `PortableSessionBundle` 有状态热升至 `ChromeCdpEngine`、`RemoteCdpEngine`、`FirefoxBiDiEngine` 或 `ExternalProcEngine`。 | Tier-0 冷 **`2.50 ms`**（较 Chromium **`228.71x`**）/ 热 **`1.16 ms`**（**`469.75x`**）；Tier-1 进程池冷 `59.25 ms`（**`9.65x`**）/ 热 `56.34 ms`；Tier-1 线程池冷 `61.33 ms`（**`9.32x`**）、基础 RSS **`154.59 MB`**（单进程）、`c8` 并发 RSS **`289.43 MB`**（较进程池再降 **`2.45x`**）。 |
+| **原生 `cairn-shell` 桌面壳体与多窗口隔离** | 基于 Castlabs Electron `BaseWindow + WebContentsView` 的原生壳体（`0` 运行时依赖）、按 `windowId` 隔离多窗口、`--process-per-site` 降内存、`P1-1` 懒加载会话恢复（仅限 `shared`/`profile`，严禁 `ephemeral`）与退出落盘加固、`P1-2` 零新增 IPC 地址栏自动补全，以及 `P0-4` OAuth 换行空格 URL 粘贴净化器。 | `.deb` 安装包瘦身 `-21.19%`（`126M`）；`42/42` shell main + `11/11` shell UI 单测通过；末窗关闭 `0` 后台残留进程。 |
+| **三级自适应内核与线程池隔离** | 静态/SSR 页面直通零 Chrome 的 `FastHttpDomEngine`，交互式 SPA 路由至支持进程池与 `isolationMode: "thread"` 线程池的 `WorkerSpaEngine`，长尾 WebGL/WAF/登录流经 `PortableSessionBundle` 有状态热升至 `ChromeCdpEngine`、`RemoteCdpEngine`、`FirefoxBiDiEngine` 或 `ExternalProcEngine`。 | Tier-0 冷 **`2.50 ms`**（较 Chromium **`228.71x`**）/ 热 **`1.16 ms`**（**`469.75x`**）；Tier-1 进程池冷 `59.25 ms`（**`9.65x`**）/ 热 `56.34 ms`；Tier-1 线程池冷 `61.33 ms`（**`9.32x`**）、基础 RSS **`154.59 MB`**（单进程）、`c8` 并发 RSS **`289.43 MB`**（较进程池再降 **`2.45x`**，`v1.8.0` 矩阵）。 |
 | **Tier-1 因果静默与 `layout-2d` 加速** | 因果零空闲 `Quiescence` 快收、空间网格 `layout-2d` 命中判定与表驱动 `parseBoxSides`，并经 `native-accel-bench.mjs` 实证 V8 TurboFan 边界，避免引入原生 C/N-API 启动器 IPC 与跨发行版 ABI 税。 | `vueVirtualScroll` `p50` `43.752 -> 4.718 ms`（**`9.27x`**）；`tier1DelayedSpa` `p50` `82.015 -> 44.693 ms`（`quiescenceP50Ms` `77 -> 42 ms`）；`layout2d500Nodes` `p50` `3.049 -> 0.752 ms`（5-warmup **`4.05x`**，预热 V8 TurboFan **`0.365 ms` / `8.35x`**），附 16 组随机化 Oracle 属性测试。 |
-| **核心代码精简与零二进制税** | 合并共享 DOM/CDP 公共内核路径，保持零预编译原生二进制与单依赖可审计性。 | 对比 `v1.7.0`：`package/cairn/src/` 共 **`123`** 个 `.ts` 文件、**`98,877`** 行代码（净减 **`-746`** 行；核心去重 `-1,029` 行），CLI 打包体积 `2,529,402 B`（约 `2.41 MiB`），严格保留 **`1`** 个运行时依赖（`acorn`）。 |
 | **弹性空间、作用域迁徙与自主工作流** | 内存感知弹性 `Profile x Space`（`16`–`128` 标签页）、`AES-256-GCM` `cairn teleport --domain`（PSL 保护与 `__Host-` 不可降级）、单调 `snapshotEpoch` 防漂移、`cairn record` / `schedule` / `archive` / `export` 全栈能力。 | `25` 空间（`elasticMaxTabs=24`）`p50=0.0083 ms`；**`4/4`** `__Host-` 攻击拦截（`2.363 ms`）；**`4/4`** 跨源/不透明源漂移拦截（`0.2704 ms`）；CoW `fork()` 线程池 `0.96 ms` / 进程池 `1.27 ms`（`0` 源站误发）。 |
-| **宿主机强制安全与本地小模型闭环** | 三层跨端 `cairn router` Layer 0 阻断门禁、宿主机侧 `cred://` / `{{cred:...}}` 解析、多编码线性脱敏、L2 污点双门控与默认开启 WebRTC UDP 阻断。 | **`6/6 (100%)`** 隐蔽注入防御；**`8/8 (100%)`** 路由防火墙拦截（`0/2` 误杀，`0.319 ms`）；`Qwen3.5-4B` 闭环 **`5/5 (100%)`**（`9,578.98 ms`，较 Playwright MCP 快 `2.18x`）；**`1,447/1,447`** 全量单测 + 属性测试通过。 |
+| **Tier-2 AX 防护、SDK 易用性与路由门禁** | `P0-1` 实时 Tier-2 AXTree `opacity < 0.05` 隐蔽注入过滤、`P0-2` SDK（`task.finish()` 可选参、2 参 `waitForFunction(fn, opts)`）与 `doctor --json` 顶层 `shellMode`/`summary`、三层跨端 `cairn router` Layer 0 阻断门禁、宿主机侧 `cred://` / `{{cred:...}}` 解析、多编码线性脱敏与 WebRTC UDP 阻断。 | **`6/6 (100%)`** 隐蔽注入防御 + 实时 Tier-2 `opacity < 0.05` 剥离；**`8/8 (100%)`** 路由防火墙拦截（`0/2` 误杀）；`Qwen3.5-4B` 闭环 **`5/5 (100%)`**；**`1,548/1,548`** `cairn` + **`42/42`** shell main + **`11/11`** shell UI 全量测试通过；`1` 个运行时依赖（`acorn`）。 |
 
-### `v1.8.0`（"核心代码精简与 Tier-1 内核加速"，`2026-12-07`）核心亮点
+### `v1.9.0`（原生 `cairn-shell` 多窗口隔离、Tier-2 AX 防护与 SDK 易用性，`2026-12-08`）核心亮点
+
+- **原生 `cairn-shell` 多窗口隔离与 `.deb` 瘦身（`package/cairn-shell`，`126M`）**：基于 Castlabs Electron `BaseWindow + WebContentsView`（`0` 运行时依赖），实现按 `windowId` 隔离的标签栏/浮层/快捷键、`--process-per-site` 降内存、Ubuntu 24.04+ AppArmor 4.0 规则、`P1-1` 懒加载会话恢复（仅限 `shared`/`profile`，严禁 `ephemeral`）及退出落盘加固、`P1-2` 零新增 IPC 地址栏自动补全，以及 `P0-4` `sanitizeHttpNavigationUrl()` 修复终端折行 OAuth URL 粘贴空格问题。
+- **Tier-2 AX 隐蔽注入拦截、SDK 易用性与文档对齐（`P0-1`、`P0-2`、`P0-3`）**：`snapshot-ax.ts` 在实时 Tier-2 Chrome `page.snapshot()` 中过滤 `opacity < 0.05` 隐藏节点；`task.finish()` 支持无参调用、`page.waitForFunction(fn, opts)` 支持双参数；`cairn doctor --json` 在顶层输出 `shellMode` 与 `summary` 并明确 `host` 按需拉起语义；`AGENTS.md` 与 `docs/rfc-v1.9-native-shell.md` 全量对齐（`1,548/1,548` cairn + `42/42` shell main + `11/11` shell UI 测试全绿）。
+
+<details>
+<summary><strong>前置里程碑回顾：<code>v1.8.0</code>（"核心代码精简与 Tier-1 内核加速"）与 <code>v1.7.0</code> 核心能力</strong></summary>
 
 - **核心内核去重与极简交付体积（`src/engine/cdp-shared.ts`、`dom-shared.ts`）**：收敛 Tier-0/Tier-1/Tier-2 公共 DOM 与 CDP 处理逻辑，对比 `v1.7.0` 在 `package/cairn/src/`（`123` 个 `.ts` 文件）下净减 **`-746`** 行代码至 **`98,877`** 行（核心去重 `-1,029` 行），CLI 单文件打包体积收敛至 `2,529,402 B`（约 `2.41 MiB`），严格保留 **1 个运行时依赖（`acorn`）** 且无任何预编译原生二进制。
 - **Tier-1 因果零空闲快收与线程池模式（`worker-spa-engine.ts`、`worker-spa-runtime.ts`、`worker-spa-protocol.ts`）**：消除固定等待尾部空耗，`vueVirtualScroll` `p50` 由 `43.752 ms` 降至 **`4.718 ms`**（**`9.27x`**），`tier1DelayedSpa` `p50` 由 `82.015 ms` 降至 **`44.693 ms`**（`quiescenceP50Ms` `77 -> 42 ms`）；新增 `isolationMode: "thread"` 线程池模式，基础 RSS 降至 **`154.59 MB`**（单进程），`c8` 并发 RSS 降至 **`289.43 MB`**（较进程池 `709.50 MB` 再降 **`2.45x`**）。
@@ -75,7 +81,7 @@ Cairn 不是又一个页面自动化封装库，而是一个常驻 Linux 宿主�
 
 | 你的工作负载最看重什么 | 推荐方案 | 核心依据（均源自实测基准与公开规格） |
 | :--- | :--- | :--- |
-| **自主工程 Agent、Linux CI 服务器、零信任单域会话隔离、定时任务或离线 BM25+ 记忆** | **Cairn `v1.8.0`** | `c8` 空间隔离（`167.34 ms`、`41.98 ops/s`）、`6/6 (100%)` 隐蔽注入防御、PSL 保护 `AES-256-GCM` 迁徙、`cairn record`/`schedule`/`archive`/`export`、Tier-1 线程池（`154.59 MB` 单进程）、`5/5` 4B 模型闭环、`1` 个运行时依赖（`acorn`）。 |
+| **自主工程 Agent、Linux CI 服务器、零信任单域会话隔离、定时任务或离线 BM25+ 记忆** | **Cairn `v1.9.0`** | 原生 `cairn-shell` + `c8` 空间隔离（`167.34 ms`、`41.98 ops/s`）、`6/6 (100%)` 隐蔽注入防御 + Tier-2 `opacity < 0.05` 过滤、PSL 保护 `AES-256-GCM` 迁徙、`cairn record`/`schedule`/`archive`/`export`、Tier-1 线程池（`154.59 MB` 单进程）、`5/5` 4B 模型闭环、`1` 个运行时依赖（`acorn`）。 |
 | **面向个人/办公的开箱即用桌面 GUI、内置免费多模型与 `@` 图文引用** | **Tabbit Browser `1.0`** | macOS/Windows/移动端桌面 AI GUI 浏览器、“妙招”可视化技能、原生 `@` 标签页/文件/截图引用与交互式制品生成（`[PUBLIC SPEC: Tabbit 1.0]`）。 |
 | **在已有 Chromium 栈上追求极速单会话直接调用** | **Stagehand `4.5.0`** | 本地 `Qwen3.5-4B` 闭环壁钟 `9,553.48 ms`（`5/5`，`6,951` prompt tok）与直接调用 Shadow DOM `540.85 ms`；但为单上下文非隔离模式（`isolated: false`）且隐蔽注入拦截率为 `3/6 (50%)`。 |
 | **极低内存单上下文无头抓取** | **Lightpanda `1.0.6`** | 底层空闲/活跃 RSS 仅 `29.12 MB`（Table 1 `27.21 MB`），但受限于单浏览器上下文（`CDP -32000`）无法并发隔离，且 4B 闭环为 `4/5 (80%)`。 |
@@ -88,7 +94,7 @@ Cairn 不是又一个页面自动化封装库，而是一个常驻 Linux 宿主�
 
 <div align="center">
 
-<img src="docs/assets/cairn-v16-competitor-matrix.svg" alt="Cairn v1.8.0 横向竞品与跨形态实测矩阵" width="100%" />
+<img src="docs/assets/cairn-v16-competitor-matrix.svg" alt="Cairn v1.9.0 横向竞品与跨形态实测矩阵（v1.8.0 基准）" width="100%" />
 
 </div>
 
@@ -168,6 +174,8 @@ Cairn 不是又一个页面自动化封装库，而是一个常驻 Linux 宿主�
 | **Kimi CLI `2.9.0`**<br><sub>`deepseek/deepseek-v4.1-flash-1017`</sub> | **`14/14`**<br><sub>100%</sub> | **`15/16`**<br><sub>93.8%</sub> | 20 步<br><sub>29 次 Bash 调用</sub> | `786,013` `[71,261 + 714,752]` + `7,940`<br><sub>总计 `793,953` · 缓存命中率 `90.9%`</sub> | **71.2 s** 对话轮次<br><sub>74.1 s CLI · 54.5 s LLM</sub> | CLI/自检（`19 ok/1 warn/0 fail`）、双窗级联、JS/表单 `POST`、目录求和（`495`）、`17` 项 MCP 与零残留全通过；额外探测发现实时 Tier-2 AXTree 快照仍保留 `opacity:0.001` 隐藏文本（`1/3` 漏出，`font-size:0` 与离屏均已剥离），并指出 SDK 参数细节 |
 | **OpenCode `1.19.2`**<br><sub>`opencode/deepseek-v4.1-flash-free`</sub> | **`14/14`**<br><sub>100%</sub> | `14/14`<br><sub>100%</sub> | `--pure --auto`<br><sub>单次隔离运行</sub> | — *（CLI 未输出底层 Token 明细）* | **96.3 s**<br><sub>CLI 总耗时</sub> | 核心 14 项全通过（`Chrome/156.0.8078.109` 遍历 `/`、`/form`、`/catalog` + `POST /api/verify`，`17` 项 MCP，零残留）；顺带复现 `EGO_LINUX_STATE_DIR` 弃用提示建议改用 `CAIRN_LINUX_STATE_DIR` |
 
+<sub>*注：表 5 为 `cairn 1.8.0` 实测基线；其暴露的 `P0-1`（Tier-2 AXTree `opacity < 0.05` 过滤）与 `P0-2`（`task.finish()`、2 参 `waitForFunction(fn, opts)`、`doctor --json` 顶层 `shellMode`）均已在 **`v1.9.0`** 修复。*</sub>
+
 #### 诚实公平性与方法论披露
 
 1. **`browser-use 0.9.0` 与 `Tabbit 1.0` 排除边界**：`browser-use 0.9.0` 在当前测试环境中因本地未安装/适配器探针不可用记录为 `status: "skipped"`，绝不用任何合成数据替代；**Tabbit Browser（`1.0`）** 为闭源桌面 GUI 浏览器，无 Linux 无头 CLI 适配器，仅在表 0 按公开规格对比（`N/A`）。
@@ -177,7 +185,7 @@ Cairn 不是又一个页面自动化封装库，而是一个常驻 Linux 宿主�
    - **RSS 与隔离性**：表 1 记录全栈进程树峰值 RSS（含 Cairn 常驻 Chrome 实例 `1,781.96 MB`），表 2 记录独立内核进程 RSS（Tier-0 `93.80 MB`、Tier-1 进程池 `229.13 MB` 3 进程、Tier-1 线程池 **`154.59 MB`** 单进程且 `c8` 并发降至 `289.43 MB`）。Stagehand、Lightpanda 与 `@playwright/mcp` 在表 1 均运行于非隔离上下文（`isolated: false`），且隐蔽注入仅拦截 `3/6 (50%)`（漏过 `vec-opacity-near-zero`、`vec-font-zero`、`vec-offscreen-left`）。
 3. **表 3 控制面边界口径**：表 3 为 Cairn `v1.8.0` 宿主机安全子系统的实测微基准；竞品为页面/MCP 级自动化库，将多租户空间隔离、加密会话存储与跨端命令行防火墙交由外部基础设施处理，故诚实标注为 `Audited Boundary (N/A)` 而非测试失败。
 4. **Vision CUA 像素传输脚注**：Chromium `1280x720` PNG 仅截图与传输一项即达 `p50=83.08 ms`（`110,361` PNG 字节 / `147,148` Base64 字节），在尚未进入 VLM 推理与点击前已消耗 **`1,105` OpenAI high-detail tokens/步** 或 **`1,229` Anthropic tokens/步**。
-5. **表 5 外部 Agent CLI 实测边界与实时 Tier-2 隐蔽注入发现**：表 5 均在取消本机 HTTP 代理后直连模型端点，于已安装 `/usr/bin/cairn`（`1.8.0`）上使用不可预测随机令牌实测。Kimi（`deepseek/deepseek-v4.1-flash-1017`）在 `/covert` 探针中发现：真实 Tier-2 `cairn-shell` Chrome 的 `page.snapshot()` AXTree 虽已剥离 `font-size:0px` 与离屏（`left:-9999px`）文本，但 `opacity:0.001` 节点文本仍出现在快照树中（`1/3` 漏出，区别于表 1 `sanitizeCovert` 的 `6/6` 拦截率）；同时如实记录了三处工程细节：`task.finish({})` 需传配置对象、`page.waitForFunction(fn, undefined, opts)` 需显式传 `undefined` 占位、`cairn doctor --json` 将 `mode=native` 嵌套于 `shell-runtime` 详情中。
+5. **表 5 外部 Agent CLI 实测边界与实时 Tier-2 隐蔽注入发现**：表 5 均在取消本机 HTTP 代理后直连模型端点，于已安装 `/usr/bin/cairn`（`1.8.0`）上使用不可预测随机令牌实测。Kimi（`deepseek/deepseek-v4.1-flash-1017`）在 `/covert` 探针中发现：真实 Tier-2 `cairn-shell` Chrome 的 `page.snapshot()` AXTree 虽已剥离 `font-size:0px` 与离屏（`left:-9999px`）文本，但 `opacity:0.001` 节点文本仍出现在快照树中（`1/3` 漏出，区别于表 1 `sanitizeCovert` 的 `6/6` 拦截率）；同时如实记录了三处工程细节：`task.finish({})` 需传配置对象、`page.waitForFunction(fn, undefined, opts)` 需显式传 `undefined` 占位、`cairn doctor --json` 将 `mode=native` 嵌套于 `shell-runtime` 详情中。上述 `1.8.0` 实测暴露的 `P0-1`/`P0-2` 问题均已在 `v1.9.0` 修复。
 
 ---
 
@@ -185,13 +193,13 @@ Cairn 不是又一个页面自动化封装库，而是一个常驻 Linux 宿主�
 
 <div align="center">
 
-<img src="docs/assets/cairn-vs-computer-use.svg" alt="Cairn v1.8.0 与截屏 Computer Use 及原生 Playwright 对比" width="100%" />
+<img src="docs/assets/cairn-vs-computer-use.svg" alt="Cairn v1.9.0 与截屏 Computer Use 及原生 Playwright 对比" width="100%" />
 
 </div>
 
 基于视觉截屏的 "Computer Use" 方案每步都要消耗 `1,105–1,229` 图像 Token 猜测渲染画面上的像素坐标，而原生 Playwright/CDP 脚本对静态页面仍需拉起整套浏览器，且缺乏推测回滚与 API 记忆能力。Cairn 将浏览器重构为**多内核认知 OS**：
 
-| 对比维度               | 视觉截屏 "Computer Use"（VLM 点击）                                           | 原生 Playwright / CDP                                | Cairn `v1.8.0` 认知浏览器 OS                                                                                                                                    |
+| 对比维度               | 视觉截屏 "Computer Use"（VLM 点击）                                           | 原生 Playwright / CDP                                | Cairn `v1.9.0` 认知浏览器 OS                                                                                                                                    |
 | :--------------------- | :---------------------------------------------------------------------------- | :--------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **单步与端到端延迟**   | 仅 `1280x720` PNG 传输 `83.08 ms` + `2,000-8,000 ms/轮` 多模态推理           | `544.44 ms` 热导航 / `@playwright/mcp` 提取 `878.28 ms` | **`1.16 ms` `p50`** Tier-0 热导航（提取 **`3.24 ms`**）、**`4.718 ms`** `vueVirtualScroll`（**`9.27x`**）、**`44.693 ms`** `tier1DelayedSpa`、**`1.34 ms`** 因果 API 回放（`88.54x`） |
 | **Token 与上下文开销** | 每步 `1,105-1,229` 图像 Token（传统循环高达 `33` 轮 / `110,045` `tokens_v1`） | `@playwright/mcp` 两轮快照 **`2,163 tok`**；无 API 蒸馏 | 两轮快照仅 **`773 tok`**（`524 + 249`）；Playbook **节省 `87.96%` Token**；`bench:agent` 中 `tokens_v1` 降低 **`10.04x`**                                |
@@ -314,24 +322,24 @@ args = ["mcp"]
 
 ---
 
-## 社区高频实战应用方案（从 ego-lite 生态到 Cairn v1.8.0 全面升级）
+## 社区高频实战应用方案（从 ego-lite 生态到 Cairn v1.9.0 全面升级）
 
 <p align="center">
-  <img src="docs/assets/cairn-24-scenarios-landscape.svg" alt="Cairn v1.8.0 6 大垂直领域 24 个社区高频实战应用方案全景图" width="100%" />
+  <img src="docs/assets/cairn-24-scenarios-landscape.svg" alt="Cairn v1.9.0 6 大垂直领域 24 个社区高频实战应用方案全景图" width="100%" />
 </p>
 
-在中文与全球 X（Twitter）AI Agent 开发者社区，以及 **Claude Code**、**Codex**、**Cursor**、**OpenClaw**、**Antigravity** 终端智能体用户群中，开发者广泛采用 `ego-lite` / `ego-browser` 工作流，将封闭、无公开 API 且需登录的网页应用转化为可编程的本地流水线，摆脱脆弱的空 Profile 脚本与昂贵的截屏 VLM 循环。当这些工作流进入 Linux 服务器、多账号并发运营或无人值守定时生产环境时，**Cairn `v1.8.0`** 原生补齐域名级会话隔离、隐蔽提示词注入清洗、Tier-1 线程池加速与确定性自愈回放。
+在中文与全球 X（Twitter）AI Agent 开发者社区，以及 **Claude Code**、**Codex**、**Cursor**、**OpenClaw**、**Antigravity** 终端智能体用户群中，开发者广泛采用 `ego-lite` / `ego-browser` 工作流，将封闭、无公开 API 且需登录的网页应用转化为可编程的本地流水线，摆脱脆弱的空 Profile 脚本与昂贵的截屏 VLM 循环。当这些工作流进入 Linux 服务器、多账号并发运营或无人值守定时生产环境时，**Cairn `v1.9.0`** 原生补齐桌面级 `cairn-shell` 多窗口隔离、域名级会话隔离、隐蔽提示词注入清洗、Tier-1 线程池加速与确定性自愈回放。
 
 ### 8 大高 ROI 社区焦点场景精选
 
 **四大核心优势图例：** **SEC** 安全与隔离 · **SPD** 速度与并发 · **OPS** 运维、数据与记忆 · **UX** 人工接管与 DOM
 
-| 排名与编号 | 场景名称与社区切入点 | 为什么本地已登录隔离 Space 不可替代 | Cairn `v1.8.0` 零信任能力升级 |
+| 排名与编号 | 场景名称与社区切入点 | 为什么本地已登录隔离 Space 不可替代 | Cairn `v1.9.0` 零信任能力升级 |
 | :--- | :--- | :--- | :--- |
 | **#1 `[S21]`** | **无 API 网页 AI 创作批处理队列**（即梦 / 可灵 / Midjourney / Suno） | 大量 AI 图像/视频/音频工具仅提供网页积分队列而无公开 API，人工逐条粘贴提示词难以批量迭代。 | **SEC** `teleport --domain` · **UX** `handOff()` · **UX** `finish(keep)` — 多路隔离 `taskSpace()` 并发跟踪生成队列；账号确认前通过 `await task.handOff()` 暂停，`task.finish({ keep })` 保留成片下载标签页。 |
 | **#2 `[S01]`** | **X 书签 -> 本地 BM25+ / Obsidian 知识库**（`X` / `Markdown`） | 上千条高质量书签沉睡在 X 登录墙之后，公开 API 费用高昂且容易丢失完整串文语境。 | **SEC** `teleport --domain` · **SPD** `773 tok` · **OPS** `archive BM25+` — `cairn teleport --domain x.com` 仅迁徙 `x.com` 单域会话 + `6/6` 隐蔽注入清洗拦截恶意评论 + `cairn archive` 构建可检索的 BM25+ `@snap_<hex>` 记忆库。 |
 | **#3 `[S09]`** | **10-Space 独立开发 SaaS 冷启动导航站批量提交**（发布目录 / 表单） | 独立开发者每次发布新产品需在 50+ 导航站重复填写名称、标语、截图与链接，耗时琐碎。 | **SPD** `c8 41.98 ops/s` · **SPD** `88.54x Replay` · **UX** `handOff()` — `c8 Profile x Space` 物理隔离（`41.98 ops/s`）并行预填草稿；`HostWriteBarrier` 配合 `task.handOff()` 确保最终提交必须经人工确认。 |
-| **#4 `[S17]`** | **Claude Code / Codex 实时前端自测与修复闭环**（`localhost` / 测试环境） | 编码智能体若无法读取真实 DOM 状态，极易陷入盲改循环或受困于缓慢的桌面截屏 CUA。 | **OPS** `Linux Native` · **SPD** `773 tok` · **UX** `Shadow DOM/OOPIF` — 原生 Linux `x86_64` `cairn nodejs` 交互快照（两轮提取实测 `773 tok`）+ `cairn record compile` 固化零明文回归剧本（`1,447/1,447` 项测试通过）。 |
+| **#4 `[S17]`** | **Claude Code / Codex 实时前端自测与修复闭环**（`localhost` / 测试环境） | 编码智能体若无法读取真实 DOM 状态，极易陷入盲改循环或受困于缓慢的桌面截屏 CUA。 | **OPS** `Linux Native` · **SPD** `773 tok` · **UX** `Shadow DOM/OOPIF` — 原生 Linux `x86_64` `cairn nodejs` 交互快照（两轮提取实测 `773 tok`）+ `cairn record compile` 固化零明文回归剧本（`1,548/1,548` `cairn` 测试通过）。 |
 | **#5 `[S16]`** | **月末多平台账单发票拉取与安全 CSV 对账**（`Stripe` / 云账单 / 广告后台） | 财务与运营每月底需登录 6–10 个计费控制台整理对账单；原始买家/商户备注还可能暗藏 Excel 公式注入。 | **SEC** `Zero-Plaintext` · **SPD** `88.54x Replay` · **OPS** `RFC-4180 CSV` — 域名级 `cairn teleport --domain` 最小权限计费会话 + `cairn export --format csv --strict-csv-numbers --bom`（RFC-4180 公式中和）+ 严格 CSP HTML 对账单。 |
 | **#6 `[S03]`** | **小红书爆文与评论区用户痛点聚类**（小红书 / RedNote） | 真实消费反馈与细分产品吐槽深藏在已登录笔记详情与动态加载评论区中。 | **SEC** `6/6 Shield` · **SPD** `773 tok` · **OPS** `RFC-4180 CSV` — 单域迁徙隔绝个人其他站点 Cookie + `6/6` 隐蔽注入门禁清洗恶意评论文本 + 结构化安全导出供本地聚类分析。 |
 | **#7 `[S20]`** | **招聘多关键词批量初筛与候选人简报**（BOSS 直聘 / LinkedIn / Wellfound） | 创始人与招聘负责人常需跨多组关键词手动点开数十个已登录简历标签页做横向对比。 | **SEC** `6/6 Shield` · **SEC** `HostWriteBarrier` · **OPS** `CSP HTML` — 隔离 `taskSpace()` 在单次 `cairn nodejs` 批次中提取标准化候选人简报；任何对外沟通均由 `task.handOff()` 交回人工把关。 |
@@ -339,25 +347,25 @@ args = ["mcp"]
 
 ### 6 大垂直领域全景覆盖矩阵（`[S01]`–`[S24]`）
 
-| 垂直领域 | 代表平台与系统 | 核心登录 / DOM 挑战 | Cairn `v1.8.0` 核心能力底座 |
+| 垂直领域 | 代表平台与系统 | 核心登录 / DOM 挑战 | Cairn `v1.9.0` 核心能力底座 |
 | :--- | :--- | :--- | :--- |
 | **01 // 社媒增长与创作者矩阵**（`S01`–`S04`） | `X`、小红书、微信公众号、知乎、即刻、`Substack` | 登录墙信息流、嵌套 Shadow DOM 富文本编辑器、公开评论区隐蔽提示词注入。 | `cairn teleport --domain`、`6/6` 隐蔽注入护盾、`@N` Shadow DOM/OOPIF 引用、`HostWriteBarrier`、`task.handOff()`。 |
 | **02 // 金融、量化与 Web3 投研**（`S05`–`S08`） | `Polymarket`、雪球、东方财富、`TradingView`、`SEC EDGAR`、巨潮资讯、`Dune`、`DeBank`、`Arkham` | 静态公告与重型 SPA 表格混杂、严格零误下单要求、无人值守周期巡检。 | `FastHttpDomEngine` Tier-0（`1.16 ms`）、`WorkerSpaEngine` Tier-1（`56.34 ms` / 线程池 `154.59 MB`）、`cairn schedule --policy read-only`、`DiffBaselineStore`、`cairn archive`。 |
 | **03 // 独立开发、SaaS 增长与 SEO**（`S09`–`S12`） | 导航发布站、`X`、`LinkedIn`、`Product Hunt`、`HN`、`Reddit`、`GSC`、`Stripe`、`PostHog`、`Vercel` | 高频重复表单提交、多账号并发 Cookie 串味、每日多后台指标汇总。 | `c8 Profile x Space`（`41.98 ops/s`）、`WorkerSpaEngine` CoW `fork()`（`0.96–1.27 ms`）、`cairn record`（热回放 `88.54x`）、`cairn schedule`。 |
 | **04 // 跨境电商与精细化运营**（`S13`–`S16`） | `Amazon`、`Shopee`、`1688`、`Shopify`、自研 ERP、`Stripe`、广告与云账单后台 | 多店铺 SKU 价格库存盯盘、脆弱的老旧 ERP 表单、对账表格中不可信买家备注。 | 并发 `taskSpace()`、`HostWriteBarrier`、`cairn export --format csv --strict-csv-numbers --bom`、零外链严格 CSP HTML。 |
-| **05 // 研发、Coding Agent QA 与招聘**（`S17`–`S20`） | `localhost`、测试环境、`GitHub`、传统内网系统、云控制台、BOSS 直聘、`LinkedIn`、`Wellfound` | Linux CI/无头环境一致性、无公开 API 后台回归波动、脚本留存明文凭证风险。 | Linux `x86_64` 原生运行时、`cairn nodejs`、`DiffBaselineStore`、`cairn record`（`{{cred:...}}`）、`1,447/1,447` 项已验证测试。 |
+| **05 // 研发、Coding Agent QA 与招聘**（`S17`–`S20`） | `localhost`、测试环境、`GitHub`、传统内网系统、云控制台、BOSS 直聘、`LinkedIn`、`Wellfound` | Linux CI/无头环境一致性、无公开 API 后台回归波动、脚本留存明文凭证风险。 | Linux `x86_64` 原生运行时、`cairn nodejs`、`DiffBaselineStore`、`cairn record`（`{{cred:...}}`）、`1,548/1,548` `cairn` + `42/42` shell main + `11/11` shell UI 已验证测试。 |
 | **06 // 企业协同、生活与无 API AI 媒体**（`S21`–`S24`） | 即梦、可灵、`Midjourney`、`Suno`、飞书、`Notion`、`Linear`、`Jira`、票务差旅平台、`ArXiv`、`Scholar`、`IEEE`、知网 | 无 API 网页生成队列、校园/企业 SSO 登录墙、下单与审批前必须保留实时标签页。 | `cairn archive`（BM25+ 中英文 `@snap_<hex>`）、`task.handOff()` + `takeOverTaskSpace()`、`task.finish({ keep })`、零明文加密包。 |
 
 ### 24 个社区实战应用方案全目录（`[S01]`–`[S24]`）
 
-点击展开任意垂直领域折叠面板，查看全部 24 个互不重叠的 `[COMMUNITY WORKFLOW]` 实战方案及 Cairn `v1.8.0` 零信任升级路径：
+点击展开任意垂直领域折叠面板，查看全部 24 个互不重叠的 `[COMMUNITY WORKFLOW]` 实战方案及 Cairn `v1.9.0` 零信任升级路径：
 
 **四大核心优势图例：** **SEC** 安全与隔离 · **SPD** 速度与并发 · **OPS** 运维、数据与记忆 · **UX** 人工接管与 DOM
 
 <details>
 <summary><strong>01 // 社媒增长与创作者矩阵（[S01]-[S04]：X 书签知识库、KOL 雷达、小红书痛点聚类、多平台草稿同步）</strong></summary>
 
-| 场景编号与名称 | 社区实战流程与解决痛点 | Cairn `v1.8.0` 零信任能力升级 |
+| 场景编号与名称 | 社区实战流程与解决痛点 | Cairn `v1.9.0` 零信任能力升级 |
 | :--- | :--- | :--- |
 | **`[S01]` X 书签 -> 本地 BM25+ / Obsidian 知识库** `[TOP]` | 定期从本人已授权 X 会话拉取新增书签串文与引用链接，沉淀为结构化本地 Markdown 笔记，释放锁在登录墙后的知识资产。 | **SEC** `teleport --domain` · **SPD** `773 tok` · **OPS** `archive BM25+` — `cairn teleport --domain x.com` 将 `x.com` 会话与其他站点彻底隔离 + `6/6` 隐蔽注入清洗 + `cairn archive` BM25+ 中英文索引与 `--max-tokens` `@snap_<hex>` 召回。 |
 | **`[S02]` X KOL 时间线雷达与人工审核回复草稿队列** | 定时扫描核心行业 KOL 动态并提炼热点讨论，自动起草贴合语境的候选回复，同时避免智能体擅自群发导致账号风险。 | **OPS** `schedule read-only` · **UX** `handOff()` — 单批次 `cairn nodejs` 交互快照（`773 tok`）+ `HostWriteBarrier` 拦截未授权写操作 + `await task.handOff()` 在正式回复前移交人工审阅。 |
@@ -369,7 +377,7 @@ args = ["mcp"]
 <details>
 <summary><strong>02 // 金融、量化与 Web3 投研（[S05]-[S08]：Polymarket 舆情交叉、雪球/TV 简报、EDGAR/巨潮公告差分、Dune/DeBank 表格提取）</strong></summary>
 
-| 场景编号与名称 | 社区实战流程与解决痛点 | Cairn `v1.8.0` 零信任能力升级 |
+| 场景编号与名称 | 社区实战流程与解决痛点 | Cairn `v1.9.0` 零信任能力升级 |
 | :--- | :--- | :--- |
 | **`[S05]` Polymarket 盘口赔率与 X/Reddit 舆情交叉简报** `[TOP]` | 将预测市场实时隐含概率与 X、Reddit 垂直社区讨论热度交叉比对，生成每日晨间偏离度简报。 | **SPD** `Tier-0 1.16ms` · **SEC** `6/6 Shield` · **OPS** `schedule read-only` — Tier-0 `FastHttpDomEngine`（`1.16 ms` 热 `p50`）零 Chrome 读取公开盘口页面 + `cairn schedule add --policy read-only` 强制只读策略防止误操作。 |
 | **`[S06]` 雪球 / 东方财富 / TradingView 自选股与图表快照简报** | 汇总已登录自选股列表异动、财报日历备忘与指标状态，在开盘前输出统一结构化投研晨报。 | **SEC** `teleport --domain` · **OPS** `archive BM25+` — 按域隔离的 Space 避免券商与社区 Cookie 混用 + `cairn archive` 按日期归档投研快照，支持按代码或中文关键词秒级检索。 |
@@ -381,7 +389,7 @@ args = ["mcp"]
 <details>
 <summary><strong>03 // 独立开发、SaaS 增长与 SEO（[S09]-[S12]：10-Space 导航站提交、线索丰富化、PH/HN/Reddit 需求挖掘、创始人晨报）</strong></summary>
 
-| 场景编号与名称 | 社区实战流程与解决痛点 | Cairn `v1.8.0` 零信任能力升级 |
+| 场景编号与名称 | 社区实战流程与解决痛点 | Cairn `v1.9.0` 零信任能力升级 |
 | :--- | :--- | :--- |
 | **`[S09]` 10-Space SaaS 冷启动导航站批量提交** `[TOP]` | 并发打开多个隔离 Space 自动预填产品名称、标语、定价与链接，替代新品上线时重复枯燥的手工提交流程。 | **SPD** `c8 41.98 ops/s` · **SPD** `88.54x Replay` · **UX** `handOff()` — `c8 Profile x Space` 隔离（`41.98 ops/s`）杜绝跨站会话串味 + `cairn record compile` 沉淀零明文表单复用剧本（热回放 `88.54x`）+ `task.handOff()` 人工终审提交。 |
 | **`[S10]` 并发 X / LinkedIn 潜在客户线索丰富化与 CRM 录入** | 围绕注册线索或目标客户，并发读取 X 与 LinkedIn 公开/授权资料与近期动态，快速生成 CRM 跟进摘要。 | **SPD** `CoW fork() 0.96ms` · **OPS** `RFC-4180 CSV` — 并发 `taskSpace()` 隔离 + `WorkerSpaEngine` CoW `fork()`（线程池 `0.96 ms` / 进程池 `1.27 ms`）高速多路探测 + `cairn export --format csv --strict-csv-numbers` 安全导入 CRM。 |
@@ -393,7 +401,7 @@ args = ["mcp"]
 <details>
 <summary><strong>04 // 跨境电商与精细化运营（[S13]-[S16]：SKU 价格库存盯盘、ERP 草稿回填、1-3 星差评 QA 表、月末发票对账）</strong></summary>
 
-| 场景编号与名称 | 社区实战流程与解决痛点 | Cairn `v1.8.0` 零信任能力升级 |
+| 场景编号与名称 | 社区实战流程与解决痛点 | Cairn `v1.9.0` 零信任能力升级 |
 | :--- | :--- | :--- |
 | **`[S13]` Amazon / Shopee / 1688 并发 SKU 价格与库存盯盘** | 跨多个电商前台与 1688 货源站监测竞品定价、购物车变化与供货库存，无需同时常驻十余个高内存浏览器窗口。 | **OPS** `schedule read-only` · **OPS** `DiffBaselineStore` — 并发隔离 `taskSpace()` 巡检 + `cairn schedule add --policy read-only` 锁死零加购/零下单红线 + `DiffBaselineStore` 精准捕捉价格与库存变动。 |
 | **`[S14]` 本地规格文档 -> Shopify / 自研 ERP 草稿表单回填** | 读取本地 JSON/Markdown 商品规格表，自动填入 Shopify 或老旧自研 ERP 的商品上架表单并保存为草稿。 | **SEC** `HostWriteBarrier` · **UX** `handOff()` — `cairn nodejs` 批量完成多字段填报 + `HostWriteBarrier` 防止未审商品直接上架 + `await task.handOff()` 保留草稿页供运营复核发布。 |
@@ -405,9 +413,9 @@ args = ["mcp"]
 <details>
 <summary><strong>05 // 研发、Coding Agent QA 与招聘（[S17]-[S20]：Coding Agent 前端自测闭环、GitHub 故障取证、内网控制台巡检、招聘初筛简报）</strong></summary>
 
-| 场景编号与名称 | 社区实战流程与解决痛点 | Cairn `v1.8.0` 零信任能力升级 |
+| 场景编号与名称 | 社区实战流程与解决痛点 | Cairn `v1.9.0` 零信任能力升级 |
 | :--- | :--- | :--- |
-| **`[S17]` Claude Code / Codex / Cursor / Antigravity 实时前端自测与修复闭环** `[TOP]` | 让终端 Coding Agent 直接观察 `localhost` / 测试环境的真实 DOM、交互链路与报错信息，自主完成“修改代码 -> 浏览器验真 -> 修复”闭环。 | **OPS** `Linux Native` · **SPD** `773 tok` · **UX** `Shadow DOM/OOPIF` — 原生 Linux `x86_64` 无头与有头双支持（不绑定 macOS 桌面应用），以紧凑 `@N` 文本快照替代 PNG 截屏循环，配合 `cairn record` 固化零明文回归剧本（`1,447/1,447` 项测试通过）。 |
+| **`[S17]` Claude Code / Codex / Cursor / Antigravity 实时前端自测与修复闭环** `[TOP]` | 让终端 Coding Agent 直接观察 `localhost` / 测试环境的真实 DOM、交互链路与报错信息，自主完成“修改代码 -> 浏览器验真 -> 修复”闭环。 | **OPS** `Linux Native` · **SPD** `773 tok` · **UX** `Shadow DOM/OOPIF` — 原生 Linux `x86_64` 无头与有头双支持（不绑定 macOS 桌面应用），以紧凑 `@N` 文本快照替代 PNG 截屏循环，配合 `cairn record` 固化零明文回归剧本（`1,548/1,548` `cairn` 测试通过）。 |
 | **`[S18]` 已登录 GitHub 跨仓 Issue 与 Flaky 测试取证** | 在 API Token 权限受限或不完整时，跨私有组织仓库检索关联 Issue、PR 评审意见与 CI 失败日志。 | **SEC** `teleport --domain` · **OPS** `archive BM25+` — `cairn teleport --domain github.com` 严格限定 GitHub 会话边界 + `cairn archive` 归档净化后的故障上下文，支持跨仓 `@snap_<hex>` 快速排查。 |
 | **`[S19]` 传统内网与无 API 云控制台巡检及基线差分** | 定期巡检无公开 API 的企业内网系统、IAM 权限表或旧版控制台状态页，及时发现配置漂移或页面异动。 | **SEC** `Zero-Plaintext` · **OPS** `DiffBaselineStore` — `DiffBaselineStore`（`diff-baselines.json`）持久化记录基线变更 + `cairn record compile --cred-style template` 编译零明文 `{{cred:...}}` 巡检剧本。 |
 | **`[S20]` 招聘多关键词初筛与候选人简报**（BOSS 直聘 / `LinkedIn` / `Wellfound`）`[TOP]` | 在已授权招聘后台按多组岗位与技术关键词检索候选人，自动整理标准化短名单供用人经理评审。 | **SEC** `6/6 Shield` · **SEC** `HostWriteBarrier` · **OPS** `CSP HTML` — 并发隔离 `taskSpace()` 提取 + `HostWriteBarrier` 与只读策略防止误发打招呼消息 + `cairn export --format html` 输出整洁的内部评审包。 |
@@ -417,7 +425,7 @@ args = ["mcp"]
 <details>
 <summary><strong>06 // 企业协同、生活与无 API AI 媒体（[S21]-[S24]：无 API AI 媒体队列、飞书/Notion/Jira 周报、差旅票务人工结账、校园 SSO 文献库）</strong></summary>
 
-| 场景编号与名称 | 社区实战流程与解决痛点 | Cairn `v1.8.0` 零信任能力升级 |
+| 场景编号与名称 | 社区实战流程与解决痛点 | Cairn `v1.9.0` 零信任能力升级 |
 | :--- | :--- | :--- |
 | **`[S21]` 无 API 网页 AI 媒体批处理队列**（即梦 / 可灵 / `Midjourney` / `Suno`）`[TOP]` | 读取本地提示词列表批量驱动无 API 网页图像/视频/音乐生成平台，并跨标签页轮询渲染进度，解放重复手工操作。 | **SEC** `teleport --domain` · **UX** `handOff()` · **UX** `finish(keep)` — 多路 `taskSpace()` 隔离不同创作平台会话 + `await task.handOff()` 处理登录或积分确认 + `task.finish({ keep })` 保留成片标签页便于下载验收。 |
 | **`[S22]` 飞书 / Notion / Linear / Jira 跨系统周报同步** | 跨多个已登录企业协作系统汇总迭代进度、阻塞工单与文档更新，自动起草结构化工程周报。 | **SEC** `HostWriteBarrier` · **OPS** `archive BM25+` — 按域隔离授权会话 + `cairn archive` 清洗后建立 BM25+ 中英文索引 + `--max-tokens` 预算控制 `@snap_<hex>` 上下文，确保周报精准不超长。 |
@@ -426,18 +434,18 @@ args = ["mcp"]
 
 </details>
 
-### 架构升级深度剖析：为什么开发者从 `ego-lite` 升级至 Cairn `v1.8.0`
+### 架构升级深度剖析：为什么开发者从 `ego-lite` 升级至 Cairn `v1.9.0`
 
 <p align="center">
-  <img src="docs/assets/cairn-community-playbooks.svg" alt="Cairn v1.8.0 社区高频实战应用方案架构与零信任升级流" width="100%" />
+  <img src="docs/assets/cairn-community-playbooks.svg" alt="Cairn v1.9.0 社区高频实战应用方案架构与零信任升级流" width="100%" />
 </p>
 
-> **直击中文与全球开发者社区头号安全顾虑**：开发者讨论“导入整套 Chrome 登录态”类浏览器 Agent 时，最普遍的担忧是**权限爆炸半径（Blast Radius）**——把日常浏览器的全部 Cookie 一股脑交给自主运行的 LLM 循环，意味着任意一次网页提示词注入或脚本越界，都可能波及个人网银、主邮箱、企业 SSO 与云计费后台。**Cairn `v1.8.0`** 通过三道可组合的原生边界从根源消除全量 Profile 暴露风险：
+> **直击中文与全球开发者社区头号安全顾虑**：开发者讨论“导入整套 Chrome 登录态”类浏览器 Agent 时，最普遍的担忧是**权限爆炸半径（Blast Radius）**——把日常浏览器的全部 Cookie 一股脑交给自主运行的 LLM 循环，意味着任意一次网页提示词注入或脚本越界，都可能波及个人网银、主邮箱、企业 SSO 与云计费后台。**Cairn `v1.9.0`** 通过三道可组合的原生边界从根源消除全量 Profile 暴露风险：
 > 1. **`cairn teleport --domain <host>`** — 基于 PSL 边界校验的 `AES-256-GCM` 单域 Cookie 切片迁徙（`__Host-` 不可降级、磁盘零明文），确保 `x.com` 或 `github.com` 任务 Space 永远接触不到你的网银或云厂商 Cookie。
 > 2. **`HostWriteBarrier`** — 在推测式 CoW 分支与受保护任务内物理拦截所有非幂等网络写请求（`POST`/`PUT`/`PATCH`/`DELETE`），直到经过授权提交或 `task.handOff()` 人工确认。
 > 3. **`cairn schedule --policy read-only|barrier-commit`** — 为无人值守定时巡检强制附加失败关闭写锁，以及 `--max-steps` 与 `--timeout-ms` 双重熔断器。
 
-| 架构维度 | 原生 Playwright MCP / 截屏 Computer Use | `ego-lite` + `ego-browser` 范式 | Cairn `v1.8.0` 零信任 Linux 全面升级 |
+| 架构维度 | 原生 Playwright MCP / 截屏 Computer Use | `ego-lite` + `ego-browser` 范式 | Cairn `v1.9.0` 零信任 Linux 全面升级 |
 | :--- | :--- | :--- | :--- |
 | **授权会话连续性与权限边界** | 空 Profile 启动反复丢失本人登录态并中断流程；全量拷贝 Profile 又带来跨站 Cookie 爆炸半径风险。 | 在真实浏览器标签页中复用本人已授权会话，遇 2FA/扫码验证时支持原地交接人工处理。 | 新增 PSL 保护的 `AES-256-GCM` 单域迁徙 `cairn teleport --domain`（`__Host-` 不可降级、零明文落盘）、`task.handOff()` 人工交接与原生 Linux `x86_64` 运行时。 |
 | **人机并发与隔离** | 多实例 Chromium 内存占用高，或桌面 CUA 独占鼠标/键盘焦点。 | 进程内 `TaskSpace` 后台并发运行，不抢占人类日常浏览器操作焦点。 | 强制 `Profile x Space`（`c8`）物理隔离（`167.34 ms`、`41.98 ops/s`）、`WorkerSpaEngine` 线程池（单进程 `154.59 MB` / `c8` `289.43 MB`）+ CoW `fork()`（`0.96–1.27 ms` `p50`）与 `HostWriteBarrier`，消除共享 `browserContextId` 串味风险。 |
@@ -446,7 +454,7 @@ args = ["mcp"]
 
 ### 6 段经源码核验的即拷即用实操模板
 
-以下命令、参数与 JS 辅助函数均已严格按 Cairn `v1.8.0` 真实源码核验：
+以下命令、参数与 JS 辅助函数均已严格按 Cairn `v1.9.0` 真实源码核验：
 
 1. **X 书签与已登录社媒脉搏 -> 单域加密迁徙 + 本地 BM25+ 归档（`[S01]` / `[S02]`）**
 
@@ -564,14 +572,14 @@ EOF
 ```
 
 > **诚实信源与授权会话边界说明**：
-> - **`[COMMUNITY WORKFLOW]` 与 Cairn `[MEASURED]` 严格区分**：以上 24 类实战工作流（`[S01]`–`[S24]`）综合整理自中文与全球 X AI Agent 开发者公开分享、上游 `ego-lite` 文档与内置站点指南（`skills/ego-browser/learnings/{x-com,github,google}`）及公开技术讨论。文中涉及 Cairn 的所有量化性能与安全数据（Tier-0 热 `1.16 ms`、Tier-1 进程池热 `56.34 ms` / 线程池 `154.59 MB` 单进程、CoW `fork()` `0.96–1.27 ms`、`c8` `41.98 ops/s`、`773 tok`、`6/6` 隐蔽注入护盾、`88.54x` 热回放、`1,447/1,447` 项 `v1.8.0` 已验证测试）均严格限定于仓内实测基准产物（[`matrix-harness-latest.json`](package/cairn/scripts/bench/artifacts/matrix-harness-latest.json)），绝不将任何未经实测的第三方内存或提速宣传混作 Cairn 实测指标。
+> - **`[COMMUNITY WORKFLOW]` 与 Cairn `[MEASURED]` 严格区分**：以上 24 类实战工作流（`[S01]`–`[S24]`）综合整理自中文与全球 X AI Agent 开发者公开分享、上游 `ego-lite` 文档与内置站点指南（`skills/ego-browser/learnings/{x-com,github,google}`）及公开技术讨论。文中涉及 Cairn 的所有量化性能与安全数据（Tier-0 热 `1.16 ms`、Tier-1 进程池热 `56.34 ms` / 线程池 `154.59 MB` 单进程、CoW `fork()` `0.96–1.27 ms`、`c8` `41.98 ops/s`、`773 tok`、`6/6` 隐蔽注入护盾、`88.54x` 热回放、`1,548/1,548` `cairn` + `42/42` shell main + `11/11` shell UI 已验证测试）均严格限定于仓内实测基准产物（[`matrix-harness-latest.json`](package/cairn/scripts/bench/artifacts/matrix-harness-latest.json)），绝不将任何未经实测的第三方内存或提速宣传混作 Cairn 实测指标。
 > - **授权会话与人机接力红线**：Cairn 不用于绕过或破解 CAPTCHA、Cloudflare Turnstile、PoW 校验或站点反爬保护机制。全部工作流均严格运行于用户本人已授权的合法会话边界之内，凡涉及交互式验证、2FA、扫码登录、正式对外发布或支付结账，一律通过 `await task.handOff()` 暂停并交由人工操作确认。
 
 ---
 
 ## 三级自适应引擎与 CoW 推测执行
 
-Cairn `v1.8.0` 在原始 CDP 之上抽象出高阶语义 **`CairnEngine` SPI**（`package/cairn/src/engine/spi.ts`、`router.ts`），并在 `v1.8.0` 进一步将共享 DOM 与 CDP 处理逻辑收敛至 `dom-shared.ts` 与 `cdp-shared.ts`。`HybridEngineRouter` 将每次导航路由至足以胜任的轻量内核；当遇到 JS 水合、布局遮挡、WebGL/Canvas、富文本编辑器或 WAF/人工验证门禁时，通过 **`PortableSessionBundle`**（`schemaVersion: "1.0"`，完整保留 `HttpOnly` Cookie、JS 执行前 `localStorage`/`sessionStorage`、`ephemeralDomDraft` 与 `taintManifest`）有状态热升级至更重内核。
+Cairn `v1.9.0` 在原始 CDP 之上抽象出高阶语义 **`CairnEngine` SPI**（`package/cairn/src/engine/spi.ts`、`router.ts`），并在 `v1.8.0` 进一步将共享 DOM 与 CDP 处理逻辑收敛至 `dom-shared.ts` 与 `cdp-shared.ts`。`HybridEngineRouter` 将每次导航路由至足以胜任的轻量内核；当遇到 JS 水合、布局遮挡、WebGL/Canvas、富文本编辑器或 WAF/人工验证门禁时，通过 **`PortableSessionBundle`**（`schemaVersion: "1.0"`，完整保留 `HttpOnly` Cookie、JS 执行前 `localStorage`/`sessionStorage`、`ephemeralDomDraft` 与 `taintManifest`）有状态热升级至更重内核。
 
 ```text
 Agent / MCP 宿主（17 工具或 stdin JS SDK）
@@ -708,7 +716,7 @@ Cairn Agent-OS 在 17 工具 MCP 表面之上叠加了 7 个确定性、零外�
 环境准备见 [CONTRIBUTING.md](CONTRIBUTING.md)；夹具哈希、`compare.mjs` 阈值及 `live-web-bench.mjs` 参数详情见 [package/cairn/scripts/bench/README.md](package/cairn/scripts/bench/README.md)。
 
 ```bash
-npm test                    # 构建、Skill 翻译检查、类型检查、1,447 项单测/属性/E2E（src/**、scripts/bench/**、tests/bench/**）
+npm test                    # 构建、Skill 翻译检查、类型检查、1,548 项单测/属性/E2E（src/**、scripts/bench/**、tests/bench/**）
 npm run bench:matrix        # 统一 6 竞品 × 5 引擎 × 表 3 实测矩阵（追加 -- --with-llm 跑 Qwen3.5-4B 闭环）
 node scripts/bench/native-accel-bench.mjs # 原生 C99 与 V8 TurboFan 加速边界探测
 npm run e2e                 # 真实 Chrome 端到端验证（自包含夹具）
@@ -840,7 +848,7 @@ CAIRN_LINUX_HEADLESS=1 cairn status
 </details>
 
 <details>
-<summary><strong><code>v1.8.0</code> 稳定性契约与已知限制</strong></summary>
+<summary><strong><code>v1.9.0</code> 稳定性契约与已知限制</strong></summary>
 
 **语义化兼容稳定表面**（变更仅发生在破坏性大版本）：
 
@@ -868,7 +876,7 @@ CAIRN_LINUX_HEADLESS=1 cairn status
 </details>
 
 <details>
-<summary><strong>演进路线图（<code>v0.1.0 -> v1.8.0</code>）</strong></summary>
+<summary><strong>演进路线图（<code>v0.1.0 -> v1.9.0</code>）</strong></summary>
 
 完整架构设计、验收红线与止损机制见 [docs/roadmap-linux-agent-browser.md](docs/roadmap-linux-agent-browser.md)。
 
@@ -886,6 +894,7 @@ CAIRN_LINUX_HEADLESS=1 cairn status
 | **Milestone 6（`v1.6.0`）** | 已验证（`1,396/1,396` 单测 + 红队 `APPROVE`） | **弹性多 Profile 空间、零明文加密迁徙、跨端三层路由与单调 `snapshotEpoch` 防漂移（`task-spaces.ts`、`teleport.ts`、`cookies.ts`、`router.ts`、`page-ref-registry.ts`、`stale-heal.ts`、`page-model.ts`、`host.ts`、`run.ts`）**：内存/负载感知的弹性单空间标签页上限（保底 `16`、最高 `128`）与 `Profile × Space` 隔离矩阵规划（`0.0067 ms` p50）；零明文 `AES-256-GCM` `cairn teleport export/import/inspect` 及严格 `__Host-` 精确主机名/HTTPS Cookie 校验（`1.295 ms` p50）；三层跨端路由器（`browser` / `desktop-cli` / `cua-vision`）与 Layer 0 失败关闭安全闸门（`NFKC` + `\p{Cf}` 剥离、解释器/管道/输入重定向拦截，`0.1952 ms` p50）；单调递增 `snapshotEpoch` 与帧源级 ref 失效和 opaque-origin 失败关闭自愈（`0.0922 ms` p50）。运行时依赖严格保持 `1` 个（`acorn`），`plugins/cairn` 零改动 `40/40` 全绿。 |
 | **Milestone 7（`v1.7.0`）** | 已验证（`1,441/1,441` 单测 + 属性测试） | **“Tabbit Leap” 自主工作流与离线记忆平面（`record-playbook.ts`、`scheduler.ts`、`teleport.ts`、`snapshot-archive.ts`、`artifact-export.ts`）**：`cairn record` 零明文示教转自愈剧本编译；`cairn schedule` 空间隔离位图 Cron、`barrier-commit` 失败关闭与 `maxSteps` 熔断；`cairn teleport --domain` PSL 保护域名切片与 `__Host-` 不可降级；`cairn archive` 去隐蔽注入 BM25+ `@id` 上下文组装；`cairn export` CSP HTML / 防公式注入 CSV / JSON / Markdown 导出。运行时依赖严格保持 `1` 个（`acorn`）。 |
 | **Milestone 8（`v1.8.0`）** | 已验证（`1,447/1,447` 全量测试 + Matrix v2.1） | **“核心代码精简与 Tier-1 内核加速”（`2026-12-07`，`cdp-shared.ts`、`dom-shared.ts`、`worker-spa-engine.ts`、`worker-spa-runtime.ts`、`layout-2d.ts`、`native-accel-bench.mjs`）**：`package/cairn/src/` 精简至 `123` 个 `.ts` 文件、`98,877` 行（净减 `-746` 行；核心去重 `-1,029` 行），CLI 打包 `2,529,402 B`（约 `2.41 MiB`），零预编译原生二进制且仅保留 `1` 个运行时依赖（`acorn`）；Tier-1 因果零空闲快收使 `vueVirtualScroll` `p50` 降至 `4.718 ms`（`9.27x`）、`tier1DelayedSpa` `p50` 降至 `44.693 ms`（`quiescenceP50Ms` `77 -> 42 ms`）；新增 `isolationMode: "thread"` 线程池（单进程 `154.59 MB`，`c8` 并发 RSS `289.43 MB` 较进程池再降 `2.45x`）；`layout2d500Nodes` `p50` 降至 `0.752 ms`（`4.05x` / 预热 V8 TurboFan `0.365 ms` `8.35x`）并附 16 组随机化 Oracle 属性测试；`native-accel-bench.mjs` 实证 V8 TurboFan ~5 ms 内核性能；`ego-browser` 兼容契约保持 `2.2.1`。 |
+| **Milestone 9（`v1.9.0`）** | 已验证（`1,548/1,548` cairn + `42/42` shell main + `11/11` shell UI） | **原生 `cairn-shell` 桌面壳体、Tier-2 AX 防护与 SDK 易用性（`2026-12-08`）**：Castlabs Electron `cairn-shell`（`0` 运行时依赖）、多窗口隔离与 `--process-per-site` 降内存、`.deb` 瘦身 `-21.19%` 至 `126M` 与 Ubuntu 24.04+ AppArmor 4.0；`P0-1` Tier-2 AXTree `opacity < 0.05` 隐蔽注入过滤；`P0-2` `task.finish()` 可选参、2 参 `waitForFunction(fn, opts)` 与 `doctor --json` 顶层 `shellMode`；`P0-3` SSOT 文档对齐；`P0-4` `sanitizeHttpNavigationUrl()` 修复 OAuth 换行空格 URL 粘贴问题；`P1-1` 懒加载会话恢复（仅限 `shared`/`profile`）与退出落盘加固；`P1-2` 零新增 IPC 地址栏自动补全。`cairn` 运行时依赖严格保持 `1` 个（`acorn`）；`ego-browser` 兼容契约保持 `2.2.1`。 |
 
 </details>
 

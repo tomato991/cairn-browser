@@ -7,9 +7,9 @@ Cairn releases follow SemVer (`1.0.0+`; previously `0.N.M`). The harness API and
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
-## Unreleased (post-1.8.0)
+## 1.9.0 - 2026-12-08
 
-Native shell multi-window isolation, P0 security/packaging hardening, and window-open burst reduction (package version remains `1.8.0`; runtime `dependencies` remain strictly `1`: `acorn`).
+Native `cairn-shell` desktop browser release with multi-window isolation, `.deb` packaging slimming (`126M`), Tier-2 AX anti-injection hardening, SDK/`doctor --json` ergonomics, OAuth wrapped-URL paste sanitization, lazy session restore, and omnibox autocomplete (runtime `dependencies` remain strictly `1`: `acorn` in `cairn`, `0` in `cairn-shell`).
 
 - **Multi-Window Isolation & Launch Semantics (`package/cairn-shell`, `package/cairn/src/run.ts`, `cairn-fast-open.c`, `host.ts`, `assets/home.html`)**:
   - `cairn open` with no URL now defaults to opening a new cascaded window (`+32, +32`, wrapping every 7 windows); `cairn open <URL>` opens a tab in the active window unless `--new-window` is passed; added `--focus` (mutually exclusive with `--new-window`, exits `2`). Cold start continues adopting the initial boot tab so launch produces strictly `1` window.
@@ -21,11 +21,25 @@ Native shell multi-window isolation, P0 security/packaging hardening, and window
   - Skipped recording bundled `home.html` URLs in `history.jsonl` (`8 -> 0` noise lines across 4 windows; user `file://` pages remain recorded).
 - **P0 Security Hardening (`package/cairn-shell/src/main/{security,shell-app,tab-views,window-manager}.ts`)**:
   - Added default-deny permission allowlists (`fullscreen` and `clipboard-sanitized-write` for web; `clipboard-sanitized-write` only for internal UI), fail-closed `setDevicePermissionHandler`, `will-navigate` + popup lock on internal `cairn-ui://shell/` views, fail-closed `certificate-error` handling with origin-only logging, removed `http:` from `INTERNAL_UI_CSP` `img-src`, and fixed standalone `resolveHomeUrl` fallback to `/opt/cairn/lib/out/assets/home.html`.
+- **`P0-1` Tier-2 AXTree `opacity < 0.05` Anti-Injection Filter (`package/cairn/src/linux/snapshot-ax.ts`, `snapshot-ax.test.mjs`)**:
+  - Filtered covert near-zero-opacity (`opacity < 0.05`) DOM text nodes from live Tier-2 Chrome `page.snapshot()` AXTree output (closing the `opacity:0.001` trap surfaced during `1.8.0` Kimi CLI E2E testing while preserving accessible off-screen labels/clean fast-gate latency).
+- **`P0-2` SDK & `doctor --json` Ergonomics (`package/cairn/src/page-model.ts`, `src/linux/doctor.ts`)**:
+  - Made `task.finish()` options argument optional (`task.finish()` works alongside `task.finish({})`); added 2-arg `page.waitForFunction(fn, opts)` overload alongside `(fn, arg, opts)`.
+  - Promoted `shellMode` (`"native" | "chrome"`) and `summary` to top-level `cairn doctor --json` output and clarified on-demand `host` diagnostic wording (`"Linux host not running (benign before first launch; host starts automatically on demand)"`).
+- **`P0-3` SSOT Documentation Alignment (`AGENTS.md`, `docs/rfc-v1.9-native-shell.md`)**:
+  - Synchronized `AGENTS.md` MCP tool count (`17`) and `docs/rfc-v1.9-native-shell.md` Section 3 contracts (`INTERNAL_UI_CSP`, `OverlayKind` with `"history"` + `"omnibox"`, `TabSummary.windowId`, `ShellState.windowId`, `onFocusOmnibox`).
+- **`P0-4` Google OAuth Wrapped-URL Paste & Navigation Sanitizer (`package/cairn-shell/src/main/types.ts`, `src/ui/shared.ts`, `src/ui/topbar.ts`)**:
+  - Added `sanitizeHttpNavigationUrl()` in `normalizeNavigationInput()` and `#omnibox-input` `paste` handler to collapse terminal line-wrap breaks (`[ \t]*[\r\n]+[ \t]*`), multi-space wrap padding (`[ \t]{2,}`), and stray authority spaces in `https?://` URLs while preserving single spaces in query/path and leaving `file://`/search queries untouched.
+- **`P1-1` Lazy Session Restore & Quit Persistence Hardening (`package/cairn-shell/src/main/{persistence,tab-views,shell-app}.ts`)**:
+  - Added bounded lazy session restore for `shared` and `profile` spaces only (strictly never `ephemeral`), restoring inactive tabs as lazy placeholders until selected; hardened `sanitizeSessionSnapshot` active-space/tab alignment, `atomicWriteFile` temp-file cleanup on failure, non-stranding `saveSession` error recovery, and `before-quit` exit-code / flush resilience.
+- **`P1-2` Omnibox Autocomplete (`package/cairn-shell/src/ui/{topbar,overlay,omnibox-rank}.ts`, `overlay.html`)**:
+  - Added zero-new-IPC omnibox ranking and suggestion dropdown wired over `BroadcastChannel` with keyboard navigation and mousedown race guards.
 - **Packaging Slimming, AppArmor 4.0 & CI (`skills/ego-browser/scripts/build-deb.sh`, synced plugin mirror, `.github/workflows/ci.yml`)**:
   - Routed both `open` and `theme` in `/usr/bin/cairn` through `cairn-fast-open` for zero-restart instant theme switching on native shell.
-  - Staged only `node/bin/node` (+ `LICENSE`) stripped via `strip --strip-unneeded` (`CAIRN_BUNDLE_NODE_STRIP=1` default, `120M -> 103M`, `include/lib/share` removed, host `NODE_SRC` untouched), cutting `.deb` `Installed-Size` from `485,228 KB` to `382,408 KB` (`-21.19%` / `-100.4 MiB`) and compressed size from `137.2 MB` to `131.3 MB` (`126M`).
+  - Staged only `node/bin/node` (+ `LICENSE`) stripped via `strip --strip-unneeded` (`CAIRN_BUNDLE_NODE_STRIP=1` default, `120M -> 103M`, `include/lib/share` removed, host `NODE_SRC` untouched), cutting `.deb` `Installed-Size` from `485,228 KB` to `382,408 KB` (`-21.19%` / `-100.4 MiB`) and compressed `.deb` size to `126M` (`131.3 MB`).
   - Staged `/opt/cairn/shell/apparmor-cairn` and gated installation to `/etc/apparmor.d/cairn` in `postinst` on `[ -f /etc/apparmor.d/abi/4.0 ]` (Ubuntu 24.04+; safely skipped on Ubuntu 20.04/22.04), unloading via `apparmor_parser -R` before removal in `postrm`.
   - Wired `cairn-shell` main + UI tests, cached SHA-256-verified Castlabs Electron `v45.5.0+wvcus` download, and `cairn-*` release archive naming in `.github/workflows/ci.yml`.
+- **Verification**: `1,548/1,548` `package/cairn` tests PASS + `42/42` `cairn-shell` main tests PASS + `11/11` `cairn-shell` UI tests PASS; `package/cairn` runtime deps strictly `1` (`acorn`), `package/cairn-shell` `0` runtime deps.
 
 ## 1.8.0 - 2026-12-07
 

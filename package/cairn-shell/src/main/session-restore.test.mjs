@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { ShellPersistence } from "../../dist/lib/persistence.mjs";
 import { resolvePartition } from "../../dist/lib/types.mjs";
 
+const execFileAsync = promisify(execFile);
 const testDir = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = dirname(dirname(testDir));
 const tempDirs = [];
@@ -162,7 +165,7 @@ function createManagers(wmMod, tvMod, dir, opts = {}) {
   const store = new ShellPersistence(dir);
   let tm;
   const makeState = (windowId) => ({
-    version: "1.8.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+    version: "1.9.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
     windowId, activeSpaceId: tm.getActiveSpaceId(windowId), activeTabId: tm.getActiveTabId(windowId),
     activeOverlay: tm.getActiveOverlay(windowId), overlayAnchor: tm.getOverlayAnchor(windowId),
     windowMaximized: wm.isWindowMaximized(windowId), fullscreen: wm.isWindowFullscreen(windowId),
@@ -350,5 +353,148 @@ test("sessionPersistenceEnabled:false preserves pre-existing session.json and sh
   assert.match(shellSrc, /CAIRN_SESSION_RESTORE\s*!==\s*"0"\s*&&\s*!sockPath\s*&&\s*!bootUrl/);
   assert.match(shellSrc, /beginQuitAndSaveSession\(\)/);
   assert.match(shellSrc, /QUIT_FLUSH_CAP_MS\s*=\s*500/);
-  assert.match(shellSrc, /app\.exit\(0\)/);
+  assert.match(shellSrc, /app\.exit\(exitCode\)/);
+});
+
+test("shell-app before-quit preserves non-zero process.exitCode and still runs persistence.flush() when beginQuitAndSaveSession rejects", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-shell-quit-code-"));
+  tempDirs.push(dir);
+  const esbuild = await loadEsbuild();
+  const outFile = join(dir, "shell-app-test.mjs");
+
+  const electronStub = join(dir, "electron.mjs");
+  const wmStub = join(dir, "wm.mjs");
+  const tvStub = join(dir, "tv.mjs");
+  const csStub = join(dir, "cs.mjs");
+  const dlStub = join(dir, "dl.mjs");
+  const pStub = join(dir, "persist.mjs");
+  const secStub = join(dir, "sec.mjs");
+
+  await Promise.all([
+    writeFile(
+      electronStub,
+      `
+        import { EventEmitter } from "node:events";
+        export const app = Object.assign(new EventEmitter(), {
+          setName() {},
+          commandLine: { appendSwitch() {} },
+          userAgentFallback: "Mozilla/5.0 Chrome/156.0.0.0 Electron/45.5.0",
+          getAppPath: () => ${JSON.stringify(dir)},
+          whenReady: () => Promise.resolve(),
+          quit() { this.emit("before-quit", { preventDefault() {} }); },
+          exit(code) { globalThis.__shellTestLog.exitCodes.push(code); },
+        });
+        globalThis.__shellTestLog.app = app;
+        export const ipcMain = { handle() {} };
+        export const nativeTheme = Object.assign(new EventEmitter(), { shouldUseDarkColors: true });
+        export const protocol = { registerSchemesAsPrivileged() {} };
+        export const session = {
+          defaultSession: { setUserAgent() {} },
+          fromPartition: () => ({ protocol: { handle() {} } }),
+        };
+        export const shell = { openPath: async () => "", showItemInFolder() {} };
+      `,
+    ),
+    writeFile(
+      wmStub,
+      `
+        export const UI_PARTITION = "persist:cairn-ui";
+        export class WindowManager {
+          constructor(opts) { globalThis.__shellTestLog.wmOpts = opts; }
+          getActiveWindowId() { return 1; }
+          ensureActiveWindow() { return { windowId: 1 }; }
+          isWindowMaximized() { return false; }
+          isWindowFullscreen() { return false; }
+          broadcastState() {}
+        }
+      `,
+    ),
+    writeFile(
+      tvStub,
+      `
+        export class TabViewManager {
+          getActiveSpaceId() { return "default"; }
+          getActiveTabId() { return null; }
+          getActiveOverlay() { return "none"; }
+          getOverlayAnchor() { return undefined; }
+          getSpacesSummary() { return []; }
+          getTabsSummary() { return []; }
+          getFindState() { return { active: false, text: "", activeMatchOrdinal: 0, matches: 0 }; }
+          newTabFromUi() { return { tabId: "t1", windowId: 1 }; }
+          restoreSession() { return false; }
+          async beginQuitAndSaveSession() {
+            globalThis.__shellTestLog.beginQuitCalls += 1;
+            throw new Error("simulated saveSession failure");
+          }
+        }
+      `,
+    ),
+    writeFile(csStub, `export class ControlRpcError extends Error {} export class ControlServer {}`),
+    writeFile(dlStub, `export class DownloadsManager { list() { return []; } }`),
+    writeFile(
+      pStub,
+      `
+        export const resolveStateDir = () => ${JSON.stringify(dir)};
+        export const readStoredThemeChoice = () => "dark";
+        export const writeStoredThemeChoice = async () => {};
+        export class ShellPersistence {
+          canReopenClosedTab() { return false; }
+          getBookmarks() { return []; }
+          loadSessionSync() { return null; }
+          async flush() { globalThis.__shellTestLog.flushCalls += 1; }
+        }
+      `,
+    ),
+    writeFile(secStub, `export const installSessionSecurity = () => {}; export const sanitizeOriginForLog = (u) => u; export const shouldEnableProcessPerSite = () => false;`),
+  ]);
+
+  await esbuild.build({
+    entryPoints: [join(pkgRoot, "src", "main", "shell-app.ts")],
+    outfile: outFile,
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    plugins: [
+      {
+        name: "stub-shell-app-deps",
+        setup(build) {
+          build.onResolve({ filter: /^electron$/ }, () => ({ path: electronStub }));
+          build.onResolve({ filter: /window-manager\.js$/ }, () => ({ path: wmStub }));
+          build.onResolve({ filter: /tab-views\.js$/ }, () => ({ path: tvStub }));
+          build.onResolve({ filter: /control-server\.js$/ }, () => ({ path: csStub }));
+          build.onResolve({ filter: /downloads-bridge\.js$/ }, () => ({ path: dlStub }));
+          build.onResolve({ filter: /persistence\.js$/ }, () => ({ path: pStub }));
+          build.onResolve({ filter: /security\.js$/ }, () => ({ path: secStub }));
+        },
+      },
+    ],
+    logLevel: "silent",
+  });
+
+  const runnerPath = join(dir, "run-test.mjs");
+  await writeFile(
+    runnerPath,
+    `
+      import assert from "node:assert/strict";
+      globalThis.__shellTestLog = { beginQuitCalls: 0, flushCalls: 0, exitCodes: [], unhandled: [] };
+      process.on("unhandledRejection", (err) => { globalThis.__shellTestLog.unhandled.push(String(err)); });
+      await import(${JSON.stringify(pathToFileURL(outFile).href)});
+      await new Promise((r) => setTimeout(r, 30));
+      // Trigger onWindowClosing rejection path too; must not emit unhandledRejection.
+      globalThis.__shellTestLog.wmOpts.onWindowClosing(1, 1);
+      await new Promise((r) => setTimeout(r, 20));
+      process.exitCode = 7;
+      globalThis.__shellTestLog.app.quit();
+      await new Promise((r) => setTimeout(r, 50));
+      assert.equal(globalThis.__shellTestLog.unhandled.length, 0);
+      assert.equal(globalThis.__shellTestLog.beginQuitCalls, 2);
+      assert.equal(globalThis.__shellTestLog.flushCalls, 1);
+      assert.deepEqual(globalThis.__shellTestLog.exitCodes, [7]);
+      process.exitCode = 0;
+    `,
+  );
+
+  await execFileAsync(process.execPath, [runnerPath], {
+    env: { ...process.env, CAIRN_SHELL_SOCK: "", CAIRN_BOOT_URL: "" },
+  });
 });

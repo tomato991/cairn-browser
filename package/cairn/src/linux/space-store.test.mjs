@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   mkdtemp,
+  readdir,
   readFile,
   rm,
   stat,
@@ -169,6 +170,37 @@ test("oversized state files are quarantined", async () => {
     assert.ok(
       await stat(join(dir, "spaces.json.quarantine")).catch(() => false),
     );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("concurrent SpaceStore instances flush in the same tick without EEXIST or leftover tmp files", async () => {
+  const dir = await temp();
+  try {
+    const storeA = new SpaceStore(dir);
+    const storeB = new SpaceStore(dir);
+    storeA.schedule(state({ generation: 10 }));
+    storeB.schedule(state({ generation: 11 }));
+    await Promise.all([storeA.flush(), storeB.flush()]);
+
+    const loaded = await new SpaceStore(dir).load();
+    assert.ok(loaded);
+    assert.ok(loaded.generation === 10 || loaded.generation === 11);
+    const entries = await readdir(dir);
+    assert.deepEqual(entries, ["spaces.json"]);
+
+    // Verify close() cancels pending debounced writes without creating post-close files.
+    const closedDir = await temp();
+    try {
+      const storeC = new SpaceStore(closedDir);
+      storeC.schedule(state({ generation: 12 }));
+      await storeC.close();
+      await storeC.flush();
+      assert.deepEqual(await readdir(closedDir), []);
+    } finally {
+      await rm(closedDir, { recursive: true, force: true });
+    }
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
