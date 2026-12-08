@@ -85,12 +85,12 @@ test("tools are gated until notifications/initialized", async () => {
   assert.deepEqual(frames.at(-1).result, {});
 });
 
-test("tools/list exposes 17 annotated tools", async () => {
+test("tools/list exposes 18 annotated tools", async () => {
   const { frames, send, initialize } = harness();
   await initialize();
   await send({ jsonrpc: "2.0", id: 4, method: "tools/list" });
   const tools = frames.find((frame) => frame.id === 4).result.tools;
-  assert.equal(tools.length, 17);
+  assert.equal(tools.length, 18);
   assert.deepEqual(
     tools.map((tool) => tool.name),
     [
@@ -111,6 +111,7 @@ test("tools/list exposes 17 annotated tools", async () => {
       "playbook",
       "parallel",
       "diagnose",
+      "threejs_devtools",
     ],
   );
   for (const tool of tools) {
@@ -122,7 +123,7 @@ test("tools/list exposes 17 annotated tools", async () => {
 });
 
 test("tool schemas stay closed and auth_state is fully specified", () => {
-  assert.equal(TOOLS.length, 17);
+  assert.equal(TOOLS.length, 18);
   for (const tool of TOOLS)
     assert.equal(
       tool.inputSchema.additionalProperties,
@@ -169,6 +170,7 @@ test("read-only and allow-list filters only tighten the surface", () => {
     "extract",
     "parallel",
     "diagnose",
+    "threejs_devtools",
   ]);
   const allow = selectTools({ EGO_MCP_TOOLS: "snapshot,act" }).map(
     (tool) => tool.name,
