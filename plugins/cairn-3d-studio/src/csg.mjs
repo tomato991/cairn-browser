@@ -3,7 +3,6 @@
 import {
   EPS,
   cross3,
-  dist3,
   dot3,
   emptyAabb,
   expandAabbPoint,
@@ -281,19 +280,170 @@ function validateMeshInput(mesh, label) {
   assertPolygonBudget(mesh.polygons.length);
 }
 
+function padAabb(box, pad = 1e-4) {
+  return {
+    min: [box.min[0] - pad, box.min[1] - pad, box.min[2] - pad],
+    max: [box.max[0] + pad, box.max[1] + pad, box.max[2] + pad],
+  };
+}
+
+function aabbOverlaps(a, b) {
+  return (
+    a.max[0] >= b.min[0] &&
+    a.min[0] <= b.max[0] &&
+    a.max[1] >= b.min[1] &&
+    a.min[1] <= b.max[1] &&
+    a.max[2] >= b.min[2] &&
+    a.min[2] <= b.max[2]
+  );
+}
+
+function clipRingPlane(verts, axis, limit, keepGreater) {
+  const n = verts.length;
+  if (n === 0) return verts;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const a = verts[i];
+    const b = verts[i + 1 < n ? i + 1 : 0];
+    const da = keepGreater ? a[axis] - limit : limit - a[axis];
+    const db = keepGreater ? b[axis] - limit : limit - b[axis];
+    const aIn = da >= 0;
+    const bIn = db >= 0;
+    if (aIn) out.push(a);
+    if (aIn !== bIn) {
+      const t = da / (da - db);
+      out.push([
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+      ]);
+    }
+  }
+  return out;
+}
+
+function polygonIntersectsAabb(
+  verts,
+  bMinX,
+  bMinY,
+  bMinZ,
+  bMaxX,
+  bMaxY,
+  bMaxZ,
+) {
+  for (let i = 0; i < verts.length; i++) {
+    const v = verts[i];
+    if (
+      v[0] >= bMinX &&
+      v[0] <= bMaxX &&
+      v[1] >= bMinY &&
+      v[1] <= bMaxY &&
+      v[2] >= bMinZ &&
+      v[2] <= bMaxZ
+    ) {
+      return true;
+    }
+  }
+  let ring = verts;
+  ring = clipRingPlane(ring, 0, bMinX, true);
+  if (ring.length === 0) return false;
+  ring = clipRingPlane(ring, 0, bMaxX, false);
+  if (ring.length === 0) return false;
+  ring = clipRingPlane(ring, 1, bMinY, true);
+  if (ring.length === 0) return false;
+  ring = clipRingPlane(ring, 1, bMaxY, false);
+  if (ring.length === 0) return false;
+  ring = clipRingPlane(ring, 2, bMinZ, true);
+  if (ring.length === 0) return false;
+  ring = clipRingPlane(ring, 2, bMaxZ, false);
+  return ring.length > 0;
+}
+
+function partitionPolygonsByAabb(polygons, box) {
+  const bMinX = box.min[0];
+  const bMinY = box.min[1];
+  const bMinZ = box.min[2];
+  const bMaxX = box.max[0];
+  const bMaxY = box.max[1];
+  const bMaxZ = box.max[2];
+  const exterior = [];
+  const overlapping = [];
+  for (let i = 0; i < polygons.length; i++) {
+    const poly = polygons[i];
+    const verts = poly.vertices;
+    let minX = Infinity;
+    let minY = Infinity;
+    let minZ = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    let maxZ = -Infinity;
+    for (let j = 0; j < verts.length; j++) {
+      const v = verts[j];
+      if (v[0] < minX) minX = v[0];
+      if (v[1] < minY) minY = v[1];
+      if (v[2] < minZ) minZ = v[2];
+      if (v[0] > maxX) maxX = v[0];
+      if (v[1] > maxY) maxY = v[1];
+      if (v[2] > maxZ) maxZ = v[2];
+    }
+    if (
+      maxX < bMinX ||
+      minX > bMaxX ||
+      maxY < bMinY ||
+      minY > bMaxY ||
+      maxZ < bMinZ ||
+      minZ > bMaxZ ||
+      !polygonIntersectsAabb(verts, bMinX, bMinY, bMinZ, bMaxX, bMaxY, bMaxZ)
+    ) {
+      exterior.push(poly);
+    } else {
+      overlapping.push(poly);
+    }
+  }
+  return { exterior, overlapping };
+}
+
+function prepareBroadPhase(meshA, meshB) {
+  if (meshA.polygons.length === 0 || meshB.polygons.length === 0) {
+    return { disjoint: true };
+  }
+  const paddedA = padAabb(computeAabb(meshA));
+  const paddedB = padAabb(computeAabb(meshB));
+  if (!aabbOverlaps(paddedA, paddedB)) {
+    return { disjoint: true };
+  }
+  const partA = partitionPolygonsByAabb(meshA.polygons, paddedB);
+  const partB = partitionPolygonsByAabb(meshB.polygons, paddedA);
+  // Nested solid with zero boundary overlap requires the enclosing shell's planes for inside/outside clipping.
+  const extA = partA.overlapping.length === 0 ? [] : partA.exterior;
+  const ovA =
+    partA.overlapping.length === 0 ? meshA.polygons : partA.overlapping;
+  const extB = partB.overlapping.length === 0 ? [] : partB.exterior;
+  const ovB =
+    partB.overlapping.length === 0 ? meshB.polygons : partB.overlapping;
+  return { disjoint: false, extA, ovA, extB, ovB };
+}
+
 /** Boolean union of two closed meshes (A ∪ B). */
 export function csgUnion(meshA, meshB) {
   validateMeshInput(meshA, "meshA");
   validateMeshInput(meshB, "meshB");
-  const a = new BSPNode(meshA.polygons.map(clonePolygon));
-  const b = new BSPNode(meshB.polygons.map(clonePolygon));
+  const bp = prepareBroadPhase(meshA, meshB);
+  if (bp.disjoint) {
+    const polygons = [...meshA.polygons, ...meshB.polygons];
+    assertPolygonBudget(polygons.length);
+    return { polygons, material: meshA.material ?? meshB.material };
+  }
+  const a = new BSPNode(bp.ovA);
+  const b = new BSPNode(bp.ovB);
   a.clipTo(b);
   b.clipTo(a);
   b.invert();
   b.clipTo(a);
   b.invert();
   a.build(b.allPolygons());
-  const polygons = a.allPolygons();
+  const bspPolys = a.allPolygons();
+  const polygons = [...bp.extA, ...bp.extB, ...bspPolys];
   assertPolygonBudget(polygons.length);
   return { polygons, material: meshA.material ?? meshB.material };
 }
@@ -302,8 +452,14 @@ export function csgUnion(meshA, meshB) {
 export function csgSubtract(meshA, meshB) {
   validateMeshInput(meshA, "meshA");
   validateMeshInput(meshB, "meshB");
-  const a = new BSPNode(meshA.polygons.map(clonePolygon));
-  const b = new BSPNode(meshB.polygons.map(clonePolygon));
+  const bp = prepareBroadPhase(meshA, meshB);
+  if (bp.disjoint) {
+    const polygons = [...meshA.polygons];
+    assertPolygonBudget(polygons.length);
+    return { polygons, material: meshA.material };
+  }
+  const a = new BSPNode(bp.ovA);
+  const b = new BSPNode(bp.ovB);
   a.invert();
   a.clipTo(b);
   b.clipTo(a);
@@ -312,7 +468,8 @@ export function csgSubtract(meshA, meshB) {
   b.invert();
   a.build(b.allPolygons());
   a.invert();
-  const polygons = a.allPolygons();
+  const bspPolys = a.allPolygons();
+  const polygons = [...bp.extA, ...bspPolys];
   assertPolygonBudget(polygons.length);
   return { polygons, material: meshA.material };
 }
@@ -321,8 +478,12 @@ export function csgSubtract(meshA, meshB) {
 export function csgIntersect(meshA, meshB) {
   validateMeshInput(meshA, "meshA");
   validateMeshInput(meshB, "meshB");
-  const a = new BSPNode(meshA.polygons.map(clonePolygon));
-  const b = new BSPNode(meshB.polygons.map(clonePolygon));
+  const bp = prepareBroadPhase(meshA, meshB);
+  if (bp.disjoint) {
+    return { polygons: [], material: meshA.material ?? meshB.material };
+  }
+  const a = new BSPNode(bp.ovA);
+  const b = new BSPNode(bp.ovB);
   a.invert();
   b.clipTo(a);
   b.invert();
@@ -387,15 +548,22 @@ export function computeAabb(mesh) {
   return box;
 }
 
-/** Compute exact signed volume of a closed mesh via divergence theorem. */
-export function computeSignedVolume(mesh) {
-  const tris = tessellateMesh(mesh);
+/** Compute exact signed volume of a closed mesh (or pre-tessellated triangles) via divergence theorem. */
+export function computeSignedVolumeFromTriangles(tris) {
   let sum = 0;
-  for (const tri of tris) {
-    const [a, b, c] = tri.vertices;
-    sum += dot3(a, cross3(b, c));
+  for (let i = 0; i < tris.length; i++) {
+    const [a, b, c] = tris[i].vertices;
+    sum +=
+      a[0] * (b[1] * c[2] - b[2] * c[1]) +
+      a[1] * (b[2] * c[0] - b[0] * c[2]) +
+      a[2] * (b[0] * c[1] - b[1] * c[0]);
   }
   return sum / 6;
+}
+
+/** Compute exact signed volume of a closed mesh via divergence theorem. */
+export function computeSignedVolume(mesh) {
+  return computeSignedVolumeFromTriangles(tessellateMesh(mesh));
 }
 
 function quantKey(v, scale = 1e4) {
@@ -405,12 +573,11 @@ function quantKey(v, scale = 1e4) {
   return `${x},${y},${z}`;
 }
 
-/**
- * Compute edge-manifold statistics on a tessellated mesh.
- * Quantizes vertices to 1e-4 to identify shared seams cleanly.
- */
-export function computeManifoldStats(mesh) {
-  const tris = tessellateMesh(mesh);
+/** Compute edge-manifold statistics on pre-tessellated triangles. */
+export function computeManifoldStatsFromTriangles(
+  tris,
+  polygonCount = tris.length,
+) {
   const vertexIds = new Map();
   let nextVid = 0;
   const getVid = (v) => {
@@ -428,8 +595,11 @@ export function computeManifoldStats(mesh) {
   let duplicateDirectedEdges = 0;
 
   for (const tri of tris) {
-    const ids = tri.vertices.map(getVid);
-    if (ids[0] === ids[1] || ids[1] === ids[2] || ids[2] === ids[0]) continue;
+    const v0 = getVid(tri.vertices[0]);
+    const v1 = getVid(tri.vertices[1]);
+    const v2 = getVid(tri.vertices[2]);
+    if (v0 === v1 || v1 === v2 || v2 === v0) continue;
+    const ids = [v0, v1, v2];
     for (let k = 0; k < 3; k++) {
       const a = ids[k];
       const b = ids[(k + 1) % 3];
@@ -454,7 +624,7 @@ export function computeManifoldStats(mesh) {
   }
 
   return {
-    polygonCount: mesh.polygons.length,
+    polygonCount,
     triangleCount: tris.length,
     vertexCount: vertexIds.size,
     edgeCount: undirectedEdges.size,
@@ -468,6 +638,17 @@ export function computeManifoldStats(mesh) {
   };
 }
 
+/**
+ * Compute edge-manifold statistics on a tessellated mesh.
+ * Quantizes vertices to 1e-4 to identify shared seams cleanly.
+ */
+export function computeManifoldStats(mesh) {
+  return computeManifoldStatsFromTriangles(
+    tessellateMesh(mesh),
+    mesh.polygons.length,
+  );
+}
+
 /** Weld T-junctions in a mesh by recursively bisecting triangle edges that pass through another vertex. */
 export function weldTJunctions(mesh, eps = 1e-5) {
   const tris = tessellateMesh(mesh);
@@ -475,61 +656,228 @@ export function weldTJunctions(mesh, eps = 1e-5) {
 
   const uniqueVerts = [];
   const seen = new Map();
-  for (const tri of tris) {
-    for (const v of tri.vertices) {
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxZ = -Infinity;
+
+  for (let i = 0; i < tris.length; i++) {
+    const verts = tris[i].vertices;
+    for (let j = 0; j < 3; j++) {
+      const v = verts[j];
       const key = quantKey(v, 1e5);
       if (!seen.has(key)) {
         seen.set(key, v);
         uniqueVerts.push(v);
+        if (v[0] < minX) minX = v[0];
+        if (v[1] < minY) minY = v[1];
+        if (v[2] < minZ) minZ = v[2];
+        if (v[0] > maxX) maxX = v[0];
+        if (v[1] > maxY) maxY = v[1];
+        if (v[2] > maxZ) maxZ = v[2];
       }
     }
   }
 
-  const findEdgeMidpoint = (p0, p1) => {
-    const dir = sub3(p1, p0);
-    const lenSq = dot3(dir, dir);
-    if (lenSq <= 1e-12) return null;
-    const minX = Math.min(p0[0], p1[0]) - eps;
-    const maxX = Math.max(p0[0], p1[0]) + eps;
-    const minY = Math.min(p0[1], p1[1]) - eps;
-    const maxY = Math.max(p0[1], p1[1]) + eps;
-    const minZ = Math.min(p0[2], p1[2]) - eps;
-    const maxZ = Math.max(p0[2], p1[2]) + eps;
+  const epsSq = eps * eps;
+  const useGrid = uniqueVerts.length > 24;
+  let findEdgeMidpoint;
 
-    let bestV = null;
-    let bestScore = Infinity;
-    for (const v of uniqueVerts) {
-      if (
-        v[0] < minX ||
-        v[0] > maxX ||
-        v[1] < minY ||
-        v[1] > maxY ||
-        v[2] < minZ ||
-        v[2] > maxZ
-      ) {
-        continue;
+  if (!useGrid) {
+    findEdgeMidpoint = (p0, p1) => {
+      const p0x = p0[0],
+        p0y = p0[1],
+        p0z = p0[2];
+      const dx = p1[0] - p0x,
+        dy = p1[1] - p0y,
+        dz = p1[2] - p0z;
+      const lenSq = dx * dx + dy * dy + dz * dz;
+      if (lenSq <= 1e-12) return null;
+      const eMinX = (p0x < p1[0] ? p0x : p1[0]) - eps;
+      const eMaxX = (p0x > p1[0] ? p0x : p1[0]) + eps;
+      const eMinY = (p0y < p1[1] ? p0y : p1[1]) - eps;
+      const eMaxY = (p0y > p1[1] ? p0y : p1[1]) + eps;
+      const eMinZ = (p0z < p1[2] ? p0z : p1[2]) - eps;
+      const eMaxZ = (p0z > p1[2] ? p0z : p1[2]) + eps;
+
+      let bestV = null;
+      let bestScore = Infinity;
+      for (let i = 0; i < uniqueVerts.length; i++) {
+        const v = uniqueVerts[i];
+        const vx = v[0],
+          vy = v[1],
+          vz = v[2];
+        if (
+          vx < eMinX ||
+          vx > eMaxX ||
+          vy < eMinY ||
+          vy > eMaxY ||
+          vz < eMinZ ||
+          vz > eMaxZ
+        ) {
+          continue;
+        }
+        const t = ((vx - p0x) * dx + (vy - p0y) * dy + (vz - p0z) * dz) / lenSq;
+        if (t <= 1e-4 || t >= 1 - 1e-4) continue;
+        const rx = vx - (p0x + dx * t);
+        const ry = vy - (p0y + dy * t);
+        const rz = vz - (p0z + dz * t);
+        if (rx * rx + ry * ry + rz * rz <= epsSq) {
+          const score = Math.abs(t - 0.5);
+          if (score < bestScore) {
+            bestScore = score;
+            bestV = v;
+          }
+        }
       }
-      const t = dot3(sub3(v, p0), dir) / lenSq;
-      if (t <= 1e-4 || t >= 1 - 1e-4) continue;
-      const proj = [p0[0] + dir[0] * t, p0[1] + dir[1] * t, p0[2] + dir[2] * t];
-      if (dist3(v, proj) <= eps) {
-        const score = Math.abs(t - 0.5);
-        if (score < bestScore) {
-          bestScore = score;
-          bestV = v;
+      return bestV;
+    };
+  } else {
+    const diag = Math.hypot(maxX - minX, maxY - minY, maxZ - minZ);
+    const cellSize = Math.max(eps * 100, diag / 16);
+    const invCell = 1 / cellSize;
+    const ox = minX - cellSize;
+    const oy = minY - cellSize;
+    const oz = minZ - cellSize;
+    const grid = new Map();
+    const epsCell = eps * invCell;
+
+    for (let i = 0; i < uniqueVerts.length; i++) {
+      const v = uniqueVerts[i];
+      const fx = (v[0] - ox) * invCell;
+      const fy = (v[1] - oy) * invCell;
+      const fz = (v[2] - oz) * invCell;
+      const cx0 = Math.floor(fx - epsCell);
+      const cx1 = Math.floor(fx + epsCell);
+      const cy0 = Math.floor(fy - epsCell);
+      const cy1 = Math.floor(fy + epsCell);
+      const cz0 = Math.floor(fz - epsCell);
+      const cz1 = Math.floor(fz + epsCell);
+      for (let cx = cx0; cx <= cx1; cx++) {
+        for (let cy = cy0; cy <= cy1; cy++) {
+          for (let cz = cz0; cz <= cz1; cz++) {
+            const key = cx | (cy << 10) | (cz << 20);
+            let bucket = grid.get(key);
+            if (!bucket) {
+              bucket = [];
+              grid.set(key, bucket);
+            }
+            bucket.push(v);
+          }
         }
       }
     }
-    return bestV;
-  };
+
+    findEdgeMidpoint = (p0, p1) => {
+      const p0x = p0[0],
+        p0y = p0[1],
+        p0z = p0[2];
+      const dx = p1[0] - p0x,
+        dy = p1[1] - p0y,
+        dz = p1[2] - p0z;
+      const lenSq = dx * dx + dy * dy + dz * dz;
+      if (lenSq <= 1e-12) return null;
+
+      const x0 = (p0x - ox) * invCell;
+      const y0 = (p0y - oy) * invCell;
+      const z0 = (p0z - oz) * invCell;
+      const x1 = (p1[0] - ox) * invCell;
+      const y1 = (p1[1] - oy) * invCell;
+      const z1 = (p1[2] - oz) * invCell;
+
+      let cx = Math.floor(x0);
+      let cy = Math.floor(y0);
+      let cz = Math.floor(z0);
+      const endX = Math.floor(x1);
+      const endY = Math.floor(y1);
+      const endZ = Math.floor(z1);
+
+      const sdx = x1 - x0;
+      const sdy = y1 - y0;
+      const sdz = z1 - z0;
+      const stepX = sdx > 0 ? 1 : sdx < 0 ? -1 : 0;
+      const stepY = sdy > 0 ? 1 : sdy < 0 ? -1 : 0;
+      const stepZ = sdz > 0 ? 1 : sdz < 0 ? -1 : 0;
+      const tDeltaX = stepX !== 0 ? Math.abs(1 / sdx) : Infinity;
+      const tDeltaY = stepY !== 0 ? Math.abs(1 / sdy) : Infinity;
+      const tDeltaZ = stepZ !== 0 ? Math.abs(1 / sdz) : Infinity;
+      let tMaxX =
+        stepX > 0
+          ? (cx + 1 - x0) * tDeltaX
+          : stepX < 0
+            ? (x0 - cx) * tDeltaX
+            : Infinity;
+      let tMaxY =
+        stepY > 0
+          ? (cy + 1 - y0) * tDeltaY
+          : stepY < 0
+            ? (y0 - cy) * tDeltaY
+            : Infinity;
+      let tMaxZ =
+        stepZ > 0
+          ? (cz + 1 - z0) * tDeltaZ
+          : stepZ < 0
+            ? (z0 - cz) * tDeltaZ
+            : Infinity;
+
+      let bestV = null;
+      let bestScore = Infinity;
+
+      for (let steps = 0; steps < 96; steps++) {
+        const bucket = grid.get(cx | (cy << 10) | (cz << 20));
+        if (bucket) {
+          for (let i = 0; i < bucket.length; i++) {
+            const v = bucket[i];
+            const vx = v[0],
+              vy = v[1],
+              vz = v[2];
+            const t =
+              ((vx - p0x) * dx + (vy - p0y) * dy + (vz - p0z) * dz) / lenSq;
+            if (t <= 1e-4 || t >= 1 - 1e-4) continue;
+            const rx = vx - (p0x + dx * t);
+            const ry = vy - (p0y + dy * t);
+            const rz = vz - (p0z + dz * t);
+            if (rx * rx + ry * ry + rz * rz <= epsSq) {
+              const score = Math.abs(t - 0.5);
+              if (score < bestScore) {
+                bestScore = score;
+                bestV = v;
+              }
+            }
+          }
+        }
+        if (cx === endX && cy === endY && cz === endZ) break;
+        if (tMaxX <= tMaxY && tMaxX <= tMaxZ) {
+          if (tMaxX > 1 + 1e-6) break;
+          cx += stepX;
+          tMaxX += tDeltaX;
+        } else if (tMaxY <= tMaxZ) {
+          if (tMaxY > 1 + 1e-6) break;
+          cy += stepY;
+          tMaxY += tDeltaY;
+        } else {
+          if (tMaxZ > 1 + 1e-6) break;
+          cz += stepZ;
+          tMaxZ += tDeltaZ;
+        }
+      }
+      return bestV;
+    };
+  }
 
   const outPolys = [];
-  const queue = tris.map((t) => ({
-    vertices: t.vertices,
-    normal: t.normal,
-    material: t.material,
-    depth: 0,
-  }));
+  const queue = new Array(tris.length);
+  for (let i = 0; i < tris.length; i++) {
+    const t = tris[i];
+    queue[i] = {
+      vertices: t.vertices,
+      normal: t.normal,
+      material: t.material,
+      depth: 0,
+    };
+  }
 
   while (queue.length > 0) {
     const item = queue.pop();

@@ -560,8 +560,18 @@ function uploadGpuMeshes(items) {
   });
 }
 
+const perfStats = {
+  drawCount: 0,
+  demandDriven: true,
+};
+window.__cairnStudioPerf = perfStats;
+
+let dirty = false;
+let rafId = 0;
+
 function renderFrame() {
   if (!gl) return;
+  perfStats.drawCount += 1;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = Math.max(1, Math.floor(canvas.clientWidth * dpr));
   const h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
@@ -736,6 +746,7 @@ async function loadScene() {
   state.meshes = meshItems;
   frameCameraFromMeta(meta);
   uploadGpuMeshes(meshItems);
+  dirty = false;
   renderFrame();
 
   window.__CAIRN_3D_STUDIO__ = {
@@ -785,7 +796,7 @@ canvas.addEventListener("pointermove", (e) => {
       Math.min(1.45, state.camera.pitch + dy * 0.008),
     );
   }
-  renderFrame();
+  markDirty();
 });
 
 canvas.addEventListener("pointerup", (e) => {
@@ -806,23 +817,46 @@ canvas.addEventListener(
       0.4,
       Math.min(60, state.camera.distance * factor),
     );
-    renderFrame();
+    markDirty();
   },
   { passive: false },
 );
+
+function scheduleFrame() {
+  if (rafId) return;
+  rafId = requestAnimationFrame(frameTick);
+}
+
+function markDirty() {
+  dirty = true;
+  scheduleFrame();
+}
+
+function frameTick() {
+  rafId = 0;
+  if (!dirty && !state.autoOrbit) return;
+  if (state.autoOrbit) {
+    state.camera.yaw += 0.008;
+  }
+  dirty = false;
+  renderFrame();
+  if (state.autoOrbit || dirty) {
+    scheduleFrame();
+  }
+}
 
 function toggleWireframe() {
   state.wireframe = !state.wireframe;
   btnWireframe.classList.toggle("is-active", state.wireframe);
   btnWireframe.setAttribute("aria-pressed", String(state.wireframe));
-  renderFrame();
+  markDirty();
 }
 
 function toggleGrid() {
   state.showGrid = !state.showGrid;
   btnGrid.classList.toggle("is-active", state.showGrid);
   btnGrid.setAttribute("aria-pressed", String(state.showGrid));
-  renderFrame();
+  markDirty();
 }
 
 function resetCamera() {
@@ -830,26 +864,15 @@ function resetCamera() {
   state.camera.pitch = state.camera.defaultPitch;
   state.camera.distance = state.camera.defaultDistance;
   state.camera.target = [...state.camera.defaultTarget];
-  renderFrame();
-}
-
-let orbitRaf = 0;
-function tickOrbit() {
-  if (!state.autoOrbit) {
-    orbitRaf = 0;
-    return;
-  }
-  state.camera.yaw += 0.008;
-  renderFrame();
-  orbitRaf = requestAnimationFrame(tickOrbit);
+  markDirty();
 }
 
 function toggleOrbit() {
   state.autoOrbit = !state.autoOrbit;
   btnOrbit.classList.toggle("is-active", state.autoOrbit);
   btnOrbit.setAttribute("aria-pressed", String(state.autoOrbit));
-  if (state.autoOrbit && !orbitRaf) {
-    orbitRaf = requestAnimationFrame(tickOrbit);
+  if (state.autoOrbit) {
+    scheduleFrame();
   }
 }
 
@@ -869,7 +892,7 @@ window.addEventListener("keydown", (e) => {
   else if (k === "r") resetCamera();
 });
 
-window.addEventListener("resize", renderFrame);
+window.addEventListener("resize", markDirty);
 
 // --- SSE Live Reload ---
 

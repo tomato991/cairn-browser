@@ -321,14 +321,31 @@ export function classifyPoint(plane, point, eps = EPS) {
 
 /** Clean consecutive duplicate vertices from a polygon ring. */
 function dedupRing(verts, eps = 1e-7) {
+  const epsSq = eps * eps;
   const out = [];
-  for (const v of verts) {
-    if (out.length === 0 || dist3(out[out.length - 1], v) > eps) {
+  for (let i = 0; i < verts.length; i++) {
+    const v = verts[i];
+    if (out.length === 0) {
       out.push(v);
+    } else {
+      const prev = out[out.length - 1];
+      const dx = prev[0] - v[0];
+      const dy = prev[1] - v[1];
+      const dz = prev[2] - v[2];
+      if (dx * dx + dy * dy + dz * dz > epsSq) {
+        out.push(v);
+      }
     }
   }
-  if (out.length > 1 && dist3(out[0], out[out.length - 1]) <= eps) {
-    out.pop();
+  if (out.length > 1) {
+    const first = out[0];
+    const last = out[out.length - 1];
+    const dx = first[0] - last[0];
+    const dy = first[1] - last[1];
+    const dz = first[2] - last[2];
+    if (dx * dx + dy * dy + dz * dz <= epsSq) {
+      out.pop();
+    }
   }
   return out;
 }
@@ -346,18 +363,24 @@ export function splitPolygon(
   back,
   eps = EPS,
 ) {
+  const verts = polygon.vertices;
+  const len = verts.length;
+  const pn = plane.normal;
+  const nx = pn[0];
+  const ny = pn[1];
+  const nz = pn[2];
+  const pw = plane.w;
+
   let polygonType = 0;
-  const types = new Array(polygon.vertices.length);
-  for (let i = 0; i < polygon.vertices.length; i++) {
-    const t = dot3(plane.normal, polygon.vertices[i]) - plane.w;
-    const type = t < -eps ? BACK : t > eps ? FRONT : COPLANAR;
-    polygonType |= type;
-    types[i] = type;
+  for (let i = 0; i < len; i++) {
+    const v = verts[i];
+    const t = nx * v[0] + ny * v[1] + nz * v[2] - pw;
+    polygonType |= t < -eps ? BACK : t > eps ? FRONT : COPLANAR;
   }
 
   switch (polygonType) {
     case COPLANAR:
-      if (dot3(plane.normal, polygon.normal) > 0) {
+      if (dot3(pn, polygon.normal) > 0) {
         coplanarFront.push(polygon);
       } else {
         coplanarBack.push(polygon);
@@ -372,24 +395,26 @@ export function splitPolygon(
     case SPANNING: {
       const f = [];
       const b = [];
-      const verts = polygon.vertices;
-      const n = verts.length;
-      for (let i = 0; i < n; i++) {
-        const j = (i + 1) % n;
-        const ti = types[i];
-        const tj = types[j];
+      for (let i = 0; i < len; i++) {
+        const j = i + 1 < len ? i + 1 : 0;
         const vi = verts[i];
         const vj = verts[j];
+        const di = nx * vi[0] + ny * vi[1] + nz * vi[2] - pw;
+        const dj = nx * vj[0] + ny * vj[1] + nz * vj[2] - pw;
+        const ti = di < -eps ? BACK : di > eps ? FRONT : COPLANAR;
+        const tj = dj < -eps ? BACK : dj > eps ? FRONT : COPLANAR;
         if (ti !== BACK) f.push(vi);
         if (ti !== FRONT) b.push(vi);
         if ((ti | tj) === SPANNING) {
-          const denom = dot3(plane.normal, sub3(vj, vi));
-          const t =
-            Math.abs(denom) > 1e-12
-              ? (plane.w - dot3(plane.normal, vi)) / denom
-              : 0.5;
-          const clampedT = Math.max(0, Math.min(1, t));
-          const v = lerp3(vi, vj, clampedT);
+          const denom =
+            nx * (vj[0] - vi[0]) + ny * (vj[1] - vi[1]) + nz * (vj[2] - vi[2]);
+          const t = Math.abs(denom) > 1e-12 ? -di / denom : 0.5;
+          const clampedT = t < 0 ? 0 : t > 1 ? 1 : t;
+          const v = [
+            vi[0] + (vj[0] - vi[0]) * clampedT,
+            vi[1] + (vj[1] - vi[1]) * clampedT,
+            vi[2] + (vj[2] - vi[2]) * clampedT,
+          ];
           f.push(v);
           b.push(v);
         }

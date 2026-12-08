@@ -3,6 +3,7 @@
 import { mat4Identity } from "./math.mjs";
 import { normalizeMaterial } from "./primitives.mjs";
 import { tessellateMesh } from "./csg.mjs";
+import { StudioScene } from "./scene.mjs";
 
 const GLB_MAGIC = 0x46546c67; // "glTF"
 const GLB_VERSION = 2;
@@ -60,141 +61,142 @@ function pad4(length) {
  * Export a StudioScene or single mesh as a spec-compliant glTF 2.0 binary (.glb) Buffer.
  */
 export function exportGlb(sceneOrMesh) {
-  const nodesInput = normalizeLocalNodes(sceneOrMesh).filter(
-    (n) => n.triangles.length > 0,
-  );
+  const isScene = sceneOrMesh instanceof StudioScene;
+  if (
+    isScene &&
+    sceneOrMesh._cache.revision === sceneOrMesh.revision &&
+    sceneOrMesh._cache.glb
+  ) {
+    return sceneOrMesh._cache.glb;
+  }
+
+  const rawNodes = normalizeLocalNodes(sceneOrMesh);
+  const nodesInput = [];
+  let totalBinBytes = 0;
+  for (let i = 0; i < rawNodes.length; i++) {
+    const n = rawNodes[i];
+    if (n.triangles.length > 0) {
+      nodesInput.push(n);
+      totalBinBytes += n.triangles.length * 84; // 3 verts * (12B pos + 12B norm + 4B idx)
+    }
+  }
   if (nodesInput.length === 0) {
     throw new RangeError("Cannot export empty scene to GLB");
   }
 
-  const binChunks = [];
+  // Use a fresh ArrayBuffer so byteOffset is 0 (guaranteed 4-byte aligned for TypedArray views).
+  const binAb = new ArrayBuffer(totalBinBytes);
+  const binBuf = Buffer.from(binAb);
   let binByteOffset = 0;
 
-  const bufferViews = [];
-  const accessors = [];
-  const materials = [];
-  const meshes = [];
-  const nodes = [];
-  const sceneNodes = [];
+  const bufferViews = new Array(nodesInput.length * 3);
+  const accessors = new Array(nodesInput.length * 3);
+  const materials = new Array(nodesInput.length);
+  const meshes = new Array(nodesInput.length);
+  const nodes = new Array(nodesInput.length);
+  const sceneNodes = new Array(nodesInput.length);
 
   for (let idx = 0; idx < nodesInput.length; idx++) {
     const entry = nodesInput[idx];
     const tris = entry.triangles;
-    const vertCount = tris.length * 3;
-    const positions = new Float32Array(vertCount * 3);
-    const normals = new Float32Array(vertCount * 3);
-    const indices = new Uint32Array(vertCount);
+    const triCount = tris.length;
+    const vertCount = triCount * 3;
+    const vecBytes = vertCount * 12;
+    const idxBytesLen = vertCount * 4;
 
-    let minX = Infinity,
-      minY = Infinity,
-      minZ = Infinity;
-    let maxX = -Infinity,
-      maxY = -Infinity,
-      maxZ = -Infinity;
+    const posOffset = binByteOffset;
+    const normOffset = posOffset + vecBytes;
+    const idxOffset = normOffset + vecBytes;
+    binByteOffset = idxOffset + idxBytesLen;
 
-    for (let t = 0; t < tris.length; t++) {
+    const positions = new Float32Array(binAb, posOffset, vertCount * 3);
+    const normals = new Float32Array(binAb, normOffset, vertCount * 3);
+    const indices = new Uint32Array(binAb, idxOffset, vertCount);
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let minZ = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    let maxZ = -Infinity;
+
+    let fOff = 0;
+    let vIdx = 0;
+    for (let t = 0; t < triCount; t++) {
       const tri = tris[t];
       const n = tri.normal;
+      const nx = n[0];
+      const ny = n[1];
+      const nz = n[2];
+      const verts = tri.vertices;
+
       for (let k = 0; k < 3; k++) {
-        const vi = t * 3 + k;
-        const p = tri.vertices[k];
-        positions[vi * 3] = p[0];
-        positions[vi * 3 + 1] = p[1];
-        positions[vi * 3 + 2] = p[2];
-        normals[vi * 3] = n[0];
-        normals[vi * 3 + 1] = n[1];
-        normals[vi * 3 + 2] = n[2];
-        indices[vi] = vi;
+        const p = verts[k];
+        positions[fOff] = p[0];
+        positions[fOff + 1] = p[1];
+        positions[fOff + 2] = p[2];
+        // Read back rounded Float32 coordinates so accessor bounds match BIN bytes exactly.
+        const x = positions[fOff];
+        const y = positions[fOff + 1];
+        const z = positions[fOff + 2];
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (z < minZ) minZ = z;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+        if (z > maxZ) maxZ = z;
+
+        normals[fOff] = nx;
+        normals[fOff + 1] = ny;
+        normals[fOff + 2] = nz;
+        indices[vIdx] = vIdx;
+        fOff += 3;
+        vIdx++;
       }
     }
 
-    // Compute exact min/max from Float32 values to satisfy glTF 2.0 validator strictly.
-    for (let v = 0; v < vertCount; v++) {
-      const x = positions[v * 3];
-      const y = positions[v * 3 + 1];
-      const z = positions[v * 3 + 2];
-      if (x < minX) minX = x;
-      if (y < minY) minY = y;
-      if (z < minZ) minZ = z;
-      if (x > maxX) maxX = x;
-      if (y > maxY) maxY = y;
-      if (z > maxZ) maxZ = z;
-    }
-
-    const posBytes = Buffer.from(
-      positions.buffer,
-      positions.byteOffset,
-      positions.byteLength,
-    );
-    const normBytes = Buffer.from(
-      normals.buffer,
-      normals.byteOffset,
-      normals.byteLength,
-    );
-    const idxBytes = Buffer.from(
-      indices.buffer,
-      indices.byteOffset,
-      indices.byteLength,
-    );
-
-    const posViewIdx = bufferViews.length;
-    bufferViews.push({
+    const baseView = idx * 3;
+    bufferViews[baseView] = {
       buffer: 0,
-      byteOffset: binByteOffset,
-      byteLength: posBytes.byteLength,
+      byteOffset: posOffset,
+      byteLength: vecBytes,
       target: TARGET_ARRAY_BUFFER,
-    });
-    binChunks.push(posBytes);
-    binByteOffset += posBytes.byteLength;
-
-    const normViewIdx = bufferViews.length;
-    bufferViews.push({
+    };
+    bufferViews[baseView + 1] = {
       buffer: 0,
-      byteOffset: binByteOffset,
-      byteLength: normBytes.byteLength,
+      byteOffset: normOffset,
+      byteLength: vecBytes,
       target: TARGET_ARRAY_BUFFER,
-    });
-    binChunks.push(normBytes);
-    binByteOffset += normBytes.byteLength;
-
-    const idxViewIdx = bufferViews.length;
-    bufferViews.push({
+    };
+    bufferViews[baseView + 2] = {
       buffer: 0,
-      byteOffset: binByteOffset,
-      byteLength: idxBytes.byteLength,
+      byteOffset: idxOffset,
+      byteLength: idxBytesLen,
       target: TARGET_ELEMENT_ARRAY_BUFFER,
-    });
-    binChunks.push(idxBytes);
-    binByteOffset += idxBytes.byteLength;
+    };
 
-    const posAccessorIdx = accessors.length;
-    accessors.push({
-      bufferView: posViewIdx,
+    accessors[baseView] = {
+      bufferView: baseView,
       componentType: COMPONENT_FLOAT,
       count: vertCount,
       type: "VEC3",
       min: [minX, minY, minZ],
       max: [maxX, maxY, maxZ],
-    });
-
-    const normAccessorIdx = accessors.length;
-    accessors.push({
-      bufferView: normViewIdx,
+    };
+    accessors[baseView + 1] = {
+      bufferView: baseView + 1,
       componentType: COMPONENT_FLOAT,
       count: vertCount,
       type: "VEC3",
-    });
-
-    const idxAccessorIdx = accessors.length;
-    accessors.push({
-      bufferView: idxViewIdx,
+    };
+    accessors[baseView + 2] = {
+      bufferView: baseView + 2,
       componentType: COMPONENT_UNSIGNED_INT,
       count: vertCount,
       type: "SCALAR",
-    });
+    };
 
     const mat = normalizeMaterial(entry.material);
-    const matIdx = materials.length;
     const gltfMat = {
       name: mat.name,
       pbrMetallicRoughness: {
@@ -210,33 +212,31 @@ export function exportGlb(sceneOrMesh) {
     ) {
       gltfMat.emissiveFactor = mat.emissiveFactor;
     }
-    materials.push(gltfMat);
+    materials[idx] = gltfMat;
 
-    const meshIdx = meshes.length;
-    meshes.push({
+    meshes[idx] = {
       name: entry.id,
       primitives: [
         {
           attributes: {
-            POSITION: posAccessorIdx,
-            NORMAL: normAccessorIdx,
+            POSITION: baseView,
+            NORMAL: baseView + 1,
           },
-          indices: idxAccessorIdx,
-          material: matIdx,
+          indices: baseView + 2,
+          material: idx,
         },
       ],
-    });
+    };
 
     const gltfNode = {
       name: entry.id,
-      mesh: meshIdx,
+      mesh: idx,
     };
     if (!entry.isIdentity) {
       gltfNode.matrix = Array.from(entry.matrix);
     }
-    const nodeIdx = nodes.length;
-    nodes.push(gltfNode);
-    sceneNodes.push(nodeIdx);
+    nodes[idx] = gltfNode;
+    sceneNodes[idx] = idx;
   }
 
   const gltfJson = {
@@ -259,10 +259,9 @@ export function exportGlb(sceneOrMesh) {
   const binPaddedLen = pad4(binByteOffset);
   const totalLen = 12 + 8 + jsonPaddedLen + 8 + binPaddedLen;
 
-  const out = Buffer.alloc(totalLen);
+  const out = Buffer.allocUnsafe(totalLen);
   let offset = 0;
 
-  // 12-byte GLB header
   out.writeUInt32LE(GLB_MAGIC, offset);
   offset += 4;
   out.writeUInt32LE(GLB_VERSION, offset);
@@ -270,7 +269,6 @@ export function exportGlb(sceneOrMesh) {
   out.writeUInt32LE(totalLen, offset);
   offset += 4;
 
-  // JSON chunk (padded with 0x20 space per glTF 2.0 spec)
   out.writeUInt32LE(jsonPaddedLen, offset);
   offset += 4;
   out.writeUInt32LE(CHUNK_JSON, offset);
@@ -281,16 +279,18 @@ export function exportGlb(sceneOrMesh) {
   }
   offset += jsonPaddedLen;
 
-  // BIN chunk (padded with 0x00)
   out.writeUInt32LE(binPaddedLen, offset);
   offset += 4;
   out.writeUInt32LE(CHUNK_BIN, offset);
   offset += 4;
-  for (const chunk of binChunks) {
-    chunk.copy(out, offset);
-    offset += chunk.byteLength;
+  binBuf.copy(out, offset);
+  if (binPaddedLen > binByteOffset) {
+    out.fill(0, offset + binByteOffset, offset + binPaddedLen);
   }
 
+  if (isScene) {
+    sceneOrMesh._cache.glb = out;
+  }
   return out;
 }
 
@@ -298,79 +298,135 @@ export function exportGlb(sceneOrMesh) {
  * Export a StudioScene or single mesh as a binary STL Buffer (`84 + 50 * triCount` bytes).
  */
 export function exportStl(sceneOrMesh) {
-  const meshes = normalizeWorldMeshes(sceneOrMesh);
-  const allTris = [];
-  for (const entry of meshes) {
-    for (const tri of entry.triangles) allTris.push(tri);
+  const isScene = sceneOrMesh instanceof StudioScene;
+  if (
+    isScene &&
+    sceneOrMesh._cache.revision === sceneOrMesh.revision &&
+    sceneOrMesh._cache.stl
+  ) {
+    return sceneOrMesh._cache.stl;
   }
-  if (allTris.length === 0) {
+
+  const meshes = normalizeWorldMeshes(sceneOrMesh);
+  let totalTris = 0;
+  for (let i = 0; i < meshes.length; i++) {
+    totalTris += meshes[i].triangles.length;
+  }
+  if (totalTris === 0) {
     throw new RangeError("Cannot export empty scene to STL");
   }
 
-  const out = Buffer.alloc(84 + 50 * allTris.length);
+  const out = Buffer.allocUnsafe(84 + 50 * totalTris);
+  out.fill(0, 0, 80);
   out.write("cairn-3d-studio binary STL", 0, "ascii");
-  out.writeUInt32LE(allTris.length, 80);
+  const dv = new DataView(out.buffer, out.byteOffset, out.byteLength);
+  dv.setUint32(80, totalTris, true);
 
   let offset = 84;
-  for (const tri of allTris) {
-    out.writeFloatLE(tri.normal[0], offset);
-    out.writeFloatLE(tri.normal[1], offset + 4);
-    out.writeFloatLE(tri.normal[2], offset + 8);
-    offset += 12;
-
-    for (let k = 0; k < 3; k++) {
-      const v = tri.vertices[k];
-      out.writeFloatLE(v[0], offset);
-      out.writeFloatLE(v[1], offset + 4);
-      out.writeFloatLE(v[2], offset + 8);
-      offset += 12;
+  for (let m = 0; m < meshes.length; m++) {
+    const tris = meshes[m].triangles;
+    for (let t = 0; t < tris.length; t++) {
+      const tri = tris[t];
+      const n = tri.normal;
+      const v0 = tri.vertices[0];
+      const v1 = tri.vertices[1];
+      const v2 = tri.vertices[2];
+      dv.setFloat32(offset, n[0], true);
+      dv.setFloat32(offset + 4, n[1], true);
+      dv.setFloat32(offset + 8, n[2], true);
+      dv.setFloat32(offset + 12, v0[0], true);
+      dv.setFloat32(offset + 16, v0[1], true);
+      dv.setFloat32(offset + 20, v0[2], true);
+      dv.setFloat32(offset + 24, v1[0], true);
+      dv.setFloat32(offset + 28, v1[1], true);
+      dv.setFloat32(offset + 32, v1[2], true);
+      dv.setFloat32(offset + 36, v2[0], true);
+      dv.setFloat32(offset + 40, v2[1], true);
+      dv.setFloat32(offset + 44, v2[2], true);
+      dv.setUint16(offset + 48, 0, true);
+      offset += 50;
     }
-
-    out.writeUInt16LE(0, offset);
-    offset += 2;
   }
 
+  if (isScene) {
+    sceneOrMesh._cache.stl = out;
+  }
   return out;
+}
+
+function fmtCoord(n) {
+  const r = Math.round(n * 1e6) / 1e6;
+  return r === 0 ? "0" : String(r);
 }
 
 /**
  * Export a StudioScene or single mesh as a Wavefront OBJ UTF-8 string.
  */
 export function exportObj(sceneOrMesh) {
-  const meshes = normalizeWorldMeshes(sceneOrMesh).filter(
-    (m) => m.triangles.length > 0,
-  );
-  if (meshes.length === 0) {
+  const isScene = sceneOrMesh instanceof StudioScene;
+  if (
+    isScene &&
+    sceneOrMesh._cache.revision === sceneOrMesh.revision &&
+    sceneOrMesh._cache.obj !== null
+  ) {
+    return sceneOrMesh._cache.obj;
+  }
+
+  const meshes = normalizeWorldMeshes(sceneOrMesh);
+  let hasTris = false;
+  for (let i = 0; i < meshes.length; i++) {
+    if (meshes[i].triangles.length > 0) {
+      hasTris = true;
+      break;
+    }
+  }
+  if (!hasTris) {
     throw new RangeError("Cannot export empty scene to OBJ");
   }
 
-  const lines = ["# Exported by cairn-3d-studio/0.1.0"];
+  const chunks = ["# Exported by cairn-3d-studio/0.1.0\n"];
+  let chunk = "";
+  let trisInChunk = 0;
   let vertexIndexBase = 1;
   let normalIndexBase = 1;
 
-  for (const entry of meshes) {
+  for (let m = 0; m < meshes.length; m++) {
+    const entry = meshes[m];
+    const tris = entry.triangles;
+    if (tris.length === 0) continue;
     const safeName = String(entry.id ?? "mesh").replace(
       /[^a-zA-Z0-9_-]+/g,
       "_",
     );
-    lines.push(`o ${safeName}`);
-    for (const tri of entry.triangles) {
+    chunk += `o ${safeName}\n`;
+    for (let t = 0; t < tris.length; t++) {
+      const tri = tris[t];
       const n = tri.normal;
-      for (const v of tri.vertices) {
-        lines.push(
-          `v ${v[0].toFixed(6)} ${v[1].toFixed(6)} ${v[2].toFixed(6)}`,
-        );
-      }
-      lines.push(`vn ${n[0].toFixed(6)} ${n[1].toFixed(6)} ${n[2].toFixed(6)}`);
-      const v0 = vertexIndexBase;
-      const v1 = vertexIndexBase + 1;
-      const v2 = vertexIndexBase + 2;
+      const v0 = tri.vertices[0];
+      const v1 = tri.vertices[1];
+      const v2 = tri.vertices[2];
+      const vi0 = vertexIndexBase;
       const vn = normalIndexBase;
-      lines.push(`f ${v0}//${vn} ${v1}//${vn} ${v2}//${vn}`);
+      chunk +=
+        `v ${fmtCoord(v0[0])} ${fmtCoord(v0[1])} ${fmtCoord(v0[2])}\n` +
+        `v ${fmtCoord(v1[0])} ${fmtCoord(v1[1])} ${fmtCoord(v1[2])}\n` +
+        `v ${fmtCoord(v2[0])} ${fmtCoord(v2[1])} ${fmtCoord(v2[2])}\n` +
+        `vn ${fmtCoord(n[0])} ${fmtCoord(n[1])} ${fmtCoord(n[2])}\n` +
+        `f ${vi0}//${vn} ${vi0 + 1}//${vn} ${vi0 + 2}//${vn}\n`;
       vertexIndexBase += 3;
       normalIndexBase += 1;
+      if (++trisInChunk >= 64) {
+        chunks.push(chunk);
+        chunk = "";
+        trisInChunk = 0;
+      }
     }
   }
+  if (chunk.length > 0) chunks.push(chunk);
 
-  return `${lines.join("\n")}\n`;
+  const out = chunks.join("");
+  if (isScene) {
+    sceneOrMesh._cache.obj = out;
+  }
+  return out;
 }
