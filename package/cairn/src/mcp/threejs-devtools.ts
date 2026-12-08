@@ -1,7 +1,12 @@
-import { mkdir, open, readFile, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { execFile } from "node:child_process";
+import { constants as fsConstants } from "node:fs";
+import { lstat, mkdir, open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
+import { promisify } from "node:util";
 
 import { runtimeStateDir } from "../env.js";
+
+const execFileAsync = promisify(execFile);
 
 export const THREEJS_DEVTOOLS_ACTIONS = [
   "detect",
@@ -11,6 +16,9 @@ export const THREEJS_DEVTOOLS_ACTIONS = [
   "camera_pose",
   "perf_stats",
   "capture_frame",
+  "qa_audit",
+  "record_video",
+  "studio_action",
 ] as const;
 
 export type ThreejsDevtoolsAction = (typeof THREEJS_DEVTOOLS_ACTIONS)[number];
@@ -19,6 +27,8 @@ const MUTATING_ACTIONS = new Set<string>([
   "material_patch",
   "light_tune",
   "camera_pose",
+  "record_video",
+  "studio_action",
 ]);
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -32,6 +42,30 @@ const MAX_STRING_LEN = 256;
 const MAX_INSPECT_BYTES = 128 * 1024;
 const PERF_RAF_TIMEOUT_MS = 500;
 const INLINE_SCREENSHOT_LIMIT = 1024 * 1024;
+const MAX_GLB_BYTES = 32 * 1024 * 1024;
+const MAX_GLB_BASE64_LEN = Math.ceil(MAX_GLB_BYTES / 3) * 4 + 16;
+const MAX_RECORD_VIDEO_BYTES = 64 * 1024 * 1024;
+const MAX_RECORD_VIDEO_BASE64_LEN = Math.ceil(MAX_RECORD_VIDEO_BYTES / 3) * 4 + 16;
+const DEFAULT_RECORD_DURATION_MS = 4000;
+const MIN_RECORD_DURATION_MS = 250;
+const MAX_RECORD_DURATION_MS = 30000;
+const DEFAULT_RECORD_FPS = 30;
+const MIN_RECORD_FPS = 10;
+const MAX_RECORD_FPS = 60;
+const FFMPEG_TIMEOUT_MS = 25000;
+const STUDIO_OPS = new Set([
+  "set_layout",
+  "load_scene_preset",
+  "load_glb_base64",
+  "load_glb_path",
+  "deploy_battle",
+  "seek_timeline",
+  "set_timers",
+  "get_status",
+]);
+const STUDIO_LAYOUTS = new Set(["single", "split-arena"]);
+const STUDIO_PRESETS = new Set(["default", "urban-cyberpunk"]);
+const RECORD_MODES = new Set(["start", "stop", "record_timeline"]);
 
 export interface ThreejsToolCallResult {
   text: string;
@@ -409,7 +443,7 @@ function buildPageExpression(
       if (ctx.scene) caps.push("inspect", "material_patch", "light_tune");
       if (ctx.camera) caps.push("camera_pose");
       if (ctx.renderer) caps.push("perf_stats");
-      if (ctx.canvas) caps.push("capture_frame");
+      if (ctx.canvas) caps.push("capture_frame", "qa_audit");
       return {
         detected: true,
         adapter: ctx.tier,
@@ -721,6 +755,382 @@ function buildPageExpression(
         matrixWorld: mw,
         projectionMatrix: pm
       };
+    })(${payloadLiteral})`;
+  }
+
+  if (action === "qa_audit") {
+    return `(function(args){${PAGE_PRELUDE}
+      var ctx = resolveContext(args.canvasSelector);
+      if (ctx.tier === "cairn-studio" && typeof ctx.dt.qaAudit === "function") {
+        return ctx.dt.qaAudit({ canvasSelector: args.canvasSelector });
+      }
+      if (ctx.tier === "none") {
+        return { ok: false, error: "No Three.js or WebGL context detected" };
+      }
+      var canvas = ctx.canvas || (ctx.renderer && ctx.renderer.domElement) || null;
+      var gl = null;
+      if (ctx.renderer && typeof ctx.renderer.getContext === "function") {
+        try { gl = ctx.renderer.getContext(); } catch (_e) {}
+      }
+      if (!gl && canvas && typeof canvas.getContext === "function") {
+        try { gl = canvas.getContext("webgl2") || canvas.getContext("webgl") || canvas.getContext("experimental-webgl"); } catch (_e) {}
+      }
+      var gpuRenderer = "unknown";
+      if (gl && typeof gl.getParameter === "function") {
+        try {
+          var dbg = typeof gl.getExtension === "function" ? gl.getExtension("WEBGL_debug_renderer_info") : null;
+          var rawRenderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+          if (rawRenderer) gpuRenderer = safeStr(rawRenderer);
+        } catch (_e) {}
+      }
+      var isSoftwareRenderer = /swiftshader|llvmpipe|softpipe|software/i.test(gpuRenderer);
+      var cw = canvas && typeof canvas.width === "number" ? canvas.width : 0;
+      var ch = canvas && typeof canvas.height === "number" ? canvas.height : 0;
+      var luminance = { meanLuma: 0, p95: 0, pctClippedGt245: 0, isBlank: false, leftRightBalance: 0 };
+      var pixelReadOk = false;
+      if (canvas && cw > 0 && ch > 0 && typeof document !== "undefined" && typeof document.createElement === "function") {
+        try {
+          var scale = Math.min(1, 256 / Math.max(cw, ch));
+          var sw = Math.max(1, Math.round(cw * scale));
+          var sh = Math.max(1, Math.round(ch * scale));
+          var off = document.createElement("canvas");
+          off.width = sw;
+          off.height = sh;
+          var octx = off.getContext("2d");
+          if (octx && typeof octx.drawImage === "function" && typeof octx.getImageData === "function") {
+            octx.drawImage(canvas, 0, 0, sw, sh);
+            var img = octx.getImageData(0, 0, sw, sh);
+            var px = img && img.data ? img.data : null;
+            if (px && px.length >= 4) {
+              var totalPx = Math.floor(px.length / 4);
+              var sumLuma = 0;
+              var clipped = 0;
+              var leftSum = 0;
+              var leftCnt = 0;
+              var rightSum = 0;
+              var rightCnt = 0;
+              var hist = new Array(256).fill(0);
+              var halfW = sw / 2;
+              for (var i = 0; i < totalPx; i++) {
+                var idx = i * 4;
+                var lum = 0.2126 * px[idx] + 0.7152 * px[idx + 1] + 0.0722 * px[idx + 2];
+                sumLuma += lum;
+                if (lum > 245) clipped++;
+                var bucket = Math.max(0, Math.min(255, Math.round(lum)));
+                hist[bucket]++;
+                var xCoord = i % sw;
+                if (xCoord < halfW) { leftSum += lum; leftCnt++; }
+                else { rightSum += lum; rightCnt++; }
+              }
+              var meanLuma = sumLuma / totalPx;
+              var target95 = Math.ceil(totalPx * 0.95);
+              var cum = 0;
+              var p95 = 0;
+              for (var b = 0; b < 256; b++) {
+                cum += hist[b];
+                if (cum >= target95) { p95 = b; break; }
+              }
+              var meanLeft = leftCnt > 0 ? leftSum / leftCnt : meanLuma;
+              var meanRight = rightCnt > 0 ? rightSum / rightCnt : meanLuma;
+              luminance = {
+                meanLuma: Number(meanLuma.toFixed(2)),
+                p95: p95,
+                pctClippedGt245: Number(((clipped / totalPx) * 100).toFixed(2)),
+                isBlank: meanLuma < 2 && p95 < 5,
+                leftRightBalance: Number(((meanRight - meanLeft) / Math.max(meanRight + meanLeft, 1)).toFixed(3))
+              };
+              pixelReadOk = true;
+            }
+          }
+        } catch (_e) {}
+      }
+      function m4Mul(a, b) {
+        var out = new Array(16);
+        for (var col = 0; col < 4; col++) {
+          for (var row = 0; row < 4; row++) {
+            out[col * 4 + row] =
+              a[0 * 4 + row] * b[col * 4 + 0] +
+              a[1 * 4 + row] * b[col * 4 + 1] +
+              a[2 * 4 + row] * b[col * 4 + 2] +
+              a[3 * 4 + row] * b[col * 4 + 3];
+          }
+        }
+        return out;
+      }
+      function txPoint(m, x, y, z) {
+        var w = m[3] * x + m[7] * y + m[11] * z + m[15];
+        return [
+          m[0] * x + m[4] * y + m[8] * z + m[12],
+          m[1] * x + m[5] * y + m[9] * z + m[13],
+          m[2] * x + m[6] * y + m[10] * z + m[14],
+          w
+        ];
+      }
+      var cam = ctx.camera || (ctx.scene ? findObjectInScene(ctx.scene, null, null, function(n) { return Boolean(n.isCamera); }) : null);
+      var vp = null;
+      if (cam && cam.projectionMatrix && cam.projectionMatrix.elements && cam.matrixWorldInverse && cam.matrixWorldInverse.elements) {
+        vp = m4Mul(cam.projectionMatrix.elements, cam.matrixWorldInverse.elements);
+      }
+      var nodes = [];
+      var issues = [];
+      if (luminance.isBlank) {
+        issues.push({
+          code: "BLANK_FRAME",
+          severity: "error",
+          targetName: "canvas",
+          message: "Rendered frame luminance is near zero (blank frame)",
+          suggestedPatch: { action: "camera_pose", lookAt: [0, 0.8, 0], fov: 45 }
+        });
+      } else if (pixelReadOk && luminance.meanLuma < 20) {
+        issues.push({
+          code: "LOW_EXPOSURE",
+          severity: "warn",
+          targetName: "scene",
+          message: "Mean canvas luminance is low (< 20)",
+          suggestedPatch: { action: "light_tune", light: { intensity: 2.5 } }
+        });
+      }
+      if (pixelReadOk && luminance.pctClippedGt245 >= 10) {
+        issues.push({
+          code: "HIGHLIGHT_CLIP",
+          severity: "warn",
+          targetName: "scene",
+          message: "Over 10% of pixels exceed luminance 245",
+          suggestedPatch: { action: "light_tune", light: { intensity: 1.0 } }
+        });
+      }
+      if (ctx.scene) {
+        var visited = new WeakSet();
+        var queue = [ctx.scene];
+        var head = 0;
+        while (head < queue.length && nodes.length < 200) {
+          var obj = queue[head++];
+          if (!obj || typeof obj !== "object" || visited.has(obj)) continue;
+          visited.add(obj);
+          if (Array.isArray(obj.children)) {
+            for (var c = 0; c < obj.children.length; c++) queue.push(obj.children[c]);
+          }
+          if (obj.visible === false) continue;
+          if (!obj.isMesh && !obj.geometry) continue;
+          var nameStr = safeStr(obj.name || "");
+          var isEnv = /(grid|floor|ground|plinth|pedestal|backdrop|sky|plane)/i.test(nameStr);
+          var geo = obj.geometry;
+          if (geo && !geo.boundingBox && typeof geo.computeBoundingBox === "function") {
+            try { geo.computeBoundingBox(); } catch (_e) {}
+          }
+          var bMin = geo && geo.boundingBox && geo.boundingBox.min ? geo.boundingBox.min : { x: -0.5, y: -0.5, z: -0.5 };
+          var bMax = geo && geo.boundingBox && geo.boundingBox.max ? geo.boundingBox.max : { x: 0.5, y: 0.5, z: 0.5 };
+          var mw = obj.matrixWorld && obj.matrixWorld.elements ? obj.matrixWorld.elements : null;
+          if (!mw) {
+            var px = obj.position ? (safeNum(obj.position.x) || 0) : 0;
+            var py = obj.position ? (safeNum(obj.position.y) || 0) : 0;
+            var pz = obj.position ? (safeNum(obj.position.z) || 0) : 0;
+            var sx = obj.scale ? (safeNum(obj.scale.x) || 1) : 1;
+            var sy = obj.scale ? (safeNum(obj.scale.y) || 1) : 1;
+            var sz = obj.scale ? (safeNum(obj.scale.z) || 1) : 1;
+            mw = [sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0, px, py, pz, 1];
+          }
+          var minWorldY = Infinity;
+          var ndcMinX = Infinity;
+          var ndcMinY = Infinity;
+          var ndcMaxX = -Infinity;
+          var ndcMaxY = -Infinity;
+          var xs = [bMin.x, bMax.x];
+          var ys = [bMin.y, bMax.y];
+          var zs = [bMin.z, bMax.z];
+          for (var ix = 0; ix < 2; ix++) {
+            for (var iy = 0; iy < 2; iy++) {
+              for (var iz = 0; iz < 2; iz++) {
+                var wp = txPoint(mw, xs[ix], ys[iy], zs[iz]);
+                if (wp[1] < minWorldY) minWorldY = wp[1];
+                if (vp) {
+                  var cp = txPoint(vp, wp[0], wp[1], wp[2]);
+                  var invW = Math.abs(cp[3]) > 1e-6 ? 1 / cp[3] : 1;
+                  var nx = cp[0] * invW;
+                  var ny = cp[1] * invW;
+                  if (nx < ndcMinX) ndcMinX = nx;
+                  if (ny < ndcMinY) ndcMinY = ny;
+                  if (nx > ndcMaxX) ndcMaxX = nx;
+                  if (ny > ndcMaxY) ndcMaxY = ny;
+                }
+              }
+            }
+          }
+          if (!Number.isFinite(minWorldY)) minWorldY = 0;
+          if (!vp || !Number.isFinite(ndcMinX)) {
+            ndcMinX = 0; ndcMinY = 0; ndcMaxX = 0; ndcMaxY = 0;
+          }
+          var edgeClipped = !isEnv && vp !== null && (ndcMinX < -0.92 || ndcMaxX > 0.92 || ndcMinY < -0.92 || ndcMaxY > 0.92);
+          var hudOverlap = !isEnv && vp !== null && (ndcMaxY > 0.84 || ndcMinY < -0.84);
+          var groundClipped = !isEnv && minWorldY < -0.05;
+          nodes.push({
+            uuid: safeStr(obj.uuid || ""),
+            name: nameStr,
+            ndcMin: [Number(ndcMinX.toFixed(3)), Number(ndcMinY.toFixed(3))],
+            ndcMax: [Number(ndcMaxX.toFixed(3)), Number(ndcMaxY.toFixed(3))],
+            minWorldY: Number(minWorldY.toFixed(3)),
+            edgeClipped: edgeClipped,
+            hudOverlap: hudOverlap,
+            groundClipped: groundClipped
+          });
+          if (groundClipped) {
+            issues.push({
+              code: "GROUND_CLIP",
+              severity: "error",
+              targetName: nameStr,
+              message: "Mesh penetrates ground plane (minWorldY=" + minWorldY.toFixed(3) + ")",
+              suggestedPatch: { targetName: nameStr, deltaY: Number((-minWorldY).toFixed(3)) }
+            });
+          }
+          if (edgeClipped) {
+            issues.push({
+              code: "FRUSTUM_EDGE_CLIP",
+              severity: "error",
+              targetName: nameStr,
+              message: "Mesh extends outside safe frustum margin (|ndc| > 0.92)",
+              suggestedPatch: { action: "camera_pose", fov: 55 }
+            });
+          }
+          if (hudOverlap) {
+            issues.push({
+              code: "HUD_OVERLAP",
+              severity: "warn",
+              targetName: nameStr,
+              message: "Mesh overlaps viewport HUD band (|ndcY| > 0.84)",
+              suggestedPatch: { action: "camera_pose", lookAt: [0, 0.9, 0] }
+            });
+          }
+        }
+      }
+      var passed = issues.every(function(it) { return it.severity !== "error"; });
+      return {
+        ok: true,
+        gpuRenderer: gpuRenderer,
+        isSoftwareRenderer: isSoftwareRenderer,
+        canvasSize: [cw, ch],
+        luminance: luminance,
+        nodes: nodes,
+        issues: issues,
+        passed: passed
+      };
+    })(${payloadLiteral})`;
+  }
+
+  if (action === "studio_action") {
+    return `(async function(args){${PAGE_PRELUDE}
+      var ctx = resolveContext(args.canvasSelector);
+      if (ctx.tier !== "cairn-studio" || !ctx.dt || typeof ctx.dt.studioAction !== "function") {
+        return { ok: false, error: "studio_action requires cairn://3d studio adapter with studioAction support" };
+      }
+      return await ctx.dt.studioAction(args.studioArgs);
+    })(${payloadLiteral})`;
+  }
+
+  if (action === "record_video") {
+    return `(async function(args){${PAGE_PRELUDE}
+      var ctx = resolveContext(args.canvasSelector);
+      var rec = (ctx.dt && ctx.dt.recorder) || (typeof window !== "undefined" ? window.__cairnVideoRecorder : null);
+      if (!rec && ctx.canvas && typeof ctx.canvas.captureStream === "function" && typeof MediaRecorder !== "undefined") {
+        var active = null;
+        rec = {
+          start: async function(opts) {
+            if (active) return { ok: false, mimeType: active.mimeType, hasAudioTrack: active.hasAudioTrack, error: "Recorder already running" };
+            var fps = opts && typeof opts.fps === "number" ? opts.fps : 30;
+            var maxMs = opts && typeof opts.maxDurationMs === "number" ? opts.maxDurationMs : 4000;
+            var stream = ctx.canvas.captureStream(fps);
+            var hasAudioTrack = false;
+            var audioCtx = null;
+            if ((!opts || opts.includeAudio !== false) && typeof AudioContext !== "undefined") {
+              try {
+                audioCtx = new AudioContext();
+                if (audioCtx.state === "suspended" && typeof audioCtx.resume === "function") await audioCtx.resume();
+                var dest = audioCtx.createMediaStreamDestination();
+                var osc = audioCtx.createOscillator();
+                var gain = audioCtx.createGain();
+                gain.gain.value = 0.001;
+                osc.connect(gain);
+                gain.connect(dest);
+                osc.start();
+                dest.stream.getAudioTracks().forEach(function(t) { stream.addTrack(t); hasAudioTrack = true; });
+              } catch (_e) {}
+            }
+            var mimes = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
+            var mime = mimes.find(function(m) { return typeof MediaRecorder.isTypeSupported === "function" && MediaRecorder.isTypeSupported(m); }) || "video/webm";
+            var chunks = [];
+            var recErr = null;
+            var mr = new MediaRecorder(stream, { mimeType: mime });
+            mr.ondataavailable = function(ev) { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
+            mr.onerror = function(ev) {
+              recErr = ev && ev.error && ev.error.message ? String(ev.error.message) : "MediaRecorder error";
+            };
+            var startedAt = Date.now();
+            var timer = setTimeout(function() { if (mr.state === "recording") mr.stop(); }, maxMs);
+            mr.start(100);
+            active = {
+              mr: mr,
+              stream: stream,
+              audioCtx: audioCtx,
+              chunks: chunks,
+              mimeType: mime,
+              hasAudioTrack: hasAudioTrack,
+              startedAt: startedAt,
+              timer: timer,
+              getError: function() { return recErr; }
+            };
+            return { ok: true, mimeType: mime, hasAudioTrack: hasAudioTrack };
+          },
+          stop: async function() {
+            if (!active) return { ok: false, mimeType: "video/webm", durationMs: 0, bytes: 0, hasAudioTrack: false, error: "Recorder not active" };
+            var cur = active;
+            active = null;
+            clearTimeout(cur.timer);
+            await new Promise(function(resolve) {
+              if (cur.mr.state === "inactive") { resolve(); return; }
+              cur.mr.onstop = function() { resolve(); };
+              cur.mr.stop();
+            });
+            cur.stream.getTracks().forEach(function(t) { try { t.stop(); } catch (_e) {} });
+            if (cur.audioCtx && typeof cur.audioCtx.close === "function") { try { await cur.audioCtx.close(); } catch (_e) {} }
+            var errMsg = cur.getError();
+            if (errMsg) {
+              return { ok: false, mimeType: cur.mimeType, durationMs: 0, bytes: 0, hasAudioTrack: cur.hasAudioTrack, error: errMsg };
+            }
+            var blob = new Blob(cur.chunks, { type: cur.mimeType });
+            var ab = await blob.arrayBuffer();
+            var u8 = new Uint8Array(ab);
+            var parts = [];
+            for (var i = 0; i < u8.length; i += 0x8000) {
+              parts.push(String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)));
+            }
+            return {
+              ok: true,
+              mimeType: cur.mimeType,
+              durationMs: Math.max(0, Date.now() - cur.startedAt),
+              bytes: u8.byteLength,
+              hasAudioTrack: cur.hasAudioTrack,
+              dataBase64: btoa(parts.join(""))
+            };
+          },
+          recordTimeline: async function(opts) {
+            var s = await rec.start({ fps: opts && opts.fps, maxDurationMs: opts && opts.durationMs, includeAudio: opts && opts.includeAudio });
+            if (!s.ok) return s;
+            var dur = opts && typeof opts.durationMs === "number" ? opts.durationMs : 4000;
+            await new Promise(function(resolve) { setTimeout(resolve, dur); });
+            return await rec.stop();
+          }
+        };
+        if (typeof window !== "undefined") window.__cairnVideoRecorder = rec;
+      }
+      if (!rec) {
+        return { ok: false, mimeType: "video/webm", durationMs: 0, bytes: 0, hasAudioTrack: false, error: "Studio recorder unavailable" };
+      }
+      if (args.recordMode === "start") {
+        return await rec.start({ fps: args.fps, maxDurationMs: args.durationMs, includeAudio: args.includeAudio });
+      }
+      if (args.recordMode === "stop") {
+        return await rec.stop();
+      }
+      return await rec.recordTimeline({ durationMs: args.durationMs, fps: args.fps, includeAudio: args.includeAudio });
     })(${payloadLiteral})`;
   }
 
@@ -1134,6 +1544,518 @@ function validateCameraPose(
   return { camera };
 }
 
+async function resolveSafeJailedPath(
+  rawPath: unknown,
+  allowedRoots: string[],
+  allowedExts: string[],
+  mustExist: boolean,
+  failure: ThreejsDevtoolsContext["failure"],
+): Promise<{ path?: string; error?: ThreejsToolCallResult }> {
+  if (typeof rawPath !== "string" || rawPath.length === 0 || rawPath.length > 1024) {
+    return {
+      error: failure(
+        "EGO_INVALID_ARGUMENT",
+        "path must be a non-empty string <= 1024 characters",
+      ),
+    };
+  }
+  if (rawPath.includes("\0")) {
+    return {
+      error: failure("EGO_INVALID_ARGUMENT", "path contains null byte"),
+    };
+  }
+  const rawSegments = rawPath.split(/[\\/]/);
+  if (rawSegments.includes("..")) {
+    return {
+      error: failure("EGO_INVALID_ARGUMENT", "path traversal (..) is not allowed"),
+    };
+  }
+  const ext = extname(rawPath).toLowerCase();
+  if (!allowedExts.includes(ext)) {
+    return {
+      error: failure(
+        "EGO_INVALID_ARGUMENT",
+        `file extension must be one of: ${allowedExts.join(", ")}`,
+      ),
+    };
+  }
+
+  let matchedNotFound = false;
+  for (const root of allowedRoots) {
+    if (!root) continue;
+    const absRoot = resolve(root);
+    let realRoot: string;
+    try {
+      if (!mustExist) {
+        await mkdir(absRoot, { recursive: true, mode: 0o700 });
+      }
+      realRoot = await realpath(absRoot);
+    } catch {
+      continue;
+    }
+
+    const candidate = isAbsolute(rawPath)
+      ? resolve(rawPath)
+      : resolve(realRoot, rawPath);
+    const relFromAbs = relative(absRoot, candidate);
+    const relFromReal = relative(realRoot, candidate);
+    let rel: string | null = null;
+    if (relFromReal && !relFromReal.startsWith("..") && !isAbsolute(relFromReal)) {
+      rel = relFromReal;
+    } else if (relFromAbs && !relFromAbs.startsWith("..") && !isAbsolute(relFromAbs)) {
+      rel = relFromAbs;
+    }
+    if (!rel) continue;
+
+    let cur = realRoot;
+    const parts = rel.split(/[\\/]/).filter(Boolean);
+    let symlinkBlocked = false;
+    let missing = false;
+    let lastStat: Awaited<ReturnType<typeof lstat>> | null = null;
+    for (let i = 0; i < parts.length; i++) {
+      cur = join(cur, parts[i]);
+      try {
+        const st = await lstat(cur);
+        if (st.isSymbolicLink()) {
+          symlinkBlocked = true;
+          break;
+        }
+        lastStat = st;
+      } catch (err: any) {
+        if (err?.code === "ENOENT") {
+          missing = true;
+          break;
+        }
+        return {
+          error: failure("EGO_INVALID_ARGUMENT", `cannot inspect path: ${err?.message ?? err}`),
+        };
+      }
+    }
+
+    if (symlinkBlocked) {
+      return {
+        error: failure("EGO_INVALID_ARGUMENT", "symbolic links are not permitted in jailed path"),
+      };
+    }
+    if (mustExist) {
+      if (missing || !lastStat || !lastStat.isFile()) {
+        matchedNotFound = true;
+        continue;
+      }
+      const realFile = await realpath(cur);
+      const finalRel = relative(realRoot, realFile);
+      if (!finalRel || finalRel.startsWith("..") || isAbsolute(finalRel)) {
+        return {
+          error: failure("EGO_INVALID_ARGUMENT", "resolved file escapes allowed root"),
+        };
+      }
+      return { path: realFile };
+    }
+
+    if (!missing && lastStat && lastStat.isDirectory()) {
+      return {
+        error: failure("EGO_INVALID_ARGUMENT", "outputPath must be a file path, not a directory"),
+      };
+    }
+    return { path: join(realRoot, ...parts) };
+  }
+
+  return {
+    error: failure(
+      "EGO_INVALID_ARGUMENT",
+      matchedNotFound
+        ? "jailed file does not exist or is not a regular file"
+        : "path must reside inside the allowed runtime root",
+    ),
+  };
+}
+
+async function validateStudioAction(
+  args: Record<string, unknown>,
+  failure: ThreejsDevtoolsContext["failure"],
+): Promise<{ studioArgs?: Record<string, unknown>; error?: ThreejsToolCallResult }> {
+  const studioOp = args.studioOp;
+  if (typeof studioOp !== "string" || !STUDIO_OPS.has(studioOp)) {
+    return {
+      error: failure(
+        "EGO_INVALID_ARGUMENT",
+        `studioOp must be one of: ${[...STUDIO_OPS].join(", ")}`,
+      ),
+    };
+  }
+
+  if (studioOp === "set_layout") {
+    if (typeof args.layout !== "string" || !STUDIO_LAYOUTS.has(args.layout)) {
+      return {
+        error: failure(
+          "EGO_INVALID_ARGUMENT",
+          "studio_action set_layout requires layout: single | split-arena",
+        ),
+      };
+    }
+    return { studioArgs: { studioOp, layout: args.layout } };
+  }
+
+  if (studioOp === "load_scene_preset") {
+    if (typeof args.preset !== "string" || !STUDIO_PRESETS.has(args.preset)) {
+      return {
+        error: failure(
+          "EGO_INVALID_ARGUMENT",
+          "studio_action load_scene_preset requires preset: default | urban-cyberpunk",
+        ),
+      };
+    }
+    return { studioArgs: { studioOp, preset: args.preset } };
+  }
+
+  if (studioOp === "load_glb_base64") {
+    if (
+      typeof args.glbBase64 !== "string" ||
+      args.glbBase64.length === 0 ||
+      args.glbBase64.length > MAX_GLB_BASE64_LEN
+    ) {
+      return {
+        error: failure(
+          "EGO_INVALID_ARGUMENT",
+          "studio_action load_glb_base64 requires non-empty glbBase64 within 32 MiB limit",
+        ),
+      };
+    }
+    if (args.label !== undefined && typeof args.label !== "string") {
+      return { error: failure("EGO_INVALID_ARGUMENT", "label must be a string") };
+    }
+    if (
+      args.elapsedSec !== undefined &&
+      (typeof args.elapsedSec !== "number" ||
+        !Number.isFinite(args.elapsedSec) ||
+        args.elapsedSec < 0)
+    ) {
+      return { error: failure("EGO_INVALID_ARGUMENT", "elapsedSec must be >= 0") };
+    }
+    return {
+      studioArgs: {
+        studioOp,
+        glbBase64: args.glbBase64,
+        ...(typeof args.label === "string" ? { label: clampString(args.label) } : {}),
+        ...(typeof args.elapsedSec === "number" ? { elapsedSec: args.elapsedSec } : {}),
+      },
+    };
+  }
+
+  if (studioOp === "load_glb_path") {
+    if (args.label !== undefined && typeof args.label !== "string") {
+      return { error: failure("EGO_INVALID_ARGUMENT", "label must be a string") };
+    }
+    if (
+      args.elapsedSec !== undefined &&
+      (typeof args.elapsedSec !== "number" ||
+        !Number.isFinite(args.elapsedSec) ||
+        args.elapsedSec < 0)
+    ) {
+      return { error: failure("EGO_INVALID_ARGUMENT", "elapsedSec must be >= 0") };
+    }
+    const allowedRoots = [runtimeStateDir()];
+    if (process.env.CAIRN_3D_EXPORT_ROOT) {
+      allowedRoots.push(process.env.CAIRN_3D_EXPORT_ROOT);
+    }
+    const pathRes = await resolveSafeJailedPath(
+      args.glbPath,
+      allowedRoots,
+      [".glb"],
+      true,
+      failure,
+    );
+    if (pathRes.error || !pathRes.path) {
+      return { error: pathRes.error };
+    }
+    const fileStat = await stat(pathRes.path);
+    if (fileStat.size <= 0 || fileStat.size > MAX_GLB_BYTES) {
+      return {
+        error: failure(
+          "EGO_INVALID_ARGUMENT",
+          `GLB file size must be in (0, ${MAX_GLB_BYTES}] bytes`,
+        ),
+      };
+    }
+    const buf = await readFile(pathRes.path);
+    if (buf.byteLength <= 0 || buf.byteLength > MAX_GLB_BYTES) {
+      return {
+        error: failure(
+          "EGO_INVALID_ARGUMENT",
+          `GLB file size must be in (0, ${MAX_GLB_BYTES}] bytes`,
+        ),
+      };
+    }
+    return {
+      studioArgs: {
+        studioOp: "load_glb_base64",
+        glbBase64: buf.toString("base64"),
+        label: clampString(
+          typeof args.label === "string" ? args.label : basename(pathRes.path),
+        ),
+        ...(typeof args.elapsedSec === "number" ? { elapsedSec: args.elapsedSec } : {}),
+      },
+    };
+  }
+
+  if (studioOp === "seek_timeline") {
+    if (
+      typeof args.timeSec !== "number" ||
+      !Number.isFinite(args.timeSec) ||
+      args.timeSec < 0
+    ) {
+      return {
+        error: failure(
+          "EGO_INVALID_ARGUMENT",
+          "studio_action seek_timeline requires finite timeSec >= 0",
+        ),
+      };
+    }
+    return { studioArgs: { studioOp, timeSec: args.timeSec } };
+  }
+
+  if (studioOp === "set_timers") {
+    const out: Record<string, unknown> = { studioOp };
+    if (args.leftSec !== undefined) {
+      if (typeof args.leftSec !== "number" || !Number.isFinite(args.leftSec) || args.leftSec < 0) {
+        return { error: failure("EGO_INVALID_ARGUMENT", "leftSec must be >= 0") };
+      }
+      out.leftSec = args.leftSec;
+    }
+    if (args.rightSec !== undefined) {
+      if (typeof args.rightSec !== "number" || !Number.isFinite(args.rightSec) || args.rightSec < 0) {
+        return { error: failure("EGO_INVALID_ARGUMENT", "rightSec must be >= 0") };
+      }
+      out.rightSec = args.rightSec;
+    }
+    if (args.leftLabel !== undefined) {
+      if (typeof args.leftLabel !== "string") {
+        return { error: failure("EGO_INVALID_ARGUMENT", "leftLabel must be a string") };
+      }
+      out.leftLabel = clampString(args.leftLabel);
+    }
+    if (args.rightLabel !== undefined) {
+      if (typeof args.rightLabel !== "string") {
+        return { error: failure("EGO_INVALID_ARGUMENT", "rightLabel must be a string") };
+      }
+      out.rightLabel = clampString(args.rightLabel);
+    }
+    return { studioArgs: out };
+  }
+
+  return { studioArgs: { studioOp } };
+}
+
+async function assertNotSymlinkIfExists(targetPath: string): Promise<void> {
+  try {
+    const st = await lstat(targetPath);
+    if (st.isSymbolicLink()) {
+      throw new Error("symbolic links are not permitted at target path");
+    }
+    if (st.isDirectory()) {
+      throw new Error("target path is a directory");
+    }
+  } catch (err: any) {
+    if (err?.code === "ENOENT") return;
+    throw err;
+  }
+}
+
+async function writeFileNoFollowAtomic(
+  targetPath: string,
+  data: Buffer,
+): Promise<void> {
+  const dir = dirname(targetPath);
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  await assertNotSymlinkIfExists(targetPath);
+  const tmpPath = join(
+    dir,
+    `.cairn_${process.pid}_${Date.now()}_${Math.random().toString(16).slice(2, 8)}.tmp`,
+  );
+  const flags =
+    fsConstants.O_WRONLY |
+    fsConstants.O_CREAT |
+    fsConstants.O_EXCL |
+    (fsConstants.O_NOFOLLOW ?? 0);
+  const handle = await open(tmpPath, flags, 0o600);
+  try {
+    await handle.writeFile(data);
+  } finally {
+    await handle.close();
+  }
+  try {
+    await assertNotSymlinkIfExists(targetPath);
+    await rename(tmpPath, targetPath);
+  } catch (err) {
+    await rm(tmpPath, { force: true }).catch(() => {});
+    throw err;
+  }
+}
+
+async function validateRecordVideo(
+  args: Record<string, unknown>,
+  failure: ThreejsDevtoolsContext["failure"],
+): Promise<{
+  recordArgs?: {
+    recordMode: "start" | "stop" | "record_timeline";
+    durationMs: number;
+    fps: number;
+    includeAudio: boolean;
+    remuxMp4: boolean;
+    webmPath: string;
+    mp4Path?: string;
+  };
+  error?: ThreejsToolCallResult;
+}> {
+  const recordMode = args.recordMode;
+  if (typeof recordMode !== "string" || !RECORD_MODES.has(recordMode)) {
+    return {
+      error: failure(
+        "EGO_INVALID_ARGUMENT",
+        "recordMode must be one of: start, stop, record_timeline",
+      ),
+    };
+  }
+  const durationMs = args.durationMs ?? DEFAULT_RECORD_DURATION_MS;
+  if (
+    typeof durationMs !== "number" ||
+    !Number.isFinite(durationMs) ||
+    durationMs < MIN_RECORD_DURATION_MS ||
+    durationMs > MAX_RECORD_DURATION_MS
+  ) {
+    return {
+      error: failure(
+        "EGO_INVALID_ARGUMENT",
+        `durationMs must be in [${MIN_RECORD_DURATION_MS}, ${MAX_RECORD_DURATION_MS}]`,
+      ),
+    };
+  }
+  const fps = args.fps ?? DEFAULT_RECORD_FPS;
+  if (
+    typeof fps !== "number" ||
+    !Number.isFinite(fps) ||
+    fps < MIN_RECORD_FPS ||
+    fps > MAX_RECORD_FPS
+  ) {
+    return {
+      error: failure(
+        "EGO_INVALID_ARGUMENT",
+        `fps must be in [${MIN_RECORD_FPS}, ${MAX_RECORD_FPS}]`,
+      ),
+    };
+  }
+  if (args.includeAudio !== undefined && typeof args.includeAudio !== "boolean") {
+    return {
+      error: failure("EGO_INVALID_ARGUMENT", "includeAudio must be a boolean"),
+    };
+  }
+  if (args.remuxMp4 !== undefined && typeof args.remuxMp4 !== "boolean") {
+    return {
+      error: failure("EGO_INVALID_ARGUMENT", "remuxMp4 must be a boolean"),
+    };
+  }
+
+  let webmPath: string;
+  if (args.outputPath !== undefined) {
+    const pathRes = await resolveSafeJailedPath(
+      args.outputPath,
+      [runtimeStateDir()],
+      [".webm"],
+      false,
+      failure,
+    );
+    if (pathRes.error || !pathRes.path) {
+      return { error: pathRes.error };
+    }
+    webmPath = pathRes.path;
+  } else {
+    const stateRoot = runtimeStateDir();
+    await mkdir(stateRoot, { recursive: true, mode: 0o700 });
+    const realStateRoot = await realpath(stateRoot);
+    webmPath = join(
+      realStateRoot,
+      "mcp",
+      "videos",
+      `cairn-studio-${Date.now()}.webm`,
+    );
+  }
+
+  const remuxMp4 = args.remuxMp4 === true;
+  let mp4Path: string | undefined;
+  if (remuxMp4) {
+    const rawMp4 = webmPath.replace(/\.webm$/i, ".mp4");
+    const mp4Res = await resolveSafeJailedPath(
+      rawMp4,
+      [runtimeStateDir()],
+      [".mp4"],
+      false,
+      failure,
+    );
+    if (mp4Res.error || !mp4Res.path) {
+      return { error: mp4Res.error };
+    }
+    mp4Path = mp4Res.path;
+  }
+
+  return {
+    recordArgs: {
+      recordMode: recordMode as "start" | "stop" | "record_timeline",
+      durationMs,
+      fps,
+      includeAudio: args.includeAudio !== false,
+      remuxMp4,
+      webmPath,
+      ...(mp4Path ? { mp4Path } : {}),
+    },
+  };
+}
+
+async function remuxWebmToMp4(
+  webmPath: string,
+  mp4Path: string,
+): Promise<{ remuxed: boolean; mp4Path?: string; mp4Bytes?: number; remuxNote?: string }> {
+  const tmpMp4 = join(
+    dirname(mp4Path),
+    `.cairn_${process.pid}_${Date.now()}_${Math.random().toString(16).slice(2, 8)}.mp4`,
+  );
+  try {
+    await assertNotSymlinkIfExists(mp4Path);
+    await execFileAsync(
+      "ffmpeg",
+      [
+        "-y",
+        "-i",
+        webmPath,
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-movflags",
+        "+faststart",
+        tmpMp4,
+      ],
+      { timeout: FFMPEG_TIMEOUT_MS },
+    );
+    const st = await stat(tmpMp4);
+    if (st.size > 0) {
+      await assertNotSymlinkIfExists(mp4Path);
+      await rename(tmpMp4, mp4Path);
+      return { remuxed: true, mp4Path, mp4Bytes: st.size };
+    }
+    return { remuxed: false, remuxNote: "ffmpeg produced an empty mp4 file" };
+  } catch (err: any) {
+    const msg =
+      err?.code === "ENOENT"
+        ? "ffmpeg not found on PATH; kept .webm output"
+        : String(err?.message ?? err).slice(0, 200);
+    return { remuxed: false, remuxNote: msg };
+  } finally {
+    await rm(tmpMp4, { force: true }).catch(() => {});
+  }
+}
+
 export async function handleThreejsDevtools(
   ctx: ThreejsDevtoolsContext,
   args: Record<string, unknown>,
@@ -1238,6 +2160,18 @@ export async function handleThreejsDevtools(
   };
   let awaitPromise = false;
 
+  let recordVideoOpts:
+    | {
+        recordMode: "start" | "stop" | "record_timeline";
+        durationMs: number;
+        fps: number;
+        includeAudio: boolean;
+        remuxMp4: boolean;
+        webmPath: string;
+        mp4Path?: string;
+      }
+    | undefined;
+
   if (action === "inspect") {
     const maxNodes = args.maxNodes ?? DEFAULT_MAX_NODES;
     const maxDepth = args.maxDepth ?? DEFAULT_MAX_DEPTH;
@@ -1310,6 +2244,25 @@ export async function handleThreejsDevtools(
     const sampleIdleFrames = args.sampleIdleFrames === true;
     awaitPromise = sampleIdleFrames;
     sanitizedArgs = { ...sanitizedArgs, sampleIdleFrames };
+  } else if (action === "qa_audit") {
+    awaitPromise = true;
+  } else if (action === "studio_action") {
+    const studioRes = await validateStudioAction(args, ctx.failure);
+    if (studioRes.error) return studioRes.error;
+    awaitPromise = true;
+    sanitizedArgs = { ...sanitizedArgs, studioArgs: studioRes.studioArgs };
+  } else if (action === "record_video") {
+    const recRes = await validateRecordVideo(args, ctx.failure);
+    if (recRes.error || !recRes.recordArgs) return recRes.error!;
+    recordVideoOpts = recRes.recordArgs;
+    awaitPromise = true;
+    sanitizedArgs = {
+      ...sanitizedArgs,
+      recordMode: recordVideoOpts.recordMode,
+      durationMs: recordVideoOpts.durationMs,
+      fps: recordVideoOpts.fps,
+      includeAudio: recordVideoOpts.includeAudio,
+    };
   }
 
   const expression = buildPageExpression(
@@ -1324,7 +2277,90 @@ export async function handleThreejsDevtools(
   );
   if (evalRes.error) return evalRes.error;
 
+  if (action === "record_video" && recordVideoOpts) {
+    const raw = isPlainObject(evalRes.value)
+      ? evalRes.value
+      : { ok: false, error: "Recorder returned invalid payload" };
+    if (raw.ok === false) {
+      return {
+        ...ctx.untrusted(
+          "threejs_devtools:",
+          JSON.stringify(sanitizeJsonValue(raw), null, 2),
+        ),
+        isError: true,
+      };
+    }
+    if (recordVideoOpts.recordMode === "start") {
+      const startPayload = sanitizeJsonValue({
+        ok: true,
+        recordMode: "start",
+        mimeType: typeof raw.mimeType === "string" ? raw.mimeType : "video/webm",
+        hasAudioTrack: Boolean(raw.hasAudioTrack),
+      });
+      return ctx.untrusted(
+        "threejs_devtools:",
+        JSON.stringify(startPayload, null, 2),
+      );
+    }
+    const rawBase64 = typeof raw.dataBase64 === "string" ? raw.dataBase64 : "";
+    if (!rawBase64) {
+      return {
+        ...ctx.untrusted(
+          "threejs_devtools:",
+          JSON.stringify(
+            sanitizeJsonValue({
+              ok: false,
+              error:
+                typeof raw.error === "string"
+                  ? raw.error
+                  : "Recorder returned empty video payload",
+            }),
+            null,
+            2,
+          ),
+        ),
+        isError: true,
+      };
+    }
+    if (rawBase64.length > MAX_RECORD_VIDEO_BASE64_LEN) {
+      return ctx.failure(
+        "EGO_INVALID_ARGUMENT",
+        `recorded video base64 exceeds ${MAX_RECORD_VIDEO_BYTES} byte limit`,
+      );
+    }
+    const webmBuf = Buffer.from(rawBase64, "base64");
+    if (webmBuf.byteLength > MAX_RECORD_VIDEO_BYTES) {
+      return ctx.failure(
+        "EGO_INVALID_ARGUMENT",
+        `recorded video exceeds ${MAX_RECORD_VIDEO_BYTES} byte limit`,
+      );
+    }
+    await writeFileNoFollowAtomic(recordVideoOpts.webmPath, webmBuf);
+    const pageMeta = sanitizeJsonValue({
+      ok: true,
+      recordMode: recordVideoOpts.recordMode,
+      mimeType: typeof raw.mimeType === "string" ? raw.mimeType : "video/webm",
+      durationMs: typeof raw.durationMs === "number" ? raw.durationMs : null,
+      hasAudioTrack: Boolean(raw.hasAudioTrack),
+    }) as Record<string, unknown>;
+    pageMeta.path = recordVideoOpts.webmPath;
+    pageMeta.webmPath = recordVideoOpts.webmPath;
+    pageMeta.bytes = webmBuf.byteLength;
+    if (recordVideoOpts.remuxMp4 && recordVideoOpts.mp4Path) {
+      const remuxRes = await remuxWebmToMp4(
+        recordVideoOpts.webmPath,
+        recordVideoOpts.mp4Path,
+      );
+      Object.assign(pageMeta, remuxRes);
+    }
+    return ctx.untrusted(
+      "threejs_devtools:",
+      JSON.stringify(pageMeta, null, 2),
+    );
+  }
+
   let payload: unknown;
+
   if (action === "inspect") {
     payload = enforceInspectBudget(evalRes.value);
   } else {
