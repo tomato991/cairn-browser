@@ -28,7 +28,7 @@ Transport: Unix domain socket at `$CAIRN_SHELL_SOCK` (`<stateDir>/shell-ctl.sock
 | `createTab` | `{ url?: string, spaceId: string, spaceName?: string, isolation?: "shared"\|"ephemeral"\|"profile", profileId?: string, activate?: boolean, newWindow?: boolean }` | `{ tabId: string, correlationId: string, windowId: number, partition: string }` |
 | `bindTarget` | `{ tabId: string, targetId: string }` | `{ ok: true }` |
 | `closeTab` | `{ tabId?: string, targetId?: string }` | `{ closed: boolean, remainingTabs: number }` |
-| `activateTab` | `{ tabId?: string, targetId?: string }` | `{ activated: boolean }` |
+| `activateTab` | `{ tabId?: string, targetId?: string }` | `{ activated: boolean, windowId?: number }` |
 | `focusWindow` | `{ windowId?: number, startupId?: string }` | `{ focused: boolean }` |
 | `newWindow` | `{ url?: string, spaceId?: string, spaceName?: string, isolation?: "shared"\|"ephemeral"\|"profile", profileId?: string }` | `{ tabId: string, correlationId: string, windowId: number, partition: string }` |
 | `setTheme` | `{ theme: ThemeChoice, resolved: ResolvedTheme }` | `{ applied: true, elapsedMs: number }` |
@@ -150,4 +150,16 @@ Methods exposed via frozen `contextBridge.exposeInMainWorld("cairnShell", Object
   - **Web Compat & Quarantine**: `User-Agent` = `Chrome/156.0.8078.109` (`0` `Electron`/`Cairn` tokens), `webdriver === false`, H.264/AAC `"probably"`, `0` `cairn-ui://` or `devtools://` targets exposed via `listTabs()` or `Target.getTargets`.
   - **Ephemeral TaskSpace Isolation**: Two default ephemeral spaces (`eph-a`, `eph-b`) verified zero cookie/`localStorage` cross-leakage and clean partition cleanup on `finish({ keep: [] })`.
   - **Rollback**: `--engine=chrome` launches system Google Chrome `158.0.8127.36` with isolated `hostKey` even alongside an active native shell host.
+
+## 6. Multi-Window Isolation & Launch Semantics (`1.9.1-draft`)
+- **Date**: `2026-12-08` | **Branch**: `fix/multi-window-support` | **Status**: `DESIGN_READY/UNVERIFIED`
+- **CLI & Desktop Launch**: `cairn open` without a URL defaults to `newWindow: true` (matching Chrome/Firefox/VS Code so Dock middle-click/Shift+click, app launcher, and terminal `cairn open` open a new window while Dock left-click focuses/previews via `StartupWMClass=cairn-shell`); `cairn open <URL>` opens a tab in the active window unless `--new-window` is passed; `cairn open --focus` explicitly focuses an existing window (`--new-window` and `--focus` mutually exclusive). Direct `openWindow({})` RPC keeps `focus` semantics when `newWindow` is false/omitted. On cold start (`attachablePages.length === 0`), native shell boot-tab adoption still runs when `newWindow: true` and `bootTab` matches the requested target so cold start creates strictly `1` window.
+- **Per-Window Native Shell Isolation**:
+  - `TabSummary.windowId: number` (required) and `ShellState.windowId?: number` (set per window for UI `cairn:state` / `cairn:getState`).
+  - `WindowManager` cascades 2nd+ windows (`+32, +32` offset from reference bounds when unmaximized), tracks per-window overlays (`activeOverlay` / `overlayAnchor`), maps UI `webContents.id -> windowId`, notifies `onWindowFocused(windowId)`, and broadcasts per-window `ShellState`.
+  - `TabViewManager` and `shell-app.ts` resolve `senderWindowId` from `event.sender` / `sourceWebContents` for all UI IPC handlers and keyboard shortcuts, sync `activeTabId`/`activeSpaceId` on window focus, close a secondary window when the user closes its last tab (preserving single-window home-tab fallback), and emit `tabClosedByUser` for tabs torn down when a secondary window closes.
+  - `topbar.ts` filters rendered tabs to the current window (`tab.windowId === state.windowId`) before space filtering.
+  - `setWindowOpenHandler` routes `disposition === "new-window"` or `popup`/`width`/`height` features to `newWindowFromUi` (mapping `about:blank` invoked from bundled `home.html` to a fresh Cairn home window) and scopes tab opens to `record.windowId`. `home.html` passes `noopener,noreferrer,popup` when `opts.newWindow` is set. `context-menu.ts` exposes `Open Link in New Window`.
+- **Host Target Cleanup & Focus**: `LinuxHost` forwards `activateTab().windowId` to `shellBridge.focusWindow` and clears `tabIdByTargetId` / `targetIdByTabId` on `Target.targetDestroyed`.
+- **Exit Criteria**: Cold `cairn open` = 1 window; repeated `cairn open` (no URL) = 2nd/3rd cascaded windows; `cairn open <url>` = tab; `cairn open --focus` = focus; `Ctrl+N`, `⋮ -> New Window`, `newWindow` RPC, and `home.html` New Window = new window; per-window tab strips/overlays isolated; closing last tab of secondary window closes that window; closing secondary window preserves primary; closing final window exits cleanly with `0` lingering processes and `0` respawn after `3s`. Runtime deps stay `1` (`acorn`).
 
