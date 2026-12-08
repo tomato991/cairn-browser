@@ -33,3 +33,7 @@ export function sanitizeOriginForLog(url: string): string {
     return "<invalid-url>";
   }
 }
+
+export function shouldEnableProcessPerSite(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (env.CAIRN_PROCESS_PER_SITE ?? "1").trim() !== "0";
+}

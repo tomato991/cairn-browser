@@ -508,6 +508,7 @@ export class TabViewManager {
   private wireWebContents(record: TabRecord): void {
     const wc = record.view.webContents;
     let lastHistUrl = ""; let lastHistTitle = "";
+    const urlBase = (url: string) => url.split(/[?#]/, 1)[0];
     attachPageContextMenu(wc, {
       openLinkInNewTab: (linkUrl) => this.newTabFromUi(linkUrl, record.spaceId, record.windowId),
       openLinkInNewWindow: (linkUrl) => this.newWindowFromUi(linkUrl, record.spaceId),
@@ -517,8 +518,8 @@ export class TabViewManager {
       if (!trimmed || /^(cairn-ui|javascript):/i.test(trimmed)) return { action: "deny" };
       const wantsNewWindow = disposition === "new-window" || /(?:^|,)\s*(?:popup|width|height)\b/i.test(features ?? "");
       if (wantsNewWindow) {
-        const homeBase = this.opts.getHomeUrl().split(/[?#]/, 1)[0];
-        const recordBase = record.url.split(/[?#]/, 1)[0];
+        const homeBase = urlBase(this.opts.getHomeUrl());
+        const recordBase = urlBase(record.url);
         if (trimmed === "about:blank" && homeBase && recordBase === homeBase) {
           this.newWindowFromUi(undefined, record.spaceId);
         } else {
@@ -537,7 +538,10 @@ export class TabViewManager {
       record.zoomFactor = wc.getZoomFactor();
       if (recordHist && (record.url !== lastHistUrl || record.title !== lastHistTitle)) {
         lastHistUrl = record.url; lastHistTitle = record.title;
-        void this.opts.persistence.appendHistory(record.url, record.title);
+        const homeBase = urlBase(this.opts.getHomeUrl());
+        if (!homeBase || urlBase(record.url) !== homeBase) {
+          void this.opts.persistence.appendHistory(record.url, record.title);
+        }
       }
       this.opts.emitState();
     };

@@ -60,8 +60,18 @@ export class WindowManager {
   private readonly boundsCache = new WeakMap<WebContentsView, Rectangle>();
   private activeWindowId: number | null = null;
   private hasCreatedInitialWindow = false;
+  private cachedIcon: Electron.NativeImage | null | undefined = undefined;
 
   constructor(opts: WindowManagerOptions) { this.opts = opts; }
+
+  private getWindowIcon(): Electron.NativeImage | undefined {
+    if (this.cachedIcon === undefined) {
+      const iconPath = resolveWindowIconPath(this.opts.appPath);
+      const icon = iconPath ? nativeImage.createFromPath(iconPath) : undefined;
+      this.cachedIcon = icon && !icon.isEmpty() ? icon : null;
+    }
+    return this.cachedIcon ?? undefined;
+  }
 
   private clearRevealTimers(state: RevealState): void {
     if (state.absTimer) { clearTimeout(state.absTimer); state.absTimer = undefined; }
@@ -149,8 +159,6 @@ export class WindowManager {
     const isInitialWindow = !this.hasCreatedInitialWindow;
     this.hasCreatedInitialWindow = true;
     const bgColor = THEME_BG_HEX[this.opts.getInitialTheme()];
-    const iconPath = resolveWindowIconPath(this.opts.appPath);
-    const icon = iconPath ? nativeImage.createFromPath(iconPath) : undefined;
     let posOpts: { x?: number; y?: number } = {};
     if (this.windows.size > 0) {
       const ref = this.pickCascadeReference();
@@ -163,7 +171,7 @@ export class WindowManager {
     }
     const win = new BaseWindow({
       ...posOpts, width: 1440, height: 900, minWidth: 720, minHeight: 500, frame: false,
-      backgroundColor: bgColor, title: "Cairn", icon: icon && !icon.isEmpty() ? icon : undefined, show: false,
+      backgroundColor: bgColor, title: "Cairn", icon: this.getWindowIcon(), show: false,
     });
     const topBarView = new WebContentsView({ webPreferences: this.uiPrefs() });
     topBarView.setBackgroundColor(bgColor);

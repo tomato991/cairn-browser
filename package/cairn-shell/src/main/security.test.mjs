@@ -216,3 +216,24 @@ test("shell-app.ts pins /opt/cairn/lib/out/assets/home.html fallback, tightens C
   assert.match(src, /callback\(false\)/);
   assert.match(src, /installSessionSecurity\(session\.fromPartition\(UI_PARTITION\),\s*\{\s*isInternalUi:\s*true\s*\}\)/);
 });
+
+test("shouldEnableProcessPerSite honors CAIRN_PROCESS_PER_SITE and shell-app enables process-per-site before registerSchemesAsPrivileged", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-sec-pps-"));
+  tempDirs.push(dir);
+  const { shouldEnableProcessPerSite } = await loadSecurityModule(dir);
+
+  assert.equal(shouldEnableProcessPerSite({}), true);
+  assert.equal(shouldEnableProcessPerSite({ CAIRN_PROCESS_PER_SITE: "1" }), true);
+  assert.equal(shouldEnableProcessPerSite({ CAIRN_PROCESS_PER_SITE: "0" }), false);
+  assert.equal(shouldEnableProcessPerSite({ CAIRN_PROCESS_PER_SITE: " 0 " }), false);
+
+  const src = await readFile(join(pkgRoot, "src", "main", "shell-app.ts"), "utf8");
+  const enableIdx = src.indexOf("shouldEnableProcessPerSite(process.env)");
+  const switchMatch = src.match(/app\.commandLine\??\.appendSwitch(?:\?\.)?\(\s*["']process-per-site["']\s*\)/);
+  const schemeIdx = src.indexOf("protocol.registerSchemesAsPrivileged(");
+  assert.notEqual(enableIdx, -1, "shell-app.ts must call shouldEnableProcessPerSite(process.env)");
+  assert.ok(switchMatch, 'shell-app.ts must call app.commandLine.appendSwitch("process-per-site")');
+  assert.notEqual(schemeIdx, -1, "shell-app.ts must call protocol.registerSchemesAsPrivileged");
+  assert.equal(enableIdx < switchMatch.index, true);
+  assert.equal(switchMatch.index < schemeIdx, true);
+});
