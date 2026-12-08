@@ -76,7 +76,7 @@ export async function buildShell() {
     }),
   ]);
 
-  const pureModules = ["types.ts", "persistence.ts", "downloads-bridge.ts", "control-server.ts"];
+  const pureModules = ["types.ts", "persistence.ts", "downloads-bridge.ts", "control-server.ts", "tray.ts", "cockpit-bridge.ts", "security.ts"];
   const distLibDir = join(distDir, "lib");
   await mkdir(distLibDir, { recursive: true });
   await Promise.all(
@@ -95,7 +95,7 @@ export async function buildShell() {
     ),
   );
 
-  const uiEntries = ["topbar.ts", "overlay.ts", "pages.ts"];
+  const uiEntries = ["topbar.ts", "overlay.ts", "pages.ts", "cockpit.ts"];
   for (const file of uiEntries) {
     const srcPath = join(srcUiDir, file);
     if (!existsSync(srcPath)) continue;
@@ -112,7 +112,7 @@ export async function buildShell() {
     });
   }
 
-  const staticUiFiles = ["topbar.html", "overlay.html", "pages.html", "themes.css", "shared.css"];
+  const staticUiFiles = ["topbar.html", "overlay.html", "pages.html", "cockpit.html", "themes.css", "shared.css"];
   for (const file of staticUiFiles) {
     const srcPath = join(srcUiDir, file);
     if (!existsSync(srcPath)) continue;

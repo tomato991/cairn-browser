@@ -544,7 +544,14 @@ export class TabViewManager {
     if (input.type !== "keyDown") return;
     const winId = this.getWindowIdForWebContents(sourceWebContents);
     const lower = input.key.toLowerCase();
-    if (input.control && !input.alt && !input.meta && Object.hasOwn(this.ctrlKeys, lower)) { event.preventDefault(); this.ctrlKeys[lower](Boolean(input.shift), winId); return; }
+    if (input.control && !input.alt && !input.meta) {
+      if (lower === "a" && input.shift) {
+        event.preventDefault();
+        if (!input.isAutoRepeat) this.opts.windowManager.toggleCockpit(winId);
+        return;
+      }
+      if (Object.hasOwn(this.ctrlKeys, lower)) { event.preventDefault(); this.ctrlKeys[lower](Boolean(input.shift), winId); return; }
+    }
     if (input.alt && !input.control && !input.meta && Object.hasOwn(this.altKeys, lower)) { event.preventDefault(); this.altKeys[lower](winId); return; }
     if (!input.control && !input.alt && !input.meta) {
       if (Object.hasOwn(this.bareKeys, lower)) { event.preventDefault(); this.bareKeys[lower](winId); return; }
@@ -749,6 +756,14 @@ export class TabViewManager {
     }
     this.opts.emitState();
     return true;
+  }
+
+  saveSessionNow(): Promise<void> {
+    this.clearSessionSaveTimer();
+    if (this.quitting || !this.sessionPersistenceEnabled || this.opts.windowManager.getWindowCount() === 0) {
+      return Promise.resolve();
+    }
+    return this.opts.persistence.saveSession(this.buildSessionSnapshot()).catch(() => {});
   }
 
   beginQuitAndSaveSession(): Promise<void> {

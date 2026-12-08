@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type { FindOptions, OverlayAnchor, OverlayKind, ShellState, ThemeChoice, WindowAction, ZoomAction } from "./types.js";
+import type { CockpitQueryResponse, CockpitStatus, FindOptions, OverlayAnchor, OverlayKind, ShellState, ThemeChoice, WindowAction, ZoomAction } from "./types.js";
 
 const on = (ch: string, cb: (...args: unknown[]) => void): (() => void) => {
   const fn = (_e: IpcRendererEvent, ...args: unknown[]) => cb(...args);
@@ -45,5 +45,8 @@ contextBridge.exposeInMainWorld(
     openDownload: (id: string) => inv("cairn:openDownload", { id }),
     showDownloadInFolder: (id: string) => inv("cairn:showDownloadInFolder", { id }),
     windowAction: (action: WindowAction) => inv("cairn:windowAction", { action }),
+    toggleCockpit: (open?: boolean): Promise<boolean> => inv("cairn:toggleCockpit", open !== undefined ? { open } : undefined),
+    cockpitStatus: (): Promise<CockpitStatus> => inv("cairn:cockpitStatus"),
+    cockpitQuery: (prompt: string): Promise<CockpitQueryResponse> => inv("cairn:cockpitQuery", { prompt }),
   }),
 );

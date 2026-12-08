@@ -445,7 +445,7 @@ test("shell-app before-quit preserves non-zero process.exitCode and still runs p
         }
       `,
     ),
-    writeFile(secStub, `export const installSessionSecurity = () => {}; export const sanitizeOriginForLog = (u) => u; export const shouldEnableProcessPerSite = () => false;`),
+    writeFile(secStub, `export const installSessionSecurity = () => {}; export const isInternalUiNavigationAllowed = () => true; export const sanitizeOriginForLog = (u) => u; export const shouldEnableProcessPerSite = () => false;`),
   ]);
 
   await esbuild.build({

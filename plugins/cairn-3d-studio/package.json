@@ -1,0 +1,29 @@
+{
+  "name": "@cairn/3d-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Standalone zero-dependency pure-JS 3D CSG, GLB/STL/OBJ exporter, MCP server, and offline WebGL2 preview studio plugin for Cairn.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {},
+  "bin": {
+    "cairn-3d-studio": "./bin/cairn-3d-studio.mjs"
+  },
+  "exports": {
+    ".": "./src/scene.mjs",
+    "./math": "./src/math.mjs",
+    "./primitives": "./src/primitives.mjs",
+    "./csg": "./src/csg.mjs",
+    "./exporters": "./src/exporters.mjs",
+    "./path-guard": "./src/path-guard.mjs",
+    "./external-cli": "./src/external-cli.mjs",
+    "./preview-server": "./src/preview-server.mjs",
+    "./mcp-server": "./src/mcp-server.mjs"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "license": "MIT"
+}

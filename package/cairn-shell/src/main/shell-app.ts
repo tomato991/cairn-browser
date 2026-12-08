@@ -1,20 +1,24 @@
 import { execFile, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import * as electron from "electron";
 import { app, ipcMain, nativeTheme, protocol, session, shell } from "electron";
+import { CockpitBridge } from "./cockpit-bridge.js";
 import { ControlRpcError, ControlServer } from "./control-server.js";
 import { DownloadsManager } from "./downloads-bridge.js";
 import { readStoredThemeChoice, resolveStateDir, ShellPersistence, writeStoredThemeChoice } from "./persistence.js";
-import { installSessionSecurity, sanitizeOriginForLog, shouldEnableProcessPerSite } from "./security.js";
+import { installSessionSecurity, isInternalUiNavigationAllowed, sanitizeOriginForLog, shouldEnableProcessPerSite } from "./security.js";
 import { TabViewManager } from "./tab-views.js";
+import { KeepAliveStateMachine, resolveKeepAlivePolicy, ShellTrayController, type NativeImageLike, type TrayLike, type TrayMenuItemTemplate } from "./tray.js";
 import * as T from "./types.js";
+import * as windowManagerModule from "./window-manager.js";
 import { UI_PARTITION, WindowManager } from "./window-manager.js";
 
 const SHELL_VERSION = process.env.CAIRN_VERSION?.trim() || "1.9.0";
 const QUIT_FLUSH_CAP_MS = 500;
-const INTERNAL_UI_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; object-src 'none'";
+const INTERNAL_UI_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'";
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json; charset=utf-8",
@@ -22,6 +26,7 @@ const MIME_TYPES: Record<string, string> = {
 const FALLBACK_HTML: Record<string, string> = {
   "topbar.html": `<!doctype html><html><head><meta charset="utf-8"><title>Cairn Shell</title></head><body style="margin:0;height:86px;background:#0B0D12;color:#E5E7EB;font-family:sans-serif;display:flex;align-items:center;padding:0 16px;"><span>Cairn Shell</span></body></html>`,
   "overlay.html": `<!doctype html><html><head><meta charset="utf-8"><title>Cairn Overlay</title></head><body style="margin:0;background:transparent;"></body></html>`,
+  "cockpit.html": `<!doctype html><html><head><meta charset="utf-8"><title>Cairn AI Cockpit</title></head><body style="margin:0;background:#0B0D12;color:#E5E7EB;font-family:sans-serif;padding:16px;"><span>AI Cockpit</span></body></html>`,
 };
 
 const resolveThemeChoice = (c: T.ThemeChoice): T.ResolvedTheme =>
@@ -46,14 +51,19 @@ function registerInternalUiProtocol(uiDir: string): void {
   session.fromPartition(UI_PARTITION).protocol.handle("cairn-ui", async (request) => {
     let parsed: URL;
     try { parsed = new URL(request.url); } catch { return new Response("Bad Request", { status: 400 }); }
-    if (parsed.hostname !== "shell") return new Response("Not Found", { status: 404 });
+    if (parsed.protocol !== "cairn-ui:" || parsed.hostname !== "shell") return new Response("Not Found", { status: 404 });
     const rawPath = parsed.pathname.replace(/^\/+/, "");
-    if (!rawPath || rawPath.includes("..") || rawPath.includes("\\")) return new Response("Forbidden", { status: 403 });
+    if (!rawPath || rawPath.includes("..") || rawPath.includes("\\") || rawPath.includes("/") || !isInternalUiNavigationAllowed(parsed.href)) {
+      return new Response("Forbidden", { status: 403 });
+    }
     const targetFile = resolve(resolvedRoot, rawPath);
     if (!targetFile.startsWith(`${resolvedRoot}${sep}`)) return new Response("Forbidden", { status: 403 });
     const cached = cache.get(rawPath);
     if (cached) return new Response(cached.buf as BodyInit, { status: 200, headers: hdr(cached.mime) });
     if (existsSync(targetFile)) {
+      let isFile = false;
+      try { isFile = statSync(targetFile).isFile(); } catch { isFile = false; }
+      if (!isFile) return new Response("Forbidden", { status: 403 });
       const buf = new Uint8Array(await readFile(targetFile));
       const mime = MIME_TYPES[extname(targetFile).toLowerCase()] ?? "application/octet-stream";
       cache.set(rawPath, { buf, mime });
@@ -83,6 +93,9 @@ app.userAgentFallback = cleanUserAgent;
 let controlServer: ControlServer | null = null;
 let persistence: ShellPersistence | null = null;
 let activeTabManager: TabViewManager | null = null;
+let activeCockpitBridge: CockpitBridge | null = null;
+let trayController: ShellTrayController | null = null;
+let keepAliveState: KeepAliveStateMachine | null = null;
 let pendingThemeWrite: Promise<void> = Promise.resolve();
 let isQuitting = false;
 let closingNotified = false;
@@ -114,6 +127,8 @@ async function bootstrap(): Promise<void> {
 
   const store = new ShellPersistence(stateDir);
   persistence = store;
+  const cockpitBridge = new CockpitBridge({ env: process.env });
+  activeCockpitBridge = cockpitBridge;
   let themeChoice: T.ThemeChoice = T.resolveInitialThemeChoice(process.env.CAIRN_THEME, readStoredThemeChoice(stateDir));
   let resolvedTheme: T.ResolvedTheme = resolveThemeChoice(themeChoice);
   let windowManager!: WindowManager;
@@ -127,6 +142,7 @@ async function bootstrap(): Promise<void> {
       activeSpaceId: tabManager.getActiveSpaceId(winId), activeTabId: tabManager.getActiveTabId(winId),
       activeOverlay: tabManager.getActiveOverlay(winId), overlayAnchor: tabManager.getOverlayAnchor(winId),
       windowMaximized: windowManager.isWindowMaximized(winId), fullscreen: windowManager.isWindowFullscreen(winId),
+      cockpitOpen: windowManager.isCockpitOpen(winId),
       canReopenClosedTab: store.canReopenClosedTab(), spaces: tabManager.getSpacesSummary(), tabs: tabManager.getTabsSummary(winId),
       downloads: downloads.list(), bookmarks: store.getBookmarks(), findState: tabManager.getFindState(winId),
     };
@@ -140,11 +156,24 @@ async function bootstrap(): Promise<void> {
   const sockPath = process.env.CAIRN_SHELL_SOCK?.trim();
   const bootUrl = T.parseBootUrl(process.env.CAIRN_BOOT_URL);
   const sessionRestoreEnabled = process.env.CAIRN_SESSION_RESTORE !== "0" && !sockPath && !bootUrl;
+  const keepAlivePolicy = resolveKeepAlivePolicy(process.env, { hasControlSocket: Boolean(sockPath) });
+  const keepAlive = new KeepAliveStateMachine(keepAlivePolicy.enabled);
+  keepAliveState = keepAlive;
 
   windowManager = new WindowManager({
     preloadPath: join(appPath, "preload-ui.cjs"), appPath, getInitialTheme: () => resolvedTheme, getState: getShellState,
-    onWindowClosed: (id) => tabManager.handleWindowClosed(id),
-    onWindowClosing: (_id, remainingBeforeClose) => { if (remainingBeforeClose <= 1) void tabManager.beginQuitAndSaveSession().catch(() => {}); },
+    onWindowClosed: (id) => {
+      cockpitBridge.abortWindow(id);
+      tabManager.handleWindowClosed(id);
+    },
+    onWindowClosing: (_id, remainingBeforeClose) => {
+      if (remainingBeforeClose <= 1) {
+        const savePromise = keepAlive.isKeepingAlive()
+          ? tabManager.saveSessionNow()
+          : tabManager.beginQuitAndSaveSession();
+        void savePromise.catch(() => {});
+      }
+    },
     onWindowStateChanged: emitState,
     onWindowBoundsChanged: () => tabManager.scheduleSessionSave(),
     onWindowFocused: (id) => tabManager.handleWindowFocused(id),
@@ -155,6 +184,42 @@ async function bootstrap(): Promise<void> {
     emitState, emitEvent, sessionPersistenceEnabled: sessionRestoreEnabled,
   });
   activeTabManager = tabManager;
+
+  const showOrReopenWindow = () => {
+    if (windowManager.getWindowCount() > 0) {
+      windowManager.focusWindow();
+    } else {
+      tabManager.newWindowFromUi();
+    }
+    keepAlive.onWindowOpened();
+  };
+  const openNewWindowFromTray = () => {
+    tabManager.newWindowFromUi();
+    keepAlive.onWindowOpened();
+  };
+  if (keepAlivePolicy.enabled) {
+    const electronMod = electron as unknown as {
+      Tray?: new (image: NativeImageLike) => TrayLike;
+      Menu?: { buildFromTemplate: (t: TrayMenuItemTemplate[]) => unknown };
+      nativeImage?: { createFromPath: (p: string) => NativeImageLike };
+    };
+    const resolveIcon = (windowManagerModule as { resolveWindowIconPath?: (p: string) => string | undefined }).resolveWindowIconPath;
+    const iconPath = resolveIcon?.(appPath);
+    if (electronMod.Tray && electronMod.Menu && electronMod.nativeImage) {
+      trayController = new ShellTrayController({
+        Tray: electronMod.Tray,
+        Menu: electronMod.Menu,
+        nativeImage: electronMod.nativeImage,
+        iconPath,
+        stateMachine: keepAlive,
+        onShowOrReopen: showOrReopenWindow,
+        onNewWindow: openNewWindowFromTray,
+        onQuit: () => app.quit(),
+      });
+    } else {
+      keepAlive.disable();
+    }
+  }
 
   const applyTheme = (nextChoice: T.ThemeChoice, nextResolved: T.ResolvedTheme, byUser: boolean) => {
     const start = performance.now();
@@ -214,11 +279,41 @@ async function bootstrap(): Promise<void> {
     "cairn:openDownload": (a) => downloads.openDownload(String(a.id ?? "")),
     "cairn:showDownloadInFolder": (a) => downloads.showDownloadInFolder(String(a.id ?? "")),
     "cairn:windowAction": (a, winId) => { windowManager.windowAction((a.action as T.WindowAction) ?? "minimize", winId); return true; },
+    "cairn:toggleCockpit": (a, winId) => windowManager.toggleCockpit(winId, typeof a.open === "boolean" ? a.open : undefined),
+    "cairn:cockpitStatus": () => cockpitBridge.getStatus(),
+    "cairn:cockpitQuery": async (a, winId) => {
+      const activeTab = tabManager.getActiveTab(winId);
+      const tabs = tabManager.getTabsSummary(winId).filter((t) => winId === undefined || t.windowId === winId);
+      const spaces = tabManager.getSpacesSummary();
+      const activeSpace = spaces.find((s) => s.spaceId === tabManager.getActiveSpaceId(winId)) ?? spaces[0];
+      const res = await cockpitBridge.query(
+        { prompt: typeof a.prompt === "string" ? a.prompt : "", windowId: winId },
+        {
+          windowId: winId,
+          title: activeTab?.title ?? "",
+          url: activeTab?.url ?? "",
+          tabCount: tabs.length,
+          spaceCount: spaces.length,
+          activeSpaceName: activeSpace?.name,
+          activeSpaceStatus: activeSpace?.status,
+          resolvedTheme,
+          tabs: tabs.map((t) => ({ title: t.title, url: t.url, active: t.active })),
+          spaces: spaces.map((s) => ({ name: s.name, isolation: s.isolation, status: s.status, tabCount: s.tabCount })),
+        },
+      );
+      if (res.ok && res.action?.type === "setTheme" && T.isThemeChoice(res.action.theme)) {
+        applyTheme(res.action.theme, resolveThemeChoice(res.action.theme), true);
+      }
+      return res;
+    },
   };
   for (const [ch, fn] of Object.entries(UI_IPC)) {
     ipcMain.handle(ch, async (event, args: Record<string, unknown> = {}) => {
       const url = event.senderFrame?.url ?? "";
-      if (!url.startsWith("cairn-ui://shell/")) throw new Error(`Unauthorized IPC sender: ${url || "<unknown>"}`);
+      const frameAllowed = !event.senderFrame || event.senderFrame === event.sender?.mainFrame;
+      if (!frameAllowed || !isInternalUiNavigationAllowed(url)) {
+        throw new Error(`Unauthorized IPC sender: ${url || "<unknown>"}`);
+      }
       const senderWindowId = windowManager.getWindowIdForWebContents(event.sender);
       return await fn(args ?? {}, senderWindowId);
     });
@@ -253,12 +348,17 @@ async function bootstrap(): Promise<void> {
 }
 
 app.on("window-all-closed", () => {
+  if (keepAliveState?.shouldKeepAliveOnAllWindowsClosed()) return;
   notifyHostUserClosing("window-all-closed");
   app.quit();
 });
 app.on("before-quit", (event) => {
   if (isQuitting) return;
   event.preventDefault(); isQuitting = true;
+  keepAliveState?.requestQuit();
+  activeCockpitBridge?.abortAll();
+  trayController?.destroy();
+  trayController = null;
   const sessionFlush = (activeTabManager?.beginQuitAndSaveSession() ?? Promise.resolve()).catch(() => {});
   if (!signalShutdown) notifyHostUserClosing("window-all-closed");
   const flush = (pendingCloseFlush ?? Promise.resolve()).catch(() => {});
@@ -276,5 +376,13 @@ app.on("before-quit", (event) => {
     app.exit(exitCode);
   });
 });
-for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { signalShutdown = true; app.quit(); });
+for (const sig of ["SIGINT", "SIGTERM"] as const) {
+  process.on(sig, () => {
+    signalShutdown = true;
+    keepAliveState?.requestQuit();
+    trayController?.destroy();
+    trayController = null;
+    app.quit();
+  });
+}
 void bootstrap().catch((err) => { console.error("[cairn-shell] fatal bootstrap error:", err); signalShutdown = true; process.exitCode = 1; app.quit(); });
