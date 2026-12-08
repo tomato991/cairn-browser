@@ -1,7 +1,7 @@
 export type ThemeChoice = "system" | "dark" | "light" | "aurora" | "amber" | "crimson" | "paper";
 export type ResolvedTheme = Exclude<ThemeChoice, "system">;
 export type SpaceStatus = "idle" | "planning" | "acting" | "handoff";
-export type OverlayKind = "none" | "menu" | "spaces" | "downloads" | "bookmarks" | "history" | "find" | "about";
+export type OverlayKind = "none" | "menu" | "spaces" | "downloads" | "bookmarks" | "history" | "find" | "omnibox" | "about";
 export interface AnchorRect { x: number; y: number; width: number; height: number; }
 export interface BookmarkItem { url: string; title: string; createdAt: number; }
 export interface HistoryItem { url: string; title: string; visitedAt: number; }

@@ -1,7 +1,8 @@
 import {
-  type BookmarkItem, type DownloadSummary, type HistoryItem, type OverlayKind,
+  type AnchorRect, type BookmarkItem, type DownloadSummary, type HistoryItem, type OverlayKind,
   type ShellState, type SpaceStatus, type SvgNode, THEMES, WAYSTONE_SVG, el, shellApi, svg,
 } from "./shared";
+import { OMNIBOX_CHANNEL_NAME, type OmniboxChannelMessage, type OmniboxSuggestion } from "./omnibox-rank";
 
 const ICONS: Record<string, readonly SvgNode[]> = {
   newTab: ["M8 3v10M3 8h10"],
@@ -90,6 +91,14 @@ let menuZoomResetBtn: HTMLButtonElement | null = null;
 let menuReopenBtn: HTMLButtonElement | null = null;
 let menuThemeMetaEl: HTMLSpanElement | null = null;
 let menuOrbButtons: HTMLButtonElement[] = [];
+let omniboxCardEl: HTMLDivElement | null = null;
+let omniboxListEl: HTMLDivElement | null = null;
+let omniboxItems: OmniboxSuggestion[] = [];
+let omniboxSelectedIndex = -1;
+let omniboxAnchor: AnchorRect | null = null;
+
+const omniboxChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel(OMNIBOX_CHANNEL_NAME) : null;
+const currentWindowId = (): number => currentState?.windowId ?? 0;
 
 interface DownloadRowRefs {
   root: HTMLDivElement; nameEl: HTMLSpanElement; badgeEl: HTMLSpanElement; barEl: HTMLDivElement;
@@ -100,6 +109,7 @@ const downloadRows = new Map<string, DownloadRowRefs>();
 function resetMountedRefs(): void {
   findCountEl = findInputEl = bookmarksListEl = historyListEl = downloadsListEl = downloadsBadgeEl = null;
   menuZoomResetBtn = menuReopenBtn = menuThemeMetaEl = null;
+  omniboxCardEl = omniboxListEl = null;
   menuOrbButtons = [];
   downloadRows.clear();
 }
@@ -395,6 +405,104 @@ function buildDownloadsPanel(state: ShellState): HTMLElement {
   return card;
 }
 
+function positionOmniboxCard(card: HTMLDivElement, anchor?: AnchorRect | null): void {
+  const winW = window.innerWidth || 1024;
+  const width = anchor
+    ? Math.min(Math.max(anchor.width, 360), Math.max(360, winW - 20))
+    : Math.min(640, Math.max(320, winW - 20));
+  const left = anchor
+    ? Math.max(10, Math.min(anchor.x, Math.max(10, winW - width - 10)))
+    : Math.max(10, Math.round((winW - width) / 2));
+  card.style.left = `${left}px`;
+  card.style.width = `${width}px`;
+}
+
+function selectOmniboxSuggestion(url: string): void {
+  omniboxChannel?.postMessage({ type: "select", windowId: currentWindowId(), url } satisfies OmniboxChannelMessage);
+  const api = shellApi();
+  void api?.navigate(url);
+  void api?.closeOverlay();
+}
+
+function updateOmniboxSelectionDom(): void {
+  if (!omniboxListEl) return;
+  const children = omniboxListEl.children;
+  for (let i = 0; i < children.length; i += 1) {
+    children[i].setAttribute("aria-selected", i === omniboxSelectedIndex ? "true" : "false");
+  }
+}
+
+function renderOmniboxList(): void {
+  if (!omniboxListEl) return;
+  if (omniboxItems.length === 0) {
+    omniboxListEl.replaceChildren(el("div", "omnibox-empty", "No matching bookmarks or history"));
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  omniboxItems.forEach((item, idx) => {
+    const row = el("button", "omnibox-row", undefined, {
+      type: "button",
+      role: "option",
+      "aria-selected": idx === omniboxSelectedIndex ? "true" : "false",
+    });
+    const bookmarked = item.source === "bookmark" || item.source === "both";
+    const icon = svg(ICONS[bookmarked ? "bookmarks" : "history"], 16, "0 0 16 16", "omnibox-row-icon");
+    if (bookmarked) icon.setAttribute("data-bookmarked", "true");
+    const textCol = el("div", "omnibox-row-text");
+    textCol.append(
+      el("span", "omnibox-row-title truncate", item.title || item.host || item.url),
+      el("span", "omnibox-row-url truncate", item.url),
+    );
+    const meta = bookmarked
+      ? el("span", "omnibox-row-badge", "Bookmark")
+      : el("span", "omnibox-row-host truncate", item.host || "History");
+    row.append(icon, textCol, meta);
+    // mousedown prevents topbar blur from collapsing overlayView before navigation dispatches.
+    row.addEventListener("mousedown", (ev) => {
+      ev.preventDefault();
+      selectOmniboxSuggestion(item.url);
+    });
+    row.addEventListener("mouseenter", () => {
+      omniboxSelectedIndex = idx;
+      updateOmniboxSelectionDom();
+      omniboxChannel?.postMessage({ type: "hover", windowId: currentWindowId(), index: idx } satisfies OmniboxChannelMessage);
+    });
+    frag.appendChild(row);
+  });
+  omniboxListEl.replaceChildren(frag);
+}
+
+function buildOmniboxPanel(state: ShellState): HTMLElement {
+  const card = el("div", "overlay-card panel-omnibox", undefined, { role: "listbox", "aria-label": "Omnibox Suggestions" });
+  omniboxCardEl = card;
+  positionOmniboxCard(card, omniboxAnchor ?? state.overlayAnchor);
+  const listEl = el("div", "omnibox-list", undefined, { id: "omnibox-list" });
+  omniboxListEl = listEl;
+  card.appendChild(listEl);
+  renderOmniboxList();
+  omniboxChannel?.postMessage({ type: "sync", windowId: currentWindowId() } satisfies OmniboxChannelMessage);
+  return card;
+}
+
+omniboxChannel?.addEventListener("message", (ev) => {
+  const msg = ev.data as OmniboxChannelMessage | undefined;
+  if (!msg || msg.type !== "state" || (msg.windowId ?? 0) !== currentWindowId()) return;
+  const sameUrls =
+    omniboxItems.length === msg.items.length &&
+    omniboxItems.every((item, idx) => item.url === msg.items[idx]?.url);
+  omniboxAnchor = msg.anchor;
+  omniboxItems = msg.items;
+  omniboxSelectedIndex = msg.selectedIndex;
+  if (mountedKind === "omnibox") {
+    if (omniboxCardEl) positionOmniboxCard(omniboxCardEl, omniboxAnchor);
+    if (sameUrls && omniboxListEl && omniboxListEl.children.length === omniboxItems.length) {
+      updateOmniboxSelectionDom();
+    } else {
+      renderOmniboxList();
+    }
+  }
+});
+
 function buildAboutPanel(state: ShellState): HTMLElement {
   const card = el("div", "overlay-card panel-about", undefined, { role: "dialog", "aria-label": "About Cairn" });
   const titleRow = el("div", "about-title-row");
@@ -425,6 +533,8 @@ function updateMountedPanel(state: ShellState): void {
   } else if (mountedKind === "bookmarks") {
     bookmarksCache = state.bookmarks || [];
     renderBookmarksList();
+  } else if (mountedKind === "omnibox") {
+    if (omniboxCardEl) positionOmniboxCard(omniboxCardEl, omniboxAnchor ?? state.overlayAnchor);
   }
 }
 
@@ -434,7 +544,15 @@ function render(state: ShellState): void {
   const kind = state.activeOverlay || "none";
   backdrop.dataset.scrim = kind === "about" ? "true" : "false";
 
-  if (kind === "none") { mountedKind = "none"; resetMountedRefs(); backdrop.replaceChildren(); return; }
+  if (kind === "none") {
+    mountedKind = "none";
+    omniboxItems = [];
+    omniboxSelectedIndex = -1;
+    omniboxAnchor = null;
+    resetMountedRefs();
+    backdrop.replaceChildren();
+    return;
+  }
   if (mountedKind === kind && backdrop.firstElementChild) { updateMountedPanel(state); return; }
 
   mountedKind = kind;
@@ -442,13 +560,18 @@ function render(state: ShellState): void {
   const builders: Partial<Record<OverlayKind, () => HTMLElement>> = {
     menu: () => buildMenuPanel(state), spaces: () => buildSpacesPanel(state), find: () => buildFindPanel(state),
     bookmarks: () => buildBookmarksPanel(state), history: () => buildHistoryPanel(),
-    downloads: () => buildDownloadsPanel(state), about: () => buildAboutPanel(state),
+    downloads: () => buildDownloadsPanel(state), omnibox: () => buildOmniboxPanel(state), about: () => buildAboutPanel(state),
   };
   const panel = builders[kind]?.();
   backdrop.replaceChildren(...(panel ? [panel] : []));
 }
 
-const dismissOverlay = () => void (currentState?.activeOverlay === "find" ? shellApi()?.stopFindInPage() : shellApi()?.closeOverlay());
+const dismissOverlay = () => {
+  if (currentState?.activeOverlay === "omnibox") {
+    omniboxChannel?.postMessage({ type: "dismiss", windowId: currentWindowId() } satisfies OmniboxChannelMessage);
+  }
+  void (currentState?.activeOverlay === "find" ? shellApi()?.stopFindInPage() : shellApi()?.closeOverlay());
+};
 backdrop.addEventListener("mousedown", (ev) => { if (ev.target === backdrop) dismissOverlay(); });
 window.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.preventDefault(); dismissOverlay(); } });
 
