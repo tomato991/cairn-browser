@@ -15,6 +15,8 @@ import {
   RESOLVED_THEMES,
   THEME_CATALOG,
   THEME_MODES,
+  clearSystemThemeCache,
+  detectSystemTheme,
   environmentTheme,
   isResolvedTheme,
   isThemeMode,
@@ -293,4 +295,51 @@ test("CAIRN_THEME_SWITCH=0 disables automatic restarts", () => {
   assert.equal(themeSwitchEnabled({ CAIRN_THEME_SWITCH: "1" }), true);
   assert.equal(themeSwitchEnabled({ CAIRN_THEME_SWITCH: "0" }), false);
   assert.equal(themeSwitchEnabled({ EGO_THEME_SWITCH: "0" }), false);
+});
+
+test("detectSystemTheme memoizes gsettings calls and skips forks for explicit themes", async () => {
+  const { chmod, mkdir } = await import("node:fs/promises");
+  await withState(async (directory) => {
+    const binDir = join(directory, "bin");
+    await mkdir(binDir, { recursive: true });
+    const countFile = join(directory, "gsettings.count");
+    const fakeGsettings = join(binDir, "gsettings");
+    await writeFile(
+      fakeGsettings,
+      `#!/bin/sh
+echo 1 >> ${JSON.stringify(countFile)}
+echo "org.gnome.desktop.interface color-scheme 'prefer-light'"
+`,
+      "utf8",
+    );
+    await chmod(fakeGsettings, 0o755);
+
+    const env = {
+      ...envFor(directory),
+      PATH: `${binDir}:${process.env.PATH ?? ""}`,
+    };
+    clearSystemThemeCache();
+
+    // Explicit themes never spawn gsettings.
+    assert.equal(resolveTheme("aurora", env), "aurora");
+    assert.equal(resolveTheme("dark", env), "dark");
+    await assert.rejects(readFile(countFile, "utf8"), { code: "ENOENT" });
+
+    // First system probe spawns gsettings once; second hits in-process cache.
+    assert.equal(detectSystemTheme(env), "light");
+    assert.equal(resolveTheme("system", env), "light");
+    assert.equal(detectSystemTheme(env), "light");
+    const callsBeforeWrite = (await readFile(countFile, "utf8"))
+      .trim()
+      .split("\n").length;
+    assert.equal(callsBeforeWrite, 1);
+
+    // Saving preference clears the cache so the next system probe re-reads.
+    await writeThemePreference("system", env);
+    assert.equal(detectSystemTheme(env), "light");
+    const callsAfterWrite = (await readFile(countFile, "utf8"))
+      .trim()
+      .split("\n").length;
+    assert.equal(callsAfterWrite, 2);
+  });
 });

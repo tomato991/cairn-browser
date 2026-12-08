@@ -39,6 +39,7 @@ import {
   openChromeAppWindow,
   preferCft,
   proxyCandidates,
+  resolveBootUrl,
   resolveHeadless,
   resolveProxyArgs,
   resolveShellEngine,
@@ -1429,10 +1430,107 @@ process.on("SIGTERM", () => process.exit(0));
       assert.equal(recordedEnv.GOOGLE_API_KEY, "no");
       assert.equal(recordedEnv.GOOGLE_DEFAULT_CLIENT_ID, "no");
       assert.equal(recordedEnv.GOOGLE_DEFAULT_CLIENT_SECRET, "no");
+      assert.equal(recordedEnv.CAIRN_BOOT_URL, undefined);
     } finally {
       await instance.close();
     }
   } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("resolveBootUrl resolves __home__ and explicit URLs only in headed mode", () => {
+  assert.equal(
+    resolveBootUrl(
+      { CAIRN_BOOT_URL: "__home__" },
+      "aurora",
+      "file:///opt/cairn/assets/home.html",
+      false,
+    ),
+    "file:///opt/cairn/assets/home.html?theme=aurora",
+  );
+  assert.equal(
+    resolveBootUrl({ CAIRN_BOOT_URL: "__home__" }, "dark", "", false),
+    "about:blank",
+  );
+  assert.equal(
+    resolveBootUrl(
+      { CAIRN_BOOT_URL: "https://example.com/path?a=1" },
+      "dark",
+      "file:///opt/cairn/assets/home.html",
+      false,
+    ),
+    "https://example.com/path?a=1",
+  );
+  assert.equal(
+    resolveBootUrl(
+      { CAIRN_BOOT_URL: "__home__" },
+      "dark",
+      "file:///opt/cairn/assets/home.html",
+      true,
+    ),
+    undefined,
+  );
+  assert.equal(
+    resolveBootUrl(
+      { CAIRN_BOOT_URL: "__home__" },
+      "system",
+      "file:///opt/cairn/assets/home.html",
+      false,
+    ),
+    "file:///opt/cairn/assets/home.html",
+  );
+  assert.equal(
+    resolveBootUrl(
+      { CAIRN_BOOT_URL: "javascript:alert(1)" },
+      "dark",
+      "file:///opt/cairn/assets/home.html",
+      false,
+    ),
+    undefined,
+  );
+});
+
+test("detectLocalProxy persists proxy-cache.json and serves warm hits without TCP probes", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-proxy-cache-"));
+  const server = createServer(() => {});
+  let connections = 0;
+  server.on("connection", () => connections++);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = server.address().port;
+  try {
+    const env = {
+      EGO_CHROME_PROXY_CANDIDATES: `127.0.0.1:${port},127.0.0.1:2`,
+    };
+    const first = await detectLocalProxy(env, { cacheDir: dir });
+    assert.equal(first, `http://127.0.0.1:${port}`);
+    assert.equal(connections, 1);
+
+    // Wait briefly for non-blocking proxy-cache.json write, then verify fresh cache hit
+    // works even for a fresh candidate key without hitting TCP when cached.
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    const cacheRaw = JSON.parse(
+      await readFile(join(dir, "proxy-cache.json"), "utf8"),
+    );
+    assert.equal(cacheRaw.proxy, `http://127.0.0.1:${port}`);
+
+    await writeFile(
+      join(dir, "proxy-cache.json"),
+      JSON.stringify({
+        key: `127.0.0.1:3,127.0.0.1:${port}`,
+        proxy: `http://127.0.0.1:${port}`,
+        updatedAt: Date.now(),
+      }),
+      "utf8",
+    );
+    const second = await detectLocalProxy(
+      { EGO_CHROME_PROXY_CANDIDATES: `127.0.0.1:3,127.0.0.1:${port}` },
+      { cacheDir: dir },
+    );
+    assert.equal(second, `http://127.0.0.1:${port}`);
+    assert.equal(connections, 1);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
     await rm(dir, { recursive: true, force: true });
   }
 });

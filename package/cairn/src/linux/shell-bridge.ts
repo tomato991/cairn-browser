@@ -4,7 +4,7 @@ import { createConnection, type Socket } from "node:net";
 import type { ResolvedTheme, ThemeMode } from "./theme.js";
 
 export const MAX_LINE_BYTES = 4 * 1024 * 1024;
-const RETRY_MS = [5, 10, 20, 40, 50];
+const RETRY_MS = [2, 4, 8, 12];
 
 type S<K extends string> = Record<K, string>;
 type B<K extends string> = Record<K, boolean>;
