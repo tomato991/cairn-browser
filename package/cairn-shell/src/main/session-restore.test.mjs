@@ -498,3 +498,66 @@ test("shell-app before-quit preserves non-zero process.exitCode and still runs p
     env: { ...process.env, CAIRN_SHELL_SOCK: "", CAIRN_BOOT_URL: "" },
   });
 });
+
+test("beginQuitAndSaveSession is idempotent, restoreSession falls back when activeTabIndex is filtered, and unfocused window close preserves lazy tabs", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-sr-hardening-"));
+  tempDirs.push(dir);
+  const { wmMod, tvMod, electronStub } = await buildSessionHarness(dir);
+  const { wm, tm, store } = createManagers(wmMod, tvMod, dir);
+
+  // Restore session where win1 has 2 valid tabs + 1 ephemeral tab, and activeTabIndex points to a filtered tab
+  const restoredOk = tm.restoreSession({
+    version: 1,
+    savedAt: Date.now(),
+    activeWindowIndex: 0,
+    windows: [
+      {
+        maximized: false,
+        activeSpaceId: "default",
+        activeTabIndex: 1,
+        tabs: [
+          { url: "https://w1-first.example", title: "W1-First", spaceId: "default", spaceName: "Default", isolation: "shared" },
+          { url: "https://w1-ephemeral.example", title: "Eph", spaceId: "eph", spaceName: "Eph", isolation: "ephemeral" },
+          { url: "https://w1-lazy.example", title: "W1-Lazy", spaceId: "default", spaceName: "Default", isolation: "shared" },
+        ],
+      },
+      {
+        maximized: false,
+        activeSpaceId: "default",
+        activeTabIndex: 0,
+        tabs: [
+          { url: "https://w2-first.example", title: "W2-First", spaceId: "default", spaceName: "Default", isolation: "shared" },
+        ],
+      },
+    ],
+  });
+  assert.equal(restoredOk, true);
+  const wins = wm.getAllWindows();
+  assert.equal(wins.length, 2);
+
+  // w1's first valid tab must be materialized as fallback (since activeTabIndex=1 was skipped), w1-lazy stays lazy
+  const w1Active = tm.getActiveTab(wins[0].windowId);
+  assert.equal(w1Active?.url, "https://w1-first.example");
+  assert.ok(w1Active?.view);
+  const lazyTabBefore = tm.getTabsSummary(wins[0].windowId).find((t) => t.url === "https://w1-lazy.example");
+  assert.ok(lazyTabBefore);
+
+  // Force getActiveWindowId() -> null when closing sibling window 2: must NOT materialize w1-lazy or hijack w1 active tab
+  const viewCountBeforeClose = electronStub.createdViews.length;
+  const origGetActiveWindowId = wm.getActiveWindowId.bind(wm);
+  wm.getActiveWindowId = () => null;
+  wins[1].win.close();
+  wm.getActiveWindowId = origGetActiveWindowId;
+
+  assert.equal(electronStub.createdViews.length, viewCountBeforeClose, "closing sibling with null activeWindowId must not materialize lazy tabs");
+  assert.equal(tm.getActiveTab(wins[0].windowId)?.url, "https://w1-first.example");
+
+  // beginQuitAndSaveSession() must return the exact same cached promise when called concurrently
+  const p1 = tm.beginQuitAndSaveSession();
+  const p2 = tm.beginQuitAndSaveSession();
+  assert.equal(p1, p2);
+  await Promise.all([p1, p2]);
+  await store.flush();
+
+  for (const w of wm.getAllWindows()) w.win.close();
+});

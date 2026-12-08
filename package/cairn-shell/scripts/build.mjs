@@ -11,7 +11,7 @@ const distUiDir = join(distDir, "ui");
 const srcMainDir = join(pkgRoot, "src", "main");
 const srcUiDir = join(pkgRoot, "src", "ui");
 
-async function loadEsbuild() {
+export async function loadEsbuild() {
   const candidates = [];
   if (process.env.CAIRN_ESBUILD_PATH?.trim()) {
     candidates.push(resolve(process.env.CAIRN_ESBUILD_PATH.trim()));
@@ -95,10 +95,12 @@ export async function buildShell() {
     ),
   );
 
-  const uiEntries = ["topbar.ts", "overlay.ts", "pages.ts", "cockpit.ts"];
+  const uiEntries = ["topbar.ts", "overlay.ts", "cockpit.ts"];
   for (const file of uiEntries) {
     const srcPath = join(srcUiDir, file);
-    if (!existsSync(srcPath)) continue;
+    if (!existsSync(srcPath)) {
+      throw new Error(`Missing declared UI entry file: ${srcPath}`);
+    }
     const outName = file.replace(/\.ts$/, ".js");
     await esbuild.build({
       entryPoints: [srcPath],
@@ -112,10 +114,12 @@ export async function buildShell() {
     });
   }
 
-  const staticUiFiles = ["topbar.html", "overlay.html", "pages.html", "cockpit.html", "themes.css", "shared.css"];
+  const staticUiFiles = ["topbar.html", "overlay.html", "cockpit.html", "themes.css", "shared.css"];
   for (const file of staticUiFiles) {
     const srcPath = join(srcUiDir, file);
-    if (!existsSync(srcPath)) continue;
+    if (!existsSync(srcPath)) {
+      throw new Error(`Missing declared static UI file: ${srcPath}`);
+    }
     await copyFile(srcPath, join(distUiDir, file));
   }
 

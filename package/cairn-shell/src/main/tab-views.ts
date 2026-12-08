@@ -49,6 +49,7 @@ export class TabViewManager {
   private readonly configuredSessions = new WeakSet<Electron.Session>();
   private readonly sessionPersistenceEnabled: boolean;
   private quitting = false;
+  private quitSavePromise: Promise<void> | null = null;
   private restoringSession = false;
   private sessionSaveTimer: ReturnType<typeof setTimeout> | null = null;
   private activeSpaceId = "default";
@@ -527,13 +528,16 @@ export class TabViewManager {
     this.overlayByWindow.delete(windowId);
     this.findStateByWindow.delete(windowId);
     const nextActiveWin = this.opts.windowManager.getActiveWindowId();
-    const nextActiveTabId = nextActiveWin !== null ? (this.activeTabByWindow.get(nextActiveWin) ?? null) : null;
-    if (nextActiveTabId && this.tabs.has(nextActiveTabId)) {
-      this.activeTabId = nextActiveTabId;
-      this.activeSpaceId = this.tabs.get(nextActiveTabId)!.spaceId;
+    if (nextActiveWin !== null) {
+      const nextActiveTabId = this.activeTabByWindow.get(nextActiveWin) ?? null;
+      if (nextActiveTabId && this.tabs.has(nextActiveTabId)) {
+        this.activeTabId = nextActiveTabId;
+        this.activeSpaceId = this.tabs.get(nextActiveTabId)!.spaceId;
+      } else if (this.activeTabId && !this.tabs.has(this.activeTabId)) {
+        this.activeTabId = null;
+      }
     } else if (this.activeTabId && !this.tabs.has(this.activeTabId)) {
-      this.activeTabId = this.tabOrder[this.tabOrder.length - 1] ?? null;
-      if (this.activeTabId) this.activateTabInternal(this.activeTabId, false);
+      this.activeTabId = null;
     }
     if (!this.quitting && this.opts.windowManager.getWindowCount() > 0) this.scheduleSessionSave();
     else if (this.opts.windowManager.getWindowCount() === 0) this.clearSessionSaveTimer();
@@ -715,6 +719,8 @@ export class TabViewManager {
           maximized: winData.maximized,
         });
         if (wi === clean.activeWindowIndex) activeRestoredWindowId = managedWin.windowId;
+        let firstRestoredTabId: string | null = null;
+        let activeRestoredInWin = false;
         for (let ti = 0; ti < winData.tabs.length; ti += 1) {
           const tabData = winData.tabs[ti];
           if (!isPersistableIsolation(tabData.isolation)) continue;
@@ -738,8 +744,15 @@ export class TabViewManager {
           };
           this.tabs.set(tabId, record);
           this.tabOrder.push(tabId);
+          if (!firstRestoredTabId) firstRestoredTabId = tabId;
           // Only materialize the active tab per window at startup; inactive tabs stay lazy.
-          if (ti === winData.activeTabIndex) this.activateTabInternal(tabId, false);
+          if (ti === winData.activeTabIndex) {
+            this.activateTabInternal(tabId, false);
+            activeRestoredInWin = true;
+          }
+        }
+        if (!activeRestoredInWin && firstRestoredTabId) {
+          this.activateTabInternal(firstRestoredTabId, false);
         }
         if (this.spaces.has(winData.activeSpaceId)) {
           this.activeSpaceByWindow.set(managedWin.windowId, winData.activeSpaceId);
@@ -767,13 +780,15 @@ export class TabViewManager {
   }
 
   beginQuitAndSaveSession(): Promise<void> {
-    if (this.quitting) return Promise.resolve();
+    if (this.quitSavePromise) return this.quitSavePromise;
     this.quitting = true;
     this.clearSessionSaveTimer();
     if (!this.sessionPersistenceEnabled || this.opts.windowManager.getWindowCount() === 0) {
-      return Promise.resolve();
+      this.quitSavePromise = Promise.resolve();
+      return this.quitSavePromise;
     }
-    return this.opts.persistence.saveSession(this.buildSessionSnapshot()).catch(() => {});
+    this.quitSavePromise = this.opts.persistence.saveSession(this.buildSessionSnapshot()).catch(() => {});
+    return this.quitSavePromise;
   }
 
   private findTab(tabId?: string, targetId?: string): TabRecord | undefined {
