@@ -76,7 +76,7 @@ export async function buildShell() {
     }),
   ]);
 
-  const pureModules = ["types.ts", "persistence.ts", "downloads-bridge.ts", "control-server.ts"];
+  const pureModules = ["types.ts", "persistence.ts", "downloads-bridge.ts", "control-server.ts", "tray.ts"];
   const distLibDir = join(distDir, "lib");
   await mkdir(distLibDir, { recursive: true });
   await Promise.all(
