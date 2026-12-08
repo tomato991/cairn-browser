@@ -165,7 +165,7 @@ function createManagers(wmMod, tvMod, dir, opts = {}) {
   const store = new ShellPersistence(dir);
   let tm;
   const makeState = (windowId) => ({
-    version: "1.9.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+    version: "2.0.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
     windowId, activeSpaceId: tm.getActiveSpaceId(windowId), activeTabId: tm.getActiveTabId(windowId),
     activeOverlay: tm.getActiveOverlay(windowId), overlayAnchor: tm.getOverlayAnchor(windowId),
     windowMaximized: wm.isWindowMaximized(windowId), fullscreen: wm.isWindowFullscreen(windowId),

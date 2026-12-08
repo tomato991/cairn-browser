@@ -3,7 +3,7 @@
 - **Version**: `v2.0.0`
 - **Date**: `2026-12-08`
 - **Branch**: `feat/v2.0-perf-hardening-release`
-- **Status**: `DESIGN_READY / UNVERIFIED`
+- **Status**: `VERIFIED` (`2026-12-08`)
 - **Baseline Commit**: `ca26348` (`main`, post-PR #18)
 - **Immutable Benchmark Harness**: `scratch/bench_v2_perf.mjs` (`SHA-256: b842ce850f68daa10058736b6312718a8dd681d77d878c1434f8090e3c3788ac`)
 
@@ -23,28 +23,28 @@ Deliver Cairn **`v2.0.0`** as a hardened, high-throughput release combining:
 
 ---
 
-## 2. Measured `old` Baseline (`main @ ca26348`, Node `v22.23.5`, `linux-x64`)
+## 2. Verified `old vs new` Performance Results (`bench_v2_perf.mjs`, Node `v22.23.5`, `linux-x64`)
 
-Measured with `node --expose-gc` (1 warmup + 5 timed trials, GC barrier before each timed window):
+Measured with `node --expose-gc` against immutable harness `bench_v2_perf.mjs` (`SHA-256: b842ce850f68daa10058736b6312718a8dd681d77d878c1434f8090e3c3788ac`, 1 warmup + 5 timed trials, GC barrier before each timed window):
 
-| Workload | Ops/Trial | Old Median (ms) | Old p95 (ms) | Old per-op (us) | Old Heap Delta (KB) | Target Architecture |
+| Workload | Old Median | New Median | Speedup | Old Heap Delta | New Heap Delta | Heap Reduction / Notes |
 | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
-| `3d.loadDemoScene_csg` | 1 | 509.7148 | 566.1926 | 509,714.8 | 16,389.41 | AABB broad-phase CSG partition + spatial-hash T-junction weld |
-| `3d.inspect_same_rev_50x` | 50 | 759.0135 | 786.4767 | 15,180.27 | 12,761.00 | `revision`-keyed cached inspect snapshot (>1,000x latency & heap) |
-| `3d.exportGlb_scene_10x` | 10 | 17.1509 | 32.1785 | 1,715.09 | 26,046.72 | `revision`-keyed immutable GLB `Buffer` cache (>1,000x latency & heap) |
-| `3d.exportStl_scene_10x` | 10 | 24.0229 | 24.6999 | 2,402.29 | 15,357.54 | `revision`-keyed immutable STL `Buffer` cache (>1,000x latency & heap) |
-| `3d.exportObj_scene_10x` | 10 | 169.7232 | 184.0271 | 16,972.32 | 33,611.69 | `revision`-keyed immutable OBJ string cache (>1,000x latency & heap) |
-| `3d.exportGlb_fresh_10x` | 10 | 17.7699 | 19.1211 | 1,776.99 | 25,649.97 | Single-pass pre-sized typed arrays + flat vertex write (no intermediate tuples) |
-| `3d.exportObj_fresh_10x` | 10 | 179.4886 | 233.8700 | 17,948.86 | 32,378.22 | Flat chunked string assembly + quantized vertex cache |
-| `3d.http_scene_glb_30x` | 30 | 92.4366 | 96.6278 | 3,081.22 | 13,548.74 | Pre-serialized `Buffer` + `ETag` + `304 Not Modified` |
-| `3d.http_scene_json_30x` | 30 | 486.6614 | 559.6482 | 16,222.05 | 64,250.94 | Pre-serialized JSON `Buffer` + `ETag` + `304 Not Modified` (>25x HTTP, >1,000x server CPU) |
-| `shell.omnibox_rank_2500_300x` | 300 | 498.9945 | 592.5494 | 1,663.32 | 6,147.48 | `WeakMap` precompiled index + 2-char inverted postings + zero-alloc top-K + bounded LRU (>1,000x typing session, >10x cold) |
-| `core.matchPromptInjections_10k` | 10,000 | 12.6497 | 13.5000 | 1.265 | 318.91 | Length guard + single combined prefilter regex + shared frozen empty array (>10x latency, >1,000x heap on clean DOM) |
-| `core.computeLayout2d_500_25x` | 25 | 21.1294 | 21.8516 | 845.18 | 12,579.24 | Hot-loop allocation & style-parsing reduction |
-| `core.buildSnapshotResult_500_50x` | 50 | 55.1343 | 60.8339 | 1,102.69 | 13,828.78 | Single-pass node filtering + reduced transient allocations |
+| `3d.inspect_same_rev_50x` | 759.01 ms | 0.0110 ms | **69,001x** | 12,761 KB | 0.68 KB | **18,766x** lower allocation (`revision`-keyed inspect cache) |
+| `3d.exportObj_scene_10x` | 169.72 ms | 0.0064 ms | **26,519x** | 33,612 KB | 0.68 KB | **49,429x** lower allocation (`revision`-keyed immutable OBJ cache) |
+| `3d.exportStl_scene_10x` | 24.02 ms | 0.0108 ms | **2,224x** | 15,358 KB | 0.68 KB | **22,585x** lower allocation (`revision`-keyed immutable STL cache) |
+| `3d.exportGlb_scene_10x` | 17.15 ms | 0.0095 ms | **1,805x** | 26,047 KB | 0.68 KB | **38,304x** lower allocation (`revision`-keyed immutable GLB cache) |
+| `shell.omnibox_rank_2500_300x` | 498.99 ms | 0.4011 ms | **1,244x** | 6,147 KB | 191.08 KB | **32.2x** lower (`WeakMap` index + 2-char postings + LRU; cold selective `~335x`) |
+| `3d.http_scene_json_30x` | 486.66 ms | 11.25 ms | **43.2x** | 64,251 KB | 1,952 KB | **32.9x** lower + `ETag` / `304 Not Modified` |
+| `3d.loadDemoScene_csg` | 509.71 ms | 19.43 ms | **26.2x** | 16,389 KB | 4,581 KB | **3.6x** lower (pure uncached AABB broad-phase CSG + spatial weld) |
+| `3d.exportObj_fresh_10x` | 179.49 ms | 26.84 ms | **6.7x** | 32,378 KB | 18,479 KB | **1.8x** lower (pure uncached OBJ flat chunked assembly) |
+| `3d.http_scene_glb_30x` | 92.44 ms | 18.05 ms | **5.1x** | 13,549 KB | 2,367 KB | **5.7x** lower (`ETag` / `304 Not Modified` + cached `Buffer`) |
+| `core.buildSnapshotResult_500_50x` | 55.13 ms | 10.85 ms | **5.1x** | 13,829 KB | 5,240 KB | **2.6x** lower (single-pass filter + reduced transient allocs) |
+| `3d.exportGlb_fresh_10x` | 17.77 ms | 5.95 ms | **3.0x** | 25,650 KB | 14,427 KB | **1.8x** lower (pure uncached single-pass GLB typed arrays) |
+| `core.matchPromptInjections_10k` | 12.65 ms | 4.62 ms | **2.7x** | 318.91 KB | 6.71 KB | **47.5x** lower (length guard + single prefilter + shared empty array) |
+| `core.computeLayout2d_500_25x` | 21.13 ms | 9.37 ms | **2.3x** | 12,579 KB | 12,002 KB | Hot-loop allocation & style-parsing reduction |
 
-Additionally, in `plugins/cairn-3d-studio/src/viewer/studio.js`:
-- Convert continuous idle `requestAnimationFrame` loop into **demand-driven dirty-flag rendering** (`0` idle frames/sec when stationary and auto-orbit disabled; full native display refresh rate during pointer drag, zoom, scene update, or active auto-orbit).
+- **WebGL2 3D Studio Idle Rendering (`plugins/cairn-3d-studio/src/viewer/studio.js`)**: Demand-driven dirty-flag `requestAnimationFrame` (`drawCount=1` on frame 1, `idleDrawDelta=0` over 1,000 ms stationary window, vs 60fps spin); verified `VISUAL_PASS`.
+- **Honest RSS Note**: Baseline Electron/Chromium + Node.js resident RSS (`~120–180 MB`) is bounded by OS/V8/Blink binary pages; the `>1,000x` memory wins are verified per-operation heap allocation / GC churn reductions on hot paths.
 
 ---
 
@@ -76,5 +76,5 @@ Hard invariants enforced before merge and release:
 - `package/cairn-shell` main + UI + property tests 100% PASS.
 - `plugins/cairn-3d-studio` + `plugins/cairn` + Prettier exit `0`.
 - `unslop_scan.py --range main...HEAD` exit `0`, `git diff --check` exit `0`, zero emojis.
-- Headless WebGL2 (`cairn_3d_studio_webgl2.png`) and Cockpit (`cairn_cockpit_ui.png`) visual QA `VISUAL_PASS`.
-- Immutable `bench_v2_perf.mjs` (`SHA-256: b842ce85...`) paired `old vs new` proof archived.
+- Headless WebGL2 (`cairn_3d_studio_webgl2.png`, `drawCount=1` on frame 1, `idleDrawDelta=0`) and Cockpit (`cairn_cockpit_ui.png`) visual QA **`VISUAL_PASS`**.
+- Immutable `bench_v2_perf.mjs` (`SHA-256: b842ce850f68daa10058736b6312718a8dd681d77d878c1434f8090e3c3788ac`) paired `old vs new` proof archived.
