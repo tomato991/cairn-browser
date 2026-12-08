@@ -3,13 +3,16 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import * as electron from "electron";
 import { app, ipcMain, nativeTheme, protocol, session, shell } from "electron";
 import { ControlRpcError, ControlServer } from "./control-server.js";
 import { DownloadsManager } from "./downloads-bridge.js";
 import { readStoredThemeChoice, resolveStateDir, ShellPersistence, writeStoredThemeChoice } from "./persistence.js";
 import { installSessionSecurity, sanitizeOriginForLog, shouldEnableProcessPerSite } from "./security.js";
 import { TabViewManager } from "./tab-views.js";
+import { KeepAliveStateMachine, resolveKeepAlivePolicy, ShellTrayController, type NativeImageLike, type TrayLike, type TrayMenuItemTemplate } from "./tray.js";
 import * as T from "./types.js";
+import * as windowManagerModule from "./window-manager.js";
 import { UI_PARTITION, WindowManager } from "./window-manager.js";
 
 const SHELL_VERSION = process.env.CAIRN_VERSION?.trim() || "1.9.0";
@@ -83,6 +86,8 @@ app.userAgentFallback = cleanUserAgent;
 let controlServer: ControlServer | null = null;
 let persistence: ShellPersistence | null = null;
 let activeTabManager: TabViewManager | null = null;
+let trayController: ShellTrayController | null = null;
+let keepAliveState: KeepAliveStateMachine | null = null;
 let pendingThemeWrite: Promise<void> = Promise.resolve();
 let isQuitting = false;
 let closingNotified = false;
@@ -140,11 +145,21 @@ async function bootstrap(): Promise<void> {
   const sockPath = process.env.CAIRN_SHELL_SOCK?.trim();
   const bootUrl = T.parseBootUrl(process.env.CAIRN_BOOT_URL);
   const sessionRestoreEnabled = process.env.CAIRN_SESSION_RESTORE !== "0" && !sockPath && !bootUrl;
+  const keepAlivePolicy = resolveKeepAlivePolicy(process.env, { hasControlSocket: Boolean(sockPath) });
+  const keepAlive = new KeepAliveStateMachine(keepAlivePolicy.enabled);
+  keepAliveState = keepAlive;
 
   windowManager = new WindowManager({
     preloadPath: join(appPath, "preload-ui.cjs"), appPath, getInitialTheme: () => resolvedTheme, getState: getShellState,
     onWindowClosed: (id) => tabManager.handleWindowClosed(id),
-    onWindowClosing: (_id, remainingBeforeClose) => { if (remainingBeforeClose <= 1) void tabManager.beginQuitAndSaveSession().catch(() => {}); },
+    onWindowClosing: (_id, remainingBeforeClose) => {
+      if (remainingBeforeClose <= 1) {
+        const savePromise = keepAlive.isKeepingAlive()
+          ? tabManager.saveSessionNow()
+          : tabManager.beginQuitAndSaveSession();
+        void savePromise.catch(() => {});
+      }
+    },
     onWindowStateChanged: emitState,
     onWindowBoundsChanged: () => tabManager.scheduleSessionSave(),
     onWindowFocused: (id) => tabManager.handleWindowFocused(id),
@@ -155,6 +170,42 @@ async function bootstrap(): Promise<void> {
     emitState, emitEvent, sessionPersistenceEnabled: sessionRestoreEnabled,
   });
   activeTabManager = tabManager;
+
+  const showOrReopenWindow = () => {
+    if (windowManager.getWindowCount() > 0) {
+      windowManager.focusWindow();
+    } else {
+      tabManager.newWindowFromUi();
+    }
+    keepAlive.onWindowOpened();
+  };
+  const openNewWindowFromTray = () => {
+    tabManager.newWindowFromUi();
+    keepAlive.onWindowOpened();
+  };
+  if (keepAlivePolicy.enabled) {
+    const electronMod = electron as unknown as {
+      Tray?: new (image: NativeImageLike) => TrayLike;
+      Menu?: { buildFromTemplate: (t: TrayMenuItemTemplate[]) => unknown };
+      nativeImage?: { createFromPath: (p: string) => NativeImageLike };
+    };
+    const resolveIcon = (windowManagerModule as { resolveWindowIconPath?: (p: string) => string | undefined }).resolveWindowIconPath;
+    const iconPath = resolveIcon?.(appPath);
+    if (electronMod.Tray && electronMod.Menu && electronMod.nativeImage) {
+      trayController = new ShellTrayController({
+        Tray: electronMod.Tray,
+        Menu: electronMod.Menu,
+        nativeImage: electronMod.nativeImage,
+        iconPath,
+        stateMachine: keepAlive,
+        onShowOrReopen: showOrReopenWindow,
+        onNewWindow: openNewWindowFromTray,
+        onQuit: () => app.quit(),
+      });
+    } else {
+      keepAlive.disable();
+    }
+  }
 
   const applyTheme = (nextChoice: T.ThemeChoice, nextResolved: T.ResolvedTheme, byUser: boolean) => {
     const start = performance.now();
@@ -253,12 +304,16 @@ async function bootstrap(): Promise<void> {
 }
 
 app.on("window-all-closed", () => {
+  if (keepAliveState?.shouldKeepAliveOnAllWindowsClosed()) return;
   notifyHostUserClosing("window-all-closed");
   app.quit();
 });
 app.on("before-quit", (event) => {
   if (isQuitting) return;
   event.preventDefault(); isQuitting = true;
+  keepAliveState?.requestQuit();
+  trayController?.destroy();
+  trayController = null;
   const sessionFlush = (activeTabManager?.beginQuitAndSaveSession() ?? Promise.resolve()).catch(() => {});
   if (!signalShutdown) notifyHostUserClosing("window-all-closed");
   const flush = (pendingCloseFlush ?? Promise.resolve()).catch(() => {});
@@ -276,5 +331,13 @@ app.on("before-quit", (event) => {
     app.exit(exitCode);
   });
 });
-for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { signalShutdown = true; app.quit(); });
+for (const sig of ["SIGINT", "SIGTERM"] as const) {
+  process.on(sig, () => {
+    signalShutdown = true;
+    keepAliveState?.requestQuit();
+    trayController?.destroy();
+    trayController = null;
+    app.quit();
+  });
+}
 void bootstrap().catch((err) => { console.error("[cairn-shell] fatal bootstrap error:", err); signalShutdown = true; process.exitCode = 1; app.quit(); });

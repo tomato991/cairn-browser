@@ -751,6 +751,14 @@ export class TabViewManager {
     return true;
   }
 
+  saveSessionNow(): Promise<void> {
+    this.clearSessionSaveTimer();
+    if (this.quitting || !this.sessionPersistenceEnabled || this.opts.windowManager.getWindowCount() === 0) {
+      return Promise.resolve();
+    }
+    return this.opts.persistence.saveSession(this.buildSessionSnapshot()).catch(() => {});
+  }
+
   beginQuitAndSaveSession(): Promise<void> {
     if (this.quitting) return Promise.resolve();
     this.quitting = true;
