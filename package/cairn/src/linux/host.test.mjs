@@ -2396,3 +2396,104 @@ test("openWindow in native shell mode reuses initial shell window unless newWind
   assert.equal(createTabCalls[1].newWindow, true);
   await host.shutdownCleanup(true);
 });
+
+test("openWindow adopts pre-warmed native shell boot tab without calling createTab", async () => {
+  const home = homeUrl();
+  const calls = [];
+  const evalCalls = [];
+  const preWarmedTarget = {
+    targetId: "boot-target-1",
+    type: "page",
+    browserContextId: "ctx-default",
+    url: `${home}?theme=dark`,
+  };
+  const fakeBridge = {
+    isConnected: () => true,
+    onEvent: () => () => {},
+    close() {},
+    async getState() {
+      return {
+        tabs: [
+          {
+            tabId: "boot-tab-1",
+            spaceId: "default",
+            url: `${home}?theme=dark`,
+          },
+        ],
+      };
+    },
+    async createTab(params) {
+      calls.push({ method: "createTab", params });
+      return {
+        tabId: "unexpected-tab",
+        correlationId: "corr-unexpected",
+        windowId: 1,
+        partition: "persist:cairn-default",
+      };
+    },
+    async bindTarget(params) {
+      calls.push({ method: "bindTarget", params });
+      return { ok: true };
+    },
+    async setSpaceState() {
+      return { ok: true };
+    },
+    async activateTab(params) {
+      calls.push({ method: "activateTab", params });
+      return { activated: true };
+    },
+    async focusWindow(params) {
+      calls.push({ method: "focusWindow", params });
+      return { focused: true };
+    },
+  };
+  const chrome = {
+    headless: false,
+    shellMode: "native",
+    bridge: {
+      async call(method, params) {
+        if (method === "Target.getTargets") {
+          return { targetInfos: [preWarmedTarget] };
+        }
+        if (method === "Target.attachToTarget") {
+          return { sessionId: "session-boot-1" };
+        }
+        if (method === "Runtime.evaluate") {
+          evalCalls.push(params);
+        }
+        return {};
+      },
+    },
+    async close() {},
+  };
+  const host = new LinuxHost(chrome, "", { shellBridge: fakeBridge });
+  const socket = new EventEmitter();
+  socket.write = () => {};
+  socket.destroyed = false;
+  const client = host.add(socket);
+
+  const opened = await host.enqueue(client, {
+    method: "openWindow",
+    spaceId: null,
+    args: [{ theme: "dark" }],
+  });
+
+  assert.equal(opened.targetId, "boot-target-1");
+  assert.ok(opened.url.startsWith(`${home}?`));
+  assert.equal(
+    calls.filter((c) => c.method === "createTab").length,
+    0,
+    "should adopt pre-warmed tab instead of calling createTab",
+  );
+  assert.deepEqual(calls.find((c) => c.method === "bindTarget")?.params, {
+    tabId: "boot-tab-1",
+    targetId: "boot-target-1",
+  });
+  assert.deepEqual(calls.find((c) => c.method === "activateTab")?.params, {
+    tabId: "boot-tab-1",
+    targetId: "boot-target-1",
+  });
+  assert.ok(calls.some((c) => c.method === "focusWindow"));
+  assert.ok(evalCalls.length >= 1);
+  await host.shutdownCleanup(true);
+});

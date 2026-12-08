@@ -39,6 +39,7 @@ import {
   openChromeAppWindow,
   preferCft,
   proxyCandidates,
+  resolveBootUrl,
   resolveHeadless,
   resolveProxyArgs,
   resolveShellEngine,
@@ -1429,10 +1430,54 @@ process.on("SIGTERM", () => process.exit(0));
       assert.equal(recordedEnv.GOOGLE_API_KEY, "no");
       assert.equal(recordedEnv.GOOGLE_DEFAULT_CLIENT_ID, "no");
       assert.equal(recordedEnv.GOOGLE_DEFAULT_CLIENT_SECRET, "no");
+      assert.equal(recordedEnv.CAIRN_BOOT_URL, undefined);
     } finally {
       await instance.close();
     }
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("resolveBootUrl resolves __home__ and explicit URLs only in headed mode", () => {
+  assert.equal(
+    resolveBootUrl(
+      { CAIRN_BOOT_URL: "__home__" },
+      "aurora",
+      "file:///opt/cairn/assets/home.html",
+      false,
+    ),
+    "file:///opt/cairn/assets/home.html?theme=aurora",
+  );
+  assert.equal(
+    resolveBootUrl({ CAIRN_BOOT_URL: "__home__" }, "dark", "", false),
+    "about:blank",
+  );
+  assert.equal(
+    resolveBootUrl(
+      { CAIRN_BOOT_URL: "https://example.com/path?a=1" },
+      "dark",
+      "file:///opt/cairn/assets/home.html",
+      false,
+    ),
+    "https://example.com/path?a=1",
+  );
+  assert.equal(
+    resolveBootUrl(
+      { CAIRN_BOOT_URL: "__home__" },
+      "dark",
+      "file:///opt/cairn/assets/home.html",
+      true,
+    ),
+    undefined,
+  );
+  assert.equal(
+    resolveBootUrl(
+      { CAIRN_BOOT_URL: "javascript:alert(1)" },
+      "dark",
+      "file:///opt/cairn/assets/home.html",
+      false,
+    ),
+    undefined,
+  );
 });

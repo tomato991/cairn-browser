@@ -1,6 +1,10 @@
 #define _POSIX_C_SOURCE 200809L
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC optimize("Os")
+#endif
 
 #include <errno.h>
+#include <fcntl.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,6 +13,8 @@
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/un.h>
+#include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifndef CAIRN_HOST_VERSION
@@ -249,6 +255,23 @@ static bool any_env_set(const char *list, const char *eq_val) {
   return false;
 }
 
+static bool is_boot_url_candidate(const char *url, size_t url_len) {
+  static const char prefixes[] = "http://\0https://\0file://\0about:\0";
+  for (const char *p = prefixes; *p; p += strlen(p) + 1) {
+    size_t plen = strlen(p);
+    if (url_len < plen) continue;
+    size_t i = 0;
+    while (i < plen) {
+      char cs = url[i];
+      if (cs >= 'A' && cs <= 'Z') cs += 'a' - 'A';
+      if (cs != p[i]) break;
+      i++;
+    }
+    if (i == plen) return true;
+  }
+  return false;
+}
+
 static bool has_fallback_env(void) {
   static const char non_empty_vars[] =
       "CAIRN_THEME\0EGO_THEME\0EGO_CHROME_BIN\0CAIRN_CHROME_BIN\0"
@@ -260,7 +283,27 @@ static bool has_fallback_env(void) {
          (!non_empty_env("DISPLAY") && !non_empty_env("WAYLAND_DISPLAY"));
 }
 
-static bool resolve_socket_path(char *sock_out, size_t sock_cap) {
+static bool mkdir_p_0700(char *path) {
+  for (char *p = path + 1; *p; p++) {
+    if (*p == '/') {
+      *p = '\0';
+      if (mkdir(path, 0700) != 0 && errno != EEXIST) {
+        *p = '/';
+        return false;
+      }
+      *p = '/';
+    }
+  }
+  return mkdir(path, 0700) == 0 || errno == EEXIST;
+}
+
+static bool validate_host_dir(const char *dir) {
+  struct stat st;
+  return lstat(dir, &st) == 0 && S_ISDIR(st.st_mode) &&
+         st.st_uid == getuid() && (st.st_mode & 0077) == 0;
+}
+
+static bool compute_host_dir(char *dir_out, size_t dir_cap) {
   char root_buf[512];
   const char *root = env2("CAIRN_LINUX_STATE_DIR", "EGO_LINUX_STATE_DIR");
   if (!root) {
@@ -272,18 +315,48 @@ static bool resolve_socket_path(char *sock_out, size_t sock_cap) {
     if (n < 0 || (size_t)n >= sizeof(root_buf)) return false;
     root = root_buf;
   }
+  int dn = snprintf(dir_out, dir_cap, "%s/7a07dcbada7a", root);
+  return dn > 0 && dn < 94 && (size_t)dn < dir_cap;
+}
 
-  int dn = snprintf(sock_out, sock_cap, "%s/7a07dcbada7a", root);
-  if (dn < 0 || dn >= 94 || (size_t)(dn + 11) > sock_cap) return false;
-
-  struct stat st;
-  if (lstat(sock_out, &st) != 0) return false;
-  if (!S_ISDIR(st.st_mode) || st.st_uid != getuid() || (st.st_mode & 0077) != 0) {
-    return false;
+static bool resolve_host_js(char *out, size_t cap, const char *cli_js) {
+  const char *explicit_host = non_empty_env("CAIRN_HOST_ENTRY");
+  if (explicit_host) {
+    size_t n = strlen(explicit_host);
+    if (n >= cap) return false;
+    memcpy(out, explicit_host, n + 1);
+  } else {
+    size_t len = strlen(cli_js);
+    if (len < 8 || len >= cap || strcmp(cli_js + len - 8, "index.js") != 0 ||
+        (len > 8 && cli_js[len - 9] != '/')) {
+      return false;
+    }
+    memcpy(out, cli_js, len - 8);
+    memcpy(out + len - 8, "host.js", 8);
   }
+  return access(out, R_OK) == 0;
+}
 
-  memcpy(sock_out + dn, "/host.sock", 11);
-  return true;
+static long long monotonic_ms(void) {
+  struct timespec ts;
+  return clock_gettime(CLOCK_MONOTONIC, &ts) == 0
+             ? (long long)ts.tv_sec * 1000LL + ts.tv_nsec / 1000000L
+             : 0;
+}
+
+static int try_connect_unix(const struct sockaddr_un *addr, int *err_out) {
+  int s = socket(AF_UNIX, SOCK_STREAM, 0);
+  if (s < 0) {
+    *err_out = errno;
+    return -1;
+  }
+  if (connect(s, (const struct sockaddr *)addr, sizeof(*addr)) == 0) {
+    *err_out = 0;
+    return s;
+  }
+  *err_out = errno;
+  close(s);
+  return -1;
 }
 
 static const char *read_rpc_reply(int fd, line_reader *r, char *line,
@@ -316,6 +389,7 @@ int main(int argc, char **argv) {
   if ((!is_open && !is_theme) || has_fallback_env()) goto fb;
 
   bool new_window = false;
+  bool force_native = false;
   const char *mode_str = NULL;
   const char *url = NULL;
   size_t url_len = 0;
@@ -330,6 +404,12 @@ int main(int argc, char **argv) {
         mode_str = "app";
       } else if (strcmp(arg, "--new-window") == 0) {
         new_window = true;
+      } else if (strcmp(arg, "--engine=native") == 0) {
+        force_native = true;
+      } else if (strcmp(arg, "--engine") == 0 && i + 1 < argc &&
+                 strcmp(argv[i + 1], "native") == 0) {
+        force_native = true;
+        i++;
       } else if (arg[0] == '-') {
         goto fb;
       } else {
@@ -353,24 +433,115 @@ int main(int argc, char **argv) {
     }
   }
 
-  char sock_path[128];
-  if (!resolve_socket_path(sock_path, sizeof(sock_path))) goto fb;
-
-  fd = socket(AF_UNIX, SOCK_STREAM, 0);
-  if (fd < 0) goto fb;
-
-  struct timeval tv = {.tv_sec = is_theme ? 15 : 1,
-                       .tv_usec = is_theme ? 0 : 500000};
-  if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) != 0 ||
-      setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv)) != 0) {
-    goto fb;
-  }
+  char host_dir[96];
+  if (!compute_host_dir(host_dir, sizeof(host_dir))) goto fb;
 
   struct sockaddr_un addr;
   memset(&addr, 0, sizeof(addr));
   addr.sun_family = AF_UNIX;
-  memcpy(addr.sun_path, sock_path, strlen(sock_path) + 1);
-  if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) goto fb;
+  snprintf(addr.sun_path, sizeof(addr.sun_path), "%s/host.sock", host_dir);
+
+  bool cold_started = false;
+  int conn_err = ENOENT;
+  if (validate_host_dir(host_dir)) {
+    fd = try_connect_unix(&addr, &conn_err);
+  }
+
+  if (fd < 0) {
+    if (!is_open || (conn_err != ENOENT && conn_err != ECONNREFUSED)) goto fb;
+
+    const char *node_bin = non_empty_env("CAIRN_NODE_BIN");
+    if (!node_bin) node_bin = "/opt/cairn/node/bin/node";
+    const char *cli_js = non_empty_env("CAIRN_CLI_JS");
+    if (!cli_js) cli_js = "/opt/cairn/lib/out/index.js";
+
+    char host_js[4096];
+    if (!resolve_host_js(host_js, sizeof(host_js), cli_js) ||
+        access(node_bin, X_OK) != 0 ||
+        (!validate_host_dir(host_dir) &&
+         (!mkdir_p_0700(host_dir) || !validate_host_dir(host_dir)))) {
+      goto fb;
+    }
+
+    if (conn_err == ECONNREFUSED) {
+      struct stat sst;
+      if (lstat(addr.sun_path, &sst) == 0) {
+        if (!S_ISSOCK(sst.st_mode) || sst.st_uid != getuid() ||
+            (unlink(addr.sun_path) != 0 && errno != ENOENT)) {
+          goto fb;
+        }
+      }
+    }
+
+    char boot_url_buf[2056];
+    const char *boot_url = NULL;
+    if (!url) {
+      boot_url = "__home__";
+    } else if (is_boot_url_candidate(url, url_len) &&
+               url_len < sizeof(boot_url_buf)) {
+      memcpy(boot_url_buf, url, url_len);
+      boot_url_buf[url_len] = '\0';
+      boot_url = boot_url_buf;
+    }
+
+    pid_t pid = fork();
+    if (pid < 0) goto fb;
+    if (pid == 0) {
+      setsid();
+      int devnull = open("/dev/null", O_RDWR);
+      if (devnull >= 0) {
+        dup2(devnull, STDIN_FILENO);
+        dup2(devnull, STDOUT_FILENO);
+        dup2(devnull, STDERR_FILENO);
+        if (devnull > STDERR_FILENO) close(devnull);
+      }
+      char log_path[160];
+      snprintf(log_path, sizeof(log_path), "%s/startup.log", host_dir);
+      int log_fd = open(log_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+      if (log_fd >= 0) {
+        dup2(log_fd, STDERR_FILENO);
+        if (log_fd > STDERR_FILENO) close(log_fd);
+      }
+      unsetenv("DESKTOP_STARTUP_ID");
+      if (boot_url) setenv("CAIRN_BOOT_URL", boot_url, 1);
+      else unsetenv("CAIRN_BOOT_URL");
+      if (force_native) setenv("CAIRN_SHELL", "native", 1);
+      char *child_argv[4] = {(char *)node_bin, host_js, host_dir, NULL};
+      execv(node_bin, child_argv);
+      _exit(127);
+    }
+
+    static const unsigned char backoff_ms[] = {4, 4, 8, 8, 12, 15};
+    const long long start_ms = monotonic_ms();
+    for (size_t attempt = 0;; attempt++) {
+      fd = try_connect_unix(&addr, &conn_err);
+      if (fd >= 0) {
+        cold_started = true;
+        break;
+      }
+      if (conn_err != ENOENT && conn_err != ECONNREFUSED && conn_err != EINTR) {
+        goto fb;
+      }
+      int child_st = 0;
+      pid_t w = waitpid(pid, &child_st, WNOHANG);
+      if (w == pid || (w < 0 && errno != EINTR)) goto fb;
+      long long elapsed = monotonic_ms() - start_ms;
+      if (elapsed >= 6000) goto fb;
+      long long remaining = 6000 - elapsed;
+      int wait_ms = backoff_ms[attempt < 6 ? attempt : 5];
+      if ((long long)wait_ms > remaining) wait_ms = (int)remaining;
+      struct timespec req = {.tv_sec = 0, .tv_nsec = (long)wait_ms * 1000000L};
+      while (nanosleep(&req, &req) != 0 && errno == EINTR) {
+      }
+    }
+  }
+
+  struct timeval tv = {.tv_sec = (is_theme || cold_started) ? 15 : 1,
+                       .tv_usec = (is_theme || cold_started) ? 0 : 500000};
+  if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) != 0 ||
+      setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv)) != 0) {
+    goto fb;
+  }
 
   static const char hello_req[] =
       "{\"id\":1,\"method\":\"hello\",\"spaceId\":null,\"args\":[]}\n";

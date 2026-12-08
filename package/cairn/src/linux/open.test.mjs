@@ -589,7 +589,7 @@ test("cairn open rejects --browser + --app conflict even with --new-window", asy
 test("native binaries and baked cairn-128.argb icon are built cleanly", async () => {
   const fastStat = await stat(fastOpenBin);
   assert.ok(fastStat.isFile());
-  assert.ok(fastStat.size < 15360, `expected <15KB, got ${fastStat.size}`);
+  assert.ok(fastStat.size < 20480, `expected <20KB, got ${fastStat.size}`);
   assert.ok((fastStat.mode & 0o111) !== 0);
 
   const helperStat = await stat(x11HelperBin);
@@ -761,4 +761,90 @@ test("cairn open validates --engine flag values", async () => {
   });
   assert.equal(code, 2);
   assert.match(stderr, /\[--engine=native\|chrome\]/);
+});
+
+test("cairn-fast-open cold-starts host.js directly with CAIRN_BOOT_URL and --engine=native", async () => {
+  const work = await mkdtemp(join(tmpdir(), "cairn-fast-cold-"));
+  const indexScript = join(work, "index.js");
+  const hostScript = join(work, "host.js");
+  const envLog = join(work, "host-env.json");
+  await writeFile(join(work, "package.json"), '{"type":"module"}\n', "utf8");
+  await writeFile(
+    indexScript,
+    'process.stdout.write("FB:" + JSON.stringify(process.argv.slice(2)) + "\\n");\n',
+    "utf8",
+  );
+  await writeFile(
+    hostScript,
+    `import { createServer } from "node:net";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+const dir = process.argv[2];
+writeFileSync(${JSON.stringify(envLog)}, JSON.stringify({
+  bootUrl: process.env.CAIRN_BOOT_URL ?? null,
+  shell: process.env.CAIRN_SHELL ?? null,
+  dir,
+}));
+const server = createServer((conn) => {
+  let buf = "";
+  conn.setEncoding("utf8");
+  conn.on("data", (chunk) => {
+    buf += chunk;
+    let idx;
+    while ((idx = buf.indexOf("\\n")) >= 0) {
+      const msg = JSON.parse(buf.slice(0, idx));
+      buf = buf.slice(idx + 1);
+      if (msg.method === "hello") {
+        conn.write(JSON.stringify({ id: msg.id, result: { instanceId: "cold-1", hostVersion: ${JSON.stringify(HOST_VERSION)}, headless: false } }) + "\\n");
+      } else if (msg.method === "openWindow") {
+        conn.write(JSON.stringify({ id: msg.id, result: { url: msg.args[0]?.url || "file:///home.html", headless: false, mode: "browser" } }) + "\\n");
+        setTimeout(() => process.exit(0), 20);
+      }
+    }
+  });
+});
+server.listen(join(dir, "host.sock"));
+`,
+    "utf8",
+  );
+
+  try {
+    const state1 = join(work, "state-home");
+    const res1 = await execFileAsync(fastOpenBin, ["open", "--engine=native"], {
+      env: {
+        PATH: process.env.PATH ?? "",
+        DISPLAY: ":99",
+        CAIRN_LINUX_STATE_DIR: state1,
+        CAIRN_NODE_BIN: process.execPath,
+        CAIRN_CLI_JS: indexScript,
+      },
+    });
+    assert.equal(res1.stderr, "");
+    assert.equal(res1.stdout, "Opened file:///home.html\n");
+    const recorded1 = JSON.parse(await readFile(envLog, "utf8"));
+    assert.equal(recorded1.bootUrl, "__home__");
+    assert.equal(recorded1.shell, "native");
+    assert.equal(recorded1.dir, join(state1, "7a07dcbada7a"));
+
+    const state2 = join(work, "state-url");
+    const res2 = await execFileAsync(
+      fastOpenBin,
+      ["open", "https://example.com/boot"],
+      {
+        env: {
+          PATH: process.env.PATH ?? "",
+          DISPLAY: ":99",
+          CAIRN_LINUX_STATE_DIR: state2,
+          CAIRN_NODE_BIN: process.execPath,
+          CAIRN_CLI_JS: indexScript,
+        },
+      },
+    );
+    assert.equal(res2.stderr, "");
+    assert.equal(res2.stdout, "Opened https://example.com/boot\n");
+    const recorded2 = JSON.parse(await readFile(envLog, "utf8"));
+    assert.equal(recorded2.bootUrl, "https://example.com/boot");
+  } finally {
+    await rm(work, { recursive: true, force: true }).catch(() => {});
+  }
 });

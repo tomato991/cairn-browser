@@ -648,6 +648,7 @@ export interface LinuxHostOptions {
   readProcFile?: ProcFileReader;
   now?: () => number;
   shellBridge?: ShellControlBridge;
+  locks?: AccountLocks;
 }
 
 type HandoffWaitResult =
@@ -967,7 +968,7 @@ export class LinuxHost {
       this.cookieStore = new CookieBundleStore(stateDir);
       this.storageBundles = new StorageStateBundleStore(stateDir);
       this.spaceAuthStore = new SpaceAuthStore(stateDir);
-      this.locks = new AccountLocks(stateDir);
+      this.locks = options.locks ?? new AccountLocks(stateDir);
       this.workspaceLocks = new WorkspaceLocks(stateDir, this.instanceId);
       this.downloadRoot = joinPath(stateDir, "downloads");
       if (this.policy.audit.enabled)
@@ -2252,6 +2253,113 @@ export class LinuxHost {
     }
 
     await this.enforceQuota(space.id, "tabs");
+    if (
+      this.chrome.shellMode === "native" &&
+      !payload.newWindow &&
+      space.isolation === "shared" &&
+      attachablePages.length === 0
+    ) {
+      const shellBridge = await this.getShellBridge();
+      const shellState = shellBridge?.isConnected()
+        ? await shellBridge.getState?.().catch(() => undefined)
+        : undefined;
+      if (shellBridge?.isConnected() && shellState?.tabs?.length === 1) {
+        const bootTab = shellState.tabs[0];
+        const matchesBootUrl = (candidate: unknown): boolean => {
+          if (typeof candidate !== "string" || !candidate) return false;
+          if (!normalizedUrl) {
+            return bundledHome
+              ? isBundledHomeUrl(candidate, homeBase)
+              : candidate === "about:blank";
+          }
+          if (candidate === normalizedUrl) return true;
+          try {
+            return new URL(candidate).href === new URL(normalizedUrl).href;
+          } catch {
+            return false;
+          }
+        };
+        if (
+          bootTab?.tabId &&
+          !this.targetIdByTabId.has(bootTab.tabId) &&
+          matchesBootUrl(bootTab.url)
+        ) {
+          const findCandidate = () => {
+            const unowned = [...this.targets.values()].filter(
+              (info: any) =>
+                info?.type === "page" &&
+                info?.targetId &&
+                !this.isQuarantinedTargetInfo(info) &&
+                !this.tabOwner.has(info.targetId),
+            );
+            return (
+              (bootTab.targetId
+                ? unowned.find(
+                    (info: any) => info.targetId === bootTab.targetId,
+                  )
+                : undefined) ??
+              unowned.find((info: any) => matchesBootUrl(info.url)) ??
+              (unowned.length === 1 ? unowned[0] : undefined)
+            );
+          };
+          let matchedInfo = findCandidate();
+          if (!matchedInfo) {
+            const refreshed = await this.chrome.bridge
+              .call("Target.getTargets", {})
+              .catch(() => undefined);
+            for (const info of refreshed?.targetInfos ?? []) {
+              if (this.isQuarantinedTargetInfo(info)) continue;
+              if (info?.targetId) {
+                this.targets.set(info.targetId, info);
+                this.targetChrome.set(info.targetId, this.currentChromeId);
+              }
+            }
+            matchedInfo = findCandidate();
+          }
+          if (matchedInfo?.targetId) {
+            const targetId = String(matchedInfo.targetId);
+            this.tabOwner.set(targetId, space.id);
+            this.active.set(space.id, targetId);
+            this.touchTab(targetId);
+            this.noteTarget(matchedInfo);
+            this.tabIdByTargetId.set(targetId, bootTab.tabId);
+            this.targetIdByTabId.set(bootTab.tabId, targetId);
+            await shellBridge.bindTarget({ tabId: bootTab.tabId, targetId });
+            const sessionId = await this.attachAx(targetId).catch(
+              () => undefined,
+            );
+            if (!normalizedUrl && bundledHome && sessionId) {
+              const quoted = JSON.stringify(target);
+              await this.chrome.bridge
+                .call(
+                  "Runtime.evaluate",
+                  {
+                    expression: `history.replaceState(null, "", ${quoted}); window.dispatchEvent(new CustomEvent("cairn-refresh-telemetry", { detail: { url: ${quoted} } }));`,
+                  },
+                  sessionId,
+                )
+                .catch(() => {});
+            }
+            await shellBridge
+              .activateTab({ targetId, tabId: bootTab.tabId })
+              .catch(() => {});
+            await shellBridge
+              .focusWindow({ ...(sid !== "-" ? { startupId: sid } : {}) })
+              .catch(() => {});
+            this.persistSoon();
+            console.error(
+              `[cairn-host] openWindow resolution=adopt mode=browser elapsedMs=${Date.now() - startedMs} url=${sanitizeLogUrl(target)}`,
+            );
+            return {
+              url: target,
+              headless: this.chrome.headless,
+              targetId,
+              mode: "browser",
+            };
+          }
+        }
+      }
+    }
     if (useAppShell && space.isolation === "shared" && this.chrome.profileDir) {
       const appTarget = await this.openSharedAppTarget(target);
       if (appTarget) {
@@ -3797,7 +3905,10 @@ export class LinuxHost {
             browserContextId: space.browserContextId,
           });
         } catch (error: any) {
-          if (error?.code === -32601) unenforced = true;
+          if (error?.code === -32601) {
+            unenforced = true;
+            break;
+          }
         }
       }
       this.permissionsUnenforced = unenforced;
@@ -3853,8 +3964,10 @@ export class LinuxHost {
         });
         applied += 1;
       } catch (error: any) {
-        if (error?.code === -32601) unenforced = true;
-        else
+        if (error?.code === -32601) {
+          unenforced = true;
+          break;
+        } else
           errors.push(
             `${name}:${String(error?.message ?? error).slice(0, 60)}`,
           );
@@ -7841,7 +7954,6 @@ export async function runLinuxHost(directory: string) {
       "Linux host directory must be owned by this user with mode 0700",
     );
   const socketPath = join(directory, "host.sock");
-  await sweepDeletingProfiles().catch(() => {});
   const store = new SpaceStore(directory);
   const supervisorLog = new SupervisorLog(directory);
   const configuredMax = Number(process.env.EGO_SUPERVISOR_MAX_RESTARTS);
@@ -7854,8 +7966,6 @@ export async function runLinuxHost(directory: string) {
     Number(process.env.EGO_RECOVERY_TTL_MS) > 0
       ? Number(process.env.EGO_RECOVERY_TTL_MS)
       : undefined;
-  const saved = await store.load({ ...(ttlMs ? { ttlMs } : {}) });
-  if (saved?.restartTimestamps?.length) policy.restore(saved.restartTimestamps);
   let chrome: ChromeInstance | undefined;
   let host: LinuxHost;
   let lastActivity = Date.now();
@@ -8130,6 +8240,7 @@ export async function runLinuxHost(directory: string) {
     const env = { ...process.env };
     delete env.CAIRN_THEME;
     delete env.EGO_THEME;
+    delete env.CAIRN_BOOT_URL;
     return env;
   };
   /**
@@ -8202,14 +8313,25 @@ export async function runLinuxHost(directory: string) {
 
   void (async () => {
     try {
-      chrome = await launchChrome(directory);
+      const preloadedLocks = new AccountLocks(directory);
+      const [launched, saved] = await Promise.all([
+        launchChrome(directory),
+        store.load({ ...(ttlMs ? { ttlMs } : {}) }),
+        preloadedLocks.load(),
+        sweepDeletingProfiles().catch(() => {}),
+      ]);
+      delete process.env.CAIRN_BOOT_URL;
+      chrome = launched;
+      if (saved?.restartTimestamps?.length) {
+        policy.restore(saved.restartTimestamps);
+      }
       watchChrome(chrome);
-      host = new LinuxHost(chrome, directory);
+      host = new LinuxHost(chrome, directory, { locks: preloadedLocks });
       host.setThemeHandler(applyTheme);
-      await host.loadChromeVersionPolicy();
-      await host.loadLocks();
-      if (saved) policy.restore(saved.restartTimestamps ?? []);
-      await chrome.bridge.call("Target.setDiscoverTargets", { discover: true });
+      await Promise.all([
+        host.loadChromeVersionPolicy(),
+        chrome.bridge.call("Target.setDiscoverTargets", { discover: true }),
+      ]);
       await host.bootstrap(saved);
       watchdog = new BrowserWatchdog(
         () => chrome!.bridge.call("Browser.getVersion", {}, undefined, 5_000),

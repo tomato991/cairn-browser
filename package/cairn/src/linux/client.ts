@@ -290,7 +290,8 @@ export async function connectHost(
   child.unref();
   await log.close();
   const deadline = Date.now() + 20_000;
-  while (!client) {
+  const backoffMs = [5, 10, 15, 25];
+  for (let attempt = 0; !client; attempt++) {
     if (spawnError) throw spawnError;
     try {
       client = await handshake(socketPath);
@@ -300,7 +301,8 @@ export async function connectHost(
         throw new Error(
           `Linux host did not start: ${(await readFile(join(directory, "startup.log"), "utf8")).slice(-2000)}`,
         );
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      const waitMs = backoffMs[Math.min(attempt, backoffMs.length - 1)];
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
     }
   }
   if (client.hostVersion !== HOST_VERSION) {

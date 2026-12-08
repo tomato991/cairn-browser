@@ -1247,6 +1247,24 @@ async function spawnBridgeProcess(opts: {
   return { child, bridge, close };
 }
 
+export function resolveBootUrl(
+  env: NodeJS.ProcessEnv,
+  resolvedTheme: ResolvedTheme,
+  resolvedHomeUrl: string,
+  headless: boolean,
+): string | undefined {
+  if (headless) return undefined;
+  const raw = env.CAIRN_BOOT_URL?.trim();
+  if (!raw) return undefined;
+  if (raw === "__home__") {
+    return resolvedHomeUrl
+      ? `${resolvedHomeUrl}?theme=${encodeURIComponent(resolvedTheme)}`
+      : "about:blank";
+  }
+  if (/^(https?:\/\/|file:\/\/|about:)/i.test(raw)) return raw;
+  return undefined;
+}
+
 export async function launchChrome(
   directory: string,
   env = process.env,
@@ -1293,6 +1311,9 @@ export async function launchChrome(
     const resolvedTheme =
       options.themeMode ?? resolveTheme(preferredThemeMode(env), env);
     const resolvedHomeUrl = homeUrl(env) ?? "";
+    const bootUrl = options.themeMode
+      ? undefined
+      : resolveBootUrl(env, resolvedTheme, resolvedHomeUrl, headless);
     const args = [
       shell.appDir,
       "--remote-debugging-pipe",
@@ -1302,12 +1323,15 @@ export async function launchChrome(
       `--user-data-dir=${profile}`,
       ...resolveProxyArgs(env, detected),
     ];
+    const baseSpawnEnv = chromeSpawnEnv(env);
+    delete baseSpawnEnv.CAIRN_BOOT_URL;
     const spawnEnv: NodeJS.ProcessEnv = {
-      ...chromeSpawnEnv(env),
+      ...baseSpawnEnv,
       CAIRN_SHELL_SOCK: shellSockPath,
       CAIRN_STATE_DIR: directory,
       CAIRN_THEME: resolvedTheme,
       CAIRN_HOME_URL: resolvedHomeUrl,
+      ...(bootUrl ? { CAIRN_BOOT_URL: bootUrl } : {}),
       CAIRN_VERSION,
       GOOGLE_API_KEY: env.GOOGLE_API_KEY ?? "no",
       GOOGLE_DEFAULT_CLIENT_ID: env.GOOGLE_DEFAULT_CLIENT_ID ?? "no",
@@ -1360,13 +1384,15 @@ export async function launchChrome(
   if (declutterEnabled(env)) {
     await seedChromePreferences(profile, env);
   }
+  const chromeEnv = chromeSpawnEnv(env);
+  delete chromeEnv.CAIRN_BOOT_URL;
   const { child, bridge, close } = await spawnBridgeProcess({
     executable,
     args: chromeArguments(profile, headless, env, detected, {
       theme: useCdpTheme ? false : undefined,
       themeMode: options.themeMode,
     }),
-    env: chromeSpawnEnv(env),
+    env: chromeEnv,
     profile,
     ephemeral,
     label: "sandboxed Chrome",
