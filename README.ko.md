@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/cairn-hero-architecture.svg" alt="Cairn v1.9.0 Architecture" width="100%" />
+<img src="docs/assets/cairn-hero-architecture.svg" alt="Cairn v2.0.0 Architecture" width="100%" />
 
 # Cairn
 
@@ -8,7 +8,7 @@
 
 Cairn은 Chrome 없는 HTTP/DOM 커널(`FastHttpDomEngine`)과 격리된 Worker-SPA 커널(`WorkerSpaEngine`: `process` / 옵트인 `thread`)을 Castlabs Electron 기반 네이티브 `cairn-shell`, 영속 Chrome/CDP, `RemoteCdp`, `FirefoxBiDi`, 외부 프로세스 `ExternalProc` 런타임과 결합합니다. `Profile × Space` 탄력 격리, 증분 `diff` 스냅샷, `HostWriteBarrier` 기반 CoW `fork()` 투기적 실행, 자가 치유 인과 플레이북(`CausalPlaybookStoreV2`), 워크플로 도구(`record`/`schedule`/`teleport`/`archive`/`export`), 17개 도구 MCP 서버를 **단 1개의 런타임 의존성(`acorn`)** 으로 제공합니다.
 
-[![Version v1.9.0](https://img.shields.io/badge/version-v1.9.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
+[![Version v2.0.0](https://img.shields.io/badge/version-v2.0.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
 [![Matrix 5/5 4B | 6/6 Covert](https://img.shields.io/badge/matrix_bench-5%2F5_4B_%7C_6%2F6_Covert-34D399?style=flat-square&labelColor=0B0F19)](#검증된-벤치마크-및-외부-에이전트-cli-e2e-감사)
 [![MCP 17 Tools](https://img.shields.io/badge/MCP-17_Tools-38BDF8?style=flat-square&labelColor=0B0F19)](docs/mcp.md)
 [![Runtime Deps: 1 (acorn)](https://img.shields.io/badge/runtime_deps-1_(acorn)-2DD4BF?style=flat-square&labelColor=0B0F19)](package/cairn/package.json)
@@ -27,7 +27,7 @@ Cairn은 Chrome 없는 HTTP/DOM 커널(`FastHttpDomEngine`)과 격리된 Worker-
   <a href="README.ru.md">Русский</a>
 </p>
 
-[왜 Cairn인가](#왜-네이티브-cdpdom--agent-os가-스크린샷-기반-computer-use를-압도하는가) · [아키텍처 및 v1.9.0 핵심 기능](#4계층-하이브리드-아키텍처-및-v190-핵심-개선-사항) · [벤치마크 & Table 5](#검증된-벤치마크-및-외부-에이전트-cli-e2e-감사) · [설치 및 사용법](#linux-설치-및-사용법) · [보안](#보안-제로-텔레메트리-및-호환성)
+[왜 Cairn인가](#왜-네이티브-cdpdom--agent-os가-스크린샷-기반-computer-use를-압도하는가) · [아키텍처 및 v2.0.0 핵심 기능](#4계층-하이브리드-아키텍처-및-v200-핵심-개선-사항) · [벤치마크 & Table 5](#검증된-벤치마크-및-외부-에이전트-cli-e2e-감사) · [설치 및 사용법](#linux-설치-및-사용법) · [보안](#보안-제로-텔레메트리-및-호환성)
 
 </div>
 
@@ -50,7 +50,7 @@ Cairn은 Chrome 없는 HTTP/DOM 커널(`FastHttpDomEngine`)과 격리된 Worker-
 
 ---
 
-## 4계층 하이브리드 아키텍처 및 `v1.9.0` 핵심 개선 사항
+## 4계층 하이브리드 아키텍처 및 `v2.0.0` 핵심 개선 사항
 
 `HybridEngineRouter`는 각 탐색에 가장 가벼운 커널을 배정하고, 필요 시 `PortableSessionBundle`(`HttpOnly` 쿠키, `localStorage`/`sessionStorage`, DOM 초안, `TaintBit` 매니페스트)을 통해 상태를 유지한 채 상위 엔진으로 에스컬레이션합니다:
 
@@ -61,14 +61,30 @@ Cairn은 Chrome 없는 HTTP/DOM 커널(`FastHttpDomEngine`)과 격리된 Worker-
 | **Tier-2 네이티브** (`cairn-shell` / `ChromeCdpEngine` / `RemoteCdpEngine` / `FirefoxBiDiEngine`) | `cairn-shell`, `chrome-cdp`, `remote-cdp`, `firefox-bidi` | Castlabs Electron 기반 네이티브 **`cairn-shell`**, `--remote-debugging-pipe` 영속 Linux Chrome(TCP 포트 미사용), 무의존성 RFC 6455 WebSocket(`remote-cdp`), `storageKey` 격리를 갖춘 `FirefoxBiDiEngine`(Firefox `136+`). | WebGL, 리치 에디터, OOPIF, 스크린샷, 인증 흐름, 빈 DOM 에스컬레이션. |
 | **Tier-2 IPC** (`ExternalProcEngine`) | `external-proc` | `stdio` 또는 Unix 소켓 기반 외부 프로세스 `cairn-ext-v1` NDJSON 프로토콜(환경 변수 정제 및 watchdog 포함). | 외부 엔진 격리 및 라이선스 방화벽. |
 
-### `v1.9.0` 핵심 개선 사항
+### `v2.0.0` 핵심 개선 사항
+
+- **AI Cockpit 사이드바**: `cairn-shell` 내에서 `Ctrl+Shift+A` 또는 상단 바 알약 버튼으로 전환합니다. 제로 트러스트 루프백(loopback) LLM 브리지로 통신하며 Obsidian / Paper 테마 동기화, 단조 요청 게이팅, 200개 메시지 링 버퍼 상한을 제공합니다.
+- **옵트인 시스템 트레이(Opt-in System Tray)**: `--tray` 또는 `CAIRN_TRAY=1`로 열기/숨기기/종료 트레이 제어를 활성화할 수 있으며, 비활성화 시 **백그라운드 및 UI 오버헤드가 전혀 없습니다**.
+- **독립 무의존성 `@cairn/3d-studio` 플러그인(`plugins/cairn-3d-studio`)**: 순수 JS CSG 불리언 엔진, GLB / STL / OBJ 내보내기, 오프라인 WebGL2 프리뷰 스튜디오, MCP 서버를 독립 플러그인 패키지로 제공합니다(**`.deb` 패키지에서는 엄격히 제외**).
+- **검증된 `v2.0.0` 핫패스 성능 및 안정성 강화**(`Node v22.23.5 linux-x64` 쌍대 비교 `old vs new` 불변 벤치마크):
+  - **3D Studio 리비전 캐시(`inspect` / `GLB` / `STL` / `OBJ`)**: **`1,805x–69,001x`** 가속 및 연산당 힙 할당 **`18,766x–49,429x`** 절감.
+  - **3D Studio 비캐시 경로 및 유휴 렌더링**: 순수 비캐시 CSG(`loadDemoScene`) `509.7 ms -> 19.4 ms`(**`26.2x`** 가속), 순수 비캐시 OBJ `179.5 ms -> 26.8 ms`(**`6.7x`** 가속), WebGL2 정지 유휴 드로우 `60fps -> 0 draws/sec`.
+  - **Shell 주소창(`2,500` 항목 x `300` 키 입력)**: `499.0 ms -> 0.40 ms`(**`1,244x`** 가속, 힙 할당 **`32.2x`** 절감; 콜드 선택적 쿼리 **`~335x`** 가속).
+  - **Core 핫패스**: `buildSnapshotResult` `55.1 ms -> 10.9 ms`(**`5.1x`** 가속), `matchPromptInjections` **`2.7x`** 가속 및 **`47.5x`** 힙 할당 절감, `computeLayout2d` **`2.3x`** 가속.
+  - **정직한 메모리 주석**: 기본 Chromium / Electron / Node OS 상주 RSS는 물리적 하한(`~120–180 MB`)을 유지하며, `>1,000x` 메모리 절감 수치는 핫패스의 연산당 힙 할당 및 GC 변동 감소를 의미합니다.
+  - **보안 및 신뢰성**: 블라인드 감사 P0/P1/P2 전수 수정, `ENOTEMPTY` CI 플레이크 완전 제거(`20/20` 클린 통과), 시드 기반 속성 회귀 테스트 스위트(**`1,552+`** core + **`77`** shell + **`16`** 3D Studio + **`40`** plugin 테스트)를 구축했습니다.
+
+<details>
+<summary><strong>이전 마일스톤 <code>v1.9.0</code> 주요 내역(네이티브 <code>cairn-shell</code>, Tier-2 AX 보안, SDK 개선)</strong></summary>
 
 - **Castlabs Electron 네이티브 `cairn-shell` 및 다중 창 격리(`.deb` `126M`)**: 다중 창 격리(`cairn open` 계단식 창 배치, `--new-window`, `--focus`, `--engine=chrome` / `CAIRN_SHELL=chrome` 즉시 롤백), `--process-per-site` 렌더러 병합, AppArmor 4.0 지원 및 내장 Node `strip` 경량화를 통해 `.deb` 패키지를 **`126M`**(설치 크기 `382,408 KB`)으로 축소했습니다.
 - **`P0-1` Tier-2 AXTree `opacity < 0.05` 인젝션 방지 필터**: `snapshot-ax.ts`에서 단일 일괄 CDP 검사로 비가시·초저투명도 노드(조상 투명도 전파 포함 `effectiveOpacity < 0.05`)를 차단하면서도, 실제 동작하는 투명 `<input>`/`<button>` 컨트롤은 보존합니다(`EGO_SNAPSHOT_OPACITY_FILTER=0`으로 비활성화 가능).
 - **`P0-2` SDK 및 `doctor --json` 사용성 개선**: 무인자 `task.finish()`, 2인자 호출 지원 `waitForFunction(fn, opts)`(기존 3인자 호출 호환 유지), 그리고 `cairn doctor --json`(**20개 항목**) 최상위 `shellMode` 및 `summary` 필드를 추가했습니다.
 - **`P0-4` OAuth 줄바꿈 URL 붙여넣기 정규화**: 터미널에서 복사된 여러 줄 줄바꿈·공백 패딩 `https?://` URL을 주소창(`#omnibox-input`) 붙여넣기 및 탐색 입력 시 자동 정리해, `client_id` 내 공백 유입으로 발생하는 Google OAuth `Error 401: invalid_client`를 방지합니다.
 - **`P1-1` 지연 세션 복원(`shared`/`profile` 전용)**: `shared` 및 `profile` 공간의 열린 창·탭을 저장하고 비활성 탭은 포커스 시 지연 로드합니다. **`ephemeral` 공간은 절대 저장하지 않습니다**(`CAIRN_SESSION_RESTORE=0`으로 비활성화 가능).
-- **`P1-2` 주소창 자동완성 및 전체 테스트 통과**: 기존 `getHistory` / `getBookmarks` 프리로드 API를 재사용해 **신규 IPC 채널 `0`개**·런타임 의존성 **`acorn` 단 `1`개**를 유지하며 드롭다운 자동완성을 구현했습니다. **`1,548/1,548`**(`cairn`) + **`42/42`**(`cairn-shell` main) + **`11/11`**(`cairn-shell` UI) 테스트가 모두 통과했습니다.
+- **`P1-2` 주소창 자동완성 및 전체 테스트 통과**: 기존 `getHistory` / `getBookmarks` 프리로드 API를 재사용해 **신규 IPC 채널 `0`개**·런타임 의존성 **`acorn` 단 `1`개**를 유지하며 드롭다운 자동완성을 구현했습니다(`v1.9.0` 기준 `1,548/1,548` `cairn` + `42/42` `cairn-shell` main + `11/11` `cairn-shell` UI 통과).
+
+</details>
 
 ---
 
@@ -97,7 +113,7 @@ Cairn은 Chrome 없는 HTTP/DOM 커널(`FastHttpDomEngine`)과 격리된 Worker-
 | **동일 하네스 다중 러너 비교(20회 반복)**(`v1.8.0`) | Tier-0 추출 **`3.24 ms`**, `773 tok`(2턴), **`6/6` 차단**, 20회 총 **`2,216.75 ms`**(최고 속도) | 병렬 `c8` 격리 **`41.98 ops/s`**(`167.34 ms`); Tier-1 `thread` 모드는 단일 프로세스 RSS `154.59 MB`(`c8` `289.43 MB`, 프로세스 풀 대비 `2.45x` 절감). |
 | **100회 자가 치유 플레이북 곡선**(`v1.3.0` 기준선) | **분할 상환 `32.58x` 가속**(`429.1 ms` vs `13,980.0 ms`), **웜 `88.54x`**(`1.34 ms` `p50`, `98/100` 적중), **토큰 `87.96%` 절감** | `R1` 콜드 `149.1 ms` -> `R2-50` `1.49 ms` `p50` -> `R51` `401` 자가 치유 `125.2 ms` -> `R52-100` `1.26 ms` `p50`; `schema_drift` 치유 `132.3 ms`. |
 | **Agent-OS 6개 시나리오(`bench:agent`)**(`v1.3.0` 기준선) | **턴 수 `3.67x` 감소**(`33 -> 9`), **`tokens_v1` `10.04x` 감소**(`110,045 -> 10,965`), **종합 효율 지수 `36.85x`** | 추출/폼 정확도 `100.0%`, 적대적 프롬프트 주입 등 `3/3` 안전 게이트 탐지. |
-| **CoW `fork()` 및 컨텍스트 밀도** | `fork()` **`p50=1.27 ms`**(`thread` **`0.96 ms`**); **`300`개 격리 컨텍스트** **`73.15 KB/ctx`** | `cairn` **`1,548/1,548`** + `cairn-shell` main **`42/42`** + UI **`11/11`** 테스트 PASS(`v1.9.0`). |
+| **CoW `fork()` 및 컨텍스트 밀도** | `fork()` **`p50=1.27 ms`**(`thread` **`0.96 ms`**); **`300`개 격리 컨텍스트** **`73.15 KB/ctx`** | **`1,552+`** core + **`77`** shell + **`16`** 3D Studio + **`40`** plugin 테스트 PASS(`v2.0.0`). |
 
 전체 방법론 및 실행 스크립트는 [README.md](README.md) 및 [package/cairn/scripts/bench/README.md](package/cairn/scripts/bench/README.md)를 참고하세요.
 
@@ -111,13 +127,17 @@ Cairn은 Chrome 없는 HTTP/DOM 커널(`FastHttpDomEngine`)과 격리된 Worker-
 - **Node.js**: **`>= 22`** (소스 빌드/테스트 시 필요; `.deb` 패키지에는 Node 22 런타임과 Castlabs Electron 네이티브 `cairn-shell`이 내장됨).
 - **브라우저**: Chrome 또는 Chromium **`140–170`** (`CAIRN_CHROME_BIN` 지정 가능), 선택적 Firefox `136+` (`FirefoxBiDiEngine`).
 
-### 1. `.deb` 릴리스(`tomato991/cairn-browser`) 또는 소스 체크아웃 설치
+### 1. `.deb` / `.zip` 릴리스(`tomato991/cairn-browser`) 또는 소스 체크아웃 설치
 
-`tomato991/cairn-browser` Releases에서 `cairn_1.9.0_amd64.deb`(`126M`, 선택 사항: `cairn-ego-compat_1.9.0_amd64.deb`)를 내려받아 `SHA256SUMS` 확인 후 설치합니다:
+`tomato991/cairn-browser` Releases(`v2.0.0`)에서 `cairn_2.0.0_amd64.deb`(`126M`, 선택 사항: `cairn-ego-compat_2.0.0_amd64.deb`) 또는 `cairn-v2.0.0.zip`을 내려받아 `SHA256SUMS` 확인 후 설치합니다(`@cairn/3d-studio`는 `plugins/cairn-3d-studio` 독립 플러그인으로 제공되며 `.deb`에서는 엄격히 제외됩니다):
 
 ```bash
-sudo dpkg -i cairn_1.9.0_amd64.deb
-sudo dpkg -i cairn-ego-compat_1.9.0_amd64.deb   # 선택적 ego-browser 별칭 심(shim)
+curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.0.0/cairn_2.0.0_amd64.deb
+curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.0.0/cairn-v2.0.0.zip
+curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.0.0/SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS
+sudo dpkg -i cairn_2.0.0_amd64.deb
+sudo dpkg -i cairn-ego-compat_2.0.0_amd64.deb   # 선택적 ego-browser 별칭 심(shim)
 cairn doctor --json
 ```
 
@@ -125,7 +145,7 @@ cairn doctor --json
 
 ```bash
 sh skills/ego-browser/scripts/install-linux.sh
-CAIRN_DEB_VERSION=1.9.0 sh skills/ego-browser/scripts/build-deb.sh
+CAIRN_DEB_VERSION=2.0.0 sh skills/ego-browser/scripts/build-deb.sh
 cairn doctor
 ```
 
@@ -147,6 +167,7 @@ cairn open                              # 새 계단식 창 열기
 cairn open https://example.com          # 활성 창의 탭에서 열기
 cairn open --new-window https://example.com
 cairn open --focus                      # 기존 창 포커스
+cairn open --tray                       # 옵트인 시스템 트레이 활성화(또는 CAIRN_TRAY=1)
 cairn open --engine=chrome              # 시스템 Chrome으로 즉시 폴백
 ```
 
