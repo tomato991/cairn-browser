@@ -450,7 +450,7 @@ Icon=cairn
 Terminal=false
 Categories=Network;WebBrowser;
 MimeType=x-scheme-handler/http;x-scheme-handler/https;
-StartupNotify=false
+StartupNotify=true
 StartupWMClass=Cairn
 Actions=new-window;chrome-engine;
 
