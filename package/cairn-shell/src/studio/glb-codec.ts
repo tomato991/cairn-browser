@@ -766,49 +766,121 @@ function componentSizeBytes(componentType: number | undefined): number {
   }
 }
 
+function resolveAccessorLayout(
+  gltf: GltfJson,
+  binLength: number,
+  accessorIdx: number,
+  elemBytes: number,
+  expectedType?: string,
+): {
+  accessor: NonNullable<GltfJson["accessors"]>[number];
+  count: number;
+  bvOffset: number;
+  accOffset: number;
+  stride: number;
+  bvLimit: number;
+} {
+  const accessor = gltf.accessors?.[accessorIdx];
+  if (
+    !accessor ||
+    typeof accessor.count !== "number" ||
+    !Number.isInteger(accessor.count) ||
+    accessor.count < 0
+  ) {
+    throw new Error(`Invalid or missing glTF accessor ${accessorIdx}`);
+  }
+  if (expectedType && accessor.type !== expectedType) {
+    throw new Error(`Expected ${expectedType} accessor at ${accessorIdx}`);
+  }
+  if (
+    typeof accessor.bufferView !== "number" ||
+    !Number.isInteger(accessor.bufferView) ||
+    accessor.bufferView < 0
+  ) {
+    throw new Error(`Accessor ${accessorIdx} missing valid bufferView`);
+  }
+  const bv = gltf.bufferViews?.[accessor.bufferView];
+  if (
+    !bv ||
+    typeof bv.byteLength !== "number" ||
+    !Number.isInteger(bv.byteLength) ||
+    bv.byteLength < 0
+  ) {
+    throw new Error(`Invalid or missing bufferView ${accessor.bufferView}`);
+  }
+  const bvOffset = bv.byteOffset ?? 0;
+  const accOffset = accessor.byteOffset ?? 0;
+  if (
+    typeof bvOffset !== "number" ||
+    !Number.isInteger(bvOffset) ||
+    bvOffset < 0
+  ) {
+    throw new Error(`Invalid bufferView.byteOffset at ${accessor.bufferView}`);
+  }
+  if (
+    typeof accOffset !== "number" ||
+    !Number.isInteger(accOffset) ||
+    accOffset < 0
+  ) {
+    throw new Error(`Invalid accessor.byteOffset at ${accessorIdx}`);
+  }
+  const stride = bv.byteStride ?? elemBytes;
+  if (
+    typeof stride !== "number" ||
+    !Number.isInteger(stride) ||
+    stride < elemBytes
+  ) {
+    throw new Error(`Invalid bufferView.byteStride at ${accessor.bufferView}`);
+  }
+  const bvEnd = bvOffset + bv.byteLength;
+  if (bvEnd > binLength) {
+    throw new Error(`bufferView ${accessor.bufferView} exceeds BIN bounds`);
+  }
+  const count = accessor.count;
+  const neededEnd =
+    bvOffset + accOffset + (count > 0 ? (count - 1) * stride + elemBytes : 0);
+  if (neededEnd > bvEnd) {
+    throw new Error(`Accessor ${accessorIdx} exceeds bufferView/BIN bounds`);
+  }
+  return { accessor, count, bvOffset, accOffset, stride, bvLimit: bvEnd };
+}
+
 function readAccessorFloat3(
   gltf: GltfJson,
   binView: DataView,
   binLength: number,
   accessorIdx: number,
 ): Float32Array {
-  const accessor = gltf.accessors?.[accessorIdx];
-  if (!accessor || typeof accessor.count !== "number") {
-    throw new Error(`Missing glTF accessor ${accessorIdx}`);
-  }
-  const compCount = componentCountForType(accessor.type);
+  const pre = gltf.accessors?.[accessorIdx];
+  const compCount = componentCountForType(pre?.type);
   if (compCount < 3) {
     throw new Error(`Expected VEC3 accessor at ${accessorIdx}`);
   }
-  const compSize = componentSizeBytes(accessor.componentType);
-  if (accessor.componentType !== 5126) {
+  const compSize = componentSizeBytes(pre?.componentType);
+  if (pre?.componentType !== 5126) {
     throw new Error(
-      `Expected FLOAT (5126) accessor for VEC3 at ${accessorIdx}, got ${accessor.componentType}`,
+      `Expected FLOAT (5126) accessor for VEC3 at ${accessorIdx}, got ${pre?.componentType}`,
     );
   }
-  if (typeof accessor.bufferView !== "number") {
-    throw new Error(`Accessor ${accessorIdx} missing bufferView`);
-  }
-  const bv = gltf.bufferViews?.[accessor.bufferView];
-  if (!bv || typeof bv.byteLength !== "number") {
-    throw new Error(`Missing bufferView ${accessor.bufferView}`);
-  }
-  const bvOffset = bv.byteOffset ?? 0;
-  const accOffset = accessor.byteOffset ?? 0;
-  const stride = bv.byteStride ?? compCount * compSize;
-  const count = accessor.count;
-  const neededEnd =
-    bvOffset + accOffset + (count > 0 ? (count - 1) * stride + 3 * compSize : 0);
-  if (bvOffset < 0 || accOffset < 0 || neededEnd > binLength) {
-    throw new Error(`Accessor ${accessorIdx} out of BIN bounds`);
-  }
+  const { count, bvOffset, accOffset, stride } = resolveAccessorLayout(
+    gltf,
+    binLength,
+    accessorIdx,
+    3 * compSize,
+  );
 
   const out = new Float32Array(count * 3);
   for (let i = 0; i < count; i += 1) {
     const base = bvOffset + accOffset + i * stride;
-    out[i * 3] = binView.getFloat32(base, true);
-    out[i * 3 + 1] = binView.getFloat32(base + 4, true);
-    out[i * 3 + 2] = binView.getFloat32(base + 8, true);
+    const x = binView.getFloat32(base, true);
+    const y = binView.getFloat32(base + 4, true);
+    const z = binView.getFloat32(base + 8, true);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+      throw new Error(`Non-finite float in accessor ${accessorIdx} at vertex ${i}`);
+    }
+    out[i * 3] = x;
+    out[i * 3 + 1] = y;
+    out[i * 3 + 2] = z;
   }
   return out;
 }
@@ -819,30 +891,15 @@ function readAccessorIndices(
   binLength: number,
   accessorIdx: number,
 ): Uint32Array {
-  const accessor = gltf.accessors?.[accessorIdx];
-  if (!accessor || typeof accessor.count !== "number") {
-    throw new Error(`Missing glTF index accessor ${accessorIdx}`);
-  }
-  if (accessor.type !== "SCALAR") {
-    throw new Error(`Expected SCALAR index accessor at ${accessorIdx}`);
-  }
-  const compSize = componentSizeBytes(accessor.componentType);
-  if (typeof accessor.bufferView !== "number") {
-    throw new Error(`Index accessor ${accessorIdx} missing bufferView`);
-  }
-  const bv = gltf.bufferViews?.[accessor.bufferView];
-  if (!bv || typeof bv.byteLength !== "number") {
-    throw new Error(`Missing index bufferView ${accessor.bufferView}`);
-  }
-  const bvOffset = bv.byteOffset ?? 0;
-  const accOffset = accessor.byteOffset ?? 0;
-  const stride = bv.byteStride ?? compSize;
-  const count = accessor.count;
-  const neededEnd =
-    bvOffset + accOffset + (count > 0 ? (count - 1) * stride + compSize : 0);
-  if (bvOffset < 0 || accOffset < 0 || neededEnd > binLength) {
-    throw new Error(`Index accessor ${accessorIdx} out of BIN bounds`);
-  }
+  const pre = gltf.accessors?.[accessorIdx];
+  const compSize = componentSizeBytes(pre?.componentType);
+  const { accessor, count, bvOffset, accOffset, stride } = resolveAccessorLayout(
+    gltf,
+    binLength,
+    accessorIdx,
+    compSize,
+    "SCALAR",
+  );
 
   const out = new Uint32Array(count);
   for (let i = 0; i < count; i += 1) {
@@ -991,7 +1048,11 @@ export function parseGlbBytes(bytes: Uint8Array): ParsedGlbScene {
 
   const parentByIndex = new Map<number, number>();
   for (let i = 0; i < rawNodes.length; i += 1) {
-    const children = rawNodes[i]?.children;
+    const raw = rawNodes[i];
+    if (!raw || typeof raw !== "object") {
+      throw new Error(`Invalid glTF node at index ${i}`);
+    }
+    const children = raw.children;
     if (Array.isArray(children)) {
       for (const childIdx of children) {
         if (
@@ -1007,6 +1068,9 @@ export function parseGlbBytes(bytes: Uint8Array): ParsedGlbScene {
   }
 
   const hierarchy: ParsedGlbHierarchyNode[] = rawNodes.map((raw, idx) => {
+    if (!raw || typeof raw !== "object") {
+      throw new Error(`Invalid glTF node at index ${idx}`);
+    }
     const name =
       typeof raw.name === "string" && raw.name.trim()
         ? raw.name.trim()
@@ -1134,6 +1198,13 @@ export function parseGlbBytes(bytes: Uint8Array): ParsedGlbScene {
           for (let k = 0; k < vertexCount; k += 1) indices[k] = k;
         }
         if (indices.length < 3) continue;
+        for (let k = 0; k < indices.length; k += 1) {
+          if (indices[k] >= vertexCount) {
+            throw new Error(
+              `Primitive index ${indices[k]} out of bounds (vertexCount=${vertexCount})`,
+            );
+          }
+        }
 
         let normals: Float32Array;
         if (typeof prim.attributes?.NORMAL === "number") {

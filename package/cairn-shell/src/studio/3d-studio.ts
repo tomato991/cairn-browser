@@ -12,7 +12,6 @@ import {
   m4CameraWorld,
   m4FromEulerTRS,
   m4FromQuatTRS,
-  m4Identity,
   m4LookAt,
   m4Multiply,
   m4Normal3,
@@ -3063,16 +3062,16 @@ function createStudioController(): CairnThreeDevToolsV1 {
         const clipX = vp[0] * wp[0] + vp[4] * wp[1] + vp[8] * wp[2] + vp[12];
         const clipY = vp[1] * wp[0] + vp[5] * wp[1] + vp[9] * wp[2] + vp[13];
         const clipW = vp[3] * wp[0] + vp[7] * wp[1] + vp[11] * wp[2] + vp[15];
-        const safeW = Math.abs(clipW) > 1e-4 ? clipW : 1e-4;
-        const nx = clamp(clipX / safeW, -4, 4);
-        const ny = clamp(clipY / safeW, -4, 4);
+        if (clipW <= 1e-5) continue;
+        const nx = clamp(clipX / clipW, -4, 4);
+        const ny = clamp(clipY / clipW, -4, 4);
         if (nx < minNdcX) minNdcX = nx;
         if (ny < minNdcY) minNdcY = ny;
         if (nx > maxNdcX) maxNdcX = nx;
         if (ny > maxNdcY) maxNdcY = ny;
       }
-      if (!Number.isFinite(minWorldY)) {
-        minWorldY = 0;
+      if (!Number.isFinite(minWorldY)) minWorldY = 0;
+      if (!Number.isFinite(minNdcX)) {
         minNdcX = 0;
         minNdcY = 0;
         maxNdcX = 0;
@@ -3103,10 +3102,14 @@ function createStudioController(): CairnThreeDevToolsV1 {
           severity: "error",
           targetName: node.name,
           message: `Node ${node.name} penetrates ground plane (minWorldY=${minWorldY.toFixed(3)})`,
-          suggestedPatch: {
-            action: "studio_action",
-            deltaY: Number((-minWorldY).toFixed(3)),
-          },
+          suggestedPatch:
+            node.tag === "hero"
+              ? { action: "studio_action", studioOp: "deploy_battle" }
+              : {
+                  action: "studio_action",
+                  studioOp: "load_scene_preset",
+                  preset: activePreset,
+                },
         });
       }
       if (edgeClipped) {
@@ -3155,6 +3158,9 @@ function createStudioController(): CairnThreeDevToolsV1 {
   // --- Native Studio Recorder (2D Compositor + WebAudio Synth + MediaRecorder) ---
 
   let recordingActive = false;
+  let recordingStarting = false;
+  let abortStartRequested = false;
+  let recorderLastError: string | null = null;
   let activeRecorder: MediaRecorder | null = null;
   let activeMimeType = "";
   let activeHasAudio = false;
@@ -3163,7 +3169,6 @@ function createStudioController(): CairnThreeDevToolsV1 {
   let activeCompositeStream: MediaStream | null = null;
   let compositorTimerId: ReturnType<typeof setInterval> | null = null;
   let safetyStopTimerId: ReturnType<typeof setTimeout> | null = null;
-  let stopPromiseResolver: ((res: RecorderStopResult) => void) | null = null;
   let activeVideoUrl: string | null = null;
 
   const cleanupRecordingResources = (): void => {
@@ -3225,7 +3230,7 @@ function createStudioController(): CairnThreeDevToolsV1 {
 
   const recorder: RecorderContract = {
     async start(opts) {
-      if (recordingActive) {
+      if (recordingActive || recordingStarting) {
         return {
           ok: false,
           mimeType: activeMimeType,
@@ -3243,148 +3248,190 @@ function createStudioController(): CairnThreeDevToolsV1 {
         };
       }
 
-      const fps = clamp(Math.round(opts?.fps ?? 30), 10, 60);
-      const maxDurationMs = clamp(Math.round(opts?.maxDurationMs ?? 30000), 250, 30000);
-      const wantAudio = opts?.includeAudio !== false;
+      recordingStarting = true;
+      abortStartRequested = false;
+      recorderLastError = null;
 
-      const compCanvas = document.createElement("canvas") as HTMLCanvasElement;
-      const outW = 1280;
-      const outH = 720;
-      compCanvas.width = outW;
-      compCanvas.height = outH;
-      const compCtx =
-        typeof compCanvas.getContext === "function"
-          ? compCanvas.getContext("2d")
-          : null;
-      if (!compCtx || typeof compCanvas.captureStream !== "function") {
-        return {
-          ok: false,
-          mimeType: "",
-          hasAudioTrack: false,
-          error: "Canvas captureStream unavailable",
-        };
-      }
+      try {
+        const fps = clamp(Math.round(opts?.fps ?? 30), 10, 60);
+        const maxDurationMs = clamp(Math.round(opts?.maxDurationMs ?? 30000), 250, 30000);
+        const wantAudio = opts?.includeAudio !== false;
 
-      const drawCompositedFrame = (): void => {
-        compCtx.fillStyle = "#0b0d12";
-        compCtx.fillRect(0, 0, outW, outH);
+        const compCanvas = document.createElement("canvas") as HTMLCanvasElement;
+        const outW = 1280;
+        const outH = 720;
+        compCanvas.width = outW;
+        compCanvas.height = outH;
+        const compCtx =
+          typeof compCanvas.getContext === "function"
+            ? compCanvas.getContext("2d")
+            : null;
+        if (!compCtx || typeof compCanvas.captureStream !== "function") {
+          return {
+            ok: false,
+            mimeType: "",
+            hasAudioTrack: false,
+            error: "Canvas captureStream unavailable",
+          };
+        }
 
-        if (layoutMode === "split-arena" && previewCanvas && previewCanvas.width > 0) {
-          const halfW = outW * 0.5;
-          if (canvas && canvas.width > 0 && canvas.height > 0) {
-            compCtx.drawImage(canvas, 0, 0, halfW - 1, outH);
-          }
-          compCtx.drawImage(previewCanvas, halfW + 1, 0, halfW - 1, outH);
-          compCtx.fillStyle = "rgba(255,255,255,0.22)";
-          compCtx.fillRect(halfW - 1, 0, 2, outH);
+        const drawCompositedFrame = (): void => {
+          compCtx.fillStyle = "#0b0d12";
+          compCtx.fillRect(0, 0, outW, outH);
 
-          compCtx.font = "600 16px monospace";
-          compCtx.fillStyle = "rgba(11,13,18,0.82)";
-          compCtx.fillRect(14, 14, 240, 28);
-          compCtx.fillRect(halfW + 14, 14, 240, 28);
-          compCtx.fillStyle = "#64d2ff";
-          compCtx.fillText(leftTimerEl?.textContent || "Left Scene", 24, 33);
-          compCtx.fillStyle = "#ff69b4";
-          compCtx.fillText(rightTimerEl?.textContent || "Turntable", halfW + 24, 33);
-        } else if (canvas && canvas.width > 0 && canvas.height > 0) {
-          compCtx.drawImage(canvas, 0, 0, outW, outH);
-          if (leftTimerEl && !leftTimerEl.hidden && leftTimerEl.textContent) {
+          if (layoutMode === "split-arena" && previewCanvas && previewCanvas.width > 0) {
+            const halfW = outW * 0.5;
+            if (canvas && canvas.width > 0 && canvas.height > 0) {
+              compCtx.drawImage(canvas, 0, 0, halfW - 1, outH);
+            }
+            compCtx.drawImage(previewCanvas, halfW + 1, 0, halfW - 1, outH);
+            compCtx.fillStyle = "rgba(255,255,255,0.22)";
+            compCtx.fillRect(halfW - 1, 0, 2, outH);
+
             compCtx.font = "600 16px monospace";
             compCtx.fillStyle = "rgba(11,13,18,0.82)";
             compCtx.fillRect(14, 14, 240, 28);
+            compCtx.fillRect(halfW + 14, 14, 240, 28);
             compCtx.fillStyle = "#64d2ff";
-            compCtx.fillText(leftTimerEl.textContent, 24, 33);
-          }
-        }
-      };
-
-      drawCompositedFrame();
-      const videoStream = compCanvas.captureStream(fps);
-      const tracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
-
-      activeHasAudio = false;
-      if (wantAudio) {
-        const AudioCtxCtor =
-          (globalThis as { AudioContext?: typeof AudioContext }).AudioContext ??
-          (globalThis as { webkitAudioContext?: typeof AudioContext })
-            .webkitAudioContext;
-        if (typeof AudioCtxCtor === "function") {
-          try {
-            activeAudioCtx = new AudioCtxCtor();
-            if (activeAudioCtx.state === "suspended") {
-              await activeAudioCtx.resume().catch(() => {});
+            compCtx.fillText(leftTimerEl?.textContent || "Left Scene", 24, 33);
+            compCtx.fillStyle = "#ff69b4";
+            compCtx.fillText(rightTimerEl?.textContent || "Turntable", halfW + 24, 33);
+          } else if (canvas && canvas.width > 0 && canvas.height > 0) {
+            compCtx.drawImage(canvas, 0, 0, outW, outH);
+            if (leftTimerEl && !leftTimerEl.hidden && leftTimerEl.textContent) {
+              compCtx.font = "600 16px monospace";
+              compCtx.fillStyle = "rgba(11,13,18,0.82)";
+              compCtx.fillRect(14, 14, 240, 28);
+              compCtx.fillStyle = "#64d2ff";
+              compCtx.fillText(leftTimerEl.textContent, 24, 33);
             }
-            activeAudioDest = activeAudioCtx.createMediaStreamDestination();
-            const padGain = activeAudioCtx.createGain();
-            padGain.gain.value = 0.025;
-            ambientOsc = activeAudioCtx.createOscillator();
-            ambientOsc.type = "sine";
-            ambientOsc.frequency.value = 110;
-            ambientOsc.connect(padGain);
-            padGain.connect(activeAudioDest);
-            ambientOsc.start();
-            for (const at of activeAudioDest.stream.getAudioTracks()) {
-              tracks.push(at);
-              activeHasAudio = true;
-            }
-          } catch {
-            activeHasAudio = false;
           }
-        }
-      }
+        };
 
-      const StreamCtor = (globalThis as { MediaStream?: typeof MediaStream }).MediaStream;
-      activeCompositeStream =
-        typeof StreamCtor === "function" ? new StreamCtor(tracks) : videoStream;
-      activeMimeType = selectSupportedRecorderMime(activeHasAudio);
-
-      try {
-        activeRecorder = new mrCtor(activeCompositeStream, {
-          mimeType: activeMimeType,
-        });
-      } catch {
-        activeMimeType = "video/webm";
-        activeRecorder = new mrCtor(activeCompositeStream);
-      }
-
-      recordedChunks = [];
-      recordingActive = true;
-      activeStartMs = Date.now();
-      activeRecorder.ondataavailable = (ev: BlobEvent) => {
-        if (ev.data && ev.data.size > 0) {
-          recordedChunks.push(ev.data);
-        }
-      };
-
-      const recBtn = document.getElementById("btn-record-studio");
-      recBtn?.classList.add("is-recording");
-      recBtn?.setAttribute("aria-pressed", "true");
-      if (recBtn) recBtn.textContent = "Stop Rec";
-      setStatusBadge("Recording...");
-
-      compositorTimerId = setInterval(() => {
-        if (layoutMode === "split-arena" && previewScene && !battleActive) {
-          previewTurntableYaw += 0.03;
-          renderPreviewFrame();
-        }
         drawCompositedFrame();
-      }, Math.max(16, Math.floor(1000 / fps)));
+        const videoStream = compCanvas.captureStream(fps);
+        const tracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
 
-      safetyStopTimerId = setTimeout(() => {
-        if (recordingActive) {
-          void recorder.stop();
+        activeHasAudio = false;
+        if (wantAudio) {
+          const AudioCtxCtor =
+            (globalThis as { AudioContext?: typeof AudioContext }).AudioContext ??
+            (globalThis as { webkitAudioContext?: typeof AudioContext })
+              .webkitAudioContext;
+          if (typeof AudioCtxCtor === "function") {
+            try {
+              activeAudioCtx = new AudioCtxCtor();
+              if (activeAudioCtx.state === "suspended") {
+                await activeAudioCtx.resume().catch(() => {});
+              }
+              activeAudioDest = activeAudioCtx.createMediaStreamDestination();
+              const padGain = activeAudioCtx.createGain();
+              padGain.gain.value = 0.025;
+              ambientOsc = activeAudioCtx.createOscillator();
+              ambientOsc.type = "sine";
+              ambientOsc.frequency.value = 110;
+              ambientOsc.connect(padGain);
+              padGain.connect(activeAudioDest);
+              ambientOsc.start();
+              for (const at of activeAudioDest.stream.getAudioTracks()) {
+                tracks.push(at);
+                activeHasAudio = true;
+              }
+            } catch {
+              activeHasAudio = false;
+            }
+          }
         }
-      }, maxDurationMs);
 
-      activeRecorder.start(250);
-      return {
-        ok: true,
-        mimeType: activeRecorder.mimeType || activeMimeType,
-        hasAudioTrack: activeHasAudio,
-      };
+        if (abortStartRequested) {
+          for (const t of tracks) {
+            try {
+              t.stop();
+            } catch {
+              // Ignore track stop failure during aborted startup.
+            }
+          }
+          cleanupRecordingResources();
+          return {
+            ok: false,
+            mimeType: "",
+            hasAudioTrack: false,
+            error: "Recorder start aborted by stop()",
+          };
+        }
+
+        const StreamCtor = (globalThis as { MediaStream?: typeof MediaStream }).MediaStream;
+        activeCompositeStream =
+          typeof StreamCtor === "function" ? new StreamCtor(tracks) : videoStream;
+        activeMimeType = selectSupportedRecorderMime(activeHasAudio);
+
+        try {
+          activeRecorder = new mrCtor(activeCompositeStream, {
+            mimeType: activeMimeType,
+          });
+        } catch {
+          activeMimeType = "video/webm";
+          activeRecorder = new mrCtor(activeCompositeStream);
+        }
+
+        recordedChunks = [];
+        recordingActive = true;
+        activeStartMs = Date.now();
+        activeRecorder.ondataavailable = (ev: BlobEvent) => {
+          if (ev.data && ev.data.size > 0) {
+            recordedChunks.push(ev.data);
+          }
+        };
+        activeRecorder.onerror = () => {
+          recorderLastError = "MediaRecorder stream error";
+          cleanupRecordingResources();
+          recordingActive = false;
+          activeRecorder = null;
+        };
+
+        const recBtn = document.getElementById("btn-record-studio");
+        recBtn?.classList.add("is-recording");
+        recBtn?.setAttribute("aria-pressed", "true");
+        if (recBtn) recBtn.textContent = "Stop Rec";
+        setStatusBadge("Recording...");
+
+        compositorTimerId = setInterval(() => {
+          if (layoutMode === "split-arena" && previewScene && !battleActive) {
+            previewTurntableYaw += 0.03;
+            renderPreviewFrame();
+          }
+          drawCompositedFrame();
+        }, Math.max(16, Math.floor(1000 / fps)));
+
+        safetyStopTimerId = setTimeout(() => {
+          if (recordingActive) {
+            void recorder.stop();
+          }
+        }, maxDurationMs);
+
+        activeRecorder.start(250);
+        return {
+          ok: true,
+          mimeType: activeRecorder.mimeType || activeMimeType,
+          hasAudioTrack: activeHasAudio,
+        };
+      } finally {
+        recordingStarting = false;
+      }
     },
 
     async stop() {
+      if (recordingStarting) {
+        abortStartRequested = true;
+        return {
+          ok: false,
+          mimeType: activeMimeType,
+          durationMs: 0,
+          bytes: 0,
+          hasAudioTrack: false,
+          error: "Recorder aborted while starting",
+        };
+      }
       if (!recordingActive || !activeRecorder) {
         return {
           ok: false,
@@ -3392,7 +3439,7 @@ function createStudioController(): CairnThreeDevToolsV1 {
           durationMs: 0,
           bytes: 0,
           hasAudioTrack: false,
-          error: "Recorder is not active",
+          error: recorderLastError ?? "Recorder is not active",
         };
       }
 
@@ -3401,28 +3448,43 @@ function createStudioController(): CairnThreeDevToolsV1 {
       const hasAudio = activeHasAudio;
       const elapsed = Math.max(0, Date.now() - activeStartMs);
 
-      const finalizedBlob = await new Promise<Blob>((resolve) => {
-        stopPromiseResolver = () => {};
+      const finalized = await new Promise<{ blob: Blob; error?: string }>((resolve) => {
         rec.onstop = () => {
-          resolve(new Blob(recordedChunks, { type: mime }));
+          resolve({ blob: new Blob(recordedChunks, { type: mime }) });
+        };
+        rec.onerror = () => {
+          resolve({
+            blob: new Blob(recordedChunks, { type: mime }),
+            error: "MediaRecorder error during stop",
+          });
         };
         try {
           if (rec.state !== "inactive") {
             rec.stop();
           } else {
-            resolve(new Blob(recordedChunks, { type: mime }));
+            resolve({ blob: new Blob(recordedChunks, { type: mime }) });
           }
         } catch {
-          resolve(new Blob(recordedChunks, { type: mime }));
+          resolve({ blob: new Blob(recordedChunks, { type: mime }) });
         }
       });
 
       recordingActive = false;
       activeRecorder = null;
-      stopPromiseResolver = null;
       cleanupRecordingResources();
 
-      const ab = await finalizedBlob.arrayBuffer();
+      if (finalized.error) {
+        return {
+          ok: false,
+          mimeType: mime,
+          durationMs: elapsed,
+          bytes: finalized.blob.size,
+          hasAudioTrack: hasAudio,
+          error: finalized.error,
+        };
+      }
+
+      const ab = await finalized.blob.arrayBuffer();
       const bytes = new Uint8Array(ab);
       const dataBase64 = encodeBase64Bytes(bytes);
 
@@ -3434,7 +3496,7 @@ function createStudioController(): CairnThreeDevToolsV1 {
         if (activeVideoUrl && typeof URL.revokeObjectURL === "function") {
           URL.revokeObjectURL(activeVideoUrl);
         }
-        activeVideoUrl = URL.createObjectURL(finalizedBlob);
+        activeVideoUrl = URL.createObjectURL(finalized.blob);
         downloadVideoEl.href = activeVideoUrl;
         downloadVideoEl.download = `cairn-studio-${Date.now()}.webm`;
         downloadVideoEl.hidden = false;
@@ -3488,8 +3550,6 @@ function createStudioController(): CairnThreeDevToolsV1 {
       };
     },
   };
-
-  void stopPromiseResolver;
 
   // --- DevTools v2 Contract ---
 
@@ -3945,13 +4005,19 @@ function createStudioController(): CairnThreeDevToolsV1 {
         case "set_timers": {
           if (leftTimerEl && (params.leftSec !== undefined || params.leftLabel)) {
             const label = params.leftLabel ?? "Left Scene";
-            const sec = typeof params.leftSec === "number" ? params.leftSec : 0;
+            const sec =
+              typeof params.leftSec === "number" && Number.isFinite(params.leftSec)
+                ? Math.max(0, params.leftSec)
+                : 0;
             leftTimerEl.textContent = `${label} · ${sec.toFixed(1)}s`;
             leftTimerEl.hidden = false;
           }
           if (rightTimerEl && (params.rightSec !== undefined || params.rightLabel)) {
             const label = params.rightLabel ?? "Turntable";
-            const sec = typeof params.rightSec === "number" ? params.rightSec : previewElapsedSec;
+            const sec =
+              typeof params.rightSec === "number" && Number.isFinite(params.rightSec)
+                ? Math.max(0, params.rightSec)
+                : previewElapsedSec;
             rightTimerEl.textContent = `${label} · ${sec.toFixed(1)}s`;
           }
           return { ok: true };

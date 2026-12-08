@@ -34,6 +34,29 @@ async function loadGlbCodec() {
   return await import(pathToFileURL(outPath).href);
 }
 
+function buildCustomGlb(gltf, binBytes) {
+  const jsonBytes = new TextEncoder().encode(JSON.stringify(gltf));
+  const jsonPad = (4 - (jsonBytes.byteLength % 4)) % 4;
+  const jsonLen = jsonBytes.byteLength + jsonPad;
+  const binPad = (4 - (binBytes.byteLength % 4)) % 4;
+  const binLen = binBytes.byteLength + binPad;
+  const totalLen = 12 + 8 + jsonLen + 8 + binLen;
+  const buf = new Uint8Array(totalLen);
+  const view = new DataView(buf.buffer);
+  view.setUint32(0, 0x46546c67, true);
+  view.setUint32(4, 2, true);
+  view.setUint32(8, totalLen, true);
+  view.setUint32(12, jsonLen, true);
+  view.setUint32(16, 0x4e4f534a, true);
+  buf.set(jsonBytes, 20);
+  for (let i = 0; i < jsonPad; i += 1) buf[20 + jsonBytes.byteLength + i] = 0x20;
+  const binOff = 20 + jsonLen;
+  view.setUint32(binOff, binLen, true);
+  view.setUint32(binOff + 4, 0x004e4942, true);
+  buf.set(binBytes, binOff + 8);
+  return buf;
+}
+
 function makeFakeGlbHierarchy() {
   const gltf = {
     asset: { version: "2.0", generator: "blender-test" },
@@ -217,6 +240,58 @@ test("parseGlbBytes round-trips buildGlbBytes, preserves rig hierarchy, and reje
 
   const oversized = new Uint8Array(codec.MAX_GLB_BYTES + 4);
   assert.throws(() => codec.parseGlbBytes(oversized), /exceeds/);
+
+  // Hardened bounds / stride / NaN / null node / OOB index checks
+  const validBin = new Uint8Array(48);
+  const validDv = new DataView(validBin.buffer);
+  [0, 0, 0, 1, 0, 0, 0, 1, 0].forEach((v, idx) => validDv.setFloat32(idx * 4, v, true));
+  validDv.setUint16(36, 0, true);
+  validDv.setUint16(38, 1, true);
+  validDv.setUint16(40, 2, true);
+
+  const baseGltf = () => ({
+    asset: { version: "2.0" },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ name: "m", mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: 36 },
+      { buffer: 0, byteOffset: 36, byteLength: 6 },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: "VEC3" },
+      { bufferView: 1, componentType: 5123, count: 3, type: "SCALAR" },
+    ],
+  });
+
+  const negStrideGltf = baseGltf();
+  negStrideGltf.bufferViews[0].byteStride = -12;
+  assert.throws(() => codec.parseGlbBytes(buildCustomGlb(negStrideGltf, validBin)), /byteStride/);
+
+  const smallStrideGltf = baseGltf();
+  smallStrideGltf.bufferViews[0].byteStride = 4;
+  assert.throws(() => codec.parseGlbBytes(buildCustomGlb(smallStrideGltf, validBin)), /byteStride/);
+
+  const shortBvGltf = baseGltf();
+  shortBvGltf.bufferViews[0].byteLength = 24;
+  assert.throws(() => codec.parseGlbBytes(buildCustomGlb(shortBvGltf, validBin)), /exceeds bufferView/);
+
+  const negCountGltf = baseGltf();
+  negCountGltf.accessors[0].count = -1;
+  assert.throws(() => codec.parseGlbBytes(buildCustomGlb(negCountGltf, validBin)), /Invalid or missing glTF accessor/);
+
+  const nullNodeGltf = baseGltf();
+  nullNodeGltf.nodes = [null];
+  assert.throws(() => codec.parseGlbBytes(buildCustomGlb(nullNodeGltf, validBin)), /Invalid glTF node/);
+
+  const nanBin = new Uint8Array(validBin);
+  new DataView(nanBin.buffer).setFloat32(0, Number.NaN, true);
+  assert.throws(() => codec.parseGlbBytes(buildCustomGlb(baseGltf(), nanBin)), /Non-finite float/);
+
+  const oobIdxBin = new Uint8Array(validBin);
+  new DataView(oobIdxBin.buffer).setUint16(40, 99, true);
+  assert.throws(() => codec.parseGlbBytes(buildCustomGlb(baseGltf(), oobIdxBin)), /out of bounds/);
 });
 
 test("3d-studio.js exposes v2 hooks, urban-cyberpunk qaAudit, GLB deploy/battle, and WebAudio recorder", async () => {
@@ -595,4 +670,22 @@ test("3d-studio.js exposes v2 hooks, urban-cyberpunk qaAudit, GLB deploy/battle,
   const edgeIssue = qaZoomed.issues.find((i) => i.code === "FRUSTUM_EDGE_CLIP");
   assert.ok(edgeIssue, "Expected FRUSTUM_EDGE_CLIP issue on close-up camera");
   assert.equal(edgeIssue.suggestedPatch?.action, "camera_pose");
+
+  // Behind-camera view must not invert NDC via |clipW|
+  api.setCameraPose({ position: [0, 1, 10], lookAt: [0, 1, 20], fov: 42 });
+  const qaBehind = api.qaAudit();
+  assert.equal(qaBehind.ok, true);
+  assert.ok(qaBehind.nodes.every((n) => Number.isFinite(n.ndcMin[0]) && Number.isFinite(n.ndcMax[1])));
+
+  // set_timers guards non-finite numbers
+  api.studioAction({ studioOp: "set_timers", leftSec: Number.NaN, leftLabel: "Battle" });
+  assert.equal(els.get("arena-left-timer").textContent, "Battle · 0.0s");
+
+  // Concurrent start() + immediate stop() during AudioContext.resume() aborts cleanly
+  const startPromise = api.recorder.start({ fps: 30, includeAudio: true });
+  const abortStop = await api.recorder.stop();
+  const startOutcome = await startPromise;
+  assert.equal(abortStop.ok, false);
+  assert.equal(startOutcome.ok, false);
+  assert.equal(api.recorder.getStatus().recording, false);
 });
