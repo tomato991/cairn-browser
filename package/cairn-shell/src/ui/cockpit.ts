@@ -39,8 +39,11 @@ const MODE_LABELS: Record<CockpitMode, string> = {
   blocked: "Blocked",
 };
 
+const MAX_TRANSCRIPT_MESSAGES = 200;
+
 let latestTheme = "";
-let busy = false;
+let requestSeq = 0;
+let inFlightSeq = 0;
 let welcomeShown = false;
 
 function api(): CockpitShellApi | undefined {
@@ -96,6 +99,11 @@ function renderState(state: ShellState): void {
 }
 
 function appendMessage(role: "user" | "assistant" | "error", text: string, meta?: string): void {
+  while (transcriptEl.children.length >= MAX_TRANSCRIPT_MESSAGES) {
+    const oldest = transcriptEl.firstElementChild ?? transcriptEl.children[0];
+    if (!oldest) break;
+    oldest.remove();
+  }
   const card = el("article", "cockpit-msg", undefined, { "data-role": role });
   const head = el("div", "cockpit-msg-head");
   const roleEl = el("span", "cockpit-msg-role", role === "user" ? "You" : role === "error" ? "Blocked" : "Cockpit");
@@ -123,28 +131,38 @@ function showWelcome(status: CockpitStatus): void {
 
 async function submitPrompt(rawPrompt: string): Promise<void> {
   const prompt = rawPrompt.trim();
-  if (!prompt || busy) return;
+  if (!prompt) return;
   const bridge = api();
   if (!bridge?.cockpitQuery) return;
 
-  busy = true;
+  const seq = ++requestSeq;
+  inFlightSeq = seq;
   sendBtn.disabled = true;
+  transcriptEl.setAttribute("aria-busy", "true");
   appendMessage("user", prompt);
 
   try {
     const res = await bridge.cockpitQuery(prompt);
+    if (seq !== requestSeq) return;
     const modeTag = MODE_LABELS[res?.mode ?? "offline"] ?? "Offline";
     appendMessage(res?.ok ? "assistant" : "error", res?.reply || "No response.", modeTag);
     if (bridge.cockpitStatus) {
-      try { renderStatus(await bridge.cockpitStatus()); } catch { /* Keep existing status badge. */ }
+      try {
+        const nextStatus = await bridge.cockpitStatus();
+        if (seq === requestSeq) renderStatus(nextStatus);
+      } catch { /* Keep existing status badge. */ }
     }
   } catch (err) {
+    if (seq !== requestSeq) return;
     const msg = err instanceof Error ? err.message : String(err);
     appendMessage("error", `Cockpit error: ${msg}`, "Error");
   } finally {
-    busy = false;
-    sendBtn.disabled = false;
-    inputEl.focus();
+    if (seq === inFlightSeq) {
+      inFlightSeq = 0;
+      sendBtn.disabled = false;
+      transcriptEl.setAttribute("aria-busy", "false");
+      inputEl.focus();
+    }
   }
 }
 
@@ -163,7 +181,7 @@ for (const id of ["cmd-status", "cmd-tabs", "cmd-spaces", "cmd-help"]) {
 formEl.addEventListener("submit", (ev) => {
   ev.preventDefault();
   const prompt = inputEl.value;
-  if (!prompt.trim() || busy) return;
+  if (!prompt.trim()) return;
   inputEl.value = "";
   void submitPrompt(prompt);
 });
@@ -172,7 +190,7 @@ inputEl.addEventListener("keydown", (ev) => {
   if (ev.key === "Enter" && !ev.shiftKey) {
     ev.preventDefault();
     const prompt = inputEl.value;
-    if (!prompt.trim() || busy) return;
+    if (!prompt.trim()) return;
     inputEl.value = "";
     void submitPrompt(prompt);
   } else if (ev.key === "Escape") {
@@ -198,8 +216,10 @@ async function init(): Promise<void> {
       bridge.cockpitStatus ? bridge.cockpitStatus() : Promise.resolve<CockpitStatus>({ mode: "offline", endpoint: null, reason: "Offline local mode" }),
     ]);
     renderState(state);
-    renderStatus(status);
-    showWelcome(status);
+    if (requestSeq === 0) {
+      renderStatus(status);
+      showWelcome(status);
+    }
   } catch {
     renderStatus({ mode: "offline", endpoint: null, reason: "Offline local mode" });
   }

@@ -202,9 +202,20 @@ const prev = {
 };
 
 interface TabNodeRefs {
-  root: HTMLDivElement; iconSlot: HTMLSpanElement; titleEl: HTMLSpanElement; audioBtn: HTMLButtonElement; lastKey: string;
+  root: HTMLDivElement;
+  iconSlot: HTMLSpanElement;
+  titleEl: HTMLSpanElement;
+  audioBtn: HTMLButtonElement;
+  lastKey: string;
+  sel: string;
+  title: string;
+  full: string;
+  showAudio: boolean;
+  audioLabel: string;
+  stamp: number;
 }
 const tabNodes = new Map<string, TabNodeRefs>();
+let tabRenderStamp = 0;
 
 function createTabNode(tab: TabSummary): TabNodeRefs {
   const root = el("div", "tab-pill", undefined, { role: "tab", tabindex: "0" });
@@ -225,7 +236,7 @@ function createTabNode(tab: TabSummary): TabNodeRefs {
   });
   root.addEventListener("auxclick", (ev) => { if (ev.button === 1 && root.dataset.tabId) { ev.preventDefault(); void shellApi()?.closeTab(root.dataset.tabId); } });
   root.append(iconSlot, titleEl, audioBtn, closeBtn);
-  return { root, iconSlot, titleEl, audioBtn, lastKey: "" };
+  return { root, iconSlot, titleEl, audioBtn, lastKey: "", sel: "", title: "", full: "", showAudio: false, audioLabel: "", stamp: 0 };
 }
 
 function updateTabIcon(refs: TabNodeRefs, tab: TabSummary): void {
@@ -260,45 +271,81 @@ function renderTabs(state: ShellState): void {
   const winTabs = windowTabs(state);
   const spaceTabs = winTabs.filter((t) => t.spaceId === state.activeSpaceId);
   const visible = spaceTabs.length > 0 ? spaceTabs : winTabs;
-  const keep = new Set(visible.map((t) => t.tabId));
-  for (const [id, refs] of tabNodes) if (!keep.has(id)) { refs.root.remove(); tabNodes.delete(id); }
+  const stamp = ++tabRenderStamp;
 
-  visible.forEach((tab, index) => {
+  for (let index = 0; index < visible.length; index += 1) {
+    const tab = visible[index];
     let refs = tabNodes.get(tab.tabId);
-    if (!refs) { refs = createTabNode(tab); tabNodes.set(tab.tabId, refs); }
+    if (!refs) {
+      refs = createTabNode(tab);
+      tabNodes.set(tab.tabId, refs);
+    }
+    refs.stamp = stamp;
+
     const sel = tab.active || tab.tabId === state.activeTabId ? "true" : "false";
-    if (refs.root.getAttribute("aria-selected") !== sel) refs.root.setAttribute("aria-selected", sel);
+    if (refs.sel !== sel) {
+      refs.sel = sel;
+      if (refs.root.getAttribute("aria-selected") !== sel) refs.root.setAttribute("aria-selected", sel);
+    }
     const title = (tab.title || "").trim() || "New Tab";
-    if (refs.titleEl.textContent !== title) refs.titleEl.textContent = title;
+    if (refs.title !== title) {
+      refs.title = title;
+      if (refs.titleEl.textContent !== title) refs.titleEl.textContent = title;
+    }
     const full = tab.url ? `${title} — ${tab.url}` : title;
-    if (refs.root.title !== full) refs.root.title = full;
+    if (refs.full !== full) {
+      refs.full = full;
+      if (refs.root.title !== full) refs.root.title = full;
+    }
     updateTabIcon(refs, tab);
 
     const showAudio = tab.audible || tab.muted;
-    refs.audioBtn.hidden = !showAudio;
+    if (refs.showAudio !== showAudio) {
+      refs.showAudio = showAudio;
+      refs.audioBtn.hidden = !showAudio;
+    }
     if (showAudio) {
       const label = tab.muted ? "Unmute tab" : "Mute tab";
-      if (refs.audioBtn.getAttribute("aria-label") !== label) {
-        refs.audioBtn.setAttribute("aria-label", label);
-        refs.audioBtn.title = label;
-        refs.audioBtn.replaceChildren(svg(tab.muted ? ICONS.audioMuted : ICONS.audioOn, 13));
+      if (refs.audioLabel !== label) {
+        refs.audioLabel = label;
+        if (refs.audioBtn.getAttribute("aria-label") !== label) {
+          refs.audioBtn.setAttribute("aria-label", label);
+          refs.audioBtn.title = label;
+          refs.audioBtn.replaceChildren(svg(tab.muted ? ICONS.audioMuted : ICONS.audioOn, 13));
+        }
       }
     }
     if (tabStrip.children[index] !== refs.root) tabStrip.insertBefore(refs.root, tabStrip.children[index] ?? null);
-  });
+  }
+
+  if (tabNodes.size > visible.length) {
+    for (const [id, refs] of tabNodes) {
+      if (refs.stamp !== stamp) {
+        refs.root.remove();
+        tabNodes.delete(id);
+      }
+    }
+  }
 }
 
 function renderDownloads(downloads: DownloadSummary[]): void {
   const active = downloads.filter((d) => d.state === "progressing");
-  dlBadge.hidden = downloads.length === 0;
-  if (downloads.length === 0) { if (dlProgressRing) dlProgressRing.hidden = true; return; }
-  dlBadge.textContent = String(active.length > 0 ? active.length : downloads.length);
+  const isEmpty = downloads.length === 0;
+  if (dlBadge.hidden !== isEmpty) dlBadge.hidden = isEmpty;
+  if (isEmpty) {
+    if (dlProgressRing && !dlProgressRing.hidden) dlProgressRing.hidden = true;
+    return;
+  }
+  const badgeText = String(active.length > 0 ? active.length : downloads.length);
+  if (dlBadge.textContent !== badgeText) dlBadge.textContent = badgeText;
   if (dlProgressRing && dlRingFill) {
-    dlProgressRing.hidden = active.length === 0;
+    const hideRing = active.length === 0;
+    if (dlProgressRing.hidden !== hideRing) dlProgressRing.hidden = hideRing;
     if (active.length > 0) {
       const received = active.reduce((acc, d) => acc + d.receivedBytes, 0);
       const expected = active.reduce((acc, d) => acc + Math.max(d.totalBytes, 1), 0);
-      dlRingFill.style.strokeDashoffset = String(50.27 * (1 - Math.max(0.05, Math.min(1, received / expected))));
+      const offset = String(50.27 * (1 - Math.max(0.05, Math.min(1, received / expected))));
+      if (dlRingFill.style.strokeDashoffset !== offset) dlRingFill.style.strokeDashoffset = offset;
     }
   }
 }
@@ -350,8 +397,10 @@ function render(state: ShellState): void {
   renderTabs(state);
 
   const activeTab = findActiveTab(state);
-  navBackBtn.disabled = !activeTab?.canGoBack;
-  navForwardBtn.disabled = !activeTab?.canGoForward;
+  const disableBack = !activeTab?.canGoBack;
+  if (navBackBtn.disabled !== disableBack) navBackBtn.disabled = disableBack;
+  const disableForward = !activeTab?.canGoForward;
+  if (navForwardBtn.disabled !== disableForward) navForwardBtn.disabled = disableForward;
   const isLoading = Boolean(activeTab?.loading);
   if (prev.loading !== isLoading) {
     prev.loading = isLoading;
@@ -367,7 +416,9 @@ function render(state: ShellState): void {
     omniboxChip.replaceChildren(svg(ICONS[urlInfo.mode], 14), omniboxChipLabel);
   }
   lastRenderedActiveUrl = urlInfo.displayUrl;
-  if (!omniboxEditing && document.activeElement !== omniboxInput) omniboxInput.value = urlInfo.displayUrl;
+  if (!omniboxEditing && document.activeElement !== omniboxInput && omniboxInput.value !== urlInfo.displayUrl) {
+    omniboxInput.value = urlInfo.displayUrl;
+  }
 
   const zoomPct = Math.round((activeTab?.zoomFactor ?? 1) * 100);
   if (prev.zoomPct !== zoomPct) { prev.zoomPct = zoomPct; zoomBadge.hidden = zoomPct === 100; if (zoomPct !== 100) zoomBadge.textContent = `${zoomPct}%`; }

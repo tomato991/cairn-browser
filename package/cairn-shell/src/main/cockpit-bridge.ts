@@ -71,7 +71,7 @@ export function validateLoopbackEndpoint(raw: string | undefined): LoopbackValid
     return { valid: false, endpoint: null, reason: "Endpoint must be a string" };
   }
   const trimmed = raw.trim();
-  if (!trimmed || /[\r\n\0]/.test(trimmed)) {
+  if (!trimmed || /[\x00-\x1f\x7f]/.test(trimmed)) {
     return { valid: false, endpoint: null, reason: "Endpoint is empty or contains control characters" };
   }
 
@@ -86,9 +86,7 @@ export function validateLoopbackEndpoint(raw: string | undefined): LoopbackValid
     return { valid: false, endpoint: null, reason: `Disallowed protocol ${parsed.protocol}; only http: and https: are permitted` };
   }
 
-  const schemeSep = trimmed.indexOf("://");
-  const afterScheme = schemeSep >= 0 ? trimmed.slice(schemeSep + 3) : trimmed;
-  const authority = afterScheme.split(/[/?#]/, 1)[0] ?? "";
+  const authority = trimmed.slice(parsed.protocol.length).replace(/^[/\\]+/, "").split(/[/?#\\]/, 1)[0] ?? "";
   if (parsed.username !== "" || parsed.password !== "" || authority.includes("@")) {
     return { valid: false, endpoint: null, reason: "Embedded credentials are forbidden in cockpit endpoint" };
   }
@@ -106,8 +104,12 @@ function sanitizeTextField(raw: unknown, maxLen = 200): string {
   return raw.replace(/[\r\n\0\t]+/g, " ").trim().slice(0, maxLen);
 }
 
-function sanitizeTabOrigin(snapshot: CockpitContextSnapshot): string {
-  const rawUrl = (snapshot.url || snapshot.origin || "").replace(/[\x00-\x1f\x7f]+/g, "").trim();
+function cleanOriginCandidate(raw: unknown): string {
+  return typeof raw === "string" ? raw.replace(/[\x00-\x1f\x7f]+/g, "").trim() : "";
+}
+
+export function sanitizeTabOrigin(snapshot: Pick<CockpitContextSnapshot, "url" | "origin">): string {
+  const rawUrl = cleanOriginCandidate(snapshot.url) || cleanOriginCandidate(snapshot.origin);
   if (!rawUrl) return "<none>";
   const lower = rawUrl.toLowerCase();
   if (lower.startsWith("cairn://") || lower.startsWith("cairn-ui://")) return "cairn://internal";
@@ -124,7 +126,7 @@ function resolveCommandTheme(arg: string): ThemeChoice | null {
   return Object.hasOwn(THEME_ALIASES, lower) ? THEME_ALIASES[lower] : null;
 }
 
-async function readResponseUtf8Capped(response: Response, maxBytes: number): Promise<string> {
+export async function readResponseUtf8Capped(response: Response, maxBytes: number): Promise<string> {
   const contentLenRaw = response.headers?.get?.("content-length");
   if (contentLenRaw) {
     const declared = Number(contentLenRaw);
@@ -170,35 +172,64 @@ async function readResponseUtf8Capped(response: Response, maxBytes: number): Pro
   return text;
 }
 
-function extractBridgeReply(rawText: string, contentType: string | null): string {
+type ExtractedBridgeReply =
+  | { ok: true; reply: string }
+  | { ok: false; reply: string; error: string };
+
+function extractBridgeReply(rawText: string, contentType: string | null): ExtractedBridgeReply {
   const trimmed = rawText.trim();
-  if (!trimmed) return "(empty response from loopback endpoint)";
+  if (!trimmed) return { ok: true, reply: "(empty response from loopback endpoint)" };
   const looksJson = (contentType && contentType.toLowerCase().includes("application/json")) || trimmed.startsWith("{");
   if (looksJson) {
     try {
       const parsed = JSON.parse(trimmed) as {
+        error?: unknown;
         reply?: unknown;
         text?: unknown;
         content?: unknown;
         response?: unknown;
         message?: { content?: unknown };
-        choices?: Array<{ message?: { content?: unknown } }>;
+        choices?: Array<{ message?: { content?: unknown }; text?: unknown }>;
       } | null;
       if (parsed && typeof parsed === "object") {
-        if (typeof parsed.reply === "string" && parsed.reply.trim()) return parsed.reply.trim();
-        if (typeof parsed.text === "string" && parsed.text.trim()) return parsed.text.trim();
-        if (typeof parsed.content === "string" && parsed.content.trim()) return parsed.content.trim();
-        if (typeof parsed.response === "string" && parsed.response.trim()) return parsed.response.trim();
+        if (typeof parsed.error === "string" && parsed.error.trim()) {
+          return { ok: false, reply: `Loopback endpoint error: ${parsed.error.trim()}`, error: "ENDPOINT_ERROR" };
+        }
+        if (parsed.error && typeof parsed.error === "object") {
+          const errObj = parsed.error as { message?: unknown; error?: unknown };
+          const msg =
+            typeof errObj.message === "string" && errObj.message.trim()
+              ? errObj.message.trim()
+              : typeof errObj.error === "string" && errObj.error.trim()
+                ? errObj.error.trim()
+                : "Loopback endpoint returned an error.";
+          return {
+            ok: false,
+            reply: msg.startsWith("Loopback endpoint") ? msg : `Loopback endpoint error: ${msg}`,
+            error: "ENDPOINT_ERROR",
+          };
+        }
+        if (typeof parsed.reply === "string" && parsed.reply.trim()) return { ok: true, reply: parsed.reply.trim() };
+        if (typeof parsed.text === "string" && parsed.text.trim()) return { ok: true, reply: parsed.text.trim() };
+        if (typeof parsed.content === "string" && parsed.content.trim()) return { ok: true, reply: parsed.content.trim() };
+        if (typeof parsed.response === "string" && parsed.response.trim()) return { ok: true, reply: parsed.response.trim() };
         const messageContent = parsed.message?.content;
-        if (typeof messageContent === "string" && messageContent.trim()) return messageContent.trim();
+        if (typeof messageContent === "string" && messageContent.trim()) return { ok: true, reply: messageContent.trim() };
         const choiceContent = parsed.choices?.[0]?.message?.content;
-        if (typeof choiceContent === "string" && choiceContent.trim()) return choiceContent.trim();
+        if (typeof choiceContent === "string" && choiceContent.trim()) return { ok: true, reply: choiceContent.trim() };
+        const choiceText = parsed.choices?.[0]?.text;
+        if (typeof choiceText === "string" && choiceText.trim()) return { ok: true, reply: choiceText.trim() };
       }
     } catch {
       // Fall back to plain UTF-8 text if payload is not valid JSON.
     }
   }
-  return trimmed;
+  return { ok: true, reply: trimmed };
+}
+
+interface InFlightEntry {
+  controller: AbortController;
+  aborted: boolean;
 }
 
 /** Main-process AI Cockpit bridge supporting offline local commands and loopback-only HTTP endpoints. */
@@ -208,13 +239,17 @@ export class CockpitBridge {
   private readonly fetchFn: typeof fetch;
   private readonly timeoutMs: number;
   private readonly maxResponseBytes: number;
-  private readonly inFlight = new Map<number | "global", AbortController>();
+  private readonly inFlight = new Map<number | symbol, InFlightEntry>();
 
   constructor(opts: CockpitBridgeOptions = {}) {
     this.explicitEndpoint = opts.endpoint;
     this.env = opts.env ?? process.env;
     this.fetchFn = opts.fetchFn ?? fetch;
-    this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const rawTimeout = opts.timeoutMs;
+    this.timeoutMs =
+      typeof rawTimeout === "number" && Number.isFinite(rawTimeout) && rawTimeout > 0
+        ? Math.min(Math.max(Math.floor(rawTimeout), 50), 300_000)
+        : DEFAULT_TIMEOUT_MS;
     this.maxResponseBytes = opts.maxResponseBytes ?? MAX_RESPONSE_BYTES;
   }
 
@@ -257,17 +292,19 @@ export class CockpitBridge {
   }
 
   abortWindow(windowId: number): void {
-    const controller = this.inFlight.get(windowId);
-    if (controller) {
+    const entry = this.inFlight.get(windowId);
+    if (entry) {
+      entry.aborted = true;
       this.inFlight.delete(windowId);
-      controller.abort();
+      entry.controller.abort(new DOMException("Window closed", "AbortError"));
     }
   }
 
   abortAll(): void {
-    for (const [key, controller] of this.inFlight.entries()) {
+    for (const [key, entry] of this.inFlight.entries()) {
+      entry.aborted = true;
       this.inFlight.delete(key);
-      controller.abort();
+      entry.controller.abort(new DOMException("Bridge shutdown", "AbortError"));
     }
   }
 
@@ -409,18 +446,26 @@ export class CockpitBridge {
       spaceCount,
     };
 
-    const rawWindowId = contextSnapshot.windowId ?? req.windowId;
-    const windowKey: number | "global" =
-      typeof rawWindowId === "number" && Number.isFinite(rawWindowId) ? rawWindowId : "global";
-    const prior = this.inFlight.get(windowKey);
-    if (prior) {
-      prior.abort();
+    const hasWindowId =
+      typeof contextSnapshot.windowId === "number" && Number.isFinite(contextSnapshot.windowId);
+    const inFlightKey: number | symbol = hasWindowId
+      ? (contextSnapshot.windowId as number)
+      : Symbol("cockpit-query");
+    if (hasWindowId) {
+      const prior = this.inFlight.get(inFlightKey);
+      if (prior) {
+        prior.aborted = true;
+        prior.controller.abort(new DOMException("Superseded by newer query", "AbortError"));
+      }
     }
     const controller = new AbortController();
-    this.inFlight.set(windowKey, controller);
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(this.timeoutMs)]);
+    const entry: InFlightEntry = { controller, aborted: false };
+    this.inFlight.set(inFlightKey, entry);
+    let timeoutSignal: AbortSignal | undefined;
 
     try {
+      timeoutSignal = AbortSignal.timeout(this.timeoutMs);
+      const signal = AbortSignal.any([controller.signal, timeoutSignal]);
       const response = await this.fetchFn(fetchEndpoint, {
         method: "POST",
         redirect: "error",
@@ -441,10 +486,19 @@ export class CockpitBridge {
 
       const rawText = await readResponseUtf8Capped(response, this.maxResponseBytes);
       const contentType = response.headers?.get?.("content-type") ?? null;
+      const extracted = extractBridgeReply(rawText, contentType);
+      if (!extracted.ok) {
+        return {
+          ok: false,
+          mode: "loopback",
+          reply: extracted.reply,
+          error: extracted.error,
+        };
+      }
       return {
         ok: true,
         mode: "loopback",
-        reply: extractBridgeReply(rawText, contentType),
+        reply: extracted.reply,
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -456,15 +510,39 @@ export class CockpitBridge {
           error: "RESPONSE_TOO_LARGE",
         };
       }
+      if (entry.aborted || controller.signal.aborted) {
+        return {
+          ok: false,
+          mode: "loopback",
+          reply: "Loopback bridge request aborted.",
+          error: "ABORTED",
+        };
+      }
+      if (timeoutSignal?.aborted || (err instanceof Error && err.name === "TimeoutError")) {
+        return {
+          ok: false,
+          mode: "loopback",
+          reply: `Loopback bridge request timeout after ${this.timeoutMs} ms.`,
+          error: "TIMEOUT",
+        };
+      }
+      if (err instanceof Error && err.name === "AbortError") {
+        return {
+          ok: false,
+          mode: "loopback",
+          reply: "Loopback bridge request aborted.",
+          error: "ABORTED",
+        };
+      }
       return {
         ok: false,
         mode: "loopback",
         reply: `Loopback bridge request failed: ${msg}`,
-        error: "BRIDGE_ERROR",
+        error: "NETWORK",
       };
     } finally {
-      if (this.inFlight.get(windowKey) === controller) {
-        this.inFlight.delete(windowKey);
+      if (this.inFlight.get(inFlightKey) === entry) {
+        this.inFlight.delete(inFlightKey);
       }
     }
   }
