@@ -826,6 +826,7 @@ export class LinuxHost {
   private dialogHistory: any[] = [];
   private dialogTimers = new Map<string, NodeJS.Timeout>();
   private permissionsUnenforced = false;
+  private downloadBehaviorUnavailableChromes = new WeakSet<object>();
   private downloadTotal = 0;
   private downloadDenied = 0;
   private identity: Promise<{ ua: string; version: string } | null> | undefined;
@@ -3947,7 +3948,12 @@ export class LinuxHost {
       }
       this.permissionsUnenforced = unenforced;
     }
-    if (this.downloadRoot && policy.tier !== "open") {
+    if (
+      this.downloadRoot &&
+      policy.tier !== "open" &&
+      this.chrome.shellMode !== "native" &&
+      !this.downloadBehaviorUnavailableChromes.has(this.chrome)
+    ) {
       const downloadPath = joinPath(this.downloadRoot, String(space.id));
       await mkdir(downloadPath, { recursive: true, mode: 0o700 }).catch(
         () => {},
@@ -3959,7 +3965,10 @@ export class LinuxHost {
           downloadPath,
           eventsEnabled: true,
         });
-      } catch (error) {
+      } catch (error: any) {
+        if (error?.code === -32601) {
+          this.downloadBehaviorUnavailableChromes.add(this.chrome);
+        }
         await this.auditWrite({
           taskSpace: space.id,
           action: "download.behavior",

@@ -1011,43 +1011,73 @@ function readProxyCache(
   return undefined;
 }
 
-function writeProxyCacheAsync(
+async function writeProxyCache(
   cacheDir: string,
   key: string,
   proxy: string | null,
-): void {
-  void writeFile(
-    join(cacheDir, "proxy-cache.json"),
-    JSON.stringify({ key, proxy, updatedAt: Date.now() }) + "\n",
-    { mode: 0o600 },
-  ).catch(() => {});
+): Promise<void> {
+  try {
+    await mkdir(cacheDir, { recursive: true, mode: 0o700 });
+    await writeFile(
+      join(cacheDir, "proxy-cache.json"),
+      JSON.stringify({ key, proxy, updatedAt: Date.now() }) + "\n",
+      { mode: 0o600 },
+    );
+  } catch {}
 }
 
 /**
  * First reachable local proxy as an HTTP endpoint, or null. Probed once per
  * process and candidate list; a mixed HTTP/SOCKS port accepts HTTP CONNECT.
+ * Explicit/environment proxy settings skip TCP probing and still persist
+ * `proxy-cache.json` when `cacheDir` is provided.
  */
 export function detectLocalProxy(
   env = process.env,
   options: { cacheDir?: string } = {},
 ): Promise<string | null> {
+  const explicit =
+    env.CAIRN_CHROME_PROXY?.trim() || env.EGO_CHROME_PROXY?.trim();
+  const direct =
+    explicit === "off" || explicit === "system"
+      ? null
+      : (explicit && explicit !== "auto" ? explicit : undefined) ||
+        environmentProxy(env);
+  if (direct !== undefined) {
+    const key =
+      direct === null
+        ? `explicit:${explicit}`
+        : `${explicit && explicit !== "auto" ? "explicit" : "env"}:${direct}`;
+    if (options.cacheDir) {
+      const cached = readProxyCache(options.cacheDir, key);
+      if (cached) return Promise.resolve(cached.proxy);
+      return writeProxyCache(options.cacheDir, key, direct).then(() => direct);
+    }
+    return Promise.resolve(direct);
+  }
   const candidates = proxyCandidates(env);
   const key = candidates.join(",");
   if (options.cacheDir) {
     const cached = readProxyCache(options.cacheDir, key);
     if (cached) {
       if (cached.stale) {
-        void probeProxyCandidates(candidates).then((fresh) => {
-          writeProxyCacheAsync(options.cacheDir!, key, fresh);
-        });
+        void probeProxyCandidates(candidates).then((fresh) =>
+          writeProxyCache(options.cacheDir!, key, fresh),
+        );
       }
       return Promise.resolve(cached.proxy);
     }
   }
-  if (detection?.key === key) return detection.value;
-  const value = probeProxyCandidates(candidates).then((resolved) => {
+  if (detection?.key === key) {
+    if (!options.cacheDir) return detection.value;
+    return detection.value.then(async (resolved) => {
+      await writeProxyCache(options.cacheDir!, key, resolved);
+      return resolved;
+    });
+  }
+  const value = probeProxyCandidates(candidates).then(async (resolved) => {
     if (options.cacheDir) {
-      writeProxyCacheAsync(options.cacheDir, key, resolved);
+      await writeProxyCache(options.cacheDir, key, resolved);
     }
     return resolved;
   });
@@ -1115,6 +1145,22 @@ export function defaultProfileDirName(
   if (channel === "system") return `${base}-system`;
   if (channel === "cft") return `${base}-cft`;
   return base;
+}
+
+export function sanitizeNativeShellA11yEnv(
+  target: NodeJS.ProcessEnv,
+  source: NodeJS.ProcessEnv = target,
+): NodeJS.ProcessEnv {
+  if (source.CAIRN_ENABLE_A11Y === "1") return target;
+  target.NO_AT_BRIDGE = "1";
+  if (typeof target.GTK_MODULES === "string") {
+    const remaining = target.GTK_MODULES.split(":")
+      .map((token) => token.trim())
+      .filter((token) => token && token !== "gail" && token !== "atk-bridge");
+    if (remaining.length > 0) target.GTK_MODULES = remaining.join(":");
+    else delete target.GTK_MODULES;
+  }
+  return target;
 }
 
 /**
@@ -1355,9 +1401,7 @@ export async function launchChrome(
     engine: options.engine,
   });
   const ephemeral = !options.profileDir && env.EGO_CHROME_EPHEMERAL === "1";
-  const proxyPromise = needsProxyDetection(env)
-    ? detectLocalProxy(env, { cacheDir: directory })
-    : Promise.resolve(undefined);
+  const proxyPromise = detectLocalProxy(env, { cacheDir: directory });
 
   if (shellMode === "native") {
     const shell = findNativeShell(env);
@@ -1402,18 +1446,21 @@ export async function launchChrome(
     ];
     const baseSpawnEnv = chromeSpawnEnv(env);
     delete baseSpawnEnv.CAIRN_BOOT_URL;
-    const spawnEnv: NodeJS.ProcessEnv = {
-      ...baseSpawnEnv,
-      CAIRN_SHELL_SOCK: shellSockPath,
-      CAIRN_STATE_DIR: directory,
-      CAIRN_THEME: themeForShell,
-      CAIRN_HOME_URL: resolvedHomeUrl,
-      ...(bootUrl ? { CAIRN_BOOT_URL: bootUrl } : {}),
-      CAIRN_VERSION,
-      GOOGLE_API_KEY: env.GOOGLE_API_KEY ?? "no",
-      GOOGLE_DEFAULT_CLIENT_ID: env.GOOGLE_DEFAULT_CLIENT_ID ?? "no",
-      GOOGLE_DEFAULT_CLIENT_SECRET: env.GOOGLE_DEFAULT_CLIENT_SECRET ?? "no",
-    };
+    const spawnEnv: NodeJS.ProcessEnv = sanitizeNativeShellA11yEnv(
+      {
+        ...baseSpawnEnv,
+        CAIRN_SHELL_SOCK: shellSockPath,
+        CAIRN_STATE_DIR: directory,
+        CAIRN_THEME: themeForShell,
+        CAIRN_HOME_URL: resolvedHomeUrl,
+        ...(bootUrl ? { CAIRN_BOOT_URL: bootUrl } : {}),
+        CAIRN_VERSION,
+        GOOGLE_API_KEY: env.GOOGLE_API_KEY ?? "no",
+        GOOGLE_DEFAULT_CLIENT_ID: env.GOOGLE_DEFAULT_CLIENT_ID ?? "no",
+        GOOGLE_DEFAULT_CLIENT_SECRET: env.GOOGLE_DEFAULT_CLIENT_SECRET ?? "no",
+      },
+      env,
+    );
     const { child, bridge, versionInfo, close } = await spawnBridgeProcess({
       executable: shell.binary,
       args,

@@ -2497,3 +2497,115 @@ test("openWindow adopts pre-warmed native shell boot tab without calling createT
   assert.ok(evalCalls.length >= 1);
   await host.shutdownCleanup(true);
 });
+
+test("native shell mode skips Browser.setDownloadBehavior CDP call and unavailable audit write", async () => {
+  const stateDir = await mkdtemp(join(tmpdir(), "host-native-dl-"));
+  const cdpMethods = [];
+  const saved = process.env.EGO_BROWSER_SECURITY;
+  process.env.EGO_BROWSER_SECURITY = "balanced";
+  try {
+    const fakeBridge = {
+      isConnected: () => true,
+      onEvent: () => () => {},
+      close() {},
+      async getState() {
+        return { tabs: [] };
+      },
+      async createTab() {
+        const correlationId = "corr-dl-1";
+        const info = {
+          targetId: "target-dl-1",
+          type: "page",
+          browserContextId: "ctx-default",
+          url: `about:blank#__cairn_corr=${correlationId}`,
+        };
+        queueMicrotask(() =>
+          chrome.bridge.onEvent({
+            method: "Target.targetCreated",
+            params: { targetInfo: info },
+          }),
+        );
+        return {
+          tabId: "tab-dl-1",
+          correlationId,
+          windowId: 1,
+          partition: "persist:cairn-default",
+        };
+      },
+      async bindTarget() {
+        return { ok: true };
+      },
+      async setSpaceState() {
+        return { ok: true };
+      },
+      async activateTab() {
+        return { activated: true };
+      },
+      async focusWindow() {
+        return { focused: true };
+      },
+    };
+    const chrome = {
+      headless: false,
+      shellMode: "native",
+      binary: "/usr/bin/cairn-shell",
+      bridge: {
+        async call(method) {
+          cdpMethods.push(method);
+          if (method === "Browser.getVersion") {
+            return {
+              product: "Chrome/156.0.8078.109",
+              userAgent: "Mozilla/5.0 Chrome/156.0.8078.109",
+            };
+          }
+          if (method === "Browser.setDownloadBehavior") {
+            const err = new Error("Method not found");
+            err.code = -32601;
+            throw err;
+          }
+          if (method === "Target.getTargets") {
+            return {
+              targetInfos: [
+                {
+                  targetId: "target-dl-1",
+                  type: "page",
+                  browserContextId: "ctx-default",
+                  url: "about:blank",
+                },
+              ],
+            };
+          }
+          if (method === "Target.attachToTarget")
+            return { sessionId: "session-dl-1" };
+          return {};
+        },
+      },
+      async close() {},
+    };
+    const host = new LinuxHost(chrome, stateDir, { shellBridge: fakeBridge });
+    const socket = new EventEmitter();
+    socket.write = () => {};
+    socket.destroyed = false;
+    const client = host.add(socket);
+
+    await host.loadChromeVersionPolicy();
+    await host.enqueue(client, {
+      method: "openWindow",
+      spaceId: null,
+      args: [{ url: "about:blank" }],
+    });
+
+    assert.equal(cdpMethods.includes("Browser.setDownloadBehavior"), false);
+    const auditRaw = await readFile(
+      join(stateDir, "audit", "audit.jsonl"),
+      "utf8",
+    );
+    assert.match(auditRaw, /"action":"policy\.init"/);
+    assert.equal(auditRaw.includes("download_behavior_unavailable"), false);
+    await host.shutdownCleanup(true);
+  } finally {
+    if (saved === undefined) delete process.env.EGO_BROWSER_SECURITY;
+    else process.env.EGO_BROWSER_SECURITY = saved;
+    await rm(stateDir, { recursive: true, force: true, maxRetries: 5 });
+  }
+});

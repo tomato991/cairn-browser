@@ -66,6 +66,28 @@ const GENESIS_HASH = createHash("sha256")
 const LOCK_NAME = ".audit.lock";
 const LOCK_STALE_MS = 30_000;
 const LOCK_WAIT_MS = 2_000;
+const DEFAULT_MAX_BYTES = 2 * 1024 * 1024;
+const TAIL_READ_BYTES = 4096;
+
+async function readSlice(
+  handle: Awaited<ReturnType<typeof open>>,
+  length: number,
+  position: number,
+): Promise<Buffer> {
+  const buffer = Buffer.alloc(length);
+  let offset = 0;
+  while (offset < length) {
+    const { bytesRead } = await handle.read(
+      buffer,
+      offset,
+      length - offset,
+      position + offset,
+    );
+    if (bytesRead === 0) break;
+    offset += bytesRead;
+  }
+  return offset === length ? buffer : buffer.subarray(0, offset);
+}
 
 export function redactPath(value: string, home = homedir()): string {
   if (!home) return String(value);
@@ -197,7 +219,7 @@ export class AuditLog {
     this.file = join(options.dir, "audit.jsonl");
     this.tier = options.tier;
     this.hashChain = options.hashChain === true;
-    this.maxBytes = options.maxBytes ?? 10 * 1024 * 1024;
+    this.maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
     this.onError =
       options.onError ??
       ((error) =>
@@ -362,14 +384,21 @@ export class AuditLog {
     try {
       const info = await handle.stat();
       if (!info.isFile() || info.size === 0) return null;
-      const length = Math.min(info.size, 64 * 1024);
-      const buffer = Buffer.alloc(length);
-      await handle.read(buffer, 0, length, info.size - length);
-      const text = buffer.toString("utf8");
-      const endsWithNewline = text.endsWith("\n");
-      const lines = text.split("\n");
-      if (endsWithNewline) lines.pop();
-      const last = lines.pop();
+      const tailLen = Math.min(info.size, TAIL_READ_BYTES);
+      let text = (
+        await readSlice(handle, tailLen, info.size - tailLen)
+      ).toString("utf8");
+      let endsWithNewline = text.endsWith("\n");
+      let trimmed = endsWithNewline ? text.slice(0, -1) : text;
+      let newlineAt = trimmed.lastIndexOf("\n");
+      if (newlineAt === -1 && tailLen < info.size) {
+        // Fall back to a full read only when the last record exceeds the 4 KiB tail window.
+        text = (await readSlice(handle, info.size, 0)).toString("utf8");
+        endsWithNewline = text.endsWith("\n");
+        trimmed = endsWithNewline ? text.slice(0, -1) : text;
+        newlineAt = trimmed.lastIndexOf("\n");
+      }
+      const last = newlineAt === -1 ? trimmed : trimmed.slice(newlineAt + 1);
       if (!last) return null;
       let record;
       try {

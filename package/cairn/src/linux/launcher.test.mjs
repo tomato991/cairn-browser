@@ -43,6 +43,7 @@ import {
   resolveHeadless,
   resolveProxyArgs,
   resolveShellEngine,
+  sanitizeNativeShellA11yEnv,
   seedChromePreferences,
   shouldLoadThemeViaCdp,
   useBundledChrome,
@@ -1531,6 +1532,121 @@ test("detectLocalProxy persists proxy-cache.json and serves warm hits without TC
     assert.equal(connections, 1);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("detectLocalProxy creates missing cacheDir and caches HTTP_PROXY with zero TCP probes", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-proxy-env-"));
+  const nestedCacheDir = join(dir, "nested", "cache");
+  const server = createServer(() => {});
+  let connections = 0;
+  server.on("connection", () => connections++);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = server.address().port;
+  try {
+    const env = {
+      HTTP_PROXY: `http://127.0.0.1:${port}`,
+      EGO_CHROME_PROXY_CANDIDATES: `127.0.0.1:${port}`,
+    };
+    const first = await detectLocalProxy(env, { cacheDir: nestedCacheDir });
+    assert.equal(first, `http://127.0.0.1:${port}`);
+    assert.equal(connections, 0);
+
+    const cacheRaw = JSON.parse(
+      await readFile(join(nestedCacheDir, "proxy-cache.json"), "utf8"),
+    );
+    assert.equal(cacheRaw.proxy, `http://127.0.0.1:${port}`);
+    assert.equal(cacheRaw.key, `env:http://127.0.0.1:${port}`);
+
+    const second = await detectLocalProxy(env, { cacheDir: nestedCacheDir });
+    assert.equal(second, `http://127.0.0.1:${port}`);
+    assert.equal(connections, 0);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("native shell spawn sets NO_AT_BRIDGE=1 and strips gail/atk-bridge from GTK_MODULES unless CAIRN_ENABLE_A11Y=1", async () => {
+  const stripped = sanitizeNativeShellA11yEnv({
+    GTK_MODULES: "canberra-gtk-module:gail:atk-bridge:appmenu-gtk-module",
+  });
+  assert.equal(stripped.NO_AT_BRIDGE, "1");
+  assert.equal(stripped.GTK_MODULES, "canberra-gtk-module:appmenu-gtk-module");
+
+  const emptied = sanitizeNativeShellA11yEnv({
+    GTK_MODULES: "gail:atk-bridge",
+  });
+  assert.equal(emptied.NO_AT_BRIDGE, "1");
+  assert.equal("GTK_MODULES" in emptied, false);
+
+  const optedIn = sanitizeNativeShellA11yEnv({
+    CAIRN_ENABLE_A11Y: "1",
+    GTK_MODULES: "gail:atk-bridge",
+  });
+  assert.equal(optedIn.NO_AT_BRIDGE, undefined);
+  assert.equal(optedIn.GTK_MODULES, "gail:atk-bridge");
+
+  const dir = await mkdtemp(join(tmpdir(), "cairn-native-a11y-"));
+  try {
+    const appDir = join(dir, "app");
+    await mkdir(appDir, { recursive: true });
+    await writeFile(join(appDir, "package.json"), '{"name":"cairn-shell"}\n');
+    const envLog = join(dir, "spawn-env.json");
+    const mockElectron = join(dir, "mock-electron.mjs");
+    await writeFile(
+      mockElectron,
+      `#!${process.execPath}
+import fs from "node:fs";
+fs.writeFileSync(${JSON.stringify(envLog)}, JSON.stringify({
+  NO_AT_BRIDGE: process.env.NO_AT_BRIDGE ?? null,
+  GTK_MODULES: process.env.GTK_MODULES ?? null,
+}));
+const pipeIn = fs.createReadStream(null, { fd: 3 });
+const pipeOut = fs.createWriteStream(null, { fd: 4 });
+let buf = "";
+pipeIn.on("data", (chunk) => {
+  buf += chunk.toString("utf8");
+  let idx;
+  while ((idx = buf.indexOf("\\0")) >= 0) {
+    const raw = buf.slice(0, idx);
+    buf = buf.slice(idx + 1);
+    const req = JSON.parse(raw);
+    if (req.method === "Browser.getVersion") {
+      pipeOut.write(JSON.stringify({ id: req.id, result: { product: "Chrome/156.0.8078.109" } }) + "\\0");
+    } else {
+      pipeOut.write(JSON.stringify({ id: req.id, result: {} }) + "\\0");
+    }
+  }
+});
+process.on("SIGTERM", () => process.exit(0));
+`,
+    );
+    await chmod(mockElectron, 0o755);
+
+    const stateDir = join(dir, "fresh-state");
+    const inst = await launchChrome(stateDir, {
+      PATH: process.env.PATH ?? "",
+      DISPLAY: ":99",
+      CAIRN_SHELL: "native",
+      CAIRN_SHELL_BIN: mockElectron,
+      CAIRN_SHELL_APP: appDir,
+      GTK_MODULES: "canberra-gtk-module:gail:atk-bridge",
+      HTTP_PROXY: "http://127.0.0.1:7890",
+    });
+    try {
+      const recorded = JSON.parse(await readFile(envLog, "utf8"));
+      assert.equal(recorded.NO_AT_BRIDGE, "1");
+      assert.equal(recorded.GTK_MODULES, "canberra-gtk-module");
+      const proxyCache = JSON.parse(
+        await readFile(join(stateDir, "proxy-cache.json"), "utf8"),
+      );
+      assert.equal(proxyCache.proxy, "http://127.0.0.1:7890");
+    } finally {
+      await inst.close();
+    }
+  } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });
