@@ -225,6 +225,9 @@ describe("cairn-shell UI themes & design hygiene", () => {
     assert.ok(Number(emblemSvgMatch[1]) >= 26 && Number(emblemSvgMatch[2]) >= 26, "emblem SVG must be >= 26px");
 
     assert.equal(overlayHtml.includes("backdrop-filter"), false, "overlay.html must have 0 backdrop-filter occurrences");
+    for (const uiAsset of ["themes.css", "shared.css", "topbar.html", "overlay.html"]) {
+      assert.equal(readUiFile(uiAsset).includes("backdrop-filter"), false, `${uiAsset} must have 0 backdrop-filter occurrences`);
+    }
     assert.match(overlayHtml, /contain:\s*layout style paint/);
     assert.match(topbarHtml, /contain:\s*layout style paint/);
 

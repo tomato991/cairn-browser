@@ -68,6 +68,37 @@ export class ControlServer {
     }
   }
 
+  emitEventAndFlush(event: string, data: unknown, maxWaitMs = 4): Promise<void> {
+    const line = `${JSON.stringify({ event, data })}\n`;
+    const pendingWrites: Promise<void>[] = [];
+    for (const sock of this.clients) {
+      if (!sock.destroyed && sock.writable && sock.writableLength <= MAX_WRITE_BACKLOG) {
+        pendingWrites.push(new Promise<void>((resolve) => {
+          try {
+            sock.write(line, () => resolve());
+          } catch {
+            resolve();
+          }
+        }));
+      }
+    }
+    if (pendingWrites.length === 0) return Promise.resolve();
+    const allFlushed = Promise.all(pendingWrites).then(() => new Promise<void>((resolve) => setImmediate(resolve)));
+    const capMs = Math.max(0, maxWaitMs);
+    return new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(done, capMs);
+      timer.unref?.();
+      void allFlushed.then(done);
+    });
+  }
+
   async close(): Promise<void> {
     for (const sock of this.clients) { try { sock.destroy(); } catch { /* Ignore destroy errors. */ } }
     this.clients.clear();
