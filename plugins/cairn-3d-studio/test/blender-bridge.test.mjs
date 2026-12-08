@@ -302,8 +302,8 @@ test("CAIRN_BLENDER_DISABLE_ARBITRARY_SCRIPT defaults to active and blocks raw s
   }
 });
 
-test("all 7 Blender MCP tools enforce strict CLI isolation, minimal env, path jail, schema clamping, and temp cleanup", async () => {
-  assert.equal(MCP_TOOLS.length, 14);
+test("all 8 Blender MCP tools enforce strict CLI isolation, minimal env, path jail, schema clamping, and temp cleanup", async () => {
+  assert.equal(MCP_TOOLS.length, 15);
   assert.equal(
     MCP_TOOLS.some((t) => /exec_python|arbitrary_script/i.test(t.name)),
     false,

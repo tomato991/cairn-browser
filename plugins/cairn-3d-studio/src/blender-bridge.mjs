@@ -59,6 +59,75 @@ const PRIMITIVE_TYPES = new Set([
 
 const RENDER_ENGINES = new Set(["EEVEE", "WORKBENCH", "CYCLES"]);
 
+export const ASSEMBLY_PRIMITIVES = new Set([
+  "box",
+  "cylinder",
+  "cone",
+  "sphere",
+  "torus",
+  "wedge",
+]);
+
+export const ASSEMBLY_MATERIALS = new Set([
+  "armor_white_panel",
+  "armor_navy_stealth",
+  "gunmetal_brushed",
+  "gold_anodized",
+  "crimson_accent",
+  "emissive_cyan",
+  "emissive_magenta",
+  "emissive_amber",
+]);
+
+export const ASSEMBLY_RIG_GROUPS = new Set([
+  "pelvis",
+  "torso",
+  "head",
+  "arm_l",
+  "arm_r",
+  "leg_l",
+  "leg_r",
+  "wings",
+  "weapon_l",
+  "weapon_r",
+]);
+
+export const ASSEMBLY_PRESETS = new Set([
+  "mecha_raijin",
+  "spider_kumo",
+  "scifi_drone",
+]);
+
+export const MAX_ASSEMBLY_PARTS = 320;
+const POS_ABS_MAX = 1000;
+const ROT_ABS_MAX = 64;
+const SCALE_MIN = 1e-4;
+const SCALE_MAX = 1000;
+const BEVEL_WIDTH_MAX = 0.25;
+const BEVEL_SEGMENTS_MAX = 6;
+const INPUT_MAX_DEPTH = 8;
+const INPUT_MAX_ITEMS = 8192;
+const PART_NAME_RE = /^[A-Za-z0-9_.-]{1,64}$/;
+const PART_ALLOWED_KEYS = new Set([
+  "name",
+  "primitive",
+  "pos",
+  "rot",
+  "scale",
+  "bevel",
+  "mirrorX",
+  "rigGroup",
+  "material",
+]);
+const PREVIEW_ALLOWED_KEYS = new Set([
+  "engine",
+  "width",
+  "height",
+  "samples",
+  "cameraLocation",
+  "cameraTarget",
+]);
+
 function collectDenylistMatches(text, targetPath, matchKind, out, seen) {
   if (typeof text !== "string" || text.length === 0) return;
   const lower = text.toLowerCase();
@@ -407,6 +476,200 @@ function clampColor(value, fieldName, requireAlpha = true) {
   return clamped;
 }
 
+function assertBoundedVec3(value, fieldName, min, max) {
+  const vec = assertFiniteVec3(value, fieldName);
+  for (const n of vec) {
+    if (n < min || n > max) {
+      throw new RangeError(
+        `${fieldName} components must be within [${min}, ${max}]`,
+      );
+    }
+  }
+  return vec;
+}
+
+function normalizeBevel(raw, fieldName) {
+  if (raw === undefined) {
+    return { width: 0.01, segments: 2 };
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new TypeError(`${fieldName} must be a plain object`);
+  }
+  for (const key of Object.keys(raw)) {
+    if (key !== "width" && key !== "segments") {
+      throw new RangeError(`Unsupported bevel property '${key}'`);
+    }
+  }
+  let width = 0.01;
+  if (raw.width !== undefined) {
+    if (
+      typeof raw.width !== "number" ||
+      !Number.isFinite(raw.width) ||
+      raw.width < 0
+    ) {
+      throw new RangeError(`${fieldName}.width must be a finite number >= 0`);
+    }
+    width = Math.min(BEVEL_WIDTH_MAX, raw.width);
+  }
+  let segments = 2;
+  if (raw.segments !== undefined) {
+    if (
+      typeof raw.segments !== "number" ||
+      !Number.isInteger(raw.segments) ||
+      raw.segments < 1
+    ) {
+      throw new RangeError(
+        `${fieldName}.segments must be an integer >= 1`,
+      );
+    }
+    segments = Math.min(BEVEL_SEGMENTS_MAX, raw.segments);
+  }
+  return { width, segments };
+}
+
+function validateAssemblyPart(rawPart, idx) {
+  if (!rawPart || typeof rawPart !== "object" || Array.isArray(rawPart)) {
+    throw new TypeError(`parts[${idx}] must be a plain object`);
+  }
+  for (const key of Object.keys(rawPart)) {
+    if (!PART_ALLOWED_KEYS.has(key)) {
+      throw new RangeError(`Unsupported part property '${key}' in parts[${idx}]`);
+    }
+  }
+  const name = assertNonEmptyString(rawPart.name, `parts[${idx}].name`);
+  if (!PART_NAME_RE.test(name)) {
+    throw new RangeError(
+      `parts[${idx}].name must match ${PART_NAME_RE.source}`,
+    );
+  }
+  const primitive = assertNonEmptyString(
+    rawPart.primitive,
+    `parts[${idx}].primitive`,
+  );
+  if (!ASSEMBLY_PRIMITIVES.has(primitive)) {
+    throw new RangeError(
+      `Unsupported assembly primitive '${primitive}' in parts[${idx}]`,
+    );
+  }
+  const pos = assertBoundedVec3(
+    rawPart.pos,
+    `parts[${idx}].pos`,
+    -POS_ABS_MAX,
+    POS_ABS_MAX,
+  );
+  const rot =
+    rawPart.rot === undefined
+      ? [0, 0, 0]
+      : assertBoundedVec3(
+          rawPart.rot,
+          `parts[${idx}].rot`,
+          -ROT_ABS_MAX,
+          ROT_ABS_MAX,
+        );
+  const scale = assertBoundedVec3(
+    rawPart.scale,
+    `parts[${idx}].scale`,
+    SCALE_MIN,
+    SCALE_MAX,
+  );
+  const bevel = normalizeBevel(rawPart.bevel, `parts[${idx}].bevel`);
+
+  let mirrorX = false;
+  if (rawPart.mirrorX !== undefined) {
+    if (typeof rawPart.mirrorX !== "boolean") {
+      throw new TypeError(`parts[${idx}].mirrorX must be a boolean`);
+    }
+    mirrorX = rawPart.mirrorX;
+  }
+
+  const rigGroup =
+    rawPart.rigGroup === undefined
+      ? "torso"
+      : assertNonEmptyString(rawPart.rigGroup, `parts[${idx}].rigGroup`);
+  if (!ASSEMBLY_RIG_GROUPS.has(rigGroup)) {
+    throw new RangeError(
+      `Unsupported rigGroup '${rigGroup}' in parts[${idx}]`,
+    );
+  }
+
+  const material =
+    rawPart.material === undefined
+      ? "gunmetal_brushed"
+      : assertNonEmptyString(rawPart.material, `parts[${idx}].material`);
+  if (!ASSEMBLY_MATERIALS.has(material)) {
+    throw new RangeError(
+      `Unsupported material '${material}' in parts[${idx}]`,
+    );
+  }
+
+  return {
+    name,
+    primitive,
+    pos,
+    rot,
+    scale,
+    bevel,
+    mirrorX,
+    rigGroup,
+    material,
+  };
+}
+
+function normalizePreviewOptions(
+  raw,
+  defaultWidth = 640,
+  defaultHeight = 480,
+  extraAllowedKeys = null,
+) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new TypeError("preview options must be a plain object");
+  }
+  for (const key of Object.keys(raw)) {
+    if (!PREVIEW_ALLOWED_KEYS.has(key) && !extraAllowedKeys?.has(key)) {
+      throw new RangeError(`Unsupported preview property '${key}'`);
+    }
+  }
+  const engine =
+    raw.engine === undefined ? "EEVEE" : assertNonEmptyString(raw.engine, "engine");
+  if (!RENDER_ENGINES.has(engine)) {
+    throw new RangeError(
+      `Unsupported render engine '${engine}'; allowed: EEVEE, WORKBENCH, CYCLES`,
+    );
+  }
+  const out = {
+    engine,
+    width:
+      raw.width === undefined
+        ? defaultWidth
+        : assertIntegerInRange(raw.width, 64, 1920, "width"),
+    height:
+      raw.height === undefined
+        ? defaultHeight
+        : assertIntegerInRange(raw.height, 64, 1080, "height"),
+    samples:
+      raw.samples === undefined
+        ? 16
+        : assertIntegerInRange(raw.samples, 1, 64, "samples"),
+  };
+  if (raw.cameraLocation !== undefined) {
+    out.cameraLocation = assertBoundedVec3(
+      raw.cameraLocation,
+      "cameraLocation",
+      -POS_ABS_MAX,
+      POS_ABS_MAX,
+    );
+  }
+  if (raw.cameraTarget !== undefined) {
+    out.cameraTarget = assertBoundedVec3(
+      raw.cameraTarget,
+      "cameraTarget",
+      -POS_ABS_MAX,
+      POS_ABS_MAX,
+    );
+  }
+  return out;
+}
+
 function validateAndNormalizeAction(action, rawParams, exportRoot) {
   if (!rawParams || typeof rawParams !== "object" || Array.isArray(rawParams)) {
     throw new TypeError("params must be a plain object");
@@ -428,6 +691,8 @@ function validateAndNormalizeAction(action, rawParams, exportRoot) {
 
   const normalized = { blendPath: safeBlendPath };
   let safeOutputPath = null;
+  let safeGlbPath = null;
+  let safePreviewPath = null;
 
   switch (action) {
     case "scene_info":
@@ -619,38 +884,79 @@ function validateAndNormalizeAction(action, rawParams, exportRoot) {
         { allowedExtensions: [".png"] },
       );
       normalized.outputPath = safeOutputPath;
-      const engine =
-        rawParams.engine === undefined
-          ? "EEVEE"
-          : assertNonEmptyString(rawParams.engine, "engine");
-      if (!RENDER_ENGINES.has(engine)) {
+      Object.assign(
+        normalized,
+        normalizePreviewOptions(
+          rawParams,
+          640,
+          480,
+          new Set(["blendPath", "outputPath"]),
+        ),
+      );
+      break;
+    }
+
+    case "build_assembly": {
+      safeGlbPath = resolveSafeExportPath(
+        realRoot,
+        assertNonEmptyString(rawParams.glbPath, "glbPath"),
+        { allowedExtensions: [".glb"] },
+      );
+      normalized.glbPath = safeGlbPath;
+
+      if (rawParams.previewPath !== undefined && rawParams.previewPath !== null) {
+        safePreviewPath = resolveSafeExportPath(
+          realRoot,
+          assertNonEmptyString(rawParams.previewPath, "previewPath"),
+          { allowedExtensions: [".png"] },
+        );
+        normalized.previewPath = safePreviewPath;
+      }
+
+      if (rawParams.preset !== undefined && rawParams.preset !== null) {
+        const preset = assertNonEmptyString(rawParams.preset, "preset");
+        if (!ASSEMBLY_PRESETS.has(preset)) {
+          throw new RangeError(`Unsupported assembly preset '${preset}'`);
+        }
+        normalized.preset = preset;
+      }
+
+      if (rawParams.parts !== undefined) {
+        if (!Array.isArray(rawParams.parts)) {
+          throw new TypeError("parts must be an array");
+        }
+        if (rawParams.parts.length > MAX_ASSEMBLY_PARTS) {
+          throw new RangeError(
+            `parts length ${rawParams.parts.length} exceeds MAX_ASSEMBLY_PARTS (${MAX_ASSEMBLY_PARTS})`,
+          );
+        }
+        const seenNames = new Set();
+        const validatedParts = [];
+        for (let i = 0; i < rawParams.parts.length; i++) {
+          const part = validateAssemblyPart(rawParams.parts[i], i);
+          if (seenNames.has(part.name)) {
+            throw new RangeError(`Duplicate part name '${part.name}' in parts`);
+          }
+          seenNames.add(part.name);
+          validatedParts.push(part);
+        }
+        normalized.parts = validatedParts;
+      }
+
+      if (
+        !normalized.preset &&
+        (!normalized.parts || normalized.parts.length === 0)
+      ) {
         throw new RangeError(
-          `Unsupported render engine '${engine}'; allowed: EEVEE, WORKBENCH, CYCLES`,
+          "build_assembly requires either a preset or a non-empty parts array",
         );
       }
-      normalized.engine = engine;
-      normalized.width =
-        rawParams.width === undefined
-          ? 640
-          : assertIntegerInRange(rawParams.width, 64, 1920, "width");
-      normalized.height =
-        rawParams.height === undefined
-          ? 480
-          : assertIntegerInRange(rawParams.height, 64, 1080, "height");
-      normalized.samples =
-        rawParams.samples === undefined
-          ? 16
-          : assertIntegerInRange(rawParams.samples, 1, 64, "samples");
-      if (rawParams.cameraLocation !== undefined) {
-        normalized.cameraLocation = assertFiniteVec3(
-          rawParams.cameraLocation,
-          "cameraLocation",
-        );
-      }
-      if (rawParams.cameraTarget !== undefined) {
-        normalized.cameraTarget = assertFiniteVec3(
-          rawParams.cameraTarget,
-          "cameraTarget",
+
+      if (rawParams.preview !== undefined) {
+        normalized.preview = normalizePreviewOptions(
+          rawParams.preview,
+          800,
+          600,
         );
       }
       break;
@@ -660,16 +966,46 @@ function validateAndNormalizeAction(action, rawParams, exportRoot) {
       throw new RangeError(`Unsupported Blender bridge action: ${action}`);
   }
 
-  return { normalized, realRoot, safeBlendPath, safeOutputPath };
+  return {
+    normalized,
+    realRoot,
+    safeBlendPath,
+    safeOutputPath,
+    safeGlbPath,
+    safePreviewPath,
+  };
 }
 
-function collectInputStrings(value, out = []) {
+function collectInputStrings(
+  value,
+  out = [],
+  state = { depth: 0, items: 0 },
+) {
+  if (state.depth > INPUT_MAX_DEPTH) {
+    throw new RangeError(
+      `Input payload exceeded maxDepth (${INPUT_MAX_DEPTH})`,
+    );
+  }
+  state.items += 1;
+  if (state.items > INPUT_MAX_ITEMS) {
+    throw new RangeError(
+      `Input payload exceeded maxItems (${INPUT_MAX_ITEMS})`,
+    );
+  }
   if (typeof value === "string") {
     out.push(value);
   } else if (Array.isArray(value)) {
-    for (const item of value) collectInputStrings(item, out);
+    const nextState = { depth: state.depth + 1, items: state.items };
+    for (const item of value) {
+      collectInputStrings(item, out, nextState);
+      state.items = nextState.items;
+    }
   } else if (value && typeof value === "object") {
-    for (const entry of Object.values(value)) collectInputStrings(entry, out);
+    const nextState = { depth: state.depth + 1, items: state.items };
+    for (const entry of Object.values(value)) {
+      collectInputStrings(entry, out, nextState);
+      state.items = nextState.items;
+    }
   }
   return out;
 }
@@ -745,7 +1081,7 @@ export async function runBlenderAction({
   params = {},
   exportRoot,
   env = process.env,
-  timeoutMs = DEFAULT_CLI_TIMEOUT_MS,
+  timeoutMs = undefined,
   execFileImpl = undefined,
   probeImpl = undefined,
   extraScanDirs = [],
@@ -759,18 +1095,26 @@ export async function runBlenderAction({
       throw new RangeError("timeoutMs must be a finite number > 0");
     }
   }
-  const cappedTimeout = Math.min(
-    timeoutMs ?? DEFAULT_CLI_TIMEOUT_MS,
-    MAX_BLENDER_TIMEOUT_MS,
-  );
+  const baseTimeout =
+    timeoutMs ??
+    (action === "build_assembly"
+      ? MAX_BLENDER_TIMEOUT_MS
+      : DEFAULT_CLI_TIMEOUT_MS);
+  const cappedTimeout = Math.min(baseTimeout, MAX_BLENDER_TIMEOUT_MS);
 
   // Run IOC preflight fail-closed BEFORE any path or subprocess execution.
   const inputStrings = collectInputStrings({ action, params });
   const scanResult = scanLocalBlenderAddons({ env, extraDirs: extraScanDirs });
   assertNoBlenderIoc(inputStrings, scanResult);
 
-  const { normalized, realRoot, safeBlendPath, safeOutputPath } =
-    validateAndNormalizeAction(action, params, exportRoot);
+  const {
+    normalized,
+    realRoot,
+    safeBlendPath,
+    safeOutputPath,
+    safeGlbPath,
+    safePreviewPath,
+  } = validateAndNormalizeAction(action, params, exportRoot);
 
   const probe = probeImpl
     ? await probeImpl({ env })
@@ -809,6 +1153,7 @@ export async function runBlenderAction({
       payloadPath,
     ];
 
+    const startedAt = performance.now();
     let execResult;
     try {
       execResult = await runExec(blenderTarget.path, args, {
@@ -830,15 +1175,29 @@ export async function runBlenderAction({
       throw wrapped;
     }
 
+    const elapsedSec = Math.max(
+      1e-6,
+      Number(((performance.now() - startedAt) / 1000).toFixed(6)),
+    );
     const workerResult = parseWorkerStdout(execResult?.stdout, sentinelNonce);
     const result = {
       ...workerResult,
       ok: true,
       action,
       blendPath: path.relative(realRoot, safeBlendPath),
+      elapsedSec,
+      iocClean: true,
     };
     if (safeOutputPath) {
       result.outputPath = path.relative(realRoot, safeOutputPath);
+    }
+    if (safeGlbPath) {
+      result.glbPath = path.relative(realRoot, safeGlbPath);
+    }
+    if (action === "build_assembly") {
+      result.previewPath = safePreviewPath
+        ? path.relative(realRoot, safePreviewPath)
+        : null;
     }
     return result;
   } finally {

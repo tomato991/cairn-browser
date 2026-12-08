@@ -2,13 +2,100 @@
 # Clean-room Blender background worker for @cairn/3d-studio.
 # Communicates strictly via structured JSON payload files over process boundaries.
 
+import importlib.util
 import json
+import math
 import os
 import sys
+import time
 
 JSON_START = "CAIRN_BLENDER_JSON_START"
 JSON_END = "CAIRN_BLENDER_JSON_END"
 MAX_SCENE_OBJECTS = 500
+MAX_ASSEMBLY_PARTS = 320
+
+ASSEMBLY_PRIMITIVES = frozenset({"box", "cylinder", "cone", "sphere", "torus", "wedge"})
+ASSEMBLY_RIG_GROUPS = (
+    "pelvis",
+    "torso",
+    "head",
+    "arm_l",
+    "arm_r",
+    "leg_l",
+    "leg_r",
+    "wings",
+    "weapon_l",
+    "weapon_r",
+)
+RIG_GROUP_PARENTS = {
+    "pelvis": "assembly_root",
+    "torso": "pelvis",
+    "head": "torso",
+    "arm_l": "torso",
+    "arm_r": "torso",
+    "wings": "torso",
+    "weapon_l": "arm_l",
+    "weapon_r": "arm_r",
+    "leg_l": "pelvis",
+    "leg_r": "pelvis",
+}
+
+PBR_PRESETS = {
+    "armor_white_panel": {
+        "base_color": (0.88, 0.90, 0.93, 1.0),
+        "metallic": 0.15,
+        "roughness": 0.28,
+        "bump_strength": 0.04,
+    },
+    "armor_navy_stealth": {
+        "base_color": (0.06, 0.09, 0.16, 1.0),
+        "metallic": 0.45,
+        "roughness": 0.34,
+        "bump_strength": 0.05,
+    },
+    "gunmetal_brushed": {
+        "base_color": (0.16, 0.18, 0.21, 1.0),
+        "metallic": 0.85,
+        "roughness": 0.28,
+        "bump_strength": 0.06,
+    },
+    "gold_anodized": {
+        "base_color": (0.85, 0.64, 0.18, 1.0),
+        "metallic": 0.92,
+        "roughness": 0.22,
+        "bump_strength": 0.03,
+    },
+    "crimson_accent": {
+        "base_color": (0.78, 0.08, 0.10, 1.0),
+        "metallic": 0.35,
+        "roughness": 0.26,
+        "bump_strength": 0.04,
+    },
+    "emissive_cyan": {
+        "base_color": (0.05, 0.85, 1.0, 1.0),
+        "metallic": 0.10,
+        "roughness": 0.15,
+        "emission": (0.05, 0.85, 1.0, 1.0),
+        "emission_strength": 6.0,
+        "bump_strength": 0.0,
+    },
+    "emissive_magenta": {
+        "base_color": (1.0, 0.12, 0.65, 1.0),
+        "metallic": 0.10,
+        "roughness": 0.15,
+        "emission": (1.0, 0.12, 0.65, 1.0),
+        "emission_strength": 6.0,
+        "bump_strength": 0.0,
+    },
+    "emissive_amber": {
+        "base_color": (1.0, 0.62, 0.06, 1.0),
+        "metallic": 0.10,
+        "roughness": 0.15,
+        "emission": (1.0, 0.62, 0.06, 1.0),
+        "emission_strength": 5.5,
+        "bump_strength": 0.0,
+    },
+}
 
 
 def emit_json(payload, sentinel_nonce=None):
@@ -440,6 +527,493 @@ def handle_render_preview(bpy, params):
     }
 
 
+def _load_assembly_presets_module():
+    presets_path = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "assembly-presets.py"
+    )
+    spec = importlib.util.spec_from_file_location("cairn_assembly_presets", presets_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Unable to load assembly presets module: {presets_path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def clear_default_scene(bpy):
+    for obj in list(bpy.data.objects):
+        bpy.data.objects.remove(obj, do_unlink=True)
+    for mesh in list(bpy.data.meshes):
+        if mesh.users == 0:
+            bpy.data.meshes.remove(mesh)
+    for mat in list(bpy.data.materials):
+        if mat.users == 0:
+            bpy.data.materials.remove(mat)
+    for cam in list(bpy.data.cameras):
+        if cam.users == 0:
+            bpy.data.cameras.remove(cam)
+    for light in list(bpy.data.lights):
+        if light.users == 0:
+            bpy.data.lights.remove(light)
+
+
+def get_or_create_pbr_preset(bpy, preset_name):
+    if preset_name not in PBR_PRESETS:
+        raise ValueError(f"Unsupported material preset: {preset_name}")
+    mat = bpy.data.materials.get(preset_name)
+    if mat is not None:
+        return mat
+
+    spec = PBR_PRESETS[preset_name]
+    mat = bpy.data.materials.new(name=preset_name)
+    mat.use_nodes = True
+    nodes = mat.node_tree.nodes
+    links = mat.node_tree.links
+    nodes.clear()
+
+    output_node = nodes.new(type="ShaderNodeOutputMaterial")
+    bsdf = nodes.new(type="ShaderNodeBsdfPrincipled")
+    links.new(bsdf.outputs["BSDF"], output_node.inputs["Surface"])
+
+    bsdf.inputs["Base Color"].default_value = spec["base_color"]
+    bsdf.inputs["Metallic"].default_value = spec["metallic"]
+    bsdf.inputs["Roughness"].default_value = spec["roughness"]
+
+    if "emission" in spec:
+        if "Emission Color" in bsdf.inputs:
+            bsdf.inputs["Emission Color"].default_value = spec["emission"]
+        elif "Emission" in bsdf.inputs:
+            bsdf.inputs["Emission"].default_value = spec["emission"]
+        if "Emission Strength" in bsdf.inputs:
+            bsdf.inputs["Emission Strength"].default_value = spec["emission_strength"]
+
+    bump_strength = spec.get("bump_strength", 0.0)
+    if bump_strength > 0.0:
+        noise = nodes.new(type="ShaderNodeTexNoise")
+        noise.inputs["Scale"].default_value = 28.0
+        noise.inputs["Detail"].default_value = 4.0
+        bump = nodes.new(type="ShaderNodeBump")
+        bump.inputs["Strength"].default_value = bump_strength
+        bump.inputs["Distance"].default_value = 0.005
+        links.new(noise.outputs["Fac"], bump.inputs["Height"])
+        links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+
+    return mat
+
+
+def _build_torus_bmesh(bm, major_seg=24, minor_seg=12, major_r=0.38, minor_r=0.12):
+    rings = []
+    for i in range(major_seg):
+        theta = (2.0 * math.pi * i) / major_seg
+        cos_t = math.cos(theta)
+        sin_t = math.sin(theta)
+        ring = []
+        for j in range(minor_seg):
+            phi = (2.0 * math.pi * j) / minor_seg
+            r = major_r + minor_r * math.cos(phi)
+            x = r * cos_t
+            y = minor_r * math.sin(phi)
+            z = r * sin_t
+            ring.append(bm.verts.new((x, y, z)))
+        rings.append(ring)
+
+    for i in range(major_seg):
+        next_i = (i + 1) % major_seg
+        for j in range(minor_seg):
+            next_j = (j + 1) % minor_seg
+            bm.faces.new(
+                (rings[i][j], rings[next_i][j], rings[next_i][next_j], rings[i][next_j])
+            )
+
+
+def _build_wedge_bmesh(bm):
+    v0 = bm.verts.new((-0.5, -0.5, -0.5))
+    v1 = bm.verts.new((0.5, -0.5, -0.5))
+    v2 = bm.verts.new((0.5, 0.5, -0.5))
+    v3 = bm.verts.new((-0.5, 0.5, -0.5))
+    v4 = bm.verts.new((-0.5, 0.5, 0.5))
+    v5 = bm.verts.new((0.5, 0.5, 0.5))
+    bm.faces.new((v3, v2, v1, v0))
+    bm.faces.new((v2, v3, v4, v5))
+    bm.faces.new((v0, v1, v5, v4))
+    bm.faces.new((v0, v4, v3))
+    bm.faces.new((v1, v2, v5))
+
+
+def build_part_mesh(bpy, part_name, primitive, scale, bevel):
+    import bmesh  # noqa: PLC0415
+
+    if primitive not in ASSEMBLY_PRIMITIVES:
+        raise ValueError(f"Unsupported assembly primitive: {primitive}")
+
+    sx, sy, sz = float(scale[0]), float(scale[1]), float(scale[2])
+    bm = bmesh.new()
+    try:
+        if primitive == "box":
+            bmesh.ops.create_cube(bm, size=1.0)
+        elif primitive == "cylinder":
+            bmesh.ops.create_cone(
+                bm,
+                cap_ends=True,
+                cap_tris=False,
+                segments=24,
+                radius1=0.5,
+                radius2=0.5,
+                depth=1.0,
+            )
+        elif primitive == "cone":
+            bmesh.ops.create_cone(
+                bm,
+                cap_ends=True,
+                cap_tris=False,
+                segments=24,
+                radius1=0.5,
+                radius2=0.02,
+                depth=1.0,
+            )
+        elif primitive == "sphere":
+            bmesh.ops.create_uvsphere(bm, u_segments=20, v_segments=12, radius=0.5)
+        elif primitive == "torus":
+            _build_torus_bmesh(bm)
+        elif primitive == "wedge":
+            _build_wedge_bmesh(bm)
+
+        for v in bm.verts:
+            v.co.x *= sx
+            v.co.y *= sy
+            v.co.z *= sz
+
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+
+        bevel_width = float(bevel.get("width", 0.01))
+        bevel_segments = max(1, min(6, int(bevel.get("segments", 2))))
+        if bevel_width > 0.0 and primitive in ("box", "cylinder", "cone", "wedge"):
+            bm.edges.ensure_lookup_table()
+            bm.faces.ensure_lookup_table()
+            sharp_edges = [
+                edge
+                for edge in bm.edges
+                if len(edge.link_faces) == 2 and edge.calc_face_angle(0.0) > 0.4
+            ]
+            if sharp_edges:
+                min_dim = min(abs(sx), abs(sy), abs(sz))
+                safe_width = min(bevel_width, max(1e-5, min_dim * 0.22))
+                bmesh.ops.bevel(
+                    bm,
+                    geom=sharp_edges,
+                    offset=safe_width,
+                    offset_type="OFFSET",
+                    segments=bevel_segments,
+                    profile=0.5,
+                    affect="EDGES",
+                    clamp_overlap=True,
+                )
+
+        for face in bm.faces:
+            face.smooth = True
+
+        mesh = bpy.data.meshes.new(name=f"{part_name}_Mesh")
+        bm.to_mesh(mesh)
+    finally:
+        bm.free()
+
+    if hasattr(mesh, "use_auto_smooth"):
+        mesh.use_auto_smooth = True
+        mesh.auto_smooth_angle = math.radians(35.0)
+    mesh.update()
+    return mesh
+
+
+def build_rig_hierarchy(bpy, pivots):
+    scene_collection = bpy.context.scene.collection
+    root_empty = bpy.data.objects.new(name="assembly_root", object_data=None)
+    root_empty.empty_display_type = "PLAIN_AXES"
+    root_empty.empty_display_size = 0.15
+    root_empty.location = (0.0, 0.0, 0.0)
+    scene_collection.objects.link(root_empty)
+
+    nodes = {"assembly_root": root_empty}
+    world_positions = {"assembly_root": (0.0, 0.0, 0.0)}
+
+    for group_name in ASSEMBLY_RIG_GROUPS:
+        parent_name = RIG_GROUP_PARENTS[group_name]
+        parent_obj = nodes[parent_name]
+        parent_pos = world_positions[parent_name]
+        group_world = tuple(float(c) for c in pivots.get(group_name, (0.0, 0.0, 0.0)))
+
+        empty = bpy.data.objects.new(name=group_name, object_data=None)
+        empty.empty_display_type = "PLAIN_AXES"
+        empty.empty_display_size = 0.08
+        scene_collection.objects.link(empty)
+        empty.parent = parent_obj
+        empty.matrix_parent_inverse.identity()
+        empty.location = (
+            group_world[0] - parent_pos[0],
+            group_world[1] - parent_pos[1],
+            group_world[2] - parent_pos[2],
+        )
+        nodes[group_name] = empty
+        world_positions[group_name] = group_world
+
+    return nodes, world_positions
+
+
+def merge_and_expand_parts(presets_mod, preset_name, custom_parts):
+    merged = []
+    name_to_idx = {}
+
+    if preset_name:
+        for item in presets_mod.generate_preset_parts(preset_name):
+            name_to_idx[item["name"]] = len(merged)
+            merged.append(dict(item))
+
+    if custom_parts:
+        for item in custom_parts:
+            part_copy = dict(item)
+            part_name = part_copy["name"]
+            if part_name in name_to_idx:
+                merged[name_to_idx[part_name]] = part_copy
+            else:
+                name_to_idx[part_name] = len(merged)
+                merged.append(part_copy)
+
+    if not merged:
+        raise ValueError("Assembly produced zero parts")
+
+    expanded = presets_mod.expand_mirror_parts(merged)
+    if len(expanded) > MAX_ASSEMBLY_PARTS:
+        raise ValueError(
+            f"Expanded assembly part count {len(expanded)} exceeds MAX_ASSEMBLY_PARTS ({MAX_ASSEMBLY_PARTS})"
+        )
+    return expanded
+
+
+def _render_assembly_preview(bpy, created_meshes, preview_path, preview_opts):
+    from mathutils import Vector  # noqa: PLC0415
+
+    scene = bpy.context.scene
+    min_pt = Vector((float("inf"), float("inf"), float("inf")))
+    max_pt = Vector((float("-inf"), float("-inf"), float("-inf")))
+    for obj in created_meshes:
+        for corner in obj.bound_box:
+            world_corner = obj.matrix_world @ Vector(corner)
+            min_pt.x = min(min_pt.x, world_corner.x)
+            min_pt.y = min(min_pt.y, world_corner.y)
+            min_pt.z = min(min_pt.z, world_corner.z)
+            max_pt.x = max(max_pt.x, world_corner.x)
+            max_pt.y = max(max_pt.y, world_corner.y)
+            max_pt.z = max(max_pt.z, world_corner.z)
+
+    center = (min_pt + max_pt) * 0.5
+    extent = max_pt - min_pt
+    radius = max(extent.length * 0.5, 0.5)
+
+    cam_data = bpy.data.cameras.new(name="CairnAssemblyCamera")
+    cam_data.lens = 45.0
+    cam_data.clip_start = 0.05
+    cam_data.clip_end = 1000.0
+    camera = bpy.data.objects.new(name="CairnAssemblyCamera", object_data=cam_data)
+    scene.collection.objects.link(camera)
+    scene.camera = camera
+
+    if "cameraLocation" in preview_opts:
+        camera.location = tuple(preview_opts["cameraLocation"])
+    else:
+        camera.location = (
+            center.x + radius * 1.45,
+            center.y - radius * 1.85,
+            center.z + radius * 0.65,
+        )
+
+    target = (
+        Vector(preview_opts["cameraTarget"])
+        if "cameraTarget" in preview_opts
+        else center
+    )
+    direction = target - camera.location
+    if direction.length > 1e-6:
+        camera.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
+
+    world = scene.world
+    if world is None:
+        world = bpy.data.worlds.new(name="CairnStudioWorld")
+        scene.world = world
+    world.use_nodes = True
+    bg_node = world.node_tree.nodes.get("Background")
+    if bg_node is not None:
+        bg_node.inputs[0].default_value = (0.03, 0.04, 0.07, 1.0)
+        bg_node.inputs[1].default_value = 0.8
+
+    light_specs = (
+        ("StudioKey", (radius * 2.2, -radius * 2.4, radius * 2.6), (1.0, 0.96, 0.92), 180.0 * radius * radius),
+        ("StudioFill", (-radius * 2.4, -radius * 1.6, radius * 1.2), (0.65, 0.82, 1.0), 80.0 * radius * radius),
+        ("StudioRim", (0.0, radius * 2.4, radius * 2.0), (0.4, 0.85, 1.0), 120.0 * radius * radius),
+    )
+    for light_name, loc, color, energy in light_specs:
+        ldata = bpy.data.lights.new(name=light_name, type="AREA")
+        ldata.color = color
+        ldata.energy = energy
+        ldata.size = radius * 1.5
+        lobj = bpy.data.objects.new(name=light_name, object_data=ldata)
+        scene.collection.objects.link(lobj)
+        lobj.location = (center.x + loc[0], center.y + loc[1], center.z + loc[2])
+        ldir = center - lobj.location
+        if ldir.length > 1e-6:
+            lobj.rotation_euler = ldir.to_track_quat("-Z", "Y").to_euler()
+
+    requested_engine = preview_opts.get("engine", "EEVEE")
+    width = int(preview_opts.get("width", 800))
+    height = int(preview_opts.get("height", 600))
+    samples = int(preview_opts.get("samples", 16))
+
+    scene.render.resolution_x = width
+    scene.render.resolution_y = height
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+
+    parent = os.path.dirname(preview_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    tmp_preview = f"{preview_path[:-4]}.tmp.png"
+    scene.render.filepath = tmp_preview
+
+    candidate_engines = (
+        ["EEVEE", "WORKBENCH", "CYCLES"]
+        if requested_engine == "EEVEE"
+        else [requested_engine]
+    )
+    used_engine = None
+    last_err = None
+    for eng in candidate_engines:
+        try:
+            resolved = resolve_render_engine(bpy, eng)
+            scene.render.engine = resolved
+            if resolved in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT") and hasattr(scene, "eevee"):
+                scene.eevee.taa_render_samples = samples
+            elif resolved == "CYCLES" and hasattr(scene, "cycles"):
+                scene.cycles.samples = min(samples, 8)
+            bpy.ops.render.render(write_still=True)
+            if os.path.exists(tmp_preview) and os.path.getsize(tmp_preview) > 0:
+                os.replace(tmp_preview, preview_path)
+                used_engine = resolved
+                break
+        except Exception as exc:  # noqa: BLE001
+            last_err = exc
+            if os.path.exists(tmp_preview):
+                os.remove(tmp_preview)
+
+    if used_engine is None:
+        raise RuntimeError(f"Preview render failed: {last_err}")
+    return used_engine
+
+
+def handle_build_assembly(bpy, params):
+    started = time.monotonic()
+    presets_mod = _load_assembly_presets_module()
+
+    blend_path = params["blendPath"]
+    glb_path = params["glbPath"]
+    preview_path = params.get("previewPath")
+    preset_name = params.get("preset")
+    custom_parts = params.get("parts") or []
+    preview_opts = params.get("preview") or {}
+
+    clear_default_scene(bpy)
+    expanded_parts = merge_and_expand_parts(presets_mod, preset_name, custom_parts)
+
+    pivots = presets_mod.RIG_GROUP_PIVOTS.get(
+        preset_name, {rg: [0.0, 0.0, 0.0] for rg in ASSEMBLY_RIG_GROUPS}
+    )
+    rig_nodes, rig_world_pos = build_rig_hierarchy(bpy, pivots)
+    scene_collection = bpy.context.scene.collection
+
+    created_meshes = []
+    for part in expanded_parts:
+        mesh = build_part_mesh(
+            bpy,
+            part["name"],
+            part["primitive"],
+            part["scale"],
+            part["bevel"],
+        )
+        mat = get_or_create_pbr_preset(bpy, part["material"])
+        mesh.materials.append(mat)
+
+        obj = bpy.data.objects.new(name=part["name"], object_data=mesh)
+        scene_collection.objects.link(obj)
+        rig_group = part.get("rigGroup", "torso")
+        parent_obj = rig_nodes.get(rig_group, rig_nodes["assembly_root"])
+        parent_world = rig_world_pos.get(rig_group, (0.0, 0.0, 0.0))
+        pos = part["pos"]
+        obj.parent = parent_obj
+        obj.matrix_parent_inverse.identity()
+        obj.location = (
+            float(pos[0]) - parent_world[0],
+            float(pos[1]) - parent_world[1],
+            float(pos[2]) - parent_world[2],
+        )
+        obj.rotation_euler = tuple(float(r) for r in part["rot"])
+        obj.scale = (1.0, 1.0, 1.0)
+        created_meshes.append(obj)
+
+    bpy.context.view_layer.update()
+
+    total_verts = 0
+    total_polys = 0
+    total_tris = 0
+    for obj in created_meshes:
+        mesh = obj.data
+        mesh.calc_loop_triangles()
+        total_verts += len(mesh.vertices)
+        total_polys += len(mesh.polygons)
+        total_tris += len(mesh.loop_triangles)
+
+    save_blend(bpy, blend_path)
+
+    glb_parent = os.path.dirname(glb_path)
+    if glb_parent:
+        os.makedirs(glb_parent, exist_ok=True)
+    tmp_glb = f"{glb_path[:-4]}.tmp.glb"
+    if os.path.exists(tmp_glb):
+        os.remove(tmp_glb)
+    try:
+        bpy.ops.export_scene.gltf(
+            filepath=tmp_glb,
+            export_format="GLB",
+            use_selection=False,
+            export_apply=True,
+            export_cameras=False,
+            export_lights=False,
+        )
+        if not os.path.exists(tmp_glb) or os.path.getsize(tmp_glb) == 0:
+            raise RuntimeError("GLB export did not produce output file")
+        os.replace(tmp_glb, glb_path)
+    finally:
+        if os.path.exists(tmp_glb):
+            os.remove(tmp_glb)
+
+    preview_bytes = 0
+    used_engine = None
+    if preview_path:
+        used_engine = _render_assembly_preview(
+            bpy, created_meshes, preview_path, preview_opts
+        )
+        preview_bytes = os.path.getsize(preview_path)
+
+    return {
+        "ok": True,
+        "action": "build_assembly",
+        "preset": preset_name,
+        "parts": len(created_meshes),
+        "verts": total_verts,
+        "polys": total_polys,
+        "tris": total_tris,
+        "glbBytes": os.path.getsize(glb_path),
+        "previewBytes": preview_bytes,
+        "previewEngine": used_engine,
+        "workerElapsedSec": round(time.monotonic() - started, 4),
+    }
+
+
 ACTION_HANDLERS = {
     "scene_info": handle_scene_info,
     "create_primitive": handle_create_primitive,
@@ -447,6 +1021,7 @@ ACTION_HANDLERS = {
     "assign_pbr": handle_assign_pbr,
     "export_glb": handle_export_glb,
     "render_preview": handle_render_preview,
+    "build_assembly": handle_build_assembly,
 }
 
 
