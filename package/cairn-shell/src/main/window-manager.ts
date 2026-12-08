@@ -6,9 +6,32 @@ import { SHELL_TOPBAR_HEIGHT, THEME_BG_HEX, type OverlayAnchor, type OverlayKind
 export const UI_PARTITION = "cairn-internal-ui";
 export const TOPBAR_URL = "cairn-ui://shell/topbar.html";
 export const OVERLAY_URL = "cairn-ui://shell/overlay.html";
+export const INITIAL_REVEAL_TAB_WAIT_MS = 180;
+export const INITIAL_REVEAL_ABS_CAP_MS = 350;
+export const WARM_REVEAL_CAP_MS = 100;
+const FRAME_PAINT_DELAY_MS = 16;
+const COMPOSITOR_FRAME_CAP_MS = 25;
+
+interface RevealState {
+  isInitialWindow: boolean;
+  revealed: boolean;
+  topBarReady: boolean;
+  initialTabWatched: boolean;
+  initialTabReady: boolean;
+  absTimer?: ReturnType<typeof setTimeout>;
+  frameTimer?: ReturnType<typeof setTimeout>;
+  tabFrameTimer?: ReturnType<typeof setTimeout>;
+  tabWaitTimer?: ReturnType<typeof setTimeout>;
+}
+
+function listenOnce(target: WebContents, event: string, fn: () => void): void {
+  const emitter = target as unknown as { once?: (e: string, cb: () => void) => void; on?: (e: string, cb: () => void) => void };
+  if (typeof emitter.once === "function") emitter.once(event, fn);
+  else if (typeof emitter.on === "function") emitter.on(event, fn);
+}
 
 export interface ManagedWindow {
-  windowId: number; win: BaseWindow; topBarView: WebContentsView; overlayView: WebContentsView;
+  windowId: number; win: BaseWindow; topBarView: WebContentsView; overlayView: WebContentsView | null;
   mountedTabView: WebContentsView | null; fullscreen: boolean; startupId?: string;
 }
 
@@ -29,45 +52,119 @@ export interface WindowManagerOptions {
 export class WindowManager {
   private readonly opts: WindowManagerOptions;
   private readonly windows = new Map<number, ManagedWindow>();
+  private readonly revealStates = new Map<number, RevealState>();
   private readonly boundsCache = new WeakMap<WebContentsView, Rectangle>();
   private activeWindowId: number | null = null;
   private activeOverlay: OverlayKind = "none";
   private lastBroadcastOverlay: OverlayKind = "none";
   private overlayAnchor: OverlayAnchor | undefined;
+  private hasCreatedInitialWindow = false;
 
   constructor(opts: WindowManagerOptions) { this.opts = opts; }
 
+  private clearRevealTimers(state: RevealState): void {
+    if (state.absTimer) { clearTimeout(state.absTimer); state.absTimer = undefined; }
+    if (state.frameTimer) { clearTimeout(state.frameTimer); state.frameTimer = undefined; }
+    if (state.tabFrameTimer) { clearTimeout(state.tabFrameTimer); state.tabFrameTimer = undefined; }
+    if (state.tabWaitTimer) { clearTimeout(state.tabWaitTimer); state.tabWaitTimer = undefined; }
+  }
+
+  private uiPrefs(): Electron.WebPreferences {
+    return { partition: UI_PARTITION, preload: this.opts.preloadPath, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false };
+  }
+
+  private wireUiWebContents(wc: WebContents): void {
+    if (this.opts.onUiKeyEvent) {
+      const handler = this.opts.onUiKeyEvent;
+      wc.on("before-input-event", (ev, input) => handler(input, ev, wc));
+    }
+    wc.on("did-finish-load", () => { if (!wc.isDestroyed()) wc.send("cairn:state", this.opts.getState()); });
+  }
+
+  private ensureOverlayView(m: ManagedWindow): WebContentsView {
+    if (m.overlayView) return m.overlayView;
+    const overlayView = new WebContentsView({ webPreferences: this.uiPrefs() });
+    overlayView.setBackgroundColor("#00000000");
+    this.wireUiWebContents(overlayView.webContents);
+    m.overlayView = overlayView;
+    m.win.contentView.addChildView(overlayView);
+    void overlayView.webContents.loadURL(OVERLAY_URL);
+    return overlayView;
+  }
+
+  revealWindow(windowId: number): boolean {
+    const m = this.windows.get(windowId);
+    const state = this.revealStates.get(windowId);
+    if (!m || m.win.isDestroyed()) {
+      if (state) this.clearRevealTimers(state);
+      return false;
+    }
+    if (state) {
+      if (state.revealed) return false;
+      state.revealed = true;
+      this.clearRevealTimers(state);
+    }
+    m.win.show();
+    m.win.focus();
+    return true;
+  }
+
+  private onTopBarReady(windowId: number): void {
+    const state = this.revealStates.get(windowId);
+    if (!state || state.revealed) return;
+    state.topBarReady = true;
+    if (!state.isInitialWindow || !state.initialTabWatched || state.initialTabReady) {
+      this.revealWindow(windowId);
+      return;
+    }
+    if (!state.tabWaitTimer) {
+      state.tabWaitTimer = setTimeout(() => this.revealWindow(windowId), INITIAL_REVEAL_TAB_WAIT_MS);
+      state.tabWaitTimer.unref?.();
+    }
+  }
+
   createWindow(startupId?: string): ManagedWindow {
+    const isInitialWindow = !this.hasCreatedInitialWindow;
+    this.hasCreatedInitialWindow = true;
     const bgColor = THEME_BG_HEX[this.opts.getInitialTheme()];
     const iconPath = resolveWindowIconPath(this.opts.appPath);
     const icon = iconPath ? nativeImage.createFromPath(iconPath) : undefined;
     const win = new BaseWindow({
       width: 1440, height: 900, minWidth: 720, minHeight: 500, frame: false,
-      backgroundColor: bgColor, title: "Cairn", icon: icon && !icon.isEmpty() ? icon : undefined, show: true,
+      backgroundColor: bgColor, title: "Cairn", icon: icon && !icon.isEmpty() ? icon : undefined, show: false,
     });
-    const uiPrefs: Electron.WebPreferences = { partition: UI_PARTITION, preload: this.opts.preloadPath, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false };
-    const topBarView = new WebContentsView({ webPreferences: uiPrefs });
+    const topBarView = new WebContentsView({ webPreferences: this.uiPrefs() });
     topBarView.setBackgroundColor(bgColor);
-    const overlayView = new WebContentsView({ webPreferences: uiPrefs });
-    overlayView.setBackgroundColor("#00000000");
     win.contentView.addChildView(topBarView);
-    win.contentView.addChildView(overlayView);
 
     const windowId = win.id;
-    const managed: ManagedWindow = { windowId, win, topBarView, overlayView, mountedTabView: null, fullscreen: false, startupId };
+    const managed: ManagedWindow = { windowId, win, topBarView, overlayView: null, mountedTabView: null, fullscreen: false, startupId };
     this.windows.set(windowId, managed);
     this.activeWindowId = windowId;
 
-    for (const view of [topBarView, overlayView]) {
-      const wc = view.webContents;
-      if (this.opts.onUiKeyEvent) {
-        const handler = this.opts.onUiKeyEvent;
-        wc.on("before-input-event", (ev, input) => handler(input, ev, wc));
-      }
-      wc.on("did-finish-load", () => { if (!wc.isDestroyed()) wc.send("cairn:state", this.opts.getState()); });
-    }
+    const revealState: RevealState = {
+      isInitialWindow, revealed: false, topBarReady: false, initialTabWatched: false, initialTabReady: false,
+    };
+    revealState.absTimer = setTimeout(
+      () => this.revealWindow(windowId),
+      isInitialWindow ? INITIAL_REVEAL_ABS_CAP_MS : WARM_REVEAL_CAP_MS,
+    );
+    revealState.absTimer.unref?.();
+    this.revealStates.set(windowId, revealState);
+
+    this.wireUiWebContents(topBarView.webContents);
+    const scheduleTopBarReady = () => {
+      if (revealState.revealed || revealState.topBarReady || revealState.frameTimer) return;
+      revealState.frameTimer = setTimeout(() => {
+        revealState.frameTimer = undefined;
+        this.onTopBarReady(windowId);
+      }, FRAME_PAINT_DELAY_MS);
+      revealState.frameTimer.unref?.();
+    };
+    listenOnce(topBarView.webContents, "did-finish-load", scheduleTopBarReady);
+    listenOnce(topBarView.webContents, "did-fail-load", scheduleTopBarReady);
+
     void topBarView.webContents.loadURL(TOPBAR_URL);
-    void overlayView.webContents.loadURL(OVERLAY_URL);
 
     let resizePending = false;
     win.on("resize", () => {
@@ -78,6 +175,8 @@ export class WindowManager {
     for (const ev of ["maximize", "unmaximize"] as const) win.on(ev, () => { this.layoutWindow(windowId); this.opts.onWindowStateChanged(); });
     win.on("focus", () => { this.activeWindowId = windowId; });
     win.on("closed", () => {
+      const st = this.revealStates.get(windowId);
+      if (st) { this.clearRevealTimers(st); this.revealStates.delete(windowId); }
       this.windows.delete(windowId);
       if (this.activeWindowId === windowId) this.activeWindowId = this.windows.keys().next().value ?? null;
       this.opts.onWindowClosed(windowId);
@@ -93,6 +192,10 @@ export class WindowManager {
   isPrimaryMaximized(): boolean { return this.getActiveWindow()?.win.isMaximized() ?? false; }
   isPrimaryFullscreen(): boolean { return this.getActiveWindow()?.fullscreen ?? false; }
   getOverlayAnchor(): OverlayAnchor | undefined { return this.overlayAnchor; }
+  getOverlayView(windowId?: number): WebContentsView | null {
+    const m = windowId !== undefined ? this.windows.get(windowId) : this.getActiveWindow();
+    return m?.overlayView ?? null;
+  }
 
   mountTabView(windowId: number, tabView: WebContentsView | null): void {
     const m = this.windows.get(windowId);
@@ -101,9 +204,35 @@ export class WindowManager {
       try { m.win.contentView.removeChildView(m.mountedTabView); } catch { /* Detached on teardown. */ }
       m.mountedTabView = null;
     }
-    if (tabView) { m.win.contentView.addChildView(tabView); m.mountedTabView = tabView; }
-    // Keep overlayView topmost after mounting any tab view.
-    m.win.contentView.addChildView(m.overlayView);
+    if (tabView) {
+      m.win.contentView.addChildView(tabView);
+      m.mountedTabView = tabView;
+      const revealState = this.revealStates.get(windowId);
+      if (revealState && revealState.isInitialWindow && !revealState.revealed && !revealState.initialTabWatched) {
+        revealState.initialTabWatched = true;
+        const markTabReady = () => {
+          if (revealState.revealed || revealState.initialTabReady) return;
+          revealState.initialTabReady = true;
+          if (revealState.topBarReady) this.revealWindow(windowId);
+        };
+        const onTabLoaded = () => {
+          if (revealState.revealed || revealState.initialTabReady || revealState.tabFrameTimer) return;
+          const cap = setTimeout(() => { revealState.tabFrameTimer = undefined; markTabReady(); }, COMPOSITOR_FRAME_CAP_MS);
+          cap.unref?.();
+          revealState.tabFrameTimer = cap;
+          const wc = tabView.webContents as unknown as { executeJavaScript?: (code: string) => Promise<unknown>; isDestroyed?: () => boolean };
+          if (typeof wc.executeJavaScript === "function" && !wc.isDestroyed?.()) {
+            void Promise.resolve(wc.executeJavaScript("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))"))
+              .then(markTabReady, markTabReady);
+          }
+        };
+        listenOnce(tabView.webContents, "did-finish-load", onTabLoaded);
+        listenOnce(tabView.webContents, "did-fail-load", markTabReady);
+        listenOnce(tabView.webContents, "destroyed", markTabReady);
+      }
+    }
+    // Keep overlayView topmost after mounting any tab view when initialized.
+    if (m.overlayView) m.win.contentView.addChildView(m.overlayView);
     this.layoutWindow(windowId);
   }
 
@@ -111,11 +240,24 @@ export class WindowManager {
     const prev = this.activeOverlay;
     this.activeOverlay = kind;
     this.overlayAnchor = anchor;
-    for (const m of this.windows.values()) if (!m.win.isDestroyed()) { m.win.contentView.addChildView(m.overlayView); this.layoutWindow(m.windowId); }
+    for (const m of this.windows.values()) {
+      if (m.win.isDestroyed()) continue;
+      if (kind !== "none") {
+        const overlayView = this.ensureOverlayView(m);
+        m.win.contentView.addChildView(overlayView);
+        this.layoutWindow(m.windowId);
+      } else if (m.overlayView) {
+        this.layoutWindow(m.windowId);
+      }
+    }
     const active = this.getActiveWindow();
     if (!active) return;
-    if (kind !== "none" && !active.overlayView.webContents.isDestroyed()) active.overlayView.webContents.focus();
-    else if (prev !== "none" && kind === "none" && active.mountedTabView && !active.mountedTabView.webContents.isDestroyed()) active.mountedTabView.webContents.focus();
+    if (kind !== "none") {
+      const overlayView = this.ensureOverlayView(active);
+      if (!overlayView.webContents.isDestroyed()) overlayView.webContents.focus();
+    } else if (prev !== "none" && kind === "none" && active.mountedTabView && !active.mountedTabView.webContents.isDestroyed()) {
+      active.mountedTabView.webContents.focus();
+    }
   }
 
   private setBoundsIfChanged(view: WebContentsView, next: Rectangle): void {
@@ -133,11 +275,13 @@ export class WindowManager {
     const bodyH = Math.max(0, winH - topOffset);
     this.setBoundsIfChanged(m.topBarView, m.fullscreen ? { x: 0, y: 0, width: 0, height: 0 } : { x: 0, y: 0, width: winW, height: SHELL_TOPBAR_HEIGHT });
     if (m.mountedTabView) this.setBoundsIfChanged(m.mountedTabView, { x: 0, y: topOffset, width: winW, height: bodyH });
-    const boxW = Math.min(460, winW);
-    const overlayBounds: Rectangle = this.activeOverlay === "find"
-      ? { x: Math.max(0, winW - boxW), y: topOffset, width: boxW, height: Math.min(96, bodyH) }
-      : this.activeOverlay !== "none" ? { x: 0, y: topOffset, width: winW, height: bodyH } : { x: 0, y: 0, width: 0, height: 0 };
-    this.setBoundsIfChanged(m.overlayView, overlayBounds);
+    if (m.overlayView) {
+      const boxW = Math.min(460, winW);
+      const overlayBounds: Rectangle = this.activeOverlay === "find"
+        ? { x: Math.max(0, winW - boxW), y: topOffset, width: boxW, height: Math.min(96, bodyH) }
+        : this.activeOverlay !== "none" ? { x: 0, y: topOffset, width: winW, height: bodyH } : { x: 0, y: 0, width: 0, height: 0 };
+      this.setBoundsIfChanged(m.overlayView, overlayBounds);
+    }
   }
 
   private applyFullscreen(m: ManagedWindow, active: boolean): void {
@@ -169,10 +313,12 @@ export class WindowManager {
     if (!target && params.startupId) for (const m of this.windows.values()) if (m.startupId === params.startupId) { target = m; break; }
     target = target ?? this.getActiveWindow();
     if (!target || target.win.isDestroyed()) return false;
+    this.activeWindowId = target.windowId;
+    const revealState = this.revealStates.get(target.windowId);
+    if (revealState && !revealState.revealed) return true;
     if (target.win.isMinimized()) target.win.restore();
     target.win.show();
     target.win.focus();
-    this.activeWindowId = target.windowId;
     return true;
   }
 
@@ -200,7 +346,7 @@ export class WindowManager {
     for (const m of this.windows.values()) {
       if (m.win.isDestroyed()) continue;
       if (!m.topBarView.webContents.isDestroyed()) m.topBarView.webContents.send("cairn:state", state);
-      if (sendOverlay && !m.overlayView.webContents.isDestroyed()) m.overlayView.webContents.send("cairn:state", state);
+      if (sendOverlay && m.overlayView && !m.overlayView.webContents.isDestroyed()) m.overlayView.webContents.send("cairn:state", state);
     }
   }
 }

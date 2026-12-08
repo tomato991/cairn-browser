@@ -23,7 +23,7 @@ const FALLBACK_HTML: Record<string, string> = {
 };
 
 const resolveThemeChoice = (c: T.ThemeChoice): T.ResolvedTheme =>
-  c !== "system" && T.isResolvedTheme(c) ? c : nativeTheme.shouldUseDarkColors ? "dark" : "light";
+  T.resolveThemeChoice(c, nativeTheme.shouldUseDarkColors);
 
 function resolveHomeUrl(appPath: string): string {
   const explicit = process.env.CAIRN_HOME_URL?.trim();
@@ -83,13 +83,12 @@ let pendingThemeWrite: Promise<void> = Promise.resolve();
 let isQuitting = false;
 let closingNotified = false;
 let signalShutdown = false;
-let pendingCloseFlush = false;
+let pendingCloseFlush: Promise<void> | null = null;
 
 function notifyHostUserClosing(reason: string): void {
   if (closingNotified || signalShutdown || !controlServer?.hasConnectedClients()) return;
   closingNotified = true;
-  pendingCloseFlush = true;
-  controlServer.emitEvent("shellClosingByUser", { reason });
+  pendingCloseFlush = controlServer.emitEventAndFlush("shellClosingByUser", { reason }, 4);
 }
 
 async function bootstrap(): Promise<void> {
@@ -102,8 +101,7 @@ async function bootstrap(): Promise<void> {
 
   const store = new ShellPersistence(stateDir);
   persistence = store;
-  const envTheme = process.env.CAIRN_THEME?.trim();
-  let themeChoice: T.ThemeChoice = T.isThemeChoice(envTheme) ? envTheme : readStoredThemeChoice(stateDir);
+  let themeChoice: T.ThemeChoice = T.resolveInitialThemeChoice(process.env.CAIRN_THEME, readStoredThemeChoice(stateDir));
   let resolvedTheme: T.ResolvedTheme = resolveThemeChoice(themeChoice);
   let windowManager!: WindowManager;
   let tabManager!: TabViewManager;
@@ -196,7 +194,6 @@ async function bootstrap(): Promise<void> {
     });
   }
 
-  windowManager.createWindow();
   const sockPath = process.env.CAIRN_SHELL_SOCK?.trim();
   if (sockPath) {
     controlServer = new ControlServer(sockPath, {
@@ -210,7 +207,15 @@ async function bootstrap(): Promise<void> {
       closeSpace: (p) => tabManager.closeSpace(p), openOverlay: (p) => { tabManager.openOverlay(p.kind ?? "none", p.anchor); return { ok: true }; },
     });
     await controlServer.start();
-  } else tabManager.newTabFromUi(homeUrl, "default");
+  }
+
+  const mainWin = windowManager.ensureActiveWindow();
+  const bootUrl = T.parseBootUrl(process.env.CAIRN_BOOT_URL);
+  if (bootUrl) {
+    tabManager.openTab(bootUrl, { windowId: mainWin.windowId });
+  } else if (!sockPath && mainWin.mountedTabView === null) {
+    tabManager.newTabFromUi(homeUrl, "default");
+  }
 }
 
 app.on("window-all-closed", () => {
@@ -221,7 +226,7 @@ app.on("before-quit", (event) => {
   if (isQuitting) return;
   event.preventDefault(); isQuitting = true;
   if (!signalShutdown) notifyHostUserClosing("window-all-closed");
-  const flush = pendingCloseFlush ? new Promise<void>((resolve) => setTimeout(resolve, 25)) : Promise.resolve();
+  const flush = pendingCloseFlush ?? Promise.resolve();
   void flush.then(() => Promise.allSettled([controlServer?.close(), persistence?.flush(), pendingThemeWrite])).finally(() => app.exit(0));
 });
 for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { signalShutdown = true; app.quit(); });

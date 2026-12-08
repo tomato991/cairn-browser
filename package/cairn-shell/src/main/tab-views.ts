@@ -12,6 +12,10 @@ export interface TabRecord {
   view: WebContentsView; title: string; url: string; favicon?: string; loading: boolean;
   canGoBack: boolean; canGoForward: boolean; audible: boolean; muted: boolean; zoomFactor: number;
 }
+export interface OpenTabOptions {
+  url?: string; spaceId?: string; spaceName?: string; isolation?: T.IsolationMode; profileId?: string;
+  activate?: boolean; newWindow?: boolean; correlationOnly?: boolean; windowId?: number;
+}
 export interface TabManagerOptions {
   windowManager: WindowManager; persistence: ShellPersistence; downloads: DownloadsManager;
   getHomeUrl: () => string; getUserAgent: () => string; emitState: () => void; emitEvent: (event: string, data: unknown) => void;
@@ -106,14 +110,14 @@ export class TabViewManager {
     return undefined;
   }
 
-  private openTab(opts: {
-    url?: string; spaceId?: string; spaceName?: string; isolation?: T.IsolationMode; profileId?: string;
-    activate?: boolean; newWindow?: boolean; correlationOnly?: boolean;
-  }): TabRecord {
+  openTab(urlOrOpts: string | OpenTabOptions, extra?: Omit<OpenTabOptions, "url">): TabRecord {
+    const opts: OpenTabOptions = typeof urlOrOpts === "string" ? { ...extra, url: urlOrOpts } : urlOrOpts;
     const space = this.ensureSpace(opts.spaceId?.trim() || this.activeSpaceId || "default", { name: opts.spaceName, isolation: opts.isolation, profileId: opts.profileId });
-    const managedWin = opts.newWindow
-      ? (this.findEmptyWindow() ?? this.opts.windowManager.createWindow())
-      : this.opts.windowManager.ensureActiveWindow();
+    const managedWin = opts.windowId !== undefined
+      ? (this.opts.windowManager.getWindow(opts.windowId) ?? this.opts.windowManager.ensureActiveWindow())
+      : opts.newWindow
+        ? (this.findEmptyWindow() ?? this.opts.windowManager.createWindow())
+        : this.opts.windowManager.ensureActiveWindow();
     const tabId = randomUUID();
     const correlationId = randomUUID();
     const partition = T.resolvePartition(space.spaceId, opts.isolation ?? space.isolation, opts.profileId ?? space.profileId);

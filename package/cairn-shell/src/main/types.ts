@@ -70,6 +70,32 @@ export const isResolvedTheme = (v: unknown): v is ResolvedTheme =>
   typeof v === "string" && (RESOLVED_THEMES as readonly string[]).includes(v);
 export const isThemeChoice = (v: unknown): v is ThemeChoice => v === "system" || isResolvedTheme(v);
 
+export function resolveInitialThemeChoice(envTheme: string | undefined, storedTheme: ThemeChoice): ThemeChoice {
+  const normalized = envTheme?.trim().toLowerCase();
+  return isThemeChoice(normalized) ? normalized : storedTheme;
+}
+
+export function resolveThemeChoice(choice: ThemeChoice, shouldUseDarkColors: boolean): ResolvedTheme {
+  return choice !== "system" && isResolvedTheme(choice) ? choice : shouldUseDarkColors ? "dark" : "light";
+}
+
+export function resolveThemeBackgroundHex(choice: ThemeChoice, shouldUseDarkColors: boolean): string {
+  return THEME_BG_HEX[resolveThemeChoice(choice, shouldUseDarkColors)];
+}
+
+const VALID_BOOT_PROTOCOLS = new Set(["http:", "https:", "file:", "about:"]);
+
+export function parseBootUrl(raw: string | undefined): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed || /[\r\n\0]/.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return VALID_BOOT_PROTOCOLS.has(parsed.protocol) ? trimmed : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Strip Electron/cairn-shell product tokens so sites see a clean Chromium UA. */
 export function sanitizeUserAgent(userAgent: string, chromeVersion: string): string {
   const cleanChrome = chromeVersion.trim() || "156.0.0.0";
