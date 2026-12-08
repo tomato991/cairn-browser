@@ -38,15 +38,18 @@ jobs:
       - name: Test agent plugin
         working-directory: plugins/cairn
         run: npm test
+      - name: Test Cairn Native Shell
+        working-directory: package/cairn-shell
+        run: npm run test && node --test src/ui/ui.test.mjs
       - run: npm run validate:site-skills
       - name: Archive release payload
         if: env.SHOULD_RELEASE == 'true'
-        run: tar -czf dist/ego-browser-release-payload.tar.gz -C dist/out .
+        run: tar -czf dist/cairn-release-payload.tar.gz -C dist/out .
       - uses: actions/upload-artifact@v4
         if: env.SHOULD_RELEASE == 'true'
         with:
-          name: ego-browser-release-payload
-          path: package/cairn/dist/ego-browser-release-payload.tar.gz
+          name: cairn-release-payload
+          path: package/cairn/dist/cairn-release-payload.tar.gz
 
   bench:
     # Token and latency regression check. It needs a real Chrome (the runner
@@ -107,12 +110,12 @@ jobs:
       - run: npm ci
       - uses: actions/download-artifact@v4
         with:
-          name: ego-browser-release-payload
+          name: cairn-release-payload
           path: package/cairn/dist
       - name: Extract release payload
         run: |
           mkdir -p dist/out
-          tar -xzf dist/ego-browser-release-payload.tar.gz -C dist/out
+          tar -xzf dist/cairn-release-payload.tar.gz -C dist/out
       - name: Resolve release channel
         id: release
         run: |
@@ -148,7 +151,29 @@ jobs:
           release_tag="${{ steps.release.outputs.release_tag }}"
           mkdir -p "$GITHUB_WORKSPACE/release"
           cd dist/out
-          zip -r "$GITHUB_WORKSPACE/release/ego-browser-${release_tag}.zip" .
+          zip -r "$GITHUB_WORKSPACE/release/cairn-${release_tag}.zip" .
+      - name: Cache Castlabs Electron shell
+        if: steps.release.outputs.supported == 'true'
+        id: electron-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/cairn/electron-shell/v45.5.0+wvcus
+          key: castlabs-electron-v45.5.0+wvcus-linux-x64-e935b347
+      - name: Download Castlabs Electron shell
+        if: steps.release.outputs.supported == 'true' && steps.electron-cache.outputs.cache-hit != 'true'
+        run: |
+          shell_dir="$HOME/.cache/cairn/electron-shell/v45.5.0+wvcus"
+          if [ ! -x "$shell_dir/electron" ]; then
+            tmp_zip="$(mktemp)"
+            trap 'rm -f "$tmp_zip"' EXIT
+            curl -fSL --retry 3 \
+              "https://github.com/castlabs/electron-releases/releases/download/v45.5.0%2Bwvcus/electron-v45.5.0+wvcus-linux-x64.zip" \
+              -o "$tmp_zip"
+            echo "e935b347a661ad4f12714fae91bdc63d3be650bc2742d20485114f13a600914f  $tmp_zip" | sha256sum -c -
+            rm -rf "$shell_dir"
+            mkdir -p "$shell_dir"
+            unzip -q "$tmp_zip" -d "$shell_dir"
+          fi
       - name: Build Linux .deb packages
         if: steps.release.outputs.supported == 'true'
         working-directory: .
@@ -160,9 +185,9 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/release"
           CAIRN_NODE_SRC="$node_src" \
           CAIRN_NODE_BIN="$node_bin" \
+          CAIRN_SHELL_ELECTRON_DIR="$HOME/.cache/cairn/electron-shell/v45.5.0+wvcus" \
           CAIRN_DEB_VERSION="$deb_version" \
           CAIRN_DEB_OUT="$GITHUB_WORKSPACE/release/cairn_${deb_version}_amd64.deb" \
-          CAIRN_DEB_COMPAT_OUT="$GITHUB_WORKSPACE/release/cairn-ego-compat_${deb_version}_amd64.deb" \
           sh skills/ego-browser/scripts/build-deb.sh
       - name: Generate SHA256SUMS
         if: steps.release.outputs.supported == 'true'
@@ -173,9 +198,8 @@ jobs:
           (
             cd "$GITHUB_WORKSPACE/release"
             sha256sum \
-              "ego-browser-${release_tag}.zip" \
+              "cairn-${release_tag}.zip" \
               "cairn_${deb_version}_amd64.deb" \
-              "cairn-ego-compat_${deb_version}_amd64.deb" \
               > SHA256SUMS
           )
       - name: Create release
@@ -193,9 +217,8 @@ jobs:
           commit_sha="$(git rev-parse HEAD)"
           release_dir="$GITHUB_WORKSPACE/release"
           artifacts=(
-            "$release_dir/ego-browser-${release_tag}.zip"
+            "$release_dir/cairn-${release_tag}.zip"
             "$release_dir/cairn_${deb_version}_amd64.deb"
-            "$release_dir/cairn-ego-compat_${deb_version}_amd64.deb"
             "$release_dir/SHA256SUMS"
           )
           notes_file="$(mktemp)"

@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { CdpCall } from "./bridge.js";
 import { listProfileDirs } from "./profiles.js";
+import { resolvePersistAuthKey } from "./space-auth.js";
 
 export function egoError(
   error_code: string,
@@ -30,6 +31,8 @@ export type TaskSpace = {
   instanceId: string;
   bundleId?: string;
   chromeId?: string;
+  persistAuth?: string;
+  shellPartitionBacked?: boolean;
   quota: {
     tabs: number;
     memoryBytes: number;
@@ -40,11 +43,21 @@ export type TaskSpace = {
   lockIds: string[];
 };
 
+export type LinuxTaskSpacesOptions = {
+  useShellPartitions?: () => boolean;
+};
+
 /** Owned by the host process, so CLI rounds share both contexts and ownership. */
 export class LinuxTaskSpaces {
   private nextId = Date.now() * 1000;
   private spaces = new Map<number, TaskSpace>();
-  constructor(private cdp: CdpCall) {}
+  private useShellPartitions?: () => boolean;
+  constructor(
+    private cdp: CdpCall,
+    options: LinuxTaskSpacesOptions = {},
+  ) {
+    this.useShellPartitions = options.useShellPartitions;
+  }
   setCdp(cdp: CdpCall): void {
     this.cdp = cdp;
   }
@@ -79,6 +92,18 @@ export class LinuxTaskSpaces {
   setContext(id: number, browserContextId: string): void {
     const space = this.require(id, false);
     space.browserContextId = browserContextId;
+  }
+  /** Re-key a shell-partition-backed ephemeral space to Electron's real BrowserContext GUID. */
+  bindBrowserContextId(spaceId: number, realContextId: string): boolean {
+    const next = typeof realContextId === "string" ? realContextId.trim() : "";
+    if (!next) return false;
+    const space = this.spaces.get(spaceId);
+    if (!space || space.isolation !== "ephemeral") return false;
+    if (space.browserContextId === next) return false;
+    const existing = this.findByContext(next);
+    if (existing && existing.id !== spaceId) return false;
+    space.browserContextId = next;
+    return true;
   }
   currentNextId(): number {
     return this.nextId;
@@ -118,22 +143,30 @@ export class LinuxTaskSpaces {
       options?.isolation === "shared" || options?.isolation === "profile"
         ? options.isolation
         : "ephemeral";
+    const id = ++this.nextId;
+    const shellPartitionBacked =
+      isolation === "ephemeral" && Boolean(this.useShellPartitions?.());
     let browserContextId = "";
     if (isolation === "ephemeral") {
-      const created = await this.cdp("Target.createBrowserContext", {
-        disposeOnDetach: false,
-      });
-      browserContextId = created.browserContextId;
-      if (!browserContextId)
-        throw egoError(
-          "EGO_BROWSER_UNAVAILABLE",
-          "Browser did not create an isolated context",
-        );
+      if (shellPartitionBacked) {
+        browserContextId = `cairn-shell-ephemeral-${id}`;
+      } else {
+        const created = await this.cdp("Target.createBrowserContext", {
+          disposeOnDetach: false,
+        });
+        browserContextId = created.browserContextId;
+        if (!browserContextId)
+          throw egoError(
+            "EGO_BROWSER_UNAVAILABLE",
+            "Browser did not create an isolated context",
+          );
+      }
     }
     const quota = normalizeQuota(options?.quota);
     const bundleId = options?.bundleId || options?.cookieBundleId;
+    const resolvedAuth = resolvePersistAuthKey(name, options?.persistAuth);
     const space: TaskSpace = {
-      id: ++this.nextId,
+      id,
       taskId: name,
       name,
       ownership: "agent",
@@ -144,8 +177,10 @@ export class LinuxTaskSpaces {
       createdAt: Date.now(),
       isolation,
       instanceId: randomUUID(),
+      ...(shellPartitionBacked ? { shellPartitionBacked: true } : {}),
       ...(bundleId ? { bundleId: String(bundleId) } : {}),
       ...(options?.chromeId ? { chromeId: String(options.chromeId) } : {}),
+      ...(resolvedAuth ? { persistAuth: resolvedAuth.authKey } : {}),
       quota,
       lockIds: [],
     };
@@ -154,7 +189,10 @@ export class LinuxTaskSpaces {
   }
   async closeTaskSpace(id: number) {
     const space = this.require(id);
-    if (space.isolation === "ephemeral")
+    const shellBacked =
+      space.shellPartitionBacked === true ||
+      Boolean(this.useShellPartitions?.());
+    if (space.isolation === "ephemeral" && !shellBacked)
       await this.cdp("Target.disposeBrowserContext", {
         browserContextId: space.browserContextId,
       });
@@ -179,6 +217,11 @@ export class LinuxTaskSpaces {
   handOffTaskSpace(id: number) {
     this.require(id).ownership = "agentDelegatedToUser";
     return `${id} handed off to user.`;
+  }
+  setOwnership(id: number, ownership: TaskSpace["ownership"]): TaskSpace {
+    const space = this.require(id, false);
+    space.ownership = ownership;
+    return { ...space };
   }
   takeOverTaskSpace(id: number) {
     const space = this.require(id, false);

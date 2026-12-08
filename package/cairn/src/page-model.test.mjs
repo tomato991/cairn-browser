@@ -8699,3 +8699,216 @@ test("Page.snapshot budgetKb maps to a token budget and maxTokens wins", async (
     );
   });
 });
+
+test("TaskSpace.handOff forwards optional options, preserves 0-arg call, and invalidates space caches", async () => {
+  await withFixture(async (fixture) => {
+    const handOffCalls = [];
+    const task = taskForRound(fixture, "round-a", {
+      async handOffTaskSpace(...args) {
+        handOffCalls.push(args);
+      },
+    });
+    const page = await openTestPage(task, "https://example.test/handoff");
+    fixture.services.pageRefs.replace(page.targetId, [
+      { refId: "1", backendNodeId: 10, role: "button", name: "Login" },
+    ]);
+    assert.equal(
+      fixture.services.pageRefs.forTarget(page.targetId).get("1")
+        ?.backendNodeId,
+      10,
+    );
+    fixture.calls.length = 0;
+
+    await task.handOff();
+    assert.equal(handOffCalls.length, 1);
+    assert.equal(handOffCalls[0].length, 0);
+    assert.equal(
+      fixture.services.pageRefs.forTarget(page.targetId).get("1"),
+      undefined,
+    );
+    assert(
+      fixture.calls.some(
+        ([name, targetId]) =>
+          name === "invalidateSession" && targetId === page.targetId,
+      ),
+    );
+
+    const opts = {
+      reason: "Complete 2FA",
+      actionLabel: "Continue",
+      timeoutMs: 45_000,
+    };
+    await task.handOff(opts);
+    assert.deepEqual(handOffCalls[1], [opts]);
+
+    await assert.rejects(
+      () => task.handOff({ reason: "" }),
+      /reason must be a non-empty string/,
+    );
+  });
+});
+
+test("TaskSpace.waitForControl native waitForHandoff runs outside gate, resolves all outcomes, and invalidates on resume", async () => {
+  await withFixture(async (fixture) => {
+    const waitCalls = [];
+    let releaseWait;
+    const waitStarted = new Promise((resolve) => {
+      releaseWait = resolve;
+    });
+    let resolveNative;
+    const task = taskForRound(fixture, "round-a", {
+      async waitForHandoff(opts) {
+        waitCalls.push(opts);
+        releaseWait();
+        return new Promise((resolve) => {
+          resolveNative = resolve;
+        });
+      },
+    });
+    const page = await openTestPage(task, "https://example.test/wait");
+    fixture.services.pageRefs.replace(page.targetId, [
+      { refId: "5", backendNodeId: 50, role: "link", name: "Account" },
+    ]);
+    fixture.calls.length = 0;
+
+    const pending = task.waitForControl({ timeoutMs: 5_000, timeout: 9_000 });
+    await waitStarted;
+
+    // Gate must remain unblocked while native waitForHandoff is awaiting user action.
+    let gateRan = false;
+    await fixture.gate.withSpace(7, async () => {
+      gateRan = true;
+    });
+    assert.equal(gateRan, true);
+
+    resolveNative({
+      resumed: true,
+      resolution: "user_handed_back",
+      url: "https://example.test/done",
+      elapsedMs: 120,
+    });
+    const resumed = await pending;
+    assert.deepEqual(waitCalls, [{ spaceId: 7, timeoutMs: 5_000 }]);
+    assert.deepEqual(resumed, {
+      resumed: true,
+      resolution: "user_handed_back",
+      url: "https://example.test/done",
+      elapsedMs: 120,
+    });
+    assert.equal(
+      fixture.services.pageRefs.forTarget(page.targetId).get("5"),
+      undefined,
+    );
+    assert(
+      fixture.calls.some(
+        ([name, targetId]) =>
+          name === "invalidateSession" && targetId === page.targetId,
+      ),
+    );
+  });
+
+  await withFixture(async (fixture) => {
+    let nextOutcome = {
+      resumed: false,
+      resolution: "user_cancelled",
+      url: "https://example.test/cancel",
+      elapsedMs: 85,
+    };
+    const task = taskForRound(fixture, "round-b", {
+      async waitForHandoff() {
+        return nextOutcome;
+      },
+    });
+    const page = await openTestPage(task, "https://example.test/stay");
+    fixture.services.pageRefs.replace(page.targetId, [
+      { refId: "7", backendNodeId: 70, role: "button", name: "Keep" },
+    ]);
+    fixture.calls.length = 0;
+
+    const cancelled = await task.waitForControl({ timeout: 2_000 });
+    assert.deepEqual(cancelled, {
+      resumed: false,
+      resolution: "user_cancelled",
+      url: "https://example.test/cancel",
+      elapsedMs: 85,
+    });
+    assert.equal(
+      fixture.services.pageRefs.forTarget(page.targetId).get("7")
+        ?.backendNodeId,
+      70,
+    );
+    assert.deepEqual(
+      fixture.calls.filter(([name]) => name === "selectSpace"),
+      [],
+    );
+
+    nextOutcome = {
+      resumed: false,
+      resolution: "timeout",
+      elapsedMs: 2_000,
+    };
+    const timedOut = await task.waitForControl({ timeoutMs: 2_000 });
+    assert.deepEqual(timedOut, {
+      resumed: false,
+      resolution: "timeout",
+      elapsedMs: 2_000,
+    });
+  });
+});
+
+test("TaskSpace.waitForControl legacy fallback resolves timeout object when timeoutMs is set", async () => {
+  await withFixture(async (fixture) => {
+    let elapsedMs = 0;
+    const task = taskForRound(fixture, "round-a", {
+      now: () => elapsedMs,
+      async sleep(ms) {
+        elapsedMs += ms;
+      },
+      async probeAgentControl() {
+        return false;
+      },
+    });
+
+    const outcome = await task.waitForControl({ interval: 40, timeoutMs: 90 });
+    assert.deepEqual(outcome, {
+      resumed: false,
+      resolution: "timeout",
+      elapsedMs: 90,
+    });
+  });
+});
+
+test("TaskSpace.waitForControl uses globalThis.ego.waitForHandoff when service override is absent", async () => {
+  await withFixture(async (fixture) => {
+    const previousEgo = globalThis.ego;
+    const waitCalls = [];
+    globalThis.ego = {
+      async waitForHandoff(opts) {
+        waitCalls.push(opts);
+        return {
+          resumed: true,
+          resolution: "user_handed_back",
+          elapsedMs: 33,
+        };
+      },
+    };
+    try {
+      const task = taskForRound(fixture, "round-a");
+      fixture.calls.length = 0;
+      const result = await task.waitForControl({ timeoutMs: 1_500 });
+      assert.deepEqual(waitCalls, [{ spaceId: 7, timeoutMs: 1_500 }]);
+      assert.deepEqual(result, {
+        resumed: true,
+        resolution: "user_handed_back",
+        elapsedMs: 33,
+      });
+      assert.deepEqual(
+        fixture.calls.filter(([name]) => name === "selectSpace"),
+        [],
+      );
+    } finally {
+      if (previousEgo === undefined) delete globalThis.ego;
+      else globalThis.ego = previousEgo;
+    }
+  });
+});

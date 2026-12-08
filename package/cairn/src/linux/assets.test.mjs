@@ -349,6 +349,30 @@ test("cinema command deck includes 6-theme studio, command palette, Agent-OS, an
   assert.equal((home.match(/var PROFILE_META =/g) || []).length, 1);
 });
 
+test("unified Cairn shell header supports App Shell, omnibox, new window, about dialog, and zero raw paths", async () => {
+  const home = await readFile(join(bundledAssets, "home.html"), "utf8");
+
+  assert.match(home, /params\.get\("shell"\)/);
+  assert.match(home, /setAttribute\("data-shell"/);
+  assert.match(home, /id="header-open-form"/);
+  assert.match(home, /id="header-url-input"/);
+  assert.match(home, /id="new-window-btn"/);
+  assert.match(home, /id="hdr-chrome"/);
+  assert.match(home, /id="hdr-shell"/);
+  assert.match(home, /data-menu-action="new-window"/);
+  assert.match(home, /data-menu-action="about-cairn"/);
+  assert.match(home, /id="about-dialog"/);
+  assert.match(home, /noopener,noreferrer/);
+  assert.match(home, /noopener,noreferrer,popup/);
+  assert.match(home, /event\.key\.toLowerCase\(\) === "l"/);
+  assert.match(home, /if \(!isAppShell\) return;/);
+  assert.match(home, /\[data-shell="browser"\] \.shell-omnibox/);
+  assert.match(home, /\[data-shell="browser"\] #header-url-input/);
+  assert.match(home, /\[data-shell="browser"\] #cmdk-trigger/);
+  assert.match(home, /max-height:\s*calc\(100vh - 76px\)/);
+  assert.doesNotMatch(home, /\/opt\/cairn/);
+});
+
 test("version lockstep across manifests, CAIRN_VERSION, and bundled home.html", async () => {
   const cairnPkg = JSON.parse(
     await readFile(join(pkgRoot, "package.json"), "utf8"),

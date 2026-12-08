@@ -60,9 +60,9 @@ export type RunMainOptions = {
   stdinText?: string;
 };
 
-export const HELP = `cairn (compat alias: ego-browser)
+export const HELP = `cairn
 
-Cairn is a Linux Chrome/CDP host compatible with the ego-browser harness.
+Cairn is a Linux-native browser automation runtime and Chrome/CDP host.
 Read the Cairn skill for the default workflow and examples.
 
 Typical usage:
@@ -76,7 +76,7 @@ Typical usage:
   cairn nodejs [--sdk-path <bundle>] [-e <code>]
 
 Helpers are pre-imported and the browser connection is prepared automatically.
-The upstream EGO_* environment variables keep their names for compatibility.
+CAIRN_* is the primary env prefix; EGO_* variables remain supported as fallbacks.
 
 Commands:
   cairn nodejs     execute JS from stdin or -e <code> (supports --sdk-path)
@@ -90,7 +90,8 @@ Commands:
   cairn stop       stop the shared Linux host
   cairn theme [system|dark|light|aurora|amber|crimson|paper]
                    print or set the browser shell theme
-  cairn open [URL] open URL (default: the Cairn home page) in a Chrome window
+  cairn open [URL] [--browser|--app] [--new-window] [--focus] [--engine=native|chrome]
+                   open URL (default: the Cairn home page) in a browser window
   cairn teleport <export|import|inspect|revoke> [--origin <url>] [--domain <pattern>] [options]
                    zero-plaintext AES-256-GCM session/cookie teleportation
   cairn router <install|doctor|guard> [options]
@@ -103,12 +104,10 @@ Commands:
                    sanitized local snapshot archive with BM25 search & token-budgeted context
   cairn export --format <html|csv|json|md> [options]
                    sanitized CSV/HTML/JSON/Markdown artifact export with CSP & formula guard
-
-ego-browser remains an alias for every command above.
 `;
 
 export const USAGE = `Usage:
-  cairn (compat alias: ego-browser)
+  cairn
 
   cairn <<'JS'
   const task = await taskSpace('demo')
@@ -118,7 +117,7 @@ export const USAGE = `Usage:
   JS
 
   cairn nodejs [--sdk-path <path>] [-e <code>]
-  cairn open [URL]
+  cairn open [URL] [--browser|--app] [--new-window] [--focus] [--engine=native|chrome]
   cairn theme [system|dark|light|aurora|amber|crimson|paper]
   cairn doctor [--json] [--strict]
   cairn teleport <export|import|inspect|revoke> [--origin <url>] [--domain <pattern>] [options]
@@ -202,16 +201,78 @@ export async function runMain(options: RunMainOptions = {}) {
     return 0;
   }
   if (argv[0] === "open") {
-    if (argv.length > 2) {
-      write(stderr, USAGE);
-      return 2;
+    let url: string | undefined;
+    let mode: "browser" | "app" | undefined;
+    let newWindow = false;
+    let focus = false;
+    let engine: "native" | "chrome" | undefined;
+    const args = argv.slice(1);
+    for (let i = 0; i < args.length; i++) {
+      const arg = args[i];
+      if (arg === "--browser" || arg === "--app") {
+        const nextMode = arg === "--browser" ? "browser" : "app";
+        if (mode && mode !== nextMode) {
+          write(stderr, USAGE);
+          return 2;
+        }
+        mode = nextMode;
+        continue;
+      }
+      if (arg === "--new-window") {
+        if (focus) {
+          write(stderr, USAGE);
+          return 2;
+        }
+        newWindow = true;
+        continue;
+      }
+      if (arg === "--focus") {
+        if (newWindow) {
+          write(stderr, USAGE);
+          return 2;
+        }
+        focus = true;
+        continue;
+      }
+      if (arg === "--engine" || arg.startsWith("--engine=")) {
+        const rawEngine =
+          arg === "--engine" ? args[++i] : arg.slice("--engine=".length);
+        const normalized = rawEngine?.trim().toLowerCase();
+        if (normalized !== "native" && normalized !== "chrome") {
+          write(stderr, USAGE);
+          return 2;
+        }
+        if (engine && engine !== normalized) {
+          write(stderr, USAGE);
+          return 2;
+        }
+        engine = normalized;
+        continue;
+      }
+      if (arg.startsWith("-")) {
+        write(stderr, USAGE);
+        return 2;
+      }
+      if (url !== undefined) {
+        write(stderr, USAGE);
+        return 2;
+      }
+      url = arg;
     }
-    const opened = await openLinuxWindow(argv[1]);
+    const openEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      ...(mode ? { CAIRN_OPEN_MODE: mode } : {}),
+      ...(engine ? { CAIRN_SHELL: engine } : {}),
+    };
+    const opened = await openLinuxWindow(url, undefined, openEnv, {
+      newWindow: newWindow || (!url?.trim() && !focus),
+      ...(engine ? { engine } : {}),
+    });
     write(stdout, `Opened ${opened.url}\n`);
     if (opened.headless)
       write(
         stderr,
-        "cairn: the host is headless, so the window is not visible; set EGO_LINUX_HEADLESS=0 in a desktop session to see it.\n",
+        "cairn: the host is headless, so the window is not visible; set CAIRN_LINUX_HEADLESS=0 in a desktop session to see it.\n",
       );
     return 0;
   }

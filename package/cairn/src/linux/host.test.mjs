@@ -2,10 +2,26 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EventEmitter } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LinuxHost } from "../../dist/src/linux/host.js";
+import {
+  LinuxHost,
+  shouldAutoRecoverChrome,
+} from "../../dist/src/linux/host.js";
+import { HOST_VERSION } from "../../dist/src/linux/host-version.js";
+import { openChromeAppSocket } from "../../dist/src/linux/launcher.js";
+import { homeUrl } from "../../dist/src/linux/assets.js";
 function fixture(headless = false, stateDir = "") {
   const calls = [];
   const targets = [];
@@ -903,4 +919,1890 @@ test("memory >= 120% quota reclaims only >=60s idle background tabs, preserves a
     else process.env.EGO_QUOTA = savedQuotaEnv;
     await rm(stateDir, { recursive: true, force: true });
   }
+});
+
+test("openAppWindow validates schemes, falls back headless, and opens shared app shell when headed", async () => {
+  const headless = fixture(true);
+  const hSpace = await headless.call(headless.a, "createTaskSpace", null, [
+    "Cairn",
+    { isolation: "shared" },
+  ]);
+  for (const bad of ["javascript:alert(1)", "data:text/html,x", "-bad", 123]) {
+    await assert.rejects(
+      headless.call(headless.a, "openAppWindow", hSpace.id, [bad]),
+      { error_code: "EGO_INVALID_ARGUMENT" },
+    );
+  }
+  const hRes = await headless.call(headless.a, "openAppWindow", hSpace.id, [
+    "https://example.com",
+  ]);
+  assert.equal(hRes.mode, "browser");
+  assert.ok(hRes.targetId);
+
+  const dir = await mkdtemp(join(tmpdir(), "cairn-host-app-"));
+  try {
+    const okBin = join(dir, "chrome-ok");
+    const launchedFlag = join(dir, "launched");
+    await writeFile(okBin, `#!/bin/sh\ntouch "${launchedFlag}"\nexit 0\n`);
+    await chmod(okBin, 0o755);
+
+    const targets = [];
+    const attachedTargets = [];
+    let seq = 0;
+    const chrome = {
+      headless: false,
+      binary: okBin,
+      profileDir: join(dir, "profile"),
+      bridge: {
+        async call(method, params = {}) {
+          if (method === "Target.createBrowserContext")
+            return { browserContextId: `ctx-${++seq}` };
+          if (method === "Target.createTarget") {
+            const target = {
+              targetId: `tab-${++seq}`,
+              browserContextId: params.browserContextId,
+              url: params.url,
+              type: "page",
+            };
+            targets.push(target);
+            return { targetId: target.targetId };
+          }
+          if (method === "Target.getTargets") {
+            if (
+              existsSync(launchedFlag) &&
+              !targets.some((t) => t.targetId === "app-win-1")
+            ) {
+              targets.push({
+                targetId: "app-win-1",
+                browserContextId: "default-ctx",
+                type: "page",
+                url: "https://example.com/app",
+              });
+            }
+            return { targetInfos: targets };
+          }
+          if (method === "Target.attachToTarget") {
+            attachedTargets.push(params.targetId);
+            return { sessionId: `session-${++seq}` };
+          }
+          return {};
+        },
+      },
+    };
+    const host = new LinuxHost(chrome, "");
+    const socket = new EventEmitter();
+    socket.write = () => {};
+    socket.destroyed = false;
+    const client = host.add(socket);
+    const call = (method, spaceId = null, args = []) =>
+      host.enqueue(client, { method, spaceId, args });
+
+    const shared = await call("createTaskSpace", null, [
+      "Cairn",
+      { isolation: "shared" },
+    ]);
+    const opened = await call("openAppWindow", shared.id, [
+      "https://example.com/app",
+    ]);
+    assert.deepEqual(opened, { targetId: "app-win-1", mode: "app" });
+
+    // Shared-context home.html tabs report Chrome's real default browserContextId
+    // rather than ""; Target.targetInfoChanged must still attach AX/Page events.
+    const home = homeUrl();
+    assert.ok(home);
+    chrome.bridge.onEvent({
+      method: "Target.targetInfoChanged",
+      params: {
+        targetInfo: {
+          targetId: "shared-home-1",
+          browserContextId: "default-ctx",
+          type: "page",
+          url: `${home}?shell=app&theme=dark`,
+        },
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.ok(attachedTargets.includes("shared-home-1"));
+
+    const failBin = join(dir, "chrome-fail");
+    await writeFile(failBin, "#!/bin/sh\nexit 1\n");
+    await chmod(failBin, 0o755);
+    chrome.binary = failBin;
+    const fallback = await call("openAppWindow", shared.id, [
+      "https://example.com/fallback",
+    ]);
+    assert.equal(fallback.mode, "browser");
+    assert.ok(fallback.targetId);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("HOST_VERSION is 6 and createTaskSpace honors deferInitialTab on shared spaces", async () => {
+  assert.equal(HOST_VERSION, "6");
+  const { a, call, calls } = fixture(true);
+  const hello = await call(a, "hello");
+  assert.equal(hello.hostVersion, "6");
+
+  const deferred = await call(a, "createTaskSpace", null, [
+    "Cairn",
+    { isolation: "shared", deferInitialTab: true },
+  ]);
+  assert.equal((await call(a, "listTabs", deferred.id)).tabs.length, 0);
+  assert.equal(
+    calls.some((entry) => entry.method === "Target.createTarget"),
+    false,
+  );
+
+  const defaultShared = await call(a, "createTaskSpace", null, [
+    "DefaultShared",
+    { isolation: "shared" },
+  ]);
+  assert.equal((await call(a, "listTabs", defaultShared.id)).tabs.length, 1);
+});
+
+test("openChromeAppSocket sends ProcessSingleton START wire format and falls back on errors", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-sock-"));
+  try {
+    const profileDir = join(dir, "profile");
+    const binary = "/usr/bin/google-chrome";
+    const url = "https://example.com/app";
+    await chmod(dir, 0o700);
+
+    // Missing SingletonSocket -> ENOENT fallback
+    assert.equal(await openChromeAppSocket(profileDir, binary, url, 25), false);
+
+    await mkdir(profileDir, { recursive: true });
+    const sockFile = join(dir, "real.sock");
+    const linkPath = join(profileDir, "SingletonSocket");
+    await symlink(sockFile, linkPath);
+
+    // Dead socket -> ECONNREFUSED/ENOENT fallback
+    assert.equal(await openChromeAppSocket(profileDir, binary, url, 25), false);
+
+    let receivedPayload = "";
+    let serverBehavior = "ack";
+    const conns = new Set();
+    const server = createServer({ allowHalfOpen: true }, (conn) => {
+      conns.add(conn);
+      conn.on("close", () => conns.delete(conn));
+      const chunks = [];
+      conn.on("data", (chunk) => chunks.push(chunk));
+      conn.on("end", () => {
+        receivedPayload = Buffer.concat(chunks).toString("utf8");
+        if (serverBehavior === "ack") {
+          conn.end("ACK\0");
+        } else if (serverBehavior === "delayed-ack") {
+          setTimeout(() => {
+            if (!conn.destroyed) conn.end("ACK\0");
+          }, 100);
+        } else if (serverBehavior === "nak") {
+          conn.end("NAK\0");
+        }
+        // "hang": do not respond so timeout triggers
+      });
+    });
+    await new Promise((resolve) => server.listen(sockFile, resolve));
+    try {
+      const ok = await openChromeAppSocket(profileDir, binary, url, 200);
+      assert.equal(ok, true);
+      const expected = [
+        "START",
+        process.cwd(),
+        binary,
+        `--user-data-dir=${profileDir}`,
+        "--class=Cairn",
+        `--app=${url}`,
+      ].join("\0");
+      assert.equal(receivedPayload, expected);
+      assert.equal(receivedPayload.endsWith("\0"), false);
+
+      serverBehavior = "nak";
+      assert.equal(
+        await openChromeAppSocket(profileDir, binary, url, 200),
+        false,
+      );
+
+      serverBehavior = "hang";
+      assert.equal(
+        await openChromeAppSocket(profileDir, binary, url, 20),
+        false,
+      );
+
+      // Default timeout waits well past 30ms (handles slow ACK) and times out near 500ms.
+      serverBehavior = "delayed-ack";
+      assert.equal(await openChromeAppSocket(profileDir, binary, url), true);
+
+      serverBehavior = "hang";
+      const hangStart = Date.now();
+      assert.equal(await openChromeAppSocket(profileDir, binary, url), false);
+      assert.ok(Date.now() - hangStart >= 400);
+    } finally {
+      for (const conn of conns) conn.destroy();
+      await new Promise((resolve) => server.close(() => resolve()));
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("recreateSpaces restores empty shared Cairn space with 0 tabs", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-recreate-"));
+  try {
+    const f = fixture(false, dir);
+    await f.host.bootstrap({
+      version: 1,
+      hostInstanceId: "prev",
+      generation: 1,
+      tier: "standard",
+      nextId: 2,
+      savedAt: Date.now(),
+      counters: { downloadTotal: 0, downloadDenied: 0 },
+      restartTimestamps: [],
+      spaces: [
+        {
+          id: 1,
+          name: "Cairn",
+          ownership: "agent",
+          createdBy: "linux",
+          profileId: "Default",
+          profileName: "Isolated Linux sessions",
+          createdAt: Date.now(),
+          isolation: "shared",
+          instanceId: "sp-1",
+          quota: {
+            tabs: 8,
+            memoryBytes: 1024 * 1024 * 1024,
+            downloadBytes: 500 * 1024 * 1024,
+            taskMs: 1800000,
+            idleMs: 600000,
+          },
+          lockIds: [],
+          epoch: 1,
+          tabs: [],
+        },
+      ],
+    });
+    const list = await f.call(f.a, "listTaskSpaces");
+    assert.equal(list.taskSpaces.length, 1);
+    assert.equal(list.taskSpaces[0].name, "Cairn");
+    assert.equal((await f.call(f.a, "listTabs", 1)).tabs.length, 0);
+    assert.equal(
+      f.calls.some((entry) => entry.method === "Target.createTarget"),
+      false,
+    );
+    assert.equal(Object.keys(list.degraded).length, 0);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("openWindow creates shared Cairn space, focuses existing page, and opens newWindow on request", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-openwin-"));
+  try {
+    const profileDir = join(dir, "profile");
+    await mkdir(profileDir, { recursive: true });
+    const sockFile = join(dir, "singleton.sock");
+    await symlink(sockFile, join(profileDir, "SingletonSocket"));
+
+    const calls = [];
+    const targets = [];
+    let seq = 0;
+    const chrome = {
+      headless: false,
+      binary: "/usr/bin/google-chrome",
+      profileDir,
+      bridge: {
+        async call(method, params = {}, sessionId) {
+          calls.push({ method, params, sessionId });
+          if (method === "Target.createTarget") {
+            const target = {
+              targetId: `tab-${++seq}`,
+              browserContextId: params.browserContextId ?? "default-ctx",
+              url: params.url,
+              type: "page",
+            };
+            targets.push(target);
+            chrome.bridge.onEvent({
+              method: "Target.targetCreated",
+              params: { targetInfo: target },
+            });
+            return { targetId: target.targetId };
+          }
+          if (method === "Target.getTargets") return { targetInfos: targets };
+          if (method === "Target.attachToTarget")
+            return { sessionId: `session-${++seq}` };
+          return {};
+        },
+      },
+    };
+    const host = new LinuxHost(chrome, "");
+    const socket = new EventEmitter();
+    socket.write = () => {};
+    socket.destroyed = false;
+    const client = host.add(socket);
+    const call = (method, spaceId = null, args = []) =>
+      host.enqueue(client, { method, spaceId, args });
+
+    const server = createServer((conn) => {
+      const chunks = [];
+      conn.on("data", (chunk) => chunks.push(chunk));
+      conn.on("end", () => {
+        const text = Buffer.concat(chunks).toString("utf8");
+        const appArg = text
+          .split("\0")
+          .find((part) => part.startsWith("--app="));
+        const launchedUrl = appArg
+          ? appArg.slice("--app=".length)
+          : "about:blank";
+        const info = {
+          targetId: `app-${++seq}`,
+          browserContextId: "default-ctx",
+          type: "page",
+          url: launchedUrl,
+        };
+        targets.push(info);
+        chrome.bridge.onEvent({
+          method: "Target.targetCreated",
+          params: { targetInfo: info },
+        });
+        conn.end("ACK\0");
+      });
+    });
+    await new Promise((resolve) => server.listen(sockFile, resolve));
+
+    try {
+      const first = await call("openWindow", null, [{ theme: "dark" }]);
+      assert.equal(first.mode, "browser");
+      assert.equal(new URL(first.url).searchParams.has("shell"), false);
+      assert.equal(first.headless, false);
+      assert.equal(targets.length, 1);
+      assert.equal(
+        calls.some(
+          (entry) =>
+            entry.method === "Target.createTarget" &&
+            entry.params?.url === "about:blank",
+        ),
+        false,
+      );
+      assert.equal(
+        calls.some(
+          (entry) =>
+            entry.method === "Target.createTarget" &&
+            entry.params?.newWindow === true,
+        ),
+        true,
+      );
+
+      // Re-opening without URL or --new-window focuses the existing home window
+      const focused = await call("openWindow", null, [{ theme: "dark" }]);
+      assert.equal(focused.mode, "focus");
+      assert.equal(focused.focused, true);
+      assert.equal(focused.targetId, first.targetId);
+      assert.equal(targets.length, 1);
+      assert.ok(calls.some((entry) => entry.method === "Page.bringToFront"));
+      assert.ok(
+        calls.some(
+          (entry) =>
+            entry.method === "Runtime.evaluate" &&
+            String(entry.params?.expression ?? "").includes(
+              "cairn-refresh-telemetry",
+            ),
+        ),
+      );
+
+      // Passing newWindow in browser mode creates a separate browser window
+      const second = await call("openWindow", null, [
+        { mode: "browser", newWindow: true, url: "example.com" },
+      ]);
+      assert.equal(second.mode, "browser");
+      assert.equal(second.url, "https://example.com");
+      assert.notEqual(second.targetId, first.targetId);
+      assert.equal(targets.length, 2);
+      const createCall = calls.findLast(
+        (entry) => entry.method === "Target.createTarget",
+      );
+      assert.equal(createCall?.params?.newWindow, true);
+      assert.equal(createCall?.params?.url, "https://example.com");
+    } finally {
+      await new Promise((resolve) => server.close(() => resolve()));
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("openWindow skips detached or destroyed targets instead of focusing dying windows", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-attachable-"));
+  try {
+    const profileDir = join(dir, "profile");
+    await mkdir(profileDir, { recursive: true });
+    const sockFile = join(dir, "singleton.sock");
+    await symlink(sockFile, join(profileDir, "SingletonSocket"));
+
+    const targets = [];
+    let seq = 0;
+    const chrome = {
+      headless: false,
+      binary: "/usr/bin/google-chrome",
+      profileDir,
+      bridge: {
+        async call(method, params = {}) {
+          if (method === "Target.createTarget") {
+            const target = {
+              targetId: `tab-${++seq}`,
+              browserContextId: params.browserContextId ?? "default-ctx",
+              url: params.url,
+              type: "page",
+            };
+            targets.push(target);
+            chrome.bridge.onEvent({
+              method: "Target.targetCreated",
+              params: { targetInfo: target },
+            });
+            return { targetId: target.targetId };
+          }
+          if (method === "Target.getTargets") return { targetInfos: targets };
+          if (method === "Target.attachToTarget")
+            return { sessionId: `session-${++seq}` };
+          return {};
+        },
+      },
+    };
+    const host = new LinuxHost(chrome, "");
+    const socket = new EventEmitter();
+    socket.write = () => {};
+    socket.destroyed = false;
+    const client = host.add(socket);
+    const call = (method, spaceId = null, args = []) =>
+      host.enqueue(client, { method, spaceId, args });
+
+    const server = createServer((conn) => {
+      const chunks = [];
+      conn.on("data", (chunk) => chunks.push(chunk));
+      conn.on("end", () => {
+        const text = Buffer.concat(chunks).toString("utf8");
+        const appArg = text
+          .split("\0")
+          .find((part) => part.startsWith("--app="));
+        const info = {
+          targetId: `app-${++seq}`,
+          browserContextId: "default-ctx",
+          type: "page",
+          url: appArg ? appArg.slice("--app=".length) : "about:blank",
+        };
+        targets.push(info);
+        chrome.bridge.onEvent({
+          method: "Target.targetCreated",
+          params: { targetInfo: info },
+        });
+        conn.end("ACK\0");
+      });
+    });
+    await new Promise((resolve) => server.listen(sockFile, resolve));
+
+    try {
+      const first = await call("openWindow", null, [{ theme: "dark" }]);
+      assert.equal(first.mode, "browser");
+
+      // Closing window may report attached: false before Target.targetDestroyed arrives.
+      targets[0].attached = false;
+      const reopened = await call("openWindow", null, [{ theme: "dark" }]);
+      assert.equal(reopened.mode, "browser");
+      assert.notEqual(reopened.targetId, first.targetId);
+
+      // With one detached target and one live target, openWindow focuses the live target.
+      const focused = await call("openWindow", null, [{ theme: "dark" }]);
+      assert.equal(focused.mode, "focus");
+      assert.equal(focused.targetId, reopened.targetId);
+
+      // Removing the live target on targetDestroyed leaves only the detached one, so it reopens.
+      const idx = targets.findIndex((t) => t.targetId === reopened.targetId);
+      targets.splice(idx, 1);
+      chrome.bridge.onEvent({
+        method: "Target.targetDestroyed",
+        params: { targetId: reopened.targetId },
+      });
+      const third = await call("openWindow", null, [{ theme: "dark" }]);
+      assert.equal(third.mode, "browser");
+      assert.notEqual(third.targetId, first.targetId);
+      assert.notEqual(third.targetId, reopened.targetId);
+    } finally {
+      await new Promise((resolve) => server.close(() => resolve()));
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("openWindow isolates app and browser focus pools and preserves shell=app on auto focus", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-openmode-"));
+  try {
+    const profileDir = join(dir, "profile");
+    await mkdir(profileDir, { recursive: true });
+    const sockFile = join(dir, "singleton.sock");
+    await symlink(sockFile, join(profileDir, "SingletonSocket"));
+
+    const calls = [];
+    const targets = [];
+    let seq = 0;
+    const chrome = {
+      headless: false,
+      binary: "/usr/bin/google-chrome",
+      profileDir,
+      bridge: {
+        async call(method, params = {}, sessionId) {
+          calls.push({ method, params, sessionId });
+          if (method === "Target.createTarget") {
+            const target = {
+              targetId: `tab-${++seq}`,
+              browserContextId: params.browserContextId ?? "default-ctx",
+              url: params.url,
+              type: "page",
+            };
+            targets.push(target);
+            chrome.bridge.onEvent({
+              method: "Target.targetCreated",
+              params: { targetInfo: target },
+            });
+            return { targetId: target.targetId };
+          }
+          if (method === "Target.getTargets") return { targetInfos: targets };
+          if (method === "Target.attachToTarget")
+            return { sessionId: `session-${++seq}` };
+          return {};
+        },
+      },
+    };
+    const host = new LinuxHost(chrome, "");
+    const socket = new EventEmitter();
+    socket.write = () => {};
+    socket.destroyed = false;
+    const client = host.add(socket);
+    const call = (method, spaceId = null, args = []) =>
+      host.enqueue(client, { method, spaceId, args });
+
+    const server = createServer((conn) => {
+      const chunks = [];
+      conn.on("data", (chunk) => chunks.push(chunk));
+      conn.on("end", () => {
+        const text = Buffer.concat(chunks).toString("utf8");
+        const appArg = text
+          .split("\0")
+          .find((part) => part.startsWith("--app="));
+        const info = {
+          targetId: `app-${++seq}`,
+          browserContextId: "default-ctx",
+          type: "page",
+          url: appArg ? appArg.slice("--app=".length) : "about:blank",
+        };
+        targets.push(info);
+        chrome.bridge.onEvent({
+          method: "Target.targetCreated",
+          params: { targetInfo: info },
+        });
+        conn.end("ACK\0");
+      });
+    });
+    await new Promise((resolve) => server.listen(sockFile, resolve));
+
+    try {
+      // Explicit mode="app" opens an App Shell window with shell=app
+      const appWin = await call("openWindow", null, [
+        { mode: "app", theme: "dark" },
+      ]);
+      assert.equal(appWin.mode, "app");
+      assert.equal(new URL(appWin.url).searchParams.get("shell"), "app");
+
+      // mode="auto" when only an app window is open focuses it and preserves shell=app
+      const autoFocusApp = await call("openWindow", null, [
+        { mode: "auto", theme: "light" },
+      ]);
+      assert.equal(autoFocusApp.mode, "focus");
+      assert.equal(autoFocusApp.targetId, appWin.targetId);
+      assert.equal(new URL(autoFocusApp.url).searchParams.get("shell"), "app");
+      const refreshEval = calls.findLast(
+        (entry) =>
+          entry.method === "Runtime.evaluate" &&
+          String(entry.params?.expression ?? "").includes(
+            "cairn-refresh-telemetry",
+          ),
+      );
+      assert.match(String(refreshEval?.params?.expression ?? ""), /shell=app/);
+
+      // mode="browser" skips the app window and opens a new browser window
+      const browserWin = await call("openWindow", null, [
+        { mode: "browser", theme: "dark" },
+      ]);
+      assert.equal(browserWin.mode, "browser");
+      assert.notEqual(browserWin.targetId, appWin.targetId);
+      assert.equal(new URL(browserWin.url).searchParams.has("shell"), false);
+      const createCall = calls.findLast(
+        (entry) => entry.method === "Target.createTarget",
+      );
+      assert.equal(createCall?.params?.newWindow, true);
+
+      // When both browser and app windows exist, mode="auto" prefers the browser window
+      const autoPreferBrowser = await call("openWindow", null, [
+        { mode: "auto", theme: "dark" },
+      ]);
+      assert.equal(autoPreferBrowser.mode, "focus");
+      assert.equal(autoPreferBrowser.targetId, browserWin.targetId);
+      assert.equal(
+        new URL(autoPreferBrowser.url).searchParams.has("shell"),
+        false,
+      );
+
+      // Removing the app window leaves only the browser window; mode="app" opens a new app window
+      const appIdx = targets.findIndex((t) => t.targetId === appWin.targetId);
+      targets.splice(appIdx, 1);
+      chrome.bridge.onEvent({
+        method: "Target.targetDestroyed",
+        params: { targetId: appWin.targetId },
+      });
+      const secondAppWin = await call("openWindow", null, [
+        { mode: "app", theme: "dark" },
+      ]);
+      assert.equal(secondAppWin.mode, "app");
+      assert.notEqual(secondAppWin.targetId, browserWin.targetId);
+      assert.equal(new URL(secondAppWin.url).searchParams.get("shell"), "app");
+    } finally {
+      await new Promise((resolve) => server.close(() => resolve()));
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("Target.targetDestroyed clears targetChrome ownership for profile spaces", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-targetchrome-"));
+  try {
+    const f = fixture(false, dir);
+    f.chrome.process = { exitCode: null, signalCode: null };
+    await f.host.bootstrap({
+      version: 1,
+      hostInstanceId: "prev",
+      generation: 1,
+      tier: "standard",
+      nextId: 2,
+      savedAt: Date.now(),
+      counters: { downloadTotal: 0, downloadDenied: 0 },
+      restartTimestamps: [],
+      spaces: [
+        {
+          id: 1,
+          name: "ProfileSpace",
+          ownership: "agent",
+          createdBy: "linux",
+          profileId: "Default",
+          profileName: "Default",
+          chromeId: "default",
+          createdAt: Date.now(),
+          isolation: "profile",
+          instanceId: "sp-prof-1",
+          quota: {
+            tabs: 8,
+            memoryBytes: 1024 * 1024 * 1024,
+            downloadBytes: 500 * 1024 * 1024,
+            taskMs: 1800000,
+            idleMs: 600000,
+          },
+          lockIds: [],
+          epoch: 1,
+          tabs: [],
+        },
+      ],
+    });
+
+    const info = {
+      targetId: "prof-tab-1",
+      type: "page",
+      url: "https://example.com/",
+    };
+    f.targets.push(info);
+    f.chrome.bridge.onEvent({
+      method: "Target.targetCreated",
+      params: { targetInfo: info },
+    });
+    assert.deepEqual(
+      (await f.call(f.a, "listTabs", 1)).tabs.map((t) => t.targetId),
+      ["prof-tab-1"],
+    );
+
+    // Even if Target.getTargets retains a stale entry, targetDestroyed clears targetChrome.
+    f.chrome.bridge.onEvent({
+      method: "Target.targetDestroyed",
+      params: { targetId: "prof-tab-1" },
+    });
+    assert.equal((await f.call(f.a, "listTabs", 1)).tabs.length, 0);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+function richHandoffFixture(stateDir = "", envOverrides = {}) {
+  const prevEnv = {};
+  for (const [k, v] of Object.entries(envOverrides)) {
+    prevEnv[k] = process.env[k];
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  const calls = [];
+  const targets = [];
+  const bindings = [];
+  const addedScripts = [];
+  const removedScripts = [];
+  const cookiesByContext = new Map();
+  const storageByOrigin = new Map();
+  const sessionOrigins = new Map();
+  let sequence = 0;
+  let scriptSeq = 0;
+  let worldSeq = 0;
+
+  const chrome = {
+    headless: false,
+    bridge: {
+      async call(method, params, sessionId) {
+        calls.push({ method, params, ...(sessionId ? { sessionId } : {}) });
+        if (method === "Target.createBrowserContext") {
+          const id = `ctx-${++sequence}`;
+          cookiesByContext.set(id, []);
+          return { browserContextId: id };
+        }
+        if (method === "Target.createTarget") {
+          const target = {
+            targetId: `tab-${++sequence}`,
+            browserContextId: params.browserContextId,
+            type: "page",
+            url: params.url ?? "about:blank",
+          };
+          targets.push(target);
+          return { targetId: target.targetId };
+        }
+        if (method === "Target.getTargets") return { targetInfos: targets };
+        if (method === "Target.attachToTarget") {
+          const sid = `session-${++sequence}`;
+          const t = targets.find((item) => item.targetId === params.targetId);
+          if (t?.url) {
+            try {
+              sessionOrigins.set(sid, new URL(t.url).origin);
+            } catch {}
+          }
+          return { sessionId: sid };
+        }
+        if (method === "Page.getFrameTree") {
+          return { frameTree: { frame: { id: "frame-main" } } };
+        }
+        if (method === "Page.createIsolatedWorld") {
+          return { executionContextId: ++worldSeq };
+        }
+        if (method === "Page.addScriptToEvaluateOnNewDocument") {
+          const id = `script-${++scriptSeq}`;
+          addedScripts.push({ id, sessionId, ...params });
+          return { identifier: id };
+        }
+        if (method === "Page.removeScriptToEvaluateOnNewDocument") {
+          removedScripts.push({ sessionId, identifier: params.identifier });
+          return {};
+        }
+        if (method === "Runtime.addBinding") {
+          bindings.push({ sessionId, ...params });
+          return {};
+        }
+        if (method === "Page.navigate") {
+          return { frameId: "frame-main" };
+        }
+        if (method === "Storage.setCookies") {
+          const list = cookiesByContext.get(params.browserContextId) ?? [];
+          list.push(...(params.cookies ?? []));
+          cookiesByContext.set(params.browserContextId, list);
+          return {};
+        }
+        if (method === "Storage.getCookies") {
+          return {
+            cookies: cookiesByContext.get(params.browserContextId) ?? [],
+          };
+        }
+        if (method === "Runtime.evaluate") {
+          const expr = String(params?.expression ?? "");
+          if (expr === "location.origin" || expr === "window.location.origin") {
+            return {
+              result: { value: sessionOrigins.get(sessionId) ?? "null" },
+            };
+          }
+          if (expr.includes("window.localStorage")) {
+            const origin = sessionOrigins.get(sessionId);
+            const data = storageByOrigin.get(origin)?.localStorage ?? [];
+            return { result: { value: data.map((i) => [i.name, i.value]) } };
+          }
+          if (expr.includes("window.sessionStorage")) {
+            const origin = sessionOrigins.get(sessionId);
+            const data = storageByOrigin.get(origin)?.sessionStorage ?? [];
+            return { result: { value: data.map((i) => [i.name, i.value]) } };
+          }
+          return { result: { value: undefined } };
+        }
+        return {};
+      },
+    },
+  };
+
+  const host = new LinuxHost(chrome, stateDir);
+  function makeClient() {
+    const events = [];
+    const socket = new EventEmitter();
+    socket.write = (text) => events.push(JSON.parse(text));
+    socket.destroyed = false;
+    const c = host.add(socket);
+    return { client: c, events };
+  }
+  const a = makeClient();
+  const b = makeClient();
+  let reqSeq = 0;
+  const call = (c, method, spaceId = null, args = []) =>
+    host.enqueue(c.client, { id: ++reqSeq, method, spaceId, args });
+  const restoreEnv = () => {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  };
+  return {
+    calls,
+    targets,
+    bindings,
+    addedScripts,
+    removedScripts,
+    cookiesByContext,
+    storageByOrigin,
+    sessionOrigins,
+    host,
+    a,
+    b,
+    call,
+    chrome,
+    restoreEnv,
+  };
+}
+
+test("native handoff overlay verifies binding payloads, handles handback/cancel/timeout, and bypasses control lane", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-handoff-unit-"));
+  const f = richHandoffFixture(dir);
+  try {
+    const task = await f.call(f.a, "createTaskSpace", null, [
+      "login-flow",
+      { persistAuth: true },
+    ]);
+    const tab1 = (await f.call(f.a, "listTabs", task.id)).tabs[0].targetId;
+    f.targets[0].url = "https://app.example.test/login";
+
+    await f.call(f.a, "handOffTaskSpace", task.id, [
+      { reason: "Sign in", actionLabel: "Resume AI", timeoutMs: 30_000 },
+    ]);
+
+    // Dedicated handoff session attaches Runtime.addBinding + isolated world without Accessibility.enable.
+    assert.equal(f.bindings.length, 1);
+    const binding = f.bindings[0];
+    assert.ok(binding.name.startsWith("__cairn_ho_"));
+    assert.ok(binding.executionContextName.startsWith("cairn_handoff_"));
+    const handoffScript = f.addedScripts.find(
+      (s) => s.worldName === binding.executionContextName,
+    );
+    assert.ok(handoffScript);
+    assert.equal(
+      f.calls.some(
+        (c) =>
+          c.method === "Accessibility.enable" &&
+          c.sessionId === binding.sessionId,
+      ),
+      false,
+    );
+
+    // Extract generated nonce from overlay script config literal for positive test; verify spoof attempts fail.
+    const nonceMatch = handoffScript.source.match(/"nonce":"([^"]+)"/);
+    assert.ok(nonceMatch);
+    const realNonce = nonceMatch[1];
+
+    // New popup target created during handoff gets attached automatically.
+    const popupTarget = {
+      targetId: "tab-popup",
+      browserContextId: task.browserContextId,
+      type: "page",
+      url: "https://idp.example.test/auth",
+    };
+    f.targets.push(popupTarget);
+    f.chrome.bridge.onEvent({
+      method: "Target.targetCreated",
+      params: { targetInfo: popupTarget },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(f.bindings.length, 2);
+    const popupBinding = f.bindings[1];
+
+    // Start waiting in client b while control/timeout tests run.
+    const waitPromise = f.call(f.b, "waitForHandoff", task.id, [
+      { spaceId: task.id, timeoutMs: 5000 },
+    ]);
+
+    // Waiter timeout on a second short-lived waiter resolves only that waiter without changing ownership.
+    const shortTimeout = await f.call(f.b, "waitForHandoff", task.id, [
+      { spaceId: task.id, timeoutMs: 25 },
+    ]);
+    assert.equal(shortTimeout.resumed, false);
+    assert.equal(shortTimeout.resolution, "timeout");
+    assert.equal(
+      (await f.call(f.a, "listTaskSpaces")).taskSpaces.find(
+        (s) => s.id === task.id,
+      ).ownership,
+      "agentDelegatedToUser",
+    );
+
+    // Unrelated/spoofed Runtime.bindingCalled events are rejected.
+    for (const spoof of [
+      {
+        sessionId: "forged-session",
+        params: {
+          name: binding.name,
+          payload: JSON.stringify({
+            spaceId: task.id,
+            nonce: realNonce,
+            action: "handback",
+          }),
+        },
+      },
+      {
+        sessionId: binding.sessionId,
+        params: {
+          name: "wrong_binding",
+          payload: JSON.stringify({
+            spaceId: task.id,
+            nonce: realNonce,
+            action: "handback",
+          }),
+        },
+      },
+      {
+        sessionId: binding.sessionId,
+        params: {
+          name: binding.name,
+          payload: JSON.stringify({
+            spaceId: task.id,
+            nonce: "bad-nonce",
+            action: "handback",
+          }),
+        },
+      },
+      {
+        sessionId: binding.sessionId,
+        params: {
+          name: binding.name,
+          payload: JSON.stringify({
+            spaceId: task.id + 1,
+            nonce: realNonce,
+            action: "handback",
+          }),
+        },
+      },
+    ]) {
+      f.chrome.bridge.onEvent({ method: "Runtime.bindingCalled", ...spoof });
+    }
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(
+      (await f.call(f.a, "listTaskSpaces")).taskSpaces.find(
+        (s) => s.id === task.id,
+      ).ownership,
+      "agentDelegatedToUser",
+    );
+
+    // Record visited OAuth origin during handoff via Page.loadEventFired on popup session.
+    f.sessionOrigins.set(popupBinding.sessionId, "https://idp.example.test");
+    f.storageByOrigin.set("https://idp.example.test", {
+      localStorage: [{ name: "idp_token", value: "IDP-SECRET" }],
+      sessionStorage: [],
+    });
+    f.chrome.bridge.onEvent({
+      method: "Page.loadEventFired",
+      sessionId: popupBinding.sessionId,
+      params: { timestamp: 1 },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+
+    // Live tab origin & cookie on handback.
+    f.targets[0].url = "https://app.example.test/dashboard";
+    f.cookiesByContext.set(task.browserContextId, [
+      {
+        name: "__Host-sid",
+        value: "HOST-COOKIE-1",
+        domain: "",
+        url: "https://app.example.test/dashboard",
+        path: "/",
+        secure: true,
+        httpOnly: true,
+      },
+    ]);
+    f.chrome.bridge.onEvent({
+      method: "Runtime.bindingCalled",
+      sessionId: binding.sessionId,
+      params: {
+        name: binding.name,
+        payload: JSON.stringify({
+          spaceId: task.id,
+          nonce: realNonce,
+          action: "handback",
+        }),
+      },
+    });
+
+    const outcome = await waitPromise;
+    assert.equal(outcome.resumed, true);
+    assert.equal(outcome.resolution, "user_handed_back");
+    assert.equal(outcome.url, "https://app.example.test/dashboard");
+    assert.equal(
+      (await f.call(f.a, "listTaskSpaces")).taskSpaces.find(
+        (s) => s.id === task.id,
+      ).ownership,
+      "agent",
+    );
+
+    // Late cross-process waiter sees lastHandoffOutcome immediately.
+    const lateOutcome = await f.call(f.b, "waitForHandoff", task.id, [
+      { spaceId: task.id, timeoutMs: 1000 },
+    ]);
+    assert.equal(lateOutcome.resumed, true);
+    assert.equal(lateOutcome.resolution, "user_handed_back");
+
+    // Broadcast event reached connected client.
+    assert.ok(
+      f.b.events.some(
+        (m) =>
+          m.event?.method === "Ego.handoffResolved" &&
+          m.event?.params?.resolution === "user_handed_back",
+      ),
+    );
+
+    // Verify encrypted auth file was saved on handback without plaintext leaks.
+    const authPath = join(dir, "spaces", "login-flow.state.enc");
+    const encRaw = await readFile(authPath, "utf8");
+    assert.equal(encRaw.includes("HOST-COOKIE-1"), false);
+    assert.equal(encRaw.includes("IDP-SECRET"), false);
+
+    // Second handoff cancelled -> ownership=user, does NOT save auth.
+    await f.call(f.a, "handOffTaskSpace", task.id);
+    const secondScript = f.addedScripts.at(-1);
+    const secondBinding = f.bindings.at(-1);
+    const secondNonce = secondScript.source.match(/"nonce":"([^"]+)"/)[1];
+    f.cookiesByContext.set(task.browserContextId, [
+      {
+        name: "cancelled_cookie",
+        value: "MUST-NOT-SAVE",
+        domain: "app.example.test",
+        path: "/",
+      },
+    ]);
+    const waitCancel = f.call(f.b, "waitForHandoff", task.id, [
+      { timeoutMs: 2000 },
+    ]);
+    f.chrome.bridge.onEvent({
+      method: "Runtime.bindingCalled",
+      sessionId: secondBinding.sessionId,
+      params: {
+        name: secondBinding.name,
+        payload: JSON.stringify({
+          spaceId: task.id,
+          nonce: secondNonce,
+          action: "cancel",
+        }),
+      },
+    });
+    const cancelOutcome = await waitCancel;
+    assert.equal(cancelOutcome.resumed, false);
+    assert.equal(cancelOutcome.resolution, "user_cancelled");
+    assert.equal(
+      (await f.call(f.a, "listTaskSpaces")).taskSpaces.find(
+        (s) => s.id === task.id,
+      ).ownership,
+      "user",
+    );
+
+    // Reclaim via claimTaskSpace & start third handoff -> takeOverTaskSpace dismisses overlay and unblocks waiter.
+    await f.call(f.a, "claimTaskSpace", null, [task.id]);
+    await f.call(f.a, "handOffTaskSpace", task.id);
+    const waitTakeover = f.call(f.b, "waitForHandoff", task.id, [
+      { timeoutMs: 2000 },
+    ]);
+    await f.call(f.a, "takeOverTaskSpace", task.id);
+    const takeoverOutcome = await waitTakeover;
+    assert.equal(takeoverOutcome.resumed, true);
+    assert.equal(takeoverOutcome.resolution, "user_handed_back");
+
+    // Destroying the last page target during handoff resolves as user_cancelled.
+    await f.call(f.a, "handOffTaskSpace", task.id);
+    const waitDestroyed = f.call(f.b, "waitForHandoff", task.id, [
+      { timeoutMs: 2000 },
+    ]);
+    f.targets.length = 0;
+    f.chrome.bridge.onEvent({
+      method: "Target.targetDestroyed",
+      params: { targetId: tab1 },
+    });
+    const destroyedOutcome = await waitDestroyed;
+    assert.equal(destroyedOutcome.resumed, false);
+    assert.equal(destroyedOutcome.resolution, "user_cancelled");
+  } finally {
+    f.restoreEnv();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("persistAuth restores cookies and pre-JS isolated-world hydration across restarts and clears after navigation", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-persist-unit-"));
+  const f1 = richHandoffFixture(dir);
+  try {
+    const t1 = await f1.call(f1.a, "createTaskSpace", null, [
+      "My Shop/1",
+      { persistAuth: "shop-slot" },
+    ]);
+    assert.equal(t1.persistAuth, "shop-slot");
+    const firstTab = (await f1.call(f1.a, "listTabs", t1.id)).tabs[0].targetId;
+    f1.targets[0].url = "https://shop.example.test/home";
+    f1.storageByOrigin.set("https://shop.example.test", {
+      localStorage: [{ name: "auth", value: "TOKEN-ABC" }],
+      sessionStorage: [{ name: "sess", value: "SESS-XYZ" }],
+    });
+    f1.cookiesByContext.set(t1.browserContextId, [
+      {
+        name: "__Host-auth",
+        value: "HOST-VAL",
+        domain: "",
+        url: "https://shop.example.test/",
+        path: "/",
+        secure: true,
+      },
+    ]);
+    const saved = await f1.call(f1.a, "spaceAuthSave", t1.id);
+    assert.equal(saved.saved, true);
+    assert.equal(saved.safeName, "shop-slot");
+    // closeTaskSpace with skipAuthSave: true does not overwrite saved auth.
+    await f1.call(f1.a, "closeTaskSpace", t1.id, [{ skipAuthSave: true }]);
+  } finally {
+    f1.restoreEnv();
+  }
+
+  // Simulate host restart with fresh fixture against same stateDir.
+  const f2 = richHandoffFixture(dir);
+  try {
+    const t2 = await f2.call(f2.a, "createTaskSpace", null, [
+      "Another Space",
+      { persistAuth: "shop-slot" },
+    ]);
+    const restoredCookies = f2.cookiesByContext.get(t2.browserContextId) ?? [];
+    assert.equal(restoredCookies.length, 1);
+    assert.equal(restoredCookies[0].name, "__Host-auth");
+    assert.equal(restoredCookies[0].url, "https://shop.example.test/");
+
+    // Hydration script registered in cairn_auth_hydrate before returning from createTaskSpace.
+    const initialHydrate = f2.addedScripts.find(
+      (s) => s.worldName === "cairn_auth_hydrate",
+    );
+    assert.ok(initialHydrate);
+    assert.match(initialHydrate.source, /TOKEN-ABC/);
+    assert.match(initialHydrate.source, /SESS-XYZ/);
+
+    // createTab for pending origin creates at about:blank -> installs script -> Page.navigate.
+    const tabCallStart = f2.calls.length;
+    await f2.call(f2.a, "createTab", t2.id, [
+      "https://shop.example.test/account",
+    ]);
+    const tabCalls = f2.calls.slice(tabCallStart);
+    const createCall = tabCalls.find((c) => c.method === "Target.createTarget");
+    assert.equal(createCall.params.url, "about:blank");
+    const navCall = tabCalls.find((c) => c.method === "Page.navigate");
+    assert.equal(navCall.params.url, "https://shop.example.test/account");
+
+    // Top-frame Page.frameNavigated removes origin from pending hydration & removes preload scripts.
+    f2.chrome.bridge.onEvent({
+      method: "Page.frameNavigated",
+      sessionId: navCall.sessionId,
+      params: { frame: { url: "https://shop.example.test/account" } },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.ok(f2.removedScripts.length >= 1);
+
+    // No-op save when persistAuth is not configured.
+    const plain = await f2.call(f2.a, "createTaskSpace", null, ["plain"]);
+    assert.deepEqual(await f2.call(f2.a, "spaceAuthSave", plain.id), {
+      saved: false,
+    });
+  } finally {
+    f2.restoreEnv();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("strict security tier and EGO_STORAGE_STATE=0 reject persistAuth and spaceAuthSave", async () => {
+  const dir1 = await mkdtemp(join(tmpdir(), "cairn-persist-gate-1-"));
+  const dir2 = await mkdtemp(join(tmpdir(), "cairn-persist-gate-2-"));
+  const strictFix = richHandoffFixture(dir1, {
+    EGO_BROWSER_SECURITY: "strict",
+  });
+  try {
+    await assert.rejects(
+      strictFix.call(strictFix.a, "createTaskSpace", null, [
+        "strict-auth",
+        { persistAuth: true },
+      ]),
+      { error_code: "EGO_POLICY_DENIED" },
+    );
+  } finally {
+    strictFix.restoreEnv();
+  }
+
+  const disabledFix = richHandoffFixture(dir2, { EGO_STORAGE_STATE: "0" });
+  try {
+    await assert.rejects(
+      disabledFix.call(disabledFix.a, "createTaskSpace", null, [
+        "disabled-auth",
+        { persistAuth: true },
+      ]),
+      { error_code: "EGO_UNSUPPORTED" },
+    );
+  } finally {
+    disabledFix.restoreEnv();
+    await new Promise((r) => setTimeout(r, 350));
+    await rm(dir1, { recursive: true, force: true });
+    await rm(dir2, { recursive: true, force: true });
+  }
+});
+
+test("shouldAutoRecoverChrome disables headed auto-respawn by default and honors userClosed and env overrides", () => {
+  assert.equal(
+    shouldAutoRecoverChrome({ headless: false, env: {}, reason: "pipe" }),
+    false,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: false,
+      env: {},
+      exitCode: 1,
+      signal: "SIGKILL",
+      reason: "exit",
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: false,
+      env: { CAIRN_AUTO_RESTART: "1" },
+      exitCode: 1,
+      reason: "exit",
+    }),
+    true,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: false,
+      env: { CAIRN_AUTO_RESTART: "1" },
+      userClosed: true,
+      exitCode: 1,
+      reason: "exit",
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: false,
+      env: { CAIRN_AUTO_RESTART: "1" },
+      exitCode: 0,
+      signal: null,
+      reason: "exit",
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({ headless: true, env: {}, reason: "pipe" }),
+    true,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: true,
+      env: {},
+      exitCode: null,
+      signal: "SIGKILL",
+      reason: "exit",
+    }),
+    true,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: true,
+      env: {},
+      exitCode: 1,
+      reason: "exit",
+    }),
+    true,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: true,
+      env: { CAIRN_AUTO_RESTART: "0" },
+      exitCode: 1,
+      reason: "exit",
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: true,
+      env: { EGO_AUTO_RESTART: "0" },
+      reason: "pipe",
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: true,
+      env: {},
+      userClosed: true,
+      exitCode: 1,
+      reason: "exit",
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoRecoverChrome({
+      headless: true,
+      env: {},
+      exitCode: 0,
+      signal: null,
+      reason: "exit",
+    }),
+    false,
+  );
+});
+
+test("LinuxHost tracks shellClosingByUser from ShellControlBridge and resets it on restartChrome", async () => {
+  let emitBridgeEvent;
+  const fakeBridge = {
+    isConnected: () => true,
+    onEvent(handler) {
+      emitBridgeEvent = handler;
+      return () => {};
+    },
+    close() {},
+  };
+  const makeChrome = () => ({
+    headless: false,
+    shellMode: "native",
+    bridge: {
+      async call(method) {
+        if (method === "Target.getTargets") return { targetInfos: [] };
+        return {};
+      },
+    },
+    async close() {},
+  });
+  const host = new LinuxHost(makeChrome(), "", { shellBridge: fakeBridge });
+  assert.equal(host.isUserClosed(), false);
+  emitBridgeEvent("shellClosingByUser", { reason: "window-all-closed" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(host.isUserClosed(), true);
+  await host.restartChrome(makeChrome(), "theme");
+  assert.equal(host.isUserClosed(), false);
+  await host.shutdownCleanup(true);
+});
+
+test("openWindow in native shell mode reuses initial shell window unless newWindow is requested", async () => {
+  const createTabCalls = [];
+  const targets = [];
+  let seq = 0;
+  const fakeBridge = {
+    isConnected: () => true,
+    onEvent: () => () => {},
+    close() {},
+    async createTab(params) {
+      createTabCalls.push(params);
+      const tabId = `tab-${++seq}`;
+      const correlationId = `corr-${seq}`;
+      const targetId = `target-${seq}`;
+      const info = {
+        targetId,
+        type: "page",
+        browserContextId: "ctx-default",
+        url: `about:blank#__cairn_corr=${correlationId}`,
+      };
+      targets.push(info);
+      queueMicrotask(() =>
+        chrome.bridge.onEvent({
+          method: "Target.targetCreated",
+          params: { targetInfo: info },
+        }),
+      );
+      return {
+        tabId,
+        correlationId,
+        windowId: 1,
+        partition: "persist:cairn-default",
+      };
+    },
+    async bindTarget() {
+      return { ok: true };
+    },
+    async setSpaceState() {
+      return { ok: true };
+    },
+    async activateTab() {
+      return { activated: true };
+    },
+    async focusWindow() {
+      return { focused: true };
+    },
+  };
+  const chrome = {
+    headless: false,
+    shellMode: "native",
+    bridge: {
+      async call(method, params) {
+        if (method === "Target.getTargets") return { targetInfos: targets };
+        if (method === "Target.attachToTarget")
+          return { sessionId: `session-${++seq}` };
+        if (method === "Target.getTargetInfo")
+          return {
+            targetInfo: targets.find((t) => t.targetId === params.targetId),
+          };
+        return {};
+      },
+    },
+    async close() {},
+  };
+  const host = new LinuxHost(chrome, "", { shellBridge: fakeBridge });
+  const socket = new EventEmitter();
+  socket.write = () => {};
+  socket.destroyed = false;
+  const client = host.add(socket);
+
+  await host.enqueue(client, {
+    method: "openWindow",
+    spaceId: null,
+    args: [{ url: "about:blank" }],
+  });
+  await host.enqueue(client, {
+    method: "openWindow",
+    spaceId: null,
+    args: [{ url: "https://example.com/2", newWindow: true }],
+  });
+
+  assert.equal(createTabCalls.length, 2);
+  assert.equal(createTabCalls[0].newWindow, false);
+  assert.equal(createTabCalls[1].newWindow, true);
+  await host.shutdownCleanup(true);
+});
+
+test("openWindow adopts pre-warmed native shell boot tab without calling createTab", async () => {
+  const home = homeUrl();
+  const calls = [];
+  const evalCalls = [];
+  const preWarmedTarget = {
+    targetId: "boot-target-1",
+    type: "page",
+    browserContextId: "ctx-default",
+    url: `${home}?theme=dark`,
+  };
+  const fakeBridge = {
+    isConnected: () => true,
+    onEvent: () => () => {},
+    close() {},
+    async getState() {
+      return {
+        tabs: [
+          {
+            tabId: "boot-tab-1",
+            spaceId: "default",
+            url: `${home}?theme=dark`,
+          },
+        ],
+      };
+    },
+    async createTab(params) {
+      calls.push({ method: "createTab", params });
+      return {
+        tabId: "unexpected-tab",
+        correlationId: "corr-unexpected",
+        windowId: 1,
+        partition: "persist:cairn-default",
+      };
+    },
+    async bindTarget(params) {
+      calls.push({ method: "bindTarget", params });
+      return { ok: true };
+    },
+    async setSpaceState() {
+      return { ok: true };
+    },
+    async activateTab(params) {
+      calls.push({ method: "activateTab", params });
+      return { activated: true };
+    },
+    async focusWindow(params) {
+      calls.push({ method: "focusWindow", params });
+      return { focused: true };
+    },
+  };
+  const chrome = {
+    headless: false,
+    shellMode: "native",
+    bridge: {
+      async call(method, params) {
+        if (method === "Target.getTargets") {
+          return { targetInfos: [preWarmedTarget] };
+        }
+        if (method === "Target.attachToTarget") {
+          return { sessionId: "session-boot-1" };
+        }
+        if (method === "Runtime.evaluate") {
+          evalCalls.push(params);
+        }
+        return {};
+      },
+    },
+    async close() {},
+  };
+  const host = new LinuxHost(chrome, "", { shellBridge: fakeBridge });
+  const socket = new EventEmitter();
+  socket.write = () => {};
+  socket.destroyed = false;
+  const client = host.add(socket);
+
+  const opened = await host.enqueue(client, {
+    method: "openWindow",
+    spaceId: null,
+    args: [{ theme: "dark" }],
+  });
+
+  assert.equal(opened.targetId, "boot-target-1");
+  assert.ok(opened.url.startsWith(`${home}?`));
+  assert.equal(
+    calls.filter((c) => c.method === "createTab").length,
+    0,
+    "should adopt pre-warmed tab instead of calling createTab",
+  );
+  assert.deepEqual(calls.find((c) => c.method === "bindTarget")?.params, {
+    tabId: "boot-tab-1",
+    targetId: "boot-target-1",
+  });
+  assert.deepEqual(calls.find((c) => c.method === "activateTab")?.params, {
+    tabId: "boot-tab-1",
+    targetId: "boot-target-1",
+  });
+  assert.ok(calls.some((c) => c.method === "focusWindow"));
+  assert.ok(evalCalls.length >= 1);
+  await host.shutdownCleanup(true);
+});
+
+test("native shell mode skips Browser.setDownloadBehavior CDP call and unavailable audit write", async () => {
+  const stateDir = await mkdtemp(join(tmpdir(), "host-native-dl-"));
+  const cdpMethods = [];
+  const saved = process.env.EGO_BROWSER_SECURITY;
+  process.env.EGO_BROWSER_SECURITY = "balanced";
+  try {
+    const fakeBridge = {
+      isConnected: () => true,
+      onEvent: () => () => {},
+      close() {},
+      async getState() {
+        return { tabs: [] };
+      },
+      async createTab() {
+        const correlationId = "corr-dl-1";
+        const info = {
+          targetId: "target-dl-1",
+          type: "page",
+          browserContextId: "ctx-default",
+          url: `about:blank#__cairn_corr=${correlationId}`,
+        };
+        queueMicrotask(() =>
+          chrome.bridge.onEvent({
+            method: "Target.targetCreated",
+            params: { targetInfo: info },
+          }),
+        );
+        return {
+          tabId: "tab-dl-1",
+          correlationId,
+          windowId: 1,
+          partition: "persist:cairn-default",
+        };
+      },
+      async bindTarget() {
+        return { ok: true };
+      },
+      async setSpaceState() {
+        return { ok: true };
+      },
+      async activateTab() {
+        return { activated: true };
+      },
+      async focusWindow() {
+        return { focused: true };
+      },
+    };
+    const chrome = {
+      headless: false,
+      shellMode: "native",
+      binary: "/usr/bin/cairn-shell",
+      bridge: {
+        async call(method) {
+          cdpMethods.push(method);
+          if (method === "Browser.getVersion") {
+            return {
+              product: "Chrome/156.0.8078.109",
+              userAgent: "Mozilla/5.0 Chrome/156.0.8078.109",
+            };
+          }
+          if (method === "Browser.setDownloadBehavior") {
+            const err = new Error("Method not found");
+            err.code = -32601;
+            throw err;
+          }
+          if (method === "Target.getTargets") {
+            return {
+              targetInfos: [
+                {
+                  targetId: "target-dl-1",
+                  type: "page",
+                  browserContextId: "ctx-default",
+                  url: "about:blank",
+                },
+              ],
+            };
+          }
+          if (method === "Target.attachToTarget")
+            return { sessionId: "session-dl-1" };
+          return {};
+        },
+      },
+      async close() {},
+    };
+    const host = new LinuxHost(chrome, stateDir, { shellBridge: fakeBridge });
+    const socket = new EventEmitter();
+    socket.write = () => {};
+    socket.destroyed = false;
+    const client = host.add(socket);
+
+    await host.loadChromeVersionPolicy();
+    await host.enqueue(client, {
+      method: "openWindow",
+      spaceId: null,
+      args: [{ url: "about:blank" }],
+    });
+
+    assert.equal(cdpMethods.includes("Browser.setDownloadBehavior"), false);
+    const auditRaw = await readFile(
+      join(stateDir, "audit", "audit.jsonl"),
+      "utf8",
+    );
+    assert.match(auditRaw, /"action":"policy\.init"/);
+    assert.equal(auditRaw.includes("download_behavior_unavailable"), false);
+    await host.shutdownCleanup(true);
+  } finally {
+    if (saved === undefined) delete process.env.EGO_BROWSER_SECURITY;
+    else process.env.EGO_BROWSER_SECURITY = saved;
+    await rm(stateDir, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
+test("openWindow adopts pre-warmed native shell boot tab when newWindow is true on cold start", async () => {
+  const home = homeUrl();
+  const calls = [];
+  const preWarmedTarget = {
+    targetId: "boot-target-cold",
+    type: "page",
+    browserContextId: "ctx-default",
+    url: `${home}?theme=dark`,
+  };
+  const fakeBridge = {
+    isConnected: () => true,
+    onEvent: () => () => {},
+    close() {},
+    async getState() {
+      return {
+        tabs: [
+          {
+            tabId: "boot-tab-cold",
+            spaceId: "default",
+            url: `${home}?theme=dark`,
+          },
+        ],
+      };
+    },
+    async createTab(params) {
+      calls.push({ method: "createTab", params });
+      return {
+        tabId: "unexpected-tab",
+        correlationId: "corr-unexpected",
+        windowId: 1,
+        partition: "persist:cairn-default",
+      };
+    },
+    async bindTarget(params) {
+      calls.push({ method: "bindTarget", params });
+      return { ok: true };
+    },
+    async setSpaceState() {
+      return { ok: true };
+    },
+    async activateTab(params) {
+      calls.push({ method: "activateTab", params });
+      return { activated: true, windowId: 1 };
+    },
+    async focusWindow(params) {
+      calls.push({ method: "focusWindow", params });
+      return { focused: true };
+    },
+  };
+  const chrome = {
+    headless: false,
+    shellMode: "native",
+    bridge: {
+      async call(method) {
+        if (method === "Target.getTargets") {
+          return { targetInfos: [preWarmedTarget] };
+        }
+        if (method === "Target.attachToTarget") {
+          return { sessionId: "session-boot-cold" };
+        }
+        return {};
+      },
+    },
+    async close() {},
+  };
+  const host = new LinuxHost(chrome, "", { shellBridge: fakeBridge });
+  const socket = new EventEmitter();
+  socket.write = () => {};
+  socket.destroyed = false;
+  const client = host.add(socket);
+
+  const opened = await host.enqueue(client, {
+    method: "openWindow",
+    spaceId: null,
+    args: [{ theme: "dark", newWindow: true }],
+  });
+
+  assert.equal(opened.targetId, "boot-target-cold");
+  assert.equal(calls.filter((c) => c.method === "createTab").length, 0);
+  assert.deepEqual(calls.find((c) => c.method === "focusWindow")?.params, {
+    windowId: 1,
+  });
+  await host.shutdownCleanup(true);
+});
+
+test("openWindow forwards activateTab windowId to focusWindow and clears tab/target mappings on Target.targetDestroyed", async () => {
+  const home = homeUrl();
+  const calls = [];
+  let targets = [
+    {
+      targetId: "boot-target-reuse",
+      type: "page",
+      browserContextId: "ctx-default",
+      url: `${home}?theme=dark`,
+    },
+  ];
+  const fakeBridge = {
+    isConnected: () => true,
+    onEvent: () => () => {},
+    close() {},
+    async getState() {
+      return {
+        tabs: [
+          {
+            tabId: "boot-tab-reuse",
+            spaceId: "default",
+            url: `${home}?theme=dark`,
+          },
+        ],
+      };
+    },
+    async createTab(params) {
+      calls.push({ method: "createTab", params });
+      return {
+        tabId: "unexpected-tab",
+        correlationId: "corr-unexpected",
+        windowId: 1,
+        partition: "persist:cairn-default",
+      };
+    },
+    async bindTarget(params) {
+      calls.push({ method: "bindTarget", params });
+      return { ok: true };
+    },
+    async setSpaceState() {
+      return { ok: true };
+    },
+    async activateTab(params) {
+      calls.push({ method: "activateTab", params });
+      return { activated: true, windowId: 77 };
+    },
+    async focusWindow(params) {
+      calls.push({ method: "focusWindow", params });
+      return { focused: true };
+    },
+  };
+  const chrome = {
+    headless: false,
+    shellMode: "native",
+    bridge: {
+      async call(method) {
+        if (method === "Target.getTargets") return { targetInfos: targets };
+        if (method === "Target.attachToTarget")
+          return { sessionId: "session-reuse-1" };
+        return {};
+      },
+    },
+    async close() {},
+  };
+  const host = new LinuxHost(chrome, "", { shellBridge: fakeBridge });
+  const socket = new EventEmitter();
+  socket.write = () => {};
+  socket.destroyed = false;
+  const client = host.add(socket);
+
+  // Adopt boot tab first.
+  const first = await host.enqueue(client, {
+    method: "openWindow",
+    spaceId: null,
+    args: [{ theme: "dark" }],
+  });
+  assert.equal(first.targetId, "boot-target-reuse");
+
+  // Second openWindow({}) focuses existing page and forwards windowId from activateTab.
+  const focused = await host.enqueue(client, {
+    method: "openWindow",
+    spaceId: null,
+    args: [{}],
+  });
+  assert.equal(focused.mode, "focus");
+  const focusCalls = calls.filter((c) => c.method === "focusWindow");
+  assert.deepEqual(focusCalls.at(-1)?.params, { windowId: 77 });
+
+  // Destroying the target clears both tabIdByTargetId and targetIdByTabId so boot-tab-reuse is unbound again.
+  targets = [];
+  chrome.bridge.onEvent({
+    method: "Target.targetDestroyed",
+    params: { targetId: "boot-target-reuse" },
+  });
+  targets = [
+    {
+      targetId: "boot-target-reuse-2",
+      type: "page",
+      browserContextId: "ctx-default",
+      url: `${home}?theme=dark`,
+    },
+  ];
+  const reAdopted = await host.enqueue(client, {
+    method: "openWindow",
+    spaceId: null,
+    args: [{ theme: "dark" }],
+  });
+  assert.equal(reAdopted.targetId, "boot-target-reuse-2");
+  assert.equal(calls.filter((c) => c.method === "createTab").length, 0);
+  await host.shutdownCleanup(true);
 });

@@ -58,7 +58,7 @@ Configuration (process environment or the agent workspace's `.env`):
 | `EGO_CHROME_PROXY_BYPASS`     | Extra comma-separated proxy bypass entries, appended to the defaults (`<-loopback>;localhost;127.0.0.1;::1;192.168.0.0/16;10.0.0.0/8;172.16.0.0/12;*.local`).                                                                                                                                                                                                                                                                                         |
 | `EGO_CHROME_EPHEMERAL`        | `1` gives each host a temporary profile that is deleted on stop; the default keeps `<state dir>/profile-headed` or `profile-headless`.                                                                                                                                                                                                                                                                                                                |
 | `EGO_AX_PREWARM`              | `0` disables the host's background accessibility session for new pages; prewarming is on by default and reused by snapshots.                                                                                                                                                                                                                                                                                                                          |
-| `EGO_STORAGE_STATE`           | `0` disables `page.exportStorageState()` / `page.importStorageState()` and their host RPCs.                                                                                                                                                                                                                                                                                                                                                           |
+| `EGO_STORAGE_STATE`           | `0` disables `page.exportStorageState()`, `page.importStorageState()`, `taskSpace(..., { persistAuth })`, and their host RPCs.                                                                                                                                                                                                                                                                                                                             |
 | `EGO_BROWSER_OVERLAY`         | `0` disables `page.overlay()` / `page.clearOverlay()`; calls return `EGO_UNSUPPORTED`.                                                                                                                                                                                                                                                                                                                                                                |
 | `EGO_BROWSER_OVERLAY_TEXT`    | Default status text for `page.overlay()` without `text`; defaults to `Agent is working…`.                                                                                                                                                                                                                                                                                                                                                             |
 
@@ -80,14 +80,25 @@ Chrome profiles and their logins are not imported. Unknown profile ids fail.
 Task ids, tabs, ownership, page labels and refs survive CLI exit while that host
 is alive. Host restart, browser crash, build/configuration changes, or 30 minutes
 without connected clients ends that session; off-the-record browser data is not
-saved across host restarts. Old task ids are not reused.
+saved across host restarts unless `taskSpace(name, { persistAuth })` is used
+(which stores AES-256-GCM encrypted cookies and origin storage per auth slot
+under `<state dir>/spaces/<safe>.state.enc` with mode `0600` across handoff
+return, `task.finish()`, `task.close()`, and host restarts). Old task ids are
+not reused.
 
-On a desktop, `task.handOff()` activates the owned window and blocks subsequent
-agent API/CDP operations, including existing sessions, until explicit takeover.
-`task.finish()` leaves the task user-owned; `task.close()` disposes its context.
-Headless handoff and finish that retains tabs fail explicitly because there is no user window; `task.finish({ keep: [] })` can close an entirely agent-owned task.
-Use `takeOverTaskSpace(task.id)` only when the user has authorized taking back
-control. The Linux host has no native Ego Lite Spaces UI or permission-prompt
+On a desktop, `task.handOff({ reason?, actionLabel?, timeoutMs? })` activates
+the owned window, mounts an isolated-world top handoff bar (surviving strict
+CSP and cross-origin redirects), and blocks subsequent agent API/CDP operations,
+including existing sessions, until the user clicks the bar button or explicit
+takeover. Call `await task.waitForControl({ timeoutMs? })` to wait for
+`{ resumed, resolution, url, elapsedMs }` (`"user_handed_back"`,
+`"user_cancelled"`, or `"timeout"`; clicking cancel transitions ownership to
+`"user"` without saving `persistAuth`). `task.finish()` leaves the task
+user-owned; `task.close()` disposes its context. Headless handoff and finish
+that retains tabs fail explicitly because there is no user window;
+`task.finish({ keep: [] })` can close an entirely agent-owned task. Use
+`takeOverTaskSpace(task.id)` only when the user has authorized taking back
+control. The Linux host has no native Ego Lite Spaces permission-prompt
 integration. In the non-legacy snapshot modes it covers the main document AX
 tree plus same-process and out-of-process iframe (OOPIF) subtrees, which are
 nested under their `Iframe` owners and recurse through nested frames. Set
@@ -99,18 +110,40 @@ table rows, list items and definition lists are compressed into one semantic
 line each; rows that contain actionable refs keep their structure. Set
 `EGO_SNAPSHOT_SEMANTIC=0` to disable the compression.
 
-Open a URL in a Chrome window that outlives the CLI round (this is also what the
-**Cairn** desktop entry runs):
+Open a URL in a desktop browser window that outlives the CLI round (this is also
+what the **Cairn** desktop entry runs):
 
 ```sh
 cairn open https://example.com
 ```
 
-The menu entry installs to `~/.local/share/applications/cairn.desktop` with the
-icon under `~/.local/share/icons/hicolor/scalable/apps/`; the installer
-refreshes the desktop and icon caches when the tools are available. A headed
-host starts Chrome with `--no-startup-window`, so `open` leaves one window
-showing the requested page.
+The menu entry installs to `~/.local/share/applications/cairn.desktop` (or
+`/usr/share/applications/cairn.desktop` from the `.deb` package) with the icon
+under `hicolor/scalable/apps/`; the installer refreshes the desktop and icon
+caches when the tools are available.
+
+When Cairn Native Shell is present (bundled at `/opt/cairn/shell/` by the `.deb`
+package, or in `~/.cache/cairn/electron-shell/`), headed `cairn open` defaults
+to Cairn Native Shell (`Castlabs Electron + BaseWindow + WebContentsView`),
+which provides a custom frameless top bar, a `⋮` menu, and an instant 6-theme
+switcher (`dark`, `light`, `aurora`, `amber`, `crimson`, `paper`). Headless
+automation defaults to Chrome/Chromium.
+
+To switch engines or roll back in one command:
+
+```sh
+cairn open --engine=chrome https://example.com
+CAIRN_SHELL=chrome cairn open https://example.com
+```
+
+The `.deb` desktop entry also provides **New Cairn Window** (`cairn open --new-window %u`)
+and **Open in System Chrome** (`cairn open --engine=chrome %u`) right-click
+actions. Set `CAIRN_SHELL=native` (or `--engine=native`) to require Cairn
+Native Shell explicitly, or set `CAIRN_SHELL_BIN` / `CAIRN_SHELL_APP` to override
+the runtime binary or shell app directory (setting either to empty disables
+native shell discovery). With `--engine=chrome`, `cairn open` launches a Chrome
+window with `--no-startup-window` (full browser window by default, or pass
+`--app` / `CAIRN_OPEN_MODE=app` for the minimal App Shell).
 
 Stop the host and discard its contexts with:
 
@@ -119,6 +152,74 @@ cairn stop
 ```
 
 Every command above also accepts the compatible `ego-browser` alias.
+
+## Debian package (`.deb`), Cairn Native Shell, and bundled Chromium
+
+`sh skills/ego-browser/scripts/build-deb.sh` builds a self-contained `.deb`
+that bundles Node.js 22 (`/opt/cairn/node`) and Cairn Native Shell under
+`/opt/cairn/shell/` (Castlabs Electron runtime at `/opt/cairn/shell/electron`
+plus the `package/cairn-shell` app at `/opt/cairn/shell/app/`), so headed
+desktop windows require neither system Node.js nor a host browser.
+
+- `CAIRN_BUNDLE_SHELL=1|0`: default `1` (builds `package/cairn-shell` and
+  bundles Castlabs Electron under `/opt/cairn/shell/`; `0` skips Cairn Native
+  Shell and restores `CAIRN_BUNDLE_CHROME=1` as the default).
+- `CAIRN_SHELL_ELECTRON_DIR=<dir>`: Castlabs Electron runtime directory to stage
+  (default `~/.cache/cairn/electron-shell/v45.5.0+wvcus`).
+- `CAIRN_BUNDLE_SHELL_STRIP=1|0`: default `1` (runs `strip --strip-unneeded` on
+  the staged `/opt/cairn/shell/electron` binary without touching the cache).
+- `CAIRN_BUNDLE_SHELL_TRIM_LOCALES=1|0`: default `1` (keeps `en-US`, `en-GB`,
+  `zh-CN`, `zh-TW`, `ja`, and `ko` locale packs).
+- `CAIRN_BUNDLE_CHROME=1|0|<dir>`: defaults to `0` when `CAIRN_BUNDLE_SHELL=1`
+  so the `.deb` stays compact, or `1` when `CAIRN_BUNDLE_SHELL=0`. Set
+  `CAIRN_BUNDLE_CHROME=1` explicitly to opt into bundling pinned open-source
+  Chromium `141.0.7390.37` (`r1194`, BSD-3-Clause, SHA-256
+  `5ad70cf662e7090354edbe84e1a01ac531fd217f37f5001f0d2efbe0d152b396`) at
+  `/opt/cairn/chrome/chrome` alongside or instead of Cairn Native Shell, or
+  `<dir>` to bundle a local browser directory containing executable `chrome`.
+- `CAIRN_BUNDLE_CHROME_TRIM_LOCALES=1|0`: default `1` (keeps `en-US`, `en-GB`,
+  `zh-CN`, `zh-TW`, `ja`, and `ko` locale packs).
+- `CAIRN_BUNDLE_CHROME_STRIP=1|0`: default `1` (strips unneeded symbols from the
+  staged `/opt/cairn/chrome/chrome` binary to cut ~190 MB uncompressed without
+  touching the download cache).
+- `CAIRN_FORCE_BUNDLED_CHROME=1` (or `EGO_FORCE_BUNDLED_CHROME=1`): forces the
+  bundled `/opt/cairn/chrome/chrome` ahead of system Chrome/Chromium.
+- `CAIRN_USE_BUNDLED_CHROME=0`: skips `/opt/cairn/chrome/chrome` at runtime and
+  uses host browser discovery instead.
+- `CAIRN_PREFER_CFT=1`: prefers a Chrome for Testing installation over the
+  bundled or system browser when present.
+- `CAIRN_CHROME_BIN=<path>`: explicitly overrides the browser executable path.
+
+### Hybrid Chrome discovery, themes, and infobars
+
+At runtime, Cairn resolves the browser executable in this priority order:
+
+1. Explicit `CAIRN_CHROME_BIN` / `EGO_CHROME_BIN`.
+2. Bundled `/opt/cairn/chrome/chrome` when `CAIRN_FORCE_BUNDLED_CHROME=1` (or
+   `EGO_FORCE_BUNDLED_CHROME=1`).
+3. Chrome for Testing when `CAIRN_PREFER_CFT=1`.
+4. System `PATH` Chrome/Chromium (`google-chrome`, `google-chrome-stable`,
+   `chromium`, `chromium-browser`, `/snap/bin/chromium`) when its major version
+   is `>=` the bundled Chromium's major version (gains latest security updates,
+   H.264/AAC, and Widevine DRM inside an isolated Cairn profile without touching
+   personal Chrome data).
+5. Bundled open-source Chromium `/opt/cairn/chrome/chrome` (automatic
+   zero-dependency fallback on bare/offline Linux hosts or when system Chrome is
+   older than bundled; disable with `CAIRN_USE_BUNDLED_CHROME=0`).
+6. Cached Chrome for Testing as a last-resort fallback.
+
+- **Themes & HandOff**: Official Google Chrome 137+ loads Cairn themes
+  automatically over CDP (`Extensions.loadUnpacked`), while the HandOff overlay
+  uses a CDP isolated world (no `--load-extension` needed).
+- **Zero-infobar declutter**: Default declutter suppresses browser infobars
+  cleanly by adding `--test-type` alongside
+  `--disable-blink-features=AutomationControlled` (without weakening TLS
+  validation) and defaulting `GOOGLE_API_KEY=no`, `GOOGLE_DEFAULT_CLIENT_ID=no`,
+  and `GOOGLE_DEFAULT_CLIENT_SECRET=no` for unbranded Chromium.
+- **Per-channel profile isolation**: Default profiles are isolated per browser
+  channel (`profile-headed-system`, `profile-headed-bundled`,
+  `profile-headed-cft`, and `profile-headless-*`) with automatic non-destructive
+  backup (`.bak-<ts>`) on major-version downgrade.
 
 ## Security policy
 
@@ -177,9 +278,12 @@ Input timing is unchanged by default. `EGO_BROWSER_HUMAN_MOUSE=1` opts into a
 short Bezier move with 8-20 ms sampling and a 30-120 ms press hold; it is
 deliberately not a click-track model.
 
-CDP audit: the runtime does not send a global `Runtime.enable`;
-`Target.setAutoAttach` keeps `waitForDebuggerOnStart: true` because that is how
-out-of-process iframes are attached and resumed before their first script runs;
+CDP audit: the runtime does not send a global `Runtime.enable`; dedicated
+`Runtime.enable` + `Runtime.addBinding` sessions attach strictly on page targets
+of spaces in `agentDelegatedToUser` during handoff and disable/detach on exit
+(`cairn open` and agent-owned tabs never enable `Runtime`). `Target.setAutoAttach`
+keeps `waitForDebuggerOnStart: true` because that is how out-of-process iframes
+are attached and resumed before their first script runs;
 `Runtime.evaluate` sends plain expressions with no `sourceURL`, so there is no
 identifier to neutralize. Do not add JavaScript overrides for `navigator`,
 WebGL or screen properties, do not enable `Runtime` on every target, and do not

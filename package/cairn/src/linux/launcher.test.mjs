@@ -4,7 +4,9 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  readFile,
   rm,
+  stat,
   symlink,
   writeFile,
 } from "node:fs/promises";
@@ -13,16 +15,38 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { createServer } from "node:net";
 import {
+  BUNDLED_CHROME_PATH,
+  CHROME_DECLUTTER_PREFS,
   cftChromeCandidates,
   chromeArguments,
+  chromeSpawnEnv,
   classifyChromeBinary,
   clearStaleSingleton,
+  declutterEnabled,
+  defaultProfileDirName,
+  detectChromeMajorVersion,
+  detectGtkFlag,
   detectLocalProxy,
+  ensureCompatibleProfileDir,
+  findBundledChrome,
   findChrome,
+  findNativeShell,
+  forceBundledChrome,
+  isBundledChromeBinary,
+  launchChrome,
+  loadThemeViaCdp,
   needsProxyDetection,
+  openChromeAppWindow,
+  preferCft,
   proxyCandidates,
+  resolveBootUrl,
   resolveHeadless,
   resolveProxyArgs,
+  resolveShellEngine,
+  sanitizeNativeShellA11yEnv,
+  seedChromePreferences,
+  shouldLoadThemeViaCdp,
+  useBundledChrome,
 } from "../../dist/src/linux/launcher.js";
 
 async function makeExecutable(root, relative) {
@@ -324,7 +348,10 @@ test("Chrome for Testing discovery takes the newest executable cache", async () 
       "not executable",
     );
 
-    assert.equal(findChrome({ PATH: "" }, { home }), newest);
+    assert.equal(
+      findChrome({ PATH: "" }, { home, bundledChrome: null }),
+      newest,
+    );
     assert.deepEqual(cftChromeCandidates(home), [
       join(
         home,
@@ -342,27 +369,34 @@ test("Chrome for Testing discovery takes the newest executable cache", async () 
   }
 });
 
-test("an explicit CAIRN_CHROME_BIN or EGO_CHROME_BIN wins over CfT", async () => {
+test("an explicit CAIRN_CHROME_BIN or EGO_CHROME_BIN wins over bundledChrome and CfT", async () => {
   const home = await mkdtemp(join(tmpdir(), "cft-home-"));
   try {
     await makeExecutable(
       home,
       ".cache/puppeteer/chrome/linux-152.0.7977.75/chrome-linux64/chrome",
     );
+    const bundledChrome = await makeExecutable(home, "opt/cairn/chrome/chrome");
     const explicit = await makeExecutable(home, "custom/chrome");
     assert.equal(
-      findChrome({ PATH: "", CAIRN_CHROME_BIN: explicit }, { home }),
+      findChrome(
+        { PATH: "", CAIRN_CHROME_BIN: explicit },
+        { home, bundledChrome },
+      ),
       explicit,
     );
     assert.equal(
-      findChrome({ PATH: "", EGO_CHROME_BIN: explicit }, { home }),
+      findChrome(
+        { PATH: "", EGO_CHROME_BIN: explicit },
+        { home, bundledChrome },
+      ),
       explicit,
     );
-    // A misspelled explicit path does not silently fall back to CfT.
+    // A misspelled explicit path does not silently fall back to bundledChrome or CfT.
     assert.equal(
       findChrome(
         { PATH: "", CAIRN_CHROME_BIN: join(home, "missing") },
-        { home },
+        { home, bundledChrome },
       ),
       undefined,
     );
@@ -371,26 +405,224 @@ test("an explicit CAIRN_CHROME_BIN or EGO_CHROME_BIN wins over CfT", async () =>
   }
 });
 
-test("CAIRN_PREFER_CFT=0 falls back to PATH browsers", async () => {
+test("system Chrome wins over CfT by default; CAIRN_PREFER_CFT=1 promotes CfT", async () => {
   const home = await mkdtemp(join(tmpdir(), "cft-home-"));
   try {
-    await makeExecutable(
+    const cft = await makeExecutable(
       home,
       ".cache/puppeteer/chrome/linux-152.0.7977.75/chrome-linux64/chrome",
     );
     const bin = join(home, "bin");
     const systemChrome = await makeExecutable(home, "bin/google-chrome");
+    assert.equal(preferCft({}), false);
+    assert.equal(preferCft({ CAIRN_PREFER_CFT: "1" }), true);
+    assert.equal(preferCft({ EGO_PREFER_CFT: "1" }), true);
     assert.equal(
-      findChrome({ PATH: bin, CAIRN_PREFER_CFT: "0" }, { home }),
+      findChrome({ PATH: bin }, { home, bundledChrome: null }),
       systemChrome,
     );
     assert.equal(
-      findChrome({ PATH: bin, EGO_PREFER_CFT: "0" }, { home }),
+      findChrome(
+        { PATH: bin, CAIRN_PREFER_CFT: "1" },
+        { home, bundledChrome: null },
+      ),
+      cft,
+    );
+    assert.equal(
+      findChrome(
+        { PATH: bin, EGO_PREFER_CFT: "1" },
+        { home, bundledChrome: null },
+      ),
+      cft,
+    );
+    assert.equal(findChrome({ PATH: "" }, { home, bundledChrome: null }), cft);
+  } finally {
+    await rm(home, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
+test("hybrid Chrome discovery compares versions, honors force/disable flags, and keeps CfT preference", async () => {
+  const home = await mkdtemp(join(tmpdir(), "bundled-home-"));
+  try {
+    const cft = await makeExecutable(
+      home,
+      ".cache/puppeteer/chrome/linux-152.0.7977.75/chrome-linux64/chrome",
+    );
+    const bin = join(home, "bin");
+    const systemChrome = await makeExecutable(home, "bin/google-chrome");
+    const bundledChrome = await makeExecutable(home, "opt/cairn/chrome/chrome");
+
+    assert.equal(useBundledChrome({}), true);
+    assert.equal(useBundledChrome({ CAIRN_USE_BUNDLED_CHROME: "0" }), false);
+    assert.equal(useBundledChrome({ EGO_USE_BUNDLED_CHROME: "0" }), false);
+    assert.equal(forceBundledChrome({}), false);
+    assert.equal(forceBundledChrome({ CAIRN_FORCE_BUNDLED_CHROME: "1" }), true);
+    assert.equal(forceBundledChrome({ EGO_FORCE_BUNDLED_CHROME: "1" }), true);
+
+    // Hybrid comparison: system >= bundled picks system.
+    assert.equal(
+      findChrome(
+        { PATH: bin },
+        {
+          home,
+          bundledChrome,
+          detectMajor: (p) => (p === systemChrome ? 158 : 141),
+        },
+      ),
       systemChrome,
     );
     assert.equal(
-      findChrome({ PATH: "" }, { home })?.includes("puppeteer"),
-      true,
+      findChrome(
+        { PATH: bin },
+        {
+          home,
+          bundledChrome,
+          detectMajor: (p) => (p === systemChrome ? 141 : 141),
+        },
+      ),
+      systemChrome,
+    );
+
+    // System older than bundled (e.g. apt chromium 85 or Chrome 120 vs 141) picks bundled.
+    assert.equal(
+      findChrome(
+        { PATH: bin },
+        {
+          home,
+          bundledChrome,
+          detectMajor: (p) => (p === systemChrome ? 85 : 141),
+        },
+      ),
+      bundledChrome,
+    );
+    assert.equal(
+      findChrome(
+        { PATH: bin },
+        {
+          home,
+          bundledChrome,
+          detectMajor: (p) => (p === systemChrome ? 120 : 141),
+        },
+      ),
+      bundledChrome,
+    );
+
+    // Unversioned system stub (null) vs versioned bundled (141) picks bundled.
+    assert.equal(
+      findChrome(
+        { PATH: bin },
+        {
+          home,
+          bundledChrome,
+          detectMajor: (p) => (p === systemChrome ? null : 141),
+        },
+      ),
+      bundledChrome,
+    );
+
+    // Unversioned bundled (null) falls back to system.
+    assert.equal(
+      findChrome(
+        { PATH: bin },
+        {
+          home,
+          bundledChrome,
+          detectMajor: () => null,
+        },
+      ),
+      systemChrome,
+    );
+
+    // No system binary picks bundled.
+    assert.equal(
+      findChrome({ PATH: "" }, { home, bundledChrome }),
+      bundledChrome,
+    );
+
+    // CAIRN_FORCE_BUNDLED_CHROME=1 picks bundled even when system >= bundled and CAIRN_PREFER_CFT=1.
+    assert.equal(
+      findChrome(
+        {
+          PATH: bin,
+          CAIRN_FORCE_BUNDLED_CHROME: "1",
+          CAIRN_PREFER_CFT: "1",
+        },
+        {
+          home,
+          bundledChrome,
+          detectMajor: (p) => (p === systemChrome ? 158 : 141),
+        },
+      ),
+      bundledChrome,
+    );
+    assert.equal(
+      findChrome(
+        { PATH: bin, EGO_FORCE_BUNDLED_CHROME: "1" },
+        {
+          home,
+          bundledChrome,
+          detectMajor: (p) => (p === systemChrome ? 158 : 141),
+        },
+      ),
+      bundledChrome,
+    );
+
+    // Explicit CAIRN_CHROME_BIN still wins over CAIRN_FORCE_BUNDLED_CHROME=1.
+    assert.equal(
+      findChrome(
+        {
+          PATH: bin,
+          CAIRN_FORCE_BUNDLED_CHROME: "1",
+          CAIRN_CHROME_BIN: systemChrome,
+        },
+        { home, bundledChrome },
+      ),
+      systemChrome,
+    );
+
+    // CAIRN_PREFER_CFT=1 prefers CfT when forceBundledChrome is off.
+    assert.equal(
+      findChrome({ PATH: bin, CAIRN_PREFER_CFT: "1" }, { home, bundledChrome }),
+      cft,
+    );
+
+    // CAIRN/EGO_USE_BUNDLED_CHROME=0 skips bundled.
+    assert.equal(
+      findChrome(
+        { PATH: bin, CAIRN_USE_BUNDLED_CHROME: "0" },
+        { home, bundledChrome },
+      ),
+      systemChrome,
+    );
+    assert.equal(
+      findChrome(
+        { PATH: bin, EGO_USE_BUNDLED_CHROME: "0" },
+        { home, bundledChrome },
+      ),
+      systemChrome,
+    );
+
+    // End-to-end version detection via BUILD_INFO + --version without detectMajor mock.
+    await writeFile(
+      join(dirname(bundledChrome), "BUILD_INFO"),
+      "detected_version=141.0.7390.37\n",
+    );
+    await writeFile(
+      systemChrome,
+      '#!/bin/sh\necho "Google Chrome 158.0.8127.36"\n',
+    );
+    assert.equal(
+      findChrome({ PATH: bin }, { home, bundledChrome }),
+      systemChrome,
+    );
+
+    const execRoot = join(home, "app");
+    const execPath = await makeExecutable(execRoot, "node/bin/cairn-node");
+    const relativeBundled = await makeExecutable(execRoot, "chrome/chrome");
+    assert.equal(findBundledChrome({}, { execPath }), relativeBundled);
+    assert.equal(
+      findBundledChrome({}, { bundledChrome: join(home, "missing-chrome") }),
+      undefined,
     );
   } finally {
     await rm(home, { recursive: true, force: true, maxRetries: 5 });
@@ -433,8 +665,32 @@ test("chrome arguments honor an explicit theme mode over the env", () => {
   assert.ok(load.endsWith(join("assets", "chrome-theme-light")));
 });
 
-test("binary classification distinguishes CfT, Chromium and official Chrome", () => {
+test("binary classification distinguishes CfT, Chromium, bundled Chromium and official Chrome", () => {
   assert.equal(classifyChromeBinary(undefined), "none");
+  assert.equal(isBundledChromeBinary(undefined), false);
+  assert.equal(isBundledChromeBinary(BUNDLED_CHROME_PATH), true);
+  assert.equal(isBundledChromeBinary("/tmp/app/cairn/chrome/chrome"), true);
+  assert.equal(
+    isBundledChromeBinary("/tmp/custom/chrome", "/tmp/custom/chrome"),
+    true,
+  );
+  assert.equal(isBundledChromeBinary("/usr/bin/google-chrome"), false);
+  assert.equal(
+    classifyChromeBinary(BUNDLED_CHROME_PATH, "Chromium 141.0.7390.37"),
+    "chromium",
+  );
+  assert.equal(classifyChromeBinary(BUNDLED_CHROME_PATH), "chromium");
+  assert.equal(
+    classifyChromeBinary(BUNDLED_CHROME_PATH, "Google Chrome 141.0.7390.37"),
+    "system",
+  );
+  assert.equal(
+    classifyChromeBinary(
+      BUNDLED_CHROME_PATH,
+      "Google Chrome for Testing 141.0.7390.37",
+    ),
+    "cft",
+  );
   assert.equal(
     classifyChromeBinary(
       "/home/u/.cache/puppeteer/chrome/linux-152.0.7977.75/chrome-linux64/chrome",
@@ -487,5 +743,910 @@ test("WebRTC non-proxied UDP protection is default-on and respects CAIRN/EGO opt
   });
   for (const flag of webrtcFlags) {
     assert.ok(cairnOverridesEgo.includes(flag), flag);
+  }
+});
+
+test("declutter flags are enabled by default and disabled by CAIRN/EGO_CHROME_DECLUTTER=0", () => {
+  assert.equal(declutterEnabled({}), true);
+  assert.equal(declutterEnabled({ CAIRN_CHROME_DECLUTTER: "0" }), false);
+  assert.equal(declutterEnabled({ EGO_CHROME_DECLUTTER: "0" }), false);
+  assert.equal(
+    declutterEnabled({
+      CAIRN_CHROME_DECLUTTER: "1",
+      EGO_CHROME_DECLUTTER: "0",
+    }),
+    true,
+  );
+
+  const declutterFlags = [
+    "--disable-sync",
+    "--disable-session-crashed-bubble",
+    "--disable-features=Translate,LensOverlay,SidePanelPinning,ChromeWhatsNewUI,PasswordManagerOnboarding",
+  ];
+  const headed = chromeArguments("/tmp/p", false, { DISPLAY: ":1" });
+  for (const flag of declutterFlags) assert.ok(headed.includes(flag), flag);
+  assert.ok(headed.includes("--no-startup-window"));
+  assert.equal(headed.at(-1), "about:blank");
+
+  for (const offEnv of [
+    { DISPLAY: ":1", CAIRN_CHROME_DECLUTTER: "0" },
+    { DISPLAY: ":1", EGO_CHROME_DECLUTTER: "0" },
+  ]) {
+    const off = chromeArguments("/tmp/p", false, offEnv);
+    for (const flag of declutterFlags) assert.ok(!off.includes(flag), flag);
+    assert.ok(off.includes("--no-startup-window"));
+    assert.equal(off.at(-1), "about:blank");
+  }
+});
+
+test("seedChromePreferences seeds fresh profiles, deep-merges safely, and tolerates malformed JSON", async () => {
+  const profile = await mkdtemp(join(tmpdir(), "cairn-prefs-"));
+  try {
+    await seedChromePreferences(profile, {});
+    const prefsPath = join(profile, "Default", "Preferences");
+    const info = await stat(prefsPath);
+    assert.equal(info.mode & 0o777, 0o600);
+    const fresh = JSON.parse(await readFile(prefsPath, "utf8"));
+    assert.deepEqual(fresh, CHROME_DECLUTTER_PREFS);
+
+    await writeFile(
+      prefsPath,
+      JSON.stringify({
+        extensions: { settings: { keep: { state: 1 } } },
+        browser: {
+          theme: { color_scheme: 2 },
+          window_placement: { maximized: false, left: 40 },
+          check_default_browser: true,
+        },
+        profile: {
+          content_settings: { exceptions: { notifications: {} } },
+          exit_type: "Crashed",
+        },
+      }),
+    );
+    await seedChromePreferences(profile, {});
+    const merged = JSON.parse(await readFile(prefsPath, "utf8"));
+    assert.deepEqual(merged.extensions, { settings: { keep: { state: 1 } } });
+    assert.deepEqual(merged.browser.theme, { color_scheme: 2 });
+    assert.deepEqual(merged.browser.window_placement, {
+      maximized: false,
+      left: 40,
+    });
+    assert.equal(merged.browser.has_seen_welcome_page, true);
+    assert.equal(merged.browser.check_default_browser, false);
+    assert.deepEqual(merged.profile.content_settings, {
+      exceptions: { notifications: {} },
+    });
+    assert.equal(merged.profile.exit_type, "Normal");
+    assert.equal(merged.profile.exited_cleanly, true);
+    assert.equal(merged.bookmark_bar.show_on_all_tabs, false);
+
+    await writeFile(prefsPath, "{not valid json");
+    await seedChromePreferences(profile, {});
+    const recovered = JSON.parse(await readFile(prefsPath, "utf8"));
+    assert.deepEqual(recovered, CHROME_DECLUTTER_PREFS);
+  } finally {
+    await rm(profile, { recursive: true, force: true });
+  }
+});
+
+test("openChromeAppWindow validates URLs and forwards --app launch args", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-app-win-"));
+  try {
+    const argsLog = join(dir, "args.txt");
+    const okBin = join(dir, "chrome-ok");
+    await writeFile(
+      okBin,
+      `#!/bin/sh\nprintf '%s\\n' "$@" > "${argsLog}"\nexit 0\n`,
+    );
+    await chmod(okBin, 0o755);
+
+    for (const badUrl of [
+      "-bad",
+      "--app=https://evil.example",
+      "javascript:alert(1)",
+      "data:text/html,hi",
+      "",
+    ]) {
+      await assert.rejects(
+        openChromeAppWindow(okBin, join(dir, "prof"), badUrl),
+        /invalid app window URL/i,
+      );
+    }
+
+    await openChromeAppWindow(
+      okBin,
+      join(dir, "prof"),
+      "https://example.com/path?a=1",
+    );
+    const recorded = (await readFile(argsLog, "utf8")).trim().split("\n");
+    assert.deepEqual(recorded, [
+      `--user-data-dir=${join(dir, "prof")}`,
+      "--class=Cairn",
+      "--app=https://example.com/path?a=1",
+    ]);
+
+    const failBin = join(dir, "chrome-fail");
+    await writeFile(failBin, "#!/bin/sh\necho boom >&2\nexit 2\n");
+    await chmod(failBin, 0o755);
+    await assert.rejects(
+      openChromeAppWindow(failBin, join(dir, "prof"), "about:blank"),
+      /code=2.*boom/,
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("detectChromeMajorVersion reads BUILD_INFO, falls back to --version, and caches results", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-ver-"));
+  try {
+    const buildDir = join(dir, "with-build-info");
+    await mkdir(buildDir, { recursive: true });
+    await writeFile(
+      join(buildDir, "BUILD_INFO"),
+      "channel=stable\ndetected_version=141.0.7390.37\n",
+    );
+    const buildBin = join(buildDir, "chrome");
+    await writeFile(buildBin, "#!/bin/sh\nexit 1\n");
+    await chmod(buildBin, 0o755);
+
+    assert.deepEqual(detectChromeMajorVersion(buildBin), {
+      major: 141,
+      version: "141.0.7390.37",
+    });
+
+    const cliBin = join(dir, "chrome-cli");
+    await writeFile(cliBin, '#!/bin/sh\necho "Google Chrome 152.0.6943.50"\n');
+    await chmod(cliBin, 0o755);
+    assert.deepEqual(detectChromeMajorVersion(cliBin), {
+      major: 152,
+      version: "152.0.6943.50",
+    });
+
+    const missingBin = join(dir, "missing-chrome");
+    assert.deepEqual(detectChromeMajorVersion(missingBin), {
+      major: null,
+      version: null,
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("ensureCompatibleProfileDir initializes fresh dir and reuses matching binary and major", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cairn-prof-reuse-"));
+  try {
+    const profile = join(root, "profile-headed");
+    const bin = "/opt/cairn/chrome/chrome";
+    const v141 = { major: 141, version: "141.0.7390.37" };
+
+    const first = await ensureCompatibleProfileDir(profile, bin, {
+      current: v141,
+      now: 1000,
+    });
+    assert.deepEqual(first, { rotated: false });
+
+    const metaPath = join(profile, ".cairn-chrome-profile.json");
+    const metaStat = await stat(metaPath);
+    assert.equal(metaStat.mode & 0o777, 0o600);
+    const meta = JSON.parse(await readFile(metaPath, "utf8"));
+    assert.deepEqual(meta, {
+      binary: bin,
+      major: 141,
+      version: "141.0.7390.37",
+      updatedAt: 1000,
+    });
+
+    await writeFile(join(profile, "Local State"), '{"keep":true}\n');
+    const second = await ensureCompatibleProfileDir(profile, bin, {
+      current: v141,
+      now: 2000,
+    });
+    assert.deepEqual(second, { rotated: false });
+    assert.equal(
+      await readFile(join(profile, "Local State"), "utf8"),
+      '{"keep":true}\n',
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("ensureCompatibleProfileDir preserves profile on same-binary major upgrade", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cairn-prof-upgrade-"));
+  try {
+    const profile = join(root, "profile-headed");
+    const bin = "/opt/cairn/chrome/chrome";
+
+    await ensureCompatibleProfileDir(profile, bin, {
+      current: { major: 141, version: "141.0.7390.37" },
+      now: 1000,
+    });
+    await writeFile(join(profile, "Local State"), '{"state":1}\n');
+
+    const upgraded = await ensureCompatibleProfileDir(profile, bin, {
+      current: { major: 142, version: "142.0.1000.1" },
+      now: 2000,
+    });
+    assert.deepEqual(upgraded, { rotated: false });
+    assert.equal(
+      await readFile(join(profile, "Local State"), "utf8"),
+      '{"state":1}\n',
+    );
+    const meta = JSON.parse(
+      await readFile(join(profile, ".cairn-chrome-profile.json"), "utf8"),
+    );
+    assert.equal(meta.major, 142);
+    assert.equal(meta.version, "142.0.1000.1");
+    assert.equal(meta.updatedAt, 2000);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("ensureCompatibleProfileDir rotates on major downgrade and handles backup path collisions", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cairn-prof-downgrade-"));
+  try {
+    const profile = join(root, "profile-headed");
+    const bin = "/opt/cairn/chrome/chrome";
+
+    await ensureCompatibleProfileDir(profile, bin, {
+      current: { major: 152, version: "152.0.6943.50" },
+      now: 1000,
+    });
+    await writeFile(join(profile, "Local State"), '{"cft":152}\n');
+
+    const rotated = await ensureCompatibleProfileDir(profile, bin, {
+      current: { major: 141, version: "141.0.7390.37" },
+      now: 2000,
+    });
+    assert.deepEqual(rotated, {
+      rotated: true,
+      backupPath: `${profile}.bak-2000`,
+      reason: "downgrade",
+    });
+    assert.equal(
+      await readFile(join(rotated.backupPath, "Local State"), "utf8"),
+      '{"cft":152}\n',
+    );
+    await assert.rejects(stat(join(profile, "Local State")));
+    const freshMeta = JSON.parse(
+      await readFile(join(profile, ".cairn-chrome-profile.json"), "utf8"),
+    );
+    assert.equal(freshMeta.major, 141);
+
+    // Collision on the same timestamp appends -1 instead of failing or clobbering.
+    await ensureCompatibleProfileDir(profile, bin, {
+      current: { major: 152, version: "152.0.6943.50" },
+      now: 2000,
+    });
+    const collided = await ensureCompatibleProfileDir(profile, bin, {
+      current: { major: 141, version: "141.0.7390.37" },
+      now: 2000,
+    });
+    assert.deepEqual(collided, {
+      rotated: true,
+      backupPath: `${profile}.bak-2000-1`,
+      reason: "downgrade",
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("ensureCompatibleProfileDir migrates legacy untracked profile for bundled Chromium even if Last Version was overwritten", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cairn-prof-legacy-"));
+  try {
+    const profile = join(root, "profile-headed");
+    await mkdir(profile, { recursive: true });
+    await writeFile(join(profile, "Local State"), '{"legacy":true}\n');
+    await writeFile(join(profile, "Last Version"), "141.0.7390.37");
+
+    const bin = "/opt/cairn/chrome/chrome";
+    const v141 = { major: 141, version: "141.0.7390.37" };
+
+    const first = await ensureCompatibleProfileDir(profile, bin, {
+      current: v141,
+      now: 3000,
+    });
+    assert.deepEqual(first, {
+      rotated: true,
+      backupPath: `${profile}.bak-3000`,
+      reason: "legacy-migration",
+    });
+    assert.equal(
+      await readFile(join(first.backupPath, "Local State"), "utf8"),
+      '{"legacy":true}\n',
+    );
+
+    // Simulate Chromium writing Local State and Last Version on the fresh profile.
+    await writeFile(join(profile, "Local State"), '{"chromium":141}\n');
+    await writeFile(join(profile, "Last Version"), "141.0.7390.37");
+
+    const second = await ensureCompatibleProfileDir(profile, bin, {
+      current: v141,
+      now: 4000,
+    });
+    assert.deepEqual(second, { rotated: false });
+    assert.equal(
+      await readFile(join(profile, "Local State"), "utf8"),
+      '{"chromium":141}\n',
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("ensureCompatibleProfileDir rotates on binary-major-change when switching Chrome binaries across majors", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cairn-prof-binchange-"));
+  try {
+    const profile = join(root, "profile-headed");
+    await ensureCompatibleProfileDir(profile, "/usr/bin/google-chrome", {
+      current: { major: 140, version: "140.0.0.0" },
+      now: 1000,
+    });
+    await writeFile(join(profile, "Local State"), '{"system":140}\n');
+
+    const rotated = await ensureCompatibleProfileDir(
+      profile,
+      "/opt/cairn/chrome/chrome",
+      {
+        current: { major: 141, version: "141.0.7390.37" },
+        now: 2000,
+      },
+    );
+    assert.deepEqual(rotated, {
+      rotated: true,
+      backupPath: `${profile}.bak-2000`,
+      reason: "binary-major-change",
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("chromeArguments emits --test-type only when antiDetect and declutter are both enabled and never ignores TLS errors", () => {
+  const defaultArgs = chromeArguments("/tmp/p", false, { DISPLAY: ":1" });
+  assert.ok(defaultArgs.includes("--test-type"));
+  assert.ok(!defaultArgs.includes("--ignore-certificate-errors"));
+
+  const noDeclutter = chromeArguments("/tmp/p", false, {
+    DISPLAY: ":1",
+    CAIRN_CHROME_DECLUTTER: "0",
+  });
+  assert.ok(!noDeclutter.includes("--test-type"));
+  assert.ok(!noDeclutter.includes("--ignore-certificate-errors"));
+
+  const noAntiDetect = chromeArguments("/tmp/p", false, {
+    DISPLAY: ":1",
+    EGO_CHROME_ANTI_DETECT: "0",
+  });
+  assert.ok(!noAntiDetect.includes("--test-type"));
+  assert.ok(!noAntiDetect.includes("--ignore-certificate-errors"));
+});
+
+test("chromeSpawnEnv sets missing Google API key placeholders only when declutter is enabled", () => {
+  const filled = chromeSpawnEnv({ PATH: "/usr/bin" });
+  assert.equal(filled.PATH, "/usr/bin");
+  assert.equal(filled.GOOGLE_API_KEY, "no");
+  assert.equal(filled.GOOGLE_DEFAULT_CLIENT_ID, "no");
+  assert.equal(filled.GOOGLE_DEFAULT_CLIENT_SECRET, "no");
+
+  const preserved = chromeSpawnEnv({
+    GOOGLE_API_KEY: "custom-key",
+    GOOGLE_DEFAULT_CLIENT_ID: "",
+  });
+  assert.equal(preserved.GOOGLE_API_KEY, "custom-key");
+  assert.equal(preserved.GOOGLE_DEFAULT_CLIENT_ID, "");
+  assert.equal(preserved.GOOGLE_DEFAULT_CLIENT_SECRET, "no");
+
+  const disabled = chromeSpawnEnv({
+    PATH: "/usr/bin",
+    CAIRN_CHROME_DECLUTTER: "0",
+  });
+  assert.equal(disabled.GOOGLE_API_KEY, undefined);
+  assert.equal(disabled.GOOGLE_DEFAULT_CLIENT_ID, undefined);
+  assert.equal(disabled.GOOGLE_DEFAULT_CLIENT_SECRET, undefined);
+});
+
+test("defaultProfileDirName isolates profile directories by browser channel", () => {
+  assert.equal(
+    defaultProfileDirName(
+      false,
+      "/opt/cairn/chrome/chrome",
+      "Chromium 141.0.7390.37",
+    ),
+    "profile-headed-bundled",
+  );
+  assert.equal(
+    defaultProfileDirName(
+      true,
+      "/opt/cairn/chrome/chrome",
+      "Chromium 141.0.7390.37",
+    ),
+    "profile-headless-bundled",
+  );
+  assert.equal(
+    defaultProfileDirName(
+      false,
+      "/usr/bin/google-chrome",
+      "Google Chrome 158.0.8127.36",
+    ),
+    "profile-headed-system",
+  );
+  assert.equal(
+    defaultProfileDirName(
+      true,
+      "/usr/bin/google-chrome",
+      "Google Chrome 158.0.8127.36",
+    ),
+    "profile-headless-system",
+  );
+  assert.equal(
+    defaultProfileDirName(
+      false,
+      "/home/u/.cache/puppeteer/chrome/linux-152.0.7977.75/chrome-linux64/chrome",
+      "Google Chrome for Testing 152.0.7977.75",
+    ),
+    "profile-headed-cft",
+  );
+  assert.equal(
+    defaultProfileDirName(
+      true,
+      "/home/u/.cache/puppeteer/chrome/linux-152.0.7977.75/chrome-linux64/chrome",
+      "Google Chrome for Testing 152.0.7977.75",
+    ),
+    "profile-headless-cft",
+  );
+  assert.equal(
+    defaultProfileDirName(false, "/usr/bin/chromium", "Chromium 141.0.7390.37"),
+    "profile-headed",
+  );
+  assert.equal(
+    defaultProfileDirName(true, "/usr/bin/chromium", "Chromium 141.0.7390.37"),
+    "profile-headless",
+  );
+});
+
+test("shouldLoadThemeViaCdp and loadThemeViaCdp handle branded Chrome >= 137", async () => {
+  assert.equal(shouldLoadThemeViaCdp(false, "system", 158), true);
+  assert.equal(shouldLoadThemeViaCdp(false, "system", 137), true);
+  assert.equal(shouldLoadThemeViaCdp(false, "system", null), true);
+  assert.equal(shouldLoadThemeViaCdp(false, "system", 136), false);
+  assert.equal(shouldLoadThemeViaCdp(true, "system", 158), false);
+  assert.equal(shouldLoadThemeViaCdp(false, "chromium", 141), false);
+  assert.equal(shouldLoadThemeViaCdp(false, "cft", 152), false);
+  assert.equal(shouldLoadThemeViaCdp(false, "none", null), false);
+
+  let calledWith;
+  const ok = await loadThemeViaCdp(
+    {
+      async call(method, params) {
+        calledWith = { method, params };
+        return { id: "ext-id" };
+      },
+    },
+    "/tmp/chrome-theme",
+  );
+  assert.equal(ok, true);
+  assert.deepEqual(calledWith, {
+    method: "Extensions.loadUnpacked",
+    params: { path: "/tmp/chrome-theme" },
+  });
+
+  const failed = await loadThemeViaCdp(
+    {
+      async call() {
+        throw new Error("Extensions.loadUnpacked unsupported");
+      },
+    },
+    "/tmp/chrome-theme",
+  );
+  assert.equal(failed, false);
+});
+
+test("findNativeShell, resolveShellEngine, detectGtkFlag, and native launchChrome work deterministically", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-native-launcher-"));
+  try {
+    const home = join(dir, "home");
+    const repo = join(dir, "repo");
+    const pkgRoot = join(repo, "package", "cairn");
+    const appDir = join(repo, "package", "cairn-shell", "dist");
+    await mkdir(pkgRoot, { recursive: true });
+    await mkdir(appDir, { recursive: true });
+    await writeFile(join(appDir, "main.cjs"), "// mock\n");
+
+    const cachedBin = await makeExecutable(
+      home,
+      ".cache/cairn/electron-shell/v45.5.0+wvcus/electron",
+    );
+
+    // Explicit empty CAIRN_SHELL_BIN disables discovery regardless of host cache
+    assert.equal(
+      findNativeShell({ CAIRN_SHELL_BIN: "" }, { home, pkgRoot }),
+      null,
+    );
+
+    const optShellDir = join(dir, "no-opt-shell");
+    const found = findNativeShell({}, { home, pkgRoot, optShellDir });
+    assert.deepEqual(found, { binary: cachedBin, appDir });
+
+    const overrideBin = await makeExecutable(dir, "custom-electron");
+    const overrideApp = join(dir, "custom-app");
+    await mkdir(overrideApp, { recursive: true });
+    await writeFile(join(overrideApp, "package.json"), '{"main":"main.cjs"}\n');
+    assert.deepEqual(
+      findNativeShell(
+        { CAIRN_SHELL_BIN: overrideBin, CAIRN_SHELL_APP: overrideApp },
+        { home, pkgRoot },
+      ),
+      { binary: overrideBin, appDir: overrideApp },
+    );
+
+    // Precedence: opts.engine > CAIRN_SHELL > headless=chrome > headed native > fallback chrome
+    assert.equal(
+      resolveShellEngine(
+        { CAIRN_SHELL: "native", DISPLAY: ":1" },
+        { engine: "chrome" },
+      ),
+      "chrome",
+    );
+    assert.equal(
+      resolveShellEngine({ CAIRN_SHELL: "chrome", DISPLAY: ":1" }),
+      "chrome",
+    );
+    assert.equal(
+      resolveShellEngine(
+        { CAIRN_SHELL: "native", EGO_LINUX_HEADLESS: "1" },
+        { headless: true },
+      ),
+      "native",
+    );
+    assert.equal(
+      resolveShellEngine(
+        { CAIRN_SHELL_BIN: "", DISPLAY: ":1" },
+        { headless: false },
+      ),
+      "chrome",
+    );
+    assert.equal(
+      resolveShellEngine(
+        {
+          CAIRN_SHELL_BIN: overrideBin,
+          CAIRN_SHELL_APP: overrideApp,
+          DISPLAY: ":1",
+        },
+        { headless: false },
+      ),
+      "native",
+    );
+    assert.equal(
+      resolveShellEngine(
+        {
+          CAIRN_SHELL_BIN: overrideBin,
+          CAIRN_SHELL_APP: overrideApp,
+          EGO_LINUX_HEADLESS: "1",
+        },
+        { headless: true },
+      ),
+      "chrome",
+    );
+
+    assert.equal(
+      detectGtkFlag((p) => p === "/usr/lib/x86_64-linux-gnu/libgtk-4.so.1"),
+      "--gtk-version=4",
+    );
+    assert.equal(
+      detectGtkFlag(() => false),
+      "--gtk-version=3",
+    );
+    assert.equal(
+      defaultProfileDirName(false, overrideBin, null, "native"),
+      "profile-headed-shell",
+    );
+
+    // Mock native electron speaking FD 3/4 pipe
+    const argsLog = join(dir, "native-args.json");
+    const envLog = join(dir, "native-env.json");
+    const mockElectron = join(dir, "mock-electron.mjs");
+    await writeFile(
+      mockElectron,
+      `#!${process.execPath}
+import fs from "node:fs";
+fs.writeFileSync(${JSON.stringify(argsLog)}, JSON.stringify(process.argv.slice(2)));
+fs.writeFileSync(${JSON.stringify(envLog)}, JSON.stringify({
+  CAIRN_SHELL_SOCK: process.env.CAIRN_SHELL_SOCK,
+  CAIRN_STATE_DIR: process.env.CAIRN_STATE_DIR,
+  CAIRN_THEME: process.env.CAIRN_THEME,
+  CAIRN_VERSION: process.env.CAIRN_VERSION,
+  GOOGLE_API_KEY: process.env.GOOGLE_API_KEY,
+  GOOGLE_DEFAULT_CLIENT_ID: process.env.GOOGLE_DEFAULT_CLIENT_ID,
+  GOOGLE_DEFAULT_CLIENT_SECRET: process.env.GOOGLE_DEFAULT_CLIENT_SECRET,
+}));
+const pipeIn = fs.createReadStream(null, { fd: 3 });
+const pipeOut = fs.createWriteStream(null, { fd: 4 });
+let buf = "";
+pipeIn.on("data", (chunk) => {
+  buf += chunk.toString("utf8");
+  let idx;
+  while ((idx = buf.indexOf("\\0")) >= 0) {
+    const raw = buf.slice(0, idx);
+    buf = buf.slice(idx + 1);
+    const req = JSON.parse(raw);
+    if (req.method === "Browser.getVersion") {
+      pipeOut.write(JSON.stringify({ id: req.id, result: { product: "Chrome/156.0.8078.109", userAgent: "Mozilla/5.0 Chrome/156.0.8078.109" } }) + "\\0");
+    } else {
+      pipeOut.write(JSON.stringify({ id: req.id, result: {} }) + "\\0");
+    }
+  }
+});
+process.on("SIGTERM", () => process.exit(0));
+`,
+    );
+    await chmod(mockElectron, 0o755);
+
+    const stateDir = join(dir, "state");
+    await mkdir(stateDir, { recursive: true });
+    const instance = await launchChrome(
+      stateDir,
+      {
+        PATH: process.env.PATH ?? "",
+        DISPLAY: ":99",
+        CAIRN_SHELL: "native",
+        CAIRN_SHELL_BIN: mockElectron,
+        CAIRN_SHELL_APP: overrideApp,
+        CAIRN_THEME: "aurora",
+        EGO_CHROME_PROXY: "system",
+      },
+      { themeMode: "aurora" },
+    );
+    try {
+      assert.equal(instance.shellMode, "native");
+      assert.equal(instance.shellSockPath, join(stateDir, "shell-ctl.sock"));
+      assert.equal(instance.profileDir, join(stateDir, "profile-headed-shell"));
+      const recordedArgs = JSON.parse(await readFile(argsLog, "utf8"));
+      assert.equal(recordedArgs[0], overrideApp);
+      assert.ok(recordedArgs.includes("--remote-debugging-pipe"));
+      assert.ok(recordedArgs.includes("--ozone-platform-hint=auto"));
+      assert.ok(
+        recordedArgs.includes("--gtk-version=3") ||
+          recordedArgs.includes("--gtk-version=4"),
+      );
+      assert.ok(
+        recordedArgs.includes("--disable-blink-features=AutomationControlled"),
+      );
+      assert.ok(
+        recordedArgs.includes(
+          `--user-data-dir=${join(stateDir, "profile-headed-shell")}`,
+        ),
+      );
+      const recordedEnv = JSON.parse(await readFile(envLog, "utf8"));
+      assert.equal(
+        recordedEnv.CAIRN_SHELL_SOCK,
+        join(stateDir, "shell-ctl.sock"),
+      );
+      assert.equal(recordedEnv.CAIRN_STATE_DIR, stateDir);
+      assert.equal(recordedEnv.CAIRN_THEME, "aurora");
+      assert.equal(recordedEnv.GOOGLE_API_KEY, "no");
+      assert.equal(recordedEnv.GOOGLE_DEFAULT_CLIENT_ID, "no");
+      assert.equal(recordedEnv.GOOGLE_DEFAULT_CLIENT_SECRET, "no");
+      assert.equal(recordedEnv.CAIRN_BOOT_URL, undefined);
+    } finally {
+      await instance.close();
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("resolveBootUrl resolves __home__ and explicit URLs only in headed mode", () => {
+  assert.equal(
+    resolveBootUrl(
+      { CAIRN_BOOT_URL: "__home__" },
+      "aurora",
+      "file:///opt/cairn/assets/home.html",
+      false,
+    ),
+    "file:///opt/cairn/assets/home.html?theme=aurora",
+  );
+  assert.equal(
+    resolveBootUrl({ CAIRN_BOOT_URL: "__home__" }, "dark", "", false),
+    "about:blank",
+  );
+  assert.equal(
+    resolveBootUrl(
+      { CAIRN_BOOT_URL: "https://example.com/path?a=1" },
+      "dark",
+      "file:///opt/cairn/assets/home.html",
+      false,
+    ),
+    "https://example.com/path?a=1",
+  );
+  assert.equal(
+    resolveBootUrl(
+      { CAIRN_BOOT_URL: "__home__" },
+      "dark",
+      "file:///opt/cairn/assets/home.html",
+      true,
+    ),
+    undefined,
+  );
+  assert.equal(
+    resolveBootUrl(
+      { CAIRN_BOOT_URL: "__home__" },
+      "system",
+      "file:///opt/cairn/assets/home.html",
+      false,
+    ),
+    "file:///opt/cairn/assets/home.html",
+  );
+  assert.equal(
+    resolveBootUrl(
+      { CAIRN_BOOT_URL: "javascript:alert(1)" },
+      "dark",
+      "file:///opt/cairn/assets/home.html",
+      false,
+    ),
+    undefined,
+  );
+});
+
+test("detectLocalProxy persists proxy-cache.json and serves warm hits without TCP probes", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-proxy-cache-"));
+  const server = createServer(() => {});
+  let connections = 0;
+  server.on("connection", () => connections++);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = server.address().port;
+  try {
+    const env = {
+      EGO_CHROME_PROXY_CANDIDATES: `127.0.0.1:${port},127.0.0.1:2`,
+    };
+    const first = await detectLocalProxy(env, { cacheDir: dir });
+    assert.equal(first, `http://127.0.0.1:${port}`);
+    assert.equal(connections, 1);
+
+    // Wait briefly for non-blocking proxy-cache.json write, then verify fresh cache hit
+    // works even for a fresh candidate key without hitting TCP when cached.
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    const cacheRaw = JSON.parse(
+      await readFile(join(dir, "proxy-cache.json"), "utf8"),
+    );
+    assert.equal(cacheRaw.proxy, `http://127.0.0.1:${port}`);
+
+    await writeFile(
+      join(dir, "proxy-cache.json"),
+      JSON.stringify({
+        key: `127.0.0.1:3,127.0.0.1:${port}`,
+        proxy: `http://127.0.0.1:${port}`,
+        updatedAt: Date.now(),
+      }),
+      "utf8",
+    );
+    const second = await detectLocalProxy(
+      { EGO_CHROME_PROXY_CANDIDATES: `127.0.0.1:3,127.0.0.1:${port}` },
+      { cacheDir: dir },
+    );
+    assert.equal(second, `http://127.0.0.1:${port}`);
+    assert.equal(connections, 1);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("detectLocalProxy creates missing cacheDir and caches HTTP_PROXY with zero TCP probes", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-proxy-env-"));
+  const nestedCacheDir = join(dir, "nested", "cache");
+  const server = createServer(() => {});
+  let connections = 0;
+  server.on("connection", () => connections++);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = server.address().port;
+  try {
+    const env = {
+      HTTP_PROXY: `http://127.0.0.1:${port}`,
+      EGO_CHROME_PROXY_CANDIDATES: `127.0.0.1:${port}`,
+    };
+    const first = await detectLocalProxy(env, { cacheDir: nestedCacheDir });
+    assert.equal(first, `http://127.0.0.1:${port}`);
+    assert.equal(connections, 0);
+
+    const cacheRaw = JSON.parse(
+      await readFile(join(nestedCacheDir, "proxy-cache.json"), "utf8"),
+    );
+    assert.equal(cacheRaw.proxy, `http://127.0.0.1:${port}`);
+    assert.equal(cacheRaw.key, `env:http://127.0.0.1:${port}`);
+
+    const second = await detectLocalProxy(env, { cacheDir: nestedCacheDir });
+    assert.equal(second, `http://127.0.0.1:${port}`);
+    assert.equal(connections, 0);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("native shell spawn sets NO_AT_BRIDGE=1 and strips gail/atk-bridge from GTK_MODULES unless CAIRN_ENABLE_A11Y=1", async () => {
+  const stripped = sanitizeNativeShellA11yEnv({
+    GTK_MODULES: "canberra-gtk-module:gail:atk-bridge:appmenu-gtk-module",
+  });
+  assert.equal(stripped.NO_AT_BRIDGE, "1");
+  assert.equal(stripped.GTK_MODULES, "canberra-gtk-module:appmenu-gtk-module");
+
+  const emptied = sanitizeNativeShellA11yEnv({
+    GTK_MODULES: "gail:atk-bridge",
+  });
+  assert.equal(emptied.NO_AT_BRIDGE, "1");
+  assert.equal("GTK_MODULES" in emptied, false);
+
+  const optedIn = sanitizeNativeShellA11yEnv({
+    CAIRN_ENABLE_A11Y: "1",
+    GTK_MODULES: "gail:atk-bridge",
+  });
+  assert.equal(optedIn.NO_AT_BRIDGE, undefined);
+  assert.equal(optedIn.GTK_MODULES, "gail:atk-bridge");
+
+  const dir = await mkdtemp(join(tmpdir(), "cairn-native-a11y-"));
+  try {
+    const appDir = join(dir, "app");
+    await mkdir(appDir, { recursive: true });
+    await writeFile(join(appDir, "package.json"), '{"name":"cairn-shell"}\n');
+    const envLog = join(dir, "spawn-env.json");
+    const mockElectron = join(dir, "mock-electron.mjs");
+    await writeFile(
+      mockElectron,
+      `#!${process.execPath}
+import fs from "node:fs";
+fs.writeFileSync(${JSON.stringify(envLog)}, JSON.stringify({
+  NO_AT_BRIDGE: process.env.NO_AT_BRIDGE ?? null,
+  GTK_MODULES: process.env.GTK_MODULES ?? null,
+}));
+const pipeIn = fs.createReadStream(null, { fd: 3 });
+const pipeOut = fs.createWriteStream(null, { fd: 4 });
+let buf = "";
+pipeIn.on("data", (chunk) => {
+  buf += chunk.toString("utf8");
+  let idx;
+  while ((idx = buf.indexOf("\\0")) >= 0) {
+    const raw = buf.slice(0, idx);
+    buf = buf.slice(idx + 1);
+    const req = JSON.parse(raw);
+    if (req.method === "Browser.getVersion") {
+      pipeOut.write(JSON.stringify({ id: req.id, result: { product: "Chrome/156.0.8078.109" } }) + "\\0");
+    } else {
+      pipeOut.write(JSON.stringify({ id: req.id, result: {} }) + "\\0");
+    }
+  }
+});
+process.on("SIGTERM", () => process.exit(0));
+`,
+    );
+    await chmod(mockElectron, 0o755);
+
+    const stateDir = join(dir, "fresh-state");
+    const inst = await launchChrome(stateDir, {
+      PATH: process.env.PATH ?? "",
+      DISPLAY: ":99",
+      CAIRN_SHELL: "native",
+      CAIRN_SHELL_BIN: mockElectron,
+      CAIRN_SHELL_APP: appDir,
+      GTK_MODULES: "canberra-gtk-module:gail:atk-bridge",
+      HTTP_PROXY: "http://127.0.0.1:7890",
+    });
+    try {
+      const recorded = JSON.parse(await readFile(envLog, "utf8"));
+      assert.equal(recorded.NO_AT_BRIDGE, "1");
+      assert.equal(recorded.GTK_MODULES, "canberra-gtk-module");
+      const proxyCache = JSON.parse(
+        await readFile(join(stateDir, "proxy-cache.json"), "utf8"),
+      );
+      assert.equal(proxyCache.proxy, "http://127.0.0.1:7890");
+    } finally {
+      await inst.close();
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });

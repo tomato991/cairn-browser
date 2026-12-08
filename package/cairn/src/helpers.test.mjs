@@ -1467,3 +1467,175 @@ test("waitForAgentControl propagates non-user-control snapshot errors", async ()
     },
   );
 });
+
+test("taskSpace persistAuth creates, reuses matching slots, and rejects mismatches, numeric ids, invalid keys, and user-owned collisions", async () => {
+  const createCalls = [];
+  await withEgo(
+    {
+      async listTaskSpaces() {
+        return {
+          taskSpaces: [
+            {
+              taskId: "gh-work",
+              id: 21,
+              name: "gh-work",
+              ownership: "agent",
+              persistAuth: true,
+            },
+            {
+              taskId: "custom-slot",
+              id: 22,
+              name: "custom-slot",
+              ownership: "agent",
+              persistAuth: "acct-a",
+            },
+            {
+              taskId: "plain-space",
+              id: 23,
+              name: "plain-space",
+              ownership: "agent",
+            },
+            {
+              taskId: "user-space",
+              id: 24,
+              name: "user-space",
+              ownership: "user",
+            },
+          ],
+        };
+      },
+      async createTaskSpace(name, profileId, extra) {
+        createCalls.push([name, profileId, extra]);
+        return { taskId: name, id: 25, name, ownership: "agent" };
+      },
+      async useTaskSpace(id) {
+        return id;
+      },
+      async listTabs() {
+        return { tabs: [{ targetId: "tab-new", url: "about:blank" }] };
+      },
+    },
+    async () => {
+      // Reuse existing agent-owned space when persistAuth matches
+      const reusedBool = await taskSpace("gh-work", { persistAuth: true });
+      assert.equal(reusedBool.spaceId, 21);
+      const reusedNamedImplicit = await taskSpace("gh-work", {
+        persistAuth: "gh-work",
+      });
+      assert.equal(reusedNamedImplicit.spaceId, 21);
+      const reusedSlot = await taskSpace("custom-slot", {
+        persistAuth: "acct-a",
+      });
+      assert.equal(reusedSlot.spaceId, 22);
+      assert.equal(createCalls.length, 0);
+
+      // Slot mismatches throw
+      await assert.rejects(
+        () => taskSpace("gh-work", { persistAuth: "other" }),
+        /persistAuth mismatch/,
+      );
+      await assert.rejects(
+        () => taskSpace("gh-work", { persistAuth: false }),
+        /persistAuth mismatch/,
+      );
+      await assert.rejects(
+        () => taskSpace("plain-space", { persistAuth: true }),
+        /persistAuth mismatch/,
+      );
+      await assert.rejects(
+        () => taskSpace("custom-slot", { persistAuth: true }),
+        /persistAuth mismatch/,
+      );
+
+      // User-owned collision throws EGO_TASK_SPACE_NAME_IN_USE
+      await assert.rejects(
+        () => taskSpace("user-space", { persistAuth: true }),
+        (error) => {
+          assert.equal(error.error_code, "EGO_TASK_SPACE_NAME_IN_USE");
+          return true;
+        },
+      );
+
+      // Numeric spaceId rejects persistAuth
+      await assert.rejects(
+        () => taskSpace(21, { persistAuth: true }),
+        /persistAuth can only be used with a task-space name/,
+      );
+
+      // Invalid persistAuth strings reject with TypeError
+      for (const bad of [
+        "",
+        "   ",
+        "a/b",
+        "a\\b",
+        "..",
+        "a..b",
+        "a\0b",
+        "x".repeat(257),
+      ]) {
+        await assert.rejects(
+          () => taskSpace("new-auth", { persistAuth: bad }),
+          (error) => error instanceof TypeError,
+        );
+      }
+
+      // Creating new space passes persistAuth in extra
+      const created = await taskSpace("fresh-auth", { persistAuth: "slot-1" });
+      assert.equal(created.spaceId, 25);
+      assert.deepEqual(createCalls, [
+        ["fresh-auth", undefined, { persistAuth: "slot-1" }],
+      ]);
+    },
+  );
+});
+
+test("handOffTaskSpace forwards options when provided and preserves 0-arg call when omitted", async () => {
+  const calls = [];
+  await withEgo(
+    {
+      async listTaskSpaces() {
+        return {
+          taskSpaces: [
+            {
+              taskId: "checkout-flow",
+              id: 7,
+              name: "checkout-flow",
+              ownership: "agent",
+            },
+          ],
+        };
+      },
+      async useTaskSpace(id) {
+        calls.push(["useTaskSpace", id]);
+        return id;
+      },
+      async handOffTaskSpace(...args) {
+        calls.push(["handOffTaskSpace", ...args]);
+      },
+    },
+    async () => {
+      await handOffTaskSpace("checkout-flow");
+      await handOffTaskSpace("checkout-flow", {
+        reason: "Approve payment",
+        actionLabel: "Done",
+        timeoutMs: 60_000,
+      });
+      await handOffTaskSpace(undefined, { reason: "Manual captcha" });
+
+      await assert.rejects(
+        () => handOffTaskSpace("checkout-flow", { reason: "" }),
+        /reason must be a non-empty string/,
+      );
+    },
+  );
+  assert.deepEqual(calls, [
+    ["useTaskSpace", 7],
+    ["handOffTaskSpace"],
+    ["useTaskSpace", 7],
+    [
+      "handOffTaskSpace",
+      { reason: "Approve payment", actionLabel: "Done", timeoutMs: 60_000 },
+    ],
+    ["handOffTaskSpace", { reason: "Manual captcha" }],
+  ]);
+});

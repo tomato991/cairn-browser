@@ -1,11 +1,19 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import {
+  mkdtemp,
+  readdir,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
   CookieBundleStore,
   StorageStateBundleStore,
+  loadOrCreateKey,
   normalizeCookieBundle,
 } from "../../dist/src/linux/cookies.js";
 
@@ -135,6 +143,90 @@ test("storage bundles encrypt, bind origins in AAD and stay opaque", async () =>
     await assert.rejects(() => store.load("../escape"), {
       error_code: "EGO_INVALID_ARGUMENT",
     });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("loadOrCreateKey creates 0o600 key, honors EGO_COOKIE_KEY and refuses symlinks", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cookie-key-"));
+  const savedEnv = process.env.EGO_COOKIE_KEY;
+  delete process.env.EGO_COOKIE_KEY;
+  try {
+    const keyFile = join(dir, "nested", ".key");
+    const first = await loadOrCreateKey(keyFile);
+    assert.equal(first.length, 32);
+    assert.equal((await stat(keyFile)).mode & 0o777, 0o600);
+    const second = await loadOrCreateKey(keyFile);
+    assert.deepEqual(second, first);
+
+    const b64Key = Buffer.alloc(32, 7).toString("base64");
+    process.env.EGO_COOKIE_KEY = b64Key;
+    assert.deepEqual(await loadOrCreateKey(keyFile), Buffer.alloc(32, 7));
+
+    const hexKey = Buffer.alloc(32, 9).toString("hex");
+    process.env.EGO_COOKIE_KEY = hexKey;
+    assert.deepEqual(await loadOrCreateKey(keyFile), Buffer.alloc(32, 9));
+
+    delete process.env.EGO_COOKIE_KEY;
+    const target = join(dir, "real-key");
+    await writeFile(target, Buffer.alloc(32, 1));
+    const linkKey = join(dir, "link.key");
+    await symlink(target, linkKey);
+    await assert.rejects(() => loadOrCreateKey(linkKey), {
+      error_code: "EGO_INVALID_ARGUMENT",
+    });
+  } finally {
+    if (savedEnv === undefined) delete process.env.EGO_COOKIE_KEY;
+    else process.env.EGO_COOKIE_KEY = savedEnv;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("StorageStateBundleStore supports custom subdir/extension/AAD, atomic writes and symlink refusal", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "storage-opts-"));
+  try {
+    const store = new StorageStateBundleStore(dir, {
+      subdir: "custom-spaces",
+      extension: ".state.enc",
+      aadPrefix: "prefix:",
+    });
+    const path = store.file("slot-1");
+    assert.equal(path, join(dir, "custom-spaces", "slot-1.state.enc"));
+    await store.save(
+      "slot-1",
+      {
+        storage: { version: 1, origins: [] },
+        cookies: [],
+      },
+      ["https://a.test"],
+      "extra-context",
+    );
+    const entries = await readdir(store.directory);
+    assert.deepEqual(entries, ["slot-1.state.enc"]);
+
+    const loaded = await store.load("slot-1", "extra-context");
+    assert.deepEqual(loaded.origins, ["https://a.test"]);
+    await assert.rejects(() => store.load("slot-1", "wrong-context"), {
+      error_code: "EGO_INVALID_ARGUMENT",
+    });
+
+    const decoy = join(dir, "decoy.txt");
+    await writeFile(decoy, "decoy");
+    const symPath = store.file("sym-slot");
+    await symlink(decoy, symPath);
+    await assert.rejects(() => store.load("sym-slot"), {
+      error_code: "EGO_INVALID_ARGUMENT",
+    });
+    await assert.rejects(
+      () =>
+        store.save(
+          "sym-slot",
+          { storage: { version: 1, origins: [] }, cookies: [] },
+          [],
+        ),
+      { error_code: "EGO_INVALID_ARGUMENT" },
+    );
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

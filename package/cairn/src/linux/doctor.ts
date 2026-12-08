@@ -20,8 +20,14 @@ import { LinuxBridge } from "./bridge.js";
 import {
   chromeArguments,
   classifyChromeBinary,
+  detectGtkFlag,
+  findBundledChrome,
   findChrome,
+  findNativeShell,
+  isBundledChromeBinary,
   proxyCandidates,
+  resolveHeadless,
+  type NativeShellPaths,
 } from "./launcher.js";
 import { themeDirectory, themeEnabled } from "./assets.js";
 import { hostDirectory } from "./client.js";
@@ -75,6 +81,8 @@ export type DoctorDependencies = {
   env: NodeJS.ProcessEnv;
   nodeVersion: string;
   findChrome: () => string | undefined;
+  findBundledChrome?: () => string | undefined;
+  findNativeShell?: () => NativeShellPaths | null;
   chromeVersionText: (binary: string) => string | null;
   themeDir: () => string | undefined;
   probePipe: (binary: string) => Promise<{ ok: boolean; detail: string }>;
@@ -275,6 +283,7 @@ function defaultDependencies(env: NodeJS.ProcessEnv): DoctorDependencies {
     env,
     nodeVersion: process.versions.node,
     findChrome: () => findChrome(env),
+    findBundledChrome: () => findBundledChrome(env),
     chromeVersionText: (binary) => {
       try {
         return execFileSync(binary, ["--version"], {
@@ -881,6 +890,36 @@ function checkBotInterstitialEscalation(): DoctorCheck {
   };
 }
 
+export function checkShellRuntime(
+  env: NodeJS.ProcessEnv = process.env,
+  findShell: () => NativeShellPaths | null = () => findNativeShell(env),
+): DoctorCheck {
+  const shell = findShell();
+  const gtkFlag = detectGtkFlag();
+  const explicit = (env.CAIRN_SHELL ?? env.EGO_SHELL)?.trim();
+  const normalizedExplicit = explicit?.toLowerCase();
+  const effectiveMode =
+    normalizedExplicit === "chrome" || normalizedExplicit === "native"
+      ? normalizedExplicit
+      : resolveHeadless(env)
+        ? "chrome"
+        : shell
+          ? "native"
+          : "chrome";
+  if (shell) {
+    return {
+      name: "shell-runtime",
+      status: "ok",
+      detail: `cairn-shell detected (${shell.binary}, app=${shell.appDir}, mode=${effectiveMode}${explicit ? ` via CAIRN_SHELL=${explicit}` : ""}, ${gtkFlag})`,
+    };
+  }
+  return {
+    name: "shell-runtime",
+    status: "ok",
+    detail: `cairn-shell not detected; falling back to Chrome (mode=${effectiveMode}${explicit ? ` via CAIRN_SHELL=${explicit}` : ""}, ${gtkFlag})`,
+  };
+}
+
 export async function collectDoctorChecks(
   overrides: Partial<DoctorDependencies> = {},
   env: NodeJS.ProcessEnv = overrides.env ?? process.env,
@@ -901,7 +940,7 @@ export async function collectDoctorChecks(
   let versionText: string | null = null;
   if (binary) versionText = deps.chromeVersionText(binary);
   const channel = classifyChromeBinary(binary, versionText);
-  const channelLabel =
+  const baseChannelLabel =
     channel === "cft"
       ? "Chrome for Testing"
       : channel === "chromium"
@@ -909,11 +948,22 @@ export async function collectDoctorChecks(
         : channel === "system"
           ? "official Chrome"
           : "no binary";
+  const channelLabel =
+    channel !== "none" && isBundledChromeBinary(binary)
+      ? `bundled ${baseChannelLabel}`
+      : baseChannelLabel;
+  const bundledFallback =
+    binary && !isBundledChromeBinary(binary)
+      ? deps.findBundledChrome
+        ? deps.findBundledChrome()
+        : findBundledChrome(deps.env)
+      : undefined;
+  const bundledSuffix = bundledFallback ? ", bundled fallback available" : "";
   push(
     "chrome-binary",
     binary ? "ok" : "fail",
     binary
-      ? `${binary} (${versionText ?? "version unknown"}, ${channelLabel})`
+      ? `${binary} (${versionText ?? "version unknown"}, ${channelLabel}${bundledSuffix})`
       : "Chrome/Chromium not found; set CAIRN_CHROME_BIN or EGO_CHROME_BIN",
   );
 
@@ -937,11 +987,11 @@ export async function collectDoctorChecks(
     push("theme", "ok", `theme extension will load (${themeDir})`);
   else if (!binary)
     push("theme", "warn", "theme extension needs a Chrome binary");
-  else if (parsed && parsed.major >= 137)
+  else if (channel === "system" && parsed && parsed.major >= 137)
     push(
       "theme",
-      "warn",
-      "official Chrome ignores --load-extension; use Chrome for Testing or load the theme manually",
+      "ok",
+      `theme extension will load via CDP Extensions.loadUnpacked (${themeDir})`,
     );
   else push("theme", "ok", `theme extension will load (${themeDir})`);
 
@@ -1057,6 +1107,12 @@ export async function collectDoctorChecks(
   checks.push(await checkExternalProc(deps.env));
   checks.push(checkDiffBaselineStore(deps.stateDir, deps.env));
   checks.push(checkBotInterstitialEscalation());
+  checks.push(
+    checkShellRuntime(
+      deps.env,
+      deps.findNativeShell ?? (() => findNativeShell(deps.env)),
+    ),
+  );
 
   return checks;
 }
@@ -1138,4 +1194,5 @@ export const DOCTOR_CHECK_NAMES = [
   "external-proc",
   "diff-baseline-store",
   "bot-interstitial-escalation",
+  "shell-runtime",
 ] as const;

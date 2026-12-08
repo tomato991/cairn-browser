@@ -120,7 +120,8 @@ export function isThemeMode(value: unknown): value is ThemeMode {
  * preference covers headed and headless hosts.
  */
 export function themeStateDirectory(env: NodeJS.ProcessEnv = process.env) {
-  const explicit = env.EGO_LINUX_STATE_DIR?.trim();
+  const explicit =
+    env.CAIRN_LINUX_STATE_DIR?.trim() || env.EGO_LINUX_STATE_DIR?.trim();
   if (explicit) return resolve(explicit);
   return resolve(
     env.XDG_CACHE_HOME ?? join(homedir(), ".cache"),
@@ -166,6 +167,7 @@ export async function writeThemePreference(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
   if (!isThemeMode(mode)) throw new Error(`invalid theme mode: ${mode}`);
+  clearSystemThemeCache();
   const directory = themeStateDirectory(env);
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const target = themePreferencePath(env);
@@ -201,14 +203,28 @@ export function themeFromGtkTheme(
   return /dark/i.test(name) ? "dark" : "light";
 }
 
-function gsettingsValue(
-  key: string,
-  env: NodeJS.ProcessEnv,
-): string | undefined {
+const SYSTEM_THEME_CACHE_TTL_MS = 15_000;
+let cachedSystemTheme:
+  { key: string; resolved: ResolvedTheme; expiresAt: number } | undefined;
+
+export function clearSystemThemeCache(): void {
+  cachedSystemTheme = undefined;
+}
+
+function systemThemeCacheKey(env: NodeJS.ProcessEnv): string {
+  return [
+    env.PATH ?? "",
+    env.DBUS_SESSION_BUS_ADDRESS ?? "",
+    env.GSETTINGS_BACKEND ?? "",
+    env.XDG_DATA_DIRS ?? "",
+  ].join("\0");
+}
+
+function probeSystemTheme(env: NodeJS.ProcessEnv): ResolvedTheme {
   try {
-    return execFileSync(
+    const output = execFileSync(
       "gsettings",
-      ["get", "org.gnome.desktop.interface", key],
+      ["list-recursively", "org.gnome.desktop.interface"],
       {
         encoding: "utf8",
         timeout: 2_000,
@@ -216,9 +232,50 @@ function gsettingsValue(
         env,
       },
     );
+    let colorScheme: string | undefined;
+    let gtkTheme: string | undefined;
+    for (const rawLine of output.split(/\r?\n/)) {
+      const match =
+        /^org\.gnome\.desktop\.interface\s+(color-scheme|gtk-theme)\s+(.+)$/.exec(
+          rawLine.trim(),
+        );
+      if (!match) continue;
+      if (match[1] === "color-scheme") colorScheme = match[2];
+      else gtkTheme = match[2];
+    }
+    return (
+      parseColorScheme(colorScheme ?? "") ??
+      themeFromGtkTheme(gtkTheme) ??
+      "dark"
+    );
   } catch {
-    return undefined;
+    return "dark";
   }
+}
+
+/**
+ * Detect the OS light/dark theme once via `gsettings` and memoize in-process
+ * so cold-start callers do not spawn duplicate synchronous subprocesses.
+ */
+export function detectSystemTheme(
+  env: NodeJS.ProcessEnv = process.env,
+): ResolvedTheme {
+  const key = systemThemeCacheKey(env);
+  const now = Date.now();
+  if (
+    cachedSystemTheme &&
+    cachedSystemTheme.key === key &&
+    now < cachedSystemTheme.expiresAt
+  ) {
+    return cachedSystemTheme.resolved;
+  }
+  const resolved = probeSystemTheme(env);
+  cachedSystemTheme = {
+    key,
+    resolved,
+    expiresAt: now + SYSTEM_THEME_CACHE_TTL_MS,
+  };
+  return resolved;
 }
 
 /**
@@ -232,9 +289,7 @@ export function resolveTheme(
   env: NodeJS.ProcessEnv = process.env,
 ): ResolvedTheme {
   if (mode !== "system" && isResolvedTheme(mode)) return mode;
-  const scheme = parseColorScheme(gsettingsValue("color-scheme", env) ?? "");
-  if (scheme) return scheme;
-  return themeFromGtkTheme(gsettingsValue("gtk-theme", env)) ?? "dark";
+  return detectSystemTheme(env);
 }
 
 /**

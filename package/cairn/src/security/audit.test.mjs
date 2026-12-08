@@ -259,3 +259,63 @@ test("audit redacts cred:// handles, {{cred:...}} refs, and encoded active secre
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("audit defaults maxBytes to 2 MiB and resumes seq from >4 KiB logs via O(1) tail or fallback", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "audit-tail-"));
+  try {
+    const defaultLog = new AuditLog({ dir, tier: "balanced" });
+    assert.equal(defaultLog.maxBytes, 2 * 1024 * 1024);
+
+    // Build a file > 8 KiB so the 4096-byte tail only sees the end of the file.
+    const lines = [];
+    for (let i = 1; i <= 80; i++) {
+      lines.push(
+        JSON.stringify({
+          ts: "2026-01-01T00:00:00.000Z",
+          seq: i,
+          tier: "balanced",
+          action: "eval",
+          decision: "allow",
+          reason: "x".repeat(120),
+        }),
+      );
+    }
+    await writeFile(fileAt(dir), lines.join("\n") + "\n", "utf8");
+
+    const resumed = new AuditLog({ dir, tier: "balanced" });
+    await resumed.write({ action: "upload", decision: "allow" });
+    const parsed = await parse(fileAt(dir));
+    assert.equal(parsed[parsed.length - 1].seq, 81);
+
+    // Fallback when the final line itself exceeds the 4096-byte tail window.
+    const longDir = await mkdtemp(join(tmpdir(), "audit-tail-long-"));
+    try {
+      const longLines = [
+        JSON.stringify({
+          ts: "2026-01-01T00:00:00.000Z",
+          seq: 10,
+          tier: "balanced",
+          action: "eval",
+          decision: "allow",
+        }),
+        JSON.stringify({
+          ts: "2026-01-01T00:00:01.000Z",
+          seq: 11,
+          tier: "balanced",
+          action: "eval",
+          decision: "allow",
+          reason: "y".repeat(5000),
+        }),
+      ];
+      await writeFile(fileAt(longDir), longLines.join("\n") + "\n", "utf8");
+      const resumedLong = new AuditLog({ dir: longDir, tier: "balanced" });
+      await resumedLong.write({ action: "upload", decision: "allow" });
+      const parsedLong = await parse(fileAt(longDir));
+      assert.equal(parsedLong[parsedLong.length - 1].seq, 12);
+    } finally {
+      await rm(longDir, { recursive: true, force: true });
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

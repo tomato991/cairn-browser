@@ -1,0 +1,408 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
+
+const THEMES = ["dark", "light", "aurora", "amber", "crimson", "paper"];
+const REQUIRED_TOKENS = [
+  "--shell-bg",
+  "--shell-surface",
+  "--shell-elevated",
+  "--shell-border",
+  "--shell-text",
+  "--shell-muted",
+  "--shell-accent",
+  "--shell-accent-soft",
+  "--shell-danger",
+  "--shell-success",
+  "--shell-warn",
+  "--shell-shadow",
+];
+
+function readUiFile(name) {
+  return fs.readFileSync(path.join(__dirname, name), "utf8");
+}
+
+function parseHexColor(hex) {
+  const clean = hex.trim().replace(/^#/, "");
+  if (clean.length === 3) {
+    return [
+      parseInt(clean[0] + clean[0], 16),
+      parseInt(clean[1] + clean[1], 16),
+      parseInt(clean[2] + clean[2], 16),
+    ];
+  }
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ];
+}
+
+function relativeLuminance(rgb) {
+  const [r, g, b] = rgb.map((ch) => {
+    const s = ch / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(hexA, hexB) {
+  const l1 = relativeLuminance(parseHexColor(hexA));
+  const l2 = relativeLuminance(parseHexColor(hexB));
+  const bright = Math.max(l1, l2);
+  const dark = Math.min(l1, l2);
+  return (bright + 0.05) / (dark + 0.05);
+}
+
+function extractThemeBlocks(css) {
+  const blocks = new Map();
+  const re = /html\[data-theme="([a-z]+)"\]\s*\{([^}]*)\}/g;
+  let match;
+  while ((match = re.exec(css)) !== null) {
+    blocks.set(match[1], match[2]);
+  }
+  return blocks;
+}
+
+function extractCssVar(block, name) {
+  const m = new RegExp(`${name}\\s*:\\s*([^;]+);`).exec(block);
+  return m ? m[1].trim() : null;
+}
+
+async function loadEsbuild() {
+  const candidates = [
+    path.resolve(__dirname, "../../../cairn/node_modules/esbuild/lib/main.js"),
+    path.resolve(__dirname, "../../node_modules/esbuild/lib/main.js"),
+  ];
+
+  try {
+    const gitCommon = execFileSync(
+      "git",
+      ["-C", __dirname, "rev-parse", "--git-common-dir"],
+      { encoding: "utf8" },
+    ).trim();
+    if (gitCommon) {
+      const commonRoot = path.resolve(__dirname, gitCommon, "..");
+      candidates.push(
+        path.join(commonRoot, "package/cairn/node_modules/esbuild/lib/main.js"),
+      );
+    }
+  } catch {
+    // Not in a git worktree or git unavailable; continue with remaining candidates.
+  }
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      const mod = await import(pathToFileURL(candidate).href);
+      return mod.default ?? mod;
+    }
+  }
+
+  const resolved = require.resolve("esbuild");
+  const mod = await import(pathToFileURL(resolved).href);
+  return mod.default ?? mod;
+}
+
+describe("cairn-shell UI themes & design hygiene", () => {
+  it("defines all 6 Cairn themes with required CSS tokens and WCAG AA contrast >= 4.5:1", () => {
+    const css = readUiFile("themes.css");
+    const blocks = extractThemeBlocks(css);
+
+    for (const theme of THEMES) {
+      const block = blocks.get(theme);
+      assert.ok(block, `Missing CSS block for data-theme="${theme}"`);
+      for (const token of REQUIRED_TOKENS) {
+        const val = extractCssVar(block, token);
+        assert.ok(val, `Theme "${theme}" missing token ${token}`);
+      }
+
+      const bg = extractCssVar(block, "--shell-bg");
+      const surface = extractCssVar(block, "--shell-surface");
+      const text = extractCssVar(block, "--shell-text");
+      const muted = extractCssVar(block, "--shell-muted");
+      assert.ok(
+        contrastRatio(text, bg) >= 4.5,
+        `Theme "${theme}" text/bg contrast below 4.5:1`,
+      );
+      assert.ok(
+        contrastRatio(text, surface) >= 4.5,
+        `Theme "${theme}" text/surface contrast below 4.5:1`,
+      );
+      assert.ok(
+        contrastRatio(muted, surface) >= 4.5,
+        `Theme "${theme}" muted/surface contrast below 4.5:1`,
+      );
+    }
+
+    assert.match(css, /prefers-reduced-motion:\s*reduce/);
+  });
+
+  it("contains zero external CDN links, zero emojis, zero inline scripts, and zero Google Chrome branding", () => {
+    const files = ["themes.css", "shared.css", "shared.ts", "topbar.html", "topbar.ts", "overlay.html", "overlay.ts"];
+    const forbiddenExternal = [
+      /https:\/\/fonts\./i,
+      /cdn\.jsdelivr/i,
+      /unpkg\.com/i,
+      /cdnjs\.cloudflare/i,
+    ];
+    const forbiddenBranding = [/Google Chrome/i, /About Chrome/i];
+    const emojiRe = /\p{Extended_Pictographic}/u;
+
+    for (const file of files) {
+      const content = readUiFile(file);
+      for (const pattern of forbiddenExternal) {
+        assert.equal(
+          pattern.test(content),
+          false,
+          `${file} must not reference external CDN (${pattern})`,
+        );
+      }
+      for (const pattern of forbiddenBranding) {
+        assert.equal(
+          pattern.test(content),
+          false,
+          `${file} must not contain Chrome branding (${pattern})`,
+        );
+      }
+      assert.equal(
+        emojiRe.test(content),
+        false,
+        `${file} must contain zero emojis`,
+      );
+    }
+
+    for (const htmlFile of ["topbar.html", "overlay.html"]) {
+      const html = readUiFile(htmlFile);
+      assert.match(html, /href=["']\.\/themes\.css["']/, `${htmlFile} must link themes.css`);
+      assert.match(html, /href=["']\.\/shared\.css["']/, `${htmlFile} must link shared.css`);
+      const scriptTags = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+      assert.ok(scriptTags.length >= 1, `${htmlFile} should include its compiled script`);
+      for (const tag of scriptTags) {
+        assert.match(tag[1], /\bsrc=["']\.\/(topbar|overlay)\.js["']/);
+        assert.equal(tag[2].trim(), "", `${htmlFile} must not use inline script bodies`);
+      }
+    }
+  });
+
+  it("exposes all required accessible topbar controls and overlay menu items", () => {
+    const topbarHtml = readUiFile("topbar.html");
+    const overlayHtml = readUiFile("overlay.html");
+    const sharedCss = readUiFile("shared.css");
+    const sharedTs = readUiFile("shared.ts");
+    const overlayTs = readUiFile("overlay.ts");
+
+    for (const requiredId of [
+      "id=\"omnibox-input\"",
+      "id=\"cairn-menu-btn\"",
+      "id=\"new-tab-btn\"",
+      "id=\"space-pill\"",
+      "id=\"handoff-pill\"",
+      "id=\"downloads-btn\"",
+      "id=\"theme-orb-btn\"",
+      "id=\"bookmark-btn\"",
+      "id=\"zoom-badge\"",
+      "id=\"win-min-btn\"",
+      "id=\"win-max-btn\"",
+      "id=\"win-close-btn\"",
+    ]) {
+      assert.ok(topbarHtml.includes(requiredId), `topbar.html missing ${requiredId}`);
+    }
+
+    assert.match(topbarHtml, /height:\s*86px/);
+    assert.match(topbarHtml, /height:\s*42px/);
+    assert.match(topbarHtml, /height:\s*44px/);
+    assert.match(topbarHtml, /-webkit-app-region:\s*drag/);
+
+    const emblemSvgMatch = /id="home-emblem-btn"[\s\S]*?<svg[^>]*width="(\d+)"[^>]*height="(\d+)"/i.exec(topbarHtml);
+    assert.ok(emblemSvgMatch, "topbar.html missing #home-emblem-btn SVG dimensions");
+    assert.ok(Number(emblemSvgMatch[1]) >= 26 && Number(emblemSvgMatch[2]) >= 26, "emblem SVG must be >= 26px");
+
+    assert.equal(overlayHtml.includes("backdrop-filter"), false, "overlay.html must have 0 backdrop-filter occurrences");
+    for (const uiAsset of ["themes.css", "shared.css", "topbar.html", "overlay.html"]) {
+      assert.equal(readUiFile(uiAsset).includes("backdrop-filter"), false, `${uiAsset} must have 0 backdrop-filter occurrences`);
+    }
+    assert.match(overlayHtml, /contain:\s*layout style paint/);
+    assert.match(topbarHtml, /contain:\s*layout style paint/);
+
+    for (const [name, content] of [["topbar.html", topbarHtml], ["overlay.html", overlayHtml], ["shared.css", sharedCss]]) {
+      for (const m of content.matchAll(/(?:font-size:|font:\s*\d+\s+)(\d+(?:\.\d+)?)px/g)) {
+        assert.ok(Number(m[1]) >= 11.5, `${name} contains sub-11.5px font-size: ${m[0]}`);
+      }
+    }
+
+    for (const themeChoice of ["system", ...THEMES]) {
+      assert.ok(
+        sharedTs.includes(`choice: "${themeChoice}"`),
+        `shared.ts missing theme choice "${themeChoice}"`,
+      );
+    }
+
+    for (const menuLabel of [
+      "New Tab",
+      "New Window",
+      "New Isolated TaskSpace",
+      "Reopen Closed Tab",
+      "Bookmarks",
+      "History",
+      "Downloads",
+      "Find in Page",
+      "Print / Save PDF",
+      "Agent-OS Command Deck",
+      "Developer Tools",
+      "Open in System Chrome",
+      "About Cairn",
+      "Cairn Native Shell · Local-only",
+    ]) {
+      assert.ok(
+        overlayTs.includes(`"${menuLabel}"`),
+        `overlay.ts missing menu item "${menuLabel}"`,
+      );
+    }
+  });
+
+  it("bundles topbar.ts and overlay.ts cleanly with esbuild without errors", async () => {
+    const esbuild = await loadEsbuild();
+    for (const entry of ["topbar.ts", "overlay.ts"]) {
+      const result = await esbuild.build({
+        entryPoints: [path.join(__dirname, entry)],
+        bundle: true,
+        platform: "browser",
+        format: "iife",
+        write: false,
+      });
+      assert.equal(result.errors.length, 0, `${entry} esbuild errors`);
+      assert.ok(result.outputFiles[0].text.length > 500, `${entry} bundle unexpectedly small`);
+    }
+  });
+
+  it("filters rendered tab strip and activeTab fallback strictly to state.windowId", async () => {
+    const esbuild = await loadEsbuild();
+    const bundled = await esbuild.build({
+      entryPoints: [path.join(__dirname, "topbar.ts")],
+      bundle: true,
+      platform: "browser",
+      format: "iife",
+      write: false,
+    });
+
+    const elements = new Map();
+    const makeNode = (tag = "div") => {
+      const node = {
+        tagName: tag.toUpperCase(),
+        className: "",
+        dataset: {},
+        attrs: {},
+        children: [],
+        style: {},
+        textContent: "",
+        title: "",
+        value: "",
+        hidden: false,
+        disabled: false,
+        parentNode: null,
+        get childNodes() { return this.children; },
+        setAttribute(k, v) { this.attrs[k] = String(v); },
+        getAttribute(k) { return Object.hasOwn(this.attrs, k) ? this.attrs[k] : null; },
+        addEventListener() {},
+        focus() {},
+        select() {},
+        blur() {},
+        getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 32 }),
+        appendChild(item) { return this.insertBefore(item, null); },
+        append(...items) { for (const x of items) this.insertBefore(x, null); },
+        replaceChildren(...items) {
+          for (const c of this.children) c.parentNode = null;
+          this.children = [];
+          this.append(...items);
+        },
+        insertBefore(item, ref) {
+          if (item.parentNode) {
+            item.parentNode.children = item.parentNode.children.filter((c) => c !== item);
+          }
+          item.parentNode = this;
+          if (!ref) { this.children.push(item); return item; }
+          const idx = this.children.indexOf(ref);
+          if (idx >= 0) this.children.splice(idx, 0, item);
+          else this.children.push(item);
+          return item;
+        },
+        remove() {
+          if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this);
+          this.parentNode = null;
+        },
+      };
+      return node;
+    };
+
+    for (const id of [
+      "space-pill", "space-dot", "space-name", "space-iso", "tab-strip", "win-max-btn",
+      "nav-back-btn", "nav-forward-btn", "nav-reload-btn", "omnibox-chip", "omnibox-chip-label",
+      "omnibox-input", "zoom-badge", "bookmark-btn", "bookmark-star-path", "handoff-pill",
+      "handoff-dot", "handoff-label", "downloads-btn", "dl-progress-ring", "dl-ring-fill",
+      "dl-badge", "theme-orb-dot", "theme-orb-btn", "cairn-menu-btn", "home-emblem-btn", "new-tab-btn",
+      "win-min-btn", "win-close-btn", "nav-home-btn",
+    ]) {
+      elements.set(id, makeNode());
+    }
+
+    let stateListener = null;
+    const baseState = {
+      version: "1.8.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+      windowId: 1, activeSpaceId: "default", activeTabId: "t1", activeOverlay: "none",
+      windowMaximized: false, fullscreen: false, canReopenClosedTab: false,
+      spaces: [{ spaceId: "default", name: "Default", isolation: "shared", status: "idle", tabCount: 2 }],
+      tabs: [
+        { tabId: "t1", spaceId: "default", windowId: 1, title: "Win1", url: "https://win1.example/", loading: false, canGoBack: false, canGoForward: false, audible: false, muted: false, active: true, bookmarked: false, zoomFactor: 1 },
+        { tabId: "t2", spaceId: "default", windowId: 2, title: "Win2", url: "https://win2.example/", loading: false, canGoBack: true, canGoForward: false, audible: false, muted: false, active: false, bookmarked: false, zoomFactor: 1 },
+      ],
+      downloads: [], bookmarks: [], findState: { active: false, text: "", activeMatchOrdinal: 0, matches: 0 },
+    };
+
+    const sandbox = {
+      document: {
+        documentElement: makeNode("html"),
+        activeElement: null,
+        getElementById: (id) => elements.get(id) ?? null,
+        createElement: (tag) => makeNode(tag),
+        createElementNS: (_ns, tag) => makeNode(tag),
+      },
+      window: {
+        cairnShell: {
+          getState: async () => baseState,
+          onState: (cb) => { stateListener = cb; },
+          onFocusOmnibox: () => {},
+        },
+        addEventListener() {},
+      },
+    };
+    vm.runInNewContext(bundled.outputFiles[0].text, sandbox);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(typeof stateListener, "function");
+
+    const tabStrip = elements.get("tab-strip");
+    assert.deepEqual(tabStrip.children.map((n) => n.dataset.tabId), ["t1"]);
+    assert.equal(elements.get("omnibox-input").value, "https://win1.example/");
+    assert.equal(elements.get("nav-back-btn").disabled, true);
+
+    // Even when activeTabId is null and Window #2 has an active tab in the same space, Window #1 must not pick it up
+    stateListener({
+      ...baseState,
+      activeTabId: null,
+      tabs: [
+        { ...baseState.tabs[0], active: false },
+        { ...baseState.tabs[1], active: true },
+      ],
+    });
+    assert.deepEqual(tabStrip.children.map((n) => n.dataset.tabId), ["t1"]);
+    assert.equal(elements.get("omnibox-input").value, "");
+    assert.equal(elements.get("nav-back-btn").disabled, true);
+  });
+});

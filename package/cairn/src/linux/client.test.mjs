@@ -70,6 +70,8 @@ test("host key tracks binary, mode and explicit proxy but not the display", asyn
     hostKey(base),
     hostKey({ ...base, EGO_CHROME_BIN: "/usr/bin/google-chrome" }),
   );
+  assert.notEqual(hostKey(base), hostKey({ ...base, CAIRN_SHELL: "chrome" }));
+  assert.equal(hostKey(base), hostKey({ ...base, CAIRN_SHELL: "native" }));
 });
 
 test("stopAllHosts stops every host and removes a crashed socket", async () => {

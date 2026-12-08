@@ -1,12 +1,14 @@
 #!/bin/sh
-# Build the self-contained Cairn Linux .debs for the CLI and desktop entry.
+# Build the self-contained Cairn Linux .deb for the CLI and desktop entry.
 #
 #   sh skills/ego-browser/scripts/build-deb.sh
 #   CAIRN_DEB_VERSION=0.2.3 sh skills/ego-browser/scripts/build-deb.sh
 #
 # By default the package version comes from package/cairn/package.json, and
-# two packages are written:
+# only the primary package is written:
 #   cairn_<version>_amd64.deb              installs /usr/bin/cairn
+#
+# Set CAIRN_DEB_BUILD_COMPAT=1 to also build the opt-in legacy shim:
 #   cairn-ego-compat_<version>_amd64.deb   installs /usr/bin/ego-browser as a
 #                                          shim that execs cairn, and depends
 #                                          on the matching cairn version.
@@ -14,20 +16,78 @@
 # Set CAIRN_DEB_COMPAT_ALIAS=1 for the pre-split behavior: build only the main
 # package and ship /usr/bin/ego-browser as a symlink inside it.
 #
-# Requires Node.js 22+ with npm, dpkg-deb, and a Chrome/Chromium at runtime.
-# The package bundles its own Node runtime, so the target needs no system node.
+# Requires Node.js 22+ with npm, python3, and dpkg-deb (plus curl, unzip, and
+# sha256sum when downloading Chromium into the cache).
+# By default the package bundles Node.js 22 and Cairn Native Shell (Castlabs
+# Electron) under /opt/cairn, so the target needs neither system Node.js nor a
+# host Chrome/Chromium browser for desktop windows.
+#
+# Node.js bundling options (env):
+#   CAIRN_BUNDLE_NODE_STRIP=1|0        strip unneeded symbols from staged node (1)
+#
+# Cairn Native Shell options (env):
+#   CAIRN_BUNDLE_SHELL=1|0             1 (default) bundles Castlabs Electron +
+#                                      cairn-shell under /opt/cairn/shell; 0 skips
+#   CAIRN_SHELL_ELECTRON_DIR=<dir>     Castlabs Electron runtime directory
+#                                      (default ~/.cache/cairn/electron-shell/v45.5.0+wvcus)
+#   CAIRN_BUNDLE_SHELL_STRIP=1|0       strip unneeded symbols from staged electron (1)
+#   CAIRN_BUNDLE_SHELL_TRIM_LOCALES=1|0  keep en-US/en-GB/zh-CN/zh-TW/ja/ko (1)
+#
+# Chromium bundling options (env):
+#   CAIRN_BUNDLE_CHROME=1|0|<dir>      defaults to 0 when CAIRN_BUNDLE_SHELL=1,
+#                                      or 1 when CAIRN_BUNDLE_SHELL=0; 1/auto
+#                                      bundles r1194; 0 skips Chromium; <dir>
+#                                      bundles local browser dir
+#   CAIRN_BUNDLE_CHROME_TRIM_LOCALES=1|0  keep en-US/en-GB/zh-CN/zh-TW/ja/ko (1)
+#   CAIRN_BUNDLE_CHROME_STRIP=1|0      strip unneeded symbols from staged chrome (1)
+#   CAIRN_CHROMIUM_REV / CAIRN_CHROMIUM_VERSION / CAIRN_CHROMIUM_SHA256
+#   CAIRN_CHROMIUM_URL / CAIRN_CHROMIUM_CACHE_DIR
+#   CAIRN_ALLOW_BUNDLED_CFT=0|1        refuse Chrome for Testing unless 1
+#   CAIRN_DEB_ZLEVEL=3                 xz compression level when bundling shell/Chromium
 
 set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 REPO_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/../../.." && pwd)
 PKG_DIR="$REPO_DIR/package/cairn"
+SHELL_DIR="$REPO_DIR/package/cairn-shell"
 NODE_SRC=${CAIRN_NODE_SRC:-${EGO_NODE_SRC:-$HOME/.local/node22}}
 NODE_BIN=${CAIRN_NODE_BIN:-${EGO_NODE_BIN:-$NODE_SRC/bin/node}}
+NODE_STRIP=${CAIRN_BUNDLE_NODE_STRIP:-1}
 PACKAGE_JSON="$PKG_DIR/package.json"
 COMPAT_ALIAS=${CAIRN_DEB_COMPAT_ALIAS:-${EGO_DEB_COMPAT_ALIAS:-0}}
+BUILD_COMPAT=${CAIRN_DEB_BUILD_COMPAT:-${EGO_DEB_BUILD_COMPAT:-0}}
+BUNDLE_SHELL=${CAIRN_BUNDLE_SHELL:-1}
+SHELL_ELECTRON_DIR=${CAIRN_SHELL_ELECTRON_DIR:-$HOME/.cache/cairn/electron-shell/v45.5.0+wvcus}
+SHELL_STRIP=${CAIRN_BUNDLE_SHELL_STRIP:-1}
+SHELL_TRIM_LOCALES=${CAIRN_BUNDLE_SHELL_TRIM_LOCALES:-1}
+if [ "$BUNDLE_SHELL" = "1" ]; then
+	BUNDLE_CHROME=${CAIRN_BUNDLE_CHROME:-${EGO_BUNDLE_CHROME:-0}}
+else
+	BUNDLE_CHROME=${CAIRN_BUNDLE_CHROME:-${EGO_BUNDLE_CHROME:-1}}
+fi
+CHROMIUM_REV=${CAIRN_CHROMIUM_REV:-1194}
+CHROMIUM_VERSION=${CAIRN_CHROMIUM_VERSION:-141.0.7390.37}
+CHROMIUM_SHA256=${CAIRN_CHROMIUM_SHA256:-5ad70cf662e7090354edbe84e1a01ac531fd217f37f5001f0d2efbe0d152b396}
+CHROMIUM_CACHE_DIR=${CAIRN_CHROMIUM_CACHE_DIR:-$HOME/.cache/cairn/chromium-${CHROMIUM_REV}}
+CHROMIUM_TRIM_LOCALES=${CAIRN_BUNDLE_CHROME_TRIM_LOCALES:-1}
+CHROMIUM_STRIP=${CAIRN_BUNDLE_CHROME_STRIP:-1}
+ALLOW_BUNDLED_CFT=${CAIRN_ALLOW_BUNDLED_CFT:-0}
+DEB_ZLEVEL=${CAIRN_DEB_ZLEVEL:-3}
 ICON_SVG="$REPO_DIR/docs/assets/cairn.svg"
 ASSETS_DIR="$REPO_DIR/package/cairn/assets"
+WORK=
+CACHE_TMP=
+
+cleanup() {
+	if [ -n "$WORK" ]; then
+		rm -rf "$WORK"
+	fi
+	if [ -n "$CACHE_TMP" ]; then
+		rm -rf "$CACHE_TMP"
+	fi
+}
+trap cleanup EXIT INT TERM
 
 log() {
 	printf '%s\n' "$*" >&2
@@ -36,6 +96,95 @@ log() {
 die() {
 	log "error: $*"
 	exit 1
+}
+
+trim_locales_dir() {
+	locales_dir=$1
+	[ -d "$locales_dir" ] || return 0
+	for locale_file in "$locales_dir"/*.pak "$locales_dir"/*.pak.info; do
+		[ -e "$locale_file" ] || continue
+		case "$(basename "$locale_file")" in
+		en-US.pak | en-US.pak.info | en-GB.pak | en-GB.pak.info | zh-CN.pak | zh-CN.pak.info | zh-TW.pak | zh-TW.pak.info | ja.pak | ja.pak.info | ko.pak | ko.pak.info)
+			;;
+		*)
+			rm -f "$locale_file"
+			;;
+		esac
+	done
+}
+
+download_chromium() {
+	zip_dest=$1
+	if [ -n "${CAIRN_CHROMIUM_URL:-}" ]; then
+		log "Downloading Chromium from CAIRN_CHROMIUM_URL ..."
+		curl -fSL --retry 3 "$CAIRN_CHROMIUM_URL" -o "$zip_dest" ||
+			die "failed to download Chromium from $CAIRN_CHROMIUM_URL"
+		return 0
+	fi
+	npmmirror_url="https://registry.npmmirror.com/-/binary/playwright/builds/chromium/${CHROMIUM_REV}/chromium-linux.zip"
+	playwright_url="https://cdn.playwright.dev/builds/chromium/${CHROMIUM_REV}/chromium-linux.zip"
+	log "Downloading Chromium r${CHROMIUM_REV} from npmmirror ..."
+	if curl -fSL --retry 3 "$npmmirror_url" -o "$zip_dest"; then
+		return 0
+	fi
+	rm -f "$zip_dest"
+	log "Retrying npmmirror download with --noproxy '*' ..."
+	if curl -fSL --retry 3 --noproxy '*' "$npmmirror_url" -o "$zip_dest"; then
+		return 0
+	fi
+	rm -f "$zip_dest"
+	log "Downloading Chromium r${CHROMIUM_REV} from cdn.playwright.dev ..."
+	if curl -fSL --retry 3 "$playwright_url" -o "$zip_dest"; then
+		return 0
+	fi
+	rm -f "$zip_dest"
+	die "failed to download Chromium r${CHROMIUM_REV} from npmmirror and cdn.playwright.dev"
+}
+
+ensure_cached_chromium() {
+	cache_chrome_dir="$CHROMIUM_CACHE_DIR/chrome-linux"
+	if [ -x "$cache_chrome_dir/chrome" ]; then
+		return 0
+	fi
+	if [ "$CHROMIUM_REV" != "1194" ] && [ -z "${CAIRN_CHROMIUM_SHA256:-}" ]; then
+		die "CAIRN_CHROMIUM_SHA256 is required when CAIRN_CHROMIUM_REV != 1194 (or set CAIRN_CHROMIUM_SHA256=skip)"
+	fi
+	command -v curl >/dev/null 2>&1 || die "curl is required to download Chromium"
+	command -v unzip >/dev/null 2>&1 || die "unzip is required to extract Chromium"
+	if [ "$CHROMIUM_SHA256" != "skip" ]; then
+		command -v sha256sum >/dev/null 2>&1 ||
+			die "sha256sum is required to verify Chromium archive"
+	fi
+
+	mkdir -p "$CHROMIUM_CACHE_DIR"
+	CACHE_TMP=$(mktemp -d "$CHROMIUM_CACHE_DIR/.tmp.XXXXXX")
+	zip_path="$CACHE_TMP/chromium-linux.zip"
+	download_chromium "$zip_path"
+
+	if [ "$CHROMIUM_SHA256" != "skip" ]; then
+		actual_sha256=$(sha256sum "$zip_path" | cut -d' ' -f1)
+		[ "$actual_sha256" = "$CHROMIUM_SHA256" ] ||
+			die "Chromium archive SHA-256 mismatch: expected $CHROMIUM_SHA256, got $actual_sha256"
+	fi
+
+	mkdir -p "$CACHE_TMP/extract"
+	unzip -q "$zip_path" -d "$CACHE_TMP/extract" ||
+		die "failed to extract Chromium archive"
+	extracted_dir=
+	if [ -d "$CACHE_TMP/extract/chrome-linux" ]; then
+		extracted_dir="$CACHE_TMP/extract/chrome-linux"
+	elif [ -d "$CACHE_TMP/extract/chrome-linux64" ]; then
+		extracted_dir="$CACHE_TMP/extract/chrome-linux64"
+	else
+		die "unexpected Chromium archive layout (expected chrome-linux or chrome-linux64)"
+	fi
+	[ -x "$extracted_dir/chrome" ] ||
+		die "extracted Chromium is missing executable chrome binary"
+
+	rm -rf "$cache_chrome_dir"
+	mv "$extracted_dir" "$cache_chrome_dir"
+	rm -rf "$CACHE_TMP"
+	CACHE_TMP=
 }
 
 [ -x "$NODE_BIN" ] || die "Node.js 22+ not found at $NODE_BIN; set CAIRN_NODE_BIN"
@@ -50,6 +199,45 @@ command -v python3 >/dev/null 2>&1 ||
 	die "python3 is required to read the package version"
 command -v dpkg-deb >/dev/null 2>&1 || die "dpkg-deb is required"
 
+case "$BUNDLE_SHELL" in
+0 | 1)
+	;;
+*)
+	die "CAIRN_BUNDLE_SHELL must be 0 or 1 (got: $BUNDLE_SHELL)"
+	;;
+esac
+
+if [ "$BUNDLE_SHELL" = "1" ]; then
+	[ -f "$SHELL_DIR/scripts/build.mjs" ] ||
+		die "$SHELL_DIR/scripts/build.mjs is missing"
+	[ -d "$SHELL_ELECTRON_DIR" ] ||
+		die "Castlabs Electron runtime directory not found at $SHELL_ELECTRON_DIR; download Castlabs Electron v45.5.0+wvcus or set CAIRN_SHELL_ELECTRON_DIR (or CAIRN_BUNDLE_SHELL=0)"
+	[ -x "$SHELL_ELECTRON_DIR/electron" ] ||
+		die "Castlabs Electron binary missing or not executable at $SHELL_ELECTRON_DIR/electron; download Castlabs Electron v45.5.0+wvcus or set CAIRN_SHELL_ELECTRON_DIR"
+fi
+
+CHROME_SRC=
+CHROME_VERSION_LABEL=
+CHROME_REV_LABEL=
+case "$BUNDLE_CHROME" in
+0)
+	;;
+1 | auto)
+	ensure_cached_chromium
+	CHROME_SRC="$CHROMIUM_CACHE_DIR/chrome-linux"
+	CHROME_VERSION_LABEL="$CHROMIUM_VERSION"
+	CHROME_REV_LABEL="r${CHROMIUM_REV}"
+	;;
+*)
+	[ -d "$BUNDLE_CHROME" ] ||
+		die "CAIRN_BUNDLE_CHROME path is not a directory: $BUNDLE_CHROME"
+	[ -x "$BUNDLE_CHROME/chrome" ] ||
+		die "CAIRN_BUNDLE_CHROME directory does not contain executable chrome: $BUNDLE_CHROME/chrome"
+	CHROME_SRC=$(CDPATH= cd -- "$BUNDLE_CHROME" && pwd)
+	CHROME_REV_LABEL="custom"
+	;;
+esac
+
 DEFAULT_VERSION=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$PACKAGE_JSON")
 VERSION=${CAIRN_DEB_VERSION:-${EGO_DEB_VERSION:-$DEFAULT_VERSION}}
 OUT=${CAIRN_DEB_OUT:-${EGO_DEB_OUT:-$HOME/Downloads/cairn_${VERSION}_amd64.deb}}
@@ -62,12 +250,24 @@ log "Building Cairn ($("$NODE_BIN" --version)) ..."
 [ -f "$PKG_DIR/dist/out/host.js" ] || die "dist/out/host.js is missing"
 [ -f "$PKG_DIR/dist/out/worker-spa-runtime.js" ] ||
 	die "dist/out/worker-spa-runtime.js is missing"
+[ -x "$PKG_DIR/dist/out/bin/cairn-fast-open" ] ||
+	die "dist/out/bin/cairn-fast-open is missing (a C compiler is required to compile package/cairn/src/linux/native/cairn-fast-open.c)"
+
+if [ "$BUNDLE_SHELL" = "1" ]; then
+	log "Building Cairn Native Shell ($("$NODE_BIN" --version)) ..."
+	(cd "$SHELL_DIR" && PATH="$(dirname "$NODE_BIN"):$PATH" "$NODE_BIN" scripts/build.mjs >/dev/null) ||
+		die "package/cairn-shell build failed"
+	for shell_req in main.cjs preload-ui.cjs package.json ui/topbar.html ui/topbar.js ui/overlay.html ui/overlay.js ui/themes.css ui/shared.css; do
+		[ -f "$SHELL_DIR/dist/$shell_req" ] ||
+			die "package/cairn-shell/dist/$shell_req is missing after build"
+	done
+fi
 
 WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT INT TERM
 PKG="$WORK/pkg"
 
 mkdir -p "$PKG/opt/cairn/lib" \
+	"$PKG/opt/cairn/node/bin" \
 	"$PKG/usr/bin" \
 	"$PKG/usr/share/applications" \
 	"$PKG/usr/share/icons/hicolor/scalable/apps" \
@@ -77,8 +277,155 @@ mkdir -p "$PKG/opt/cairn/lib" \
 	"$PKG/usr/share/doc/cairn" \
 	"$PKG/DEBIAN"
 
-cp -a "$NODE_SRC" "$PKG/opt/cairn/node"
+cp "$NODE_BIN" "$PKG/opt/cairn/node/bin/node"
+chmod 0755 "$PKG/opt/cairn/node" "$PKG/opt/cairn/node/bin" "$PKG/opt/cairn/node/bin/node"
+if [ -f "$NODE_SRC/LICENSE" ]; then
+	cp "$NODE_SRC/LICENSE" "$PKG/opt/cairn/node/LICENSE"
+	chmod 0644 "$PKG/opt/cairn/node/LICENSE"
+fi
+if [ "$NODE_STRIP" = "1" ]; then
+	if command -v strip >/dev/null 2>&1; then
+		before_size=$(du -sh "$PKG/opt/cairn/node/bin/node" | cut -f1)
+		chmod u+w "$PKG/opt/cairn/node/bin/node"
+		strip --strip-unneeded "$PKG/opt/cairn/node/bin/node"
+		chmod 0755 "$PKG/opt/cairn/node/bin/node"
+		after_size=$(du -sh "$PKG/opt/cairn/node/bin/node" | cut -f1)
+		log "Stripped staged Node.js binary ($before_size -> $after_size)"
+	else
+		log "notice: strip command not found; leaving staged Node.js binary unstripped"
+	fi
+fi
+"$PKG/opt/cairn/node/bin/node" -e "process.exit(0)" ||
+	die "staged Node.js binary failed smoke check: $PKG/opt/cairn/node/bin/node"
 cp -a "$PKG_DIR/dist/out" "$PKG/opt/cairn/lib/out"
+# Chrome writes 0600 Cached Theme.pak files into loaded theme directories at runtime;
+# strip them from the staged package and enforce world-readable asset permissions.
+if [ -d "$PKG/opt/cairn/lib/out/assets" ]; then
+	find "$PKG/opt/cairn/lib/out/assets" -name "Cached Theme.pak" -delete
+	chmod -R u+rwX,go+rX,go-w "$PKG/opt/cairn/lib/out/assets"
+fi
+if [ -d "$PKG/opt/cairn/lib/out/bin" ]; then
+	chmod 0755 "$PKG/opt/cairn/lib/out/bin"
+	find "$PKG/opt/cairn/lib/out/bin" -type f -exec chmod 0755 {} +
+fi
+SHELL_DESC_VER=
+if [ "$BUNDLE_SHELL" = "1" ]; then
+	log "Staging Cairn Native Shell ($SHELL_ELECTRON_DIR) ..."
+	mkdir -p "$PKG/opt/cairn/shell"
+	cp -a "$SHELL_ELECTRON_DIR/." "$PKG/opt/cairn/shell/"
+	[ -x "$PKG/opt/cairn/shell/electron" ] ||
+		die "staged Electron binary is missing or not executable: $PKG/opt/cairn/shell/electron"
+	rm -rf "$PKG/opt/cairn/shell/app"
+	mkdir -p "$PKG/opt/cairn/shell/app"
+	cp -a "$SHELL_DIR/dist/." "$PKG/opt/cairn/shell/app/"
+	for shell_req in main.cjs preload-ui.cjs package.json ui/topbar.html ui/topbar.js ui/overlay.html ui/overlay.js ui/themes.css ui/shared.css; do
+		[ -f "$PKG/opt/cairn/shell/app/$shell_req" ] ||
+			die "staged shell app file is missing: $PKG/opt/cairn/shell/app/$shell_req"
+	done
+	if [ "$SHELL_TRIM_LOCALES" = "1" ]; then
+		trim_locales_dir "$PKG/opt/cairn/shell/locales"
+	fi
+	SHELL_STRIPPED=0
+	if [ "$SHELL_STRIP" = "1" ] && [ -f "$PKG/opt/cairn/shell/electron" ]; then
+		if command -v strip >/dev/null 2>&1; then
+			before_size=$(du -sh "$PKG/opt/cairn/shell/electron" | cut -f1)
+			chmod u+w "$PKG/opt/cairn/shell/electron"
+			strip --strip-unneeded "$PKG/opt/cairn/shell/electron"
+			chmod 0755 "$PKG/opt/cairn/shell/electron"
+			after_size=$(du -sh "$PKG/opt/cairn/shell/electron" | cut -f1)
+			log "Stripped staged Electron binary ($before_size -> $after_size)"
+			SHELL_STRIPPED=1
+		else
+			log "notice: strip command not found; leaving staged Electron binary unstripped"
+		fi
+	fi
+	SHELL_ELECTRON_VER=
+	if [ -f "$PKG/opt/cairn/shell/version" ]; then
+		SHELL_ELECTRON_VER=$(tr -d '\r\n' <"$PKG/opt/cairn/shell/version")
+	fi
+	SHELL_VERSIONS=$(ELECTRON_RUN_AS_NODE=1 "$PKG/opt/cairn/shell/electron" -e \
+		'process.stdout.write((process.versions.electron||"")+"|"+(process.versions.chrome||""))' 2>/dev/null || true)
+	SHELL_RUNTIME_ELECTRON_VER=${SHELL_VERSIONS%%|*}
+	SHELL_CHROMIUM_VER=${SHELL_VERSIONS#*|}
+	if [ "$SHELL_CHROMIUM_VER" = "$SHELL_VERSIONS" ]; then
+		SHELL_CHROMIUM_VER=
+	fi
+	[ -n "$SHELL_ELECTRON_VER" ] || SHELL_ELECTRON_VER=${SHELL_RUNTIME_ELECTRON_VER:-unknown}
+	[ -n "$SHELL_CHROMIUM_VER" ] || SHELL_CHROMIUM_VER=unknown
+	SHELL_BUILD_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+	cat >"$PKG/opt/cairn/shell/BUILD_INFO" <<SHELL_BUILD_INFO
+electron_version=$SHELL_ELECTRON_VER
+chromium_version=$SHELL_CHROMIUM_VER
+build_timestamp=$SHELL_BUILD_TS
+trimmed_locales=$SHELL_TRIM_LOCALES
+stripped=$SHELL_STRIPPED
+SHELL_BUILD_INFO
+	chmod -R u+rwX,go+rX,go-w "$PKG/opt/cairn/shell"
+	chmod 0755 "$PKG/opt/cairn/shell/electron"
+	# Do not set SUID on chrome-sandbox inside .deb to avoid dpkg permission issues.
+	for shell_helper in chrome-sandbox chrome_crashpad_handler; do
+		if [ -f "$PKG/opt/cairn/shell/$shell_helper" ]; then
+			chmod 0755 "$PKG/opt/cairn/shell/$shell_helper"
+		fi
+	done
+	# Stage the abi/4.0 AppArmor profile outside /etc/apparmor.d so postinst
+	# installs it only on hosts that ship /etc/apparmor.d/abi/4.0 (Ubuntu 24.04+).
+	cat >"$PKG/opt/cairn/shell/apparmor-cairn" <<'APPARMOR'
+abi <abi/4.0>,
+include <tunables/global>
+
+profile cairn /opt/cairn/shell/electron flags=(unconfined) {
+  userns,
+
+  # Site-specific additions and overrides. See local/README for details.
+  include if exists <local/cairn>
+}
+APPARMOR
+	chmod 0644 "$PKG/opt/cairn/shell/apparmor-cairn"
+	SHELL_DESC_VER="$SHELL_ELECTRON_VER"
+fi
+BUNDLED_VER=
+if [ -n "$CHROME_SRC" ]; then
+	log "Staging Chromium ($CHROME_SRC) ..."
+	cp -a "$CHROME_SRC" "$PKG/opt/cairn/chrome"
+	[ -x "$PKG/opt/cairn/chrome/chrome" ] ||
+		die "staged Chromium binary is missing or not executable: $PKG/opt/cairn/chrome/chrome"
+	BUNDLED_VER=$("$PKG/opt/cairn/chrome/chrome" --version 2>/dev/null || true)
+	BUNDLED_VER=$(printf '%s' "$BUNDLED_VER" | tr -d '\r' | sed 's/[[:space:]]*$//')
+	if [ "$ALLOW_BUNDLED_CFT" != "1" ] &&
+		printf '%s' "$BUNDLED_VER" | grep -qi 'Chrome for Testing'; then
+		die "refusing to bundle Chrome for Testing ($BUNDLED_VER) because it displays a non-dismissible testing infobar; use open-source Chromium or set CAIRN_ALLOW_BUNDLED_CFT=1"
+	fi
+	if [ "$CHROMIUM_TRIM_LOCALES" = "1" ]; then
+		trim_locales_dir "$PKG/opt/cairn/chrome/locales"
+	fi
+	CHROME_STRIPPED=0
+	if [ "$CHROMIUM_STRIP" = "1" ] && [ -f "$PKG/opt/cairn/chrome/chrome" ]; then
+		if command -v strip >/dev/null 2>&1; then
+			before_size=$(du -sh "$PKG/opt/cairn/chrome/chrome" | cut -f1)
+			chmod u+w "$PKG/opt/cairn/chrome/chrome"
+			strip --strip-unneeded "$PKG/opt/cairn/chrome/chrome"
+			chmod 0755 "$PKG/opt/cairn/chrome/chrome"
+			after_size=$(du -sh "$PKG/opt/cairn/chrome/chrome" | cut -f1)
+			log "Stripped staged Chromium binary ($before_size -> $after_size)"
+			CHROME_STRIPPED=1
+		else
+			log "notice: strip command not found; leaving staged Chromium binary unstripped"
+		fi
+	fi
+	if [ -z "$CHROME_VERSION_LABEL" ]; then
+		CHROME_VERSION_LABEL=${BUNDLED_VER:-custom}
+	fi
+	cat >"$PKG/opt/cairn/chrome/BUILD_INFO" <<BUILD_INFO
+version=$CHROME_VERSION_LABEL
+revision=$CHROME_REV_LABEL
+detected_version=$BUNDLED_VER
+trimmed_locales=$CHROMIUM_TRIM_LOCALES
+stripped=$CHROME_STRIPPED
+BUILD_INFO
+	chmod -R u+rwX,go+rX,go-w "$PKG/opt/cairn/chrome"
+	chmod 0755 "$PKG/opt/cairn/chrome/chrome"
+fi
 cp "$ICON_SVG" "$PKG/usr/share/icons/hicolor/scalable/apps/cairn.svg"
 for icon_size in 128 256 512; do
 	cp "$ASSETS_DIR/cairn-${icon_size}.png" \
@@ -118,6 +465,15 @@ case "${1:-}" in
 	;;
 esac
 
+case "${1:-}" in
+open | theme)
+	if [ -x "$HOME_DIR/lib/out/bin/cairn-fast-open" ]; then
+		export CAIRN_NODE_BIN="$NODE_BIN" CAIRN_CLI_JS="$CLI"
+		exec "$HOME_DIR/lib/out/bin/cairn-fast-open" "$@"
+	fi
+	;;
+esac
+
 exec "$NODE_BIN" "$CLI" "$@"
 WRAPPER
 chmod 0755 "$PKG/usr/bin/cairn"
@@ -130,14 +486,23 @@ cat >"$PKG/usr/share/applications/cairn.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
 Name=Cairn
-Comment=Browser automation runtime for AI agents (ego-browser compatible)
+Comment=Linux-native AI agent browser runtime
 Exec=/usr/bin/cairn open %u
 Icon=cairn
 Terminal=false
 Categories=Network;WebBrowser;
 MimeType=x-scheme-handler/http;x-scheme-handler/https;
 StartupNotify=true
-StartupWMClass=Cairn
+StartupWMClass=cairn-shell
+Actions=new-window;chrome-engine;
+
+[Desktop Action new-window]
+Name=New Cairn Window
+Exec=/usr/bin/cairn open --new-window %u
+
+[Desktop Action chrome-engine]
+Name=Open in System Chrome
+Exec=/usr/bin/cairn open --engine=chrome %u
 DESKTOP
 chmod 0644 "$PKG/usr/share/applications/cairn.desktop" \
 	"$PKG/usr/share/icons/hicolor/scalable/apps/cairn.svg" \
@@ -170,11 +535,119 @@ License: MIT
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  SOFTWARE.
 COPYRIGHT
+if [ "$BUNDLE_SHELL" = "1" ]; then
+	cat >>"$PKG/usr/share/doc/cairn/copyright" <<'SHELL_COPYRIGHT'
+
+Files: opt/cairn/shell/*
+Copyright: Electron contributors, Castlabs GmbH, and The Chromium Authors
+License: MIT and BSD-3-Clause
+ See /opt/cairn/shell/LICENSE and /opt/cairn/shell/LICENSES.chromium.html
+ (when present) for the Electron and Chromium license notices.
+SHELL_COPYRIGHT
+fi
+if [ -n "$CHROME_SRC" ]; then
+	cat >>"$PKG/usr/share/doc/cairn/copyright" <<'CHROMIUM_COPYRIGHT'
+
+Files: opt/cairn/chrome/*
+Copyright: The Chromium Authors
+License: BSD-3-Clause
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions are
+ met:
+ .
+    * Redistributions of source code must retain the above copyright
+ notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above
+ copyright notice, this list of conditions and the following disclaimer
+ in the documentation and/or other materials provided with the
+ distribution.
+    * Neither the name of Google Inc. nor the names of its
+ contributors may be used to endorse or promote products derived from
+ this software without specific prior written permission.
+ .
+ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+ A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+ OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+ SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+ LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+ (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+CHROMIUM_COPYRIGHT
+fi
 gzip -9n -c "$PKG/usr/share/doc/cairn/copyright" \
 	>"$PKG/usr/share/doc/cairn/copyright.gz"
 
 INSTALLED_SIZE=$(du -sk "$PKG" | cut -f1)
-cat >"$PKG/DEBIAN/control" <<CONTROL
+GUI_DEPENDS="libc6 (>= 2.31), ca-certificates, libasound2t64 | libasound2, libatk1.0-0t64 | libatk1.0-0, libatk-bridge2.0-0t64 | libatk-bridge2.0-0, libcups2t64 | libcups2, libdbus-1-3, libdrm2, libexpat1, libgbm1, libglib2.0-0t64 | libglib2.0-0, libnspr4, libnss3, libpango-1.0-0, libcairo2, libx11-6, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2, libxcb1, xdg-utils, fonts-liberation | fonts-dejavu-core"
+if [ "$BUNDLE_SHELL" = "1" ] && [ -n "$CHROME_SRC" ]; then
+	BUNDLED_DESC_VER=${BUNDLED_VER:-Chromium $CHROMIUM_VERSION}
+	cat >"$PKG/DEBIAN/control" <<CONTROL
+Package: cairn
+Version: $VERSION
+Architecture: amd64
+Maintainer: tomato <tomatofrank99@gmail.com>
+Installed-Size: $INSTALLED_SIZE
+Section: utils
+Priority: optional
+Depends: $GUI_DEPENDS
+Homepage: https://github.com/tomato991/cairn-browser
+Description: Cairn, a Linux-native AI agent browser runtime and native desktop shell
+ cairn provides a Linux-native desktop browser shell and drives Chrome over
+ the Chrome DevTools Protocol for AI agents, exposing a compact snapshot/ref
+ workflow with task spaces and site skills.
+ .
+ This package bundles its own Node.js 22 runtime, the harness build, Cairn
+ Native Shell (Electron $SHELL_DESC_VER), and Chromium ($BUNDLED_DESC_VER)
+ under /opt/cairn, so it requires neither system Node.js nor a host browser.
+CONTROL
+elif [ "$BUNDLE_SHELL" = "1" ]; then
+	cat >"$PKG/DEBIAN/control" <<CONTROL
+Package: cairn
+Version: $VERSION
+Architecture: amd64
+Maintainer: tomato <tomatofrank99@gmail.com>
+Installed-Size: $INSTALLED_SIZE
+Section: utils
+Priority: optional
+Depends: $GUI_DEPENDS
+Recommends: google-chrome-stable | chromium
+Homepage: https://github.com/tomato991/cairn-browser
+Description: Cairn, a Linux-native AI agent browser runtime and native desktop shell
+ cairn provides a Linux-native desktop browser shell and drives Chrome over
+ the Chrome DevTools Protocol for AI agents, exposing a compact snapshot/ref
+ workflow with task spaces and site skills.
+ .
+ This package bundles its own Node.js 22 runtime, the harness build, and Cairn
+ Native Shell (Electron $SHELL_DESC_VER) under /opt/cairn, so desktop windows
+ work without system Node.js or a host browser. System Chrome or Chromium is
+ recommended for headless automation and --engine=chrome fallback.
+CONTROL
+elif [ -n "$CHROME_SRC" ]; then
+	BUNDLED_DESC_VER=${BUNDLED_VER:-Chromium $CHROMIUM_VERSION}
+	cat >"$PKG/DEBIAN/control" <<CONTROL
+Package: cairn
+Version: $VERSION
+Architecture: amd64
+Maintainer: tomato <tomatofrank99@gmail.com>
+Installed-Size: $INSTALLED_SIZE
+Section: utils
+Priority: optional
+Depends: $GUI_DEPENDS
+Homepage: https://github.com/tomato991/cairn-browser
+Description: Cairn, a Linux-native AI agent browser runtime and Chrome/CDP host
+ cairn drives Chrome over the Chrome DevTools Protocol for AI agents,
+ exposing a compact snapshot/ref workflow with task spaces and site skills.
+ .
+ This package bundles its own Node.js 22 runtime, the harness build, and
+ Chromium ($BUNDLED_DESC_VER) under /opt/cairn, so it requires neither
+ system Node.js nor a host Chrome/Chromium browser.
+CONTROL
+else
+	cat >"$PKG/DEBIAN/control" <<CONTROL
 Package: cairn
 Version: $VERSION
 Architecture: amd64
@@ -185,32 +658,51 @@ Priority: optional
 Depends: libc6 (>= 2.31), ca-certificates
 Recommends: google-chrome-stable | chromium
 Homepage: https://github.com/tomato991/cairn-browser
-Description: Cairn, a Linux Chrome/CDP host compatible with the ego-browser harness
+Description: Cairn, a Linux-native AI agent browser runtime and Chrome/CDP host
  cairn drives Chrome over the Chrome DevTools Protocol for AI agents,
  exposing a compact snapshot/ref workflow with task spaces and site skills.
- Install the cairn-ego-compat package to keep the ego-browser command name.
  .
  This package bundles its own Node.js 22 runtime and the harness build
  under /opt/cairn, so it does not depend on the system Node.js.
  Chrome or Chromium is required at runtime and is not bundled.
 CONTROL
+fi
 
 cat >"$PKG/DEBIAN/postinst" <<'POSTINST'
 #!/bin/sh
 set -e
 
-found=
-for name in google-chrome google-chrome-stable chromium chromium-browser; do
-	if command -v "$name" >/dev/null 2>&1; then
-		found=$name
-		break
-	fi
-done
+found_chrome=
+if [ -x /opt/cairn/chrome/chrome ]; then
+	found_chrome=/opt/cairn/chrome/chrome
+else
+	for name in google-chrome google-chrome-stable chromium chromium-browser; do
+		if command -v "$name" >/dev/null 2>&1; then
+			found_chrome=$name
+			break
+		fi
+	done
+fi
 
-if [ -z "$found" ]; then
-	printf '%s\n' \
-		"cairn: Chrome or Chromium was not found." \
-		"cairn: install google-chrome-stable (or chromium) before using it." >&2
+if [ -z "$found_chrome" ]; then
+	if [ -x /opt/cairn/shell/electron ]; then
+		printf '%s\n' \
+			"cairn: bundled Cairn Native Shell at /opt/cairn/shell/electron." \
+			"cairn: install google-chrome-stable (or chromium) if you use --engine=chrome or headless mode." >&2
+	else
+		printf '%s\n' \
+			"cairn: Chrome or Chromium was not found." \
+			"cairn: install google-chrome-stable (or chromium) before using it." >&2
+	fi
+fi
+
+if [ -f /opt/cairn/shell/apparmor-cairn ] && [ -f /etc/apparmor.d/abi/4.0 ]; then
+	mkdir -p /etc/apparmor.d
+	cp /opt/cairn/shell/apparmor-cairn /etc/apparmor.d/cairn
+	chmod 0644 /etc/apparmor.d/cairn
+	if command -v apparmor_parser >/dev/null 2>&1; then
+		apparmor_parser -r -T -W /etc/apparmor.d/cairn >/dev/null 2>&1 || true
+	fi
 fi
 
 if command -v update-desktop-database >/dev/null 2>&1; then
@@ -239,9 +731,29 @@ cat >"$PKG/DEBIAN/postrm" <<'POSTRM'
 #!/bin/sh
 set -e
 
+case "${1:-}" in
+remove | purge)
+	if [ -f /etc/apparmor.d/cairn ]; then
+		if command -v apparmor_parser >/dev/null 2>&1; then
+			apparmor_parser -R /etc/apparmor.d/cairn >/dev/null 2>&1 || true
+		fi
+		rm -f /etc/apparmor.d/cairn
+	fi
+	;;
+esac
+
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 	gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
 fi
+if [ -f /opt/cairn/shell/apparmor-cairn ] && [ -f /etc/apparmor.d/abi/4.0 ]; then
+	mkdir -p /etc/apparmor.d
+	cp /opt/cairn/shell/apparmor-cairn /etc/apparmor.d/cairn
+	chmod 0644 /etc/apparmor.d/cairn
+	if command -v apparmor_parser >/dev/null 2>&1; then
+		apparmor_parser -r -T -W /etc/apparmor.d/cairn >/dev/null 2>&1 || true
+	fi
+fi
+
 if command -v update-desktop-database >/dev/null 2>&1; then
 	update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
 fi
@@ -251,10 +763,15 @@ POSTRM
 chmod 0755 "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/prerm" "$PKG/DEBIAN/postrm"
 
 mkdir -p "$(dirname "$OUT")"
-dpkg-deb --build --root-owner-group "$PKG" "$OUT" >/dev/null
-log "Built $OUT ($(du -h "$OUT" | cut -f1))"
+if [ "$BUNDLE_SHELL" = "1" ] || [ -n "$CHROME_SRC" ]; then
+	dpkg-deb -Zxz -z"$DEB_ZLEVEL" --build --root-owner-group "$PKG" "$OUT" >/dev/null
+else
+	dpkg-deb --build --root-owner-group "$PKG" "$OUT" >/dev/null
+fi
+deb_bytes=$(wc -c <"$OUT" | tr -d '[:space:]')
+log "Built $OUT ($(du -h "$OUT" | cut -f1), ${deb_bytes} bytes; shell=${BUNDLE_SHELL}, chrome=${BUNDLE_CHROME})"
 
-if [ "$COMPAT_ALIAS" != "1" ]; then
+if [ "$COMPAT_ALIAS" != "1" ] && [ "$BUILD_COMPAT" = "1" ]; then
 	COMPAT_PKG="$WORK/compat-pkg"
 	mkdir -p "$COMPAT_PKG/usr/bin" \
 		"$COMPAT_PKG/usr/share/doc/cairn-ego-compat" \

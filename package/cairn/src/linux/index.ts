@@ -51,6 +51,7 @@ export type HomeTelemetry = {
   chrome?: string;
   sessions?: number;
   uptime?: string;
+  shell?: "app";
 };
 
 function homeQuery(telemetry: HomeTelemetry): string {
@@ -62,7 +63,23 @@ function homeQuery(telemetry: HomeTelemetry): string {
     params.set("sessions", String(telemetry.sessions));
   const uptime = telemetry.uptime?.trim();
   if (uptime) params.set("uptime", uptime);
+  if (telemetry.shell) params.set("shell", telemetry.shell);
   return `?${params.toString()}`;
+}
+
+export type OpenMode = "auto" | "app" | "browser";
+
+/** Resolve window presentation mode: CAIRN_OPEN_MODE > EGO_OPEN_MODE > "auto". */
+export function resolveOpenMode(
+  env: NodeJS.ProcessEnv = process.env,
+): OpenMode {
+  const raw = (
+    env.CAIRN_OPEN_MODE?.trim() ||
+    env.EGO_OPEN_MODE?.trim() ||
+    "auto"
+  ).toLowerCase();
+  if (raw === "app" || raw === "browser") return raw;
+  return "auto";
 }
 
 /**
@@ -140,6 +157,15 @@ function isHomeOrBlankTab(url: unknown, home: string | undefined): boolean {
   );
 }
 
+function isUnknownMethodError(error: unknown): boolean {
+  const err = error as { error_code?: string; message?: string } | undefined;
+  if (err?.error_code === "EGO_UNKNOWN_METHOD") return true;
+  return (
+    err?.error_code === "EGO_INVALID_ARGUMENT" &&
+    /Unsupported Linux host operation/i.test(String(err?.message ?? ""))
+  );
+}
+
 /**
  * Open a URL in a Chrome window that outlives this CLI round. The task space is
  * reused by name so repeated menu clicks share one browser context.
@@ -148,16 +174,48 @@ export async function openLinuxWindow(
   url?: string,
   connect: () => Promise<LinuxClient> = connectHost,
   env: NodeJS.ProcessEnv = process.env,
+  options: { newWindow?: boolean; engine?: "native" | "chrome" } = {},
 ): Promise<{ url: string; headless: boolean }> {
-  const client = await connect();
+  const effectiveEnv = options.engine
+    ? { ...env, CAIRN_SHELL: options.engine }
+    : env;
+  const client = await (connect === connectHost
+    ? connectHost(true, effectiveEnv)
+    : connect());
   try {
     // `CAIRN_THEME=light cairn open` is the screenshot/CI entry point: make an
     // already-running host match the requested shell before opening the tab.
-    const requested = environmentTheme(env);
+    const requested = environmentTheme(effectiveEnv);
     let resolved: ResolvedTheme = resolveTheme(
-      requested ?? preferredThemeMode(env),
-      env,
+      requested ?? preferredThemeMode(effectiveEnv),
+      effectiveEnv,
     );
+    try {
+      const opened = await client.call("openWindow", null, [
+        {
+          url: url?.trim() || undefined,
+          newWindow: Boolean(options.newWindow),
+          mode: resolveOpenMode(effectiveEnv),
+          homeDisabled:
+            effectiveEnv.CAIRN_HOME === "0" || effectiveEnv.EGO_HOME === "0",
+          iconDisabled: effectiveEnv.CAIRN_WINDOW_ICON === "0",
+          display: effectiveEnv.DISPLAY,
+          startupId: effectiveEnv.DESKTOP_STARTUP_ID,
+          ...(requested
+            ? { themeRequested: requested, theme: resolved }
+            : { theme: resolved }),
+        },
+      ]);
+      if (opened && typeof opened.url === "string") {
+        return {
+          url: opened.url,
+          headless: Boolean(opened.headless ?? client.headless),
+        };
+      }
+    } catch (error: any) {
+      if (!isUnknownMethodError(error)) throw error;
+    }
+
     if (requested) {
       const applied = await client.call("setTheme", null, [requested]);
       if (isResolvedTheme(applied?.resolved)) resolved = applied.resolved;
@@ -186,7 +244,7 @@ export async function openLinuxWindow(
       try {
         space = await client.call("createTaskSpace", null, [
           "Cairn",
-          { isolation: "shared" },
+          { isolation: "shared", deferInitialTab: true },
         ]);
         created = true;
         if (legacy) {
@@ -212,6 +270,8 @@ export async function openLinuxWindow(
         }
       }
     }
+    const mode = resolveOpenMode(env);
+    const useAppShell = !client.headless && mode === "app";
     let target: string;
     if (url?.trim()) target = openTargetUrl(url);
     else if (homeUrl(env)) {
@@ -224,9 +284,20 @@ export async function openLinuxWindow(
         uptime: client.startedAt
           ? formatUptime(Date.now() - client.startedAt)
           : undefined,
+        shell: useAppShell ? "app" : undefined,
       });
     } else target = "about:blank";
-    const tab = await client.call("createTab", space.id, [target]);
+    let tab: { targetId?: string } | undefined;
+    if (useAppShell) {
+      try {
+        tab = await client.call("openAppWindow", space.id, [target]);
+      } catch (error: any) {
+        if (error?.error_code !== "EGO_INVALID_ARGUMENT") throw error;
+        tab = await client.call("createTab", space.id, [target]);
+      }
+    } else {
+      tab = await client.call("createTab", space.id, [target]);
+    }
     setWindowIcon(Boolean(client.headless), env);
     if (created) {
       // A fresh space comes with a placeholder tab; close it so the menu opens
@@ -405,11 +476,13 @@ export async function installEgoLinux(): Promise<void> {
     claimTaskSpace: [1, 2],
     createTab: [1, 1],
     listTabs: [0, 0],
-    closeTaskSpace: [0, 0],
-    completeTaskSpace: [0, 0],
+    closeTaskSpace: [0, 1],
+    completeTaskSpace: [0, 1],
     checkTaskSpaceCompletion: [0, 0],
-    handOffTaskSpace: [0, 0],
+    handOffTaskSpace: [0, 1],
+    waitForHandoff: [0, 1],
     takeOverTaskSpace: [0, 0],
+    spaceAuthSave: [0, 0],
     snapshot: [0, 1],
     dialogs: [0, 0],
     downloadInfo: [0, 0],

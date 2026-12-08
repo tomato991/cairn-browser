@@ -93,9 +93,10 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
   },
   {
     name: "taskSpace",
-    signature: "await taskSpace(nameOrId, { profileId? })",
+    signature:
+      "await taskSpace(nameOrId, { profileId?, isolation?, cookieBundleId?, quota?, persistAuth? })",
     summary:
-      "Reuse or create an Agent-owned task space; a name held by a user-owned space fails with EGO_TASK_SPACE_NAME_IN_USE. A new space starts with managed Page p1, and profileId applies only when creating it.",
+      "Reuse or create an Agent-owned task space; a name held by a user-owned space fails with EGO_TASK_SPACE_NAME_IN_USE. A new space starts with managed Page p1, and creation options apply only when creating it (persistAuth also reuses a matching existing space).",
     options: {
       profileId: option(
         "nonEmptyString",
@@ -113,6 +114,10 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
       quota: option(
         "quota",
         "Lower per-space limits: tabs, memoryBytes, downloadBytes, taskMs, idleMs.",
+      ),
+      persistAuth: option(
+        "booleanOrString",
+        "Persist and restore encrypted auth state across rounds (true uses the space name, or pass a slot key; defaults to false).",
       ),
     },
   },
@@ -183,9 +188,14 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
   },
   {
     name: "TaskSpace.waitForControl",
-    signature: "await task.waitForControl({ interval?, timeout? })",
-    summary: "Wait for Agent control without taking it from the user.",
+    signature: "await task.waitForControl({ timeoutMs?, interval?, timeout? })",
+    summary:
+      "Wait for Agent control without taking it from the user; resolves { resumed, resolution, url?, elapsedMs }.",
     options: {
+      timeoutMs: option(
+        "positiveMilliseconds",
+        "Maximum wait duration in milliseconds.",
+      ),
       interval: option(
         "positiveMilliseconds",
         "Polling interval in milliseconds.",
@@ -195,8 +205,22 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
   },
   {
     name: "TaskSpace.handOff",
-    signature: "await task.handOff()",
+    signature: "await task.handOff({ reason?, actionLabel?, timeoutMs? })",
     summary: "Give control of this space to the user.",
+    options: {
+      reason: option(
+        "nonEmptyString",
+        "Short reason displayed in the in-page handoff bar.",
+      ),
+      actionLabel: option(
+        "nonEmptyString",
+        "Label for the hand-back button in the in-page handoff bar.",
+      ),
+      timeoutMs: option(
+        "positiveMilliseconds",
+        "Optional handoff countdown hint in milliseconds.",
+      ),
+    },
   },
   {
     name: "TaskSpace.finish",

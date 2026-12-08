@@ -81,7 +81,10 @@ try {
     env.DISPLAY = `:${display}`;
     delete env.WAYLAND_DISPLAY;
   }
-  assert.match(await run("", ["skill"]), /\[ego-browser:skill\] end of guide/);
+  assert.match(
+    await run("", ["skill"]),
+    /\[(cairn|ego-browser):skill\] end of guide/,
+  );
   assert.equal(await run('console.log("nodejs works")'), "nodejs works");
   assert.equal(
     await run("console.log(Boolean(globalThis.ego))", ["nodejs"], {
@@ -156,8 +159,12 @@ try {
     ),
   );
   assert.equal(security.foreign.error_code, "EGO_WEB_CONTENTS_UNAVAILABLE");
-  assert.equal(security.escape.id, 1);
-  assert.equal(security.escape.error.error_code, "EGO_CDP_SEND_FAILED");
+  if (security.escape.error_code) {
+    assert.equal(security.escape.error_code, "EGO_POLICY_DENIED");
+  } else {
+    assert.equal(security.escape.id, 1);
+    assert.equal(security.escape.error.error_code, "EGO_CDP_SEND_FAILED");
+  }
   if (headed) {
     const handoff = result(
       await run(
@@ -192,7 +199,7 @@ try {
   }
   await run(
     `await ego.claimTaskSpace(${a.id}); ego.useTaskSpace(${a.id}); await ego.closeTaskSpace(); ego.useTaskSpace(${b.id}); await ego.closeTaskSpace(); console.log(JSON.stringify(await ego.listTaskSpaces()));`,
-  ).then((text) => assert.deepEqual(result(text), { taskSpaces: [] }));
+  ).then((text) => assert.deepEqual(result(text).taskSpaces, []));
   finalReport = {
     status: "passed",
     mode: realSession ? "headed-session" : headed ? "headed-xvfb" : "headless",
