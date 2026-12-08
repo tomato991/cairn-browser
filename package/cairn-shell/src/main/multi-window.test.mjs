@@ -462,3 +462,31 @@ test("TabViewManager skips appendHistory for bundled home URLs while recording u
   assert.deepEqual(histCalls.map((c) => c.url), [userFileUrl, webUrl]);
   for (const w of wm.getAllWindows()) w.win.close();
 });
+
+test("Omnibox overlay skips overlayView focus on open and avoids stealing topbar focus on close while preserving menu focus", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-mw-omnibox-"));
+  tempDirs.push(dir);
+  const { wmMod, tvMod } = await buildMultiWindowHarness(dir);
+  const { wm, tm } = createManagers(wmMod, tvMod, dir);
+
+  const tab = tm.newTabFromUi("https://example.com");
+  const m = wm.getWindow(tab.windowId);
+  const tabFocusBefore = tab.view.webContents.focusCalls;
+
+  tm.openOverlay("omnibox", { x: 100, y: 8, width: 520, height: 34 }, tab.windowId);
+  assert.equal(tm.getActiveOverlay(tab.windowId), "omnibox");
+  assert.ok(m.overlayView);
+  assert.equal(m.overlayView.webContents.focusCalls, 0);
+
+  tm.closeOverlay(tab.windowId);
+  assert.equal(tm.getActiveOverlay(tab.windowId), "none");
+  assert.equal(tab.view.webContents.focusCalls, tabFocusBefore);
+
+  tm.openOverlay("menu", { x: 10, y: 10, width: 20, height: 20 }, tab.windowId);
+  assert.equal(m.overlayView.webContents.focusCalls, 1);
+
+  tm.closeOverlay(tab.windowId);
+  assert.equal(tab.view.webContents.focusCalls, tabFocusBefore + 1);
+
+  for (const w of wm.getAllWindows()) w.win.close();
+});

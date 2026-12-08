@@ -1,0 +1,354 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { afterEach, test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { ShellPersistence } from "../../dist/lib/persistence.mjs";
+import { resolvePartition } from "../../dist/lib/types.mjs";
+
+const testDir = dirname(fileURLToPath(import.meta.url));
+const pkgRoot = dirname(dirname(testDir));
+const tempDirs = [];
+
+async function loadEsbuild() {
+  for (const p of [
+    resolve(pkgRoot, "..", "cairn", "node_modules", "esbuild", "lib", "main.js"),
+    resolve(pkgRoot, "node_modules", "esbuild", "lib", "main.js"),
+  ]) {
+    if (existsSync(p)) return await import(pathToFileURL(p).href);
+  }
+  return await import("esbuild");
+}
+
+async function buildSessionHarness(dir) {
+  const esbuild = await loadEsbuild();
+  const stubFile = join(dir, "electron-stub.mjs");
+  await writeFile(
+    stubFile,
+    `
+      import { EventEmitter } from "node:events";
+      let nextWcId = 1;
+      let nextWinId = 1;
+      export const createdViews = [];
+      export const partitionCalls = [];
+      export const screenWorkArea = { x: 0, y: 0, width: 1920, height: 1040 };
+      export class WebContentsView {
+        constructor(opts = {}) {
+          const emitter = new EventEmitter();
+          this.opts = opts;
+          this.boundsCalls = [];
+          this.webContents = Object.assign(emitter, {
+            id: nextWcId++,
+            loadedUrls: [],
+            sent: [],
+            zoomFactor: 1,
+            muted: false,
+            destroyed: false,
+            isDestroyed() { return this.destroyed; },
+            loadURL(u) { this.loadedUrls.push(u); return Promise.resolve(); },
+            send(ch, data) { this.sent.push({ ch, data }); },
+            focus() {},
+            reload() {},
+            stop() {},
+            print() {},
+            openDevTools() {},
+            findInPage() {},
+            stopFindInPage() {},
+            setAudioMuted(v) { this.muted = v; },
+            setZoomFactor(v) { this.zoomFactor = v; },
+            executeJavaScript() { return Promise.resolve(); },
+            getURL() { return this.loadedUrls.at(-1) || ""; },
+            getTitle() { return "Restored Page"; },
+            getZoomFactor() { return this.zoomFactor; },
+            navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+            setWindowOpenHandler() {},
+            close() { this.destroyed = true; this.emit("destroyed"); },
+          });
+          createdViews.push(this);
+        }
+        setBackgroundColor() {}
+        setBounds(r) { this.boundsCalls.push(r); }
+      }
+      export class BaseWindow extends EventEmitter {
+        constructor(opts) {
+          super();
+          this.id = nextWinId++;
+          this.opts = opts;
+          this.bounds = {
+            x: typeof opts.x === "number" ? opts.x : 100,
+            y: typeof opts.y === "number" ? opts.y : 100,
+            width: opts.width ?? 1440,
+            height: opts.height ?? 900,
+          };
+          this.maximized = false;
+          this.fullscreen = false;
+          this.children = [];
+          this.destroyed = false;
+          this.contentView = {
+            addChildView: (v) => { if (!this.children.includes(v)) this.children.push(v); },
+            removeChildView: (v) => { this.children = this.children.filter((x) => x !== v); },
+          };
+        }
+        getBounds() { return { ...this.bounds }; }
+        getNormalBounds() { return { ...this.bounds }; }
+        getContentSize() { return [this.bounds.width, this.bounds.height]; }
+        isDestroyed() { return this.destroyed; }
+        isMaximized() { return this.maximized; }
+        isFullScreen() { return this.fullscreen; }
+        setFullScreen(v) { this.fullscreen = v; }
+        setBackgroundColor() {}
+        minimize() {} maximize() { this.maximized = true; } unmaximize() { this.maximized = false; }
+        close() {
+          if (this.destroyed) return;
+          this.emit("close");
+          this.destroyed = true;
+          this.emit("closed");
+        }
+        show() {} restore() {} focus() { this.emit("focus"); } isMinimized() { return false; }
+      }
+      export const screen = {
+        getDisplayMatching: () => ({ workArea: { ...screenWorkArea } }),
+        getPrimaryDisplay: () => ({ workArea: { ...screenWorkArea } }),
+      };
+      export const nativeImage = { createFromPath: () => ({ isEmpty: () => true }) };
+      export const session = {
+        fromPartition: (p) => {
+          partitionCalls.push(p);
+          return {
+            setUserAgent() {},
+            on() {},
+            clearStorageData: () => Promise.resolve(),
+            clearCache: () => Promise.resolve(),
+          };
+        },
+      };
+      export const Menu = { buildFromTemplate: () => ({ popup() {} }) };
+      export const clipboard = { writeText() {} };
+    `,
+    "utf8",
+  );
+
+  const stubUrl = pathToFileURL(stubFile).href;
+  const stubPlugin = {
+    name: "stub-electron-session",
+    setup(build) {
+      build.onResolve({ filter: /^electron$/ }, () => ({ path: stubUrl, external: true }));
+    },
+  };
+
+  const wmOut = join(dir, "wm.mjs");
+  const tvOut = join(dir, "tv.mjs");
+  await Promise.all([
+    esbuild.build({
+      entryPoints: [join(pkgRoot, "src", "main", "window-manager.ts")],
+      outfile: wmOut, bundle: true, platform: "node", format: "esm", plugins: [stubPlugin], logLevel: "silent",
+    }),
+    esbuild.build({
+      entryPoints: [join(pkgRoot, "src", "main", "tab-views.ts")],
+      outfile: tvOut, bundle: true, platform: "node", format: "esm", plugins: [stubPlugin], logLevel: "silent",
+    }),
+  ]);
+  const [wmMod, tvMod, electronStub] = await Promise.all([
+    import(pathToFileURL(wmOut).href),
+    import(pathToFileURL(tvOut).href),
+    import(stubUrl),
+  ]);
+  return { wmMod, tvMod, electronStub };
+}
+
+function createManagers(wmMod, tvMod, dir, opts = {}) {
+  const store = new ShellPersistence(dir);
+  let tm;
+  const makeState = (windowId) => ({
+    version: "1.8.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+    windowId, activeSpaceId: tm.getActiveSpaceId(windowId), activeTabId: tm.getActiveTabId(windowId),
+    activeOverlay: tm.getActiveOverlay(windowId), overlayAnchor: tm.getOverlayAnchor(windowId),
+    windowMaximized: wm.isWindowMaximized(windowId), fullscreen: wm.isWindowFullscreen(windowId),
+    canReopenClosedTab: store.canReopenClosedTab(), spaces: tm.getSpacesSummary(), tabs: tm.getTabsSummary(windowId),
+    downloads: [], bookmarks: store.getBookmarks(), findState: tm.getFindState(windowId),
+  });
+  let stateDirty = false;
+  const emitState = () => {
+    if (stateDirty) return;
+    stateDirty = true;
+    queueMicrotask(() => { stateDirty = false; wm.broadcastState((id) => makeState(id)); });
+  };
+  const wm = new wmMod.WindowManager({
+    preloadPath: join(pkgRoot, "dist", "preload-ui.cjs"),
+    appPath: pkgRoot,
+    getInitialTheme: () => "dark",
+    getState: (windowId) => makeState(windowId),
+    onWindowClosed: (id) => tm.handleWindowClosed(id),
+    onWindowClosing: (_id, remainingBeforeClose) => { if (remainingBeforeClose <= 1) void tm.beginQuitAndSaveSession(); },
+    onWindowStateChanged: emitState,
+    onWindowBoundsChanged: () => tm.scheduleSessionSave(),
+    onWindowFocused: (id) => tm.handleWindowFocused(id),
+  });
+  tm = new tvMod.TabViewManager({
+    windowManager: wm,
+    persistence: store,
+    downloads: { attachToSession() {} },
+    getHomeUrl: () => "file:///opt/cairn/assets/home.html",
+    getUserAgent: () => "Mozilla/5.0",
+    emitState,
+    emitEvent: () => {},
+    sessionPersistenceEnabled: opts.sessionPersistenceEnabled,
+  });
+  return { wm, tm, store };
+}
+
+afterEach(async () => {
+  while (tempDirs.length > 0) await rm(tempDirs.pop(), { recursive: true, force: true });
+});
+
+test("restoreSession materializes only active tab per window and lazily loads inactive tabs on activateTab", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-sr-lazy-"));
+  tempDirs.push(dir);
+  const { wmMod, tvMod, electronStub } = await buildSessionHarness(dir);
+  const { wm, tm, store } = createManagers(wmMod, tvMod, dir);
+
+  await store.toggleBookmark("https://w1-lazy-profile.example", "Bookmarked Lazy");
+  const w1Tabs = [
+    { url: "https://w1-0.example", title: "W1-0", spaceId: "default", spaceName: "Default", isolation: "shared" },
+    { url: "https://w1-lazy-profile.example", title: "Bookmarked Lazy", spaceId: "work", spaceName: "Work", isolation: "profile", profileId: "work-prof", zoomFactor: 1.5 },
+    { url: "https://w1-active.example", title: "W1-Active", spaceId: "default", spaceName: "Default", isolation: "shared" },
+    { url: "https://w1-3.example", title: "W1-3", spaceId: "default", spaceName: "Default", isolation: "shared" },
+    { url: "https://w1-4.example", title: "W1-4", spaceId: "work", spaceName: "Work", isolation: "profile", profileId: "work-prof" },
+  ];
+  const w2Tabs = [
+    { url: "https://w2-0.example", title: "W2-0", spaceId: "default", spaceName: "Default", isolation: "shared" },
+    { url: "https://w2-1.example", title: "W2-1", spaceId: "default", spaceName: "Default", isolation: "shared" },
+    { url: "https://w2-2.example", title: "W2-2", spaceId: "default", spaceName: "Default", isolation: "shared" },
+    { url: "https://w2-active.example", title: "W2-Active", spaceId: "work", spaceName: "Work", isolation: "profile", profileId: "work-prof" },
+    { url: "https://w2-4.example", title: "W2-4", spaceId: "default", spaceName: "Default", isolation: "shared" },
+  ];
+  await store.saveSession({
+    version: 1,
+    savedAt: Date.now(),
+    activeWindowIndex: 0,
+    windows: [
+      { bounds: { x: 40, y: 60, width: 1200, height: 800 }, maximized: false, activeSpaceId: "default", activeTabIndex: 2, tabs: w1Tabs },
+      { bounds: { x: 5000, y: 4000, width: 2400, height: 1800 }, maximized: true, activeSpaceId: "work", activeTabIndex: 3, tabs: w2Tabs },
+    ],
+  });
+
+  const loaded = store.loadSessionSync();
+  assert.ok(loaded);
+  assert.equal(tm.restoreSession(loaded), true);
+  assert.equal(wm.getWindowCount(), 2);
+
+  // 2 topbar views + 2 active tab views = 4 total WebContentsViews (8 inactive tabs remain unmaterialized).
+  const tabViewsAtBoot = electronStub.createdViews.filter((v) => !v.opts?.webPreferences?.preload);
+  assert.equal(tabViewsAtBoot.length, 2);
+  assert.deepEqual(
+    tabViewsAtBoot.map((v) => v.webContents.loadedUrls[0]).sort(),
+    ["https://w1-active.example", "https://w2-active.example"],
+  );
+
+  // Restored window 1 bounds and clamped window 2 bounds + maximized state.
+  const wins = wm.getAllWindows();
+  assert.deepEqual(wins[0].win.getBounds(), { x: 40, y: 60, width: 1200, height: 800 });
+  assert.equal(wm.isWindowMaximized(wins[1].windowId), true);
+  const clamped = wins[1].win.getBounds();
+  assert.equal(clamped.width <= 1920 && clamped.height <= 1040, true);
+  assert.equal(clamped.x >= 0 && clamped.x + clamped.width <= 1920, true);
+  assert.equal(clamped.y >= 0 && clamped.y + clamped.height <= 1040, true);
+
+  // All 10 tabs are projected in TabSummary; inactive tabs show loading:false and preserve bookmarked status.
+  const allSummaries = tm.getTabsSummary(wins[0].windowId);
+  assert.equal(allSummaries.length, 10);
+  const lazyProfileSummary = allSummaries.find((t) => t.url === "https://w1-lazy-profile.example");
+  assert.ok(lazyProfileSummary);
+  assert.equal(lazyProfileSummary.loading, false);
+  assert.equal(lazyProfileSummary.active, false);
+  assert.equal(lazyProfileSummary.bookmarked, true);
+
+  // Activating the lazy profile tab materializes exactly 1 new WebContentsView with the profile partition.
+  const act1 = tm.activateTab({ tabId: lazyProfileSummary.tabId }, true);
+  assert.equal(act1.activated, true);
+  const tabViewsAfterFirstActivate = electronStub.createdViews.filter((v) => !v.opts?.webPreferences?.preload);
+  assert.equal(tabViewsAfterFirstActivate.length, 3);
+  const materializedView = tabViewsAfterFirstActivate[2];
+  assert.equal(materializedView.opts.webPreferences.partition, resolvePartition("work", "profile", "work-prof"));
+  assert.deepEqual(materializedView.webContents.loadedUrls, ["https://w1-lazy-profile.example"]);
+  assert.equal(materializedView.webContents.zoomFactor, 1.5);
+
+  // Re-activating the same tab reuses the materialized view without creating another or reloading.
+  tm.activateTab({ tabId: lazyProfileSummary.tabId }, false);
+  assert.equal(electronStub.createdViews.filter((v) => !v.opts?.webPreferences?.preload).length, 3);
+  assert.equal(materializedView.webContents.loadedUrls.length, 1);
+
+  for (const w of wm.getAllWindows()) w.win.close();
+});
+
+test("quitting latch and runtime ephemeral filter preserve shared/profile tabs across clean shutdown", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-sr-quit-"));
+  tempDirs.push(dir);
+  const { wmMod, tvMod } = await buildSessionHarness(dir);
+  const { wm, tm, store } = createManagers(wmMod, tvMod, dir);
+
+  tm.newTabFromUi("https://shared-keep.example", "default");
+  tm.openTab({ url: "https://profile-keep.example", spaceId: "work", spaceName: "Work", isolation: "profile", profileId: "p1" });
+  const ephSpace = tm.newIsolatedSpace();
+  tm.navigate("https://secret-ephemeral.example");
+  assert.equal(ephSpace.isolation, "ephemeral");
+
+  await tm.beginQuitAndSaveSession();
+  await store.flush();
+
+  // Simulate window teardown after quit latch; saved session must NOT be overwritten with empty windows.
+  for (const w of wm.getAllWindows()) w.win.close();
+  await store.flush();
+
+  const fileStat = await stat(store.sessionPath);
+  assert.equal(fileStat.mode & 0o777, 0o600);
+  const raw = await readFile(store.sessionPath, "utf8");
+  assert.equal(raw.includes("secret-ephemeral.example"), false);
+  assert.equal(raw.includes("ephemeral"), false);
+
+  const restored = store.loadSessionSync();
+  assert.ok(restored);
+  assert.equal(restored.windows.length, 1);
+  assert.deepEqual(
+    restored.windows[0].tabs.map((t) => t.url),
+    ["https://shared-keep.example", "https://profile-keep.example"],
+  );
+});
+
+test("sessionPersistenceEnabled:false preserves pre-existing session.json and shell-app gates restore/exit", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-sr-optout-"));
+  tempDirs.push(dir);
+  const { wmMod, tvMod } = await buildSessionHarness(dir);
+  const { wm, tm, store } = createManagers(wmMod, tvMod, dir, { sessionPersistenceEnabled: false });
+
+  const existingPayload = JSON.stringify({
+    version: 1,
+    savedAt: 1700000000000,
+    activeWindowIndex: 0,
+    windows: [{
+      maximized: false,
+      activeSpaceId: "default",
+      activeTabIndex: 0,
+      tabs: [{ url: "https://preserved.example", title: "Preserved", spaceId: "default", spaceName: "Default", isolation: "shared" }],
+    }],
+  });
+  await mkdir(dirname(store.sessionPath), { recursive: true });
+  await writeFile(store.sessionPath, existingPayload, { mode: 0o600 });
+
+  tm.newTabFromUi("https://transient-agent.example", "default");
+  tm.scheduleSessionSave();
+  await tm.beginQuitAndSaveSession();
+  await store.flush();
+  for (const w of wm.getAllWindows()) w.win.close();
+
+  const afterRaw = await readFile(store.sessionPath, "utf8");
+  assert.equal(afterRaw, existingPayload);
+
+  const shellSrc = await readFile(join(pkgRoot, "src", "main", "shell-app.ts"), "utf8");
+  assert.match(shellSrc, /CAIRN_SESSION_RESTORE\s*!==\s*"0"\s*&&\s*!sockPath\s*&&\s*!bootUrl/);
+  assert.match(shellSrc, /beginQuitAndSaveSession\(\)/);
+  assert.match(shellSrc, /QUIT_FLUSH_CAP_MS\s*=\s*500/);
+  assert.match(shellSrc, /app\.exit\(0\)/);
+});

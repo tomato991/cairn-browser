@@ -140,3 +140,136 @@ test("theme preference file writes and reads atomically with 0600 mode", async (
   const mode = (await stat(join(stateDir, "theme.json"))).mode & 0o777;
   assert.equal(mode, 0o600);
 });
+
+test("session persistence enforces 0600 mode and double-gated ephemeral/internal URL allowlist", async () => {
+  const stateDir = await makeTempStateDir();
+  const store = new ShellPersistence(stateDir);
+
+  await store.saveSession({
+    version: 1,
+    savedAt: 1700000000000,
+    activeWindowIndex: 1,
+    windows: [
+      {
+        bounds: { x: 10, y: 20, width: 1200, height: 800 },
+        maximized: false,
+        activeSpaceId: "ephemeral-only",
+        activeTabIndex: 0,
+        tabs: [
+          {
+            url: "https://secret.example",
+            title: "Secret",
+            spaceId: "ephemeral-only",
+            spaceName: "Isolated 1",
+            isolation: "ephemeral",
+          },
+          {
+            url: "about:blank",
+            title: "Blank",
+            spaceId: "default",
+            spaceName: "Default",
+            isolation: "shared",
+          },
+        ],
+      },
+      {
+        bounds: { x: 100, y: 120, width: 1280, height: 860 },
+        maximized: true,
+        activeSpaceId: "work",
+        activeTabIndex: 2,
+        tabs: [
+          {
+            url: "cairn-ui://shell/topbar.html",
+            title: "Topbar",
+            spaceId: "default",
+            spaceName: "Default",
+            isolation: "shared",
+          },
+          {
+            url: "about:blank#__cairn_corr=abc",
+            title: "Corr",
+            spaceId: "default",
+            spaceName: "Default",
+            isolation: "shared",
+          },
+          {
+            url: "https://docs.example.com/guide",
+            title: "Docs Guide",
+            spaceId: "work",
+            spaceName: "Work",
+            isolation: "profile",
+            profileId: "work-1",
+            zoomFactor: 1.25,
+          },
+          {
+            url: "https://ephemeral-tab.example",
+            title: "Ephemeral",
+            spaceId: "iso",
+            spaceName: "Iso",
+            isolation: "ephemeral",
+          },
+          {
+            url: "https://news.example.com",
+            title: "News",
+            spaceId: "default",
+            spaceName: "Default",
+            isolation: "shared",
+          },
+        ],
+      },
+    ],
+  });
+
+  const sessionStat = await stat(store.sessionPath);
+  assert.equal(sessionStat.mode & 0o777, 0o600);
+
+  const rawText = await readFile(store.sessionPath, "utf8");
+  assert.equal(rawText.includes("ephemeral"), false);
+  assert.equal(rawText.includes("about:blank"), false);
+  assert.equal(rawText.includes("cairn-ui://"), false);
+  assert.equal(rawText.includes("secret.example"), false);
+
+  const parsedRaw = JSON.parse(rawText);
+  assert.equal(parsedRaw.windows.length, 1);
+  assert.equal(parsedRaw.activeWindowIndex, 0);
+  assert.equal(parsedRaw.windows[0].activeTabIndex, 0);
+  assert.deepEqual(
+    parsedRaw.windows[0].tabs.map((t) => t.url),
+    ["https://docs.example.com/guide", "https://news.example.com"],
+  );
+
+  // Read gate: manually injected ephemeral/internal records on disk are still stripped on load.
+  await writeFile(
+    store.sessionPath,
+    JSON.stringify({
+      version: 1,
+      savedAt: 1700000000001,
+      activeWindowIndex: 0,
+      windows: [
+        {
+          maximized: false,
+          activeSpaceId: "iso",
+          activeTabIndex: 1,
+          tabs: [
+            { url: "https://injected-eph.example", title: "Eph", spaceId: "iso", spaceName: "Iso", isolation: "ephemeral" },
+            { url: "javascript:alert(1)", title: "JS", spaceId: "default", spaceName: "Default", isolation: "shared" },
+            { url: "cairn-ui://shell/overlay.html", title: "UI", spaceId: "default", spaceName: "Default", isolation: "shared" },
+            { url: "https://safe.example/page", title: "Safe", spaceId: "default", spaceName: "Default", isolation: "shared" },
+          ],
+        },
+      ],
+    }),
+    { mode: 0o600 },
+  );
+
+  const reloaded = store.loadSessionSync();
+  assert.ok(reloaded);
+  assert.equal(reloaded.windows.length, 1);
+  assert.equal(reloaded.windows[0].tabs.length, 1);
+  assert.equal(reloaded.windows[0].tabs[0].url, "https://safe.example/page");
+  assert.equal(reloaded.windows[0].activeSpaceId, "default");
+
+  // Corrupt JSON returns null gracefully.
+  await writeFile(store.sessionPath, "{truncated-json", { mode: 0o600 });
+  assert.equal(store.loadSessionSync(), null);
+});

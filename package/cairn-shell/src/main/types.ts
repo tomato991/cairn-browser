@@ -1,7 +1,7 @@
 export type ThemeChoice = "system" | "dark" | "light" | "aurora" | "amber" | "crimson" | "paper";
 export type ResolvedTheme = Exclude<ThemeChoice, "system">;
 export type SpaceStatus = "idle" | "planning" | "acting" | "handoff";
-export type OverlayKind = "none" | "menu" | "spaces" | "downloads" | "bookmarks" | "history" | "find" | "about";
+export type OverlayKind = "none" | "menu" | "spaces" | "downloads" | "bookmarks" | "history" | "find" | "about" | "omnibox";
 export type IsolationMode = "shared" | "ephemeral" | "profile";
 export type ZoomAction = "in" | "out" | "reset";
 export type WindowAction = "minimize" | "maximize" | "close";
