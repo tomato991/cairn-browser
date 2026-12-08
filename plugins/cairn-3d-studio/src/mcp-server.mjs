@@ -353,7 +353,7 @@ export const MCP_TOOLS = [
             type: "object",
             required: ["name", "primitive", "pos", "scale"],
             properties: {
-              name: { type: "string", minLength: 1, maxLength: 64 },
+              name: { type: "string", minLength: 1, maxLength: 56 },
               primitive: {
                 type: "string",
                 enum: [...ASSEMBLY_PRIMITIVES],

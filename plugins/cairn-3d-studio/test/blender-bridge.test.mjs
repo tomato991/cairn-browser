@@ -168,6 +168,8 @@ test("scanLocalBlenderAddons never follows symlink loops/external symlinks and e
     assert.equal(boundedBytesScan.clean, true);
     assert.equal(boundedBytesScan.scannedFiles, 1);
     assert.equal(boundedBytesScan.truncated, true);
+    assert.equal(boundedBytesScan.byteLimitTruncated, true);
+    assert.equal(boundedBytesScan.fileLimitTruncated, false);
 
     // Add more files to verify maxFiles bound.
     fs.writeFileSync(path.join(root, "f1.py"), "print(1)\n");
@@ -182,8 +184,9 @@ test("scanLocalBlenderAddons never follows symlink loops/external symlinks and e
     });
     assert.equal(boundedFilesScan.scannedFiles, 2);
     assert.equal(boundedFilesScan.truncated, true);
+    assert.equal(boundedFilesScan.fileLimitTruncated, true);
 
-    // [P0] Large >256KB file in a_sub/ sets truncated=true but MUST continue scanning sibling z_addons/.
+    // [P0] Large >256KB file in a_sub/ sets truncated=true & byteLimitTruncated=true but MUST continue scanning sibling z_addons/.
     const siblingRoot = makeTempDir("cairn-scan-sibling-");
     try {
       const aSub = path.join(siblingRoot, "a_sub");
@@ -204,6 +207,8 @@ test("scanLocalBlenderAddons never follows symlink loops/external symlinks and e
         extraDirs: [aSub, zAddons],
       });
       assert.equal(siblingScan.truncated, true);
+      assert.equal(siblingScan.byteLimitTruncated, true);
+      assert.equal(siblingScan.fileLimitTruncated, false);
       assert.equal(siblingScan.scannedFiles, 2);
       assert.equal(siblingScan.clean, false);
       assert.ok(
@@ -626,5 +631,68 @@ test("nonce-bound sentinel rejects static sentinel spoofing and BLENDER_*_EXTENS
     fs.rmSync(exportRoot, { recursive: true, force: true });
     fs.rmSync(userExtDir, { recursive: true, force: true });
     fs.rmSync(sysExtDir, { recursive: true, force: true });
+  }
+});
+
+test("P0: clean >256 KiB startup.blend passes through while maxFiles truncation still throws CAIRN_BLENDER_IOC_BLOCKED", async () => {
+  const exportRoot = makeTempDir("cairn-p0-export-");
+  const scriptsDir = makeTempDir("cairn-p0-scripts-");
+  try {
+    fs.writeFileSync(
+      path.join(scriptsDir, "startup.blend"),
+      Buffer.alloc(300 * 1024, 0x41),
+    );
+    const cleanScan = scanLocalBlenderAddons({
+      env: { BLENDER_USER_SCRIPTS: scriptsDir },
+    });
+    assert.equal(cleanScan.clean, true);
+    assert.equal(cleanScan.truncated, true);
+    assert.equal(cleanScan.byteLimitTruncated, true);
+    assert.equal(cleanScan.fileLimitTruncated, false);
+    assert.deepEqual(assertNoBlenderIoc([], cleanScan), {
+      clean: true,
+      findings: [],
+    });
+
+    const result = await runBlenderAction({
+      action: "scene_info",
+      params: { blendPath: "scenes/clean.blend" },
+      exportRoot,
+      env: {
+        PATH: process.env.PATH,
+        BLENDER_USER_SCRIPTS: scriptsDir,
+      },
+      probeImpl: makeMockProbe("/opt/blender/blender"),
+      execFileImpl: async (_bin, args) => {
+        const payload = JSON.parse(
+          fs.readFileSync(args[args.length - 1], "utf8"),
+        );
+        return {
+          stdout: `CAIRN_BLENDER_JSON_START_${payload.sentinelNonce}\n${JSON.stringify({ ok: true, objects: [] })}\nCAIRN_BLENDER_JSON_END_${payload.sentinelNonce}\n`,
+          stderr: "",
+        };
+      },
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.iocClean, true);
+
+    // Exceeding maxFiles must still fail closed with CAIRN_BLENDER_IOC_BLOCKED.
+    fs.writeFileSync(path.join(scriptsDir, "a.py"), "x = 1\n");
+    fs.writeFileSync(path.join(scriptsDir, "b.py"), "x = 2\n");
+    const fileTruncScan = scanLocalBlenderAddons({
+      env: { BLENDER_USER_SCRIPTS: scriptsDir },
+      maxFiles: 1,
+    });
+    assert.equal(fileTruncScan.fileLimitTruncated, true);
+    assert.equal(fileTruncScan.truncated, true);
+    assert.throws(
+      () => assertNoBlenderIoc([], fileTruncScan),
+      (err) =>
+        err?.code === "CAIRN_BLENDER_IOC_BLOCKED" &&
+        err?.fileLimitTruncated === true,
+    );
+  } finally {
+    fs.rmSync(exportRoot, { recursive: true, force: true });
+    fs.rmSync(scriptsDir, { recursive: true, force: true });
   }
 });

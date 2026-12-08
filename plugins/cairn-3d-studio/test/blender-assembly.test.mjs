@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import zlib from "node:zlib";
 
 import {
   ASSEMBLY_MATERIALS,
@@ -52,6 +53,108 @@ function parseGlbJsonChunk(glbPath) {
   const jsonType = buf.readUInt32LE(16);
   assert.equal(jsonType, 0x4e4f534a, "Expected JSON chunk type");
   return JSON.parse(buf.subarray(20, 20 + jsonLen).toString("utf8"));
+}
+
+function getBlenderWorldExtentsFromGlb(gltf, nodeName) {
+  const node = gltf.nodes.find((n) => n.name === nodeName);
+  assert.ok(node, `Missing GLB node '${nodeName}'`);
+  const mesh = gltf.meshes[node.mesh];
+  const acc = gltf.accessors[mesh.primitives[0].attributes.POSITION];
+  const [minX, minY, minZ] = acc.min;
+  const [maxX, maxY, maxZ] = acc.max;
+  const [qx, qy, qz, qw] = node.rotation ?? [0, 0, 0, 1];
+  const rotVec = (vx, vy, vz) => {
+    const tx = 2 * (qy * vz - qz * vy);
+    const ty = 2 * (qz * vx - qx * vz);
+    const tz = 2 * (qx * vy - qy * vx);
+    return [
+      vx + qw * tx + (qy * tz - qz * ty),
+      vy + qw * ty + (qz * tx - qx * tz),
+      vz + qw * tz + (qx * ty - qy * tx),
+    ];
+  };
+  let bxMin = Infinity, bxMax = -Infinity;
+  let byMin = Infinity, byMax = -Infinity;
+  let bzMin = Infinity, bzMax = -Infinity;
+  for (const x of [minX, maxX]) {
+    for (const y of [minY, maxY]) {
+      for (const z of [minZ, maxZ]) {
+        const [gx, gy, gz] = rotVec(x, y, z);
+        // glTF Y-up -> Blender Z-up: (gx, -gz, gy)
+        const bx = gx, by = -gz, bz = gy;
+        if (bx < bxMin) bxMin = bx;
+        if (bx > bxMax) bxMax = bx;
+        if (by < byMin) byMin = by;
+        if (by > byMax) byMax = by;
+        if (bz < bzMin) bzMin = bz;
+        if (bz > bzMax) bzMax = bz;
+      }
+    }
+  }
+  return { x: bxMax - bxMin, y: byMax - byMin, z: bzMax - bzMin };
+}
+
+function readPngLumaRange(pngPath) {
+  const buf = fs.readFileSync(pngPath);
+  assert.deepEqual(
+    buf.subarray(0, 8),
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  );
+  let off = 8;
+  let width = 0, height = 0, colorType = 0;
+  const idat = [];
+  while (off < buf.length) {
+    const len = buf.readUInt32BE(off);
+    const type = buf.subarray(off + 4, off + 8).toString("ascii");
+    const data = buf.subarray(off + 8, off + 8 + len);
+    if (type === "IHDR") {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      colorType = data[9];
+    } else if (type === "IDAT") {
+      idat.push(data);
+    } else if (type === "IEND") {
+      break;
+    }
+    off += 12 + len;
+  }
+  const bpp = colorType === 6 ? 4 : colorType === 2 ? 3 : 1;
+  const stride = width * bpp;
+  const raw = zlib.inflateSync(Buffer.concat(idat));
+  const prev = new Uint8Array(stride);
+  const curr = new Uint8Array(stride);
+  let minLuma = 255;
+  let maxLuma = 0;
+  for (let y = 0; y < height; y++) {
+    const rowStart = y * (stride + 1);
+    const filter = raw[rowStart];
+    for (let x = 0; x < stride; x++) {
+      const val = raw[rowStart + 1 + x];
+      const a = x >= bpp ? curr[x - bpp] : 0;
+      const b = prev[x];
+      const c = x >= bpp ? prev[x - bpp] : 0;
+      if (filter === 0) curr[x] = val;
+      else if (filter === 1) curr[x] = (val + a) & 0xff;
+      else if (filter === 2) curr[x] = (val + b) & 0xff;
+      else if (filter === 3) curr[x] = (val + ((a + b) >> 1)) & 0xff;
+      else {
+        const p = a + b - c;
+        const pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+        const pr = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+        curr[x] = (val + pr) & 0xff;
+      }
+    }
+    for (let px = 0; px < width; px++) {
+      const i = px * bpp;
+      const luma = bpp >= 3
+        ? 0.2126 * curr[i] + 0.7152 * curr[i + 1] + 0.0722 * curr[i + 2]
+        : curr[i];
+      if (luma < minLuma) minLuma = luma;
+      if (luma > maxLuma) maxLuma = luma;
+    }
+    prev.set(curr);
+  }
+  return { width, height, minLuma, maxLuma, lumaSpan: maxLuma - minLuma };
 }
 
 test("blender_build_assembly preserves arbitraryScriptDisabled, static Python purity, and MCP registration", async () => {
@@ -226,6 +329,21 @@ test("build_assembly enforces 8-IOC denylist across nested parts[], path jail, s
       {
         blendPath: "asm/a.blend",
         glbPath: "asm/a.glb",
+        parts: [{ name: "torso", primitive: "box", pos: [0, 0, 0], scale: [1, 1, 1] }],
+      },
+      {
+        blendPath: "asm/a.blend",
+        glbPath: "asm/a.glb",
+        parts: [{ name: "assembly_root", primitive: "box", pos: [0, 0, 0], scale: [1, 1, 1] }],
+      },
+      {
+        blendPath: "asm/a.blend",
+        glbPath: "asm/a.glb",
+        parts: [{ name: "a".repeat(64), primitive: "box", pos: [0, 0, 0], scale: [1, 1, 1], mirrorX: true }],
+      },
+      {
+        blendPath: "asm/a.blend",
+        glbPath: "asm/a.glb",
         parts: [{ name: "x", primitive: "box", pos: [Number.NaN, 0, 0], scale: [1, 1, 1] }],
       },
       {
@@ -396,8 +514,25 @@ test("build_assembly enforces 8-IOC denylist across nested parts[], path jail, s
       (err) => err?.code === "CAIRN_BLENDER_IOC_BLOCKED",
     );
     assert.throws(
-      () => assertNoBlenderIoc([], { clean: true, truncated: true, findings: [] }),
+      () =>
+        assertNoBlenderIoc([], {
+          clean: true,
+          truncated: true,
+          fileLimitTruncated: true,
+          byteLimitTruncated: false,
+          findings: [],
+        }),
       (err) => err?.code === "CAIRN_BLENDER_IOC_BLOCKED" && err?.truncated === true,
+    );
+    assert.deepEqual(
+      assertNoBlenderIoc([], {
+        clean: true,
+        truncated: true,
+        fileLimitTruncated: false,
+        byteLimitTruncated: true,
+        findings: [],
+      }),
+      { clean: true, findings: [] },
     );
 
     // 4. Hostile deep nesting triggers collectInputStrings maxDepth=8
@@ -662,7 +797,67 @@ test("live Blender integration builds all 3 presets and mecha_raijin custom over
       assert.ok(pRes.glbBytes > 10_000);
       const pGltf = parseGlbJsonChunk(path.join(exportRoot, pRes.glbPath));
       assert.ok(pGltf.nodes.some((n) => n.name === "assembly_root"));
+      if (presetName === "spider_kumo") {
+        const gyro = getBlenderWorldExtentsFromGlb(pGltf, "kumo_gyro_ring");
+        const hatch = getBlenderWorldExtentsFromGlb(pGltf, "kumo_hatch_ring");
+        assert.ok(Math.abs(gyro.x - gyro.y) < 0.05, `kumo_gyro_ring oval: ${JSON.stringify(gyro)}`);
+        assert.ok(Math.abs(hatch.x - hatch.y) < 0.05, `kumo_hatch_ring oval: ${JSON.stringify(hatch)}`);
+      }
+      if (presetName === "scifi_drone") {
+        const shroud = getBlenderWorldExtentsFromGlb(pGltf, "drone_rotor_shroud");
+        const ring = getBlenderWorldExtentsFromGlb(pGltf, "drone_shroud_ring");
+        assert.ok(Math.abs(shroud.x - shroud.y) < 0.05, `drone_rotor_shroud oval: ${JSON.stringify(shroud)}`);
+        assert.ok(Math.abs(ring.x - ring.y) < 0.05, `drone_shroud_ring oval: ${JSON.stringify(ring)}`);
+      }
     }
+
+    // Verify mecha_raijin vertical torso_arc_ring stays circular in XZ
+    const arcExt = getBlenderWorldExtentsFromGlb(gltf, "torso_arc_ring");
+    assert.ok(Math.abs(arcExt.x - arcExt.z) < 0.05, `torso_arc_ring oval: ${JSON.stringify(arcExt)}`);
+
+    // Custom-parts-only live build (no preset) + large radius > 450 WORKBENCH non-blank preview
+    const largeRes = await handler.callTool("blender_build_assembly", {
+      blendPath: "builds/large_custom.blend",
+      glbPath: "builds/large_custom.glb",
+      previewPath: "builds/large_custom.png",
+      parts: [
+        {
+          name: "giant_hull_a",
+          primitive: "box",
+          pos: [520, 0, 0],
+          scale: [120, 120, 120],
+          rigGroup: "torso",
+          material: "armor_white_panel",
+        },
+        {
+          name: "giant_hull_b",
+          primitive: "cylinder",
+          pos: [-520, 0, 0],
+          scale: [120, 120, 120],
+          rigGroup: "pelvis",
+          material: "crimson_accent",
+        },
+      ],
+      preview: {
+        engine: "WORKBENCH",
+        width: 160,
+        height: 120,
+        samples: 1,
+      },
+    });
+    assert.equal(largeRes.ok, true);
+    assert.equal(largeRes.preset, null);
+    assert.equal(largeRes.parts, 2);
+    assert.equal(largeRes.previewEngine, "BLENDER_WORKBENCH");
+    const largeGlb = parseGlbJsonChunk(path.join(exportRoot, largeRes.glbPath));
+    assert.ok(largeGlb.nodes.some((n) => n.name === "assembly_root"));
+    assert.ok(largeGlb.nodes.some((n) => n.name === "giant_hull_a"));
+    assert.ok(largeGlb.nodes.some((n) => n.name === "giant_hull_b"));
+    const lumaInfo = readPngLumaRange(path.join(exportRoot, largeRes.previewPath));
+    assert.ok(
+      lumaInfo.lumaSpan > 10,
+      `Expected non-blank WORKBENCH preview for radius>450, got lumaSpan=${lumaInfo.lumaSpan}`,
+    );
   } finally {
     await handler.close();
     fs.rmSync(exportRoot, { recursive: true, force: true });

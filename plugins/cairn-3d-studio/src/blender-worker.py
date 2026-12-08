@@ -134,7 +134,18 @@ def save_blend(bpy, blend_path):
     if parent:
         os.makedirs(parent, exist_ok=True)
     bpy.context.preferences.filepaths.save_version = 0
-    bpy.ops.wm.save_as_mainfile(filepath=blend_path)
+    fd, tmp_blend = tempfile.mkstemp(
+        dir=parent or ".", prefix=".cairn_", suffix=".blend"
+    )
+    os.close(fd)
+    try:
+        bpy.ops.wm.save_as_mainfile(filepath=tmp_blend)
+        if not os.path.exists(tmp_blend) or os.path.getsize(tmp_blend) == 0:
+            raise RuntimeError("save_as_mainfile did not produce output file")
+        os.replace(tmp_blend, blend_path)
+    finally:
+        if os.path.lexists(tmp_blend):
+            os.remove(tmp_blend)
 
 
 def vec3_list(values):
@@ -442,20 +453,27 @@ def handle_export_glb(bpy, params):
 
 def resolve_render_engine(bpy, requested_engine):
     scene = bpy.context.scene
-    enum_items = scene.render.bl_rna.properties["engine"].enum_items
-    available = {item.identifier for item in enum_items}
+    candidates = {
+        "EEVEE": ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"),
+        "WORKBENCH": ("BLENDER_WORKBENCH",),
+        "CYCLES": ("CYCLES",),
+    }.get(requested_engine, ())
+    if not candidates:
+        raise ValueError(f"Requested render engine unavailable: {requested_engine}")
 
-    if requested_engine == "EEVEE":
-        if "BLENDER_EEVEE_NEXT" in available:
-            return "BLENDER_EEVEE_NEXT"
-        if "BLENDER_EEVEE" in available:
-            return "BLENDER_EEVEE"
-    elif requested_engine == "WORKBENCH":
-        if "BLENDER_WORKBENCH" in available:
-            return "BLENDER_WORKBENCH"
-    elif requested_engine == "CYCLES":
-        if "CYCLES" in available:
-            return "CYCLES"
+    prev_engine = scene.render.engine
+    try:
+        for candidate in candidates:
+            try:
+                scene.render.engine = candidate
+                return candidate
+            except (TypeError, ValueError):
+                continue
+    finally:
+        try:
+            scene.render.engine = prev_engine
+        except (TypeError, ValueError):
+            pass
 
     raise ValueError(f"Requested render engine unavailable: {requested_engine}")
 
@@ -613,8 +631,8 @@ def _build_torus_bmesh(bm, major_seg=24, minor_seg=12, major_r=0.38, minor_r=0.1
             phi = (2.0 * math.pi * j) / minor_seg
             r = major_r + minor_r * math.cos(phi)
             x = r * cos_t
-            y = minor_r * math.sin(phi)
-            z = r * sin_t
+            y = r * sin_t
+            z = minor_r * math.sin(phi)
             ring.append(bm.verts.new((x, y, z)))
         rings.append(ring)
 
@@ -790,6 +808,7 @@ def merge_and_expand_parts(presets_mod, preset_name, custom_parts):
 
 
 def _render_assembly_preview(bpy, created_meshes, preview_path, preview_opts):
+    import bmesh  # noqa: PLC0415
     from mathutils import Vector  # noqa: PLC0415
 
     scene = bpy.context.scene
@@ -809,107 +828,232 @@ def _render_assembly_preview(bpy, created_meshes, preview_path, preview_opts):
     extent = max_pt - min_pt
     radius = max(extent.length * 0.5, 0.5)
 
-    cam_data = bpy.data.cameras.new(name="CairnAssemblyCamera")
-    cam_data.lens = 45.0
-    cam_data.clip_start = 0.05
-    cam_data.clip_end = 1000.0
-    camera = bpy.data.objects.new(name="CairnAssemblyCamera", object_data=cam_data)
-    scene.collection.objects.link(camera)
-    scene.camera = camera
+    temp_objects = []
+    temp_meshes = []
+    temp_materials = []
+    temp_cameras = []
+    temp_lights = []
+    prev_camera = scene.camera
+    prev_world = scene.world
+    created_world = None
 
-    if "cameraLocation" in preview_opts:
-        camera.location = tuple(preview_opts["cameraLocation"])
-    else:
-        camera.location = (
-            center.x + radius * 1.45,
-            center.y - radius * 1.85,
-            center.z + radius * 0.65,
+    try:
+        cam_data = bpy.data.cameras.new(name="CairnAssemblyCamera")
+        temp_cameras.append(cam_data)
+        cam_data.lens = 45.0
+        cam_data.clip_start = max(0.05, radius * 0.002)
+        cam_data.clip_end = max(1000.0, radius * 10.0)
+        camera = bpy.data.objects.new(name="CairnAssemblyCamera", object_data=cam_data)
+        scene.collection.objects.link(camera)
+        temp_objects.append(camera)
+        scene.camera = camera
+
+        if "cameraLocation" in preview_opts:
+            camera.location = tuple(preview_opts["cameraLocation"])
+        else:
+            camera.location = (
+                center.x + radius * 1.45,
+                center.y - radius * 1.85,
+                center.z + radius * 0.65,
+            )
+
+        target = (
+            Vector(preview_opts["cameraTarget"])
+            if "cameraTarget" in preview_opts
+            else center
         )
+        direction = target - camera.location
+        if direction.length > 1e-6:
+            camera.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
 
-    target = (
-        Vector(preview_opts["cameraTarget"])
-        if "cameraTarget" in preview_opts
-        else center
-    )
-    direction = target - camera.location
-    if direction.length > 1e-6:
-        camera.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
+        world = scene.world
+        if world is None:
+            world = bpy.data.worlds.new(name="CairnStudioWorld")
+            scene.world = world
+            created_world = world
+        world.use_nodes = True
+        bg_node = world.node_tree.nodes.get("Background")
+        if bg_node is not None:
+            bg_node.inputs[0].default_value = (0.025, 0.038, 0.068, 1.0)
+            bg_node.inputs[1].default_value = 0.85
 
-    world = scene.world
-    if world is None:
-        world = bpy.data.worlds.new(name="CairnStudioWorld")
-        scene.world = world
-    world.use_nodes = True
-    bg_node = world.node_tree.nodes.get("Background")
-    if bg_node is not None:
-        bg_node.inputs[0].default_value = (0.03, 0.04, 0.07, 1.0)
-        bg_node.inputs[1].default_value = 0.8
-
-    light_specs = (
-        ("StudioKey", (radius * 2.2, -radius * 2.4, radius * 2.6), (1.0, 0.96, 0.92), 180.0 * radius * radius),
-        ("StudioFill", (-radius * 2.4, -radius * 1.6, radius * 1.2), (0.65, 0.82, 1.0), 80.0 * radius * radius),
-        ("StudioRim", (0.0, radius * 2.4, radius * 2.0), (0.4, 0.85, 1.0), 120.0 * radius * radius),
-    )
-    for light_name, loc, color, energy in light_specs:
-        ldata = bpy.data.lights.new(name=light_name, type="AREA")
-        ldata.color = color
-        ldata.energy = energy
-        ldata.size = radius * 1.5
-        lobj = bpy.data.objects.new(name=light_name, object_data=ldata)
-        scene.collection.objects.link(lobj)
-        lobj.location = (center.x + loc[0], center.y + loc[1], center.z + loc[2])
-        ldir = center - lobj.location
-        if ldir.length > 1e-6:
-            lobj.rotation_euler = ldir.to_track_quat("-Z", "Y").to_euler()
-
-    requested_engine = preview_opts.get("engine", "EEVEE")
-    width = int(preview_opts.get("width", 800))
-    height = int(preview_opts.get("height", 600))
-    samples = int(preview_opts.get("samples", 16))
-
-    scene.render.resolution_x = width
-    scene.render.resolution_y = height
-    scene.render.resolution_percentage = 100
-    scene.render.image_settings.file_format = "PNG"
-
-    parent = os.path.dirname(preview_path)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
-
-    candidate_engines = (
-        ["EEVEE", "WORKBENCH", "CYCLES"]
-        if requested_engine == "EEVEE"
-        else [requested_engine]
-    )
-    used_engine = None
-    last_err = None
-    for eng in candidate_engines:
-        fd, tmp_preview = tempfile.mkstemp(
-            dir=parent or ".", prefix=".cairn_", suffix=".png"
-        )
-        os.close(fd)
-        scene.render.filepath = tmp_preview
+        # Subtle dark brushed-metal circular turntable plinth under min_z for contact shadows.
+        plinth_r = max(max(extent.x, extent.y, 0.5) * 0.85, radius * 0.72)
+        plinth_h = max(0.03, radius * 0.04)
+        plinth_bm = bmesh.new()
         try:
-            resolved = resolve_render_engine(bpy, eng)
-            scene.render.engine = resolved
-            if resolved in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT") and hasattr(scene, "eevee"):
-                scene.eevee.taa_render_samples = samples
-            elif resolved == "CYCLES" and hasattr(scene, "cycles"):
-                scene.cycles.samples = samples
-            bpy.ops.render.render(write_still=True)
-            if os.path.exists(tmp_preview) and os.path.getsize(tmp_preview) > 0:
-                os.replace(tmp_preview, preview_path)
-                used_engine = resolved
-                break
-        except Exception as exc:  # noqa: BLE001
-            last_err = exc
+            bmesh.ops.create_cone(
+                plinth_bm,
+                cap_ends=True,
+                cap_tris=False,
+                segments=48,
+                radius1=plinth_r,
+                radius2=plinth_r * 0.96,
+                depth=plinth_h,
+            )
+            for face in plinth_bm.faces:
+                face.smooth = True
+            plinth_mesh = bpy.data.meshes.new(name="CairnPreviewPlinthMesh")
+            plinth_bm.to_mesh(plinth_mesh)
         finally:
-            if os.path.lexists(tmp_preview):
-                os.remove(tmp_preview)
+            plinth_bm.free()
+        temp_meshes.append(plinth_mesh)
 
-    if used_engine is None:
-        raise RuntimeError(f"Preview render failed: {last_err}")
-    return used_engine
+        plinth_mat = bpy.data.materials.new(name="CairnPreviewPlinthMat")
+        temp_materials.append(plinth_mat)
+        plinth_mat.use_nodes = True
+        p_nodes = plinth_mat.node_tree.nodes
+        p_links = plinth_mat.node_tree.links
+        p_nodes.clear()
+        p_out = p_nodes.new(type="ShaderNodeOutputMaterial")
+        p_bsdf = p_nodes.new(type="ShaderNodeBsdfPrincipled")
+        p_links.new(p_bsdf.outputs["BSDF"], p_out.inputs["Surface"])
+        p_bsdf.inputs["Base Color"].default_value = (0.045, 0.055, 0.075, 1.0)
+        p_bsdf.inputs["Metallic"].default_value = 0.82
+        p_bsdf.inputs["Roughness"].default_value = 0.34
+        p_noise = p_nodes.new(type="ShaderNodeTexNoise")
+        p_noise.inputs["Scale"].default_value = 32.0
+        p_noise.inputs["Detail"].default_value = 4.0
+        p_bump = p_nodes.new(type="ShaderNodeBump")
+        p_bump.inputs["Strength"].default_value = 0.03
+        p_bump.inputs["Distance"].default_value = 0.004
+        p_links.new(p_noise.outputs["Fac"], p_bump.inputs["Height"])
+        p_links.new(p_bump.outputs["Normal"], p_bsdf.inputs["Normal"])
+        plinth_mesh.materials.append(plinth_mat)
+
+        plinth_obj = bpy.data.objects.new(
+            name="CairnPreviewPlinth", object_data=plinth_mesh
+        )
+        scene.collection.objects.link(plinth_obj)
+        temp_objects.append(plinth_obj)
+        plinth_obj.location = (
+            center.x,
+            center.y,
+            min_pt.z - plinth_h * 0.5 - 0.002,
+        )
+
+        light_specs = (
+            (
+                "StudioKey",
+                (radius * 2.2, -radius * 2.4, radius * 2.6),
+                (1.0, 0.96, 0.90),
+                200.0 * radius * radius,
+            ),
+            (
+                "StudioFill",
+                (-radius * 2.4, -radius * 1.6, radius * 1.2),
+                (0.62, 0.80, 1.0),
+                85.0 * radius * radius,
+            ),
+            (
+                "StudioRimCyan",
+                (-radius * 1.6, radius * 2.2, radius * 1.9),
+                (0.30, 0.88, 1.0),
+                140.0 * radius * radius,
+            ),
+            (
+                "StudioRimGold",
+                (radius * 1.8, radius * 2.0, radius * 1.6),
+                (1.0, 0.78, 0.36),
+                125.0 * radius * radius,
+            ),
+        )
+        for light_name, loc, color, energy in light_specs:
+            ldata = bpy.data.lights.new(name=light_name, type="AREA")
+            temp_lights.append(ldata)
+            ldata.color = color
+            ldata.energy = energy
+            ldata.size = radius * 1.5
+            if hasattr(ldata, "use_shadow"):
+                ldata.use_shadow = light_name == "StudioKey"
+            lobj = bpy.data.objects.new(name=light_name, object_data=ldata)
+            scene.collection.objects.link(lobj)
+            temp_objects.append(lobj)
+            lobj.location = (center.x + loc[0], center.y + loc[1], center.z + loc[2])
+            ldir = center - lobj.location
+            if ldir.length > 1e-6:
+                lobj.rotation_euler = ldir.to_track_quat("-Z", "Y").to_euler()
+
+        requested_engine = preview_opts.get("engine", "EEVEE")
+        width = int(preview_opts.get("width", 800))
+        height = int(preview_opts.get("height", 600))
+        samples = int(preview_opts.get("samples", 16))
+
+        scene.render.resolution_x = width
+        scene.render.resolution_y = height
+        scene.render.resolution_percentage = 100
+        scene.render.image_settings.file_format = "PNG"
+
+        parent = os.path.dirname(preview_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+
+        candidate_engines = (
+            ["EEVEE", "WORKBENCH", "CYCLES"]
+            if requested_engine == "EEVEE"
+            else [requested_engine]
+        )
+        used_engine = None
+        last_err = None
+        for eng in candidate_engines:
+            fd, tmp_preview = tempfile.mkstemp(
+                dir=parent or ".", prefix=".cairn_", suffix=".png"
+            )
+            os.close(fd)
+            scene.render.filepath = tmp_preview
+            try:
+                resolved = resolve_render_engine(bpy, eng)
+                scene.render.engine = resolved
+                if resolved in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT") and hasattr(
+                    scene, "eevee"
+                ):
+                    eevee = scene.eevee
+                    eevee.taa_render_samples = samples
+                    if hasattr(eevee, "use_bloom"):
+                        eevee.use_bloom = True
+                    if hasattr(eevee, "bloom_threshold"):
+                        eevee.bloom_threshold = 0.85
+                    if hasattr(eevee, "bloom_intensity"):
+                        eevee.bloom_intensity = 0.09
+                    if hasattr(eevee, "use_gtao"):
+                        eevee.use_gtao = True
+                    if hasattr(eevee, "use_ssr"):
+                        eevee.use_ssr = True
+                elif resolved == "CYCLES" and hasattr(scene, "cycles"):
+                    scene.cycles.samples = samples
+                bpy.ops.render.render(write_still=True)
+                if os.path.exists(tmp_preview) and os.path.getsize(tmp_preview) > 0:
+                    os.replace(tmp_preview, preview_path)
+                    used_engine = resolved
+                    break
+            except Exception as exc:  # noqa: BLE001
+                last_err = exc
+            finally:
+                if os.path.lexists(tmp_preview):
+                    os.remove(tmp_preview)
+
+        if used_engine is None:
+            raise RuntimeError(f"Preview render failed: {last_err}")
+        return used_engine
+    finally:
+        scene.camera = prev_camera
+        if created_world is not None:
+            scene.world = prev_world
+            bpy.data.worlds.remove(created_world)
+        for obj in temp_objects:
+            bpy.data.objects.remove(obj, do_unlink=True)
+        for mesh in temp_meshes:
+            if mesh.users == 0:
+                bpy.data.meshes.remove(mesh)
+        for mat in temp_materials:
+            if mat.users == 0:
+                bpy.data.materials.remove(mat)
+        for cam in temp_cameras:
+            if cam.users == 0:
+                bpy.data.cameras.remove(cam)
+        for ldata in temp_lights:
+            if ldata.users == 0:
+                bpy.data.lights.remove(ldata)
 
 
 def handle_build_assembly(bpy, params):
