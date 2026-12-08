@@ -22,6 +22,9 @@
 # Electron) under /opt/cairn, so the target needs neither system Node.js nor a
 # host Chrome/Chromium browser for desktop windows.
 #
+# Node.js bundling options (env):
+#   CAIRN_BUNDLE_NODE_STRIP=1|0        strip unneeded symbols from staged node (1)
+#
 # Cairn Native Shell options (env):
 #   CAIRN_BUNDLE_SHELL=1|0             1 (default) bundles Castlabs Electron +
 #                                      cairn-shell under /opt/cairn/shell; 0 skips
@@ -50,6 +53,7 @@ PKG_DIR="$REPO_DIR/package/cairn"
 SHELL_DIR="$REPO_DIR/package/cairn-shell"
 NODE_SRC=${CAIRN_NODE_SRC:-${EGO_NODE_SRC:-$HOME/.local/node22}}
 NODE_BIN=${CAIRN_NODE_BIN:-${EGO_NODE_BIN:-$NODE_SRC/bin/node}}
+NODE_STRIP=${CAIRN_BUNDLE_NODE_STRIP:-1}
 PACKAGE_JSON="$PKG_DIR/package.json"
 COMPAT_ALIAS=${CAIRN_DEB_COMPAT_ALIAS:-${EGO_DEB_COMPAT_ALIAS:-0}}
 BUILD_COMPAT=${CAIRN_DEB_BUILD_COMPAT:-${EGO_DEB_BUILD_COMPAT:-0}}
@@ -263,6 +267,7 @@ WORK=$(mktemp -d)
 PKG="$WORK/pkg"
 
 mkdir -p "$PKG/opt/cairn/lib" \
+	"$PKG/opt/cairn/node/bin" \
 	"$PKG/usr/bin" \
 	"$PKG/usr/share/applications" \
 	"$PKG/usr/share/icons/hicolor/scalable/apps" \
@@ -272,7 +277,26 @@ mkdir -p "$PKG/opt/cairn/lib" \
 	"$PKG/usr/share/doc/cairn" \
 	"$PKG/DEBIAN"
 
-cp -a "$NODE_SRC" "$PKG/opt/cairn/node"
+cp "$NODE_BIN" "$PKG/opt/cairn/node/bin/node"
+chmod 0755 "$PKG/opt/cairn/node" "$PKG/opt/cairn/node/bin" "$PKG/opt/cairn/node/bin/node"
+if [ -f "$NODE_SRC/LICENSE" ]; then
+	cp "$NODE_SRC/LICENSE" "$PKG/opt/cairn/node/LICENSE"
+	chmod 0644 "$PKG/opt/cairn/node/LICENSE"
+fi
+if [ "$NODE_STRIP" = "1" ]; then
+	if command -v strip >/dev/null 2>&1; then
+		before_size=$(du -sh "$PKG/opt/cairn/node/bin/node" | cut -f1)
+		chmod u+w "$PKG/opt/cairn/node/bin/node"
+		strip --strip-unneeded "$PKG/opt/cairn/node/bin/node"
+		chmod 0755 "$PKG/opt/cairn/node/bin/node"
+		after_size=$(du -sh "$PKG/opt/cairn/node/bin/node" | cut -f1)
+		log "Stripped staged Node.js binary ($before_size -> $after_size)"
+	else
+		log "notice: strip command not found; leaving staged Node.js binary unstripped"
+	fi
+fi
+"$PKG/opt/cairn/node/bin/node" -e "process.exit(0)" ||
+	die "staged Node.js binary failed smoke check: $PKG/opt/cairn/node/bin/node"
 cp -a "$PKG_DIR/dist/out" "$PKG/opt/cairn/lib/out"
 # Chrome writes 0600 Cached Theme.pak files into loaded theme directories at runtime;
 # strip them from the staged package and enforce world-readable asset permissions.
@@ -344,6 +368,20 @@ SHELL_BUILD_INFO
 			chmod 0755 "$PKG/opt/cairn/shell/$shell_helper"
 		fi
 	done
+	# Stage the abi/4.0 AppArmor profile outside /etc/apparmor.d so postinst
+	# installs it only on hosts that ship /etc/apparmor.d/abi/4.0 (Ubuntu 24.04+).
+	cat >"$PKG/opt/cairn/shell/apparmor-cairn" <<'APPARMOR'
+abi <abi/4.0>,
+include <tunables/global>
+
+profile cairn /opt/cairn/shell/electron flags=(unconfined) {
+  userns,
+
+  # Site-specific additions and overrides. See local/README for details.
+  include if exists <local/cairn>
+}
+APPARMOR
+	chmod 0644 "$PKG/opt/cairn/shell/apparmor-cairn"
 	SHELL_DESC_VER="$SHELL_ELECTRON_VER"
 fi
 BUNDLED_VER=
@@ -427,10 +465,14 @@ case "${1:-}" in
 	;;
 esac
 
-if [ "${1:-}" = "open" ] && [ -x "$HOME_DIR/lib/out/bin/cairn-fast-open" ]; then
-	export CAIRN_NODE_BIN="$NODE_BIN" CAIRN_CLI_JS="$CLI"
-	exec "$HOME_DIR/lib/out/bin/cairn-fast-open" "$@"
-fi
+case "${1:-}" in
+open | theme)
+	if [ -x "$HOME_DIR/lib/out/bin/cairn-fast-open" ]; then
+		export CAIRN_NODE_BIN="$NODE_BIN" CAIRN_CLI_JS="$CLI"
+		exec "$HOME_DIR/lib/out/bin/cairn-fast-open" "$@"
+	fi
+	;;
+esac
 
 exec "$NODE_BIN" "$CLI" "$@"
 WRAPPER
@@ -654,6 +696,15 @@ if [ -z "$found_chrome" ]; then
 	fi
 fi
 
+if [ -f /opt/cairn/shell/apparmor-cairn ] && [ -f /etc/apparmor.d/abi/4.0 ]; then
+	mkdir -p /etc/apparmor.d
+	cp /opt/cairn/shell/apparmor-cairn /etc/apparmor.d/cairn
+	chmod 0644 /etc/apparmor.d/cairn
+	if command -v apparmor_parser >/dev/null 2>&1; then
+		apparmor_parser -r -T -W /etc/apparmor.d/cairn >/dev/null 2>&1 || true
+	fi
+fi
+
 if command -v update-desktop-database >/dev/null 2>&1; then
 	update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
 fi
@@ -680,9 +731,29 @@ cat >"$PKG/DEBIAN/postrm" <<'POSTRM'
 #!/bin/sh
 set -e
 
+case "${1:-}" in
+remove | purge)
+	if [ -f /etc/apparmor.d/cairn ]; then
+		if command -v apparmor_parser >/dev/null 2>&1; then
+			apparmor_parser -R /etc/apparmor.d/cairn >/dev/null 2>&1 || true
+		fi
+		rm -f /etc/apparmor.d/cairn
+	fi
+	;;
+esac
+
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 	gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
 fi
+if [ -f /opt/cairn/shell/apparmor-cairn ] && [ -f /etc/apparmor.d/abi/4.0 ]; then
+	mkdir -p /etc/apparmor.d
+	cp /opt/cairn/shell/apparmor-cairn /etc/apparmor.d/cairn
+	chmod 0644 /etc/apparmor.d/cairn
+	if command -v apparmor_parser >/dev/null 2>&1; then
+		apparmor_parser -r -T -W /etc/apparmor.d/cairn >/dev/null 2>&1 || true
+	fi
+fi
+
 if command -v update-desktop-database >/dev/null 2>&1; then
 	update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
 fi
