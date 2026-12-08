@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { lstat, mkdir, open, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import { lstat, mkdir, open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -43,6 +44,8 @@ const PERF_RAF_TIMEOUT_MS = 500;
 const INLINE_SCREENSHOT_LIMIT = 1024 * 1024;
 const MAX_GLB_BYTES = 32 * 1024 * 1024;
 const MAX_GLB_BASE64_LEN = Math.ceil(MAX_GLB_BYTES / 3) * 4 + 16;
+const MAX_RECORD_VIDEO_BYTES = 64 * 1024 * 1024;
+const MAX_RECORD_VIDEO_BASE64_LEN = Math.ceil(MAX_RECORD_VIDEO_BYTES / 3) * 4 + 16;
 const DEFAULT_RECORD_DURATION_MS = 4000;
 const MIN_RECORD_DURATION_MS = 250;
 const MAX_RECORD_DURATION_MS = 30000;
@@ -453,17 +456,6 @@ function buildPageExpression(
       };
     })(${payloadLiteral})`;
   }
-
-  let recordVideoOpts:
-    | {
-        recordMode: "start" | "stop" | "record_timeline";
-        durationMs: number;
-        fps: number;
-        includeAudio: boolean;
-        remuxMp4: boolean;
-        webmPath: string;
-      }
-    | undefined;
 
   if (action === "inspect") {
     return `(function(args){${PAGE_PRELUDE}
@@ -1065,12 +1057,26 @@ function buildPageExpression(
             var mimes = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
             var mime = mimes.find(function(m) { return typeof MediaRecorder.isTypeSupported === "function" && MediaRecorder.isTypeSupported(m); }) || "video/webm";
             var chunks = [];
+            var recErr = null;
             var mr = new MediaRecorder(stream, { mimeType: mime });
             mr.ondataavailable = function(ev) { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
+            mr.onerror = function(ev) {
+              recErr = ev && ev.error && ev.error.message ? String(ev.error.message) : "MediaRecorder error";
+            };
             var startedAt = Date.now();
             var timer = setTimeout(function() { if (mr.state === "recording") mr.stop(); }, maxMs);
             mr.start(100);
-            active = { mr: mr, stream: stream, audioCtx: audioCtx, chunks: chunks, mimeType: mime, hasAudioTrack: hasAudioTrack, startedAt: startedAt, timer: timer };
+            active = {
+              mr: mr,
+              stream: stream,
+              audioCtx: audioCtx,
+              chunks: chunks,
+              mimeType: mime,
+              hasAudioTrack: hasAudioTrack,
+              startedAt: startedAt,
+              timer: timer,
+              getError: function() { return recErr; }
+            };
             return { ok: true, mimeType: mime, hasAudioTrack: hasAudioTrack };
           },
           stop: async function() {
@@ -1085,18 +1091,24 @@ function buildPageExpression(
             });
             cur.stream.getTracks().forEach(function(t) { try { t.stop(); } catch (_e) {} });
             if (cur.audioCtx && typeof cur.audioCtx.close === "function") { try { await cur.audioCtx.close(); } catch (_e) {} }
+            var errMsg = cur.getError();
+            if (errMsg) {
+              return { ok: false, mimeType: cur.mimeType, durationMs: 0, bytes: 0, hasAudioTrack: cur.hasAudioTrack, error: errMsg };
+            }
             var blob = new Blob(cur.chunks, { type: cur.mimeType });
             var ab = await blob.arrayBuffer();
             var u8 = new Uint8Array(ab);
-            var bin = "";
-            for (var i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
+            var parts = [];
+            for (var i = 0; i < u8.length; i += 0x8000) {
+              parts.push(String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)));
+            }
             return {
               ok: true,
               mimeType: cur.mimeType,
               durationMs: Math.max(0, Date.now() - cur.startedAt),
               bytes: u8.byteLength,
               hasAudioTrack: cur.hasAudioTrack,
-              dataBase64: btoa(bin)
+              dataBase64: btoa(parts.join(""))
             };
           },
           recordTimeline: async function(opts) {
@@ -1834,6 +1846,52 @@ async function validateStudioAction(
   return { studioArgs: { studioOp } };
 }
 
+async function assertNotSymlinkIfExists(targetPath: string): Promise<void> {
+  try {
+    const st = await lstat(targetPath);
+    if (st.isSymbolicLink()) {
+      throw new Error("symbolic links are not permitted at target path");
+    }
+    if (st.isDirectory()) {
+      throw new Error("target path is a directory");
+    }
+  } catch (err: any) {
+    if (err?.code === "ENOENT") return;
+    throw err;
+  }
+}
+
+async function writeFileNoFollowAtomic(
+  targetPath: string,
+  data: Buffer,
+): Promise<void> {
+  const dir = dirname(targetPath);
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  await assertNotSymlinkIfExists(targetPath);
+  const tmpPath = join(
+    dir,
+    `.cairn_${process.pid}_${Date.now()}_${Math.random().toString(16).slice(2, 8)}.tmp`,
+  );
+  const flags =
+    fsConstants.O_WRONLY |
+    fsConstants.O_CREAT |
+    fsConstants.O_EXCL |
+    (fsConstants.O_NOFOLLOW ?? 0);
+  const handle = await open(tmpPath, flags, 0o600);
+  try {
+    await handle.writeFile(data);
+  } finally {
+    await handle.close();
+  }
+  try {
+    await assertNotSymlinkIfExists(targetPath);
+    await rename(tmpPath, targetPath);
+  } catch (err) {
+    await rm(tmpPath, { force: true }).catch(() => {});
+    throw err;
+  }
+}
+
 async function validateRecordVideo(
   args: Record<string, unknown>,
   failure: ThreejsDevtoolsContext["failure"],
@@ -1845,6 +1903,7 @@ async function validateRecordVideo(
     includeAudio: boolean;
     remuxMp4: boolean;
     webmPath: string;
+    mp4Path?: string;
   };
   error?: ThreejsToolCallResult;
 }> {
@@ -1921,14 +1980,32 @@ async function validateRecordVideo(
     );
   }
 
+  const remuxMp4 = args.remuxMp4 === true;
+  let mp4Path: string | undefined;
+  if (remuxMp4) {
+    const rawMp4 = webmPath.replace(/\.webm$/i, ".mp4");
+    const mp4Res = await resolveSafeJailedPath(
+      rawMp4,
+      [runtimeStateDir()],
+      [".mp4"],
+      false,
+      failure,
+    );
+    if (mp4Res.error || !mp4Res.path) {
+      return { error: mp4Res.error };
+    }
+    mp4Path = mp4Res.path;
+  }
+
   return {
     recordArgs: {
       recordMode: recordMode as "start" | "stop" | "record_timeline",
       durationMs,
       fps,
       includeAudio: args.includeAudio !== false,
-      remuxMp4: args.remuxMp4 === true,
+      remuxMp4,
       webmPath,
+      ...(mp4Path ? { mp4Path } : {}),
     },
   };
 }
@@ -1937,7 +2014,12 @@ async function remuxWebmToMp4(
   webmPath: string,
   mp4Path: string,
 ): Promise<{ remuxed: boolean; mp4Path?: string; mp4Bytes?: number; remuxNote?: string }> {
+  const tmpMp4 = join(
+    dirname(mp4Path),
+    `.cairn_${process.pid}_${Date.now()}_${Math.random().toString(16).slice(2, 8)}.mp4`,
+  );
   try {
+    await assertNotSymlinkIfExists(mp4Path);
     await execFileAsync(
       "ffmpeg",
       [
@@ -1952,12 +2034,14 @@ async function remuxWebmToMp4(
         "aac",
         "-movflags",
         "+faststart",
-        mp4Path,
+        tmpMp4,
       ],
       { timeout: FFMPEG_TIMEOUT_MS },
     );
-    const st = await stat(mp4Path);
+    const st = await stat(tmpMp4);
     if (st.size > 0) {
+      await assertNotSymlinkIfExists(mp4Path);
+      await rename(tmpMp4, mp4Path);
       return { remuxed: true, mp4Path, mp4Bytes: st.size };
     }
     return { remuxed: false, remuxNote: "ffmpeg produced an empty mp4 file" };
@@ -1967,6 +2051,8 @@ async function remuxWebmToMp4(
         ? "ffmpeg not found on PATH; kept .webm output"
         : String(err?.message ?? err).slice(0, 200);
     return { remuxed: false, remuxNote: msg };
+  } finally {
+    await rm(tmpMp4, { force: true }).catch(() => {});
   }
 }
 
@@ -2082,6 +2168,7 @@ export async function handleThreejsDevtools(
         includeAudio: boolean;
         remuxMp4: boolean;
         webmPath: string;
+        mp4Path?: string;
       }
     | undefined;
 
@@ -2235,12 +2322,20 @@ export async function handleThreejsDevtools(
         isError: true,
       };
     }
+    if (rawBase64.length > MAX_RECORD_VIDEO_BASE64_LEN) {
+      return ctx.failure(
+        "EGO_INVALID_ARGUMENT",
+        `recorded video base64 exceeds ${MAX_RECORD_VIDEO_BYTES} byte limit`,
+      );
+    }
     const webmBuf = Buffer.from(rawBase64, "base64");
-    await mkdir(dirname(recordVideoOpts.webmPath), {
-      recursive: true,
-      mode: 0o700,
-    });
-    await writeFile(recordVideoOpts.webmPath, webmBuf, { mode: 0o600 });
+    if (webmBuf.byteLength > MAX_RECORD_VIDEO_BYTES) {
+      return ctx.failure(
+        "EGO_INVALID_ARGUMENT",
+        `recorded video exceeds ${MAX_RECORD_VIDEO_BYTES} byte limit`,
+      );
+    }
+    await writeFileNoFollowAtomic(recordVideoOpts.webmPath, webmBuf);
     const pageMeta = sanitizeJsonValue({
       ok: true,
       recordMode: recordVideoOpts.recordMode,
@@ -2251,9 +2346,11 @@ export async function handleThreejsDevtools(
     pageMeta.path = recordVideoOpts.webmPath;
     pageMeta.webmPath = recordVideoOpts.webmPath;
     pageMeta.bytes = webmBuf.byteLength;
-    if (recordVideoOpts.remuxMp4) {
-      const mp4Path = recordVideoOpts.webmPath.replace(/\.webm$/i, ".mp4");
-      const remuxRes = await remuxWebmToMp4(recordVideoOpts.webmPath, mp4Path);
+    if (recordVideoOpts.remuxMp4 && recordVideoOpts.mp4Path) {
+      const remuxRes = await remuxWebmToMp4(
+        recordVideoOpts.webmPath,
+        recordVideoOpts.mp4Path,
+      );
       Object.assign(pageMeta, remuxRes);
     }
     return ctx.untrusted(

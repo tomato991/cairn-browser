@@ -1157,4 +1157,148 @@ test("threejs_devtools record_video writes .webm inside runtimeStateDir, guards 
   );
   assert.equal(denied.isError, true);
   assert.match(denied.text, /^\[EGO_POLICY_DENIED\]/);
+
+  // Reject symlink at outputPath (.webm) and symlink at derived .mp4 target when remuxMp4: true
+  const videoDir = join(testStateDir, "mcp", "videos");
+  await mkdir(videoDir, { recursive: true });
+  const outsideTarget = join("/tmp", `symlink-target-${Date.now()}.bin`);
+  const symWebm = join(videoDir, "sym-out.webm");
+  await symlink(outsideTarget, symWebm);
+  const symWebmRes = await runtime.call(
+    "threejs_devtools",
+    {
+      action: "record_video",
+      recordMode: "record_timeline",
+      outputPath: symWebm,
+    },
+    {},
+  );
+  assert.equal(symWebmRes.isError, true);
+  assert.match(symWebmRes.text, /^\[EGO_INVALID_ARGUMENT\]/);
+
+  const goodWebm = join(videoDir, "sym-mp4-test.webm");
+  const symMp4 = join(videoDir, "sym-mp4-test.mp4");
+  await symlink(outsideTarget, symMp4);
+  const symMp4Res = await runtime.call(
+    "threejs_devtools",
+    {
+      action: "record_video",
+      recordMode: "record_timeline",
+      remuxMp4: true,
+      outputPath: goodWebm,
+    },
+    {},
+  );
+  assert.equal(symMp4Res.isError, true);
+  assert.match(symMp4Res.text, /^\[EGO_INVALID_ARGUMENT\]/);
+
+  // Reject oversized dataBase64 (> 64 MiB limit) without writing to disk
+  const hugeSandbox = {
+    window: {
+      __cairnThreeDevTools: {
+        version: "2.2.0",
+        adapter: "cairn-studio",
+        detect: () => ({ detected: true, adapter: "cairn-studio" }),
+        recorder: {
+          async recordTimeline() {
+            return {
+              ok: true,
+              mimeType: "video/webm",
+              durationMs: 250,
+              bytes: 65 * 1024 * 1024,
+              hasAudioTrack: false,
+              dataBase64: "A".repeat(90 * 1024 * 1024),
+            };
+          },
+        },
+      },
+    },
+    document: { querySelectorAll: () => [] },
+    setTimeout,
+    clearTimeout,
+  };
+  const { runtime: hugeRt } = makeRuntimeForSandbox(hugeSandbox);
+  const hugeOut = join(videoDir, "too-big.webm");
+  const hugeRes = await hugeRt.call(
+    "threejs_devtools",
+    {
+      action: "record_video",
+      recordMode: "record_timeline",
+      outputPath: hugeOut,
+    },
+    {},
+  );
+  assert.equal(hugeRes.isError, true);
+  assert.match(hugeRes.text, /^\[EGO_INVALID_ARGUMENT\]/);
+
+  // Inline fallback MediaRecorder: chunked >64KB base64 + onerror handling
+  const bigChunk = new Uint8Array(70 * 1024);
+  bigChunk.fill(0x41);
+  let forceMrError = false;
+  class MockMediaRecorder {
+    static isTypeSupported() {
+      return true;
+    }
+    constructor() {
+      this.state = "inactive";
+      this.ondataavailable = null;
+      this.onstop = null;
+      this.onerror = null;
+    }
+    start() {
+      this.state = "recording";
+      if (forceMrError && this.onerror) {
+        this.onerror({ error: new Error("encoder failure") });
+      } else if (this.ondataavailable) {
+        this.ondataavailable({ data: { size: bigChunk.byteLength, chunk: bigChunk } });
+      }
+    }
+    stop() {
+      this.state = "inactive";
+      if (this.onstop) this.onstop();
+    }
+  }
+  class MockBlob {
+    constructor(parts) {
+      this.buf = parts[0]?.chunk ?? new Uint8Array(0);
+    }
+    async arrayBuffer() {
+      return this.buf.buffer.slice(this.buf.byteOffset, this.buf.byteOffset + this.buf.byteLength);
+    }
+  }
+  const fallbackCanvas = {
+    tagName: "CANVAS",
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 320, height: 240 }),
+    getContext: () => ({}),
+    captureStream: () => ({ getTracks: () => [{ stop() {} }] }),
+  };
+  const fallbackSandbox = {
+    window: {},
+    document: { querySelectorAll: () => [fallbackCanvas] },
+    MediaRecorder: MockMediaRecorder,
+    Blob: MockBlob,
+    btoa: (str) => Buffer.from(str, "latin1").toString("base64"),
+    setTimeout,
+    clearTimeout,
+  };
+  const { runtime: fbRt } = makeRuntimeForSandbox(fallbackSandbox);
+  const fbOk = parseUntrustedPayload(
+    await fbRt.call(
+      "threejs_devtools",
+      { action: "record_video", recordMode: "record_timeline", durationMs: 250, includeAudio: false },
+      {},
+    ),
+  );
+  assert.equal(fbOk.ok, true);
+  assert.equal(fbOk.bytes, bigChunk.byteLength);
+
+  forceMrError = true;
+  const fbErrRes = await fbRt.call(
+    "threejs_devtools",
+    { action: "record_video", recordMode: "record_timeline", durationMs: 250, includeAudio: false },
+    {},
+  );
+  assert.equal(fbErrRes.isError, true);
+  const fbErrPayload = parseUntrustedPayload(fbErrRes);
+  assert.match(fbErrPayload.error, /encoder failure/);
 });
