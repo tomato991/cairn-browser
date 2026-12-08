@@ -655,9 +655,7 @@ export class TabViewManager {
     this.clearSessionSaveTimer();
     this.sessionSaveTimer = setTimeout(() => {
       this.sessionSaveTimer = null;
-      if (!this.quitting && !this.restoringSession && this.sessionPersistenceEnabled && this.opts.windowManager.getWindowCount() > 0) {
-        void this.opts.persistence.saveSession(this.buildSessionSnapshot()).catch(() => {});
-      }
+      void this.saveSessionNow();
     }, SESSION_SAVE_DEBOUNCE_MS);
     this.sessionSaveTimer.unref?.();
   }
@@ -774,16 +772,17 @@ export class TabViewManager {
 
   saveSessionNow(): Promise<void> {
     this.clearSessionSaveTimer();
-    if (this.quitting || !this.sessionPersistenceEnabled || this.opts.windowManager.getWindowCount() === 0) {
-      return Promise.resolve();
+    if (this.quitting || this.restoringSession || !this.sessionPersistenceEnabled || this.opts.windowManager.getWindowCount() === 0) {
+      return this.pendingSessionSavePromise ?? Promise.resolve();
     }
     const snapshot = this.buildSessionSnapshot();
-    const p = this.opts.persistence.saveSession(snapshot).catch(() => {});
-    this.pendingSessionSavePromise = p;
-    void p.finally(() => {
-      if (this.pendingSessionSavePromise === p) this.pendingSessionSavePromise = null;
+    const prev = this.pendingSessionSavePromise ?? Promise.resolve();
+    const next = prev.then(() => this.opts.persistence.saveSession(snapshot)).catch(() => {});
+    this.pendingSessionSavePromise = next;
+    void next.finally(() => {
+      if (this.pendingSessionSavePromise === next) this.pendingSessionSavePromise = null;
     });
-    return p;
+    return next;
   }
 
   beginQuitAndSaveSession(): Promise<void> {
@@ -794,7 +793,9 @@ export class TabViewManager {
       this.quitSavePromise = this.pendingSessionSavePromise ?? Promise.resolve();
       return this.quitSavePromise;
     }
-    this.quitSavePromise = this.opts.persistence.saveSession(this.buildSessionSnapshot()).catch(() => {});
+    const snapshot = this.buildSessionSnapshot();
+    const prev = this.pendingSessionSavePromise ?? Promise.resolve();
+    this.quitSavePromise = prev.then(() => this.opts.persistence.saveSession(snapshot)).catch(() => {});
     return this.quitSavePromise;
   }
 
