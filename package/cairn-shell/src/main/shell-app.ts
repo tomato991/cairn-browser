@@ -7,7 +7,7 @@ import { app, ipcMain, nativeTheme, protocol, session, shell } from "electron";
 import { ControlRpcError, ControlServer } from "./control-server.js";
 import { DownloadsManager } from "./downloads-bridge.js";
 import { readStoredThemeChoice, resolveStateDir, ShellPersistence, writeStoredThemeChoice } from "./persistence.js";
-import { installSessionSecurity, sanitizeOriginForLog } from "./security.js";
+import { installSessionSecurity, sanitizeOriginForLog, shouldEnableProcessPerSite } from "./security.js";
 import { TabViewManager } from "./tab-views.js";
 import * as T from "./types.js";
 import { UI_PARTITION, WindowManager } from "./window-manager.js";
@@ -74,6 +74,7 @@ function launchSystemChromeFallback(url: string): void {
 }
 
 app.setName("Cairn");
+if (shouldEnableProcessPerSite(process.env)) app.commandLine?.appendSwitch?.("process-per-site");
 protocol.registerSchemesAsPrivileged([{ scheme: "cairn-ui", privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: false } }]);
 const cleanUserAgent = T.sanitizeUserAgent(app.userAgentFallback, process.versions.chrome ?? "");
 app.userAgentFallback = cleanUserAgent;
