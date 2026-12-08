@@ -3,7 +3,7 @@
 - **Version:** `2.0.0-wave4-rfc` (targeting Cairn `v1.9.0+` -> `v2.0`)
 - **Date:** 2026-12-08
 - **Branch:** `feat/v2.0-wave4-cockpit-tray-3d` (from `main @ 5e218d9`, release `v1.9.0`)
-- **Status:** `DESIGN_READY / UNVERIFIED`
+- **Status:** `VERIFIED` (Stage 4 independent verification & Visual QA passed on 2026-12-08)
 - **Companion Docs:** [`task-priority-matrix.md`](./task-priority-matrix.md), [`roadmap-linux-agent-browser.md`](./roadmap-linux-agent-browser.md), [`rfc-v1.9-native-shell.md`](./rfc-v1.9-native-shell.md)
 
 ---
@@ -103,3 +103,18 @@ Wave 4 delivers three strictly decoupled P2 capabilities (`P2-1`, `P2-2`, `P2-4`
 | **G4: Track C (`P2-4`)** | CSG kernel, exporters, path guard, server, 7-tool MCP | `plugins/cairn-3d-studio/test/*.test.mjs` 100% PASS; `.glb` valid magic+v2+4B alignment; `.stl` `84 + 50*tris` exact; `100%` traversal/symlink escapes rejected; `0` lingering handles after close/EOF |
 | **G5: Repo & CI Parity** | Full regression + Prettier + static hygiene | `package/cairn` `1,548/1,548` PASS; `plugins/cairn` PASS; `prettier --check "plugins/**/*.{mjs,js,json,md}"` exit `0`; `unslop_scan.py` exit `0`; `git diff --check` exit `0` |
 | **G6: Real Visual QA** | Headless Chrome WebGL2 live viewport + Cockpit UI | `1440x900` real captures verified by independent visual subagent (non-blank WebGL2 CSG mesh, legible HUD, zero clipping) |
+
+---
+
+## 6. Stage 4 Independent Verification Results (2026-12-08)
+
+Verified independently by read-only Stage 4 verifier (`verifier-wave4`) and independent visual QA inspector on `feat/v2.0-wave4-cockpit-tray-3d`:
+
+- **G1 Dependency & Scope Lock (`PASS`):** `0` files modified in `package/cairn/`; runtime deps locked at `package/cairn` = `1` (`{"acorn":"^8.19.0"}`), `package/cairn-shell` = `0`, `plugins/cairn-3d-studio` = `0`; `git diff --check main...HEAD` exit `0`.
+- **G2 Track A (`P2-2`) & Track B (`P2-1`) Shell Suite (`PASS`):** `package/cairn-shell` `npm test` **`52/52` PASS** (`1.82 s`), `node --test "src/ui/*.test.mjs"` **`12/12` PASS** (`0.55 s`). Confirmed `INTERNAL_UI_CSP` enforces `connect-src 'none'` (`src/main/shell-app.ts:21`) and `cockpitView` stays `null` at boot until toggled (`src/main/window-manager.ts:237`, `ensureCockpitView` `L129-140`).
+- **G3 Track C (`P2-4`) & Plugins (`PASS`):** `plugins/cairn-3d-studio` `npm test` **`12/12` PASS** (`1.78 s`); `plugins/cairn` `npm test` **`40/40` PASS** (`6.79 s`); `prettier --check "plugins/**/*.{mjs,js,json,md}"` exit `0`. Demo scene manifold audit: all 4 parts (`mounting_plate` 5305 tris, `seal_ring` 576 tris, `locator_pin` 80 tris, `clamp_collar` 276 tris; total 6,237 tris) confirmed `isWatertight: true`, `boundaryEdges: 0`, `nonManifoldEdges: 0`.
+- **G4 Core Regression (`PASS`):** `package/cairn` `npm run build && npm run typecheck && npm run style:check && npm test` exit `0`, **`1,548/1,548` PASS** (`0` fail, `0` skip).
+- **G5 Static & Process Hygiene (`PASS`):** `unslop_scan.py --range main...HEAD` exit `0` (`0` findings); `0` lingering `cairn-3d-studio` / `cairn-shell` processes.
+- **G6 Visual QA (`VISUAL_PASS`):**
+  - `plugins/cairn-3d-studio` headless Chrome WebGL2 (`1440x900`, `CONSOLE_ERRORS: []`): initial audit caught `clamp_collar` occluded beneath `mounting_plate`; fixed (`f0c91c9`) by seating a CSG-bored hexagonal `clamp_collar` visibly on the top boss inside the widened `seal_ring` with clean radial clearance around `locator_pin`, then re-verified **`VISUAL_PASS`**.
+  - `package/cairn-shell` AI Cockpit UI (`1440x900`, `CONSOLE_ERRORS: []`): real compiled `topbar.html` + `cockpit.html` verified side-by-side in `obsidian` (dark, `Offline`) and `paper` (light, `Loopback`) — crisp WCAG contrast, zero emojis, monochrome SVGs, zero overlap/clipping, **`VISUAL_PASS`**.
