@@ -164,15 +164,23 @@ function assertCleanStringValue(value: string, context: string): void {
     }
   }
 
-  const unclosedCredIdx = value.indexOf("{{cred:");
-  if (unclosedCredIdx !== -1) {
-    const tail = value.slice(unclosedCredIdx);
-    const closeIdx = tail.indexOf("}}");
+  let searchFrom = 0;
+  while (searchFrom < value.length) {
+    const idx = value.indexOf("{{cred:", searchFrom);
+    if (idx === -1) break;
+    const closeIdx = value.indexOf("}}", idx + "{{cred:".length);
     if (closeIdx === -1) {
       throw new Error(
         `Zero-plaintext violation (${context}): malformed credential reference`,
       );
     }
+    const token = value.slice(idx, closeIdx + 2);
+    if (!parseCredentialRef(token)) {
+      throw new Error(
+        `Zero-plaintext violation (${context}): invalid credential reference "${token}"`,
+      );
+    }
+    searchFrom = closeIdx + 2;
   }
 
   if (LITERAL_JWT_RE.test(value)) {
@@ -262,6 +270,41 @@ function assertCleanJsonBodyNode(
   }
 }
 
+function sanitizeJsonTemplatePlaceholders(raw: string): string {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (inString) {
+      out += ch;
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === "{" && raw[i + 1] === "{") {
+      const match = /^\{\{(?:input|cred|extract):[^}]*\}\}/.exec(raw.slice(i));
+      if (match) {
+        out += JSON.stringify(match[0]);
+        i += match[0].length - 1;
+        continue;
+      }
+    }
+    out += ch;
+  }
+  return out;
+}
+
 function extractQueryString(urlTemplate: string): string | null {
   const hashIdx = urlTemplate.indexOf("#");
   const withoutHash =
@@ -337,9 +380,10 @@ export function assertZeroPlaintextPlaybook(
     // 3. Request body (JSON or x-www-form-urlencoded)
     if (step.bodyTemplate !== undefined && step.bodyTemplate !== "") {
       const trimmed = step.bodyTemplate.trim();
-      const contentType = String(
-        step.headersTemplate?.["content-type"] ?? "",
-      ).toLowerCase();
+      const contentTypeEntry = Object.entries(step.headersTemplate ?? {}).find(
+        ([k]) => k.trim().toLowerCase() === "content-type",
+      );
+      const contentType = String(contentTypeEntry?.[1] ?? "").toLowerCase();
 
       if (
         trimmed.startsWith("{") ||
@@ -349,7 +393,7 @@ export function assertZeroPlaintextPlaybook(
         let parsed: unknown;
         let isJson = false;
         try {
-          parsed = JSON.parse(trimmed);
+          parsed = JSON.parse(sanitizeJsonTemplatePlaceholders(trimmed));
           isJson = true;
         } catch {
           isJson = false;
@@ -572,14 +616,17 @@ export class CausalPlaybookStoreV2 implements CausalPlaybookStoreV2Like {
     const rawBatch = Number.isFinite(opts.statsFlushBatchSize)
       ? (opts.statsFlushBatchSize as number)
       : DEFAULT_STATS_FLUSH_BATCH_SIZE;
-    const rawMaxAge = Number.isFinite(opts.statsFlushMaxAgeMs)
-      ? (opts.statsFlushMaxAgeMs as number)
-      : DEFAULT_STATS_FLUSH_MAX_AGE_MS;
+    const rawMaxAge =
+      typeof opts.statsFlushMaxAgeMs === "number" &&
+      Number.isFinite(opts.statsFlushMaxAgeMs) &&
+      opts.statsFlushMaxAgeMs >= 0
+        ? opts.statsFlushMaxAgeMs
+        : DEFAULT_STATS_FLUSH_MAX_AGE_MS;
     const rawMaxCache = Number.isFinite(opts.maxCacheEntries)
       ? (opts.maxCacheEntries as number)
       : DEFAULT_MAX_CACHE_ENTRIES;
     this.statsFlushBatchSize = Math.max(1, Math.floor(rawBatch));
-    this.statsFlushMaxAgeMs = Math.max(0, Math.floor(rawMaxAge));
+    this.statsFlushMaxAgeMs = Math.floor(rawMaxAge);
     this.maxCacheEntries = Math.max(1, Math.floor(rawMaxCache));
   }
 
@@ -602,23 +649,22 @@ export class CausalPlaybookStoreV2 implements CausalPlaybookStoreV2Like {
     return run;
   }
 
-  private setCacheEntry(safeId: string, entry: PlaybookCacheEntry): void {
-    this.cache.delete(safeId);
-    this.cache.set(safeId, entry);
+  private evictCleanEntries(preserveKey?: string): void {
     if (this.cache.size <= this.maxCacheEntries) return;
     for (const [key, candidate] of this.cache) {
-      if (key === safeId) continue;
+      if (key === preserveKey) continue;
       if (candidate.dirtyStatsCount === 0) {
         this.cache.delete(key);
         if (this.cache.size <= this.maxCacheEntries) return;
       }
     }
-    if (this.cache.size > this.maxCacheEntries * 2) {
-      const oldestKey = this.cache.keys().next().value;
-      if (oldestKey !== undefined && oldestKey !== safeId) {
-        this.cache.delete(oldestKey);
-      }
-    }
+  }
+
+  private setCacheEntry(safeId: string, entry: PlaybookCacheEntry): void {
+    this.cache.delete(safeId);
+    this.cache.set(safeId, entry);
+    // INVARIANT: Never evict dirty entries with unflushed stats; keep them until flushed.
+    this.evictCleanEntries(safeId);
   }
 
   private recordPath(id: string): string {
@@ -718,14 +764,29 @@ export class CausalPlaybookStoreV2 implements CausalPlaybookStoreV2Like {
   async flush(id?: string): Promise<void> {
     const targets =
       id !== undefined ? [assertSafePlaybookId(id)] : [...this.cache.keys()];
+    const errors: unknown[] = [];
     for (const targetId of targets) {
-      await this.withIdLock(targetId, async () => {
-        const entry = this.cache.get(targetId);
-        if (!entry || entry.dirtyStatsCount === 0) return;
-        await this.writeRecordAtomic(entry.record);
-        entry.dirtyStatsCount = 0;
-        entry.lastFlushedAtMs = Date.now();
-      });
+      try {
+        await this.withIdLock(targetId, async () => {
+          const entry = this.cache.get(targetId);
+          if (!entry || entry.dirtyStatsCount === 0) return;
+          await this.writeRecordAtomic(entry.record);
+          entry.dirtyStatsCount = 0;
+          entry.lastFlushedAtMs = Date.now();
+        });
+      } catch (err) {
+        errors.push(err);
+      }
+    }
+    this.evictCleanEntries();
+    if (errors.length === 1) {
+      throw errors[0];
+    }
+    if (errors.length > 1) {
+      throw new AggregateError(
+        errors,
+        `Failed to flush ${errors.length} playbook(s)`,
+      );
     }
   }
 
@@ -744,7 +805,14 @@ export class CausalPlaybookStoreV2 implements CausalPlaybookStoreV2Like {
     for (const fileName of entries) {
       if (!fileName.endsWith(".json") || fileName.startsWith(".")) continue;
       const id = fileName.slice(0, -".json".length);
-      if (!SAFE_PLAYBOOK_ID_RE.test(id) || id === "." || id === "..") continue;
+      if (
+        !SAFE_PLAYBOOK_ID_RE.test(id) ||
+        id === "." ||
+        id === ".." ||
+        id.includes("..")
+      ) {
+        continue;
+      }
 
       try {
         const record = await this.get(id);
@@ -784,10 +852,13 @@ export class CausalPlaybookStoreV2 implements CausalPlaybookStoreV2Like {
       const cached = this.cache.get(safeId);
       if (cached) {
         this.setCacheEntry(safeId, cached);
-        return cached.record;
+        return structuredClone(cached.record);
       }
     }
-    return this.withIdLock(safeId, () => this.getUnlocked(safeId));
+    const record = await this.withIdLock(safeId, () =>
+      this.getUnlocked(safeId),
+    );
+    return record ? structuredClone(record) : undefined;
   }
 
   async save(
@@ -847,20 +918,21 @@ export class CausalPlaybookStoreV2 implements CausalPlaybookStoreV2Like {
         dirtyStatsCount: 0,
         lastFlushedAtMs: now,
       });
-      return record;
+      return structuredClone(record);
     });
   }
 
   async delete(id: string): Promise<boolean> {
     const safeId = assertSafePlaybookId(id);
     return this.withIdLock(safeId, async () => {
-      this.cache.delete(safeId);
       const targetPath = this.recordPath(safeId);
       try {
         await unlink(targetPath);
+        this.cache.delete(safeId);
         return true;
       } catch (err) {
         if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
+          this.cache.delete(safeId);
           return false;
         }
         throw err;
@@ -916,8 +988,7 @@ export class CausalPlaybookStoreV2 implements CausalPlaybookStoreV2Like {
         const lastFlushedAtMs = cached?.lastFlushedAtMs ?? now;
         const shouldFlush =
           nextDirty >= this.statsFlushBatchSize ||
-          (this.statsFlushMaxAgeMs > 0 &&
-            now - lastFlushedAtMs >= this.statsFlushMaxAgeMs);
+          now - lastFlushedAtMs >= this.statsFlushMaxAgeMs;
         if (shouldFlush) {
           await this.writeRecordAtomic(updated);
           this.setCacheEntry(safeId, {
@@ -932,7 +1003,7 @@ export class CausalPlaybookStoreV2 implements CausalPlaybookStoreV2Like {
             lastFlushedAtMs,
           });
         }
-        return updated;
+        return structuredClone(updated);
       }
 
       await this.writeRecordAtomic(updated);
@@ -941,7 +1012,7 @@ export class CausalPlaybookStoreV2 implements CausalPlaybookStoreV2Like {
         dirtyStatsCount: 0,
         lastFlushedAtMs: now,
       });
-      return updated;
+      return structuredClone(updated);
     });
   }
 }
