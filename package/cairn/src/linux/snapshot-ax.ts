@@ -553,6 +553,374 @@ function buildPruned(
   return [makeNode(node, role, name, id, children, state, childFrameId)];
 }
 
+const OPACITY_THRESHOLD = 0.05;
+const EXEMPT_INPUT_TYPES = new Set(["checkbox", "radio", "range", "file"]);
+const DOM_SNAPSHOT_STYLES = [
+  "opacity",
+  "color",
+  "filter",
+  "background-clip",
+  "-webkit-background-clip",
+];
+
+// Stage-1 fast-gate runs in the target frame so clean pages exit in 1 RPC without DOMSnapshot.
+const OPACITY_FAST_GATE_EXPRESSION = `(() => {
+  const doc = document.documentElement;
+  if (!doc) return false;
+  const SKIP = new Set(["HEAD", "SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "META", "LINK"]);
+  const EXEMPT = new Set(["checkbox", "radio", "range", "file"]);
+  const ATTRS = ["aria-label", "title", "alt", "placeholder"];
+  const parseOp = (v) => {
+    if (!v) return 1;
+    const n = Number(v);
+    return Number.isFinite(n) ? (n < 0 ? 0 : n > 1 ? 1 : n) : 1;
+  };
+  const parseFilter = (v) => {
+    if (!v || v === "none") return 1;
+    let prod = 1;
+    const re = /opacity\\(\\s*([^)]+)\\s*\\)/gi;
+    let m;
+    while ((m = re.exec(v))) {
+      const raw = m[1].trim();
+      const n = raw.endsWith("%") ? Number(raw.slice(0, -1)) / 100 : Number(raw);
+      if (Number.isFinite(n)) prod *= n < 0 ? 0 : n > 1 ? 1 : n;
+    }
+    return prod;
+  };
+  const isBgText = (v) => {
+    const s = String(v || "").trim();
+    if (!s) return false;
+    return s.split(",").every((p) => p.trim().toLowerCase() === "text");
+  };
+  const isTrans = (v) => {
+    if (!v) return false;
+    const s = v.trim().toLowerCase();
+    if (s === "transparent") return true;
+    let m = /^(?:rgba|hsla)\\([^,]+,[^,]+,[^,]+,\\s*([^)]+)\\)$/.exec(s);
+    if (!m) m = /\\/\\s*([^)]+)\\)$/.exec(s);
+    if (m) {
+      const raw = m[1].trim();
+      const a = raw.endsWith("%") ? Number(raw.slice(0, -1)) / 100 : Number(raw);
+      return Number.isFinite(a) && a < 0.05;
+    }
+    if (/^#[0-9a-f]{8}$/.test(s)) return parseInt(s.slice(7, 9), 16) / 255 < 0.05;
+    if (/^#[0-9a-f]{4}$/.test(s)) return parseInt(s[4] + s[4], 16) / 255 < 0.05;
+    return false;
+  };
+  const hasLabelOrText = (el) => {
+    for (let c = el.firstChild; c; c = c.nextSibling) {
+      if (c.nodeType === 3 && c.nodeValue && c.nodeValue.trim()) return true;
+    }
+    for (let i = 0; i < ATTRS.length; i++) {
+      const a = el.getAttribute && el.getAttribute(ATTRS[i]);
+      if (a && a.trim()) return true;
+    }
+    if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") {
+      if (typeof el.value === "string" && el.value.trim()) return true;
+      const v = el.getAttribute && el.getAttribute("value");
+      if (v && v.trim()) return true;
+    }
+    return false;
+  };
+  const walk = (rootEl, getStyle) => {
+    const stack = [[rootEl, 1]];
+    while (stack.length) {
+      const pair = stack.pop();
+      const el = pair[0];
+      const parentEff = pair[1];
+      if (!el || el.nodeType !== 1 || SKIP.has(el.tagName)) continue;
+      const isExempt =
+        el.tagName === "INPUT" &&
+        EXEMPT.has(String((el.getAttribute && el.getAttribute("type")) || el.type || "").toLowerCase());
+      if (isExempt) continue;
+      const cs = getStyle(el);
+      if (cs && cs.display === "none") continue;
+      const eff = cs ? parentEff * parseOp(cs.opacity) * parseFilter(cs.filter) : parentEff;
+      const transColor =
+        cs && !isBgText(cs.backgroundClip) && !isBgText(cs.webkitBackgroundClip)
+          ? isTrans(cs.color)
+          : false;
+      if ((eff < 0.05 || transColor) && hasLabelOrText(el)) return true;
+      if (el.tagName === "IFRAME") {
+        try {
+          const cd = el.contentDocument;
+          if (cd && cd.documentElement) {
+            const win = cd.defaultView;
+            if (walk(cd.documentElement, (n) => (win || window).getComputedStyle(n))) return true;
+          }
+        } catch {}
+      }
+      if (el.shadowRoot && el.shadowRoot.children) {
+        const sc = el.shadowRoot.children;
+        for (let i = sc.length - 1; i >= 0; i--) stack.push([sc[i], eff]);
+      }
+      const ch = el.children;
+      if (ch) {
+        for (let i = ch.length - 1; i >= 0; i--) stack.push([ch[i], eff]);
+      }
+    }
+    return false;
+  };
+  return walk(doc, (n) => getComputedStyle(n));
+})()`;
+
+type OpacityFilterSets = {
+  hidden: Set<number>;
+  exempt: Set<number>;
+};
+
+type FrameOpacityCache = Map<string, OpacityFilterSets>;
+
+function emptyOpacityFilterSets(): OpacityFilterSets {
+  return { hidden: new Set<number>(), exempt: new Set<number>() };
+}
+
+function readSnapshotString(strings: unknown, val: unknown): string {
+  if (typeof val === "string") return val;
+  if (typeof val === "number" && Array.isArray(strings)) {
+    const s = strings[val];
+    return typeof s === "string" ? s : "";
+  }
+  return "";
+}
+
+function parseCssOpacity(val: string): number {
+  if (!val) return 1;
+  const n = Number(val);
+  return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 1;
+}
+
+function parseCssFilterOpacity(val: string): number {
+  if (!val || val === "none") return 1;
+  let prod = 1;
+  const re = /opacity\(\s*([^)]+)\s*\)/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(val))) {
+    const raw = m[1].trim();
+    const n = raw.endsWith("%") ? Number(raw.slice(0, -1)) / 100 : Number(raw);
+    if (Number.isFinite(n)) prod *= Math.max(0, Math.min(1, n));
+  }
+  return prod;
+}
+
+function isBackgroundClipText(val: string): boolean {
+  const s = val.trim();
+  if (!s) return false;
+  return s.split(",").every((part) => part.trim().toLowerCase() === "text");
+}
+
+function isTransparentTextColor(val: string): boolean {
+  if (!val) return false;
+  const s = val.trim().toLowerCase();
+  if (s === "transparent") return true;
+  let m = /^(?:rgba|hsla)\([^,]+,[^,]+,[^,]+,\s*([^)]+)\)$/.exec(s);
+  if (!m) m = /\/\s*([^)]+)\)$/.exec(s);
+  if (m) {
+    const raw = m[1].trim();
+    const a = raw.endsWith("%") ? Number(raw.slice(0, -1)) / 100 : Number(raw);
+    return Number.isFinite(a) && a < OPACITY_THRESHOLD;
+  }
+  if (/^#[0-9a-f]{8}$/.test(s))
+    return parseInt(s.slice(7, 9), 16) / 255 < OPACITY_THRESHOLD;
+  if (/^#[0-9a-f]{4}$/.test(s))
+    return parseInt(s[4] + s[4], 16) / 255 < OPACITY_THRESHOLD;
+  return false;
+}
+
+function parseDomSnapshotDocumentOpacity(
+  doc: any,
+  strings: unknown,
+): OpacityFilterSets {
+  const nodes = doc?.nodes;
+  const parentIndex = nodes?.parentIndex;
+  const backendNodeIds = nodes?.backendNodeId;
+  if (
+    !nodes ||
+    !Array.isArray(parentIndex) ||
+    !Array.isArray(backendNodeIds) ||
+    backendNodeIds.length === 0
+  ) {
+    return emptyOpacityFilterSets();
+  }
+  const count = backendNodeIds.length;
+  const styleByNode = new Array<Array<unknown> | undefined>(count);
+  const layoutNodeIndex = doc.layout?.nodeIndex;
+  const layoutStyles = doc.layout?.styles;
+  if (Array.isArray(layoutNodeIndex) && Array.isArray(layoutStyles)) {
+    for (let l = 0; l < layoutNodeIndex.length; l += 1) {
+      const n = layoutNodeIndex[l];
+      if (
+        typeof n === "number" &&
+        n >= 0 &&
+        n < count &&
+        styleByNode[n] === undefined &&
+        Array.isArray(layoutStyles[l])
+      ) {
+        styleByNode[n] = layoutStyles[l];
+      }
+    }
+  }
+
+  const isExemptInput = (idx: number): boolean => {
+    const nt = nodes.nodeType?.[idx];
+    if (nt !== undefined && nt !== 1) return false;
+    if (readSnapshotString(strings, nodes.nodeName?.[idx]).toUpperCase() !== "INPUT")
+      return false;
+    const attrs = nodes.attributes?.[idx];
+    if (!Array.isArray(attrs)) return false;
+    for (let i = 0; i + 1 < attrs.length; i += 2) {
+      if (readSnapshotString(strings, attrs[i]).toLowerCase() === "type") {
+        const inputType = readSnapshotString(strings, attrs[i + 1])
+          .trim()
+          .toLowerCase();
+        return EXEMPT_INPUT_TYPES.has(inputType);
+      }
+    }
+    return false;
+  };
+
+  const effOpacity = new Float64Array(count);
+  const transparentText = new Uint8Array(count);
+  const resolved = new Uint8Array(count);
+  const visiting = new Uint8Array(count);
+  const hidden = new Set<number>();
+  const exempt = new Set<number>();
+
+  for (let i = 0; i < count; i += 1) {
+    if (resolved[i]) continue;
+    const chain: number[] = [];
+    let cur = i;
+    while (cur >= 0 && cur < count && !resolved[cur] && !visiting[cur]) {
+      visiting[cur] = 1;
+      chain.push(cur);
+      const p = parentIndex[cur];
+      cur = typeof p === "number" && p >= 0 && p < count ? p : -1;
+    }
+    let parentEff = cur >= 0 && cur < count && resolved[cur] ? effOpacity[cur] : 1;
+    let parentTrans =
+      cur >= 0 && cur < count && resolved[cur] ? transparentText[cur] : 0;
+    for (let k = chain.length - 1; k >= 0; k -= 1) {
+      const n = chain[k];
+      visiting[n] = 0;
+      resolved[n] = 1;
+      const nt = nodes.nodeType?.[n];
+      const name = readSnapshotString(strings, nodes.nodeName?.[n]);
+      const isText = nt === 3 || name === "#text";
+      const isExempt = !isText && isExemptInput(n);
+      const styleRow = styleByNode[n];
+      const localOp = styleRow
+        ? parseCssOpacity(readSnapshotString(strings, styleRow[0]))
+        : 1;
+      const localFilter = styleRow
+        ? parseCssFilterOpacity(readSnapshotString(strings, styleRow[2]))
+        : 1;
+      effOpacity[n] = parentEff * localOp * localFilter;
+      if (isText || !styleRow) {
+        // Propagate parent color transparency to #text children so collapsed containers still hide StaticText.
+        transparentText[n] = parentTrans;
+      } else {
+        const bgClip = readSnapshotString(strings, styleRow[3]);
+        const wBgClip = readSnapshotString(strings, styleRow[4]);
+        const isClipText =
+          isBackgroundClipText(bgClip) || isBackgroundClipText(wBgClip);
+        transparentText[n] =
+          !isClipText &&
+          isTransparentTextColor(readSnapshotString(strings, styleRow[1]))
+            ? 1
+            : 0;
+      }
+      const bid = backendNodeIds[n];
+      if (typeof bid === "number" && Number.isSafeInteger(bid)) {
+        if (isExempt) exempt.add(bid);
+        else if (effOpacity[n] < OPACITY_THRESHOLD || transparentText[n] === 1)
+          hidden.add(bid);
+      }
+      parentEff = effOpacity[n];
+      parentTrans = transparentText[n];
+    }
+  }
+  return { hidden, exempt };
+}
+
+/**
+ * Identify DOM backendNodeIds hidden via opacity/filter/transparent color in at
+ * most two CDP calls (fast-gate Runtime.evaluate -> conditional DOMSnapshot).
+ */
+async function collectHiddenOpacityBackendIds(
+  cdp: CdpCall,
+  nodeCount: number,
+  frameCache?: FrameOpacityCache,
+  frameId?: string,
+): Promise<OpacityFilterSets> {
+  if (process.env.EGO_SNAPSHOT_OPACITY_FILTER === "0" || nodeCount <= 1) {
+    return emptyOpacityFilterSets();
+  }
+  if (frameId && frameCache?.has(frameId)) {
+    return frameCache.get(frameId)!;
+  }
+  try {
+    const evalRes = await cdp("Runtime.evaluate", {
+      expression: OPACITY_FAST_GATE_EXPRESSION,
+      returnByValue: true,
+    });
+    if (evalRes?.result?.value !== true) {
+      return emptyOpacityFilterSets();
+    }
+    const snap = await cdp("DOMSnapshot.captureSnapshot", {
+      computedStyles: DOM_SNAPSHOT_STYLES,
+      includeDOMRects: false,
+    });
+    const docs = snap?.documents;
+    if (!Array.isArray(docs) || docs.length === 0) {
+      return emptyOpacityFilterSets();
+    }
+    const strings = snap?.strings;
+    let firstSets: OpacityFilterSets | undefined;
+    for (let d = 0; d < docs.length; d += 1) {
+      const doc = docs[d];
+      const sets = parseDomSnapshotDocumentOpacity(doc, strings);
+      if (d === 0) firstSets = sets;
+      const docFrameId = readSnapshotString(strings, doc?.frameId);
+      if (docFrameId && frameCache) {
+        frameCache.set(docFrameId, sets);
+      }
+    }
+    if (frameId) {
+      const cached = frameCache?.get(frameId);
+      if (cached) return cached;
+      if (firstSets && !readSnapshotString(strings, docs[0]?.frameId)) {
+        return firstSets;
+      }
+      return emptyOpacityFilterSets();
+    }
+    return firstSets ?? emptyOpacityFilterSets();
+  } catch {
+    return emptyOpacityFilterSets();
+  }
+}
+
+/** Drop opacity-hidden subtrees while rescuing exempt interactive controls. */
+function filterHiddenOpacity(
+  roots: PNode[],
+  hidden: ReadonlySet<number>,
+  exempt: ReadonlySet<number>,
+): PNode[] {
+  if (!hidden.size) return roots;
+  const visit = (node: PNode, ancestorHidden: boolean): PNode[] => {
+    const isExempt = node.id !== undefined && exempt.has(node.id);
+    if (isExempt) {
+      const children = node.children.flatMap((child) => visit(child, false));
+      return [{ ...node, children }];
+    }
+    const isHidden =
+      ancestorHidden || (node.id !== undefined && hidden.has(node.id));
+    const children = node.children.flatMap((child) => visit(child, isHidden));
+    if (isHidden) return children;
+    return [{ ...node, children }];
+  };
+  return roots.flatMap((root) => visit(root, false));
+}
+
 function makeNode(
   node: any,
   role: string,
@@ -1182,7 +1550,15 @@ export class LinuxSnapshot {
         state,
         typeof root?.frameId === "string" ? root.frameId : undefined,
       );
-      let treeNodes = pruned;
+      const frameOpacityCache: FrameOpacityCache = new Map();
+      const { hidden, exempt } = await collectHiddenOpacityBackendIds(
+        this.cdp,
+        nodes.length,
+        frameOpacityCache,
+      );
+      let treeNodes = hidden.size
+        ? filterHiddenOpacity(pruned, hidden, exempt)
+        : pruned;
       if (mode === "interactive" && treeNodes.length)
         treeNodes = filterInteractive(treeNodes[0]);
       let offscreen: Offscreen | undefined;
@@ -1202,6 +1578,7 @@ export class LinuxSnapshot {
           treeNodes,
           mode as Exclude<SnapshotMode, "legacy">,
           frames,
+          frameOpacityCache,
         );
       if (treeNodes.length && process.env.EGO_SNAPSHOT_SEMANTIC !== "0")
         treeNodes = compressNodes(semanticInputNodes(treeNodes));
@@ -1273,6 +1650,7 @@ export class LinuxSnapshot {
   private async frameForest(
     frame: SnapshotFrame,
     mode: Exclude<SnapshotMode, "legacy">,
+    frameOpacityCache?: FrameOpacityCache,
   ): Promise<PNode[]> {
     await frame.cdp("Accessibility.enable").catch(() => {});
     const { nodes = [] } = await frame.cdp("Accessibility.getFullAXTree");
@@ -1291,7 +1669,15 @@ export class LinuxSnapshot {
       { order: 0 },
       typeof root?.frameId === "string" ? root.frameId : undefined,
     );
-    let result = forest;
+    const { hidden, exempt } = await collectHiddenOpacityBackendIds(
+      frame.cdp,
+      nodes.length,
+      frameOpacityCache,
+      frame.frameId,
+    );
+    let result = hidden.size
+      ? filterHiddenOpacity(forest, hidden, exempt)
+      : forest;
     if (mode === "interactive" && result.length)
       result = filterInteractive(result[0]);
     if (result.length) result[0].role = "root";
@@ -1312,11 +1698,12 @@ export class LinuxSnapshot {
     roots: PNode[],
     mode: Exclude<SnapshotMode, "legacy">,
     frames: SnapshotFrame[],
+    frameOpacityCache?: FrameOpacityCache,
   ): Promise<PNode[]> {
     const forests = new Map<SnapshotFrame, PNode[]>();
     for (const frame of frames) {
       try {
-        forests.set(frame, await this.frameForest(frame, mode));
+        forests.set(frame, await this.frameForest(frame, mode, frameOpacityCache));
       } catch {
         forests.set(frame, []);
       }
@@ -1398,6 +1785,10 @@ export class LinuxSnapshot {
           "EGO_SNAPSHOT_FAILED",
           "Snapshot root is not available in this document",
         );
+      const { hidden, exempt } = await collectHiddenOpacityBackendIds(
+        this.cdp,
+        nodes.length,
+      );
       const probe =
         scope === "only_within_viewport" || opts.includeStableLocator === true;
       const decisions = new Map<string, Decision>();
@@ -1410,21 +1801,29 @@ export class LinuxSnapshot {
       let level: Array<{
         node: any;
         parentVisible: boolean;
+        parentHidden: boolean;
         depth: number;
         frameId?: string;
-      }> = [{ node: root, parentVisible: true, depth: 0 }];
+      }> = [{ node: root, parentVisible: true, parentHidden: false, depth: 0 }];
       while (level.length) {
         const current = level;
         level = [];
-        const processed: Array<{ node: any; decision: Decision }> = [];
+        const processed: Array<{
+          node: any;
+          decision: Decision;
+          opacityHidden: boolean;
+        }> = [];
         const pending: Decision[] = [];
-        for (const { node, parentVisible, depth, frameId } of current) {
+        for (const { node, parentVisible, parentHidden, depth, frameId } of current) {
           if (!node || decisions.has(node.nodeId)) continue;
           depths.set(node.nodeId, depth);
           const role = node.role?.value ?? "generic";
           const name = node.name?.value ?? "";
           const id = node.backendDOMNodeId;
-          const visible = id ? true : parentVisible;
+          const isExempt = id !== undefined && exempt.has(id);
+          const isSelfHidden = id !== undefined && hidden.has(id);
+          const opacityHidden = !isExempt && (parentHidden || isSelfHidden);
+          const visible = opacityHidden ? false : id ? true : parentVisible;
           const include =
             visible &&
             !node.ignored &&
@@ -1444,7 +1843,7 @@ export class LinuxSnapshot {
             ...(childFrameId !== undefined ? { frameId: childFrameId } : {}),
           };
           decisions.set(node.nodeId, decision);
-          processed.push({ node, decision });
+          processed.push({ node, decision, opacityHidden });
           if (include && id && probe) pending.push(decision);
         }
         const results = pending.length
@@ -1475,11 +1874,12 @@ export class LinuxSnapshot {
           if (opts.includeStableLocator) decision.loc = probed.value?.loc;
         });
         // Children inherit the parent's final visibility, after its probe.
-        for (const { node, decision } of processed)
+        for (const { node, decision, opacityHidden } of processed)
           for (const child of node.childIds ?? [])
             level.push({
               node: tree.get(child),
               parentVisible: decision.visible,
+              parentHidden: opacityHidden,
               depth: (depths.get(node.nodeId) ?? 0) + 1,
               ...(decision.frameId !== undefined
                 ? { frameId: decision.frameId }
