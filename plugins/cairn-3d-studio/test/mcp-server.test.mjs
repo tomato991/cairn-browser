@@ -97,7 +97,7 @@ test("CLI --version prints 0.1.0", async () => {
   assert.equal(out, "0.1.0");
 });
 
-test("spawned stdio MCP server exposes all 14 tools, tests blender_probe, and exits cleanly on stdin EOF", async () => {
+test("spawned stdio MCP server exposes all 15 tools, tests blender_probe, and exits cleanly on stdin EOF", async () => {
   const exportRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cairn-3d-mcp-"));
   const child = spawn(
     process.execPath,
@@ -127,7 +127,7 @@ test("spawned stdio MCP server exposes all 14 tools, tests blender_probe, and ex
 
     const list = await rpc.request("tools/list", {});
     const toolNames = list.result.tools.map((t) => t.name);
-    assert.equal(toolNames.length, 14);
+    assert.equal(toolNames.length, 15);
     assert.deepEqual(toolNames, [
       "studio_create_primitive",
       "studio_boolean",
@@ -143,6 +143,7 @@ test("spawned stdio MCP server exposes all 14 tools, tests blender_probe, and ex
       "blender_assign_pbr",
       "blender_export_glb",
       "blender_render_preview",
+      "blender_build_assembly",
     ]);
 
     // 1. studio_probe_backends

@@ -3,7 +3,15 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { probeBlenderBridge, runBlenderAction } from "./blender-bridge.mjs";
+import {
+  ASSEMBLY_MATERIALS,
+  ASSEMBLY_PRESETS,
+  ASSEMBLY_PRIMITIVES,
+  ASSEMBLY_RIG_GROUPS,
+  MAX_ASSEMBLY_PARTS,
+  probeBlenderBridge,
+  runBlenderAction,
+} from "./blender-bridge.mjs";
 import { probeBackends } from "./external-cli.mjs";
 import { exportGlb, exportObj, exportStl } from "./exporters.mjs";
 import { resolveSafeExportPath } from "./path-guard.mjs";
@@ -323,6 +331,97 @@ export const MCP_TOOLS = [
       },
     },
   },
+  {
+    name: "blender_build_assembly",
+    description:
+      "Build a deterministic hard-surface PBR assembly in Blender from a built-in preset (mecha_raijin, spider_kumo, scifi_drone) and/or declarative parts with bevel, mirrorX, and semantic rigGroup hierarchy, exporting .blend, .glb, and optional auto-framed PNG preview.",
+    inputSchema: {
+      type: "object",
+      required: ["blendPath", "glbPath"],
+      properties: {
+        blendPath: { type: "string", minLength: 1 },
+        glbPath: { type: "string", minLength: 1 },
+        previewPath: { type: "string", minLength: 1 },
+        preset: {
+          type: "string",
+          enum: [...ASSEMBLY_PRESETS],
+        },
+        parts: {
+          type: "array",
+          maxItems: MAX_ASSEMBLY_PARTS,
+          items: {
+            type: "object",
+            required: ["name", "primitive", "pos", "scale"],
+            properties: {
+              name: { type: "string", minLength: 1, maxLength: 64 },
+              primitive: {
+                type: "string",
+                enum: [...ASSEMBLY_PRIMITIVES],
+              },
+              pos: {
+                type: "array",
+                items: { type: "number" },
+                minItems: 3,
+                maxItems: 3,
+              },
+              rot: {
+                type: "array",
+                items: { type: "number" },
+                minItems: 3,
+                maxItems: 3,
+              },
+              scale: {
+                type: "array",
+                items: { type: "number" },
+                minItems: 3,
+                maxItems: 3,
+              },
+              bevel: {
+                type: "object",
+                properties: {
+                  width: { type: "number", minimum: 0, maximum: 0.25 },
+                  segments: { type: "integer", minimum: 1, maximum: 6 },
+                },
+              },
+              mirrorX: { type: "boolean" },
+              rigGroup: {
+                type: "string",
+                enum: [...ASSEMBLY_RIG_GROUPS],
+              },
+              material: {
+                type: "string",
+                enum: [...ASSEMBLY_MATERIALS],
+              },
+            },
+          },
+        },
+        preview: {
+          type: "object",
+          properties: {
+            engine: {
+              type: "string",
+              enum: ["EEVEE", "WORKBENCH", "CYCLES"],
+            },
+            width: { type: "integer", minimum: 64, maximum: 1920 },
+            height: { type: "integer", minimum: 64, maximum: 1080 },
+            samples: { type: "integer", minimum: 1, maximum: 64 },
+            cameraLocation: {
+              type: "array",
+              items: { type: "number" },
+              minItems: 3,
+              maxItems: 3,
+            },
+            cameraTarget: {
+              type: "array",
+              items: { type: "number" },
+              minItems: 3,
+              maxItems: 3,
+            },
+          },
+        },
+      },
+    },
+  },
 ];
 
 const BLENDER_TOOL_ACTION_MAP = Object.freeze({
@@ -332,6 +431,7 @@ const BLENDER_TOOL_ACTION_MAP = Object.freeze({
   blender_assign_pbr: "assign_pbr",
   blender_export_glb: "export_glb",
   blender_render_preview: "render_preview",
+  blender_build_assembly: "build_assembly",
 });
 
 function rpcResult(id, result) {
