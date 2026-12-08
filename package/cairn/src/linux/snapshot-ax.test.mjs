@@ -1401,7 +1401,9 @@ function buildDomSnapshotPayload(nodesSpec, stringsInit = []) {
     strings.push(s);
     return strings.length - 1;
   };
-  const docs = Array.isArray(nodesSpec[0]?.nodes) ? nodesSpec : [{ nodes: nodesSpec }];
+  const docs = Array.isArray(nodesSpec[0]?.nodes)
+    ? nodesSpec
+    : [{ nodes: nodesSpec }];
   const documents = docs.map((doc) => {
     const parentIndex = [];
     const nodeType = [];
@@ -1650,7 +1652,12 @@ test("P0-1 rescues exempt checkbox/radio/range/file inputs inside opacity:0 ance
       nodeId: "root",
       backendDOMNodeId: 1,
       role: { value: "RootWebArea" },
-      childIds: ["hidden-wrap", "text-inject", "search-inject", "hidden-inject"],
+      childIds: [
+        "hidden-wrap",
+        "text-inject",
+        "search-inject",
+        "hidden-inject",
+      ],
     },
     {
       nodeId: "hidden-wrap",
@@ -1839,44 +1846,98 @@ test("P0-1 Stage-1 fast-gate expression detects covert DOM nodes and stays false
   assert.equal(
     evalFastGateOnMockDom(
       capturedExpr,
-      mkEl("HTML", {}, {
-        children: [
-          mkEl("BODY", {}, {
-            children: [
-              mkEl("H1", { color: "transparent", backgroundClip: "text" }, { text: "Gradient" }),
-              mkEl("H2", { color: "transparent", webkitBackgroundClip: "text" }, { text: "Webkit" }),
-              mkEl("INPUT", { opacity: "0" }, { attrs: { type: "checkbox" } }),
-              mkEl("DIV", { opacity: "0" }, {}),
-              mkEl("P", { opacity: "0.1" }, { text: "Visible" }),
-            ],
-          }),
-        ],
-      }),
+      mkEl(
+        "HTML",
+        {},
+        {
+          children: [
+            mkEl(
+              "BODY",
+              {},
+              {
+                children: [
+                  mkEl(
+                    "H1",
+                    { color: "transparent", backgroundClip: "text" },
+                    { text: "Gradient" },
+                  ),
+                  mkEl(
+                    "H2",
+                    { color: "transparent", webkitBackgroundClip: "text" },
+                    { text: "Webkit" },
+                  ),
+                  mkEl(
+                    "INPUT",
+                    { opacity: "0" },
+                    { attrs: { type: "checkbox" } },
+                  ),
+                  mkEl("DIV", { opacity: "0" }, {}),
+                  mkEl("P", { opacity: "0.1" }, { text: "Visible" }),
+                ],
+              },
+            ),
+          ],
+        },
+      ),
     ),
     false,
   );
 
   for (const covert of [
     mkEl("SPAN", { opacity: "0.001" }, { text: "hidden" }),
-    mkEl("DIV", { opacity: "0.2" }, { children: [mkEl("SPAN", { opacity: "0.2" }, { text: "prod" })] }),
+    mkEl(
+      "DIV",
+      { opacity: "0.2" },
+      { children: [mkEl("SPAN", { opacity: "0.2" }, { text: "prod" })] },
+    ),
     mkEl("SPAN", { filter: "opacity(0.01)" }, { text: "filt" }),
     mkEl("SPAN", { color: "rgba(0, 0, 0, 0.001)" }, { text: "rgba" }),
-    mkEl("INPUT", { opacity: "0.001" }, { attrs: { type: "text" }, value: "INJECT" }),
-    mkEl("DIV", {}, {
-      shadowRoot: { children: [mkEl("SPAN", { opacity: "0" }, { attrs: { "aria-label": "shadow" } })] },
-    }),
-    mkEl("IFRAME", {}, {
-      contentDocument: {
-        documentElement: mkEl("HTML", {}, {
-          children: [mkEl("SPAN", { opacity: "0" }, { text: "iframe-covert" })],
-        }),
+    mkEl(
+      "INPUT",
+      { opacity: "0.001" },
+      { attrs: { type: "text" }, value: "INJECT" },
+    ),
+    mkEl(
+      "DIV",
+      {},
+      {
+        shadowRoot: {
+          children: [
+            mkEl(
+              "SPAN",
+              { opacity: "0" },
+              { attrs: { "aria-label": "shadow" } },
+            ),
+          ],
+        },
       },
-    }),
+    ),
+    mkEl(
+      "IFRAME",
+      {},
+      {
+        contentDocument: {
+          documentElement: mkEl(
+            "HTML",
+            {},
+            {
+              children: [
+                mkEl("SPAN", { opacity: "0" }, { text: "iframe-covert" }),
+              ],
+            },
+          ),
+        },
+      },
+    ),
   ]) {
     assert.equal(
       evalFastGateOnMockDom(
         capturedExpr,
-        mkEl("HTML", {}, { children: [mkEl("BODY", {}, { children: [covert] })] }),
+        mkEl(
+          "HTML",
+          {},
+          { children: [mkEl("BODY", {}, { children: [covert] })] },
+        ),
       ),
       true,
     );
@@ -1907,7 +1968,9 @@ test("P0-1 filters child OOPIFs and reuses DOMSnapshot cache for same-process fr
   const mainSnap = buildDomSnapshotPayload([
     {
       frameId: "MAIN",
-      nodes: [{ backendNodeId: 1, parentIndex: -1, nodeName: "HTML", style: {} }],
+      nodes: [
+        { backendNodeId: 1, parentIndex: -1, nodeName: "HTML", style: {} },
+      ],
     },
     {
       frameId: "SAME",
@@ -1940,7 +2003,8 @@ test("P0-1 filters child OOPIFs and reuses DOMSnapshot cache for same-process fr
     },
   ]);
   const snapshot = new LinuxSnapshot(async (method) => {
-    if (method === "Accessibility.getFullAXTree") return { nodes: oopifMainTree() };
+    if (method === "Accessibility.getFullAXTree")
+      return { nodes: oopifMainTree() };
     if (method === "Runtime.evaluate") return { result: { value: true } };
     if (method === "DOMSnapshot.captureSnapshot") return mainSnap;
     return {};
@@ -1954,7 +2018,8 @@ test("P0-1 filters child OOPIFs and reuses DOMSnapshot cache for same-process fr
         ownerBackendNodeId: 2,
         cdp: async (method) => {
           sameFrameCalls.push(method);
-          if (method === "Accessibility.getFullAXTree") return { nodes: childNodes };
+          if (method === "Accessibility.getFullAXTree")
+            return { nodes: childNodes };
           return {};
         },
       },
@@ -1966,7 +2031,8 @@ test("P0-1 filters child OOPIFs and reuses DOMSnapshot cache for same-process fr
   assert.equal(sameFrameCalls.includes("DOMSnapshot.captureSnapshot"), false);
 
   const oopifSnapshot = new LinuxSnapshot(async (method) => {
-    if (method === "Accessibility.getFullAXTree") return { nodes: oopifMainTree() };
+    if (method === "Accessibility.getFullAXTree")
+      return { nodes: oopifMainTree() };
     return {};
   });
   const resOopif = await oopifSnapshot.snapshot(
@@ -1977,7 +2043,8 @@ test("P0-1 filters child OOPIFs and reuses DOMSnapshot cache for same-process fr
         frameId: "OOPIF",
         ownerBackendNodeId: 2,
         cdp: async (method) => {
-          if (method === "Accessibility.getFullAXTree") return { nodes: childNodes };
+          if (method === "Accessibility.getFullAXTree")
+            return { nodes: childNodes };
           if (method === "Runtime.evaluate") return { result: { value: true } };
           if (method === "DOMSnapshot.captureSnapshot") return oopifSnap;
           return {};

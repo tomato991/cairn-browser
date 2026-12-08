@@ -764,7 +764,10 @@ function parseDomSnapshotDocumentOpacity(
   const isExemptInput = (idx: number): boolean => {
     const nt = nodes.nodeType?.[idx];
     if (nt !== undefined && nt !== 1) return false;
-    if (readSnapshotString(strings, nodes.nodeName?.[idx]).toUpperCase() !== "INPUT")
+    if (
+      readSnapshotString(strings, nodes.nodeName?.[idx]).toUpperCase() !==
+      "INPUT"
+    )
       return false;
     const attrs = nodes.attributes?.[idx];
     if (!Array.isArray(attrs)) return false;
@@ -796,7 +799,8 @@ function parseDomSnapshotDocumentOpacity(
       const p = parentIndex[cur];
       cur = typeof p === "number" && p >= 0 && p < count ? p : -1;
     }
-    let parentEff = cur >= 0 && cur < count && resolved[cur] ? effOpacity[cur] : 1;
+    let parentEff =
+      cur >= 0 && cur < count && resolved[cur] ? effOpacity[cur] : 1;
     let parentTrans =
       cur >= 0 && cur < count && resolved[cur] ? transparentText[cur] : 0;
     for (let k = chain.length - 1; k >= 0; k -= 1) {
@@ -1703,7 +1707,10 @@ export class LinuxSnapshot {
     const forests = new Map<SnapshotFrame, PNode[]>();
     for (const frame of frames) {
       try {
-        forests.set(frame, await this.frameForest(frame, mode, frameOpacityCache));
+        forests.set(
+          frame,
+          await this.frameForest(frame, mode, frameOpacityCache),
+        );
       } catch {
         forests.set(frame, []);
       }
@@ -1814,7 +1821,13 @@ export class LinuxSnapshot {
           opacityHidden: boolean;
         }> = [];
         const pending: Decision[] = [];
-        for (const { node, parentVisible, parentHidden, depth, frameId } of current) {
+        for (const {
+          node,
+          parentVisible,
+          parentHidden,
+          depth,
+          frameId,
+        } of current) {
           if (!node || decisions.has(node.nodeId)) continue;
           depths.set(node.nodeId, depth);
           const role = node.role?.value ?? "generic";
