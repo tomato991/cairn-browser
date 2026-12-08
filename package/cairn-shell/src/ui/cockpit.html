@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cairn AI Cockpit</title>
+  <link rel="stylesheet" href="./themes.css">
+  <link rel="stylesheet" href="./shared.css">
+</head>
+<body class="cockpit-shell">
+  <header class="cockpit-header" role="banner">
+    <div class="cockpit-brand">
+      <span class="cockpit-brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M8 2.25L12.75 6.5L11.25 13.5H4.75L3.25 6.5Z"/>
+          <line x1="5" y1="9.25" x2="11" y2="9.25"/>
+        </svg>
+      </span>
+      <h1 class="cockpit-title">AI Cockpit</h1>
+    </div>
+    <div class="cockpit-header-actions">
+      <span id="cockpit-mode-badge" class="cockpit-mode-badge" data-mode="offline" title="Offline local mode">Offline</span>
+      <button id="cockpit-close-btn" class="icon-btn" type="button" aria-label="Close AI Cockpit" title="Close AI Cockpit (Ctrl+Shift+A / Esc)">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+          <path d="M3.75 3.75L12.25 12.25M12.25 3.75L3.75 12.25"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <section class="cockpit-context" aria-label="Active tab context">
+    <span id="cockpit-origin-chip" class="cockpit-origin-chip truncate" title="Active origin">Cairn Home</span>
+    <span id="cockpit-tab-meta" class="cockpit-tab-meta">0 tabs</span>
+  </section>
+
+  <div class="cockpit-commands" role="group" aria-label="Quick commands">
+    <button id="cmd-status" class="cockpit-cmd-pill" type="button" data-cmd="/status">/status</button>
+    <button id="cmd-tabs" class="cockpit-cmd-pill" type="button" data-cmd="/tabs">/tabs</button>
+    <button id="cmd-spaces" class="cockpit-cmd-pill" type="button" data-cmd="/spaces">/spaces</button>
+    <button id="cmd-help" class="cockpit-cmd-pill" type="button" data-cmd="/help">/help</button>
+  </div>
+
+  <main id="cockpit-transcript" class="cockpit-transcript" role="log" aria-live="polite" aria-label="AI Cockpit conversation"></main>
+
+  <form id="cockpit-form" class="cockpit-composer">
+    <textarea id="cockpit-input" class="cockpit-input" rows="2" maxlength="16384" aria-label="Ask AI Cockpit or enter a slash command" placeholder="Ask locally or type /help..."></textarea>
+    <div class="cockpit-composer-foot">
+      <span class="cockpit-hint">Enter to send · Shift+Enter newline</span>
+      <button id="cockpit-send-btn" class="cockpit-send-btn" type="submit">Send</button>
+    </div>
+  </form>
+
+  <script defer src="./cockpit.js"></script>
+</body>
+</html>

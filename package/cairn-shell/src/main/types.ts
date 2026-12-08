@@ -27,9 +27,15 @@ export interface DownloadSummary {
 export interface ShellState {
   version: string; chromeVersion: string; electronVersion: string; theme: ThemeChoice; resolvedTheme: ResolvedTheme;
   windowId?: number; activeSpaceId: string; activeTabId: string | null; activeOverlay: OverlayKind; overlayAnchor?: OverlayAnchor;
-  windowMaximized: boolean; fullscreen: boolean; canReopenClosedTab: boolean;
+  windowMaximized: boolean; fullscreen: boolean; cockpitOpen?: boolean; canReopenClosedTab: boolean;
   spaces: SpaceSummary[]; tabs: TabSummary[]; downloads: DownloadSummary[]; bookmarks: BookmarkItem[]; findState: FindState;
 }
+
+export type CockpitMode = "offline" | "loopback" | "blocked";
+export interface CockpitStatus { mode: CockpitMode; endpoint: string | null; reason: string; }
+export interface CockpitQueryRequest { prompt: string; windowId?: number; }
+export interface CockpitAction { type: "setTheme"; theme: ThemeChoice; }
+export interface CockpitQueryResponse { ok: boolean; mode: CockpitMode; reply: string; action?: CockpitAction; error?: string; }
 
 export interface PingResult { ok: true; pid: number; electronVersion: string; chromeVersion: string; protocolVersion: 1; }
 export interface CreateTabParams {
@@ -59,6 +65,7 @@ export type RpcResponse = RpcSuccessResponse | RpcErrorResponse;
 export interface RpcPushEvent { event: string; data: unknown; }
 
 export const SHELL_TOPBAR_HEIGHT = 86;
+export const COCKPIT_DEFAULT_WIDTH = 360;
 export const CORRELATION_HASH_PREFIX = "#__cairn_corr=";
 export const RESOLVED_THEMES: readonly ResolvedTheme[] = ["dark", "light", "aurora", "amber", "crimson", "paper"];
 export const THEME_CHOICES: readonly ThemeChoice[] = ["system", ...RESOLVED_THEMES];

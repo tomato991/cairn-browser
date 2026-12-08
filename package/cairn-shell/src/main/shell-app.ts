@@ -5,6 +5,7 @@ import { dirname, extname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import * as electron from "electron";
 import { app, ipcMain, nativeTheme, protocol, session, shell } from "electron";
+import { CockpitBridge } from "./cockpit-bridge.js";
 import { ControlRpcError, ControlServer } from "./control-server.js";
 import { DownloadsManager } from "./downloads-bridge.js";
 import { readStoredThemeChoice, resolveStateDir, ShellPersistence, writeStoredThemeChoice } from "./persistence.js";
@@ -17,7 +18,7 @@ import { UI_PARTITION, WindowManager } from "./window-manager.js";
 
 const SHELL_VERSION = process.env.CAIRN_VERSION?.trim() || "1.9.0";
 const QUIT_FLUSH_CAP_MS = 500;
-const INTERNAL_UI_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; object-src 'none'";
+const INTERNAL_UI_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'none'; object-src 'none'";
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json; charset=utf-8",
@@ -25,6 +26,7 @@ const MIME_TYPES: Record<string, string> = {
 const FALLBACK_HTML: Record<string, string> = {
   "topbar.html": `<!doctype html><html><head><meta charset="utf-8"><title>Cairn Shell</title></head><body style="margin:0;height:86px;background:#0B0D12;color:#E5E7EB;font-family:sans-serif;display:flex;align-items:center;padding:0 16px;"><span>Cairn Shell</span></body></html>`,
   "overlay.html": `<!doctype html><html><head><meta charset="utf-8"><title>Cairn Overlay</title></head><body style="margin:0;background:transparent;"></body></html>`,
+  "cockpit.html": `<!doctype html><html><head><meta charset="utf-8"><title>Cairn AI Cockpit</title></head><body style="margin:0;background:#0B0D12;color:#E5E7EB;font-family:sans-serif;padding:16px;"><span>AI Cockpit</span></body></html>`,
 };
 
 const resolveThemeChoice = (c: T.ThemeChoice): T.ResolvedTheme =>
@@ -119,6 +121,7 @@ async function bootstrap(): Promise<void> {
 
   const store = new ShellPersistence(stateDir);
   persistence = store;
+  const cockpitBridge = new CockpitBridge({ env: process.env });
   let themeChoice: T.ThemeChoice = T.resolveInitialThemeChoice(process.env.CAIRN_THEME, readStoredThemeChoice(stateDir));
   let resolvedTheme: T.ResolvedTheme = resolveThemeChoice(themeChoice);
   let windowManager!: WindowManager;
@@ -132,6 +135,7 @@ async function bootstrap(): Promise<void> {
       activeSpaceId: tabManager.getActiveSpaceId(winId), activeTabId: tabManager.getActiveTabId(winId),
       activeOverlay: tabManager.getActiveOverlay(winId), overlayAnchor: tabManager.getOverlayAnchor(winId),
       windowMaximized: windowManager.isWindowMaximized(winId), fullscreen: windowManager.isWindowFullscreen(winId),
+      cockpitOpen: windowManager.isCockpitOpen(winId),
       canReopenClosedTab: store.canReopenClosedTab(), spaces: tabManager.getSpacesSummary(), tabs: tabManager.getTabsSummary(winId),
       downloads: downloads.list(), bookmarks: store.getBookmarks(), findState: tabManager.getFindState(winId),
     };
@@ -265,6 +269,32 @@ async function bootstrap(): Promise<void> {
     "cairn:openDownload": (a) => downloads.openDownload(String(a.id ?? "")),
     "cairn:showDownloadInFolder": (a) => downloads.showDownloadInFolder(String(a.id ?? "")),
     "cairn:windowAction": (a, winId) => { windowManager.windowAction((a.action as T.WindowAction) ?? "minimize", winId); return true; },
+    "cairn:toggleCockpit": (a, winId) => windowManager.toggleCockpit(winId, typeof a.open === "boolean" ? a.open : undefined),
+    "cairn:cockpitStatus": () => cockpitBridge.getStatus(),
+    "cairn:cockpitQuery": async (a, winId) => {
+      const activeTab = tabManager.getActiveTab(winId);
+      const tabs = tabManager.getTabsSummary(winId);
+      const spaces = tabManager.getSpacesSummary();
+      const activeSpace = spaces.find((s) => s.spaceId === tabManager.getActiveSpaceId(winId)) ?? spaces[0];
+      const res = await cockpitBridge.query(
+        { prompt: typeof a.prompt === "string" ? a.prompt : "", windowId: winId },
+        {
+          title: activeTab?.title ?? "",
+          url: activeTab?.url ?? "",
+          tabCount: tabs.length,
+          spaceCount: spaces.length,
+          activeSpaceName: activeSpace?.name,
+          activeSpaceStatus: activeSpace?.status,
+          resolvedTheme,
+          tabs: tabs.map((t) => ({ title: t.title, url: t.url, active: t.active })),
+          spaces: spaces.map((s) => ({ name: s.name, isolation: s.isolation, status: s.status, tabCount: s.tabCount })),
+        },
+      );
+      if (res.ok && res.action?.type === "setTheme" && T.isThemeChoice(res.action.theme)) {
+        applyTheme(res.action.theme, resolveThemeChoice(res.action.theme), true);
+      }
+      return res;
+    },
   };
   for (const [ch, fn] of Object.entries(UI_IPC)) {
     ipcMain.handle(ch, async (event, args: Record<string, unknown> = {}) => {

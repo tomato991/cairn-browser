@@ -21,8 +21,22 @@ export function installSessionSecurity(sess: Session, opts?: { isInternalUi?: bo
   target.setDevicePermissionHandler?.(() => false);
 }
 
+export const INTERNAL_UI_HTML_ALLOWLIST = new Set(["topbar.html", "overlay.html", "pages.html", "cockpit.html"]);
+const INTERNAL_UI_ASSET_EXTS = new Set([".js", ".css", ".svg", ".png", ".json"]);
+
 export function isInternalUiNavigationAllowed(url: string): boolean {
-  return url.startsWith("cairn-ui://shell/");
+  if (!url.startsWith("cairn-ui://shell/")) return false;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "cairn-ui:" || parsed.hostname !== "shell") return false;
+    const rawPath = parsed.pathname.replace(/^\/+/, "");
+    if (!rawPath || rawPath.includes("..") || rawPath.includes("\\") || rawPath.includes("/")) return false;
+    if (INTERNAL_UI_HTML_ALLOWLIST.has(rawPath)) return true;
+    const dot = rawPath.lastIndexOf(".");
+    return dot > 0 && INTERNAL_UI_ASSET_EXTS.has(rawPath.slice(dot).toLowerCase());
+  } catch {
+    return false;
+  }
 }
 
 export function sanitizeOriginForLog(url: string): string {

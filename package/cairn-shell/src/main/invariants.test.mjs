@@ -285,6 +285,9 @@ test("Microtask state coalescing, hidden-overlay IPC skip, bounds cache, and foc
             minimize() {} maximize() {} unmaximize() {} close() {} show() {} restore() {} focus() {} isMinimized() { return false; }
           }
           export const nativeImage = { createFromPath: () => ({ isEmpty: () => true }) };
+          export const clipboard = { writeText() {} };
+          export const Menu = { buildFromTemplate: () => ({ popup() {} }) };
+          export const session = { fromPartition: () => ({}) };
         `,
         loader: "js",
       }));
@@ -383,4 +386,217 @@ test("Microtask state coalescing, hidden-overlay IPC skip, bounds cache, and foc
   assert.equal(SHELL_TOPBAR_HEIGHT, 86);
   const preloadSrc = await readFile(join(pkgRoot, "src", "main", "preload-ui.ts"), "utf8");
   assert.match(preloadSrc, /onFocusOmnibox/);
+});
+
+test("AI Cockpit lazy WebContentsView, split bounds, z-order, hidden IPC skip, and CSP connect-src 'none'", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-inv-cockpit-"));
+  tempDirs.push(dir);
+  const esbuild = await loadEsbuild();
+
+  let contentSize = [1440, 900];
+  const stubPlugin = {
+    name: "stub-electron-cockpit",
+    setup(build) {
+      build.onResolve({ filter: /^electron$/ }, () => ({ path: "electron", namespace: "stub" }));
+      build.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
+        contents: `
+          let nextId = 1;
+          export class WebContentsView {
+            constructor() {
+              this.boundsCalls = [];
+              this.bgColors = [];
+              this.webContents = {
+                id: nextId++,
+                sent: [],
+                loadedUrls: [],
+                focusCalls: 0,
+                destroyed: false,
+                isDestroyed() { return this.destroyed; },
+                on() {},
+                loadURL(u) { this.loadedUrls.push(u); return Promise.resolve(); },
+                send(ch, data) { this.sent.push({ ch, data }); },
+                focus() { this.focusCalls += 1; },
+              };
+            }
+            setBackgroundColor(c) { this.bgColors.push(c); }
+            setBounds(r) { this.boundsCalls.push(r); }
+          }
+          export class BaseWindow {
+            constructor() {
+              this.id = 1;
+              this.children = [];
+              this.fullScreen = false;
+              this.contentView = {
+                addChildView: (v) => {
+                  this.children = this.children.filter((x) => x !== v);
+                  this.children.push(v);
+                },
+                removeChildView: (v) => { this.children = this.children.filter((x) => x !== v); },
+              };
+            }
+            on() {}
+            getContentSize() { return globalThis.__cairnTestContentSize(); }
+            isDestroyed() { return false; }
+            isMaximized() { return false; }
+            isFullScreen() { return this.fullScreen; }
+            setFullScreen(v) { this.fullScreen = v; }
+            setBackgroundColor() {}
+            show() {} focus() {} close() {}
+          }
+          export const nativeImage = { createFromPath: () => ({ isEmpty: () => true }) };
+          export const clipboard = { writeText() {} };
+          export const Menu = { buildFromTemplate: () => ({ popup() {} }) };
+          export const session = { fromPartition: () => ({}) };
+        `,
+        loader: "js",
+      }));
+    },
+  };
+
+  globalThis.__cairnTestContentSize = () => contentSize;
+  cleanupFns.push(() => { delete globalThis.__cairnTestContentSize; });
+
+  const outFile = join(dir, "wm.mjs");
+  await esbuild.build({
+    entryPoints: [join(pkgRoot, "src", "main", "window-manager.ts")],
+    outfile: outFile,
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    plugins: [stubPlugin],
+    logLevel: "silent",
+  });
+
+  const { COCKPIT_URL, WindowManager } = await import(pathToFileURL(outFile).href);
+  const { INTERNAL_UI_HTML_ALLOWLIST, isInternalUiNavigationAllowed } = await import("../../dist/lib/security.mjs");
+
+  let wmRef;
+  let overlay = "none";
+  const makeState = () => ({
+    version: "1.9.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+    activeSpaceId: "default", activeTabId: "t1", activeOverlay: overlay, windowMaximized: false, fullscreen: false,
+    cockpitOpen: wmRef ? wmRef.isCockpitOpen() : false,
+    canReopenClosedTab: false, spaces: [], tabs: [], downloads: [], bookmarks: [],
+    findState: { active: false, text: "", activeMatchOrdinal: 0, matches: 0 },
+  });
+
+  const wm = new WindowManager({
+    preloadPath: join(pkgRoot, "dist", "preload-ui.cjs"),
+    appPath: pkgRoot,
+    getInitialTheme: () => "dark",
+    getState: makeState,
+    onWindowClosed: () => {},
+    onWindowStateChanged: () => {},
+  });
+  wmRef = wm;
+
+  const managed = wm.createWindow();
+  assert.equal(managed.cockpitView, null, "cockpitView must be null at boot");
+  assert.equal(managed.cockpitOpen, false);
+
+  const tabView = {
+    boundsCalls: [],
+    webContents: { id: 900, focusCalls: 0, isDestroyed: () => false, focus() { this.focusCalls += 1; }, on() {} },
+    setBounds(r) { this.boundsCalls.push(r); },
+  };
+  wm.mountTabView(managed.windowId, tabView);
+  assert.equal(managed.cockpitView, null);
+
+  // Open cockpit -> lazily creates cockpitView and splits 1440px width (1080 + 360)
+  assert.equal(wm.toggleCockpit(managed.windowId), true);
+  assert.ok(managed.cockpitView, "cockpitView created on first open");
+  assert.equal(managed.cockpitView.webContents.loadedUrls[0], COCKPIT_URL);
+  assert.deepEqual(tabView.boundsCalls.at(-1), { x: 0, y: 86, width: 1080, height: 814 });
+  assert.deepEqual(managed.cockpitView.boundsCalls.at(-1), { x: 1080, y: 86, width: 360, height: 814 });
+
+  // Narrow window clamps cockpit width to 45% (720 * 0.45 = 324)
+  contentSize = [720, 900];
+  wm.layoutWindow(managed.windowId);
+  assert.deepEqual(tabView.boundsCalls.at(-1), { x: 0, y: 86, width: 396, height: 814 });
+  assert.deepEqual(managed.cockpitView.boundsCalls.at(-1), { x: 396, y: 86, width: 324, height: 814 });
+  contentSize = [1440, 900];
+  wm.layoutWindow(managed.windowId);
+
+  // Overlay stays topmost above cockpitView & mountedTabView, and find height stays 96
+  overlay = "find";
+  wm.setOverlayState("find", undefined, managed.windowId);
+  assert.equal(managed.win.children.at(-1), managed.overlayView);
+  assert.equal(managed.overlayView.boundsCalls.at(-1).height, 96);
+
+  // Re-mounting a tab keeps overlayView topmost above cockpitView
+  wm.mountTabView(managed.windowId, tabView);
+  assert.equal(managed.win.children.at(-1), managed.overlayView);
+  overlay = "none";
+  wm.setOverlayState("none", undefined, managed.windowId);
+
+  // Fullscreen hides topbar and cockpit while tab fills 1440x900
+  wm.toggleFullscreen(managed.windowId);
+  assert.deepEqual(tabView.boundsCalls.at(-1), { x: 0, y: 0, width: 1440, height: 900 });
+  assert.deepEqual(managed.cockpitView.boundsCalls.at(-1), { x: 0, y: 0, width: 0, height: 0 });
+  wm.toggleFullscreen(managed.windowId);
+
+  // Closing cockpit restores full tab width and focus to mountedTabView, and hidden cockpit skips redundant IPC
+  const focusBeforeClose = tabView.webContents.focusCalls;
+  assert.equal(wm.toggleCockpit(managed.windowId), false);
+  assert.deepEqual(tabView.boundsCalls.at(-1), { x: 0, y: 86, width: 1440, height: 814 });
+  assert.deepEqual(managed.cockpitView.boundsCalls.at(-1), { x: 0, y: 0, width: 0, height: 0 });
+  assert.equal(tabView.webContents.focusCalls, focusBeforeClose + 1);
+
+  wm.broadcastState(makeState()); // 1 transition broadcast (true -> false)
+  const sentAfterClose = managed.cockpitView.webContents.sent.filter((m) => m.ch === "cairn:state").length;
+  wm.broadcastState(makeState());
+  wm.broadcastState(makeState());
+  assert.equal(managed.cockpitView.webContents.sent.filter((m) => m.ch === "cairn:state").length, sentAfterClose);
+
+  // Verify CSP connect-src 'none' and strict internal UI HTML allowlist
+  const shellAppSrc = await readFile(join(pkgRoot, "src", "main", "shell-app.ts"), "utf8");
+  const cspLine = shellAppSrc.split("\n").find((l) => l.includes("INTERNAL_UI_CSP"));
+  assert.ok(cspLine && cspLine.includes("connect-src 'none'"), "INTERNAL_UI_CSP must enforce connect-src 'none'");
+  assert.equal(INTERNAL_UI_HTML_ALLOWLIST.has("cockpit.html"), true);
+  assert.equal(isInternalUiNavigationAllowed("cairn-ui://shell/cockpit.html"), true);
+  assert.equal(isInternalUiNavigationAllowed("cairn-ui://shell/evil.html"), false);
+
+  // Verify Ctrl+Shift+A toggles cockpit while Ctrl+A is NOT intercepted
+  const tvOut = join(dir, "tab-views.mjs");
+  await esbuild.build({
+    entryPoints: [join(pkgRoot, "src", "main", "tab-views.ts")],
+    outfile: tvOut,
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    plugins: [stubPlugin],
+    logLevel: "silent",
+  });
+  const { TabViewManager } = await import(pathToFileURL(tvOut).href);
+  const tm = new TabViewManager({
+    windowManager: wm,
+    persistence: {
+      getBookmarks: () => [], isBookmarked: () => false, canReopenClosedTab: () => false,
+      appendHistory: async () => false, saveSession: async () => {},
+    },
+    downloads: { list: () => [] },
+    getHomeUrl: () => "about:blank",
+    getUserAgent: () => "Mozilla/5.0",
+    emitState: () => {},
+    emitEvent: () => {},
+    sessionPersistenceEnabled: false,
+  });
+
+  let ctrlAPrevented = false;
+  tm.handleKeyboardShortcut(
+    { type: "keyDown", key: "a", control: true, shift: false, alt: false, meta: false },
+    { preventDefault: () => { ctrlAPrevented = true; } },
+    managed.topBarView.webContents,
+  );
+  assert.equal(ctrlAPrevented, false, "Ctrl+A (Select All) must not be intercepted");
+  assert.equal(wm.isCockpitOpen(managed.windowId), false);
+
+  let ctrlShiftAPrevented = false;
+  tm.handleKeyboardShortcut(
+    { type: "keyDown", key: "A", control: true, shift: true, alt: false, meta: false },
+    { preventDefault: () => { ctrlShiftAPrevented = true; } },
+    managed.topBarView.webContents,
+  );
+  assert.equal(ctrlShiftAPrevented, true, "Ctrl+Shift+A must toggle AI Cockpit");
+  assert.equal(wm.isCockpitOpen(managed.windowId), true);
 });
