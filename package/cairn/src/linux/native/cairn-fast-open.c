@@ -511,7 +511,7 @@ int main(int argc, char **argv) {
       _exit(127);
     }
 
-    static const unsigned char backoff_ms[] = {4, 4, 8, 8, 12, 15};
+    static const unsigned char backoff_ms[] = {2, 3, 5, 8, 10, 12};
     const long long start_ms = monotonic_ms();
     for (size_t attempt = 0;; attempt++) {
       fd = try_connect_unix(&addr, &conn_err);

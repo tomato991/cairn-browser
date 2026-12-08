@@ -31,6 +31,7 @@ import {
   preferredThemeMode,
   resolveTheme,
   type ResolvedTheme,
+  type ThemeMode,
 } from "./theme.js";
 import { CAIRN_VERSION } from "../version.js";
 
@@ -417,6 +418,7 @@ export interface ChromeInstance {
   profileDir?: string;
   shellMode?: ShellEngine;
   shellSockPath?: string;
+  versionInfo?: { product?: string; userAgent?: string };
   close(): Promise<void>;
 }
 
@@ -914,7 +916,9 @@ function environmentProxy(env: NodeJS.ProcessEnv): string | undefined {
     env.http_proxy?.trim() ||
     env.HTTP_PROXY?.trim() ||
     env.all_proxy?.trim() ||
-    env.ALL_PROXY?.trim()
+    env.ALL_PROXY?.trim() ||
+    env.CAIRN_PROXY?.trim() ||
+    env.EGO_PROXY?.trim()
   );
 }
 
@@ -923,7 +927,8 @@ function environmentProxy(env: NodeJS.ProcessEnv): string | undefined {
  * launcher should probe the local candidates instead of trusting system PAC.
  */
 export function needsProxyDetection(env = process.env): boolean {
-  const explicit = env.EGO_CHROME_PROXY?.trim();
+  const explicit =
+    env.CAIRN_CHROME_PROXY?.trim() || env.EGO_CHROME_PROXY?.trim();
   if (explicit === "off" || explicit === "system") return false;
   if (explicit && explicit !== "auto") return false;
   return !environmentProxy(env);
@@ -964,23 +969,88 @@ function canConnect(
 }
 
 let detection: { key: string; value: Promise<string | null> } | undefined;
+const PROXY_CACHE_TTL_MS = 5 * 60_000;
+const PROXY_CACHE_REFRESH_MS = 60_000;
+
+async function probeProxyCandidates(
+  candidates: string[],
+): Promise<string | null> {
+  const results = await Promise.all(
+    candidates.map(async (candidate) => {
+      const target = parseCandidate(candidate);
+      return target && (await canConnect(target.host, target.port))
+        ? `http://${target.host}:${target.port}`
+        : null;
+    }),
+  );
+  return results.find((item) => item !== null) ?? null;
+}
+
+function readProxyCache(
+  cacheDir: string,
+  key: string,
+): { proxy: string | null; stale: boolean } | undefined {
+  try {
+    const parsed = JSON.parse(
+      readFileSync(join(cacheDir, "proxy-cache.json"), "utf8"),
+    );
+    if (
+      parsed?.key === key &&
+      typeof parsed.updatedAt === "number" &&
+      (typeof parsed.proxy === "string" || parsed.proxy === null)
+    ) {
+      const age = Date.now() - parsed.updatedAt;
+      if (age >= 0 && age < PROXY_CACHE_TTL_MS) {
+        return {
+          proxy: parsed.proxy,
+          stale: age > PROXY_CACHE_REFRESH_MS,
+        };
+      }
+    }
+  } catch {}
+  return undefined;
+}
+
+function writeProxyCacheAsync(
+  cacheDir: string,
+  key: string,
+  proxy: string | null,
+): void {
+  void writeFile(
+    join(cacheDir, "proxy-cache.json"),
+    JSON.stringify({ key, proxy, updatedAt: Date.now() }) + "\n",
+    { mode: 0o600 },
+  ).catch(() => {});
+}
 
 /**
  * First reachable local proxy as an HTTP endpoint, or null. Probed once per
  * process and candidate list; a mixed HTTP/SOCKS port accepts HTTP CONNECT.
  */
-export function detectLocalProxy(env = process.env): Promise<string | null> {
+export function detectLocalProxy(
+  env = process.env,
+  options: { cacheDir?: string } = {},
+): Promise<string | null> {
   const candidates = proxyCandidates(env);
   const key = candidates.join(",");
-  if (detection?.key === key) return detection.value;
-  const value = (async () => {
-    for (const candidate of candidates) {
-      const target = parseCandidate(candidate);
-      if (target && (await canConnect(target.host, target.port)))
-        return `http://${target.host}:${target.port}`;
+  if (options.cacheDir) {
+    const cached = readProxyCache(options.cacheDir, key);
+    if (cached) {
+      if (cached.stale) {
+        void probeProxyCandidates(candidates).then((fresh) => {
+          writeProxyCacheAsync(options.cacheDir!, key, fresh);
+        });
+      }
+      return Promise.resolve(cached.proxy);
     }
-    return null;
-  })();
+  }
+  if (detection?.key === key) return detection.value;
+  const value = probeProxyCandidates(candidates).then((resolved) => {
+    if (options.cacheDir) {
+      writeProxyCacheAsync(options.cacheDir, key, resolved);
+    }
+    return resolved;
+  });
   detection = { key, value };
   return value;
 }
@@ -995,7 +1065,8 @@ export function resolveProxyArgs(
   env = process.env,
   detected?: string | null,
 ): string[] {
-  const explicit = env.EGO_CHROME_PROXY?.trim();
+  const explicit =
+    env.CAIRN_CHROME_PROXY?.trim() || env.EGO_CHROME_PROXY?.trim();
   if (explicit === "off") return ["--no-proxy-server"];
   if (explicit === "system") return [];
   const value =
@@ -1196,6 +1267,7 @@ async function spawnBridgeProcess(opts: {
 }): Promise<{
   child: ChildProcess;
   bridge: LinuxBridge;
+  versionInfo?: { product?: string; userAgent?: string };
   close: () => Promise<void>;
 }> {
   const child = spawn(opts.executable, opts.args, {
@@ -1236,20 +1308,21 @@ async function spawnBridgeProcess(opts: {
   child.once("exit", () =>
     bridge.close(new Error(`${opts.label} exited. ${stderr}`)),
   );
+  let versionInfo: { product?: string; userAgent?: string } | undefined;
   try {
-    await bridge.call("Browser.getVersion");
+    versionInfo = await bridge.call("Browser.getVersion");
   } catch (error: any) {
     await close();
     throw new Error(
       `Could not start ${opts.label}: ${error.message}. ${stderr}`,
     );
   }
-  return { child, bridge, close };
+  return { child, bridge, versionInfo, close };
 }
 
 export function resolveBootUrl(
   env: NodeJS.ProcessEnv,
-  resolvedTheme: ResolvedTheme,
+  themeMode: ThemeMode,
   resolvedHomeUrl: string,
   headless: boolean,
 ): string | undefined {
@@ -1257,9 +1330,10 @@ export function resolveBootUrl(
   const raw = env.CAIRN_BOOT_URL?.trim();
   if (!raw) return undefined;
   if (raw === "__home__") {
-    return resolvedHomeUrl
-      ? `${resolvedHomeUrl}?theme=${encodeURIComponent(resolvedTheme)}`
-      : "about:blank";
+    if (!resolvedHomeUrl) return "about:blank";
+    return themeMode === "system"
+      ? resolvedHomeUrl
+      : `${resolvedHomeUrl}?theme=${encodeURIComponent(themeMode)}`;
   }
   if (/^(https?:\/\/|file:\/\/|about:)/i.test(raw)) return raw;
   return undefined;
@@ -1281,9 +1355,9 @@ export async function launchChrome(
     engine: options.engine,
   });
   const ephemeral = !options.profileDir && env.EGO_CHROME_EPHEMERAL === "1";
-  const detected = needsProxyDetection(env)
-    ? await detectLocalProxy(env)
-    : undefined;
+  const proxyPromise = needsProxyDetection(env)
+    ? detectLocalProxy(env, { cacheDir: directory })
+    : Promise.resolve(undefined);
 
   if (shellMode === "native") {
     const shell = findNativeShell(env);
@@ -1294,33 +1368,36 @@ export async function launchChrome(
     }
     const shellSockPath = join(directory, "shell-ctl.sock");
     let profile: string;
-    if (options.profileDir) {
-      profile = options.profileDir;
-      await mkdir(profile, { recursive: true, mode: 0o700 });
-      await clearStaleSingleton(profile);
-    } else if (ephemeral) {
-      profile = await mkdtemp(join(directory, "profile-"));
-    } else {
-      profile = join(
-        directory,
-        defaultProfileDirName(headless, shell.binary, undefined, "native"),
-      );
-      await mkdir(profile, { recursive: true, mode: 0o700 });
-      await clearStaleSingleton(profile);
-    }
-    const resolvedTheme =
-      options.themeMode ?? resolveTheme(preferredThemeMode(env), env);
+    const prepPromise = (async () => {
+      if (options.profileDir) {
+        profile = options.profileDir;
+        await mkdir(profile, { recursive: true, mode: 0o700 });
+        await clearStaleSingleton(profile);
+      } else if (ephemeral) {
+        profile = await mkdtemp(join(directory, "profile-"));
+      } else {
+        profile = join(
+          directory,
+          defaultProfileDirName(headless, shell.binary, undefined, "native"),
+        );
+        await mkdir(profile, { recursive: true, mode: 0o700 });
+        await clearStaleSingleton(profile);
+      }
+    })();
+    const [detected] = await Promise.all([proxyPromise, prepPromise]);
+    const themeForShell: ThemeMode =
+      options.themeMode ?? preferredThemeMode(env);
     const resolvedHomeUrl = homeUrl(env) ?? "";
     const bootUrl = options.themeMode
       ? undefined
-      : resolveBootUrl(env, resolvedTheme, resolvedHomeUrl, headless);
+      : resolveBootUrl(env, themeForShell, resolvedHomeUrl, headless);
     const args = [
       shell.appDir,
       "--remote-debugging-pipe",
       "--ozone-platform-hint=auto",
       detectGtkFlag(),
       "--disable-blink-features=AutomationControlled",
-      `--user-data-dir=${profile}`,
+      `--user-data-dir=${profile!}`,
       ...resolveProxyArgs(env, detected),
     ];
     const baseSpawnEnv = chromeSpawnEnv(env);
@@ -1329,7 +1406,7 @@ export async function launchChrome(
       ...baseSpawnEnv,
       CAIRN_SHELL_SOCK: shellSockPath,
       CAIRN_STATE_DIR: directory,
-      CAIRN_THEME: resolvedTheme,
+      CAIRN_THEME: themeForShell,
       CAIRN_HOME_URL: resolvedHomeUrl,
       ...(bootUrl ? { CAIRN_BOOT_URL: bootUrl } : {}),
       CAIRN_VERSION,
@@ -1337,11 +1414,11 @@ export async function launchChrome(
       GOOGLE_DEFAULT_CLIENT_ID: env.GOOGLE_DEFAULT_CLIENT_ID ?? "no",
       GOOGLE_DEFAULT_CLIENT_SECRET: env.GOOGLE_DEFAULT_CLIENT_SECRET ?? "no",
     };
-    const { child, bridge, close } = await spawnBridgeProcess({
+    const { child, bridge, versionInfo, close } = await spawnBridgeProcess({
       executable: shell.binary,
       args,
       env: spawnEnv,
-      profile,
+      profile: profile!,
       ephemeral,
       label: "Cairn Native Shell",
     });
@@ -1350,12 +1427,15 @@ export async function launchChrome(
       bridge,
       headless,
       binary: shell.binary,
-      profileDir: profile,
+      profileDir: profile!,
       shellMode: "native",
       shellSockPath,
+      versionInfo,
       close,
     };
   }
+
+  const detected = await proxyPromise;
 
   const executable = findChrome(env);
   if (!executable)

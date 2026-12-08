@@ -53,6 +53,7 @@ import {
   launchChrome,
   openChromeAppSocket,
   openChromeAppWindow,
+  resolveShellEngine,
   type ChromeInstance,
 } from "./launcher.js";
 import {
@@ -2053,15 +2054,41 @@ export class LinuxHost {
     if (isThemeMode(payload.themeRequested)) {
       appliedTheme = await this.applyTheme(payload.themeRequested);
     }
-    const resolvedTheme: ResolvedTheme = isResolvedTheme(payload.theme)
-      ? payload.theme
-      : isResolvedTheme(appliedTheme?.resolved)
-        ? appliedTheme.resolved
-        : (this.appliedTheme ??
-          (this.appliedTheme = resolveTheme(
-            preferredThemeMode(process.env),
-            process.env,
-          )));
+    const nativeShellBridge =
+      this.chrome.shellMode === "native"
+        ? await this.getShellBridge()
+        : undefined;
+    let cachedShellState:
+      Awaited<ReturnType<ShellControlBridge["getState"]>> | undefined;
+    const getNativeShellState = async () => {
+      if (cachedShellState !== undefined) return cachedShellState;
+      if (!nativeShellBridge?.isConnected()) return undefined;
+      cachedShellState = await nativeShellBridge
+        .getState?.()
+        .catch(() => undefined);
+      return cachedShellState;
+    };
+    let resolvedTheme: ResolvedTheme;
+    if (isResolvedTheme(payload.theme)) {
+      resolvedTheme = payload.theme;
+    } else if (isResolvedTheme(appliedTheme?.resolved)) {
+      resolvedTheme = appliedTheme.resolved;
+    } else if (this.appliedTheme) {
+      resolvedTheme = this.appliedTheme;
+    } else {
+      const pref = preferredThemeMode(process.env);
+      if (pref !== "system") {
+        resolvedTheme = resolveTheme(pref, process.env);
+      } else if (this.chrome.shellMode === "native") {
+        const state = await getNativeShellState();
+        resolvedTheme = isResolvedTheme(state?.resolvedTheme)
+          ? state.resolvedTheme
+          : resolveTheme(pref, process.env);
+      } else {
+        resolvedTheme = resolveTheme(pref, process.env);
+      }
+      this.appliedTheme = resolvedTheme;
+    }
 
     if (payload.url !== undefined && typeof payload.url !== "string") {
       invalid("Window URL must be a string");
@@ -2259,10 +2286,8 @@ export class LinuxHost {
       space.isolation === "shared" &&
       attachablePages.length === 0
     ) {
-      const shellBridge = await this.getShellBridge();
-      const shellState = shellBridge?.isConnected()
-        ? await shellBridge.getState?.().catch(() => undefined)
-        : undefined;
+      const shellBridge = nativeShellBridge;
+      const shellState = await getNativeShellState();
       if (shellBridge?.isConnected() && shellState?.tabs?.length === 1) {
         const bootTab = shellState.tabs[0];
         const matchesBootUrl = (candidate: unknown): boolean => {
@@ -2908,7 +2933,16 @@ export class LinuxHost {
    */
   /** Browser UA and version, or null when the bridge cannot answer. */
   private browserIdentity() {
-    return (this.identity ??= this.chrome.bridge
+    if (this.identity) return this.identity;
+    if (this.chrome.versionInfo) {
+      const value = this.chrome.versionInfo;
+      const product = String(value?.product ?? "");
+      return (this.identity = Promise.resolve({
+        ua: String(value?.userAgent ?? ""),
+        version: product.includes("/") ? product.split("/")[1] : "",
+      }));
+    }
+    return (this.identity = this.chrome.bridge
       .call("Browser.getVersion")
       .then((value: any) => {
         const product = String(value?.product ?? "");
@@ -7942,11 +7976,12 @@ export async function runLinuxHost(directory: string) {
     delete process.env.CAIRN_THEME;
     delete process.env.EGO_THEME;
   }
-  // The shell the running Chrome was launched with. Preference writes happen
-  // before the restart request, so the file cannot be the comparison baseline.
-  let currentShell: ResolvedTheme = resolveTheme(
-    preferredThemeMode(process.env),
-  );
+  // The shell the running Chrome was launched with. In native shell mode
+  // Electron resolves `system` via nativeTheme without spawning gsettings.
+  let currentShell: ResolvedTheme | undefined =
+    resolveShellEngine(process.env) === "native"
+      ? undefined
+      : resolveTheme(preferredThemeMode(process.env));
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const stat = await lstat(directory);
   if (!stat.isDirectory() || stat.uid !== process.getuid() || stat.mode & 0o077)
@@ -8195,7 +8230,10 @@ export async function runLinuxHost(directory: string) {
     try {
       if (decision.delayMs) await sleep(decision.delayMs);
       const next = await launchChrome(directory);
-      currentShell = resolveTheme(preferredThemeMode(process.env));
+      currentShell =
+        next.shellMode === "native"
+          ? undefined
+          : resolveTheme(preferredThemeMode(process.env));
       watchChrome(next);
       const previousChrome = chrome;
       chrome = next;
@@ -8255,7 +8293,9 @@ export async function runLinuxHost(directory: string) {
       currentShell = result.resolved;
       return result;
     }
-    const before = currentShell;
+    const before =
+      currentShell ??
+      (currentShell = resolveTheme(preferredThemeMode(process.env)));
     await writeThemePreference(mode);
     const resolved = resolveTheme(mode);
     // Stage before the restart snapshot so restored home tabs carry the
