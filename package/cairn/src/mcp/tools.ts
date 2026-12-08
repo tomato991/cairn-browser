@@ -822,6 +822,163 @@ export const TOOLS: McpTool[] = [
     },
     annotations: { readOnlyHint: true, destructiveHint: false },
   },
+  {
+    name: "threejs_devtools",
+    description: `Detect, inspect, tune materials/lights/camera, measure render stats, and capture canvas frames on Three.js and WebGL pages. ${CANCEL_NOTE}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: [
+            "detect",
+            "inspect",
+            "material_patch",
+            "light_tune",
+            "camera_pose",
+            "perf_stats",
+            "capture_frame",
+          ],
+          description: "Three.js and WebGL inspection or scene-tuning action.",
+        },
+        maxNodes: {
+          type: "integer",
+          minimum: 1,
+          maximum: 500,
+          description: "Maximum scene nodes returned by inspect (default 200).",
+        },
+        maxDepth: {
+          type: "integer",
+          minimum: 1,
+          maximum: 24,
+          description:
+            "Maximum scene graph traversal depth for inspect (default 12).",
+        },
+        targetUuid: {
+          type: "string",
+          description: "Target object, mesh, or light UUID.",
+        },
+        targetName: {
+          type: "string",
+          description: "Target object, mesh, or light name.",
+        },
+        material: {
+          type: "object",
+          properties: {
+            color: {
+              type: "string",
+              description: "Hex albedo color (#RRGGBB).",
+            },
+            emissive: {
+              type: "string",
+              description: "Hex emissive color (#RRGGBB).",
+            },
+            metalness: { type: "number", minimum: 0, maximum: 1 },
+            roughness: { type: "number", minimum: 0, maximum: 1 },
+            opacity: { type: "number", minimum: 0, maximum: 1 },
+            transparent: { type: "boolean" },
+            wireframe: { type: "boolean" },
+          },
+          additionalProperties: false,
+          description: "Material properties for material_patch.",
+        },
+        light: {
+          type: "object",
+          properties: {
+            color: {
+              type: "string",
+              description: "Hex light color (#RRGGBB).",
+            },
+            intensity: { type: "number", minimum: 0, maximum: 100 },
+            position: {
+              type: "array",
+              items: { type: "number" },
+              minItems: 3,
+              maxItems: 3,
+              description: "Light world position [x, y, z].",
+            },
+            castShadow: { type: "boolean" },
+          },
+          additionalProperties: false,
+          description: "Light parameters for light_tune.",
+        },
+        camera: {
+          type: "object",
+          properties: {
+            position: {
+              type: "array",
+              items: { type: "number" },
+              minItems: 3,
+              maxItems: 3,
+              description: "Camera world position [x, y, z].",
+            },
+            lookAt: {
+              type: "array",
+              items: { type: "number" },
+              minItems: 3,
+              maxItems: 3,
+              description: "Camera look-at target [x, y, z].",
+            },
+            fov: { type: "number", minimum: 10, maximum: 120 },
+            near: { type: "number" },
+            far: { type: "number" },
+          },
+          additionalProperties: false,
+          description: "Camera pose parameters for camera_pose.",
+        },
+        position: {
+          type: "array",
+          items: { type: "number" },
+          minItems: 3,
+          maxItems: 3,
+          description:
+            "Top-level camera world position [x, y, z] for camera_pose.",
+        },
+        lookAt: {
+          type: "array",
+          items: { type: "number" },
+          minItems: 3,
+          maxItems: 3,
+          description:
+            "Top-level camera look-at target [x, y, z] for camera_pose.",
+        },
+        fov: {
+          type: "number",
+          minimum: 10,
+          maximum: 120,
+          description:
+            "Camera vertical field of view in degrees for camera_pose.",
+        },
+        near: {
+          type: "number",
+          description: "Positive near clipping plane distance for camera_pose.",
+        },
+        far: {
+          type: "number",
+          description: "Far clipping plane distance (> near) for camera_pose.",
+        },
+        sampleIdleFrames: {
+          type: "boolean",
+          description:
+            "Measure draw delta across 2 animation frames for perf_stats.",
+        },
+        canvasSelector: {
+          type: "string",
+          description: "Optional CSS selector for the target canvas element.",
+        },
+        inline: {
+          type: "boolean",
+          description:
+            "Include base64 PNG image data in capture_frame when within size limit.",
+        },
+        page: locator.page,
+        space: locator.space,
+      },
+      required: ["action"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+  },
 ];
 
 const FORBIDDEN_SURFACE =

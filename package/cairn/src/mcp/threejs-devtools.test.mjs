@@ -1,0 +1,649 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import vm from "node:vm";
+import { McpRuntime } from "../../dist/src/mcp/runtime.js";
+import { TOOLS, assertSafeToolSurface } from "../../dist/src/mcp/tools.js";
+
+const prevStateDir = process.env.EGO_BROWSER_STATE_DIR;
+const testStateDir = await mkdtemp(join(tmpdir(), "cairn-threejs-mcp-test-"));
+process.env.EGO_BROWSER_STATE_DIR = testStateDir;
+
+after(async () => {
+  if (prevStateDir === undefined) {
+    delete process.env.EGO_BROWSER_STATE_DIR;
+  } else {
+    process.env.EGO_BROWSER_STATE_DIR = prevStateDir;
+  }
+  await rm(testStateDir, { recursive: true, force: true });
+});
+
+// Minimal 1x1 PNG buffer (valid IHDR width=1, height=1)
+const TINY_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+  "base64",
+);
+
+function parseUntrustedPayload(result) {
+  assert.match(result.text, /^\[untrusted page content\]\nthreejs_devtools:\n/);
+  const jsonText = result.text.replace(
+    /^\[untrusted page content\]\nthreejs_devtools:\n/,
+    "",
+  );
+  return JSON.parse(jsonText);
+}
+
+function makeRuntimeForSandbox(sandbox, opts = {}) {
+  const cdpCalls = [];
+  const screenshotCalls = [];
+  const page = {
+    async cdp(method, params) {
+      cdpCalls.push({ method, params });
+      if (method !== "Runtime.evaluate") {
+        throw new Error(`Unexpected CDP method: ${method}`);
+      }
+      try {
+        const value = vm.runInNewContext(params.expression, sandbox);
+        const resolved = params.awaitPromise ? await value : value;
+        return { result: { value: resolved } };
+      } catch (err) {
+        return {
+          exceptionDetails: {
+            text: err instanceof Error ? err.message : String(err),
+          },
+        };
+      }
+    },
+    async screenshot(options) {
+      screenshotCalls.push(options);
+      const bytes = opts.oversizedScreenshot
+        ? Buffer.concat([TINY_PNG, Buffer.alloc(1024 * 1024 + 64, 0)])
+        : TINY_PNG;
+      await writeFile(options.path, bytes);
+    },
+  };
+  const task = {
+    spaceId: 1,
+    name: "studio",
+    page: () => page,
+    pages: async () => [{ label: "p1" }],
+  };
+  const runtime = new McpRuntime({ env: opts.env ?? {} });
+  runtime.ready = true;
+  runtime.space = task;
+  runtime.pageLabel = "p1";
+  return { runtime, cdpCalls, screenshotCalls };
+}
+
+function makeColor(hex) {
+  let current = hex.replace(/^#/, "").toLowerCase();
+  return {
+    getHexString() {
+      return current;
+    },
+    set(val) {
+      current = String(val).replace(/^#/, "").toLowerCase();
+    },
+  };
+}
+
+function makeVec3(x, y, z) {
+  return {
+    x,
+    y,
+    z,
+    set(nx, ny, nz) {
+      this.x = nx;
+      this.y = ny;
+      this.z = nz;
+    },
+  };
+}
+
+test("threejs_devtools passes assertSafeToolSurface and exposes closed schema", () => {
+  assert.doesNotThrow(() => assertSafeToolSurface());
+  const tool = TOOLS.find((t) => t.name === "threejs_devtools");
+  assert.ok(tool);
+  assert.equal(tool.annotations.readOnlyHint, true);
+  assert.equal(tool.inputSchema.additionalProperties, false);
+});
+
+test("threejs_devtools handles all 7 actions against window.__cairnThreeDevTools", async () => {
+  let renderRequests = 0;
+  let drawCountTotal = 12;
+  const studioDevTools = {
+    version: "1.0.0",
+    adapter: "cairn-studio",
+    detect() {
+      return {
+        detected: true,
+        adapter: "cairn-studio",
+        threeRevision: null,
+        renderer: "webgl2-native",
+        hasScene: true,
+        hasRenderer: true,
+        hasCamera: true,
+        capabilities: [
+          "inspect",
+          "material_patch",
+          "light_tune",
+          "camera_pose",
+          "perf_stats",
+          "capture_frame",
+        ],
+      };
+    },
+    inspect({ maxNodes, maxDepth }) {
+      return {
+        truncated: false,
+        totalVisited: 2,
+        nodes: [
+          {
+            uuid: "root-1",
+            name: `max-${maxNodes}-${maxDepth}`,
+            type: "Scene",
+            depth: 0,
+            parentUuid: null,
+            visible: true,
+            position: [0, 0, 0],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+          },
+          {
+            uuid: "mesh-1",
+            name: "StudioCube",
+            type: "Mesh",
+            depth: 1,
+            parentUuid: "root-1",
+            visible: true,
+            position: [0, 0.5, 0],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+          },
+        ],
+        lights: [],
+        cameras: [],
+      };
+    },
+    patchMaterial(req) {
+      return {
+        ok: true,
+        targetUuid: req.targetUuid ?? "mesh-1",
+        targetName: req.targetName ?? "StudioCube",
+        before: { color: "#ffffff", roughness: 0.5 },
+        after: {
+          color: req.material.color ?? "#ffffff",
+          roughness: req.material.roughness ?? 0.5,
+        },
+      };
+    },
+    tuneLight(req) {
+      return {
+        ok: true,
+        targetUuid: req.targetUuid ?? "light-1",
+        targetName: req.targetName ?? "KeyLight",
+        before: { intensity: 1.5 },
+        after: {
+          intensity: req.light.intensity ?? 1.5,
+          castShadow: Boolean(req.light.castShadow),
+        },
+      };
+    },
+    setCameraPose(req) {
+      return {
+        ok: true,
+        position: req.position ?? [0, 2, 5],
+        lookAt: req.lookAt ?? [0, 0, 0],
+        fov: req.fov ?? 45,
+        near: req.near ?? 0.1,
+        far: req.far ?? 100,
+        matrixWorld: Array(16).fill(0),
+        projectionMatrix: Array(16).fill(0),
+      };
+    },
+    getPerfStats() {
+      return {
+        calls: 5,
+        triangles: 1200,
+        points: 0,
+        lines: 0,
+        geometries: 4,
+        textures: 2,
+        programs: 2,
+        drawCountTotal,
+        viewport: { width: 800, height: 600, dpr: 1 },
+      };
+    },
+    requestRender() {
+      renderRequests += 1;
+      drawCountTotal += 1;
+    },
+  };
+
+  const canvas = {
+    tagName: "CANVAS",
+    getBoundingClientRect: () => ({
+      left: 12,
+      top: 24,
+      width: 640,
+      height: 480,
+    }),
+  };
+  const sandbox = {
+    window: { __cairnThreeDevTools: studioDevTools, devicePixelRatio: 2 },
+    document: {
+      querySelector: (sel) => (sel === "#viewport" ? canvas : null),
+      querySelectorAll: () => [canvas],
+    },
+    requestAnimationFrame: (cb) => setTimeout(() => cb(16), 2),
+    setTimeout,
+    clearTimeout,
+  };
+
+  const { runtime, screenshotCalls } = makeRuntimeForSandbox(sandbox);
+
+  const detected = parseUntrustedPayload(
+    await runtime.call("threejs_devtools", { action: "detect" }, {}),
+  );
+  assert.equal(detected.detected, true);
+  assert.equal(detected.adapter, "cairn-studio");
+
+  const inspected = parseUntrustedPayload(
+    await runtime.call(
+      "threejs_devtools",
+      { action: "inspect", maxNodes: 50, maxDepth: 4 },
+      {},
+    ),
+  );
+  assert.equal(inspected.nodes[0].name, "max-50-4");
+
+  const patched = parseUntrustedPayload(
+    await runtime.call(
+      "threejs_devtools",
+      {
+        action: "material_patch",
+        targetName: "StudioCube",
+        material: { color: "#11aa22", roughness: 0.25 },
+      },
+      {},
+    ),
+  );
+  assert.equal(patched.ok, true);
+  assert.equal(patched.after.color, "#11aa22");
+  assert.equal(renderRequests, 1);
+
+  const lit = parseUntrustedPayload(
+    await runtime.call(
+      "threejs_devtools",
+      {
+        action: "light_tune",
+        targetName: "KeyLight",
+        light: { intensity: 3.5, castShadow: true },
+      },
+      {},
+    ),
+  );
+  assert.equal(lit.ok, true);
+  assert.equal(lit.after.intensity, 3.5);
+  assert.equal(renderRequests, 2);
+
+  const posed = parseUntrustedPayload(
+    await runtime.call(
+      "threejs_devtools",
+      {
+        action: "camera_pose",
+        position: [3, 4, 5],
+        lookAt: [0, 0.5, 0],
+        fov: 50,
+        near: 0.2,
+        far: 200,
+      },
+      {},
+    ),
+  );
+  assert.equal(posed.ok, true);
+  assert.deepEqual(posed.position, [3, 4, 5]);
+  assert.equal(posed.fov, 50);
+  assert.equal(renderRequests, 3);
+
+  const statsIdle = parseUntrustedPayload(
+    await runtime.call(
+      "threejs_devtools",
+      { action: "perf_stats", sampleIdleFrames: true },
+      {},
+    ),
+  );
+  assert.equal(statsIdle.sampledIdleFrames, true);
+  assert.equal(statsIdle.idleDrawDelta, 0);
+
+  const shot = await runtime.call(
+    "threejs_devtools",
+    { action: "capture_frame", canvasSelector: "#viewport", inline: true },
+    {},
+  );
+  assert.equal(shot.isError, undefined);
+  const shotMeta = JSON.parse(shot.text);
+  assert.equal(shotMeta.canvasFound, true);
+  assert.deepEqual(shotMeta.clip, { x: 12, y: 24, width: 640, height: 480 });
+  assert.equal(shotMeta.width, 1);
+  assert.equal(shotMeta.height, 1);
+  assert.equal(shot.image.mimeType, "image/png");
+  assert.equal(shot.image.data, TINY_PNG.toString("base64"));
+  assert.equal(screenshotCalls.length, 1);
+
+  const shotsDirStat = await stat(join(testStateDir, "mcp", "shots"));
+  assert.equal(shotsDirStat.mode & 0o777, 0o700);
+});
+
+test("threejs_devtools inspects R3F and THREE scenes safely with cycles, NaN transforms, string truncation, and 128KB cap", async () => {
+  let invalidateCount = 0;
+  const bigName = "N".repeat(400);
+  const root = {
+    uuid: "scene-1",
+    name: "MainScene",
+    type: "Scene",
+    visible: true,
+    position: makeVec3(0, 0, 0),
+    rotation: makeVec3(0, 0, 0),
+    scale: makeVec3(1, 1, 1),
+    children: [],
+  };
+  const mesh = {
+    uuid: "mesh-hero",
+    name: bigName,
+    type: "Mesh",
+    visible: true,
+    position: makeVec3(Number.NaN, Number.POSITIVE_INFINITY, 2),
+    rotation: makeVec3(0, 0, 0),
+    scale: makeVec3(1, 1, 1),
+    material: {
+      uuid: "mat-1",
+      name: "PBR",
+      type: "MeshStandardMaterial",
+      color: makeColor("#ff0000"),
+      emissive: makeColor("#000000"),
+      metalness: 0.2,
+      roughness: 0.8,
+      opacity: 1,
+      transparent: false,
+      wireframe: false,
+    },
+    geometry: {
+      type: "BoxGeometry",
+      attributes: { position: { count: 24 } },
+      index: { count: 36 },
+    },
+    children: [root], // Circular reference back to scene!
+  };
+  const light = {
+    uuid: "dir-1",
+    name: "Sun",
+    type: "DirectionalLight",
+    isLight: true,
+    color: makeColor("#ffffff"),
+    intensity: 1,
+    position: makeVec3(5, 10, 5),
+    castShadow: false,
+    children: [],
+    updateMatrixWorld() {},
+  };
+  root.children.push(mesh, light);
+
+  const camera = {
+    uuid: "cam-1",
+    name: "MainCam",
+    type: "PerspectiveCamera",
+    isCamera: true,
+    position: makeVec3(0, 2, 6),
+    fov: 45,
+    near: 0.1,
+    far: 1000,
+    matrixWorld: { elements: Float32Array.from({ length: 16 }, (_, i) => i) },
+    projectionMatrix: {
+      elements: Float32Array.from({ length: 16 }, (_, i) => i * 2),
+    },
+    lookAt() {},
+    updateProjectionMatrix() {},
+    updateMatrixWorld() {},
+  };
+
+  const r3fCanvas = {
+    tagName: "CANVAS",
+    __r3f: {
+      store: {
+        getState: () => ({
+          scene: root,
+          camera,
+          gl: {
+            info: {
+              render: {
+                calls: 3,
+                triangles: 12,
+                points: 0,
+                lines: 0,
+                frame: 7,
+              },
+              memory: { geometries: 1, textures: 0 },
+              programs: [{}],
+            },
+            getContext: () => ({}),
+          },
+          invalidate: () => {
+            invalidateCount += 1;
+          },
+        }),
+      },
+    },
+    getBoundingClientRect: () => ({
+      left: 0,
+      top: 0,
+      width: 1280,
+      height: 720,
+    }),
+  };
+
+  const sandbox = {
+    window: { THREE: { REVISION: "186" }, devicePixelRatio: 1 },
+    document: { querySelectorAll: () => [r3fCanvas] },
+    setTimeout,
+    clearTimeout,
+  };
+  const { runtime } = makeRuntimeForSandbox(sandbox);
+
+  const detected = parseUntrustedPayload(
+    await runtime.call("threejs_devtools", { action: "detect" }, {}),
+  );
+  assert.equal(detected.detected, true);
+  assert.equal(detected.adapter, "r3f");
+  assert.equal(detected.threeRevision, "186");
+
+  const inspected = parseUntrustedPayload(
+    await runtime.call("threejs_devtools", { action: "inspect" }, {}),
+  );
+  assert.equal(inspected.truncated, false);
+  assert.equal(inspected.totalVisited, 3);
+  assert.equal(inspected.nodes[1].name.length, 256);
+  assert.deepEqual(inspected.nodes[1].position, [null, null, 2]);
+  assert.equal(inspected.lights.length, 1);
+  assert.equal(inspected.cameras.length, 1);
+
+  // Patch R3F material & verify invalidate() called
+  const matPatch = parseUntrustedPayload(
+    await runtime.call(
+      "threejs_devtools",
+      {
+        action: "material_patch",
+        targetUuid: "mesh-hero",
+        material: { color: "#00ffaa", metalness: 0.9, wireframe: true },
+      },
+      {},
+    ),
+  );
+  assert.equal(matPatch.ok, true);
+  assert.equal(matPatch.after.color, "#00ffaa");
+  assert.equal(matPatch.after.wireframe, true);
+  assert.equal(invalidateCount, 1);
+
+  // Add 450 heavy nodes with 256-char names to exceed 128KB budget
+  for (let i = 0; i < 450; i++) {
+    root.children.push({
+      uuid: `heavy-node-${i}-${"x".repeat(64)}`,
+      name: `Heavy_${i}_${"A".repeat(240)}`,
+      type: "Mesh",
+      visible: true,
+      position: makeVec3(i, i, i),
+      rotation: makeVec3(0, 0, 0),
+      scale: makeVec3(1, 1, 1),
+      material: {
+        uuid: `mat-${i}`,
+        name: `Mat_${"B".repeat(240)}`,
+        type: "MeshStandardMaterial",
+        color: makeColor("#abcdef"),
+        emissive: makeColor("#000000"),
+        metalness: 0.5,
+        roughness: 0.5,
+        opacity: 1,
+        transparent: false,
+        wireframe: false,
+      },
+      children: [],
+    });
+  }
+  const bigRes = await runtime.call(
+    "threejs_devtools",
+    { action: "inspect", maxNodes: 500 },
+    {},
+  );
+  const bigJson = bigRes.text.replace(
+    /^\[untrusted page content\]\nthreejs_devtools:\n/,
+    "",
+  );
+  assert.ok(Buffer.byteLength(bigJson, "utf8") <= 128 * 1024);
+  const bigParsed = JSON.parse(bigJson);
+  assert.equal(bigParsed.truncated, true);
+  assert.ok(bigParsed.nodes.length < 453);
+});
+
+test("threejs_devtools handles __THREE_DEVTOOLS__, non-3D pages, stalled rAF cap, oversized screenshots, and EGO_MCP_READONLY=1", async () => {
+  // 1. Non-3D page
+  const emptySandbox = {
+    window: {},
+    document: { querySelectorAll: () => [] },
+    setTimeout,
+    clearTimeout,
+  };
+  const { runtime: emptyRuntime } = makeRuntimeForSandbox(emptySandbox);
+  const no3d = parseUntrustedPayload(
+    await emptyRuntime.call("threejs_devtools", { action: "detect" }, {}),
+  );
+  assert.equal(no3d.detected, false);
+  assert.equal(no3d.adapter, "none");
+  assert.equal(no3d.hasScene, false);
+
+  // 2. __THREE_DEVTOOLS__ + stalled requestAnimationFrame (500ms cap) + oversized capture_frame
+  const scene = {
+    uuid: "dt-scene",
+    name: "DTScene",
+    type: "Scene",
+    position: makeVec3(0, 0, 0),
+    rotation: makeVec3(0, 0, 0),
+    scale: makeVec3(1, 1, 1),
+    children: [],
+  };
+  const renderer = {
+    info: {
+      render: { calls: 1, triangles: 2, frame: 99 },
+      memory: { geometries: 1, textures: 1 },
+      programs: [],
+    },
+    render() {},
+    getContext: () => ({}),
+  };
+  const dtSandbox = {
+    window: {
+      __THREE_DEVTOOLS__: {
+        scenes: new Set([scene]),
+        renderers: new Set([renderer]),
+      },
+      devicePixelRatio: 1,
+    },
+    document: { querySelectorAll: () => [] },
+    requestAnimationFrame: () => 1, // never fires -> 500ms hard cap kicks in
+    setTimeout,
+    clearTimeout,
+  };
+  const { runtime: dtRuntime } = makeRuntimeForSandbox(dtSandbox, {
+    oversizedScreenshot: true,
+  });
+  const dtDetect = parseUntrustedPayload(
+    await dtRuntime.call("threejs_devtools", { action: "detect" }, {}),
+  );
+  assert.equal(dtDetect.detected, true);
+  assert.equal(dtDetect.adapter, "three-devtools");
+
+  const startMs = Date.now();
+  const stalledStats = parseUntrustedPayload(
+    await dtRuntime.call(
+      "threejs_devtools",
+      { action: "perf_stats", sampleIdleFrames: true },
+      {},
+    ),
+  );
+  const elapsed = Date.now() - startMs;
+  assert.ok(
+    elapsed >= 450 && elapsed < 1500,
+    `Expected ~500ms cap, got ${elapsed}ms`,
+  );
+  assert.equal(stalledStats.idleDrawDelta, 0);
+
+  const largeShot = await dtRuntime.call(
+    "threejs_devtools",
+    { action: "capture_frame", inline: true },
+    {},
+  );
+  assert.equal(largeShot.image, undefined);
+  assert.match(largeShot.text, /image larger than 1MB/);
+
+  // 3. EGO_MCP_READONLY=1 blocks mutating actions with EGO_POLICY_DENIED, allows read-only
+  const { runtime: roRuntime, cdpCalls } = makeRuntimeForSandbox(dtSandbox, {
+    env: { EGO_MCP_READONLY: "1" },
+  });
+  for (const [action, extra] of [
+    ["material_patch", { material: { color: "#ffffff" } }],
+    ["light_tune", { light: { intensity: 1 } }],
+    ["camera_pose", { fov: 60 }],
+  ]) {
+    const denied = await roRuntime.call(
+      "threejs_devtools",
+      { action, ...extra },
+      {},
+    );
+    assert.equal(denied.isError, true, action);
+    assert.match(denied.text, /^\[EGO_POLICY_DENIED\]/, action);
+  }
+  assert.equal(cdpCalls.length, 0);
+
+  const roDetect = parseUntrustedPayload(
+    await roRuntime.call("threejs_devtools", { action: "detect" }, {}),
+  );
+  assert.equal(roDetect.detected, true);
+
+  // 4. Input validation errors
+  const badColor = await dtRuntime.call(
+    "threejs_devtools",
+    { action: "material_patch", material: { color: "red" } },
+    {},
+  );
+  assert.equal(badColor.isError, true);
+  assert.match(badColor.text, /^\[EGO_INVALID_ARGUMENT\]/);
+
+  const badCam = await dtRuntime.call(
+    "threejs_devtools",
+    { action: "camera_pose", near: 10, far: 5 },
+    {},
+  );
+  assert.equal(badCam.isError, true);
+  assert.match(badCam.text, /^\[EGO_INVALID_ARGUMENT\]/);
+});

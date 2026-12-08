@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import http from "node:http";
 import { homedir, tmpdir } from "node:os";
@@ -1065,15 +1067,39 @@ test("CausalPlaybookStoreV2 serializes concurrent fast_hit updates, honors flush
     const readerAfterDelete = new CausalPlaybookStoreV2({ baseDir: storeDir });
     assert.equal(await readerAfterDelete.get("concurrent-flow"), undefined);
 
-    // In-place playbook mutation after save/get still fails closed on disk write
-    const saved = await store.save(makeSafePlaybook({ id: "mutate-guard" }));
-    await store.recordRun("mutate-guard", { kind: "fast_hit" });
+    // Outward mutation isolation: mutating returned records from save/get/recordRun
+    // must not alias or corrupt cached state or disk flushes
+    const inputPb = makeSafePlaybook({ id: "mutate-guard" });
+    const saved = await store.save(inputPb, { id: "mutate-guard-alias" });
+    assert.equal(inputPb.id, "mutate-guard");
     saved.playbook.steps[0].headersTemplate.authorization =
       "Bearer sk-secret-mutated-in-place";
-    await assert.rejects(
-      () => store.flush("mutate-guard"),
-      /Zero-plaintext violation/,
+    saved.stats.runs = 999;
+
+    const fetched = await store.get("mutate-guard-alias");
+    assert.equal(
+      fetched?.playbook.steps[0].headersTemplate.authorization,
+      "Bearer {{cred:demo.api_key}}",
     );
+    assert.equal(fetched?.stats.runs, 0);
+    fetched.stats.fastHits = 888;
+
+    const afterRun = await store.recordRun("mutate-guard-alias", {
+      kind: "fast_hit",
+    });
+    assert.equal(afterRun?.stats.runs, 1);
+    assert.equal(afterRun?.stats.fastHits, 1);
+    afterRun.playbook.steps[0].headersTemplate.authorization =
+      "Bearer sk-mutated-after-run";
+
+    await store.flush("mutate-guard-alias");
+    const readerAfterMutate = new CausalPlaybookStoreV2({ baseDir: storeDir });
+    const persisted = await readerAfterMutate.get("mutate-guard-alias");
+    assert.equal(
+      persisted?.playbook.steps[0].headersTemplate.authorization,
+      "Bearer {{cred:demo.api_key}}",
+    );
+    assert.equal(persisted?.stats.fastHits, 1);
 
     // NaN / negative constructor options clamp safely instead of disabling batching
     const sanitized = new CausalPlaybookStoreV2({
@@ -1086,6 +1112,240 @@ test("CausalPlaybookStoreV2 serializes concurrent fast_hit updates, honors flush
     await sanitized.recordRun("clamp-ok", { kind: "fast_hit" });
     await sanitized.flush();
     assert.equal((await sanitized.get("clamp-ok"))?.stats.fastHits, 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("assertZeroPlaintextPlaybook hardening: case-insensitive Content-Type, templated JSON bodies, and multi-{{cred: tokens", () => {
+  // 1. Capitalized Content-Type header still triggers JSON body check
+  const capContentType = makeSafePlaybook();
+  capContentType.steps[0].method = "POST";
+  capContentType.steps[0].headersTemplate["Content-Type"] =
+    "application/json; charset=utf-8";
+  capContentType.steps[0].bodyTemplate = JSON.stringify({
+    password: "plaintext-secret",
+  });
+  assert.throws(
+    () => assertZeroPlaintextPlaybook(capContentType),
+    /Zero-plaintext violation/,
+  );
+
+  // 2. Templated JSON body with unquoted {{input:...}} before sensitive key still caught
+  const templatedJsonRaw = makeSafePlaybook();
+  templatedJsonRaw.steps[0].method = "POST";
+  templatedJsonRaw.steps[0].headersTemplate["Content-Type"] =
+    "application/json";
+  templatedJsonRaw.steps[0].bodyTemplate =
+    '{"limit": {{input:n}}, "password": "raw"}';
+  assert.throws(
+    () => assertZeroPlaintextPlaybook(templatedJsonRaw),
+    /Zero-plaintext violation/,
+  );
+
+  const templatedJsonInputPwd = makeSafePlaybook();
+  templatedJsonInputPwd.steps[0].method = "POST";
+  templatedJsonInputPwd.steps[0].bodyTemplate =
+    '{"limit": {{input:n}}, "password": {{input:pw}}}';
+  assert.throws(
+    () => assertZeroPlaintextPlaybook(templatedJsonInputPwd),
+    /Zero-plaintext violation/,
+  );
+
+  const templatedJsonValidCred = makeSafePlaybook();
+  templatedJsonValidCred.steps[0].method = "POST";
+  templatedJsonValidCred.steps[0].bodyTemplate =
+    '{"limit": {{input:n}}, "password": {{cred:demo.api_key}}}';
+  assert.doesNotThrow(() =>
+    assertZeroPlaintextPlaybook(templatedJsonValidCred),
+  );
+
+  // 3. Second unclosed or malformed {{cred: token fails closed
+  const secondUnclosed = makeSafePlaybook();
+  secondUnclosed.steps[0].headersTemplate["x-custom"] =
+    "ok={{cred:demo.api_key}} broken={{cred:unclosed";
+  assert.throws(
+    () => assertZeroPlaintextPlaybook(secondUnclosed),
+    /Zero-plaintext violation.*malformed credential reference/,
+  );
+
+  const singleBraceThenValid = makeSafePlaybook();
+  singleBraceThenValid.steps[0].headersTemplate["x-custom"] =
+    "{{cred:demo.api_key} {{cred:demo.other}}";
+  assert.throws(
+    () => assertZeroPlaintextPlaybook(singleBraceThenValid),
+    /Zero-plaintext violation/,
+  );
+});
+
+test("CausalPlaybookStoreV2 auto-flushes on batch size, statsFlushMaxAgeMs: 0, positive maxAge, and preserves dirty entries under LRU eviction", async () => {
+  const root = makeTempDir();
+  try {
+    // 1. Batch auto-flush without explicit flush()
+    const batchDir = join(root, "pb-auto-batch");
+    const batchStore = new CausalPlaybookStoreV2({
+      baseDir: batchDir,
+      statsFlushBatchSize: 3,
+      statsFlushMaxAgeMs: 60_000,
+    });
+    await batchStore.save(makeSafePlaybook({ id: "batch-auto" }));
+    await batchStore.recordRun("batch-auto", { kind: "fast_hit" });
+    await batchStore.recordRun("batch-auto", { kind: "fast_hit" });
+    // Not yet flushed at 2/3
+    assert.equal(
+      (await new CausalPlaybookStoreV2({ baseDir: batchDir }).get("batch-auto"))
+        ?.stats.fastHits,
+      0,
+    );
+    // 3rd fast_hit crosses batch size and auto-flushes
+    await batchStore.recordRun("batch-auto", { kind: "fast_hit" });
+    assert.equal(
+      (await new CausalPlaybookStoreV2({ baseDir: batchDir }).get("batch-auto"))
+        ?.stats.fastHits,
+      3,
+    );
+
+    // 2. statsFlushMaxAgeMs: 0 flushes immediately on every fast_hit
+    const zeroAgeDir = join(root, "pb-zero-age");
+    const zeroAgeStore = new CausalPlaybookStoreV2({
+      baseDir: zeroAgeDir,
+      statsFlushBatchSize: 100,
+      statsFlushMaxAgeMs: 0,
+    });
+    await zeroAgeStore.save(makeSafePlaybook({ id: "zero-age" }));
+    await zeroAgeStore.recordRun("zero-age", { kind: "fast_hit" });
+    assert.equal(
+      (await new CausalPlaybookStoreV2({ baseDir: zeroAgeDir }).get("zero-age"))
+        ?.stats.fastHits,
+      1,
+    );
+
+    // 3. Positive statsFlushMaxAgeMs flushes after age threshold elapses
+    const posAgeDir = join(root, "pb-pos-age");
+    const posAgeStore = new CausalPlaybookStoreV2({
+      baseDir: posAgeDir,
+      statsFlushBatchSize: 100,
+      statsFlushMaxAgeMs: 25,
+    });
+    await posAgeStore.save(makeSafePlaybook({ id: "pos-age" }));
+    await posAgeStore.recordRun("pos-age", { kind: "fast_hit" });
+    assert.equal(
+      (await new CausalPlaybookStoreV2({ baseDir: posAgeDir }).get("pos-age"))
+        ?.stats.fastHits,
+      0,
+    );
+    await new Promise((r) => setTimeout(r, 40));
+    await posAgeStore.recordRun("pos-age", { kind: "fast_hit" });
+    assert.equal(
+      (await new CausalPlaybookStoreV2({ baseDir: posAgeDir }).get("pos-age"))
+        ?.stats.fastHits,
+      2,
+    );
+
+    // 4. Dirty eviction pressure never drops dirty entries
+    const evictDir = join(root, "pb-evict");
+    const evictStore = new CausalPlaybookStoreV2({
+      baseDir: evictDir,
+      statsFlushBatchSize: 100,
+      statsFlushMaxAgeMs: 60_000,
+      maxCacheEntries: 2,
+    });
+    await evictStore.save(makeSafePlaybook({ id: "dirty-1" }));
+    await evictStore.save(makeSafePlaybook({ id: "dirty-2" }));
+    await evictStore.recordRun("dirty-1", { kind: "fast_hit" });
+    await evictStore.recordRun("dirty-2", { kind: "fast_hit" });
+    // Insert 4 clean entries exceeding maxCacheEntries*2=4; dirty entries must survive
+    for (let i = 1; i <= 4; i += 1) {
+      await evictStore.save(makeSafePlaybook({ id: `clean-${i}` }));
+    }
+    await evictStore.flush();
+    const evictReader = new CausalPlaybookStoreV2({ baseDir: evictDir });
+    assert.equal((await evictReader.get("dirty-1"))?.stats.fastHits, 1);
+    assert.equal((await evictReader.get("dirty-2"))?.stats.fastHits, 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("CausalPlaybookStoreV2 flush() collects partial failures into AggregateError, delete() preserves cache on unlink error, ENOENT dir recreates, and list() skips '..'", async () => {
+  const root = makeTempDir();
+  try {
+    const storeDir = join(root, "pb-faults");
+    const store = new CausalPlaybookStoreV2({
+      baseDir: storeDir,
+      statsFlushBatchSize: 64,
+      statsFlushMaxAgeMs: 60_000,
+    });
+
+    await store.save(makeSafePlaybook({ id: "fail-a" }));
+    await store.save(makeSafePlaybook({ id: "ok-b" }));
+    await store.save(makeSafePlaybook({ id: "fail-c" }));
+    await store.recordRun("fail-a", { kind: "fast_hit" });
+    await store.recordRun("ok-b", { kind: "fast_hit" });
+    await store.recordRun("fail-c", { kind: "fast_hit" });
+
+    // Replace fail-a.json and fail-c.json with directories so rename/unlink fails with EISDIR/EPERM
+    const pathA = join(storeDir, "fail-a.json");
+    const pathC = join(storeDir, "fail-c.json");
+    rmSync(pathA);
+    rmSync(pathC);
+    mkdirSync(pathA);
+    mkdirSync(pathC);
+
+    // delete() must fail BEFORE deleting cached dirty stats
+    await assert.rejects(() => store.delete("fail-a"));
+    assert.equal((await store.get("fail-a"))?.stats.fastHits, 1);
+
+    // flush() must still flush ok-b and throw AggregateError for fail-a and fail-c
+    let flushErr;
+    try {
+      await store.flush();
+    } catch (err) {
+      flushErr = err;
+    }
+    assert.ok(flushErr instanceof AggregateError);
+    assert.equal(flushErr.errors.length, 2);
+
+    const reader = new CausalPlaybookStoreV2({ baseDir: storeDir });
+    assert.equal((await reader.get("ok-b"))?.stats.fastHits, 1);
+
+    // Single failure rethrows the single error directly (not wrapped in AggregateError)
+    await assert.rejects(
+      () => store.flush("fail-a"),
+      (err) => !(err instanceof AggregateError),
+    );
+
+    // Remove directory blockers and verify ENOENT dir recreate recovery
+    rmSync(storeDir, { recursive: true, force: true });
+    assert.equal(existsSync(storeDir), false);
+    await store.recordRun("ok-b", { kind: "fast_hit" });
+    await store.flush("ok-b");
+    assert.equal(existsSync(storeDir), true);
+    assert.equal(statSync(storeDir).mode & 0o777, 0o700);
+    assert.equal(
+      (await new CausalPlaybookStoreV2({ baseDir: storeDir }).get("ok-b"))
+        ?.stats.fastHits,
+      2,
+    );
+
+    // list() skips files containing '..' cleanly
+    writeFileSync(join(storeDir, "bad..id.json"), "{}");
+    const listed = await store.list();
+    assert.equal(
+      listed.some((item) => item.id.includes("..")),
+      false,
+    );
+
+    // Interleaved delete() + recordRun() leaves no ghost record on disk
+    await Promise.all([
+      store.delete("ok-b"),
+      store.recordRun("ok-b", { kind: "fast_hit" }),
+    ]);
+    assert.equal(await store.get("ok-b"), undefined);
+    assert.equal(
+      await new CausalPlaybookStoreV2({ baseDir: storeDir }).get("ok-b"),
+      undefined,
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

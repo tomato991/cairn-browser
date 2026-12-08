@@ -6,6 +6,7 @@ import {
   parseFrame,
   validateSchema,
 } from "../../dist/src/mcp/protocol.js";
+import { TOOLS } from "../../dist/src/mcp/tools.js";
 
 test("frame reader handles partial, multiple and CRLF frames", () => {
   const reader = new FrameReader();
@@ -71,5 +72,48 @@ test("schema validation covers required, enum, ranges and arrays", () => {
   assert.match(
     validateSchema(schema, { action: "a", fields: ["a", "b", "c"] }),
     /at most 2/,
+  );
+});
+
+test("threejs_devtools schema validates actions, numeric bounds, and closed objects", () => {
+  const tool = TOOLS.find((t) => t.name === "threejs_devtools");
+  assert.ok(tool);
+  assert.equal(validateSchema(tool.inputSchema, { action: "detect" }), null);
+  assert.equal(
+    validateSchema(tool.inputSchema, {
+      action: "inspect",
+      maxNodes: 200,
+      maxDepth: 12,
+    }),
+    null,
+  );
+  assert.equal(
+    validateSchema(tool.inputSchema, {
+      action: "material_patch",
+      targetName: "HeroCube",
+      material: { color: "#ff8800", roughness: 0.4, metalness: 0.9 },
+    }),
+    null,
+  );
+  assert.equal(
+    validateSchema(tool.inputSchema, {
+      action: "camera_pose",
+      position: [1, 2, 3],
+      lookAt: [0, 0, 0],
+      fov: 45,
+    }),
+    null,
+  );
+  assert.match(
+    validateSchema(tool.inputSchema, { action: "invalid_action" }),
+    /must be one of/,
+  );
+  assert.match(
+    validateSchema(tool.inputSchema, { action: "inspect", maxNodes: 501 }),
+    /<= 500/,
+  );
+  assert.match(
+    validateSchema(tool.inputSchema, { action: "detect", unknownField: 1 }),
+    /not allowed/,
   );
 });

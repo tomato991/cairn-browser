@@ -604,14 +604,14 @@ test("snapshot explicit maxTokens wins over budgetKb", async () => {
   ]);
 });
 
-test("assertSafeToolSurface preserves 17 tools, readonly subset, and closed schemas", () => {
-  assert.equal(TOOLS.length, 17);
+test("assertSafeToolSurface preserves 18 tools, readonly subset, and closed schemas", () => {
+  assert.equal(TOOLS.length, 18);
   assert.doesNotThrow(() => assertSafeToolSurface());
   for (const tool of TOOLS) {
     assert.equal(tool.inputSchema.additionalProperties, false, tool.name);
   }
   const readonly = selectTools({ EGO_MCP_READONLY: "1" }).map((t) => t.name);
-  assert.equal(readonly.length, 8);
+  assert.equal(readonly.length, 9);
   assert.deepEqual(readonly, [
     "snapshot",
     "wait",
@@ -621,6 +621,7 @@ test("assertSafeToolSurface preserves 17 tools, readonly subset, and closed sche
     "extract",
     "parallel",
     "diagnose",
+    "threejs_devtools",
   ]);
   const playbookTool = TOOLS.find((t) => t.name === "playbook");
   assert.ok(playbookTool);
