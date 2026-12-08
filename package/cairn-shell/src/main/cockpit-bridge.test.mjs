@@ -259,3 +259,246 @@ test("CockpitBridge loopback mode enforces redirect:error, sanitizes context, pa
   assert.equal(rNetErr.error, "BRIDGE_ERROR");
   assert.match(rNetErr.reply, /redirect mode is error/);
 });
+
+test("CockpitBridge cancels response bodies on early Content-Length oversize and HTTP error exits", async () => {
+  let clCancelled = false;
+  let httpErrCancelled = false;
+  let nextResp;
+
+  const bridge = new CockpitBridge({
+    endpoint: "http://127.0.0.1:11434/api/chat",
+    maxResponseBytes: 4096,
+    fetchFn: async () => nextResp(),
+  });
+
+  nextResp = () => {
+    const stream = new ReadableStream({
+      cancel() {
+        clCancelled = true;
+      },
+    });
+    return new Response(stream, {
+      status: 200,
+      headers: { "content-length": "8192", "content-type": "text/plain" },
+    });
+  };
+  const oversizeRes = await bridge.query({ prompt: "oversize" }, { tabCount: 1, spaceCount: 1 });
+  assert.equal(oversizeRes.ok, false);
+  assert.equal(oversizeRes.error, "RESPONSE_TOO_LARGE");
+  assert.equal(oversizeRes.reply, "Loopback response exceeded 4 KiB cap.");
+  assert.equal(clCancelled, true, "declared Content-Length > maxResponseBytes must cancel response.body");
+
+  nextResp = () => {
+    const stream = new ReadableStream({
+      cancel() {
+        httpErrCancelled = true;
+      },
+    });
+    return new Response(stream, { status: 502 });
+  };
+  const errRes = await bridge.query({ prompt: "bad gateway" }, { tabCount: 1, spaceCount: 1 });
+  assert.equal(errRes.ok, false);
+  assert.equal(errRes.error, "HTTP_502");
+  assert.equal(httpErrCancelled, true, "non-OK HTTP response must cancel response.body");
+});
+
+test("CockpitBridge supports Ollama /api/chat, /api/generate, non-streaming text(), empty/invalid JSON fallbacks, and timeout abort", async () => {
+  let nextResp;
+  let modeDelay = false;
+
+  const bridge = new CockpitBridge({
+    endpoint: "http://127.0.0.1:11434/api/chat",
+    timeoutMs: 30,
+    fetchFn: async (_url, init) => {
+      if (modeDelay) {
+        return await new Promise((_resolve, reject) => {
+          const hold = setTimeout(() => {}, 1000);
+          init.signal.addEventListener(
+            "abort",
+            () => {
+              clearTimeout(hold);
+              reject(init.signal.reason ?? new DOMException("Aborted", "AbortError"));
+            },
+            { once: true },
+          );
+        });
+      }
+      return nextResp();
+    },
+  });
+  const ctx = { tabCount: 1, spaceCount: 1 };
+
+  // Ollama /api/chat: { message: { content } }
+  nextResp = () =>
+    new Response(JSON.stringify({ message: { role: "assistant", content: "  Ollama chat answer  " } }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  const chatRes = await bridge.query({ prompt: "chat" }, ctx);
+  assert.equal(chatRes.ok, true);
+  assert.equal(chatRes.reply, "Ollama chat answer");
+
+  // Ollama /api/generate: { response }
+  nextResp = () =>
+    new Response(JSON.stringify({ response: "  Ollama generate answer  " }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  const genRes = await bridge.query({ prompt: "gen" }, ctx);
+  assert.equal(genRes.ok, true);
+  assert.equal(genRes.reply, "Ollama generate answer");
+
+  // Non-streaming response.text() fallback
+  nextResp = () => ({
+    ok: true,
+    status: 200,
+    headers: new Headers({ "content-type": "text/plain" }),
+    body: null,
+    async text() {
+      return "Non-streaming fallback text";
+    },
+  });
+  const textRes = await bridge.query({ prompt: "text" }, ctx);
+  assert.equal(textRes.ok, true);
+  assert.equal(textRes.reply, "Non-streaming fallback text");
+
+  // Empty body fallback
+  nextResp = () => new Response("   \n\t ", { status: 200, headers: { "content-type": "text/plain" } });
+  const emptyRes = await bridge.query({ prompt: "empty" }, ctx);
+  assert.equal(emptyRes.ok, true);
+  assert.equal(emptyRes.reply, "(empty response from loopback endpoint)");
+
+  // Invalid JSON and JSON null fallback
+  nextResp = () => new Response("{not valid json", { status: 200, headers: { "content-type": "application/json" } });
+  const badJsonRes = await bridge.query({ prompt: "bad-json" }, ctx);
+  assert.equal(badJsonRes.ok, true);
+  assert.equal(badJsonRes.reply, "{not valid json");
+
+  nextResp = () => new Response("null", { status: 200, headers: { "content-type": "application/json" } });
+  const nullJsonRes = await bridge.query({ prompt: "null-json" }, ctx);
+  assert.equal(nullJsonRes.ok, true);
+  assert.equal(nullJsonRes.reply, "null");
+
+  // Timeout abort via AbortSignal.timeout
+  modeDelay = true;
+  const timeoutRes = await bridge.query({ prompt: "slow" }, ctx);
+  assert.equal(timeoutRes.ok, false);
+  assert.equal(timeoutRes.error, "BRIDGE_ERROR");
+  assert.match(timeoutRes.reply, /timeout|abort/i);
+});
+
+test("CockpitBridge enforces per-window in-flight cancellation via superseding query, abortWindow, and abortAll", async () => {
+  const pending = [];
+  const bridge = new CockpitBridge({
+    endpoint: "http://127.0.0.1:11434/api/chat",
+    timeoutMs: 5000,
+    fetchFn: async (_url, init) => {
+      const body = JSON.parse(String(init.body));
+      if (body.prompt.startsWith("wait:")) {
+        return await new Promise((_resolve, reject) => {
+          const entry = { prompt: body.prompt, signal: init.signal };
+          pending.push(entry);
+          init.signal.addEventListener(
+            "abort",
+            () => reject(init.signal.reason ?? new DOMException("Aborted", "AbortError")),
+            { once: true },
+          );
+        });
+      }
+      return new Response(JSON.stringify({ reply: `ok:${body.prompt}` }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+
+  // Start slow request on window 1 and window 2
+  const w1First = bridge.query({ prompt: "wait:w1", windowId: 1 }, { windowId: 1, tabCount: 1, spaceCount: 1 });
+  const w2First = bridge.query({ prompt: "wait:w2", windowId: 2 }, { windowId: 2, tabCount: 1, spaceCount: 1 });
+  await Promise.resolve();
+  assert.equal(pending.length, 2);
+
+  // Superseding query on window 1 aborts window 1's first request without aborting window 2
+  const w1Second = await bridge.query({ prompt: "fast:w1", windowId: 1 }, { windowId: 1, tabCount: 1, spaceCount: 1 });
+  assert.equal(w1Second.ok, true);
+  assert.equal(w1Second.reply, "ok:fast:w1");
+  assert.equal(pending[0].signal.aborted, true, "superseding query on window 1 must abort prior in-flight request");
+  assert.equal(pending[1].signal.aborted, false, "window 2 request must remain active");
+
+  const w1FirstRes = await w1First;
+  assert.equal(w1FirstRes.ok, false);
+  assert.equal(w1FirstRes.error, "BRIDGE_ERROR");
+
+  // abortWindow(2) aborts window 2
+  bridge.abortWindow(2);
+  assert.equal(pending[1].signal.aborted, true);
+  const w2FirstRes = await w2First;
+  assert.equal(w2FirstRes.ok, false);
+  assert.equal(w2FirstRes.error, "BRIDGE_ERROR");
+
+  // abortAll() aborts all active requests across windows
+  const w3 = bridge.query({ prompt: "wait:w3", windowId: 3 }, { windowId: 3, tabCount: 1, spaceCount: 1 });
+  const wGlobal = bridge.query({ prompt: "wait:global" }, { tabCount: 1, spaceCount: 1 });
+  await Promise.resolve();
+  bridge.abortAll();
+  const [w3Res, wGlobalRes] = await Promise.all([w3, wGlobal]);
+  assert.equal(w3Res.ok, false);
+  assert.equal(wGlobalRes.ok, false);
+});
+
+test("CockpitBridge redacts endpoint query/hash in getStatus, handles case-insensitive schemes, and truncates /spaces >20", async () => {
+  const fetchedUrls = [];
+  const bridge = new CockpitBridge({
+    endpoint: "http://127.0.0.1:11434/api/chat?apiKey=secret123#section",
+    fetchFn: async (url) => {
+      fetchedUrls.push(String(url));
+      return new Response(JSON.stringify({ reply: "ok" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+
+  const status = bridge.getStatus();
+  assert.equal(status.mode, "loopback");
+  assert.equal(status.endpoint, "http://127.0.0.1:11434/api/chat");
+
+  const statusCmd = await bridge.query({ prompt: "/status" }, { url: "CAIRN://home", tabCount: 1, spaceCount: 1 });
+  assert.equal(statusCmd.ok, true);
+  assert.equal(statusCmd.reply.includes("secret123"), false);
+  assert.equal(statusCmd.reply.includes("#section"), false);
+  assert.match(statusCmd.reply, /Active Origin: cairn:\/\/internal/);
+
+  // Full validated href is still used internally for fetch
+  const live = await bridge.query({ prompt: "hi" }, { url: "Cairn-UI://shell/cockpit.html", tabCount: 1, spaceCount: 1 });
+  assert.equal(live.ok, true);
+  assert.equal(fetchedUrls[0], "http://127.0.0.1:11434/api/chat?apiKey=secret123#section");
+
+  // Case-insensitive about: with control characters and >64 char cap
+  const aboutShort = await bridge.query(
+    { prompt: "/status" },
+    { url: "ABOUT:blank\r\n\x07?foo=1#bar", tabCount: 1, spaceCount: 1 },
+  );
+  assert.match(aboutShort.reply, /Active Origin: about:blank\n/);
+
+  const longAbout = `ABOUT:${"z".repeat(100)}`;
+  const aboutLong = await bridge.query({ prompt: "/status" }, { url: longAbout, tabCount: 1, spaceCount: 1 });
+  const originLine = aboutLong.reply.split("\n").find((l) => l.startsWith("Active Origin: "));
+  assert.ok(originLine);
+  const originVal = originLine.slice("Active Origin: ".length);
+  assert.equal(originVal.startsWith("about:"), true);
+  assert.equal(originVal.length, 64);
+
+  // /spaces truncates >20 entries with "...and N more"
+  const manySpaces = Array.from({ length: 25 }, (_, i) => ({
+    name: `Space ${i + 1}`,
+    isolation: "shared",
+    status: "idle",
+    tabCount: 1,
+  }));
+  const spacesRes = await bridge.query({ prompt: "/spaces" }, { tabCount: 25, spaceCount: 25, spaces: manySpaces });
+  assert.equal(spacesRes.ok, true);
+  assert.match(spacesRes.reply, /TaskSpaces \(25\):/);
+  assert.match(spacesRes.reply, /\.\.\.and 5 more/);
+  assert.equal(spacesRes.reply.includes("Space 21"), false);
+});

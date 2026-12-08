@@ -7,6 +7,7 @@ import {
   type CockpitQueryRequest,
   type CockpitQueryResponse,
   type CockpitStatus,
+  type ResolvedTheme,
   type ThemeChoice,
 } from "./types.js";
 
@@ -43,6 +44,7 @@ export interface CockpitSpaceSnapshot {
 }
 
 export interface CockpitContextSnapshot {
+  windowId?: number;
   title?: string;
   url?: string;
   origin?: string;
@@ -50,7 +52,7 @@ export interface CockpitContextSnapshot {
   spaceCount: number;
   activeSpaceName?: string;
   activeSpaceStatus?: string;
-  resolvedTheme?: ThemeChoice;
+  resolvedTheme?: ResolvedTheme;
   tabs?: readonly CockpitTabSnapshot[];
   spaces?: readonly CockpitSpaceSnapshot[];
 }
@@ -105,10 +107,14 @@ function sanitizeTextField(raw: unknown, maxLen = 200): string {
 }
 
 function sanitizeTabOrigin(snapshot: CockpitContextSnapshot): string {
-  const rawUrl = snapshot.url || snapshot.origin || "";
+  const rawUrl = (snapshot.url || snapshot.origin || "").replace(/[\x00-\x1f\x7f]+/g, "").trim();
   if (!rawUrl) return "<none>";
-  if (rawUrl.startsWith("cairn://") || rawUrl.startsWith("cairn-ui://")) return "cairn://internal";
-  if (rawUrl.startsWith("about:")) return rawUrl.split(/[?#]/, 1)[0];
+  const lower = rawUrl.toLowerCase();
+  if (lower.startsWith("cairn://") || lower.startsWith("cairn-ui://")) return "cairn://internal";
+  if (lower.startsWith("about:")) {
+    const base = rawUrl.split(/[?#]/, 1)[0];
+    return `about:${base.slice(6)}`.slice(0, 64);
+  }
   return sanitizeOriginForLog(rawUrl);
 }
 
@@ -123,6 +129,7 @@ async function readResponseUtf8Capped(response: Response, maxBytes: number): Pro
   if (contentLenRaw) {
     const declared = Number(contentLenRaw);
     if (Number.isFinite(declared) && declared > maxBytes) {
+      await response.body?.cancel?.().catch(() => {});
       throw new Error(`RESPONSE_TOO_LARGE:${declared}`);
     }
   }
@@ -173,13 +180,20 @@ function extractBridgeReply(rawText: string, contentType: string | null): string
         reply?: unknown;
         text?: unknown;
         content?: unknown;
+        response?: unknown;
+        message?: { content?: unknown };
         choices?: Array<{ message?: { content?: unknown } }>;
-      };
-      if (typeof parsed.reply === "string" && parsed.reply.trim()) return parsed.reply.trim();
-      if (typeof parsed.text === "string" && parsed.text.trim()) return parsed.text.trim();
-      if (typeof parsed.content === "string" && parsed.content.trim()) return parsed.content.trim();
-      const choiceContent = parsed.choices?.[0]?.message?.content;
-      if (typeof choiceContent === "string" && choiceContent.trim()) return choiceContent.trim();
+      } | null;
+      if (parsed && typeof parsed === "object") {
+        if (typeof parsed.reply === "string" && parsed.reply.trim()) return parsed.reply.trim();
+        if (typeof parsed.text === "string" && parsed.text.trim()) return parsed.text.trim();
+        if (typeof parsed.content === "string" && parsed.content.trim()) return parsed.content.trim();
+        if (typeof parsed.response === "string" && parsed.response.trim()) return parsed.response.trim();
+        const messageContent = parsed.message?.content;
+        if (typeof messageContent === "string" && messageContent.trim()) return messageContent.trim();
+        const choiceContent = parsed.choices?.[0]?.message?.content;
+        if (typeof choiceContent === "string" && choiceContent.trim()) return choiceContent.trim();
+      }
     } catch {
       // Fall back to plain UTF-8 text if payload is not valid JSON.
     }
@@ -194,6 +208,7 @@ export class CockpitBridge {
   private readonly fetchFn: typeof fetch;
   private readonly timeoutMs: number;
   private readonly maxResponseBytes: number;
+  private readonly inFlight = new Map<number | "global", AbortController>();
 
   constructor(opts: CockpitBridgeOptions = {}) {
     this.explicitEndpoint = opts.endpoint;
@@ -203,28 +218,57 @@ export class CockpitBridge {
     this.maxResponseBytes = opts.maxResponseBytes ?? MAX_RESPONSE_BYTES;
   }
 
-  getStatus(): CockpitStatus {
+  private resolveEndpointStatus(): { status: CockpitStatus; fetchEndpoint: string | null } {
     const raw = (this.explicitEndpoint ?? this.env.CAIRN_COCKPIT_ENDPOINT ?? "").trim();
     if (!raw) {
       return {
-        mode: "offline",
-        endpoint: null,
-        reason: "Offline local mode (CAIRN_COCKPIT_ENDPOINT not set)",
+        status: {
+          mode: "offline",
+          endpoint: null,
+          reason: "Offline local mode (CAIRN_COCKPIT_ENDPOINT not set)",
+        },
+        fetchEndpoint: null,
       };
     }
     const validation = validateLoopbackEndpoint(raw);
     if (!validation.valid || !validation.endpoint) {
       return {
-        mode: "blocked",
-        endpoint: null,
-        reason: validation.reason,
+        status: {
+          mode: "blocked",
+          endpoint: null,
+          reason: validation.reason,
+        },
+        fetchEndpoint: null,
       };
     }
+    const parsed = new URL(validation.endpoint);
     return {
-      mode: "loopback",
-      endpoint: validation.endpoint,
-      reason: "Loopback bridge connected",
+      status: {
+        mode: "loopback",
+        endpoint: `${parsed.origin}${parsed.pathname}`,
+        reason: "Loopback bridge connected",
+      },
+      fetchEndpoint: validation.endpoint,
     };
+  }
+
+  getStatus(): CockpitStatus {
+    return this.resolveEndpointStatus().status;
+  }
+
+  abortWindow(windowId: number): void {
+    const controller = this.inFlight.get(windowId);
+    if (controller) {
+      this.inFlight.delete(windowId);
+      controller.abort();
+    }
+  }
+
+  abortAll(): void {
+    for (const [key, controller] of this.inFlight.entries()) {
+      this.inFlight.delete(key);
+      controller.abort();
+    }
   }
 
   private handleSlashCommand(trimmed: string, status: CockpitStatus, ctx: CockpitContextSnapshot): CockpitQueryResponse | null {
@@ -292,6 +336,7 @@ export class CockpitBridge {
       const lines = ctx.spaces.slice(0, 20).map((s) =>
         `- ${sanitizeTextField(s.name, 60) || "Default"} [${s.isolation}, ${s.status}, ${s.tabCount} tab(s)]`,
       );
+      if (ctx.spaces.length > 20) lines.push(`...and ${ctx.spaces.length - 20} more`);
       return { ok: true, mode, reply: `TaskSpaces (${ctx.spaces.length}):\n${lines.join("\n")}` };
     }
 
@@ -317,7 +362,7 @@ export class CockpitBridge {
   }
 
   async query(req: CockpitQueryRequest, contextSnapshot: CockpitContextSnapshot): Promise<CockpitQueryResponse> {
-    const status = this.getStatus();
+    const { status, fetchEndpoint } = this.resolveEndpointStatus();
     const rawPrompt = typeof req?.prompt === "string" ? req.prompt : "";
     const trimmed = rawPrompt.trim();
     if (!trimmed || Buffer.byteLength(trimmed, "utf8") > MAX_PROMPT_BYTES) {
@@ -348,7 +393,7 @@ export class CockpitBridge {
       };
     }
 
-    if (status.mode === "blocked" || !status.endpoint) {
+    if (status.mode === "blocked" || !fetchEndpoint) {
       return {
         ok: false,
         mode: "blocked",
@@ -364,16 +409,28 @@ export class CockpitBridge {
       spaceCount,
     };
 
+    const rawWindowId = contextSnapshot.windowId ?? req.windowId;
+    const windowKey: number | "global" =
+      typeof rawWindowId === "number" && Number.isFinite(rawWindowId) ? rawWindowId : "global";
+    const prior = this.inFlight.get(windowKey);
+    if (prior) {
+      prior.abort();
+    }
+    const controller = new AbortController();
+    this.inFlight.set(windowKey, controller);
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(this.timeoutMs)]);
+
     try {
-      const response = await this.fetchFn(status.endpoint, {
+      const response = await this.fetchFn(fetchEndpoint, {
         method: "POST",
         redirect: "error",
-        signal: AbortSignal.timeout(this.timeoutMs),
+        signal,
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ prompt: trimmed, context: safeContext }),
       });
 
       if (!response.ok) {
+        await response.body?.cancel?.().catch(() => {});
         return {
           ok: false,
           mode: "loopback",
@@ -395,7 +452,7 @@ export class CockpitBridge {
         return {
           ok: false,
           mode: "loopback",
-          reply: "Loopback response exceeded 256 KiB cap.",
+          reply: `Loopback response exceeded ${Math.round(this.maxResponseBytes / 1024)} KiB cap.`,
           error: "RESPONSE_TOO_LARGE",
         };
       }
@@ -405,6 +462,10 @@ export class CockpitBridge {
         reply: `Loopback bridge request failed: ${msg}`,
         error: "BRIDGE_ERROR",
       };
+    } finally {
+      if (this.inFlight.get(windowKey) === controller) {
+        this.inFlight.delete(windowKey);
+      }
     }
   }
 }

@@ -534,7 +534,7 @@ test("shell-app keep-alive lifecycle keeps process alive on last window close, r
         }
       `,
     ),
-    writeFile(secStub, `export const installSessionSecurity = () => {}; export const sanitizeOriginForLog = (u) => u; export const shouldEnableProcessPerSite = () => false;`),
+    writeFile(secStub, `export const installSessionSecurity = () => {}; export const isInternalUiNavigationAllowed = () => true; export const sanitizeOriginForLog = (u) => u; export const shouldEnableProcessPerSite = () => false;`),
   ]);
 
   await esbuild.build({
