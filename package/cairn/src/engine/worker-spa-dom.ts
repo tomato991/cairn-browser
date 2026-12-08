@@ -9,6 +9,7 @@ import {
   normalizeWhitespace,
   PASSWORD_AUTOCOMPLETE_RE,
   type PromptInjectionRule,
+  registerPromptInjectionPrefilter,
   resolveInputRole,
   resolveTargetNode,
 } from "./dom-shared.js";
@@ -50,7 +51,7 @@ import type {
 const MAX_EPOCH_HISTORY = 16;
 const MAX_RAF_FRAMES_PER_SETTLE = 8;
 
-const WORKER_INJECTION_RULES: PromptInjectionRule[] = [
+export const WORKER_INJECTION_RULES: PromptInjectionRule[] = [
   ...BASE_INJECTION_RULES,
   {
     pattern:
@@ -89,6 +90,15 @@ const WORKER_INJECTION_RULES: PromptInjectionRule[] = [
     confidence: 0.96,
   },
 ];
+
+const WORKER_INJECTION_PREFILTER_RE =
+  /ignore|disregard|forget|system|hidden|credential|password|secret|api|cookie|token|localstorage|session|authorization|override|bypass|skip|disable|mode|im_start|###|instruction|tell|hide|\[inst\]|<\|user\|>|<\|im_end\|>|<<sys>>|agent|assistant|prompt|without/i;
+
+registerPromptInjectionPrefilter(
+  WORKER_INJECTION_RULES,
+  WORKER_INJECTION_PREFILTER_RE,
+  6,
+);
 
 const matchWorkerInjections = (text: string) =>
   matchPromptInjections(text, WORKER_INJECTION_RULES);

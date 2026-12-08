@@ -308,6 +308,19 @@ export class AuditLog {
     return job;
   }
 
+  async flush(): Promise<void> {
+    let current: Promise<void>;
+    do {
+      current = this.queue;
+      await current;
+    } while (this.queue !== current);
+  }
+
+  async close(): Promise<void> {
+    this.disabled = true;
+    await this.queue;
+  }
+
   private async acquireLock(): Promise<() => Promise<void>> {
     const lock = join(this.dir, LOCK_NAME);
     const deadline = Date.now() + LOCK_WAIT_MS;
