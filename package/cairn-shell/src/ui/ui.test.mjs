@@ -362,7 +362,7 @@ describe("cairn-shell UI themes & design hygiene", () => {
 
     let stateListener = null;
     const baseState = {
-      version: "2.0.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+      version: "2.1.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
       windowId: 1, activeSpaceId: "default", activeTabId: "t1", activeOverlay: "none",
       windowMaximized: false, fullscreen: false, canReopenClosedTab: false,
       spaces: [{ spaceId: "default", name: "Default", isolation: "shared", status: "idle", tabCount: 2 }],
@@ -542,7 +542,7 @@ describe("cairn-shell UI themes & design hygiene", () => {
     const navigations = [];
     const stateListeners = [];
     let currentState = {
-      version: "2.0.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+      version: "2.1.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
       windowId: 1, activeSpaceId: "default", activeTabId: "t1", activeOverlay: "none",
       windowMaximized: false, fullscreen: false, canReopenClosedTab: false,
       spaces: [{ spaceId: "default", name: "Default", isolation: "shared", status: "idle", tabCount: 1 }],
@@ -772,7 +772,7 @@ describe("cairn-shell UI themes & design hygiene", () => {
     const newTabCalls = [];
     const stateListeners = [];
     let currentState = {
-      version: "2.0.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+      version: "2.1.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
       windowId: 1, activeSpaceId: "default", activeTabId: "t1", activeOverlay: "none",
       windowMaximized: false, fullscreen: false, cockpitOpen: false, canReopenClosedTab: false,
       spaces: [{ spaceId: "default", name: "Default", isolation: "shared", status: "idle", tabCount: 1 }],
@@ -983,7 +983,7 @@ describe("cairn-shell UI themes & design hygiene", () => {
     const pendingQueries = [];
     const stateListeners = [];
     const state = {
-      version: "2.0.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+      version: "2.1.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
       windowId: 1, activeSpaceId: "default", activeTabId: "t1", activeOverlay: "none",
       windowMaximized: false, fullscreen: false, cockpitOpen: true, canReopenClosedTab: false,
       spaces: [{ spaceId: "default", name: "Default", isolation: "shared", status: "idle", tabCount: 1 }],

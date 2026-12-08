@@ -2,10 +2,10 @@
 
 ## Artifacts
 
-- `cairn_2.0.0_amd64.deb` — main package (`~126M` compressed, `382,408 KB` `Installed-Size`); installs `/usr/bin/cairn` (with `cairn-fast-open` native C fast-path for `open` and `theme`), `/opt/cairn` (stripped Node 22 binary + `LICENSE`, Castlabs Electron `v45.5.0+wvcus` native shell when `CAIRN_BUNDLE_SHELL=1`, harness build, 6 Chrome MV3 themes, and staged `/opt/cairn/shell/apparmor-cairn`), the `Cairn` desktop entry (`StartupWMClass=cairn-shell`), multi-resolution SVG/PNG icons, and `postinst`/`postrm` hicolor icon-cache + conditional Ubuntu 24.04+ AppArmor 4.0 hooks.
+- `cairn_2.1.0_amd64.deb` — main package (`~126M` compressed, `382,408 KB` `Installed-Size`); installs `/usr/bin/cairn` (with `cairn-fast-open` native C fast-path for `open` and `theme`), `/opt/cairn` (stripped Node 22 binary + `LICENSE`, Castlabs Electron `v45.5.0+wvcus` native shell when `CAIRN_BUNDLE_SHELL=1`, harness build, 6 Chrome MV3 themes, and staged `/opt/cairn/shell/apparmor-cairn`), the `Cairn` desktop entry (`StartupWMClass=cairn-shell`), multi-resolution SVG/PNG icons, and `postinst`/`postrm` hicolor icon-cache + conditional Ubuntu 24.04+ AppArmor 4.0 hooks.
 - On Ubuntu 24.04+ (detected via `/etc/apparmor.d/abi/4.0`), `postinst` installs and loads `/etc/apparmor.d/cairn` and `postrm` unloads it via `apparmor_parser -R` before deleting; Ubuntu 20.04/22.04 skip it cleanly.
 - Build switches: `CAIRN_BUNDLE_NODE_STRIP=1` (default; strips staged `node/bin/node` without modifying `CAIRN_NODE_SRC`), `CAIRN_BUNDLE_SHELL=1` (default; set `CAIRN_SHELL_ELECTRON_DIR` to the unpacked Castlabs Electron runtime). Runtime switch: `CAIRN_PROCESS_PER_SITE=0` disables same-site renderer coalescing if strict per-tab same-site isolation is needed.
-- `cairn-ego-compat_2.0.0_amd64.deb` — opt-in legacy shim (not built by default); installs `/usr/bin/ego-browser` and depends on `cairn (= 2.0.0)` when built locally with `CAIRN_DEB_BUILD_COMPAT=1`.
+- `cairn-ego-compat_2.1.0_amd64.deb` — opt-in legacy shim (not built by default); installs `/usr/bin/ego-browser` and depends on `cairn (= 2.1.0)` when built locally with `CAIRN_DEB_BUILD_COMPAT=1`.
 - Built by `skills/ego-browser/scripts/build-deb.sh` (emits only `cairn_<version>_amd64.deb` by default; set `CAIRN_DEB_BUILD_COMPAT=1` to also emit `cairn-ego-compat_<version>_amd64.deb`). Verify tagged release downloads with `SHA256SUMS` (`sha256sum --ignore-missing -c SHA256SUMS`), or record the SHA256 when building locally.
 
 ## Requirements
@@ -17,11 +17,11 @@
 ## Install
 
 ```bash
-sudo dpkg -i cairn_2.0.0_amd64.deb
+sudo dpkg -i cairn_2.1.0_amd64.deb
 cairn doctor
 ```
 
-If an existing workflow still requires the legacy `ego-browser` command name, build the opt-in compat package locally with `CAIRN_DEB_BUILD_COMPAT=1 sh skills/ego-browser/scripts/build-deb.sh` and install `cairn-ego-compat_2.0.0_amd64.deb`.
+If an existing workflow still requires the legacy `ego-browser` command name, build the opt-in compat package locally with `CAIRN_DEB_BUILD_COMPAT=1 sh skills/ego-browser/scripts/build-deb.sh` and install `cairn-ego-compat_2.1.0_amd64.deb`.
 
 If dependencies are missing: `sudo apt-get -f install`.
 
@@ -46,11 +46,11 @@ sudo dpkg -r cairn
 ## Rollback
 
 - Keep the previous `.deb`; reinstall it with `dpkg -i`.
-- Compatibility contract: `globalThis.ego` and the 16 helper methods / snapshot format remain stable across `0.x`, `1.x`, and `2.0.0` (the legacy `ego-browser` shim is opt-in via `CAIRN_DEB_BUILD_COMPAT=1`); experimental features are listed under the `v2.0.0` stability contract in the README.
+- Compatibility contract: `globalThis.ego` and the 16 helper methods / snapshot format remain stable across `0.x`, `1.x`, and `2.1.0` (the legacy `ego-browser` shim is opt-in via `CAIRN_DEB_BUILD_COMPAT=1`); experimental features are listed under the `v2.1.0` stability contract in the README.
 
 ## Signing and repositories
 
-- 2.0.0 artifacts are plain `.deb` files and are **not signed**; there is no apt repository for Cairn yet.
+- 2.1.0 artifacts are plain `.deb` files and are **not signed**; there is no apt repository for Cairn yet.
 - Before publishing one, sign `Release` with a project key (e.g. `gpg --detach-sign`) and publish `Release.gpg`/`InRelease`; document the key fingerprint.
 - Do not enable third-party repositories without verifying the fingerprint.
 

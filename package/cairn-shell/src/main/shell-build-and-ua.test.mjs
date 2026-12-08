@@ -17,7 +17,7 @@ const pkgRoot = dirname(dirname(testDir));
 
 test("sanitizeUserAgent removes Electron, Cairn, and cairn-shell tokens and aligns Chrome version", () => {
   const raw =
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Cairn/2.0.0 cairn-shell/2.0.0 Chrome/156.0.8078.109 Electron/45.5.0 Safari/537.36";
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Cairn/2.1.0 cairn-shell/2.1.0 Chrome/156.0.8078.109 Electron/45.5.0 Safari/537.36";
   const clean = sanitizeUserAgent(raw, "156.0.8078.109");
   assert.equal(/electron/i.test(clean), false);
   assert.equal(/cairn/i.test(clean), false);
@@ -97,6 +97,6 @@ test("build.mjs emits dist/main.cjs, dist/preload-ui.cjs, dist/package.json, and
 
   const distPkg = JSON.parse(await readFile(join(distDir, "package.json"), "utf8"));
   assert.equal(distPkg.name, "cairn-shell");
-  assert.equal(distPkg.version, "2.0.0");
+  assert.equal(distPkg.version, "2.1.0");
   assert.equal(distPkg.main, "main.cjs");
 });

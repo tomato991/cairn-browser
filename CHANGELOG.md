@@ -7,6 +7,24 @@ Cairn releases follow SemVer (`1.0.0+`; previously `0.N.M`). The harness API and
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
+## [2.1.0] - 2026-12-08
+
+Deterministic 3D and browser productivity toolchain release (`docs/rfc-v2.1-threejs-cdp-mcp-blender-bridge.md`): native CDP `threejs_devtools` MCP inspection and live editing (`17 -> 18` tools), offline zero-CDN `cairn://3d` WebGL2 PBR 3D Studio tab + AI Cockpit launcher, 13 curated Three.js r186 skills + `cairn-3d-toolchain`, clean-room MIT process-isolated Blender bridge (`7 -> 14` tools) with 8-IOC StealC v2 supply-chain guard, and `CausalPlaybookStoreV2` blind-audit hardening (runtime `dependencies` remain strictly `1`: `acorn` in `package/cairn`, `0` in `package/cairn-shell`, `0` in `plugins/cairn-3d-studio`).
+
+- **Native CDP `threejs_devtools` MCP Tool (`package/cairn/src/mcp/threejs-devtools.ts`, `tools.ts`, `runtime.ts`)**:
+  - Expanded MCP tool surface `17 -> 18` with `threejs_devtools` supporting 7 structured actions (`detect`, `inspect`, `material_patch`, `light_tune`, `camera_pose`, `perf_stats`, `capture_frame`), prioritizing `window.__cairnThreeDevTools` v1 before R3F, `window.__THREE_DEVTOOLS__`, global `THREE`, and WebGL/WebGPU fallback probing.
+  - Enforced `assertSafeToolSurface()`, bounded BFS (`maxNodes` `1..500`, `maxDepth` `1..24`) with `128 KB` JSON cap, untrusted output envelope, and `EGO_POLICY_DENIED` blocking on mutating actions (`material_patch`, `light_tune`, `camera_pose`) under `EGO_MCP_READONLY=1` / `CAIRN_MCP_READONLY=1`.
+- **Offline `cairn://3d` WebGL2 PBR 3D Studio Tab & AI Cockpit Launcher (`package/cairn-shell/src/studio/`, `tab-views.ts`, `shell-app.ts`, `cockpit.{html,ts}`)**:
+  - Added sandboxed `cairn://3d` route resolving to local `dist/studio/3d-studio.html` (`<meta>` strict `connect-src 'none'` CSP, zero CDN, zero `preload-ui.cjs` / `UI_IPC` privilege, natively inspectable over CDP) plus one-click "3D Studio" launcher in AI Cockpit.
+  - Built zero-dependency Cook-Torrance GGX WebGL2 PBR studio implementing frozen `window.__cairnThreeDevTools` v1, GLB/OBJ/STL exporters, and demand-driven dirty-flag rendering (`idleDrawDelta === 0`, `32.73%` live CDP viewport diff, `VISUAL_PASS`).
+- **Curated Three.js r186 Skills & `cairn-3d-toolchain` (`skills/`, `plugins/cairn/skills/`)**:
+  - Bundled 13 curated Three.js r186 skills (`threejs-animation` through `threejs-textures`, WebGL + WebGPU/TSL) plus unified `cairn-3d-toolchain` workflow skill mirrored via `14/14` relative symlinks under `plugins/cairn/skills/` (`0` literal emojis).
+- **Clean-Room MIT Process-Isolated Blender Bridge & Supply-Chain Guard (`plugins/cairn-3d-studio/src/blender-bridge.mjs`, `blender-worker.py`, `external-cli.mjs`, `mcp-server.mjs`)**:
+  - Expanded `MCP_TOOLS` `7 -> 14` with 7 typed Blender tools (`blender_probe`, `blender_scene_info`, `blender_create_primitive`, `blender_transform`, `blender_assign_pbr`, `blender_export_glb`, `blender_render_preview`) executed via isolated subprocess flags (`--background --factory-startup --disable-autoexec --python-exit-code 1`, `shell: false`, zero GPL-3.0 code).
+  - Enabled `CAIRN_BLENDER_DISABLE_ARBITRARY_SCRIPT=1` default fail-closed kill switch on `runExternalBackend` and added an 8-IOC StealC v2 supply-chain denylist (`CAIRN_BLENDER_IOC_BLOCKED`) plus bounded non-symlink local addon scanner.
+- **`CausalPlaybookStoreV2` & Blind-Audit Hardening (`package/cairn/src/engine/causal-playbook-store.ts`)**:
+  - Closed all 7 blind-audit P0–P2 findings: outward/inward `structuredClone` record isolation, case-insensitive `Content-Type` plaintext gate with placeholder sanitization, multi-`{{cred:` scanning, `AggregateError` flush durability, `unlink`-before-evict / dirty-preserving LRU eviction (`amortizedSpeedup: 15.71x`), and `2.1.0` full-stack lockstep (`0` emojis).
+
 ## [2.0.0] - 2026-12-08
 
 Wave 4 capabilities (`P2-1` AI Cockpit sidebar, `P2-2` opt-in system tray, `P2-4` standalone `plugins/cairn-3d-studio`), algorithmic hot-path performance overhaul across all three Cairn surfaces, blind-audit security/reliability hardening, and `ENOTEMPTY` CI flake root-cause resolution (runtime `dependencies` remain strictly `1`: `acorn` in `package/cairn`, `0` in `package/cairn-shell`, `0` in `plugins/cairn-3d-studio`).
