@@ -8,6 +8,7 @@ import { buildShell } from "../../scripts/build.mjs";
 import {
   normalizeNavigationInput,
   resolvePartition,
+  sanitizeHttpNavigationUrl,
   sanitizeUserAgent,
 } from "../../dist/lib/types.mjs";
 
@@ -40,6 +41,44 @@ test("normalizeNavigationInput handles cairn://home, URLs, localhost, and search
   assert.equal(
     normalizeNavigationInput("cairn native shell", home),
     "https://duckduckgo.com/?q=cairn%20native%20shell",
+  );
+});
+
+test("sanitizeHttpNavigationUrl and normalizeNavigationInput unwrap terminal-wrapped OAuth URLs without corrupting search/file inputs", () => {
+  const home = "file:///opt/cairn/assets/home.html";
+  // (a) multi-line wrapped Google OAuth URL with 5-space and 1-space indent
+  const wrappedOAuth =
+    "https://accounts.google.com/o/oauth2/v2/auth?client_id=764086051850-6qr4p6gpi6hn506pt8ejuq83di341hur.apps.googleu\n     sercontent.com&redirect_uri=http://localhost\n :8085/";
+  const expectedOAuth =
+    "https://accounts.google.com/o/oauth2/v2/auth?client_id=764086051850-6qr4p6gpi6hn506pt8ejuq83di341hur.apps.googleusercontent.com&redirect_uri=http://localhost:8085/";
+  assert.equal(sanitizeHttpNavigationUrl(wrappedOAuth), expectedOAuth);
+  assert.equal(normalizeNavigationInput(wrappedOAuth, home), expectedOAuth);
+
+  // (b) already-flattened 5-space terminal wrap padding
+  const flattenedOAuth =
+    "https://accounts.google.com/o/oauth2/v2/auth?client_id=764086051850-6qr4p6gpi6hn506pt8ejuq83di341hur.apps.googleu     sercontent.com";
+  assert.equal(
+    normalizeNavigationInput(flattenedOAuth, home),
+    "https://accounts.google.com/o/oauth2/v2/auth?client_id=764086051850-6qr4p6gpi6hn506pt8ejuq83di341hur.apps.googleusercontent.com",
+  );
+
+  // (c) space in authority
+  assert.equal(
+    normalizeNavigationInput("https://accounts. google.com/o/oauth2", home),
+    "https://accounts.google.com/o/oauth2",
+  );
+
+  // (d) preservation of single space in query
+  assert.equal(
+    normalizeNavigationInput("https://example.com/s?q=hello world", home),
+    "https://example.com/s?q=hello world",
+  );
+
+  // (e) preservation of file:// path with double space and normal search queries
+  assert.equal(normalizeNavigationInput("file:///tmp/my  doc.html", home), "file:///tmp/my  doc.html");
+  assert.equal(
+    normalizeNavigationInput("cairn  native shell", home),
+    "https://duckduckgo.com/?q=cairn%20%20native%20shell",
   );
 });
 

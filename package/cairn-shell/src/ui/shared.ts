@@ -80,6 +80,25 @@ export const THEMES: ReadonlyArray<{ choice: ThemeChoice; label: string; orbClas
 export const THEME_CYCLE: readonly ResolvedTheme[] = ["dark", "light", "aurora", "amber", "crimson", "paper"];
 export const shellApi = (): CairnShellAPI | undefined => (window as unknown as { cairnShell?: CairnShellAPI }).cairnShell;
 
+export function sanitizeHttpNavigationUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return trimmed;
+  const cleaned = trimmed
+    .replace(/[ \t]*[\r\n]+[ \t]*/g, "")
+    .replace(/[ \t]{2,}/g, "");
+  const schemeEnd = cleaned.indexOf("://") + 3;
+  let authEnd = cleaned.length;
+  for (let i = schemeEnd; i < cleaned.length; i += 1) {
+    const ch = cleaned.charCodeAt(i);
+    if (ch === 47 || ch === 63 || ch === 35) {
+      authEnd = i;
+      break;
+    }
+  }
+  const authority = cleaned.slice(schemeEnd, authEnd).replace(/[ \t]+/g, "");
+  return `${cleaned.slice(0, schemeEnd)}${authority}${cleaned.slice(authEnd)}`;
+}
+
 export function el<K extends keyof HTMLElementTagNameMap>(
   tag: K, className?: string, text?: string, attrs?: Record<string, string>,
 ): HTMLElementTagNameMap[K] {

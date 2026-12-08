@@ -1,6 +1,6 @@
 import {
   type AnchorRect, type BookmarkItem, type DownloadSummary, type OverlayKind, type ShellState,
-  type SvgNode, type TabSummary, THEME_CYCLE, el, shellApi, svg,
+  type SvgNode, type TabSummary, THEME_CYCLE, el, sanitizeHttpNavigationUrl, shellApi, svg,
 } from "./shared";
 import {
   OMNIBOX_CHANNEL_NAME, type OmniboxChannelMessage, type OmniboxSuggestion,
@@ -418,6 +418,13 @@ const CLICK_MAP: Record<string, (ev: MouseEvent) => void> = {
 };
 for (const [id, handler] of Object.entries(CLICK_MAP)) byId(id).addEventListener("click", handler);
 
+function scheduleOmniboxSuggestions(): void {
+  omniboxEditing = true;
+  clearTimeout(omniboxDebounceTimer);
+  const val = omniboxInput.value;
+  omniboxDebounceTimer = setTimeout(() => { void refreshOmniboxSuggestions(val); }, 80);
+}
+
 omniboxInput.addEventListener("focus", () => {
   clearTimeout(omniboxBlurTimer);
   omniboxBlurTimer = undefined;
@@ -428,11 +435,25 @@ omniboxInput.addEventListener("focus", () => {
     if (Array.isArray(items)) omniboxBookmarks = items;
   }).catch(() => {});
 });
-omniboxInput.addEventListener("input", () => {
-  omniboxEditing = true;
-  clearTimeout(omniboxDebounceTimer);
-  const val = omniboxInput.value;
-  omniboxDebounceTimer = setTimeout(() => { void refreshOmniboxSuggestions(val); }, 80);
+omniboxInput.addEventListener("input", scheduleOmniboxSuggestions);
+omniboxInput.addEventListener("paste", (ev) => {
+  const raw = ev.clipboardData?.getData("text/plain");
+  if (typeof raw !== "string") return;
+  const trimmed = raw.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return;
+  const sanitized = sanitizeHttpNavigationUrl(raw);
+  if (sanitized === trimmed && !/[\r\n]/.test(raw)) return;
+  ev.preventDefault();
+  const start = typeof omniboxInput.selectionStart === "number" ? omniboxInput.selectionStart : null;
+  const end = typeof omniboxInput.selectionEnd === "number" ? omniboxInput.selectionEnd : null;
+  if (start !== null && end !== null) {
+    omniboxInput.value = `${omniboxInput.value.slice(0, start)}${sanitized}${omniboxInput.value.slice(end)}`;
+    const caret = start + sanitized.length;
+    omniboxInput.setSelectionRange?.(caret, caret);
+  } else {
+    omniboxInput.value = sanitized;
+  }
+  scheduleOmniboxSuggestions();
 });
 omniboxInput.addEventListener("blur", () => {
   omniboxEditing = false;

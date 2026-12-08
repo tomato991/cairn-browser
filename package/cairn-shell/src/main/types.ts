@@ -115,8 +115,27 @@ export function resolvePartition(spaceId: string, isolation: IsolationMode = "sh
   return "persist:cairn-default";
 }
 
+export function sanitizeHttpNavigationUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return trimmed;
+  const cleaned = trimmed
+    .replace(/[ \t]*[\r\n]+[ \t]*/g, "")
+    .replace(/[ \t]{2,}/g, "");
+  const schemeEnd = cleaned.indexOf("://") + 3;
+  let authEnd = cleaned.length;
+  for (let i = schemeEnd; i < cleaned.length; i += 1) {
+    const ch = cleaned.charCodeAt(i);
+    if (ch === 47 || ch === 63 || ch === 35) {
+      authEnd = i;
+      break;
+    }
+  }
+  const authority = cleaned.slice(schemeEnd, authEnd).replace(/[ \t]+/g, "");
+  return `${cleaned.slice(0, schemeEnd)}${authority}${cleaned.slice(authEnd)}`;
+}
+
 export function normalizeNavigationInput(rawInput: string, homeUrl: string): string {
-  const trimmed = rawInput.trim();
+  const trimmed = sanitizeHttpNavigationUrl(rawInput);
   if (!trimmed || /^cairn:\/\/home\/?$/i.test(trimmed)) return homeUrl;
   if (/^(https?:|file:|about:|data:|blob:)/i.test(trimmed)) return trimmed;
   if (/^(localhost|127\.0\.0\.1)(:\d+)?(\/.*)?$/i.test(trimmed)) return `http://${trimmed}`;
