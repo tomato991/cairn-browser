@@ -161,6 +161,7 @@ export class DiffBaselineStore {
   private firstTimer?: NodeJS.Timeout;
   private pending?: Map<string, PersistedDiffBaselineEntry>;
   private writePromise?: Promise<void>;
+  private closed = false;
 
   constructor(directory: string, options: DiffBaselineStoreOptions = {}) {
     this.directory = directory;
@@ -221,7 +222,7 @@ export class DiffBaselineStore {
       | Map<string, PersistedDiffBaselineEntry>
       | Record<string, PersistedDiffBaselineEntry>,
   ): void {
-    if (!this.isEnabled()) {
+    if (this.closed || !this.isEnabled()) {
       this.clearTimers();
       this.pending = undefined;
       return;
@@ -244,7 +245,7 @@ export class DiffBaselineStore {
 
   async flush(): Promise<void> {
     this.clearTimers();
-    if (!this.isEnabled()) {
+    if (this.closed || !this.isEnabled()) {
       this.pending = undefined;
       if (this.writePromise) await this.writePromise.catch(() => {});
       return;
@@ -300,13 +301,18 @@ export class DiffBaselineStore {
     const tmp = `${this.file}.${process.pid}.${randomUUID()}.tmp`;
     const handle = await open(tmp, "wx", 0o600);
     try {
-      await handle.writeFile(payload, "utf8");
-      await handle.sync();
-    } finally {
-      await handle.close();
+      try {
+        await handle.writeFile(payload, "utf8");
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      await chmod(tmp, 0o600);
+      await rename(tmp, this.file);
+    } catch (error) {
+      await unlink(tmp).catch(() => {});
+      throw error;
     }
-    await chmod(tmp, 0o600);
-    await rename(tmp, this.file);
     try {
       const directory = await open(dirname(this.file), "r");
       try {
@@ -328,5 +334,12 @@ export class DiffBaselineStore {
     this.pending = undefined;
     if (this.writePromise) await this.writePromise.catch(() => {});
     await unlink(this.file).catch(() => {});
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    this.clearTimers();
+    this.pending = undefined;
+    if (this.writePromise) await this.writePromise.catch(() => {});
   }
 }

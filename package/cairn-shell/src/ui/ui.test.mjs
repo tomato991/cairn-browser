@@ -362,7 +362,7 @@ describe("cairn-shell UI themes & design hygiene", () => {
 
     let stateListener = null;
     const baseState = {
-      version: "1.9.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+      version: "2.0.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
       windowId: 1, activeSpaceId: "default", activeTabId: "t1", activeOverlay: "none",
       windowMaximized: false, fullscreen: false, canReopenClosedTab: false,
       spaces: [{ spaceId: "default", name: "Default", isolation: "shared", status: "idle", tabCount: 2 }],
@@ -542,7 +542,7 @@ describe("cairn-shell UI themes & design hygiene", () => {
     const navigations = [];
     const stateListeners = [];
     let currentState = {
-      version: "1.9.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+      version: "2.0.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
       windowId: 1, activeSpaceId: "default", activeTabId: "t1", activeOverlay: "none",
       windowMaximized: false, fullscreen: false, canReopenClosedTab: false,
       spaces: [{ spaceId: "default", name: "Default", isolation: "shared", status: "idle", tabCount: 1 }],
@@ -771,7 +771,7 @@ describe("cairn-shell UI themes & design hygiene", () => {
     const toggleCalls = [];
     const stateListeners = [];
     let currentState = {
-      version: "1.9.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+      version: "2.0.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
       windowId: 1, activeSpaceId: "default", activeTabId: "t1", activeOverlay: "none",
       windowMaximized: false, fullscreen: false, cockpitOpen: false, canReopenClosedTab: false,
       spaces: [{ spaceId: "default", name: "Default", isolation: "shared", status: "idle", tabCount: 1 }],
@@ -869,5 +869,192 @@ describe("cairn-shell UI themes & design hygiene", () => {
     await new Promise((r) => setImmediate(r));
     assert.equal(toggleCalls.at(-1), false);
     assert.equal(toggleBtn.getAttribute("aria-pressed"), "false");
+  });
+
+  it("enforces cockpit.ts requestSeq gating, 200-message ring cap, and topbar.ts 0-mutation renderTabs cache", async () => {
+    const esbuild = await loadEsbuild();
+    const [topbarBundle, cockpitBundle] = await Promise.all(
+      ["topbar.ts", "cockpit.ts"].map((entry) =>
+        esbuild.build({
+          entryPoints: [path.join(__dirname, entry)],
+          bundle: true,
+          platform: "browser",
+          format: "iife",
+          target: "chrome120",
+          write: false,
+        }),
+      ),
+    );
+
+    const makeCounters = () => ({ attrWrites: 0, textWrites: 0 });
+    const topbarCounters = makeCounters();
+    const cockpitCounters = makeCounters();
+    const makeDomNode = (tagName = "div", counters = topbarCounters) => ({
+      tagName: tagName.toUpperCase(),
+      className: "",
+      dataset: {},
+      attrs: {},
+      children: [],
+      listeners: {},
+      style: {},
+      _text: "",
+      _hidden: false,
+      title: "",
+      value: "",
+      disabled: false,
+      scrollTop: 0,
+      scrollHeight: 100,
+      parentNode: null,
+      get childNodes() { return this.children; },
+      get firstElementChild() { return this.children[0] ?? null; },
+      get textContent() { return this._text; },
+      set textContent(v) { counters.textWrites += 1; this._text = String(v); },
+      get hidden() { return this._hidden; },
+      set hidden(v) { this._hidden = Boolean(v); },
+      setAttribute(k, v) { counters.attrWrites += 1; this.attrs[k] = String(v); },
+      getAttribute(k) { return Object.hasOwn(this.attrs, k) ? this.attrs[k] : null; },
+      removeAttribute(k) { delete this.attrs[k]; },
+      addEventListener(type, fn) {
+        if (!this.listeners[type]) this.listeners[type] = [];
+        this.listeners[type].push(fn);
+      },
+      emit(type, ev = {}) {
+        for (const fn of this.listeners[type] ?? []) fn(ev);
+      },
+      focus() {},
+      select() {},
+      blur() {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 32 }),
+      appendChild(item) { return this.insertBefore(item, null); },
+      append(...items) { for (const x of items) this.insertBefore(x, null); },
+      replaceChildren(...items) {
+        for (const c of this.children) c.parentNode = null;
+        this.children = [];
+        this.append(...items);
+      },
+      insertBefore(item, ref) {
+        if (item.parentNode) item.parentNode.children = item.parentNode.children.filter((c) => c !== item);
+        item.parentNode = this;
+        if (!ref) { this.children.push(item); return item; }
+        const idx = this.children.indexOf(ref);
+        if (idx >= 0) this.children.splice(idx, 0, item);
+        else this.children.push(item);
+        return item;
+      },
+      remove() {
+        if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this);
+        this.parentNode = null;
+      },
+    });
+
+    const topbarEls = new Map();
+    for (const id of [
+      "space-pill", "space-dot", "space-name", "space-iso", "tab-strip", "win-max-btn",
+      "nav-back-btn", "nav-forward-btn", "nav-reload-btn", "omnibox-chip", "omnibox-chip-label",
+      "omnibox-input", "zoom-badge", "bookmark-btn", "bookmark-star-path", "handoff-pill",
+      "handoff-dot", "handoff-label", "cockpit-toggle", "downloads-btn", "dl-progress-ring", "dl-ring-fill",
+      "dl-badge", "theme-orb-dot", "theme-orb-btn", "cairn-menu-btn", "home-emblem-btn", "new-tab-btn",
+      "win-min-btn", "win-close-btn", "nav-home-btn",
+    ]) {
+      topbarEls.set(id, makeDomNode("div", topbarCounters));
+    }
+
+    const cockpitEls = new Map();
+    for (const id of [
+      "cockpit-mode-badge", "cockpit-close-btn", "cockpit-origin-chip", "cockpit-tab-meta",
+      "cockpit-transcript", "cockpit-form", "cockpit-input", "cockpit-send-btn",
+      "cmd-status", "cmd-tabs", "cmd-spaces", "cmd-help",
+    ]) {
+      cockpitEls.set(id, makeDomNode("div", cockpitCounters));
+    }
+
+    const pendingQueries = [];
+    const stateListeners = [];
+    const state = {
+      version: "2.0.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+      windowId: 1, activeSpaceId: "default", activeTabId: "t1", activeOverlay: "none",
+      windowMaximized: false, fullscreen: false, cockpitOpen: true, canReopenClosedTab: false,
+      spaces: [{ spaceId: "default", name: "Default", isolation: "shared", status: "idle", tabCount: 1 }],
+      tabs: [
+        { tabId: "t1", spaceId: "default", windowId: 1, title: "Docs", url: "https://docs.example.com", loading: false, canGoBack: false, canGoForward: false, audible: false, muted: false, active: true, bookmarked: false, zoomFactor: 1 },
+        { tabId: "t2", spaceId: "default", windowId: 1, title: "Home", url: "https://home.example.com", loading: false, canGoBack: false, canGoForward: false, audible: false, muted: false, active: false, bookmarked: false, zoomFactor: 1 },
+      ],
+      downloads: [], bookmarks: [], findState: { active: false, text: "", activeMatchOrdinal: 0, matches: 0 },
+    };
+
+    const sharedApi = {
+      getState: async () => state,
+      onState: (cb) => { stateListeners.push(cb); },
+      onFocusOmnibox: () => {},
+      cockpitStatus: async () => ({ mode: "loopback", endpoint: "http://127.0.0.1:11434", reason: "ok" }),
+      cockpitQuery: (prompt) => new Promise((resolve) => { pendingQueries.push({ prompt, resolve }); }),
+    };
+
+    vm.runInNewContext(topbarBundle.outputFiles[0].text, {
+      document: {
+        documentElement: makeDomNode("html", topbarCounters),
+        activeElement: null,
+        getElementById: (id) => topbarEls.get(id) ?? null,
+        createElement: (tag) => makeDomNode(tag, topbarCounters),
+        createElementNS: (_ns, tag) => makeDomNode(tag, topbarCounters),
+      },
+      setTimeout,
+      clearTimeout,
+      window: { cairnShell: sharedApi, addEventListener() {} },
+    });
+    vm.runInNewContext(cockpitBundle.outputFiles[0].text, {
+      document: {
+        documentElement: makeDomNode("html", cockpitCounters),
+        activeElement: null,
+        getElementById: (id) => cockpitEls.get(id) ?? null,
+        createElement: (tag) => makeDomNode(tag, cockpitCounters),
+        createElementNS: (_ns, tag) => makeDomNode(tag, cockpitCounters),
+      },
+      URL,
+      setTimeout,
+      clearTimeout,
+      window: { cairnShell: sharedApi, addEventListener() {} },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    // Topbar: pushing identical state again must cause 0 DOM attribute/text writes
+    const attrBefore = topbarCounters.attrWrites;
+    const textBefore = topbarCounters.textWrites;
+    for (const cb of stateListeners) cb({ ...state, tabs: state.tabs.map((t) => ({ ...t })) });
+    assert.equal(topbarCounters.attrWrites, attrBefore);
+    assert.equal(topbarCounters.textWrites, textBefore);
+
+    // Cockpit: supersede req1 with req2; late req1 must NOT clear sendBtn.disabled or append stale reply
+    const cockpitInput = cockpitEls.get("cockpit-input");
+    const cockpitForm = cockpitEls.get("cockpit-form");
+    const sendBtn = cockpitEls.get("cockpit-send-btn");
+    const transcript = cockpitEls.get("cockpit-transcript");
+
+    cockpitInput.value = "first";
+    cockpitForm.emit("submit", { preventDefault() {} });
+    assert.equal(sendBtn.disabled, true);
+
+    cockpitInput.value = "second";
+    cockpitForm.emit("submit", { preventDefault() {} });
+    assert.equal(pendingQueries.length, 2);
+
+    pendingQueries[0].resolve({ ok: true, mode: "loopback", reply: "STALE_REPLY_1" });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(sendBtn.disabled, true, "stale req1 completion must not clear active loading state for req2");
+    assert.equal(transcript.children.some((c) => c.children[1]?.textContent === "STALE_REPLY_1"), false);
+
+    pendingQueries[1].resolve({ ok: true, mode: "loopback", reply: "FRESH_REPLY_2" });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(sendBtn.disabled, false);
+    assert.equal(transcript.children.at(-1)?.children[1]?.textContent, "FRESH_REPLY_2");
+
+    // Cockpit: transcript ring buffer caps at MAX_TRANSCRIPT_MESSAGES = 200
+    for (let i = 0; i < 210; i += 1) {
+      cockpitInput.value = `msg-${i}`;
+      cockpitForm.emit("submit", { preventDefault() {} });
+      pendingQueries.at(-1).resolve({ ok: true, mode: "loopback", reply: `reply-${i}` });
+      await new Promise((r) => setImmediate(r));
+    }
+    assert.equal(transcript.children.length, 200);
   });
 });

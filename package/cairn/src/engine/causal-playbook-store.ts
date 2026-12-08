@@ -79,6 +79,7 @@ const LITERAL_BEARER_RE = /\bBearer\s+([^\s,;]+)/gi;
 const CRED_TEMPLATE_RE = /\{\{cred:[^}]*\}\}/g;
 
 const DEFAULT_HEAL_STATUSES: readonly number[] = [401, 403, 410];
+const DEFAULT_HEAL_STATUS_SET = new Set<number>(DEFAULT_HEAL_STATUSES);
 
 const storesByDir = new Map<string, CausalPlaybookStoreV2>();
 
@@ -537,15 +538,87 @@ export function validateResponseAgainstSchema(
  * Atomic, fail-closed v2 storage for `DistilledApiPlaybook` records.
  * Stores `<safeId>.json` in `0o700` directory with `0o600` file permissions.
  */
+const DEFAULT_STATS_FLUSH_BATCH_SIZE = 64;
+const DEFAULT_STATS_FLUSH_MAX_AGE_MS = 5_000;
+const DEFAULT_MAX_CACHE_ENTRIES = 256;
+
+interface PlaybookCacheEntry {
+  record: CausalPlaybookRecordV2;
+  dirtyStatsCount: number;
+  lastFlushedAtMs: number;
+}
+
 export class CausalPlaybookStoreV2 implements CausalPlaybookStoreV2Like {
   readonly baseDir: string;
+  private readonly statsFlushBatchSize: number;
+  private readonly statsFlushMaxAgeMs: number;
+  private readonly maxCacheEntries: number;
+  private readonly cache = new Map<string, PlaybookCacheEntry>();
+  private readonly idLocks = new Map<string, Promise<void>>();
+  private baseDirEnsured = false;
 
   constructor(
-    opts: { baseDir?: string; env?: Record<string, string | undefined> } = {},
+    opts: {
+      baseDir?: string;
+      env?: Record<string, string | undefined>;
+      statsFlushBatchSize?: number;
+      statsFlushMaxAgeMs?: number;
+      maxCacheEntries?: number;
+    } = {},
   ) {
     this.baseDir = opts.baseDir
       ? resolve(opts.baseDir)
       : resolveCausalPlaybookDir(opts.env);
+    const rawBatch = Number.isFinite(opts.statsFlushBatchSize)
+      ? (opts.statsFlushBatchSize as number)
+      : DEFAULT_STATS_FLUSH_BATCH_SIZE;
+    const rawMaxAge = Number.isFinite(opts.statsFlushMaxAgeMs)
+      ? (opts.statsFlushMaxAgeMs as number)
+      : DEFAULT_STATS_FLUSH_MAX_AGE_MS;
+    const rawMaxCache = Number.isFinite(opts.maxCacheEntries)
+      ? (opts.maxCacheEntries as number)
+      : DEFAULT_MAX_CACHE_ENTRIES;
+    this.statsFlushBatchSize = Math.max(1, Math.floor(rawBatch));
+    this.statsFlushMaxAgeMs = Math.max(0, Math.floor(rawMaxAge));
+    this.maxCacheEntries = Math.max(1, Math.floor(rawMaxCache));
+  }
+
+  private withIdLock<T>(safeId: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.idLocks.get(safeId) ?? Promise.resolve();
+    const run = prev.catch(() => {}).then(fn);
+    const tail = run.then(
+      () => {
+        if (this.idLocks.get(safeId) === tail) {
+          this.idLocks.delete(safeId);
+        }
+      },
+      () => {
+        if (this.idLocks.get(safeId) === tail) {
+          this.idLocks.delete(safeId);
+        }
+      },
+    );
+    this.idLocks.set(safeId, tail);
+    return run;
+  }
+
+  private setCacheEntry(safeId: string, entry: PlaybookCacheEntry): void {
+    this.cache.delete(safeId);
+    this.cache.set(safeId, entry);
+    if (this.cache.size <= this.maxCacheEntries) return;
+    for (const [key, candidate] of this.cache) {
+      if (key === safeId) continue;
+      if (candidate.dirtyStatsCount === 0) {
+        this.cache.delete(key);
+        if (this.cache.size <= this.maxCacheEntries) return;
+      }
+    }
+    if (this.cache.size > this.maxCacheEntries * 2) {
+      const oldestKey = this.cache.keys().next().value;
+      if (oldestKey !== undefined && oldestKey !== safeId) {
+        this.cache.delete(oldestKey);
+      }
+    }
   }
 
   private recordPath(id: string): string {
@@ -558,32 +631,101 @@ export class CausalPlaybookStoreV2 implements CausalPlaybookStoreV2Like {
     return target;
   }
 
+  private async ensureBaseDir(): Promise<void> {
+    if (this.baseDirEnsured) return;
+    await mkdir(this.baseDir, { recursive: true, mode: 0o700 });
+    await chmod(this.baseDir, 0o700);
+    this.baseDirEnsured = true;
+  }
+
   private async writeRecordAtomic(
     record: CausalPlaybookRecordV2,
   ): Promise<void> {
     assertSafePlaybookId(record.id);
     assertZeroPlaintextPlaybook(record.playbook);
 
-    await mkdir(this.baseDir, { recursive: true, mode: 0o700 });
-    await chmod(this.baseDir, 0o700);
+    await this.ensureBaseDir();
 
     const targetPath = this.recordPath(record.id);
-    const tmpPath = join(
-      this.baseDir,
-      `.${record.id}.json.tmp.${process.pid}.${randomBytes(6).toString("hex")}`,
-    );
+    const payload = `${JSON.stringify(record, null, 2)}\n`;
 
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const tmpPath = join(
+        this.baseDir,
+        `.${record.id}.json.tmp.${process.pid}.${randomBytes(6).toString("hex")}`,
+      );
+      try {
+        await writeFile(tmpPath, payload, {
+          encoding: "utf8",
+          mode: 0o600,
+        });
+        await chmod(tmpPath, 0o600);
+        await rename(tmpPath, targetPath);
+        return;
+      } catch (err) {
+        await unlink(tmpPath).catch(() => {});
+        if (
+          attempt === 0 &&
+          (err as NodeJS.ErrnoException)?.code === "ENOENT"
+        ) {
+          this.baseDirEnsured = false;
+          await this.ensureBaseDir();
+          continue;
+        }
+        throw err;
+      }
+    }
+  }
+
+  private async getUnlocked(
+    safeId: string,
+  ): Promise<CausalPlaybookRecordV2 | undefined> {
+    const cached = this.cache.get(safeId);
+    if (cached) {
+      this.setCacheEntry(safeId, cached);
+      return cached.record;
+    }
+
+    const targetPath = this.recordPath(safeId);
+    let raw: string;
     try {
-      await writeFile(tmpPath, `${JSON.stringify(record, null, 2)}\n`, {
-        encoding: "utf8",
-        mode: 0o600,
-      });
-      await chmod(tmpPath, 0o600);
-      await rename(tmpPath, targetPath);
-      await chmod(targetPath, 0o600);
+      raw = await readFile(targetPath, "utf8");
     } catch (err) {
-      await unlink(tmpPath).catch(() => {});
+      if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
+        return undefined;
+      }
       throw err;
+    }
+
+    const parsed = JSON.parse(raw) as Partial<CausalPlaybookRecordV2>;
+    if (
+      !parsed ||
+      parsed.schemaVersion !== CAUSAL_PLAYBOOK_SCHEMA_VERSION ||
+      !parsed.playbook ||
+      typeof parsed.id !== "string"
+    ) {
+      return undefined;
+    }
+    const record = parsed as CausalPlaybookRecordV2;
+    this.setCacheEntry(safeId, {
+      record,
+      dirtyStatsCount: 0,
+      lastFlushedAtMs: Date.now(),
+    });
+    return record;
+  }
+
+  async flush(id?: string): Promise<void> {
+    const targets =
+      id !== undefined ? [assertSafePlaybookId(id)] : [...this.cache.keys()];
+    for (const targetId of targets) {
+      await this.withIdLock(targetId, async () => {
+        const entry = this.cache.get(targetId);
+        if (!entry || entry.dirtyStatsCount === 0) return;
+        await this.writeRecordAtomic(entry.record);
+        entry.dirtyStatsCount = 0;
+        entry.lastFlushedAtMs = Date.now();
+      });
     }
   }
 
@@ -637,94 +779,93 @@ export class CausalPlaybookStoreV2 implements CausalPlaybookStoreV2Like {
   }
 
   async get(id: string): Promise<CausalPlaybookRecordV2 | undefined> {
-    const targetPath = this.recordPath(id);
-    let raw: string;
-    try {
-      raw = await readFile(targetPath, "utf8");
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
-        return undefined;
+    const safeId = assertSafePlaybookId(id);
+    if (!this.idLocks.has(safeId)) {
+      const cached = this.cache.get(safeId);
+      if (cached) {
+        this.setCacheEntry(safeId, cached);
+        return cached.record;
       }
-      throw err;
     }
-
-    const parsed = JSON.parse(raw) as Partial<CausalPlaybookRecordV2>;
-    if (
-      !parsed ||
-      parsed.schemaVersion !== CAUSAL_PLAYBOOK_SCHEMA_VERSION ||
-      !parsed.playbook ||
-      typeof parsed.id !== "string"
-    ) {
-      return undefined;
-    }
-    return parsed as CausalPlaybookRecordV2;
+    return this.withIdLock(safeId, () => this.getUnlocked(safeId));
   }
 
   async save(
     playbook: DistilledApiPlaybook,
     opts?: { id?: string; healed?: boolean },
   ): Promise<CausalPlaybookRecordV2> {
-    const id = assertSafePlaybookId(opts?.id ?? playbook?.id);
+    const safeId = assertSafePlaybookId(opts?.id ?? playbook?.id);
     const clonedPlaybook = structuredClone(playbook);
-    clonedPlaybook.id = id;
+    clonedPlaybook.id = safeId;
 
-    // Fail-closed gate BEFORE reading/creating directories or touching disk
+    // Fail-closed gate BEFORE acquiring locks, reading/creating directories, or touching disk
     assertZeroPlaintextPlaybook(clonedPlaybook);
 
-    const existing = await this.get(id);
-    const now = Date.now();
-    const healed = opts?.healed === true;
-    const version = existing ? existing.version + 1 : 1;
-    const healCount = (existing?.healCount ?? 0) + (healed ? 1 : 0);
+    return this.withIdLock(safeId, async () => {
+      const existing = await this.getUnlocked(safeId);
+      const now = Date.now();
+      const healed = opts?.healed === true;
+      const version = existing ? existing.version + 1 : 1;
+      const healCount = (existing?.healCount ?? 0) + (healed ? 1 : 0);
 
-    const stats: CausalPlaybookStats = existing
-      ? { ...existing.stats }
-      : { runs: 0, fastHits: 0, heals: 0, failures: 0 };
-    if (healed) {
-      stats.heals += 1;
-    }
+      const stats: CausalPlaybookStats = existing
+        ? { ...existing.stats }
+        : { runs: 0, fastHits: 0, heals: 0, failures: 0 };
+      if (healed) {
+        stats.heals += 1;
+      }
 
-    const record: CausalPlaybookRecordV2 = {
-      schemaVersion: CAUSAL_PLAYBOOK_SCHEMA_VERSION,
-      id,
-      name: clonedPlaybook.name,
-      origin: clonedPlaybook.origin,
-      version,
-      createdAtMs: existing?.createdAtMs ?? now,
-      updatedAtMs: now,
-      healCount,
-      ...(healed
-        ? { lastHealedAtMs: now }
-        : existing?.lastHealedAtMs !== undefined
-          ? { lastHealedAtMs: existing.lastHealedAtMs }
+      const record: CausalPlaybookRecordV2 = {
+        schemaVersion: CAUSAL_PLAYBOOK_SCHEMA_VERSION,
+        id: safeId,
+        name: clonedPlaybook.name,
+        origin: clonedPlaybook.origin,
+        version,
+        createdAtMs: existing?.createdAtMs ?? now,
+        updatedAtMs: now,
+        healCount,
+        ...(healed
+          ? { lastHealedAtMs: now }
+          : existing?.lastHealedAtMs !== undefined
+            ? { lastHealedAtMs: existing.lastHealedAtMs }
+            : {}),
+        ...(existing?.lastRunAtMs !== undefined
+          ? { lastRunAtMs: existing.lastRunAtMs }
           : {}),
-      ...(existing?.lastRunAtMs !== undefined
-        ? { lastRunAtMs: existing.lastRunAtMs }
-        : {}),
-      ...(healed
-        ? { lastStatus: "healed" as const }
-        : existing?.lastStatus !== undefined
-          ? { lastStatus: existing.lastStatus }
-          : {}),
-      stats,
-      playbook: clonedPlaybook,
-    };
+        ...(healed
+          ? { lastStatus: "healed" as const }
+          : existing?.lastStatus !== undefined
+            ? { lastStatus: existing.lastStatus }
+            : {}),
+        stats,
+        playbook: clonedPlaybook,
+      };
 
-    await this.writeRecordAtomic(record);
-    return record;
+      await this.writeRecordAtomic(record);
+      this.setCacheEntry(safeId, {
+        record,
+        dirtyStatsCount: 0,
+        lastFlushedAtMs: now,
+      });
+      return record;
+    });
   }
 
   async delete(id: string): Promise<boolean> {
-    const targetPath = this.recordPath(id);
-    try {
-      await unlink(targetPath);
-      return true;
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
-        return false;
+    const safeId = assertSafePlaybookId(id);
+    return this.withIdLock(safeId, async () => {
+      this.cache.delete(safeId);
+      const targetPath = this.recordPath(safeId);
+      try {
+        await unlink(targetPath);
+        return true;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
+          return false;
+        }
+        throw err;
       }
-      throw err;
-    }
+    });
   }
 
   async recordRun(
@@ -734,40 +875,74 @@ export class CausalPlaybookStoreV2 implements CausalPlaybookStoreV2Like {
       speedupRatio?: number;
     },
   ): Promise<CausalPlaybookRecordV2 | undefined> {
-    const existing = await this.get(id);
-    if (!existing) return undefined;
+    const safeId = assertSafePlaybookId(id);
+    return this.withIdLock(safeId, async () => {
+      const existing = await this.getUnlocked(safeId);
+      if (!existing) return undefined;
 
-    const now = Date.now();
-    const stats: CausalPlaybookStats = {
-      ...existing.stats,
-      runs: (existing.stats?.runs ?? 0) + 1,
-      fastHits:
-        (existing.stats?.fastHits ?? 0) + (outcome.kind === "fast_hit" ? 1 : 0),
-      failures:
-        (existing.stats?.failures ?? 0) + (outcome.kind === "failed" ? 1 : 0),
-      ...(outcome.speedupRatio !== undefined
-        ? { lastSpeedupRatio: outcome.speedupRatio }
-        : existing.stats?.lastSpeedupRatio !== undefined
-          ? { lastSpeedupRatio: existing.stats.lastSpeedupRatio }
-          : {}),
-    };
+      const now = Date.now();
+      const stats: CausalPlaybookStats = {
+        ...existing.stats,
+        runs: (existing.stats?.runs ?? 0) + 1,
+        fastHits:
+          (existing.stats?.fastHits ?? 0) +
+          (outcome.kind === "fast_hit" ? 1 : 0),
+        failures:
+          (existing.stats?.failures ?? 0) + (outcome.kind === "failed" ? 1 : 0),
+        ...(outcome.speedupRatio !== undefined
+          ? { lastSpeedupRatio: outcome.speedupRatio }
+          : existing.stats?.lastSpeedupRatio !== undefined
+            ? { lastSpeedupRatio: existing.stats.lastSpeedupRatio }
+            : {}),
+      };
 
-    const lastStatus: CausalPlaybookRecordV2["lastStatus"] =
-      outcome.kind === "failed"
-        ? "failed"
-        : outcome.kind === "healed"
-          ? "healed"
-          : "ok";
+      const lastStatus: CausalPlaybookRecordV2["lastStatus"] =
+        outcome.kind === "failed"
+          ? "failed"
+          : outcome.kind === "healed"
+            ? "healed"
+            : "ok";
 
-    const updated: CausalPlaybookRecordV2 = {
-      ...existing,
-      lastRunAtMs: now,
-      lastStatus,
-      stats,
-    };
+      const updated: CausalPlaybookRecordV2 = {
+        ...existing,
+        lastRunAtMs: now,
+        lastStatus,
+        stats,
+      };
 
-    await this.writeRecordAtomic(updated);
-    return updated;
+      const cached = this.cache.get(safeId);
+      if (outcome.kind === "fast_hit") {
+        const nextDirty = (cached?.dirtyStatsCount ?? 0) + 1;
+        const lastFlushedAtMs = cached?.lastFlushedAtMs ?? now;
+        const shouldFlush =
+          nextDirty >= this.statsFlushBatchSize ||
+          (this.statsFlushMaxAgeMs > 0 &&
+            now - lastFlushedAtMs >= this.statsFlushMaxAgeMs);
+        if (shouldFlush) {
+          await this.writeRecordAtomic(updated);
+          this.setCacheEntry(safeId, {
+            record: updated,
+            dirtyStatsCount: 0,
+            lastFlushedAtMs: now,
+          });
+        } else {
+          this.setCacheEntry(safeId, {
+            record: updated,
+            dirtyStatsCount: nextDirty,
+            lastFlushedAtMs,
+          });
+        }
+        return updated;
+      }
+
+      await this.writeRecordAtomic(updated);
+      this.setCacheEntry(safeId, {
+        record: updated,
+        dirtyStatsCount: 0,
+        lastFlushedAtMs: now,
+      });
+      return updated;
+    });
   }
 }
 
@@ -994,7 +1169,9 @@ export async function runDistilledOrHeal(
   const { store, playbookId } = options;
   const autoHeal = options.autoHeal !== false;
   const validateSchema = options.validateResponseSchema !== false;
-  const healStatuses = new Set(options.healStatuses ?? DEFAULT_HEAL_STATUSES);
+  const healStatuses = options.healStatuses
+    ? new Set(options.healStatuses)
+    : DEFAULT_HEAL_STATUS_SET;
   const normalizedInputs = normalizeReplayInputs(options.inputs);
   const normalizedReplayOpts = normalizeReplayOptions(options.replayOpts);
 

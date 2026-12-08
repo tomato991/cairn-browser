@@ -1,6 +1,6 @@
 {
   "name": "cairn-compat",
-  "version": "1.9.0",
+  "version": "2.0.0",
   "private": true,
   "description": "ego-browser compatibility shim that forwards to cairn.",
   "type": "module",

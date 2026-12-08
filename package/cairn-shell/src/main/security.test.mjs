@@ -1,28 +1,18 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { loadEsbuild } from "../../scripts/build.mjs";
 
 const execFileAsync = promisify(execFile);
 
 const testDir = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = dirname(dirname(testDir));
 const tempDirs = [];
-
-async function loadEsbuild() {
-  for (const p of [
-    resolve(pkgRoot, "..", "cairn", "node_modules", "esbuild", "lib", "main.js"),
-    resolve(pkgRoot, "node_modules", "esbuild", "lib", "main.js"),
-  ]) {
-    if (existsSync(p)) return await import(pathToFileURL(p).href);
-  }
-  return await import("esbuild");
-}
 
 async function loadSecurityModule(dir) {
   const esbuild = await loadEsbuild();
@@ -147,11 +137,15 @@ test("WindowManager locks internal UI webContents against external navigation an
               this.webContents = Object.assign(emitter, {
                 id: nextWcId++,
                 destroyed: false,
+                windowOpenHandler: null,
                 isDestroyed() { return this.destroyed; },
                 loadURL() { return Promise.resolve(); },
                 send() {},
                 focus() {},
-                setWindowOpenHandler(fn) { globalThis.__uiOpenHandler = fn; },
+                setWindowOpenHandler(fn) {
+                  this.windowOpenHandler = fn;
+                  globalThis.__uiOpenHandler = fn;
+                },
               });
             }
             setBackgroundColor() {}
@@ -190,7 +184,7 @@ test("WindowManager locks internal UI webContents against external navigation an
     appPath: pkgRoot,
     getInitialTheme: () => "dark",
     getState: () => ({
-      version: "1.9.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+      version: "2.0.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
       activeSpaceId: "default", activeTabId: null, activeOverlay: "none", windowMaximized: false, fullscreen: false,
       canReopenClosedTab: false, spaces: [], tabs: [], downloads: [], bookmarks: [],
       findState: { active: false, text: "", activeMatchOrdinal: 0, matches: 0 },
@@ -212,6 +206,22 @@ test("WindowManager locks internal UI webContents against external navigation an
   let selfPrevented = false;
   managed.topBarView.webContents.emit("will-navigate", { preventDefault: () => { selfPrevented = true; } }, "cairn-ui://shell/topbar.html");
   assert.equal(selfPrevented, false);
+
+  // Opening AI Cockpit must enforce the same will-navigate + setWindowOpenHandler lockdown
+  assert.equal(wm.toggleCockpit(managed.windowId, true), true);
+  assert.ok(managed.cockpitView, "cockpitView must exist after toggleCockpit(true)");
+  const cockpitOpenHandler = managed.cockpitView.webContents.windowOpenHandler;
+  assert.equal(typeof cockpitOpenHandler, "function");
+  assert.deepEqual(cockpitOpenHandler({ url: "https://evil.example/popup" }), { action: "deny" });
+
+  let cockpitEvilPrevented = false;
+  managed.cockpitView.webContents.emit("will-navigate", { preventDefault: () => { cockpitEvilPrevented = true; } }, "https://evil.example/phish");
+  assert.equal(cockpitEvilPrevented, true);
+
+  let cockpitSelfPrevented = false;
+  managed.cockpitView.webContents.emit("will-navigate", { preventDefault: () => { cockpitSelfPrevented = true; } }, "cairn-ui://shell/cockpit.html");
+  assert.equal(cockpitSelfPrevented, false);
+
   managed.win.close();
 });
 
@@ -260,16 +270,22 @@ test("shell-app registerInternalUiProtocol rejects directory hits & unknown HTML
   const uiDir = join(dir, "ui");
   await mkdir(join(uiDir, "subdir.css"), { recursive: true });
   await mkdir(join(uiDir, "subdir"), { recursive: true });
+  const outsideSecret = join(dir, "outside-secret.css");
   await Promise.all([
+    writeFile(outsideSecret, "/* outside root */"),
     writeFile(join(uiDir, "topbar.html"), "<!doctype html><html>topbar</html>"),
+    writeFile(join(uiDir, "cockpit.html"), "<!doctype html><html>cockpit-from-uiDir</html>"),
     writeFile(join(uiDir, "evil.html"), "<!doctype html><html>evil</html>"),
     writeFile(join(uiDir, "themes.css"), "body { color: #fff; }"),
     writeFile(join(uiDir, "shared.css"), "* { box-sizing: border-box; }"),
     writeFile(join(uiDir, "topbar.js"), "console.log('topbar');"),
-    writeFile(join(uiDir, "overlay.js"), "console.log('overlay');"),
     writeFile(join(uiDir, "cockpit.js"), "console.log('cockpit');"),
     writeFile(join(uiDir, "logo.svg"), "<svg></svg>"),
   ]);
+  await symlink(outsideSecret, join(uiDir, "escape.css"));
+  const unreadableCss = join(uiDir, "unreadable.css");
+  await writeFile(unreadableCss, "body {}");
+  await chmod(unreadableCss, 0o000);
 
   const esbuild = await loadEsbuild();
   const outFile = join(dir, "shell-app-sec.mjs");
@@ -299,13 +315,14 @@ test("shell-app registerInternalUiProtocol rejects directory hits & unknown HTML
         };
         export const nativeTheme = Object.assign(new EventEmitter(), { shouldUseDarkColors: true });
         export const protocol = { registerSchemesAsPrivileged() {} };
+        const uiSess = {
+          protocol: {
+            handle(scheme, fn) { globalThis.__secTestLog.protocolHandlers.set(scheme, fn); },
+          },
+        };
         export const session = {
           defaultSession: { setUserAgent() {} },
-          fromPartition: () => ({
-            protocol: {
-              handle(scheme, fn) { globalThis.__secTestLog.protocolHandlers.set(scheme, fn); },
-            },
-          }),
+          fromPartition: (p) => (p === "persist:cairn-ui" ? uiSess : { protocol: { handle() {} } }),
         };
         export const shell = { openPath: async () => "", showItemInFolder() {} };
       `,
@@ -317,10 +334,15 @@ test("shell-app registerInternalUiProtocol rejects directory hits & unknown HTML
         export class WindowManager {
           getActiveWindowId() { return 1; }
           ensureActiveWindow() { return { windowId: 1 }; }
+          getWindow(id) { return globalThis.__secTestLog.closedWindows.has(id) ? undefined : { windowId: id }; }
           isWindowMaximized() { return false; }
           isWindowFullscreen() { return false; }
           isCockpitOpen() { return false; }
-          getWindowIdForWebContents() { return 1; }
+          getWindowIdForWebContents(wc) {
+            if (wc?.closed) return undefined;
+            return wc?.windowId ?? 1;
+          }
+          applyTheme(resolved) { globalThis.__secTestLog.appliedThemes.push(resolved); }
           broadcastState() {}
         }
       `,
@@ -331,6 +353,7 @@ test("shell-app registerInternalUiProtocol rejects directory hits & unknown HTML
         export class TabViewManager {
           getActiveSpaceId() { return "default"; }
           getActiveTabId() { return null; }
+          getActiveTab() { return undefined; }
           getActiveOverlay() { return "none"; }
           getOverlayAnchor() { return undefined; }
           getSpacesSummary() { return []; }
@@ -387,9 +410,22 @@ test("shell-app registerInternalUiProtocol rejects directory hits & unknown HTML
     runnerPath,
     `
       import assert from "node:assert/strict";
-      globalThis.__secTestLog = { ipcHandlers: new Map(), protocolHandlers: new Map() };
+      let resolveReady;
+      const readyPromise = new Promise((r) => { resolveReady = r; });
+      globalThis.__secTestLog = {
+        ipcHandlers: new Map(),
+        protocolHandlers: new Map(),
+        closedWindows: new Set(),
+        appliedThemes: [],
+      };
+      const origSet = globalThis.__secTestLog.ipcHandlers.set.bind(globalThis.__secTestLog.ipcHandlers);
+      globalThis.__secTestLog.ipcHandlers.set = (k, v) => {
+        const res = origSet(k, v);
+        if (k === "cairn:cockpitQuery") resolveReady();
+        return res;
+      };
       await import(${JSON.stringify(pathToFileURL(outFile).href)});
-      await new Promise((r) => setTimeout(r, 30));
+      await readyPromise;
 
       const protoHandler = globalThis.__secTestLog.protocolHandlers.get("cairn-ui");
       assert.equal(typeof protoHandler, "function");
@@ -400,12 +436,26 @@ test("shell-app registerInternalUiProtocol rejects directory hits & unknown HTML
       const plainDirRes = await protoHandler({ url: "cairn-ui://shell/subdir" });
       assert.equal(plainDirRes.status, 403);
 
+      // Symlink escaping uiDir must be rejected with 403
+      const symlinkEscapeRes = await protoHandler({ url: "cairn-ui://shell/escape.css" });
+      assert.equal(symlinkEscapeRes.status, 403);
+
+      // Unreadable file inside uiDir must resolve cleanly (403 on EACCES for non-root) instead of rejecting
+      if (typeof process.getuid === "function" && process.getuid() !== 0) {
+        const unreadableRes = await protoHandler({ url: "cairn-ui://shell/unreadable.css" });
+        assert.equal(unreadableRes.status, 403);
+      }
+
       // Non-allowlisted HTML must be rejected
       const evilHtmlRes = await protoHandler({ url: "cairn-ui://shell/evil.html" });
       assert.equal(evilHtmlRes.status, 403);
 
-      // Allowed HTML & CSS/JS/SVG assets must be served with hardened CSP
-      for (const asset of ["topbar.html", "cockpit.html", "themes.css", "shared.css", "topbar.js", "overlay.js", "cockpit.js", "logo.svg"]) {
+      // Strict single-root uiDir: asset absent from temp uiDir must 404 even if repo dist/ui/ has it
+      const missingJsRes = await protoHandler({ url: "cairn-ui://shell/overlay.js" });
+      assert.equal(missingJsRes.status, 404);
+
+      // Allowed HTML & CSS/JS/SVG assets must be served from uiDir with hardened CSP
+      for (const asset of ["topbar.html", "cockpit.html", "themes.css", "shared.css", "topbar.js", "cockpit.js", "logo.svg"]) {
         const res = await protoHandler({ url: \`cairn-ui://shell/\${asset}\` });
         assert.equal(res.status, 200, \`expected 200 for \${asset}\`);
         const csp = res.headers.get("Content-Security-Policy") || "";
@@ -413,10 +463,16 @@ test("shell-app registerInternalUiProtocol rejects directory hits & unknown HTML
         assert.match(csp, /form-action 'none'/);
         assert.match(csp, /base-uri 'none'/);
       }
+      const cockpitBody = await (await protoHandler({ url: "cairn-ui://shell/cockpit.html" })).text();
+      assert.match(cockpitBody, /cockpit-from-uiDir/);
 
-      // ipcMain handler checks isInternalUiNavigationAllowed + mainFrame
+      // ipcMain handler checks isInternalUiNavigationAllowed, session, mainFrame, and cockpitQuery origin
       const getStateHandler = globalThis.__secTestLog.ipcHandlers.get("cairn:getState");
+      const cockpitQueryHandler = globalThis.__secTestLog.ipcHandlers.get("cairn:cockpitQuery");
+      const setThemeHandler = globalThis.__secTestLog.ipcHandlers.get("cairn:setTheme");
       assert.equal(typeof getStateHandler, "function");
+      assert.equal(typeof cockpitQueryHandler, "function");
+      assert.equal(typeof setThemeHandler, "function");
 
       const mainFrame = { url: "cairn-ui://shell/topbar.html" };
       const okState = await getStateHandler({ senderFrame: mainFrame, sender: { mainFrame } }, {});
@@ -425,6 +481,32 @@ test("shell-app registerInternalUiProtocol rejects directory hits & unknown HTML
       const cockpitFrame = { url: "cairn-ui://shell/cockpit.html" };
       const okCockpit = await getStateHandler({ senderFrame: cockpitFrame, sender: { mainFrame: cockpitFrame } }, {});
       assert.equal(okCockpit.windowId, 1);
+
+      // Non-UI session must be rejected
+      await assert.rejects(
+        () => getStateHandler({ senderFrame: mainFrame, sender: { mainFrame, session: { fake: true } } }, {}),
+        /Unauthorized IPC sender/,
+      );
+
+      // cairn:cockpitQuery must reject topbar.html and only accept cockpit.html
+      await assert.rejects(
+        () => cockpitQueryHandler({ senderFrame: mainFrame, sender: { mainFrame } }, { prompt: "/help" }),
+        /Unauthorized IPC sender for cairn:cockpitQuery/,
+      );
+      const okQuery = await cockpitQueryHandler(
+        { senderFrame: cockpitFrame, sender: { mainFrame: cockpitFrame, windowId: 1 } },
+        { prompt: "/help" },
+      );
+      assert.equal(okQuery.ok, true);
+
+      // setTheme must not mutate global theme when originating window is already closed
+      globalThis.__secTestLog.closedWindows.add(1);
+      const closedThemeRes = await setThemeHandler(
+        { senderFrame: mainFrame, sender: { mainFrame, windowId: 1 } },
+        { theme: "light" },
+      );
+      assert.equal(closedThemeRes.applied, false);
+      assert.equal(globalThis.__secTestLog.appliedThemes.length, 0);
 
       await assert.rejects(
         () => getStateHandler({ senderFrame: { url: "cairn-ui://shell/evil.html" }, sender: { mainFrame: { url: "cairn-ui://shell/evil.html" } } }, {}),

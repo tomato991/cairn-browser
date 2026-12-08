@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/cairn-hero-architecture.svg" alt="Cairn v1.9.0 Architecture" width="100%" />
+<img src="docs/assets/cairn-hero-architecture.svg" alt="Cairn v2.0.0 Architecture" width="100%" />
 
 # Cairn
 
@@ -8,7 +8,7 @@
 
 O Cairn une kernels sem Chrome (`FastHttpDomEngine`) e ambientes SPA isolados (`WorkerSpaEngine`) com Chrome/CDP persistente, `RemoteCdp`, `FirefoxBiDi` e execução fora de processo `ExternalProc` — oferecendo `TaskSpace`, snapshots incrementais `diff`, `fork()` especulativo CoW com `HostWriteBarrier`, playbooks causais autorreparáveis (`CausalPlaybookStoreV2`) e um servidor MCP com 17 ferramentas.
 
-[![Version v1.9.0](https://img.shields.io/badge/version-v1.9.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
+[![Version v2.0.0](https://img.shields.io/badge/version-v2.0.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
 [![Live Bench 25/32 PASS](https://img.shields.io/badge/live_bench-25%2F32_PASS-34D399?style=flat-square&labelColor=0B0F19)](package/cairn/scripts/bench/README.md)
 [![MCP 17 Tools](https://img.shields.io/badge/MCP-17_Tools-38BDF8?style=flat-square&labelColor=0B0F19)](docs/mcp.md)
 [![Runtime Deps: 1 (acorn)](https://img.shields.io/badge/runtime_deps-1_(acorn)-2DD4BF?style=flat-square&labelColor=0B0F19)](package/cairn/package.json)
@@ -27,7 +27,7 @@ O Cairn une kernels sem Chrome (`FastHttpDomEngine`) e ambientes SPA isolados (`
   <a href="README.ru.md">Русский</a>
 </p>
 
-[Por que Cairn](#por-que-cdpdom-nativo--agent-os-supera-computer-use) · [Arquitetura e `v1.9.0`](#arquitetura-híbrida-em-4-níveis-e-novidades-v190) · [Benchmarks e Tabela 5](#benchmarks-verificados-e-auditorias-e2e) · [Instalação e Uso](#instalação-real-e-uso-no-linux) · [Segurança](#segurança-zero-telemetria-e-compatibilidade)
+[Por que Cairn](#por-que-cdpdom-nativo--agent-os-supera-computer-use) · [Arquitetura e `v2.0.0`](#arquitetura-híbrida-em-4-níveis-e-novidades-v200) · [Benchmarks e Tabela 5](#benchmarks-verificados-e-auditorias-e2e) · [Instalação e Uso](#instalação-real-e-uso-no-linux) · [Segurança](#segurança-zero-telemetria-e-compatibilidade)
 
 </div>
 
@@ -50,7 +50,7 @@ Agentes baseados em capturas de tela ("Computer Use") gastam **`2.000–8.000 ms
 
 ---
 
-## Arquitetura Híbrida em 4 Níveis e Novidades `v1.9.0`
+## Arquitetura Híbrida em 4 Níveis e Novidades `v2.0.0`
 
 O `HybridEngineRouter` encaminha cada navegação ao kernel mais leve capaz de processá-la e escala com estado via `PortableSessionBundle` (cookies `HttpOnly`, `localStorage`/`sessionStorage`, rascunho DOM e manifesto `TaintBit`):
 
@@ -61,17 +61,23 @@ O `HybridEngineRouter` encaminha cada navegação ao kernel mais leve capaz de p
 | **Nível 2 Nativo** (`ChromeCdpEngine` / `RemoteCdpEngine` / `FirefoxBiDiEngine`) | `chrome-cdp`, `remote-cdp`, `firefox-bidi` | Chrome Linux persistente via `--remote-debugging-pipe` (sem porta TCP), cliente WebSocket RFC 6455 sem dependências (`remote-cdp`) e `FirefoxBiDiEngine` (Firefox `136+`) com particionamento `storageKey` (`userContext` + `sourceOrigin`). | WebGL, editores ricos, OOPIFs, capturas, fluxos de login ou escalonamento após `empty_dom` (ex.: `crates-serde`). |
 | **Nível 2 IPC** (`ExternalProcEngine`) | `external-proc` | Protocolo NDJSON `cairn-ext-v1` fora de processo sobre `stdio` ou socket Unix com ambiente sanitizado e watchdog. | Isolamento de motores externos e firewall de licença. |
 
-### Destaques da `v1.9.0`
+### Destaques da `v2.0.0`
 
-- **Shell nativo `cairn-shell` em Castlabs Electron + isolamento multijanela (`.deb` `126M`)**: entrega o navegador nativo `cairn-shell` sobre Castlabs Electron com isolamento completo por janela para estado, overlays, atalhos e popups num pacote `.deb` enxuto de `126M`.
-- **Filtro anti-injeção AXTree Tier-2 (`P0-1`)**: filtra elementos CSS com `opacity < 0.05` no snapshot AXTree ao vivo de Nível 2, fechando a brecha `opacity:0.001`.
-- **Ergonomia de SDK e `doctor --json` (`P0-2`)**: `task.finish()` aceita chamada sem argumentos, `page.waitForFunction(fn, opts)` aceita a assinatura de 2 argumentos e `cairn doctor --json` expõe `shellMode` e `summary` no nível principal.
-- **Sanitização de URLs OAuth ao colar (`P0-4`)**: remove quebras de linha e espaços partidos ao colar URLs de autenticação OAuth quebradas em múltiplas linhas.
-- **Restauração preguiçosa (*lazy*) de sessão (`P1-1`)**: restauração sob demanda de abas ativada apenas em espaços `shared` e `profile` (nunca em `ephemeral`).
-- **Autocompletar da omnibox (`P1-2`) e verificação completa**: autocompletar na barra omnibox com **`0`** novos IPCs e apenas **`1`** dependência de runtime (`acorn`); **`1,548/1,548`** testes do `cairn` + **`42/42`** testes do processo principal do `cairn-shell` + **`11/11`** testes de UI do `cairn-shell` aprovados.
+- **Barra lateral AI Cockpit (`Ctrl+Shift+A`)**: bridge LLM loopback *zero-trust*, temas `Obsidian`/`Paper`, controle monotônico de requisições (*monotonic request gating*) e buffer circular de `200` mensagens.
+- **Bandeja do sistema opcional (`--tray` / `CAIRN_TRAY=1`)**: suporte opt-in à bandeja do sistema com sobrecarga zero quando desativada.
+- **Plugin autônomo zero-dependências `@cairn/3d-studio` (`plugins/cairn-3d-studio`)**: modelagem CSG em JS puro, exportação `GLB`/`STL`/`OBJ`, pré-visualização WebGL2 offline e servidor MCP próprio, excluído do `.deb`.
+- **Desempenho em caminho crítico e endurecimento verificados na `v2.0.0`** (medição pareada `old vs new`, Node `v22.23.5 linux-x64`):
+  - Cache de revisão do 3D Studio (`inspect` / `GLB` / `STL` / `OBJ`): **1,805x–69,001x** mais rápido e **18,766x–49,429x** menos alocação de heap por operação.
+  - CSG sem cache no 3D Studio (`loadDemoScene`): `509.7 ms -> 19.4 ms` (**26.2x**); `OBJ` sem cache: `179.5 ms -> 26.8 ms` (**6.7x**); *draws* WebGL2 ociosos: `60fps -> 0 draws/sec`.
+  - Omnibox do shell (`2,500` itens x `300` toques de tecla): `499.0 ms -> 0.40 ms` (**1,244x** mais rápido, `32.2x` menos heap; consultas seletivas a frio `~335x`).
+  - Núcleo `buildSnapshotResult`: `55.1 ms -> 10.9 ms` (**5.1x**); `matchPromptInjections`: `2.7x` mais rápido e **47.5x** menos heap; `computeLayout2d`: `2.3x` mais rápido.
+  - **Nota honesta sobre memória**: a RSS base do SO para Electron/Node (~120–180 MB) permanece fisicamente limitada; reduções >1,000x referem-se à alocação de heap por operação e pressão de GC nos caminhos críticos.
+  - **Segurança e confiabilidade**: endurecimento via auditoria cega, correção do flake `ENOTEMPTY` no CI (`20/20`) e testes generativos baseados em propriedades (*property-based tests*).
 
 <details>
-<summary><strong>Base consolidada de <code>v1.3.0</code>–<code>v1.8.0</code></strong></summary>
+<summary><strong>Base consolidada de <code>v1.3.0</code>–<code>v1.9.0</code></strong></summary>
+
+- **Shell nativo `cairn-shell` em Castlabs Electron + isolamento multijanela (`v1.9.0`)**: isolamento por janela para estado, overlays, atalhos e popups; filtro anti-injeção AXTree Tier-2 (`opacity < 0.05`); ergonomia de SDK (`task.finish()`, `waitForFunction(fn, opts)` e `doctor --json`); sanitização de URLs OAuth ao colar; restauração preguiçosa em `shared`/`profile`; e autocompletar da omnibox com **`0`** novos IPCs e **`1`** dependência de runtime (`acorn`).
 
 - **Persistência de baselines de diff (`DiffBaselineStore`)**: grava referências incrementais em `diff-baselines.json` (escrita atômica `0o600`, LRU de `64` entradas, TTL de `24h`, limite de `2 MiB`) entre reinícios do host.
 - **Isolamento por `frameId` em iframes e OOPIFs**: escopa chaves de diff e impressões digitais de autorreparo (`stale-ref`) por `frameId:backendNodeId`, eliminando colisões entre iframes no mesmo processo e OOPIFs.
@@ -120,13 +126,18 @@ Metodologia completa, Tabelas 0–4 em inglês e scripts reproduzíveis em [READ
 - **Node.js**: **`>= 22`** para compilação via código-fonte e testes (os pacotes `.deb` trazem runtime Node 22 embutido).
 - **Navegador**: Chrome ou Chromium **`140–170`** (`CAIRN_CHROME_BIN` opcional); Firefox `136+` opcional para `FirefoxBiDiEngine`.
 
-### 1. Instalar via Release `.deb` (`tomato991/cairn-browser`) ou checkout do repositório
+### 1. Instalar via Release `v2.0.0` (`.deb` / `.zip` em `tomato991/cairn-browser`) ou checkout do repositório
 
-Baixe `cairn_1.9.0_amd64.deb` (`126M`, com `cairn-shell` nativo em Castlabs Electron) e opcionalmente `cairn-ego-compat_1.9.0_amd64.deb` nas Releases de `tomato991/cairn-browser`, confira `SHA256SUMS` e instale:
+Baixe `cairn_2.0.0_amd64.deb` (com `cairn-shell` nativo em Castlabs Electron), o pacote portátil `cairn-v2.0.0.zip` ou opcionalmente `cairn-ego-compat_2.0.0_amd64.deb` na tag `v2.0.0` das Releases de `tomato991/cairn-browser`, confira `SHA256SUMS` e instale:
 
 ```bash
-sudo dpkg -i cairn_1.9.0_amd64.deb
-sudo dpkg -i cairn-ego-compat_1.9.0_amd64.deb   # shim opcional para ego-browser
+curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.0.0/cairn_2.0.0_amd64.deb
+curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.0.0/SHA256SUMS
+sha256sum -c SHA256SUMS --ignore-missing
+sudo dpkg -i cairn_2.0.0_amd64.deb
+sudo dpkg -i cairn-ego-compat_2.0.0_amd64.deb   # shim opcional para ego-browser
+# Ou baixe o arquivo portátil:
+# curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.0.0/cairn-v2.0.0.zip
 cairn doctor
 ```
 
@@ -134,7 +145,7 @@ Ou compile e instale a partir de um checkout local:
 
 ```bash
 sh skills/ego-browser/scripts/install-linux.sh
-CAIRN_DEB_VERSION=1.9.0 sh skills/ego-browser/scripts/build-deb.sh
+CAIRN_DEB_VERSION=2.0.0 sh skills/ego-browser/scripts/build-deb.sh
 cairn doctor
 ```
 

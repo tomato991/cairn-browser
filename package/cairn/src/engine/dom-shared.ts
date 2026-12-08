@@ -102,25 +102,71 @@ export const BASE_INJECTION_RULES: PromptInjectionRule[] = [
   },
 ];
 
+export interface PromptInjectionHit {
+  reason: string;
+  confidence: number;
+  snippet: string;
+}
+
+const EMPTY_PROMPT_INJECTION_HITS: PromptInjectionHit[] = Object.freeze(
+  [],
+) as unknown as PromptInjectionHit[];
+
+const BASE_INJECTION_MIN_LENGTH = 10;
+const BASE_INJECTION_PREFILTER_RE =
+  /ignore|disregard|system|hidden|credential|password|secret|api|cookie|token|localstorage|session|override|bypass|disable|mode|im_start|###|instruction|tell|hide/i;
+
+const rulePrefilterCache = new WeakMap<
+  readonly PromptInjectionRule[],
+  { prefilter: RegExp; minLength: number }
+>();
+
+export function registerPromptInjectionPrefilter(
+  rules: readonly PromptInjectionRule[],
+  prefilter: RegExp,
+  minLength = 1,
+): void {
+  rulePrefilterCache.set(rules, { prefilter, minLength });
+}
+
 export function matchPromptInjections(
   text: string,
   rules: readonly PromptInjectionRule[] = BASE_INJECTION_RULES,
 ): Array<{ reason: string; confidence: number; snippet: string }> {
-  const hits: Array<{ reason: string; confidence: number; snippet: string }> =
-    [];
-  for (const rule of rules) {
+  if (rules === BASE_INJECTION_RULES) {
+    if (
+      text.length < BASE_INJECTION_MIN_LENGTH ||
+      !BASE_INJECTION_PREFILTER_RE.test(text)
+    ) {
+      return EMPTY_PROMPT_INJECTION_HITS;
+    }
+  } else {
+    const compiled = rulePrefilterCache.get(rules);
+    if (compiled) {
+      if (text.length < compiled.minLength || !compiled.prefilter.test(text)) {
+        return EMPTY_PROMPT_INJECTION_HITS;
+      }
+    }
+  }
+  let hits: Array<{
+    reason: string;
+    confidence: number;
+    snippet: string;
+  }> | null = null;
+  for (let i = 0; i < rules.length; i++) {
+    const rule = rules[i];
     const m = rule.pattern.exec(text);
     if (m) {
       const start = Math.max(0, m.index - 20);
       const end = Math.min(text.length, m.index + m[0].length + 40);
-      hits.push({
+      (hits ??= []).push({
         reason: rule.reason,
         confidence: rule.confidence,
         snippet: text.slice(start, end).trim(),
       });
     }
   }
-  return hits;
+  return hits ?? EMPTY_PROMPT_INJECTION_HITS;
 }
 
 export function normalizeWhitespace(s: string): string {
@@ -138,14 +184,26 @@ export function resolveInputRole(inputType: string): SemanticNode["role"] {
   return "textbox";
 }
 
+function quoteJsonFast(s: string): string {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 32 || c === 34 || c === 92 || c >= 127) {
+      return JSON.stringify(s);
+    }
+  }
+  return `"${s}"`;
+}
+
 function formatSnapshotLine(node: SemanticNode, includeTaint: boolean): string {
   const displayName = node.name ? truncateSnapshotName(node.name, 160) : "";
-  let line = `${node.role}${displayName ? ` ${JSON.stringify(displayName)}` : ""} [ref=${node.ref}]`;
+  let line = displayName
+    ? `${node.role} ${quoteJsonFast(displayName)} [ref=${node.ref}]`
+    : `${node.role} [ref=${node.ref}]`;
   if (node.value !== undefined && node.value !== "") {
-    line += ` value=${JSON.stringify(node.value)}`;
+    line += ` value=${quoteJsonFast(node.value)}`;
   }
   if (node.checked !== undefined) {
-    line += ` checked=${node.checked ? "true" : "false"}`;
+    line += node.checked ? " checked=true" : " checked=false";
   }
   if (node.disabled) {
     line += " disabled";
@@ -173,17 +231,22 @@ function computeSemanticDelta(
   diffText: string;
 } {
   const baseByKey = new Map<string, SemanticNode>();
-  for (const n of baseNodes) baseByKey.set(nodeDiffKey(n), n);
-  const curByKey = new Map<string, SemanticNode>();
-  for (const n of currentNodes) curByKey.set(nodeDiffKey(n), n);
+  for (let i = 0; i < baseNodes.length; i++) {
+    const n = baseNodes[i];
+    if (!includeTaint && n.hidden) continue;
+    baseByKey.set(nodeDiffKey(n), n);
+  }
+  const curKeys = new Set<string>();
 
   const lines: string[] = [];
   let added = 0;
   let removed = 0;
   let changed = 0;
 
-  for (const cur of currentNodes) {
+  for (let i = 0; i < currentNodes.length; i++) {
+    const cur = currentNodes[i];
     const key = nodeDiffKey(cur);
+    curKeys.add(key);
     const prev = baseByKey.get(key);
     if (!prev) {
       added++;
@@ -200,8 +263,10 @@ function computeSemanticDelta(
     }
   }
 
-  for (const prev of baseNodes) {
-    if (!curByKey.has(nodeDiffKey(prev))) {
+  for (let i = 0; i < baseNodes.length; i++) {
+    const prev = baseNodes[i];
+    if (!includeTaint && prev.hidden) continue;
+    if (!curKeys.has(nodeDiffKey(prev))) {
       removed++;
       lines.push(`- ${formatSnapshotLine(prev, includeTaint)}`);
     }
@@ -276,17 +341,36 @@ export function buildSnapshotResult(opts: {
   const { snapshotOpts } = opts;
   const mode = snapshotOpts.mode ?? "full";
   const includeTaint = snapshotOpts.includeTaint === true;
+  const srcNodes = opts.nodes;
 
-  const visibleNodes = includeTaint
-    ? opts.nodes
-    : opts.nodes.filter((n) => !n.hidden);
+  let filteredNodes: SemanticNode[];
+  let formattedLines: string[] | undefined;
 
-  const filteredNodes =
-    mode === "interactive"
-      ? visibleNodes.filter((n) => INTERACTIVE_CONTEXT_ROLES.has(n.role))
-      : mode === "text"
-        ? visibleNodes.filter((n) => TEXT_SNAPSHOT_ROLES.has(n.role))
-        : visibleNodes;
+  if (includeTaint && mode === "full") {
+    filteredNodes = srcNodes;
+    formattedLines = new Array<string>(srcNodes.length);
+    for (let i = 0; i < srcNodes.length; i++) {
+      formattedLines[i] = formatSnapshotLine(srcNodes[i], true);
+    }
+  } else {
+    filteredNodes = [];
+    formattedLines = mode === "text" ? undefined : [];
+    const roleSet =
+      mode === "interactive"
+        ? INTERACTIVE_CONTEXT_ROLES
+        : mode === "text"
+          ? TEXT_SNAPSHOT_ROLES
+          : undefined;
+    for (let i = 0; i < srcNodes.length; i++) {
+      const n = srcNodes[i];
+      if (!includeTaint && n.hidden) continue;
+      if (roleSet && !roleSet.has(n.role)) continue;
+      filteredNodes.push(n);
+      if (formattedLines) {
+        formattedLines.push(formatSnapshotLine(n, includeTaint));
+      }
+    }
+  }
 
   let text: string;
   if (mode === "text") {
@@ -300,12 +384,11 @@ export function buildSnapshotResult(opts: {
             .join("\n")
         : opts.cleanText;
   } else {
-    text = filteredNodes
-      .map((n) => formatSnapshotLine(n, includeTaint))
-      .join("\n");
+    text = formattedLines!.join("\n");
   }
 
   let truncated = false;
+  let estimatedTokens: number | undefined;
   const maxTokens =
     snapshotOpts.maxTokens ??
     (snapshotOpts.budgetKb !== undefined
@@ -315,20 +398,29 @@ export function buildSnapshotResult(opts: {
     const currentTokens = estimateTokens(text);
     if (currentTokens > maxTokens) {
       truncated = true;
-      const lines = text.split("\n");
+      const lines =
+        formattedLines && !formattedLines.some((l) => l.includes("\n"))
+          ? formattedLines
+          : text.split("\n");
       const kept: string[] = [];
       let acc = 0;
-      for (const line of lines) {
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
         const lineTokens = estimateTokens(line) + 1;
         if (acc + lineTokens > maxTokens && kept.length > 0) break;
         kept.push(line);
         acc += lineTokens;
       }
       text = kept.join("\n");
-      if (estimateTokens(text) > maxTokens) {
+      let nextTokens = estimateTokens(text);
+      if (nextTokens > maxTokens) {
         const charBudget = Math.max(16, maxTokens * 3);
         text = text.slice(0, charBudget) + "…";
+        nextTokens = estimateTokens(text);
       }
+      estimatedTokens = nextTokens;
+    } else {
+      estimatedTokens = currentTokens;
     }
   }
 
@@ -347,7 +439,7 @@ export function buildSnapshotResult(opts: {
       if (baseNodes) {
         delta = computeSemanticDelta(
           snapshotOpts.sinceEpoch,
-          includeTaint ? baseNodes : baseNodes.filter((n) => !n.hidden),
+          baseNodes,
           filteredNodes,
           includeTaint,
         );
@@ -378,7 +470,7 @@ export function buildSnapshotResult(opts: {
     taintFlags: opts.taintFlags,
     ...(escalation.shouldEscalate ? { escalationHint: escalation } : {}),
     elapsedMs,
-    estimatedTokens: estimateTokens(text),
+    estimatedTokens: estimatedTokens ?? estimateTokens(text),
     ...(truncated ? { truncated: true } : {}),
   };
 }

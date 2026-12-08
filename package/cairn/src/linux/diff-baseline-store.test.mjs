@@ -342,16 +342,18 @@ test("CAIRN_PERSIST_DIFF_BASELINES=0 disables disk reads and writes", async () =
 
 test("LinuxHost persists diff baselines across simulated host restart, masks secrets, and cleans up on tab close", async () => {
   const dir = await tempDir();
+  const hosts = [];
   try {
     // 1. Host 1 takes initial diff snapshot and flushes on shutdown.
     const host1 = makeHostFixture(dir, { fixedTargetId: "tab-1" });
+    hosts.push(host1.host);
     const space1 = await host1.call("createTaskSpace", null, ["s1"]);
     const first = await host1.call("snapshot", space1.id, [
       { mode: "full", diff: true },
     ]);
     assert.equal(first.diff.fullFallback, true);
     assert.equal(first.diff.reason, "first");
-    await host1.host.flushDiffBaselines();
+    await host1.host.close();
 
     // Verify sensitive password value stayed masked on disk.
     const persistedRaw = await readFile(
@@ -363,6 +365,7 @@ test("LinuxHost persists diff baselines across simulated host restart, masks sec
 
     // 2. Host 2 restarts against the same stateDir and gets an incremental diff!
     const host2 = makeHostFixture(dir, { fixedTargetId: "tab-1" });
+    hosts.push(host2.host);
     const space2 = await host2.call("createTaskSpace", null, ["s2"]);
     const mutatedTree = JSON.parse(JSON.stringify(first));
     void mutatedTree;
@@ -403,13 +406,14 @@ test("LinuxHost persists diff baselines across simulated host restart, masks sec
     await host2.call("cdp", space2.id, [
       { method: "Target.closeTarget", params: { targetId: "tab-1" } },
     ]);
-    await host2.host.flushDiffBaselines();
+    await host2.host.close();
     const afterCloseRaw = JSON.parse(
       await readFile(join(dir, "diff-baselines.json"), "utf8"),
     );
     assert.equal(Object.keys(afterCloseRaw.entries).length, 0);
 
     const host3 = makeHostFixture(dir, { fixedTargetId: "tab-1" });
+    hosts.push(host3.host);
     const space3 = await host3.call("createTaskSpace", null, ["s3"]);
     const afterClose = await host3.call("snapshot", space3.id, [
       { mode: "full", diff: true },
@@ -418,11 +422,12 @@ test("LinuxHost persists diff baselines across simulated host restart, masks sec
     assert.equal(afterClose.diff.reason, "first");
 
     // 4. Document mismatch across restart fails closed to "navigation".
-    await host3.host.flushDiffBaselines();
+    await host3.host.close();
     const host4 = makeHostFixture(dir, {
       fixedTargetId: "tab-1",
       loaderId: "loader-2",
     });
+    hosts.push(host4.host);
     const space4 = await host4.call("createTaskSpace", null, ["s4"]);
     const navigated = await host4.call("snapshot", space4.id, [
       { mode: "full", diff: true },
@@ -430,6 +435,7 @@ test("LinuxHost persists diff baselines across simulated host restart, masks sec
     assert.equal(navigated.diff.fullFallback, true);
     assert.equal(navigated.diff.reason, "navigation");
   } finally {
+    await Promise.allSettled(hosts.map((host) => host.close()));
     await rm(dir, { recursive: true, force: true });
   }
 });

@@ -38,6 +38,7 @@ export interface ManagedWindow {
   cockpitView: WebContentsView | null; cockpitOpen: boolean; cockpitWidth: number; lastBroadcastCockpitOpen: boolean;
   mountedTabView: WebContentsView | null; fullscreen: boolean; startupId?: string;
   activeOverlay: OverlayKind; lastBroadcastOverlay: OverlayKind; overlayAnchor?: OverlayAnchor;
+  lastBroadcastFingerprint: string;
   pendingMaximize?: boolean; lastNormalBounds?: Rectangle;
 }
 
@@ -237,6 +238,7 @@ export class WindowManager {
       cockpitView: null, cockpitOpen: false, cockpitWidth: COCKPIT_DEFAULT_WIDTH, lastBroadcastCockpitOpen: false,
       mountedTabView: null, fullscreen: false, startupId: opts.startupId,
       activeOverlay: "none", lastBroadcastOverlay: "none",
+      lastBroadcastFingerprint: "",
       pendingMaximize: Boolean(opts.maximized),
       lastNormalBounds: restoredBounds,
     };
@@ -529,9 +531,15 @@ export class WindowManager {
   }
 
   broadcastState(stateOrFn: ShellState | ((windowId: number) => ShellState)): void {
+    const sharedState = typeof stateOrFn === "function" ? null : stateOrFn;
+    const sharedFingerprint = sharedState ? JSON.stringify(sharedState) : null;
     for (const m of this.windows.values()) {
       if (m.win.isDestroyed()) continue;
-      const state = typeof stateOrFn === "function" ? stateOrFn(m.windowId) : stateOrFn;
+      const state = sharedState ?? (stateOrFn as (windowId: number) => ShellState)(m.windowId);
+      const fingerprint = sharedFingerprint ?? JSON.stringify(state);
+      if (m.lastBroadcastFingerprint === fingerprint) continue;
+      m.lastBroadcastFingerprint = fingerprint;
+
       const sendOverlay = state.activeOverlay !== "none" || m.lastBroadcastOverlay !== "none";
       m.lastBroadcastOverlay = state.activeOverlay;
       const cockpitOpen = Boolean(state.cockpitOpen);

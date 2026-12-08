@@ -60,6 +60,29 @@ function resolveSafeVendorFile(realRoot, urlPath) {
   }
 }
 
+function etagMatches(headerValue, etag) {
+  if (typeof headerValue !== "string" || !headerValue) return false;
+  const trimmed = headerValue.trim();
+  if (trimmed === "*") return true;
+  const weak = `W/${etag}`;
+  const parts = trimmed.split(",");
+  for (let i = 0; i < parts.length; i++) {
+    const tag = parts[i].trim();
+    if (tag === etag || tag === weak) return true;
+  }
+  return false;
+}
+
+function sendNotModified(res, etag) {
+  res.writeHead(304, {
+    ETag: etag,
+    "Cache-Control": "no-cache",
+    "Content-Security-Policy": STRICT_CSP,
+    "X-Content-Type-Options": "nosniff",
+  });
+  res.end();
+}
+
 function sendStatic(res, filePath, contentType) {
   const body = fs.readFileSync(filePath);
   res.writeHead(200, {
@@ -158,10 +181,21 @@ export async function createPreviewServer({
       return;
     }
     if (pathname === "/scene.json") {
-      sendJson(res, 200, {
-        ...scene.inspect(),
-        threeAdapterAvailable: Boolean(resolvedThreeDir),
+      const etag = `"rev-${scene.revision}"`;
+      if (etagMatches(req.headers["if-none-match"], etag)) {
+        sendNotModified(res, etag);
+        return;
+      }
+      const body = scene.getJsonBuffer(Boolean(resolvedThreeDir));
+      res.writeHead(200, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Content-Length": body.byteLength,
+        ETag: etag,
+        "Cache-Control": "no-cache",
+        "Content-Security-Policy": STRICT_CSP,
+        "X-Content-Type-Options": "nosniff",
       });
+      res.end(method === "HEAD" ? undefined : body);
       return;
     }
     if (pathname === "/scene.glb") {
@@ -169,20 +203,26 @@ export async function createPreviewServer({
         res.writeHead(204, {
           "Content-Security-Policy": STRICT_CSP,
           "X-Content-Type-Options": "nosniff",
-          "Cache-Control": "no-store",
+          "Cache-Control": "no-cache",
         });
         res.end();
+        return;
+      }
+      const etag = `"rev-${scene.revision}"`;
+      if (etagMatches(req.headers["if-none-match"], etag)) {
+        sendNotModified(res, etag);
         return;
       }
       const glb = exportGlb(scene);
       res.writeHead(200, {
         "Content-Type": "model/gltf-binary",
         "Content-Length": glb.byteLength,
+        ETag: etag,
+        "Cache-Control": "no-cache",
         "Content-Security-Policy": STRICT_CSP,
         "X-Content-Type-Options": "nosniff",
-        "Cache-Control": "no-store",
       });
-      res.end(glb);
+      res.end(method === "HEAD" ? undefined : glb);
       return;
     }
     if (pathname === "/events") {

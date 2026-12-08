@@ -4,10 +4,11 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, stat, truncate, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { loadEsbuild } from "../../scripts/build.mjs";
 import { ControlRpcError, ControlServer } from "../../dist/lib/control-server.mjs";
 import { HISTORY_MAX_ENTRIES, ShellPersistence } from "../../dist/lib/persistence.mjs";
 import { SHELL_TOPBAR_HEIGHT } from "../../dist/lib/types.mjs";
@@ -27,16 +28,6 @@ function makeRng(seed) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-async function loadEsbuild() {
-  for (const p of [
-    resolve(pkgRoot, "..", "cairn", "node_modules", "esbuild", "lib", "main.js"),
-    resolve(pkgRoot, "node_modules", "esbuild", "lib", "main.js"),
-  ]) {
-    if (existsSync(p)) return await import(pathToFileURL(p).href);
-  }
-  return await import("esbuild");
 }
 
 afterEach(async () => {
@@ -313,7 +304,7 @@ test("Microtask state coalescing, hidden-overlay IPC skip, bounds cache, and foc
 
   let overlay = "none";
   const makeState = () => ({
-    version: "1.9.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+    version: "2.0.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
     activeSpaceId: "default", activeTabId: "t1", activeOverlay: overlay, windowMaximized: false, fullscreen: false,
     canReopenClosedTab: false, spaces: [], tabs: [], downloads: [], bookmarks: [],
     findState: { active: false, text: "", activeMatchOrdinal: 0, matches: 0 },
@@ -340,10 +331,16 @@ test("Microtask state coalescing, hidden-overlay IPC skip, bounds cache, and foc
     queueMicrotask(() => { dirty = false; wm.broadcastState(makeState()); });
   };
   for (let i = 0; i < 10; i += 1) emitState();
-  await new Promise((r) => queueMicrotask(() => setTimeout(r, 10)));
+  await new Promise((r) => queueMicrotask(() => queueMicrotask(r)));
 
   assert.equal(topBar.sent.filter((m) => m.ch === "cairn:state").length, 1);
   assert.equal(managed.overlayView, null);
+
+  // Unchanged broadcastState must allocate 0 redundant IPC sends
+  const sendsBeforeDup = topBar.sent.length;
+  wm.broadcastState(makeState());
+  wm.broadcastState(makeState());
+  assert.equal(topBar.sent.length, sendsBeforeDup);
 
   // Verify focusOmnibox uses IPC channel instead of executeJavaScript
   wm.focusOmnibox();
@@ -375,7 +372,7 @@ test("Microtask state coalescing, hidden-overlay IPC skip, bounds cache, and foc
 
     const afterOverlaySends = managed.overlayView ? managed.overlayView.webContents.sent.length : 0;
     const deltaSends = afterOverlaySends - beforeOverlaySends;
-    if (prev === "none" && next === "none") assert.equal(deltaSends, 0);
+    if (prev === next) assert.equal(deltaSends, 0);
     else assert.equal(deltaSends, 1);
 
     if (prev !== "none" && next === "none") {
@@ -478,7 +475,7 @@ test("AI Cockpit lazy WebContentsView, split bounds, z-order, hidden IPC skip, a
   let wmRef;
   let overlay = "none";
   const makeState = () => ({
-    version: "1.9.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+    version: "2.0.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
     activeSpaceId: "default", activeTabId: "t1", activeOverlay: overlay, windowMaximized: false, fullscreen: false,
     cockpitOpen: wmRef ? wmRef.isCockpitOpen() : false,
     canReopenClosedTab: false, spaces: [], tabs: [], downloads: [], bookmarks: [],
@@ -673,10 +670,11 @@ test("shell-app cairn:cockpitQuery isolates tabs per window and aborts in-flight
           constructor(opts) { globalThis.__cockpitIpcLog.wmOpts = opts; }
           getActiveWindowId() { return 1; }
           ensureActiveWindow() { return { windowId: 1 }; }
+          getWindow(id) { return globalThis.__cockpitIpcLog.closedWindows.has(id) ? undefined : { windowId: id }; }
           isWindowMaximized() { return false; }
           isWindowFullscreen() { return false; }
           isCockpitOpen() { return true; }
-          getWindowIdForWebContents(wc) { return wc?.windowId; }
+          getWindowIdForWebContents(wc) { return wc?.closed ? undefined : wc?.windowId; }
           broadcastState() {}
         }
       `,
@@ -754,17 +752,39 @@ test("shell-app cairn:cockpitQuery isolates tabs per window and aborts in-flight
     runnerPath,
     `
       import assert from "node:assert/strict";
-      globalThis.__cockpitIpcLog = { handlers: new Map(), wmOpts: null };
+      let resolveHandlersReady;
+      const handlersReady = new Promise((r) => { resolveHandlersReady = r; });
+      const handlers = new Map();
+      const origSet = handlers.set.bind(handlers);
+      handlers.set = (k, v) => {
+        const res = origSet(k, v);
+        if (k === "cairn:cockpitQuery") resolveHandlersReady();
+        return res;
+      };
+      globalThis.__cockpitIpcLog = { handlers, wmOpts: null, closedWindows: new Set() };
       const fetchCalls = [];
+      let fetchWaiter = null;
+      const waitForFetchCount = (targetCount) => {
+        if (fetchCalls.length >= targetCount) return Promise.resolve();
+        return new Promise((resolve) => {
+          fetchWaiter = () => {
+            if (fetchCalls.length >= targetCount) {
+              fetchWaiter = null;
+              resolve();
+            }
+          };
+        });
+      };
       globalThis.fetch = async (_url, init) => {
         fetchCalls.push({ body: JSON.parse(String(init.body)), signal: init.signal });
+        fetchWaiter?.();
         return await new Promise((_resolve, reject) => {
           init.signal.addEventListener("abort", () => reject(init.signal.reason ?? new DOMException("Aborted", "AbortError")), { once: true });
         });
       };
 
       await import(${JSON.stringify(pathToFileURL(outFile).href)});
-      await new Promise((r) => setTimeout(r, 30));
+      await handlersReady;
 
       const cockpitQuery = globalThis.__cockpitIpcLog.handlers.get("cairn:cockpitQuery");
       assert.equal(typeof cockpitQuery, "function");
@@ -786,15 +806,35 @@ test("shell-app cairn:cockpitQuery isolates tabs per window and aborts in-flight
         { senderFrame: frame1, sender: { windowId: 1, mainFrame: frame1 } },
         { prompt: "summarize win1" },
       );
-      await new Promise((r) => setTimeout(r, 10));
+      await waitForFetchCount(1);
       assert.equal(fetchCalls.length, 1);
       assert.equal(fetchCalls[0].body.context.tabCount, 1);
       assert.equal(fetchCalls[0].body.context.origin, "https://win-a.example");
+      globalThis.__cockpitIpcLog.closedWindows.add(1);
       globalThis.__cockpitIpcLog.wmOpts.onWindowClosed(1);
       const abortedRes = await pendingWin1;
       assert.equal(abortedRes.ok, false);
-      assert.equal(abortedRes.error, "BRIDGE_ERROR");
+      assert.equal(abortedRes.error, "ABORTED");
       assert.equal(fetchCalls[0].signal.aborted, true);
+
+      // Stale/closed sender must fail closed with ABORTED and leak zero cross-window tabs
+      const staleSlashRes = await cockpitQuery(
+        { senderFrame: frame1, sender: { windowId: 1, closed: true, isDestroyed: () => true, mainFrame: frame1 } },
+        { prompt: "/tabs" },
+      );
+      assert.equal(staleSlashRes.ok, false);
+      assert.equal(staleSlashRes.error, "ABORTED");
+      assert.equal(staleSlashRes.reply.includes("Window B Secret"), false);
+      assert.equal(staleSlashRes.reply.includes("win-b.example"), false);
+      assert.equal(staleSlashRes.reply.includes("Window A Docs"), false);
+
+      const staleLlmRes = await cockpitQuery(
+        { senderFrame: frame1, sender: { windowId: 1, mainFrame: frame1 } },
+        { prompt: "leak tabs?" },
+      );
+      assert.equal(staleLlmRes.ok, false);
+      assert.equal(staleLlmRes.error, "ABORTED");
+      assert.equal(fetchCalls.length, 1, "stale sender must not issue network fetch");
 
       // Verify before-quit aborts remaining in-flight cockpit requests across windows
       const frame2 = { url: "cairn-ui://shell/cockpit.html" };
@@ -802,13 +842,13 @@ test("shell-app cairn:cockpitQuery isolates tabs per window and aborts in-flight
         { senderFrame: frame2, sender: { windowId: 2, mainFrame: frame2 } },
         { prompt: "summarize win2" },
       );
-      await new Promise((r) => setTimeout(r, 10));
+      await waitForFetchCount(2);
       assert.equal(fetchCalls.length, 2);
       assert.equal(fetchCalls[1].body.context.origin, "https://win-b.example");
       globalThis.__cockpitIpcLog.app?.quit?.();
       const quitAbortedRes = await pendingWin2;
       assert.equal(quitAbortedRes.ok, false);
-      assert.equal(quitAbortedRes.error, "BRIDGE_ERROR");
+      assert.equal(quitAbortedRes.error, "ABORTED");
       assert.equal(fetchCalls[1].signal.aborted, true);
     `,
   );

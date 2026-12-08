@@ -1,11 +1,30 @@
 // Shared heuristic-v1 token estimator. The Linux snapshot budget and the
 // benchmark both use this module so their numbers stay comparable.
 
-const cjkPattern =
-  /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/u;
-const digitPattern = /[0-9]/;
-const asciiWordPattern = /[A-Za-z]/;
-const spacePattern = /\s/;
+function isSpaceCode(code: number): boolean {
+  if (code <= 127) return code === 32 || (code >= 9 && code <= 13);
+  return (
+    code === 0x00a0 ||
+    code === 0x1680 ||
+    (code >= 0x2000 && code <= 0x200a) ||
+    code === 0x2028 ||
+    code === 0x2029 ||
+    code === 0x202f ||
+    code === 0x205f ||
+    code === 0x3000 ||
+    code === 0xfeff
+  );
+}
+
+function isCjkCode(code: number): boolean {
+  return (
+    (code >= 0x4e00 && code <= 0x9fff) ||
+    (code >= 0x3040 && code <= 0x30ff) ||
+    (code >= 0x3400 && code <= 0x4dbf) ||
+    (code >= 0xac00 && code <= 0xd7af) ||
+    (code >= 0xf900 && code <= 0xfaff)
+  );
+}
 
 /**
  * English words: ceil(length/5); digit runs: ceil(length/3); whitespace runs:
@@ -13,33 +32,53 @@ const spacePattern = /\s/;
  * each. The total is rounded up.
  */
 export function estimateTokens(text: string): number {
-  const source = String(text ?? "");
+  const source = typeof text === "string" ? text : String(text ?? "");
+  const len = source.length;
   let total = 0;
   let index = 0;
-  while (index < source.length) {
-    const char = source[index];
-    if (spacePattern.test(char)) {
-      while (index < source.length && spacePattern.test(source[index])) index++;
+  while (index < len) {
+    const code = source.charCodeAt(index);
+    if (isSpaceCode(code)) {
+      index++;
+      while (index < len && isSpaceCode(source.charCodeAt(index))) index++;
       total += 1;
       continue;
     }
-    if (digitPattern.test(char)) {
+    if (code >= 48 && code <= 57) {
       const start = index;
-      while (index < source.length && digitPattern.test(source[index])) index++;
+      index++;
+      while (index < len) {
+        const c = source.charCodeAt(index);
+        if (c < 48 || c > 57) break;
+        index++;
+      }
       total += Math.ceil((index - start) / 3);
       continue;
     }
-    if (asciiWordPattern.test(char)) {
+    if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122)) {
       const start = index;
-      while (index < source.length && asciiWordPattern.test(source[index]))
+      index++;
+      while (index < len) {
+        const c = source.charCodeAt(index);
+        if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122))) break;
         index++;
+      }
       total += Math.ceil((index - start) / 5);
       continue;
     }
-    const code = source.codePointAt(index) as number;
-    const width = code > 0xffff ? 2 : 1;
-    if (code > 127) total += cjkPattern.test(char) ? 1.3 : 2;
-    else total += 1;
+    if (code <= 127) {
+      total += 1;
+      index++;
+      continue;
+    }
+    const width =
+      code >= 0xd800 &&
+      code <= 0xdbff &&
+      index + 1 < len &&
+      (source.charCodeAt(index + 1) & 0xfc00) === 0xdc00
+        ? 2
+        : 1;
+    total += isCjkCode(code) ? 1.3 : 2;
     index += width;
   }
   return Math.ceil(total);
@@ -47,7 +86,22 @@ export function estimateTokens(text: string): number {
 
 /** Truncate a display name and show how many characters were removed. */
 export function truncateSnapshotName(name: string, limit: number): string {
-  const chars = [...name];
-  if (chars.length <= limit) return name;
-  return `${chars.slice(0, limit).join("")}…(+${chars.length - limit})`;
+  if (name.length <= limit) return name;
+  let count = 0;
+  let cutIndex = 0;
+  for (let i = 0; i < name.length;) {
+    const code = name.charCodeAt(i);
+    const width =
+      code >= 0xd800 &&
+      code <= 0xdbff &&
+      i + 1 < name.length &&
+      (name.charCodeAt(i + 1) & 0xfc00) === 0xdc00
+        ? 2
+        : 1;
+    if (count === limit) cutIndex = i;
+    count++;
+    i += width;
+  }
+  if (count <= limit) return name;
+  return `${name.slice(0, cutIndex)}…(+${count - limit})`;
 }

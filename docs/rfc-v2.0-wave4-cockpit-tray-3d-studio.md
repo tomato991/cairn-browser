@@ -50,12 +50,12 @@ Wave 4 delivers three strictly decoupled P2 capabilities (`P2-1`, `P2-2`, `P2-4`
 
 ### 3.1 Origin, CSP & Loopback-Only Bridge
 
-- Loaded strictly at `COCKPIT_URL = "cairn-ui://shell/cockpit.html"` inside `UI_PARTITION = "cairn-internal-ui"` (`sandbox: true, contextIsolation: true, nodeIntegration: false`).
+- Loaded strictly at `COCKPIT_URL = "cairn-ui://shell/cockpit.html"` inside `UI_PARTITION = "cairn-internal-ui"` (`src/main/window-manager.ts`; unit test stubs in `src/main/*.test.mjs` mock `UI_PARTITION` as `"persist:cairn-ui"`) with `sandbox: true, contextIsolation: true, nodeIntegration: false`.
 - `INTERNAL_UI_CSP` tightened with `connect-src 'none'`; `INTERNAL_UI_HTML_ALLOWLIST` enumerates `topbar.html`, `overlay.html`, `pages.html`, `cockpit.html`.
 - `src/main/cockpit-bridge.ts` (main process only):
   - `validateLoopbackEndpoint(raw)` permits only `http:`/`https:`, rejects embedded credentials (`user:pass@`), and requires hostname in `{"127.0.0.1", "localhost", "[::1]", "::1"}`.
   - **Offline Local Mode** (default when `CAIRN_COCKPIT_ENDPOINT` unset): deterministic built-in commands (`/help`, `/status`, `/tabs`, `/spaces`, `/theme <name>`) with zero network calls.
-  - **Loopback Bridge Mode** (valid loopback `CAIRN_COCKPIT_ENDPOINT`): Node 22 `fetch` with `redirect: "error"` (blocks 302 SSRF), `AbortSignal.timeout(15_000)`, `256 KiB` response cap, forwarding only user prompt + sanitized `{ title, origin }` (`sanitizeOriginForLog`) — never cookies, query strings, or auth headers.
+  - **Loopback Bridge Mode** (valid loopback `CAIRN_COCKPIT_ENDPOINT`): Node 22 `fetch` with `redirect: "error"` (blocks 302 SSRF), `AbortSignal.timeout(15_000)`, `256 KiB` response cap, forwarding only user prompt + sanitized `{ title, origin, tabCount, spaceCount }` (`sanitizeTabOrigin` / `sanitizeOriginForLog`) — never cookies, query strings, or auth headers.
   - **Fail-Closed Blocked Mode** (invalid/non-loopback endpoint): zero network I/O, structured refusal status.
 
 ### 3.2 Lazy View, Split Layout & Theme Parity
@@ -64,7 +64,7 @@ Wave 4 delivers three strictly decoupled P2 capabilities (`P2-1`, `P2-2`, `P2-4`
 - `ensureCockpitView(m)` allocates the `WebContentsView` lazily on first open (`0` idle RAM/IPC overhead when closed).
 - When `cockpitOpen && !fullscreen`: `cockpitW = Math.min(cockpitWidth, Math.floor(winW * 0.45))`; `mountedTabView` occupies `width = winW - cockpitW` and `cockpitView` occupies `{ x: winW - cockpitW, y: topOffset, width: cockpitW, height: bodyH }`; `overlayView` stays topmost; `find` overlay height stays `Math.min(96, bodyH)`.
 - `broadcastState` skips sending `"cairn:state"` to hidden `cockpitView`; `applyTheme` updates `cockpitView` background color; closing cockpit restores focus to `mountedTabView`.
-- Toggle via Topbar `#cockpit-toggle` button (inline crisp SVG, no emojis) or `Ctrl+Shift+A`; styled with `themes.css` across all 6 themes (`paper`, `obsidian`, `nord`, `solarized`, `matcha`, `rose`) with visible focus rings and `textContent`-only rendering (zero `innerHTML`).
+- Toggle via Topbar `#cockpit-toggle` button (inline crisp SVG, no emojis) or `Ctrl+Shift+A`; styled with `themes.css` across all 6 themes (`dark`, `light`, `aurora`, `amber`, `crimson`, `paper`; `cockpit-bridge.ts` `THEME_ALIASES` maps `obsidian -> dark`, `alabaster -> light`, `sandstone -> paper`, `noir-gold -> amber`, `velvet-rose -> crimson`) with visible focus rings and `textContent`-only rendering (zero `innerHTML`).
 
 ---
 

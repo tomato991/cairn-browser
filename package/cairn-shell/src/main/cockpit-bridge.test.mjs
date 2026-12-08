@@ -256,7 +256,7 @@ test("CockpitBridge loopback mode enforces redirect:error, sanitizes context, pa
   };
   const rNetErr = await bridge.query({ prompt: "Redirect attempted" }, ctx);
   assert.equal(rNetErr.ok, false);
-  assert.equal(rNetErr.error, "BRIDGE_ERROR");
+  assert.equal(rNetErr.error, "NETWORK");
   assert.match(rNetErr.reply, /redirect mode is error/);
 });
 
@@ -383,7 +383,7 @@ test("CockpitBridge supports Ollama /api/chat, /api/generate, non-streaming text
   modeDelay = true;
   const timeoutRes = await bridge.query({ prompt: "slow" }, ctx);
   assert.equal(timeoutRes.ok, false);
-  assert.equal(timeoutRes.error, "BRIDGE_ERROR");
+  assert.equal(timeoutRes.error, "TIMEOUT");
   assert.match(timeoutRes.reply, /timeout|abort/i);
 });
 
@@ -427,14 +427,14 @@ test("CockpitBridge enforces per-window in-flight cancellation via superseding q
 
   const w1FirstRes = await w1First;
   assert.equal(w1FirstRes.ok, false);
-  assert.equal(w1FirstRes.error, "BRIDGE_ERROR");
+  assert.equal(w1FirstRes.error, "ABORTED");
 
   // abortWindow(2) aborts window 2
   bridge.abortWindow(2);
   assert.equal(pending[1].signal.aborted, true);
   const w2FirstRes = await w2First;
   assert.equal(w2FirstRes.ok, false);
-  assert.equal(w2FirstRes.error, "BRIDGE_ERROR");
+  assert.equal(w2FirstRes.error, "ABORTED");
 
   // abortAll() aborts all active requests across windows
   const w3 = bridge.query({ prompt: "wait:w3", windowId: 3 }, { windowId: 3, tabCount: 1, spaceCount: 1 });
@@ -501,4 +501,166 @@ test("CockpitBridge redacts endpoint query/hash in getStatus, handles case-insen
   assert.match(spacesRes.reply, /TaskSpaces \(25\):/);
   assert.match(spacesRes.reply, /\.\.\.and 5 more/);
   assert.equal(spacesRes.reply.includes("Space 21"), false);
+});
+
+test("CockpitBridge hardens slash+@ endpoints, timeoutMs clamping, untrusted req.windowId, concurrent global keys, and HTTP-200 error payloads", async () => {
+  for (const malformed of [
+    "http:///@127.0.0.1:8080",
+    "http:/\\@127.0.0.1:8080",
+    "https://///user@localhost:8443",
+    "http://127.0.0.1:8080\t/api",
+  ]) {
+    const res = validateLoopbackEndpoint(malformed);
+    assert.equal(res.valid, false, `must reject ${malformed}`);
+  }
+
+  // Invalid timeoutMs (NaN, <=0) must clamp safely without throwing or leaking inFlight
+  const badTimeoutBridge = new CockpitBridge({
+    endpoint: "http://127.0.0.1:11434/api/chat",
+    timeoutMs: Number.NaN,
+    fetchFn: async () => new Response(JSON.stringify({ choices: [{ text: "Legacy completion" }] }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    }),
+  });
+  const legacyRes = await badTimeoutBridge.query({ prompt: "legacy" }, { tabCount: 1, spaceCount: 1 });
+  assert.equal(legacyRes.ok, true);
+  assert.equal(legacyRes.reply, "Legacy completion");
+
+  // HTTP 200 structured { error } payloads must surface as ok:false ENDPOINT_ERROR
+  for (const errBody of [
+    { error: { message: "Model not loaded" } },
+    { error: "Rate limited" },
+  ]) {
+    const errBridge = new CockpitBridge({
+      endpoint: "http://127.0.0.1:11434/api/chat",
+      fetchFn: async () => new Response(JSON.stringify(errBody), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    });
+    const res = await errBridge.query({ prompt: "test" }, { tabCount: 1, spaceCount: 1 });
+    assert.equal(res.ok, false);
+    assert.equal(res.error, "ENDPOINT_ERROR");
+  }
+
+  // Whitespace/control-only url falls back to origin
+  const originBridge = new CockpitBridge({ env: {} });
+  const originStatus = await originBridge.query(
+    { prompt: "/status" },
+    { url: "  \r\n\t\x07 ", origin: "https://user:pw@docs.example.com:8443/a?token=1", tabCount: 1, spaceCount: 1 },
+  );
+  assert.match(originStatus.reply, /Active Origin: https:\/\/docs\.example\.com:8443/);
+
+  // Untrusted req.windowId must not cancel window 1, and concurrent global queries must not cancel each other
+  const signals = [];
+  const resolvers = [];
+  const concurrentBridge = new CockpitBridge({
+    endpoint: "http://127.0.0.1:11434/api/chat",
+    timeoutMs: 5000,
+    fetchFn: async (_url, init) => {
+      signals.push(init.signal);
+      return await new Promise((resolve) => {
+        resolvers.push(resolve);
+      });
+    },
+  });
+  const w1 = concurrentBridge.query({ prompt: "w1" }, { windowId: 1, tabCount: 1, spaceCount: 1 });
+  const spoofed = concurrentBridge.query({ prompt: "spoof", windowId: 1 }, { tabCount: 1, spaceCount: 1 });
+  const g2 = concurrentBridge.query({ prompt: "g2" }, { tabCount: 1, spaceCount: 1 });
+  await Promise.resolve();
+  assert.equal(signals.length, 3);
+  assert.equal(signals[0].aborted, false, "spoofed req.windowId must not abort window 1");
+  assert.equal(signals[1].aborted, false, "second global query must not abort first global query");
+  assert.equal(signals[2].aborted, false);
+  for (const r of resolvers) {
+    r(new Response(JSON.stringify({ reply: "ok" }), { status: 200, headers: { "content-type": "application/json" } }));
+  }
+  const [rW1, rSpoof, rG2] = await Promise.all([w1, spoofed, g2]);
+  assert.equal(rW1.ok && rSpoof.ok && rG2.ok, true);
+});
+
+test("CockpitBridge clamps invalid maxResponseBytes, catches primitive errors, and strips ANSI/control characters", async () => {
+  // Invalid maxResponseBytes (NaN, Infinity, 0, -1, 0.5) must clamp to MAX_RESPONSE_BYTES
+  for (const badCap of [Number.NaN, Number.POSITIVE_INFINITY, 0, -1, 0.5]) {
+    const capBridge = new CockpitBridge({
+      endpoint: "http://127.0.0.1:11434/api/chat",
+      maxResponseBytes: badCap,
+      fetchFn: async () => new Response(JSON.stringify({ reply: "ok" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    });
+    const okRes = await capBridge.query({ prompt: "cap-check" }, { tabCount: 1, spaceCount: 1 });
+    assert.equal(okRes.ok, true, `invalid maxResponseBytes=${String(badCap)} should fall back safely`);
+    assert.equal(okRes.reply, "ok");
+  }
+
+  const overCapBridge = new CockpitBridge({
+    endpoint: "http://127.0.0.1:11434/api/chat",
+    maxResponseBytes: -10,
+    fetchFn: async () => new Response("A".repeat(MAX_RESPONSE_BYTES + 1), { status: 200 }),
+  });
+  const tooLarge = await overCapBridge.query({ prompt: "over" }, { tabCount: 1, spaceCount: 1 });
+  assert.equal(tooLarge.ok, false);
+  assert.equal(tooLarge.error, "RESPONSE_TOO_LARGE");
+  assert.equal(tooLarge.reply, "Loopback response exceeded 256 KiB cap.");
+
+  // Primitive truthy errors ({"error": 500}, {"error": true}) must surface as ENDPOINT_ERROR
+  for (const errPayload of [{ error: 500 }, { error: true }]) {
+    const primErrBridge = new CockpitBridge({
+      endpoint: "http://127.0.0.1:11434/api/chat",
+      fetchFn: async () => new Response(JSON.stringify(errPayload), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    });
+    const res = await primErrBridge.query({ prompt: "err" }, { tabCount: 1, spaceCount: 1 });
+    assert.equal(res.ok, false);
+    assert.equal(res.error, "ENDPOINT_ERROR");
+  }
+
+  // Falsy/empty error values must not trigger ENDPOINT_ERROR
+  for (const okPayload of [{ error: false, reply: "ok-false" }, { error: "   ", reply: "ok-blank" }]) {
+    const okBridge = new CockpitBridge({
+      endpoint: "http://127.0.0.1:11434/api/chat",
+      fetchFn: async () => new Response(JSON.stringify(okPayload), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    });
+    const res = await okBridge.query({ prompt: "ok" }, { tabCount: 1, spaceCount: 1 });
+    assert.equal(res.ok, true);
+    assert.equal(res.reply, okPayload.reply);
+  }
+
+  // ANSI escape \x1b and all C0/DEL control chars must be stripped from sanitized text fields
+  let sentBody = "";
+  const ansiBridge = new CockpitBridge({
+    endpoint: "http://127.0.0.1:11434/api/chat",
+    fetchFn: async (_url, init) => {
+      sentBody = String(init.body);
+      return new Response(JSON.stringify({ reply: "clean" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+  const ansiTabs = await ansiBridge.query(
+    { prompt: "/tabs" },
+    {
+      tabCount: 1,
+      spaceCount: 1,
+      tabs: [{ title: "\x1b[31mRed\x07\x7fTitle\x1b[0m", url: "https://example.com", active: true }],
+    },
+  );
+  assert.equal(/[\x00-\x1f\x7f]/.test(ansiTabs.reply.replace(/\n/g, "")), false);
+  assert.match(ansiTabs.reply, /\[31mRed Title/);
+
+  await ansiBridge.query(
+    { prompt: "summarize" },
+    { title: "Doc\x1b[32mTitle\x7fHere", url: "https://example.com", tabCount: 1, spaceCount: 1 },
+  );
+  const parsedSent = JSON.parse(sentBody);
+  assert.equal(/[\x00-\x1f\x7f]/.test(parsedSent.context.title), false);
 });

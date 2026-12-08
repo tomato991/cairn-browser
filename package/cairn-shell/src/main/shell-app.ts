@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -16,8 +16,9 @@ import * as T from "./types.js";
 import * as windowManagerModule from "./window-manager.js";
 import { UI_PARTITION, WindowManager } from "./window-manager.js";
 
-const SHELL_VERSION = process.env.CAIRN_VERSION?.trim() || "1.9.0";
+const SHELL_VERSION = process.env.CAIRN_VERSION?.trim() || "2.0.0";
 const QUIT_FLUSH_CAP_MS = 500;
+const COCKPIT_FRAME_URL = "cairn-ui://shell/cockpit.html";
 const INTERNAL_UI_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'";
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8",
@@ -46,6 +47,17 @@ function resolveHomeUrl(appPath: string): string {
 
 function registerInternalUiProtocol(uiDir: string): void {
   const resolvedRoot = resolve(uiDir);
+  let realRoot: string | null = null;
+  const getRealRoot = () => {
+    if (realRoot !== null) return realRoot;
+    if (!existsSync(resolvedRoot)) return null;
+    try {
+      realRoot = realpathSync(resolvedRoot);
+    } catch {
+      return null;
+    }
+    return realRoot;
+  };
   const cache = new Map<string, { buf: Uint8Array; mime: string }>();
   const hdr = (mime: string) => ({ "Content-Type": mime, "Content-Security-Policy": INTERNAL_UI_CSP });
   session.fromPartition(UI_PARTITION).protocol.handle("cairn-ui", async (request) => {
@@ -61,11 +73,28 @@ function registerInternalUiProtocol(uiDir: string): void {
     const cached = cache.get(rawPath);
     if (cached) return new Response(cached.buf as BodyInit, { status: 200, headers: hdr(cached.mime) });
     if (existsSync(targetFile)) {
+      const rootReal = getRealRoot();
       let isFile = false;
-      try { isFile = statSync(targetFile).isFile(); } catch { isFile = false; }
-      if (!isFile) return new Response("Forbidden", { status: 403 });
-      const buf = new Uint8Array(await readFile(targetFile));
-      const mime = MIME_TYPES[extname(targetFile).toLowerCase()] ?? "application/octet-stream";
+      let realTarget = targetFile;
+      try {
+        isFile = statSync(targetFile).isFile();
+        realTarget = realpathSync(targetFile);
+      } catch {
+        isFile = false;
+      }
+      if (!isFile || !rootReal || !realTarget.startsWith(`${rootReal}${sep}`)) {
+        return new Response("Forbidden", { status: 403 });
+      }
+      let buf: Uint8Array;
+      try {
+        buf = new Uint8Array(await readFile(realTarget));
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException | undefined)?.code;
+        return code === "EACCES" || code === "EPERM"
+          ? new Response("Forbidden", { status: 403 })
+          : new Response("Not found", { status: 404 });
+      }
+      const mime = MIME_TYPES[extname(realTarget).toLowerCase()] ?? "application/octet-stream";
       cache.set(rawPath, { buf, mime });
       return new Response(buf as BodyInit, { status: 200, headers: hdr(mime) });
     }
@@ -120,6 +149,7 @@ async function bootstrap(): Promise<void> {
     installSessionSecurity(session.defaultSession);
   }
   installSessionSecurity(session.fromPartition(UI_PARTITION), { isInternalUi: true });
+  const uiSession = session.fromPartition(UI_PARTITION);
   const appPath = app.getAppPath();
   const homeUrl = resolveHomeUrl(appPath);
   const stateDir = resolveStateDir();
@@ -176,7 +206,10 @@ async function bootstrap(): Promise<void> {
     },
     onWindowStateChanged: emitState,
     onWindowBoundsChanged: () => tabManager.scheduleSessionSave(),
-    onWindowFocused: (id) => tabManager.handleWindowFocused(id),
+    onWindowFocused: (id) => {
+      keepAlive.onWindowOpened();
+      tabManager.handleWindowFocused(id);
+    },
     onUiKeyEvent: (input, ev, wc) => tabManager.handleKeyboardShortcut(input, ev, wc),
   });
   tabManager = new TabViewManager({
@@ -206,16 +239,27 @@ async function bootstrap(): Promise<void> {
     const resolveIcon = (windowManagerModule as { resolveWindowIconPath?: (p: string) => string | undefined }).resolveWindowIconPath;
     const iconPath = resolveIcon?.(appPath);
     if (electronMod.Tray && electronMod.Menu && electronMod.nativeImage) {
-      trayController = new ShellTrayController({
-        Tray: electronMod.Tray,
-        Menu: electronMod.Menu,
-        nativeImage: electronMod.nativeImage,
-        iconPath,
-        stateMachine: keepAlive,
-        onShowOrReopen: showOrReopenWindow,
-        onNewWindow: openNewWindowFromTray,
-        onQuit: () => app.quit(),
-      });
+      try {
+        trayController = new ShellTrayController({
+          Tray: electronMod.Tray,
+          Menu: electronMod.Menu,
+          nativeImage: electronMod.nativeImage,
+          iconPath,
+          stateMachine: keepAlive,
+          onShowOrReopen: showOrReopenWindow,
+          onNewWindow: openNewWindowFromTray,
+          onQuit: () => app.quit(),
+        });
+        if (!trayController.isActive()) {
+          trayController = null;
+          keepAlive.disable();
+        }
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        console.warn(`[cairn-shell] tray disabled: failed to initialize tray (${detail})`);
+        trayController = null;
+        keepAlive.disable();
+      }
     } else {
       keepAlive.disable();
     }
@@ -234,11 +278,24 @@ async function bootstrap(): Promise<void> {
   };
   nativeTheme.on("updated", () => { if (themeChoice === "system") applyTheme("system", resolveThemeChoice("system"), false); });
 
+  const isSenderWindowAlive = (sender: Electron.WebContents | undefined, winId: number | undefined): boolean => {
+    if (sender && typeof sender.isDestroyed === "function" && sender.isDestroyed()) return false;
+    if (winId === undefined) return false;
+    const wmAny = windowManager as unknown as { getWindow?: (id: number) => unknown };
+    if (typeof wmAny.getWindow === "function" && !wmAny.getWindow(winId)) return false;
+    if (sender && windowManager.getWindowIdForWebContents(sender) !== winId) return false;
+    return true;
+  };
+
   const strOpt = (v: unknown) => (typeof v === "string" ? v : undefined);
-  const UI_IPC: Record<string, (args: Record<string, unknown>, senderWindowId?: number) => unknown> = {
+  const UI_IPC: Record<string, (args: Record<string, unknown>, senderWindowId?: number, sender?: Electron.WebContents) => unknown> = {
     "cairn:getState": (_a, winId) => getShellState(winId),
     "cairn:newTab": (a, winId) => ({ tabId: tabManager.newTabFromUi(strOpt(a.url), strOpt(a.spaceId), winId).tabId }),
-    "cairn:newWindow": (a) => { const t = tabManager.newWindowFromUi(strOpt(a.url)); return { tabId: t.tabId, windowId: t.windowId }; },
+    "cairn:newWindow": (a) => {
+      const t = tabManager.newWindowFromUi(strOpt(a.url));
+      keepAlive.onWindowOpened();
+      return { tabId: t.tabId, windowId: t.windowId };
+    },
     "cairn:newIsolatedSpace": (_a, winId) => ({ spaceId: tabManager.newIsolatedSpace(winId).spaceId }),
     "cairn:closeTab": (a) => tabManager.closeTab({ tabId: String(a.tabId ?? "") }, true),
     "cairn:activateTab": (a) => tabManager.activateTab({ tabId: String(a.tabId ?? "") }, true),
@@ -251,7 +308,13 @@ async function bootstrap(): Promise<void> {
     "cairn:openHome": (a, winId) => tabManager.openHome(strOpt(a.view), winId),
     "cairn:openOverlay": (a, winId) => { tabManager.openOverlay((a.kind as T.OverlayKind) ?? "none", a.anchor as T.OverlayAnchor | undefined, winId); return true; },
     "cairn:closeOverlay": (_a, winId) => { tabManager.closeOverlay(winId); return true; },
-    "cairn:setTheme": (a) => { const c = T.isThemeChoice(a.theme) ? a.theme : "system"; return applyTheme(c, resolveThemeChoice(c), true); },
+    "cairn:setTheme": (a, winId, sender) => {
+      if (!isSenderWindowAlive(sender, winId)) {
+        return { applied: false as const, elapsedMs: 0 };
+      }
+      const c = T.isThemeChoice(a.theme) ? a.theme : "system";
+      return applyTheme(c, resolveThemeChoice(c), true);
+    },
     "cairn:setZoom": (a, winId) => tabManager.setZoom((a.action as T.ZoomAction) ?? "reset", winId),
     "cairn:toggleFullscreen": (_a, winId) => windowManager.toggleFullscreen(winId),
     "cairn:findInPage": (a, winId) => { tabManager.findInPage(String(a.text ?? ""), a.opts as T.FindOptions | undefined, winId); return true; },
@@ -281,9 +344,12 @@ async function bootstrap(): Promise<void> {
     "cairn:windowAction": (a, winId) => { windowManager.windowAction((a.action as T.WindowAction) ?? "minimize", winId); return true; },
     "cairn:toggleCockpit": (a, winId) => windowManager.toggleCockpit(winId, typeof a.open === "boolean" ? a.open : undefined),
     "cairn:cockpitStatus": () => cockpitBridge.getStatus(),
-    "cairn:cockpitQuery": async (a, winId) => {
+    "cairn:cockpitQuery": async (a, winId, sender) => {
+      if (!isSenderWindowAlive(sender, winId)) {
+        return { ok: false, mode: cockpitBridge.getStatus().mode, reply: "Window closed.", error: "ABORTED" };
+      }
       const activeTab = tabManager.getActiveTab(winId);
-      const tabs = tabManager.getTabsSummary(winId).filter((t) => winId === undefined || t.windowId === winId);
+      const tabs = tabManager.getTabsSummary(winId).filter((t) => t.windowId === winId);
       const spaces = tabManager.getSpacesSummary();
       const activeSpace = spaces.find((s) => s.spaceId === tabManager.getActiveSpaceId(winId)) ?? spaces[0];
       const res = await cockpitBridge.query(
@@ -301,7 +367,7 @@ async function bootstrap(): Promise<void> {
           spaces: spaces.map((s) => ({ name: s.name, isolation: s.isolation, status: s.status, tabCount: s.tabCount })),
         },
       );
-      if (res.ok && res.action?.type === "setTheme" && T.isThemeChoice(res.action.theme)) {
+      if (res.ok && res.action?.type === "setTheme" && T.isThemeChoice(res.action.theme) && isSenderWindowAlive(sender, winId)) {
         applyTheme(res.action.theme, resolveThemeChoice(res.action.theme), true);
       }
       return res;
@@ -311,11 +377,16 @@ async function bootstrap(): Promise<void> {
     ipcMain.handle(ch, async (event, args: Record<string, unknown> = {}) => {
       const url = event.senderFrame?.url ?? "";
       const frameAllowed = !event.senderFrame || event.senderFrame === event.sender?.mainFrame;
-      if (!frameAllowed || !isInternalUiNavigationAllowed(url)) {
+      const senderSession = (event.sender as { session?: unknown } | undefined)?.session;
+      const sessionAllowed = senderSession === undefined || senderSession === uiSession;
+      if (!frameAllowed || !sessionAllowed || !isInternalUiNavigationAllowed(url)) {
         throw new Error(`Unauthorized IPC sender: ${url || "<unknown>"}`);
       }
+      if (ch === "cairn:cockpitQuery" && url !== COCKPIT_FRAME_URL) {
+        throw new Error(`Unauthorized IPC sender for ${ch}: ${url || "<unknown>"}`);
+      }
       const senderWindowId = windowManager.getWindowIdForWebContents(event.sender);
-      return await fn(args ?? {}, senderWindowId);
+      return await fn(args ?? {}, senderWindowId, event.sender);
     });
   }
 
@@ -345,6 +416,7 @@ async function bootstrap(): Promise<void> {
       tabManager.newTabFromUi(homeUrl, "default", mainWin.windowId);
     }
   }
+  keepAlive.onWindowOpened();
 }
 
 app.on("window-all-closed", () => {
