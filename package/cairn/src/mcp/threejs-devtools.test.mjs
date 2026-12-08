@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -753,4 +753,408 @@ test("threejs_devtools clips scrolled off-screen canvases safely and strips prot
   assert.equal(Object.hasOwn(protoRes, "constructor"), false);
   assert.equal(Object.hasOwn(protoRes, "prototype"), false);
   assert.equal({}.polluted, undefined);
+});
+
+test("threejs_devtools qa_audit passes on cairn-studio and detects GROUND_CLIP / BLANK_FRAME on external scenes", async () => {
+  // 1. cairn-studio qaAudit delegation + readOnly allowed
+  const studioSandbox = {
+    window: {
+      __cairnThreeDevTools: {
+        version: "2.2.0",
+        adapter: "cairn-studio",
+        detect: () => ({ detected: true, adapter: "cairn-studio" }),
+        qaAudit: () => ({
+          ok: true,
+          gpuRenderer: "ANGLE (NVIDIA GeForce RTX)",
+          isSoftwareRenderer: false,
+          canvasSize: [1280, 720],
+          luminance: {
+            meanLuma: 84.5,
+            p95: 198,
+            pctClippedGt245: 1.2,
+            isBlank: false,
+            leftRightBalance: 0.04,
+          },
+          nodes: [
+            {
+              uuid: "hero-1",
+              name: "hero-prism",
+              ndcMin: [-0.4, -0.5],
+              ndcMax: [0.4, 0.5],
+              minWorldY: 0,
+              edgeClipped: false,
+              hudOverlap: false,
+              groundClipped: false,
+            },
+          ],
+          issues: [],
+          passed: true,
+        }),
+      },
+    },
+    document: { querySelectorAll: () => [] },
+    setTimeout,
+    clearTimeout,
+  };
+  const { runtime: roStudio } = makeRuntimeForSandbox(studioSandbox, {
+    env: { EGO_MCP_READONLY: "1" },
+  });
+  const studioQa = parseUntrustedPayload(
+    await roStudio.call("threejs_devtools", { action: "qa_audit" }, {}),
+  );
+  assert.equal(studioQa.ok, true);
+  assert.equal(studioQa.passed, true);
+  assert.equal(studioQa.issues.length, 0);
+
+  // 2. External Three.js fallback: GROUND_CLIP + BLANK_FRAME detection with suggestedPatch
+  const identity16 = Float32Array.from([
+    1, 0, 0, 0,
+    0, 1, 0, 0,
+    0, 0, 1, 0,
+    0, 0, 0, 1,
+  ]);
+  const externalScene = {
+    uuid: "ext-scene",
+    name: "Scene",
+    type: "Scene",
+    visible: true,
+    children: [
+      {
+        uuid: "sunken-hero",
+        name: "SunkenHero",
+        type: "Mesh",
+        isMesh: true,
+        visible: true,
+        position: makeVec3(0, -1, 0),
+        scale: makeVec3(1, 1, 1),
+        geometry: {
+          boundingBox: {
+            min: { x: -0.2, y: -0.5, z: -0.2 },
+            max: { x: 0.2, y: 0.5, z: 0.2 },
+          },
+        },
+        matrixWorld: {
+          elements: Float32Array.from([
+            1, 0, 0, 0,
+            0, 1, 0, 0,
+            0, 0, 1, 0,
+            0, -1, 0, 1,
+          ]),
+        },
+        children: [],
+      },
+    ],
+  };
+  const externalCam = {
+    uuid: "ext-cam",
+    isCamera: true,
+    projectionMatrix: { elements: identity16 },
+    matrixWorldInverse: { elements: identity16 },
+  };
+  const blankPixels = new Uint8ClampedArray(16 * 16 * 4);
+  for (let i = 3; i < blankPixels.length; i += 4) blankPixels[i] = 255;
+  const mockCanvas = {
+    tagName: "CANVAS",
+    width: 64,
+    height: 64,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 64, height: 64 }),
+    getContext: (type) =>
+      type === "webgl2"
+        ? {
+            RENDERER: 0x1f01,
+            getExtension: () => null,
+            getParameter: () => "Google SwiftShader",
+          }
+        : null,
+  };
+  const extSandbox = {
+    window: {
+      __THREE_SCENE__: externalScene,
+      camera: externalCam,
+      THREE: { REVISION: "186" },
+    },
+    document: {
+      querySelectorAll: () => [mockCanvas],
+      createElement: () => ({
+        width: 16,
+        height: 16,
+        getContext: () => ({
+          drawImage() {},
+          getImageData: () => ({ data: blankPixels }),
+        }),
+      }),
+    },
+    setTimeout,
+    clearTimeout,
+  };
+  const { runtime: extRt } = makeRuntimeForSandbox(extSandbox);
+  const extQa = parseUntrustedPayload(
+    await extRt.call("threejs_devtools", { action: "qa_audit" }, {}),
+  );
+  assert.equal(extQa.ok, true);
+  assert.equal(extQa.isSoftwareRenderer, true);
+  assert.equal(extQa.luminance.isBlank, true);
+  assert.equal(extQa.passed, false);
+  const blankIssue = extQa.issues.find((i) => i.code === "BLANK_FRAME");
+  assert.ok(blankIssue);
+  assert.equal(blankIssue.severity, "error");
+  const groundIssue = extQa.issues.find((i) => i.code === "GROUND_CLIP");
+  assert.ok(groundIssue);
+  assert.equal(groundIssue.targetName, "SunkenHero");
+  assert.ok(groundIssue.suggestedPatch.deltaY > 1);
+  assert.equal(extQa.nodes[0].groundClipped, true);
+});
+
+test("threejs_devtools studio_action drives arena ops, enforces load_glb_path jail, and respects readOnly", async () => {
+  const studioCalls = [];
+  const studioSandbox = {
+    window: {
+      __cairnThreeDevTools: {
+        version: "2.2.0",
+        adapter: "cairn-studio",
+        detect: () => ({ detected: true, adapter: "cairn-studio" }),
+        studioAction: (req) => {
+          studioCalls.push(req);
+          return { ok: true, studioOp: req.studioOp, label: req.label ?? null };
+        },
+      },
+    },
+    document: { querySelectorAll: () => [] },
+    setTimeout,
+    clearTimeout,
+  };
+  const { runtime } = makeRuntimeForSandbox(studioSandbox);
+
+  for (const args of [
+    { action: "studio_action", studioOp: "set_layout", layout: "split-arena" },
+    {
+      action: "studio_action",
+      studioOp: "load_scene_preset",
+      preset: "urban-cyberpunk",
+    },
+    { action: "studio_action", studioOp: "deploy_battle" },
+    { action: "studio_action", studioOp: "seek_timeline", timeSec: 2.5 },
+    {
+      action: "studio_action",
+      studioOp: "set_timers",
+      leftSec: 1.2,
+      rightSec: 3.4,
+      leftLabel: "Three.js",
+      rightLabel: "Blender",
+    },
+    { action: "studio_action", studioOp: "get_status" },
+  ]) {
+    const res = parseUntrustedPayload(
+      await runtime.call("threejs_devtools", args, {}),
+    );
+    assert.equal(res.ok, true);
+    assert.equal(res.studioOp, args.studioOp);
+  }
+
+  // Valid load_glb_path from CAIRN_3D_EXPORT_ROOT converts .glb to base64
+  const exportRoot = await mkdtemp(join(testStateDir, "exports-"));
+  const glbBytes = Buffer.from("glTF\x02\x00\x00\x00\x14\x00\x00\x00", "latin1");
+  const validGlb = join(exportRoot, "raijin.glb");
+  await writeFile(validGlb, glbBytes);
+  const prevExportRoot = process.env.CAIRN_3D_EXPORT_ROOT;
+  process.env.CAIRN_3D_EXPORT_ROOT = exportRoot;
+  try {
+    const loaded = parseUntrustedPayload(
+      await runtime.call(
+        "threejs_devtools",
+        {
+          action: "studio_action",
+          studioOp: "load_glb_path",
+          glbPath: validGlb,
+          elapsedSec: 1.8,
+        },
+        {},
+      ),
+    );
+    assert.equal(loaded.ok, true);
+    assert.equal(loaded.studioOp, "load_glb_base64");
+    const lastCall = studioCalls.at(-1);
+    assert.equal(lastCall.studioOp, "load_glb_base64");
+    assert.equal(lastCall.glbBase64, glbBytes.toString("base64"));
+    assert.equal(lastCall.label, "raijin.glb");
+    assert.equal(lastCall.elapsedSec, 1.8);
+
+    // Reject traversal, outside path, wrong extension, and symlink escape
+    const outsideGlb = join("/tmp", `outside-${Date.now()}.glb`);
+    await writeFile(outsideGlb, glbBytes);
+    const badTxt = join(exportRoot, "bad.txt");
+    await writeFile(badTxt, "not-glb");
+    const linkGlb = join(exportRoot, "link.glb");
+    await symlink(outsideGlb, linkGlb);
+    try {
+      for (const badPath of [
+        join(exportRoot, "..", "escape.glb"),
+        outsideGlb,
+        badTxt,
+        linkGlb,
+      ]) {
+        const errRes = await runtime.call(
+          "threejs_devtools",
+          {
+            action: "studio_action",
+            studioOp: "load_glb_path",
+            glbPath: badPath,
+          },
+          {},
+        );
+        assert.equal(errRes.isError, true, badPath);
+        assert.match(errRes.text, /^\[EGO_INVALID_ARGUMENT\]/, badPath);
+      }
+    } finally {
+      await rm(outsideGlb, { force: true });
+    }
+  } finally {
+    if (prevExportRoot === undefined) {
+      delete process.env.CAIRN_3D_EXPORT_ROOT;
+    } else {
+      process.env.CAIRN_3D_EXPORT_ROOT = prevExportRoot;
+    }
+  }
+
+  // Read-only policy blocks studio_action
+  const { runtime: roRuntime } = makeRuntimeForSandbox(studioSandbox, {
+    env: { EGO_MCP_READONLY: "1" },
+  });
+  const denied = await roRuntime.call(
+    "threejs_devtools",
+    { action: "studio_action", studioOp: "deploy_battle" },
+    {},
+  );
+  assert.equal(denied.isError, true);
+  assert.match(denied.text, /^\[EGO_POLICY_DENIED\]/);
+});
+
+test("threejs_devtools record_video writes .webm inside runtimeStateDir, guards paths, blocks readOnly, and falls back without ffmpeg", async () => {
+  const fakeWebm = Buffer.from("1a45dfa3webm-mock-payload-bytes", "utf8");
+  const recCalls = [];
+  const recorderSandbox = {
+    window: {
+      __cairnThreeDevTools: {
+        version: "2.2.0",
+        adapter: "cairn-studio",
+        detect: () => ({ detected: true, adapter: "cairn-studio" }),
+        recorder: {
+          async start(opts) {
+            recCalls.push({ op: "start", opts });
+            return { ok: true, mimeType: "video/webm;codecs=vp9,opus", hasAudioTrack: true };
+          },
+          async stop() {
+            recCalls.push({ op: "stop" });
+            return {
+              ok: true,
+              mimeType: "video/webm;codecs=vp9,opus",
+              durationMs: 520,
+              bytes: fakeWebm.byteLength,
+              hasAudioTrack: true,
+              dataBase64: fakeWebm.toString("base64"),
+            };
+          },
+          async recordTimeline(opts) {
+            recCalls.push({ op: "recordTimeline", opts });
+            return {
+              ok: true,
+              mimeType: "video/webm;codecs=vp8,opus",
+              durationMs: opts.durationMs,
+              bytes: fakeWebm.byteLength,
+              hasAudioTrack: true,
+              dataBase64: fakeWebm.toString("base64"),
+            };
+          },
+        },
+      },
+    },
+    document: { querySelectorAll: () => [] },
+    setTimeout,
+    clearTimeout,
+  };
+  const { runtime } = makeRuntimeForSandbox(recorderSandbox);
+
+  // start & stop
+  const started = parseUntrustedPayload(
+    await runtime.call(
+      "threejs_devtools",
+      { action: "record_video", recordMode: "start", fps: 30, durationMs: 2000 },
+      {},
+    ),
+  );
+  assert.equal(started.ok, true);
+  assert.equal(started.recordMode, "start");
+  assert.equal(started.hasAudioTrack, true);
+
+  const stopped = parseUntrustedPayload(
+    await runtime.call(
+      "threejs_devtools",
+      { action: "record_video", recordMode: "stop" },
+      {},
+    ),
+  );
+  assert.equal(stopped.ok, true);
+  assert.equal(stopped.bytes, fakeWebm.byteLength);
+  assert.ok(stopped.webmPath.startsWith(join(testStateDir, "mcp", "videos")));
+  assert.deepEqual(await readFile(stopped.webmPath), fakeWebm);
+
+  // record_timeline with remuxMp4: true and empty PATH (ffmpeg absent -> graceful fallback)
+  const emptyBinDir = await mkdtemp(join(testStateDir, "no-ffmpeg-"));
+  await mkdir(join(testStateDir, "mcp", "videos"), { recursive: true });
+  const customOut = join(testStateDir, "mcp", "videos", "custom-run.webm");
+  const prevPath = process.env.PATH;
+  process.env.PATH = emptyBinDir;
+  try {
+    const timelineRes = parseUntrustedPayload(
+      await runtime.call(
+        "threejs_devtools",
+        {
+          action: "record_video",
+          recordMode: "record_timeline",
+          durationMs: 1000,
+          fps: 30,
+          remuxMp4: true,
+          outputPath: customOut,
+        },
+        {},
+      ),
+    );
+    assert.equal(timelineRes.ok, true);
+    assert.equal(timelineRes.remuxed, false);
+    assert.match(timelineRes.remuxNote, /ffmpeg/);
+    assert.deepEqual(await readFile(timelineRes.webmPath), fakeWebm);
+  } finally {
+    process.env.PATH = prevPath;
+  }
+
+  // Reject path escape & wrong extension
+  for (const badOut of [
+    join(testStateDir, "..", "escape.webm"),
+    "/tmp/outside-video.webm",
+    join(testStateDir, "mcp", "videos", "bad.mp4"),
+  ]) {
+    const escaped = await runtime.call(
+      "threejs_devtools",
+      {
+        action: "record_video",
+        recordMode: "record_timeline",
+        outputPath: badOut,
+      },
+      {},
+    );
+    assert.equal(escaped.isError, true, badOut);
+    assert.match(escaped.text, /^\[EGO_INVALID_ARGUMENT\]/, badOut);
+  }
+
+  // Read-only policy blocks record_video
+  const { runtime: roRuntime } = makeRuntimeForSandbox(recorderSandbox, {
+    env: { EGO_MCP_READONLY: "1" },
+  });
+  const denied = await roRuntime.call(
+    "threejs_devtools",
+    { action: "record_video", recordMode: "record_timeline" },
+    {},
+  );
+  assert.equal(denied.isError, true);
+  assert.match(denied.text, /^\[EGO_POLICY_DENIED\]/);
 });
