@@ -146,7 +146,7 @@ describe("cairn-shell UI themes & design hygiene", () => {
   });
 
   it("contains zero external CDN links, zero emojis, zero inline scripts, and zero Google Chrome branding", () => {
-    const files = ["themes.css", "shared.css", "shared.ts", "topbar.html", "topbar.ts", "overlay.html", "overlay.ts"];
+    const files = ["themes.css", "shared.css", "shared.ts", "omnibox-rank.ts", "topbar.html", "topbar.ts", "overlay.html", "overlay.ts"];
     const forbiddenExternal = [
       /https:\/\/fonts\./i,
       /cdn\.jsdelivr/i,
@@ -404,5 +404,227 @@ describe("cairn-shell UI themes & design hygiene", () => {
     assert.deepEqual(tabStrip.children.map((n) => n.dataset.tabId), ["t1"]);
     assert.equal(elements.get("omnibox-input").value, "");
     assert.equal(elements.get("nav-back-btn").disabled, true);
+  });
+
+  it("wires topbar #omnibox-input and overlay omnibox dropdown via BroadcastChannel with keyboard & mousedown race guard", async () => {
+    const esbuild = await loadEsbuild();
+    const [topbarBundle, overlayBundle] = await Promise.all(
+      ["topbar.ts", "overlay.ts"].map((entry) =>
+        esbuild.build({
+          entryPoints: [path.join(__dirname, entry)],
+          bundle: true,
+          platform: "browser",
+          format: "iife",
+          write: false,
+        }),
+      ),
+    );
+
+    const overlayHtml = readUiFile("overlay.html");
+    assert.match(overlayHtml, /\.panel-omnibox\b/);
+    assert.match(overlayHtml, /\.omnibox-row\[aria-selected="true"\]/);
+
+    // Shared in-memory BroadcastChannel bus across topbar and overlay sandboxes.
+    const channels = new Set();
+    class FakeBroadcastChannel {
+      constructor(name) {
+        this.name = name;
+        this.listeners = [];
+        channels.add(this);
+      }
+      addEventListener(type, fn) {
+        if (type === "message") this.listeners.push(fn);
+      }
+      postMessage(data) {
+        const cloned = structuredClone(data);
+        for (const ch of channels) {
+          if (ch !== this && ch.name === this.name) {
+            for (const fn of ch.listeners) fn({ data: cloned });
+          }
+        }
+      }
+    }
+
+    const makeDomNode = (tag = "div") => ({
+      tagName: tag.toUpperCase(),
+      className: "",
+      dataset: {},
+      attrs: {},
+      children: [],
+      listeners: {},
+      style: {},
+      textContent: "",
+      title: "",
+      value: "",
+      hidden: false,
+      disabled: false,
+      parentNode: null,
+      get childNodes() { return this.children; },
+      get firstElementChild() { return this.children[0] ?? null; },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      getAttribute(k) { return Object.hasOwn(this.attrs, k) ? this.attrs[k] : null; },
+      addEventListener(type, fn) {
+        if (!this.listeners[type]) this.listeners[type] = [];
+        this.listeners[type].push(fn);
+      },
+      emit(type, ev = {}) {
+        for (const fn of this.listeners[type] ?? []) fn(ev);
+      },
+      focus() { if (this._doc) this._doc.activeElement = this; },
+      select() {},
+      blur() { if (this._doc && this._doc.activeElement === this) { this._doc.activeElement = null; this.emit("blur"); } },
+      getBoundingClientRect: () => ({ left: 120, top: 44, width: 600, height: 36 }),
+      appendChild(item) { return this.insertBefore(item, null); },
+      append(...items) { for (const x of items) this.insertBefore(x, null); },
+      replaceChildren(...items) {
+        for (const c of this.children) c.parentNode = null;
+        this.children = [];
+        this.append(...items);
+      },
+      insertBefore(item, ref) {
+        if (item.tagName === "FRAGMENT") {
+          const kids = [...item.children];
+          for (const k of kids) this.insertBefore(k, ref);
+          return item;
+        }
+        if (item.parentNode) item.parentNode.children = item.parentNode.children.filter((c) => c !== item);
+        item.parentNode = this;
+        if (!ref) { this.children.push(item); return item; }
+        const idx = this.children.indexOf(ref);
+        if (idx >= 0) this.children.splice(idx, 0, item);
+        else this.children.push(item);
+        return item;
+      },
+      remove() {
+        if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this);
+        this.parentNode = null;
+      },
+    });
+
+    const topbarEls = new Map();
+    const topbarDoc = {
+      documentElement: makeDomNode("html"),
+      activeElement: null,
+      getElementById: (id) => topbarEls.get(id) ?? null,
+      createElement: (tag) => makeDomNode(tag),
+      createElementNS: (_ns, tag) => makeDomNode(tag),
+    };
+    for (const id of [
+      "space-pill", "space-dot", "space-name", "space-iso", "tab-strip", "win-max-btn",
+      "nav-back-btn", "nav-forward-btn", "nav-reload-btn", "omnibox-chip", "omnibox-chip-label",
+      "omnibox-input", "zoom-badge", "bookmark-btn", "bookmark-star-path", "handoff-pill",
+      "handoff-dot", "handoff-label", "downloads-btn", "dl-progress-ring", "dl-ring-fill",
+      "dl-badge", "theme-orb-dot", "theme-orb-btn", "cairn-menu-btn", "home-emblem-btn", "new-tab-btn",
+      "win-min-btn", "win-close-btn", "nav-home-btn",
+    ]) {
+      const node = makeDomNode();
+      node._doc = topbarDoc;
+      topbarEls.set(id, node);
+    }
+
+    const overlayBackdrop = makeDomNode("div");
+    const overlayDoc = {
+      documentElement: makeDomNode("html"),
+      activeElement: null,
+      getElementById: (id) => (id === "overlay-backdrop" ? overlayBackdrop : null),
+      createElement: (tag) => makeDomNode(tag),
+      createElementNS: (_ns, tag) => makeDomNode(tag),
+      createDocumentFragment: () => makeDomNode("fragment"),
+    };
+
+    const navigations = [];
+    const stateListeners = [];
+    let currentState = {
+      version: "1.8.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+      windowId: 1, activeSpaceId: "default", activeTabId: "t1", activeOverlay: "none",
+      windowMaximized: false, fullscreen: false, canReopenClosedTab: false,
+      spaces: [{ spaceId: "default", name: "Default", isolation: "shared", status: "idle", tabCount: 1 }],
+      tabs: [
+        { tabId: "t1", spaceId: "default", windowId: 1, title: "Home", url: "https://start.example/", loading: false, canGoBack: false, canGoForward: false, audible: false, muted: false, active: true, bookmarked: false, zoomFactor: 1 },
+      ],
+      downloads: [],
+      bookmarks: [{ url: "https://docs.cairn.dev/api", title: "Cairn API", createdAt: Date.now() }],
+      findState: { active: false, text: "", activeMatchOrdinal: 0, matches: 0 },
+    };
+
+    const pushOverlay = (kind, anchor) => {
+      currentState = { ...currentState, activeOverlay: kind, overlayAnchor: anchor };
+      for (const fn of stateListeners) fn(currentState);
+    };
+
+    const sharedApi = {
+      getState: async () => currentState,
+      onState: (cb) => { stateListeners.push(cb); },
+      onFocusOmnibox: () => {},
+      getBookmarks: async () => currentState.bookmarks,
+      getHistory: async () => [
+        { url: "https://github.com/cairn-org/cairn", title: "Cairn GitHub", visitedAt: Date.now() },
+      ],
+      openOverlay: async (kind, anchor) => { pushOverlay(kind, anchor); },
+      closeOverlay: async () => { pushOverlay("none", undefined); },
+      navigate: async (url) => { navigations.push(url); },
+    };
+
+    vm.runInNewContext(topbarBundle.outputFiles[0].text, {
+      document: topbarDoc,
+      BroadcastChannel: FakeBroadcastChannel,
+      setTimeout,
+      clearTimeout,
+      window: { cairnShell: sharedApi, addEventListener() {} },
+    });
+    vm.runInNewContext(overlayBundle.outputFiles[0].text, {
+      document: overlayDoc,
+      BroadcastChannel: FakeBroadcastChannel,
+      queueMicrotask,
+      window: { cairnShell: sharedApi, innerWidth: 1280, addEventListener() {} },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    const input = topbarEls.get("omnibox-input");
+    input.focus();
+    input.emit("focus");
+    input.value = "cairn";
+    input.emit("input");
+
+    // Wait past 80ms debounce.
+    await new Promise((r) => setTimeout(r, 110));
+
+    assert.equal(currentState.activeOverlay, "omnibox");
+    assert.equal(topbarDoc.activeElement, input, "omniboxInput must keep focus while omnibox overlay is open");
+    const panel = overlayBackdrop.children[0];
+    assert.ok(panel, "overlay should mount .panel-omnibox");
+    const listEl = panel.children[0];
+    assert.equal(listEl.children.length, 2);
+
+    // ArrowDown highlights first item, Enter navigates and closes overlay.
+    input.emit("keydown", { key: "ArrowDown", preventDefault() {} });
+    assert.equal(listEl.children[0].getAttribute("aria-selected"), "true");
+    input.emit("keydown", { key: "Enter", preventDefault() {} });
+    assert.equal(navigations[0], "https://docs.cairn.dev/api");
+    assert.equal(currentState.activeOverlay, "none");
+
+    // Reopen, test mousedown click race guard (blur before 120ms must not lose click).
+    input.focus();
+    input.emit("focus");
+    input.value = "github";
+    input.emit("input");
+    await new Promise((r) => setTimeout(r, 110));
+    assert.equal(currentState.activeOverlay, "omnibox");
+    const row = overlayBackdrop.children[0].children[0].children[0];
+    input.blur();
+    row.emit("mousedown", { preventDefault() {} });
+    assert.equal(navigations[1], "https://github.com/cairn-org/cairn");
+    assert.equal(currentState.activeOverlay, "none");
+
+    // Reopen, test Escape restores active URL and closes overlay.
+    input.focus();
+    input.emit("focus");
+    input.value = "cairn";
+    input.emit("input");
+    await new Promise((r) => setTimeout(r, 110));
+    assert.equal(currentState.activeOverlay, "omnibox");
+    input.emit("keydown", { key: "Escape", preventDefault() {} });
+    assert.equal(input.value, "https://start.example/");
+    assert.equal(currentState.activeOverlay, "none");
   });
 });
