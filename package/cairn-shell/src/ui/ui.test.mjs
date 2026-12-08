@@ -626,5 +626,50 @@ describe("cairn-shell UI themes & design hygiene", () => {
     input.emit("keydown", { key: "Escape", preventDefault() {} });
     assert.equal(input.value, "https://start.example/");
     assert.equal(currentState.activeOverlay, "none");
+
+    // Test paste handler unwraps multi-line wrapped OAuth URLs and leaves normal text untouched.
+    let prevented = false;
+    let caretRange = null;
+    input.focus();
+    input.emit("focus");
+    input.value = "old";
+    input.selectionStart = 0;
+    input.selectionEnd = 3;
+    input.setSelectionRange = (s, e) => { caretRange = [s, e]; };
+
+    const wrapped5 =
+      "https://accounts.google.com/o/oauth2/v2/auth?client_id=764086051850.apps.googleu\n     sercontent.com&scope=openid";
+    input.emit("paste", {
+      clipboardData: { getData: () => wrapped5 },
+      preventDefault() { prevented = true; },
+    });
+    const unwrapped5 =
+      "https://accounts.google.com/o/oauth2/v2/auth?client_id=764086051850.apps.googleusercontent.com&scope=openid";
+    assert.equal(prevented, true);
+    assert.equal(input.value, unwrapped5);
+    assert.deepEqual(caretRange, [unwrapped5.length, unwrapped5.length]);
+
+    // Also test 1-space continuation indent without selectionRange (stub DOM fallback).
+    prevented = false;
+    delete input.selectionStart;
+    delete input.selectionEnd;
+    delete input.setSelectionRange;
+    const wrapped1 = "https://accounts.google.com/o/oauth2?client_id=abc.apps.googleu\n sercontent.com";
+    input.emit("paste", {
+      clipboardData: { getData: () => wrapped1 },
+      preventDefault() { prevented = true; },
+    });
+    assert.equal(prevented, true);
+    assert.equal(input.value, "https://accounts.google.com/o/oauth2?client_id=abc.apps.googleusercontent.com");
+
+    // Normal non-URL text paste must not be prevented.
+    prevented = false;
+    input.value = "";
+    input.emit("paste", {
+      clipboardData: { getData: () => "cairn\n  native shell" },
+      preventDefault() { prevented = true; },
+    });
+    assert.equal(prevented, false);
+    assert.equal(input.value, "");
   });
 });
