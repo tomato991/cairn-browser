@@ -141,9 +141,10 @@ export function sanitizeHttpNavigationUrl(raw: string): string {
   return `${cleaned.slice(0, schemeEnd)}${authority}${cleaned.slice(authEnd)}`;
 }
 
-export function normalizeNavigationInput(rawInput: string, homeUrl: string): string {
+export function normalizeNavigationInput(rawInput: string, homeUrl: string, studioUrl?: string): string {
   const trimmed = sanitizeHttpNavigationUrl(rawInput);
   if (!trimmed || /^cairn:\/\/home\/?$/i.test(trimmed)) return homeUrl;
+  if (/^cairn:\/\/3d\/?$/i.test(trimmed)) return studioUrl ?? homeUrl;
   if (/^(https?:|file:|about:|data:|blob:)/i.test(trimmed)) return trimmed;
   if (/^(localhost|127\.0\.0\.1)(:\d+)?(\/.*)?$/i.test(trimmed)) return `http://${trimmed}`;
   if (!/\s/.test(trimmed) && /^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(:\d+)?(\/.*)?$/.test(trimmed)) return `https://${trimmed}`;

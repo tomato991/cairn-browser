@@ -1,16 +1,16 @@
 <div align="center">
 
-<img src="docs/assets/cairn-hero-architecture.svg" alt="Cairn v2.0.0 Architecture" width="100%" />
+<img src="docs/assets/cairn-hero-architecture.svg" alt="Cairn v2.1.0 Architecture" width="100%" />
 
 # Cairn
 
 **`ego-browser` ハーネス互換の Linux ネイティブ多層エージェントブラウザ ＆ Chrome/CDP ホスト。**
 
-Cairn は、Chrome 不要の HTTP/DOM カーネル（`FastHttpDomEngine`）と隔離された Worker-SPA カーネル（`WorkerSpaEngine`: `process` / オプトイン `thread`）を、Castlabs Electron ベースのネイティブ `cairn-shell`、永続 Chrome/CDP、`RemoteCdp`、`FirefoxBiDi`、外部プロセス `ExternalProc` と統合します。`Profile × Space` 弾性分離、増分 `diff` スナップショット、`HostWriteBarrier` 付き CoW `fork()` 投機実行、自己修復型因果プレイブック（`CausalPlaybookStoreV2`）、ワークフロー基盤（`record`/`schedule`/`teleport`/`archive`/`export`）、および 17 ツールの MCP サーバーを、厳密に **1 つの実行時依存関係（`acorn`）** で提供します。
+Cairn は、Chrome 不要の HTTP/DOM カーネル（`FastHttpDomEngine`）と隔離された Worker-SPA カーネル（`WorkerSpaEngine`: `process` / オプトイン `thread`）を、Castlabs Electron ベースのネイティブ `cairn-shell`、永続 Chrome/CDP、`RemoteCdp`、`FirefoxBiDi`、外部プロセス `ExternalProc` と統合します。`Profile × Space` 弾性分離、増分 `diff` スナップショット、`HostWriteBarrier` 付き CoW `fork()` 投機実行、自己修復型因果プレイブック（`CausalPlaybookStoreV2`）、ワークフロー基盤（`record`/`schedule`/`teleport`/`archive`/`export`）、オフライン `cairn://3d` スタジオ、および `threejs_devtools` を含む 18 ツールの MCP サーバーを、厳密に **1 つの実行時依存関係（`acorn`）** で提供します。
 
-[![Version v2.0.0](https://img.shields.io/badge/version-v2.0.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
+[![Version v2.1.0](https://img.shields.io/badge/version-v2.1.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
 [![Matrix 5/5 4B | 6/6 Covert](https://img.shields.io/badge/matrix_bench-5%2F5_4B_%7C_6%2F6_Covert-34D399?style=flat-square&labelColor=0B0F19)](#検証済みベンチマークと外部エージェント-cli-e2e-監査)
-[![MCP 17 Tools](https://img.shields.io/badge/MCP-17_Tools-38BDF8?style=flat-square&labelColor=0B0F19)](docs/mcp.md)
+[![MCP 18 Tools](https://img.shields.io/badge/MCP-18_Tools-38BDF8?style=flat-square&labelColor=0B0F19)](docs/mcp.md)
 [![Runtime Deps: 1 (acorn)](https://img.shields.io/badge/runtime_deps-1_(acorn)-2DD4BF?style=flat-square&labelColor=0B0F19)](package/cairn/package.json)
 [![Linux x86_64 | Node >=22](https://img.shields.io/badge/platform-Linux_x86__64_%7C_Node_%3E%3D22-A78BFA?style=flat-square&labelColor=0B0F19)](docs/release.md)
 [![MIT License](https://img.shields.io/badge/license-MIT-F5B041?style=flat-square&labelColor=0B0F19)](LICENSE)
@@ -27,7 +27,7 @@ Cairn は、Chrome 不要の HTTP/DOM カーネル（`FastHttpDomEngine`）と�
   <a href="README.ru.md">Русский</a>
 </p>
 
-[なぜ Cairn か](#なぜネイティブ-cdpdom--agent-os-がスクリーンショット型-computer-use-に勝るのか) · [ハイブリッド構造と v2.0.0 新機能](#4-層ハイブリッドアーキテクチャと-v200-の主な新機能) · [ベンチマーク ＆ Table 5](#検証済みベンチマークと外部エージェント-cli-e2e-監査) · [導入と使い方](#linux-へのインストールと使い方) · [セキュリティ](#セキュリティゼロテレメトリと互換性)
+[なぜ Cairn か](#なぜネイティブ-cdpdom--agent-os-がスクリーンショット型-computer-use-に勝るのか) · [ハイブリッド構造と v2.1.0 新機能](#4-層ハイブリッドアーキテクチャと-v210-の主な新機能) · [ベンチマーク ＆ Table 5](#検証済みベンチマークと外部エージェント-cli-e2e-監査) · [導入と使い方](#linux-へのインストールと使い方) · [セキュリティ](#セキュリティゼロテレメトリと互換性)
 
 </div>
 
@@ -50,7 +50,7 @@ Cairn は、Chrome 不要の HTTP/DOM カーネル（`FastHttpDomEngine`）と�
 
 ---
 
-## 4 層ハイブリッドアーキテクチャと `v2.0.0` の主な新機能
+## 4 層ハイブリッドアーキテクチャと `v2.1.0` の主な新機能
 
 `HybridEngineRouter` は各ナビゲーションに最適な軽量カーネルを選び、必要に応じて `PortableSessionBundle`（`HttpOnly` Cookie、`localStorage`/`sessionStorage`、DOM 下書き、`TaintBit` マニフェスト）で状態を保ったまま上位エンジンへ昇格します。
 
@@ -61,28 +61,19 @@ Cairn は、Chrome 不要の HTTP/DOM カーネル（`FastHttpDomEngine`）と�
 | **Tier-2 ネイティブ** (`cairn-shell` / `ChromeCdpEngine` / `RemoteCdpEngine` / `FirefoxBiDiEngine`) | `cairn-shell`, `chrome-cdp`, `remote-cdp`, `firefox-bidi` | Castlabs Electron ネイティブ **`cairn-shell`**、および `--remote-debugging-pipe` による永続 Linux Chrome（TCP ポート不要）、依存ゼロの RFC 6455 WebSocket クライアント（`remote-cdp`）、`storageKey` 分離を備えた `FirefoxBiDiEngine`（Firefox `136+`）。 | WebGL、リッチエディタ、OOPIF、認証フロー、空 DOM 昇格時。 |
 | **Tier-2 IPC** (`ExternalProcEngine`) | `external-proc` | `stdio` または Unix ドメインソケット上の外部プロセス `cairn-ext-v1` NDJSON プロトコル（サニタイズ済み環境と watchdog 付き）。 | 外部エンジンの分離とライセンス境界の維持。 |
 
-### `v2.0.0` の主な新機能
+### `v2.1.0` の主な新機能
 
-- **AI Cockpit サイドバー**: `cairn-shell` 内で `Ctrl+Shift+A` またはトップバーのピルボタンから切り替え可能。ゼロトラストのループバック LLM ブリッジ経由で接続し、Obsidian / Paper テーマ同期、単調リクエストゲート制御、200 メッセージのリングバッファ上限を備えます。
-- **オプトイン システムトレイ**: `--tray` または `CAIRN_TRAY=1` で起動すると、開く・隠す・終了のクイックトレイ操作を有効化します（無効時は**オーバーヘッドゼロ**）。
-- **独立・依存ゼロの `@cairn/3d-studio` プラグイン（`plugins/cairn-3d-studio`）**: 純粋 JS 製 CSG ブール演算エンジン、GLB / STL / OBJ エクスポータ、オフライン WebGL2 プレビュースタジオ、MCP サーバーを独立パッケージとして提供（**`.deb` パッケージには厳密に含めません**）。
-- **検証済み `v2.0.0` ホットパス性能・信頼性強化**（`Node v22.23.5 linux-x64` 上の `old vs new` ペア不変ベンチマーク）：
-  - **3D Studio リビジョンキャッシュ（`inspect` / `GLB` / `STL` / `OBJ`）**: **`1,805x–69,001x`** 高速化、1 操作あたりのヒープ割り当てを **`18,766x–49,429x`** 削減。
-  - **3D Studio 非キャッシュ経路 ＆ アイドル描画**: 純粋非キャッシュ CSG（`loadDemoScene`）`509.7 ms -> 19.4 ms`（**`26.2x`** 高速）、純粋非キャッシュ OBJ `179.5 ms -> 26.8 ms`（**`6.7x`** 高速）、WebGL2 静止アイドル描画 `60fps -> 0 draws/sec`。
-  - **Shell オムニボックス（`2,500` 件 x `300` キー入力）**: `499.0 ms -> 0.40 ms`（**`1,244x`** 高速化、ヒープ割り当て **`32.2x`** 削減；コールド選択クエリ **`~335x`** 高速）。
-  - **Core ホットパス**: `buildSnapshotResult` `55.1 ms -> 10.9 ms`（**`5.1x`** 高速）、`matchPromptInjections` **`2.7x`** 高速 ＆ **`47.5x`** ヒープ削減、`computeLayout2d` **`2.3x`** 高速。
-  - **誠実なメモリ注記**: ベースラインの Chromium / Electron / Node OS 常駐 RSS は物理的制約（約 `120–180 MB`）の範囲に留まります。`>1,000x` のメモリ削減はホットパスにおける 1 操作あたりのヒープ割り当て / GC 負荷の削減を指します。
-  - **セキュリティ ＆ 信頼性**: ブラインド監査の P0/P1/P2 指摘を全面修正し、CI の `ENOTEMPTY` フレークを完全解消（`20/20` クリーン通過）。シード付きプロパティベース回帰テスト群（**`1,552+`** core + **`77`** shell + **`16`** 3D Studio + **`40`** plugin テスト）を拡充しました。
+- **ネイティブ CDP `threejs_devtools` MCP ツール（17 -> 18 ツール）**: `detect`、`inspect`、`material_patch`、`light_tune`、`camera_pose`、`perf_stats`、`capture_frame` の 7 構造化アクションで Three.js / R3F / WebGL / WebGPU シーンを CDP 経由で直接検査・編集します（JSON 上限 `128 KB`、`CAIRN_MCP_READONLY=1` 時は変更系アクションを `EGO_POLICY_DENIED` でフェイルクローズ遮断）。
+- **オフライン・ゼロ CDN `cairn://3d` WebGL2 PBR 3D スタジオタブ**: `cairn-shell` 内でサンドボックス化されたタブとして動作し、`window.__cairnThreeDevTools` v1 契約、需要駆動描画（`idleDrawDelta === 0`）、GLB / OBJ / STL エクスポート、および AI Cockpit からのワンクリック起動ボタンを提供します（`preload-ui.cjs` / `UI_IPC` 特権ゼロ）。
+- **13 種の精選 Three.js r186 スキル + `cairn-3d-toolchain`**: WebGL と WebGPU/TSL を網羅する 13 個の `threejs-*` スキルおよび統合ワークフロー `cairn-3d-toolchain` を全プラグインホストへ同梱配布します。
+- **クリーンルーム MIT プロセス分離 Blender ブリッジ（`plugins/cairn-3d-studio`、`7 -> 14` 型付きツール）**: `blender_probe`、`blender_scene_info`、`blender_create_primitive`、`blender_transform`、`blender_assign_pbr`、`blender_export_glb`、`blender_render_preview` を追加。`CAIRN_BLENDER_DISABLE_ARBITRARY_SCRIPT=1` のデフォルト・フェイルクローズキルスイッチ、最小環境分離サブプロセス、および 8-IOC StealC v2 サプライチェーン防御（`CAIRN_BLENDER_IOC_BLOCKED`）で保護されます。
 
 <details>
-<summary><strong>前バージョン <code>v1.9.0</code> の主な変更点（ネイティブ <code>cairn-shell</code>、Tier-2 AX 防御、SDK 改善）</strong></summary>
+<summary><strong>前バージョン <code>v2.0.0</code>・<code>v1.9.0</code> の主な変更点（AI Cockpit、<code>@cairn/3d-studio</code>、ホットパス高速化）</strong></summary>
 
-- **Castlabs Electron ネイティブ `cairn-shell` ＆ マルチウィンドウ分離（`.deb` `126M`）**: マルチウィンドウ分離（`cairn open` カスケード起動、`--new-window`、`--focus`、`--engine=chrome` / `CAIRN_SHELL=chrome` 即時フォールバック）、`--process-per-site` によるレンダラ統合、AppArmor 4.0 対応、および同梱 Node の `strip` 軽量化により `.deb` パッケージを **`126M`**（展開後 `382,408 KB`）へスリム化しました。
-- **`P0-1` Tier-2 AXTree `opacity < 0.05` インジェクション対策フィルタ**: `snapshot-ax.ts` において単一のバッチ CDP チェックで不可視・極薄要素（祖先からの伝播を含め `effectiveOpacity < 0.05`）を除外しつつ、透過スタイルの正当な操作可能 `<input>`/`<button>` は維持します（`EGO_SNAPSHOT_OPACITY_FILTER=0` でオプトアウト可能）。
-- **`P0-2` SDK ＆ `doctor --json` のエルゴノミクス改善**: 引数なしの `task.finish()`、2 引数呼び出し対応の `waitForFunction(fn, opts)`（従来の 3 引数呼び出しと完全互換）、および `cairn doctor --json`（全 **20 項目**）トップレベルへの `shellMode` と `summary` 出力を追加しました。
-- **`P0-4` OAuth 折り返し URL ペースト・サニタイザ**: オムニボックス（`#omnibox-input`）へのペースト時およびナビゲーション時に、端末から折り返された複数行や空白混入の `https?://` URL を自動整形し、`client_id` 内の空白混入による Google OAuth `Error 401: invalid_client` を防止します。
-- **`P1-1` 遅延セッション復元（`shared`/`profile` 限定）**: `shared` および `profile` 空間のウィンドウ・タブ状態を永続化し、非アクティブタブはフォーカスされるまで遅延ロードします。**`ephemeral` 空間は一切永続化しません**（`CAIRN_SESSION_RESTORE=0` で無効化可）。
-- **`P1-2` オムニボックス自動補完と全テスト緑化**: 既存の `getHistory` / `getBookmarks` プリロード API を再利用し、**新規 IPC チャネル `0`**・実行時依存関係 **`acorn` のみ `1` 個** のままドロップダウン補完を実装しました（`v1.9.0` 時点で `1,548/1,548` `cairn` + `42/42` `cairn-shell` main + `11/11` `cairn-shell` UI テスト合格）。
+- **AI Cockpit サイドバー ＆ オプトイン トレイ（`v2.0.0`）**: `Ctrl+Shift+A` で開閉するゼロトラスト・ループバック LLM サイドバー（Obsidian/Paper テーマ同期、200 件リング上限）と `--tray` / `CAIRN_TRAY=1` トレイ制御（無効時はオーバーヘッドゼロ）。
+- **独立・依存ゼロの `@cairn/3d-studio` とホットパス性能強化（`v2.0.0`）**: 純粋 JS 製 CSG ブール演算、GLB/STL/OBJ 出力、WebGL2 オフラインスタジオ（**`.deb` には非同梱**）；3D Studio リビジョンキャッシュ **`1,805x–69,001x`** 高速化、非キャッシュ CSG **`26.2x`**、Shell オムニボックス **`1,244x`**、`buildSnapshotResult` **`5.1x`**、シード付きプロパティテスト（**`1,552+`** core + **`77`** shell + **`16`** 3D Studio + **`40`** plugin 合格）。
+- **Castlabs Electron ネイティブ `cairn-shell` ＆ セキュリティ強化（`v1.9.0`）**: マルチウィンドウ分離（`.deb` `126M`）、`P0-1` Tier-2 AXTree `opacity < 0.05` フィルタ、`P0-2` SDK 改善（`task.finish()`、`doctor --json`）、`P0-4` OAuth 折り返し URL サニタイザ、`P1-1` 遅延セッション復元（`shared`/`profile` 限定）、`P1-2` ゼロ新規 IPC オムニボックス補完。
 
 </details>
 
@@ -129,15 +120,15 @@ Cairn は、Chrome 不要の HTTP/DOM カーネル（`FastHttpDomEngine`）と�
 
 ### 1. `.deb` / `.zip` リリース（`tomato991/cairn-browser`）またはソースから導入
 
-`tomato991/cairn-browser` の Releases（`v2.0.0`）から `cairn_2.0.0_amd64.deb`（`126M`、任意で `cairn-ego-compat_2.0.0_amd64.deb`）または `cairn-v2.0.0.zip` を取得し、`SHA256SUMS` で検証後にインストールします（`@cairn/3d-studio` は `plugins/cairn-3d-studio` の独立プラグインであり、`.deb` には含まれません）：
+`tomato991/cairn-browser` の Releases（`v2.1.0`）から `cairn_2.1.0_amd64.deb`（任意で `cairn-ego-compat_2.1.0_amd64.deb`）または `cairn-v2.1.0.zip` を取得し、`SHA256SUMS` で検証後にインストールします（`@cairn/3d-studio` は `plugins/cairn-3d-studio` の独立プラグインであり、`.deb` には含まれません）：
 
 ```bash
-curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.0.0/cairn_2.0.0_amd64.deb
-curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.0.0/cairn-v2.0.0.zip
-curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.0.0/SHA256SUMS
+curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.1.0/cairn_2.1.0_amd64.deb
+curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.1.0/cairn-v2.1.0.zip
+curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.1.0/SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
-sudo dpkg -i cairn_2.0.0_amd64.deb
-sudo dpkg -i cairn-ego-compat_2.0.0_amd64.deb   # ego-browser 互換エイリアス（任意）
+sudo dpkg -i cairn_2.1.0_amd64.deb
+sudo dpkg -i cairn-ego-compat_2.1.0_amd64.deb   # ego-browser 互換エイリアス（任意）
 cairn doctor --json
 ```
 
@@ -145,7 +136,7 @@ cairn doctor --json
 
 ```bash
 sh skills/ego-browser/scripts/install-linux.sh
-CAIRN_DEB_VERSION=2.0.0 sh skills/ego-browser/scripts/build-deb.sh
+CAIRN_DEB_VERSION=2.1.0 sh skills/ego-browser/scripts/build-deb.sh
 cairn doctor
 ```
 
@@ -165,13 +156,14 @@ EOF
 
 cairn open                              # 新しいカスケードウィンドウを開く
 cairn open https://example.com          # アクティブウィンドウのタブで開く
+cairn open cairn://3d                   # オフライン WebGL2 3D スタジオを開く
 cairn open --new-window https://example.com
 cairn open --focus                      # 既存ウィンドウにフォーカス
 cairn open --tray                       # オプトイン システムトレイ有効化（または CAIRN_TRAY=1）
 cairn open --engine=chrome              # システム Chrome への即時フォールバック
 ```
 
-Claude Code / Cursor / Codex からは `stdio` 経由で **17 ツール**（**うち 8 個は読み取り専用**；`CAIRN_MCP_READONLY=1`、`CAIRN_MCP_TOOLS=snapshot,network`、`CAIRN_MCP_DISABLE=1` で制御可）の MCP サーバーに接続します：
+Claude Code / Cursor / Codex からは `stdio` 経由で **18 ツール**（`threejs_devtools` を含む；`readOnlyHint: true` 9 個、読み取り専用モードでは変更アクションを `EGO_POLICY_DENIED` で遮断；`CAIRN_MCP_READONLY=1`、`CAIRN_MCP_TOOLS=snapshot,network`、`CAIRN_MCP_DISABLE=1` で制御可）の MCP サーバーに接続します：
 
 ```json
 { "mcpServers": { "cairn": { "command": "cairn", "args": ["mcp"] } } }

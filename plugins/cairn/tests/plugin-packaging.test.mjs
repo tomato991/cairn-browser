@@ -192,6 +192,7 @@ function files(root, prefix = "") {
 }
 
 function assertArtifacts(root, output, name, version, skillName) {
+  const skillNames = Array.isArray(skillName) ? skillName : [skillName];
   const release = join(output, `${name}-v${version}`);
   assert.equal(
     existsSync(release),
@@ -219,8 +220,10 @@ function assertArtifacts(root, output, name, version, skillName) {
       const expected = [
         "LICENSE",
         "README.md",
-        ...files(join(root, "skills", skillName)).map(
-          (path) => `skills/${skillName}/${path}`,
+        ...skillNames.flatMap((skill) =>
+          files(join(root, "skills", skill)).map(
+            (path) => `skills/${skill}/${path}`,
+          ),
         ),
       ];
       const readme = readFileSync(join(contents, "README.md"), "utf8");
@@ -317,12 +320,14 @@ function assertArtifacts(root, output, name, version, skillName) {
         expected.sort(),
         `${id} must include only its host entry points and the complete Skill`,
       );
-      for (const path of files(join(root, "skills", skillName))) {
-        assert.deepEqual(
-          readFileSync(join(plugin, "skills", skillName, path)),
-          readFileSync(join(root, "skills", skillName, path)),
-          `${id}: ${path} must match the canonical Skill`,
-        );
+      for (const skill of skillNames) {
+        for (const path of files(join(root, "skills", skill))) {
+          assert.deepEqual(
+            readFileSync(join(plugin, "skills", skill, path)),
+            readFileSync(join(root, "skills", skill, path)),
+            `${id}: ${skill}/${path} must match the canonical Skill`,
+          );
+        }
       }
       if (marketplacePath) {
         const marketplace = JSON.parse(
@@ -579,7 +584,24 @@ test("the documented npm command builds all ten artifacts with working isolated 
         "utf8",
       ),
     );
-    assertArtifacts(repositoryRoot, output, "cairn", version, "ego-browser");
+    const shippedSkills = [
+      "cairn-3d-toolchain",
+      "ego-browser",
+      "threejs-animation",
+      "threejs-asset-pipeline",
+      "threejs-fundamentals",
+      "threejs-geometry",
+      "threejs-interaction",
+      "threejs-lighting",
+      "threejs-loaders",
+      "threejs-materials",
+      "threejs-performance",
+      "threejs-postprocessing",
+      "threejs-react-three-fiber",
+      "threejs-shaders",
+      "threejs-textures",
+    ];
+    assertArtifacts(repositoryRoot, output, "cairn", version, shippedSkills);
   } finally {
     rmSync(output, { recursive: true, force: true });
   }

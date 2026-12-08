@@ -19,6 +19,7 @@
     "./exporters": "./src/exporters.mjs",
     "./path-guard": "./src/path-guard.mjs",
     "./external-cli": "./src/external-cli.mjs",
+    "./blender-bridge": "./src/blender-bridge.mjs",
     "./preview-server": "./src/preview-server.mjs",
     "./mcp-server": "./src/mcp-server.mjs"
   },

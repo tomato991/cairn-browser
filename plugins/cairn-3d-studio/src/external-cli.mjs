@@ -9,6 +9,42 @@ const execFileAsync = promisify(execFile);
 
 export const DEFAULT_CLI_TIMEOUT_MS = 30_000;
 export const DEFAULT_MAX_BUFFER = 2 * 1024 * 1024;
+export const INTERNAL_BLENDER_BRIDGE_TOKEN = Symbol(
+  "cairn.blender.internalBridgeToken",
+);
+
+/**
+ * Return true when raw Blender arbitrary-script CLI flags must be blocked.
+ * Active whenever `CAIRN_BLENDER_DISABLE_ARBITRARY_SCRIPT` is unset or `!== "0"`.
+ */
+export function isArbitraryScriptDisabled(env = process.env) {
+  return (env?.CAIRN_BLENDER_DISABLE_ARBITRARY_SCRIPT ?? "1").trim() !== "0";
+}
+
+function findBlockedBlenderScriptFlag(args) {
+  for (const arg of args) {
+    if (
+      arg === "-P" ||
+      arg.startsWith("-P=") ||
+      arg.startsWith("-P") ||
+      arg === "--python" ||
+      arg.startsWith("--python=") ||
+      arg === "--python-expr" ||
+      arg.startsWith("--python-expr=") ||
+      arg === "--python-console" ||
+      arg === "--python-text" ||
+      arg.startsWith("--python-text=") ||
+      arg === "-y" ||
+      arg === "--enable-autoexec" ||
+      arg === "-c" ||
+      arg === "--command" ||
+      arg.startsWith("--command=")
+    ) {
+      return arg;
+    }
+  }
+  return null;
+}
 
 /** Build minimal allowlisted environment variables for external CAD subprocesses. */
 export function buildMinimalEnv(env = process.env) {
@@ -125,7 +161,8 @@ export async function probeBackends({
 
 /**
  * Run an optional external backend (`forma` or `blender`) via `execFile` (`shell: false`),
- * automatically falling back to `builtin-csg` when unavailable or on execution failure.
+ * automatically falling back to `builtin-csg` when unavailable or on execution failure
+ * unless `failClosed` is enabled or a blocked Blender arbitrary-script flag is supplied.
  */
 export async function runExternalBackend({
   backend = "builtin-csg",
@@ -134,6 +171,9 @@ export async function runExternalBackend({
   timeoutMs = DEFAULT_CLI_TIMEOUT_MS,
   maxBuffer = DEFAULT_MAX_BUFFER,
   fallback = undefined,
+  failClosed = false,
+  internalBridgeToken = undefined,
+  execFileImpl = undefined,
 } = {}) {
   const runFallback = async (reason) => {
     const value = typeof fallback === "function" ? await fallback() : undefined;
@@ -149,20 +189,48 @@ export async function runExternalBackend({
     return runFallback("builtin requested");
   }
   if (backend !== "forma" && backend !== "blender") {
+    if (failClosed) {
+      const err = new RangeError(`Unsupported backend: ${backend}`);
+      err.code = "CAIRN_EXTERNAL_BACKEND_UNSUPPORTED";
+      throw err;
+    }
     return runFallback(`unsupported backend: ${backend}`);
   }
   if (!Array.isArray(args) || !args.every((a) => typeof a === "string")) {
     throw new TypeError("args must be an array of strings");
   }
 
+  if (
+    backend === "blender" &&
+    isArbitraryScriptDisabled(env) &&
+    internalBridgeToken !== INTERNAL_BLENDER_BRIDGE_TOKEN
+  ) {
+    const blockedFlag = findBlockedBlenderScriptFlag(args);
+    if (blockedFlag) {
+      const err = new Error(
+        `Blocked Blender arbitrary script flag '${blockedFlag}' because CAIRN_BLENDER_DISABLE_ARBITRARY_SCRIPT is active`,
+      );
+      err.code = "CAIRN_BLENDER_ARBITRARY_SCRIPT_DISABLED";
+      err.flag = blockedFlag;
+      throw err;
+    }
+  }
+
   const probe = await probeBackends({ env });
   const target = probe.backends[backend];
   if (!target?.available || !target.path) {
-    return runFallback(target?.reason ?? `${backend} binary unavailable`);
+    const reason = target?.reason ?? `${backend} binary unavailable`;
+    if (failClosed) {
+      const err = new Error(reason);
+      err.code = "CAIRN_EXTERNAL_BACKEND_UNAVAILABLE";
+      throw err;
+    }
+    return runFallback(reason);
   }
 
+  const runExec = execFileImpl ?? execFileAsync;
   try {
-    const { stdout, stderr } = await execFileAsync(target.path, args, {
+    const { stdout, stderr } = await runExec(target.path, args, {
       shell: false,
       env: buildMinimalEnv(env),
       timeout: timeoutMs,
@@ -175,6 +243,12 @@ export async function runExternalBackend({
       stderr,
     };
   } catch (err) {
+    if (failClosed) {
+      const wrapped = new Error(err?.message ?? `${backend} execution failed`);
+      wrapped.code = "CAIRN_EXTERNAL_BACKEND_FAILED";
+      wrapped.cause = err;
+      throw wrapped;
+    }
     return runFallback(err?.message ?? `${backend} execution failed`);
   }
 }

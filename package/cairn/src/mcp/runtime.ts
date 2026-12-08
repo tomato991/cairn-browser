@@ -36,6 +36,7 @@ import {
   type WriteBarrierMode,
 } from "../engine/index.js";
 import type { McpCallContext, McpToolCallResult } from "./server.js";
+import { handleThreejsDevtools } from "./threejs-devtools.js";
 
 const APPROVAL_TIMEOUT_MS = 120_000;
 const INLINE_SCREENSHOT_LIMIT = 1024 * 1024;
@@ -935,6 +936,19 @@ export class McpRuntime {
     if (name === "sense") return this.sense(page, args);
     if (name === "extract") return this.extract(page, args);
     if (name === "diagnose") return this.diagnose(page, args);
+    if (name === "threejs_devtools") {
+      return handleThreejsDevtools(
+        {
+          page,
+          pageLabel: this.pageLabel,
+          readOnly: this.env.EGO_MCP_READONLY === "1",
+          untrusted,
+          failure,
+          pngSize,
+        },
+        args,
+      );
+    }
     return failure("EGO_MCP_FAILED", `unknown tool: ${name}`);
   }
 

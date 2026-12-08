@@ -13,7 +13,32 @@ function isInsideRoot(realRoot, targetPath) {
  * Resolve a user-supplied relative export path strictly inside `exportRoot`.
  * Rejects absolute paths, `..`, null bytes, symlink escapes, and disallowed extensions.
  */
-export function resolveSafeExportPath(exportRoot, relPath) {
+export function resolveSafeExportPath(
+  exportRoot,
+  relPath,
+  options = undefined,
+) {
+  let allowedExtensions = ALLOWED_EXPORT_EXTENSIONS;
+  if (options instanceof Set) {
+    allowedExtensions = options;
+  } else if (Array.isArray(options)) {
+    allowedExtensions = new Set(
+      options.map((ext) => String(ext).toLowerCase()),
+    );
+  } else if (
+    options &&
+    typeof options === "object" &&
+    options.allowedExtensions != null
+  ) {
+    allowedExtensions =
+      options.allowedExtensions instanceof Set
+        ? options.allowedExtensions
+        : new Set(
+            [...options.allowedExtensions].map((ext) =>
+              String(ext).toLowerCase(),
+            ),
+          );
+  }
   if (typeof exportRoot !== "string" || !exportRoot.trim()) {
     throw new TypeError("exportRoot must be a non-empty directory path");
   }
@@ -42,9 +67,9 @@ export function resolveSafeExportPath(exportRoot, relPath) {
   }
 
   const ext = path.extname(trimmed).toLowerCase();
-  if (!ALLOWED_EXPORT_EXTENSIONS.has(ext)) {
+  if (!allowedExtensions.has(ext)) {
     throw new Error(
-      `Unsupported export extension '${ext || "(none)"}'; allowed: ${[...ALLOWED_EXPORT_EXTENSIONS].join(", ")}`,
+      `Unsupported export extension '${ext || "(none)"}'; allowed: ${[...allowedExtensions].join(", ")}`,
     );
   }
 

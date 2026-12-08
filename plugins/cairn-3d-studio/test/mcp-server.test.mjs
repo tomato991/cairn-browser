@@ -97,13 +97,17 @@ test("CLI --version prints 0.1.0", async () => {
   assert.equal(out, "0.1.0");
 });
 
-test("spawned stdio MCP server executes all 7 tools and exits cleanly on stdin EOF", async () => {
+test("spawned stdio MCP server exposes all 14 tools, tests blender_probe, and exits cleanly on stdin EOF", async () => {
   const exportRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cairn-3d-mcp-"));
   const child = spawn(
     process.execPath,
     [BIN_PATH, "mcp", "--export-root", exportRoot],
     {
       stdio: ["pipe", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        CAIRN_3D_BLENDER_BIN: "/nonexistent/cairn-test-blender",
+      },
     },
   );
   const rpc = new RpcClient(child);
@@ -123,6 +127,7 @@ test("spawned stdio MCP server executes all 7 tools and exits cleanly on stdin E
 
     const list = await rpc.request("tools/list", {});
     const toolNames = list.result.tools.map((t) => t.name);
+    assert.equal(toolNames.length, 14);
     assert.deepEqual(toolNames, [
       "studio_create_primitive",
       "studio_boolean",
@@ -131,12 +136,27 @@ test("spawned stdio MCP server executes all 7 tools and exits cleanly on stdin E
       "studio_export_model",
       "studio_preview_control",
       "studio_probe_backends",
+      "blender_probe",
+      "blender_scene_info",
+      "blender_create_primitive",
+      "blender_transform",
+      "blender_assign_pbr",
+      "blender_export_glb",
+      "blender_render_preview",
     ]);
 
     // 1. studio_probe_backends
     const probe = await rpc.callTool("studio_probe_backends", {});
     assert.equal(probe.isError, false);
     assert.equal(probe.data.activeDefault, "builtin-csg");
+
+    // 1b. blender_probe over MCP JSON-RPC
+    const blenderProbe = await rpc.callTool("blender_probe", {});
+    assert.equal(blenderProbe.isError, false);
+    assert.equal(blenderProbe.data.available, false);
+    assert.equal(blenderProbe.data.arbitraryScriptDisabled, true);
+    assert.equal(blenderProbe.data.iocGuard.denylistCount, 8);
+    assert.equal(blenderProbe.data.iocGuard.clean, true);
 
     // 2. studio_create_primitive
     const block = await rpc.callTool("studio_create_primitive", {

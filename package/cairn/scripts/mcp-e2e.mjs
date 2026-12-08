@@ -127,8 +127,8 @@ try {
   });
   notify("notifications/initialized", {});
   const tools = await request("tools/list", {});
-  if (tools.result.tools.length !== 17)
-    throw new Error(`expected 17 MCP tools, got ${tools.result.tools.length}`);
+  if (tools.result.tools.length !== 18)
+    throw new Error(`expected 18 MCP tools, got ${tools.result.tools.length}`);
   const use = toolText(
     await tool("task_space", { action: "use", name: "mcp-e2e" }),
   );

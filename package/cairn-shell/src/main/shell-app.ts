@@ -16,7 +16,7 @@ import * as T from "./types.js";
 import * as windowManagerModule from "./window-manager.js";
 import { UI_PARTITION, WindowManager } from "./window-manager.js";
 
-const SHELL_VERSION = process.env.CAIRN_VERSION?.trim() || "2.0.0";
+const SHELL_VERSION = process.env.CAIRN_VERSION?.trim() || "2.1.0";
 const QUIT_FLUSH_CAP_MS = 500;
 const COCKPIT_FRAME_URL = "cairn-ui://shell/cockpit.html";
 const INTERNAL_UI_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'";
@@ -41,6 +41,18 @@ function resolveHomeUrl(appPath: string): string {
     resolve(appPath, "..", "cairn", "assets", "home.html"),
     resolve(dirname(appPath), "..", "cairn", "assets", "home.html"),
     "/opt/cairn/lib/out/assets/home.html",
+  ].find((p) => existsSync(p));
+  return hit ? pathToFileURL(hit).href : "about:blank";
+}
+
+export function resolveStudioUrl(appPath: string): string {
+  const explicit = process.env.CAIRN_STUDIO_URL?.trim();
+  if (explicit) return explicit;
+  const hit = [
+    resolve(appPath, "studio", "3d-studio.html"),
+    resolve(appPath, "dist", "studio", "3d-studio.html"),
+    resolve(appPath, "..", "cairn-shell", "dist", "studio", "3d-studio.html"),
+    "/opt/cairn/shell/app/studio/3d-studio.html",
   ].find((p) => existsSync(p));
   return hit ? pathToFileURL(hit).href : "about:blank";
 }
@@ -152,6 +164,7 @@ async function bootstrap(): Promise<void> {
   const uiSession = session.fromPartition(UI_PARTITION);
   const appPath = app.getAppPath();
   const homeUrl = resolveHomeUrl(appPath);
+  const studioUrl = resolveStudioUrl(appPath);
   const stateDir = resolveStateDir();
   registerInternalUiProtocol(join(appPath, "ui"));
 
@@ -213,7 +226,7 @@ async function bootstrap(): Promise<void> {
     onUiKeyEvent: (input, ev, wc) => tabManager.handleKeyboardShortcut(input, ev, wc),
   });
   tabManager = new TabViewManager({
-    windowManager, persistence: store, downloads, getHomeUrl: () => homeUrl, getUserAgent: () => cleanUserAgent,
+    windowManager, persistence: store, downloads, getHomeUrl: () => homeUrl, getStudioUrl: () => studioUrl, getUserAgent: () => cleanUserAgent,
     emitState, emitEvent, sessionPersistenceEnabled: sessionRestoreEnabled,
   });
   activeTabManager = tabManager;

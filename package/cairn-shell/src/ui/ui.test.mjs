@@ -362,7 +362,7 @@ describe("cairn-shell UI themes & design hygiene", () => {
 
     let stateListener = null;
     const baseState = {
-      version: "2.0.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+      version: "2.1.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
       windowId: 1, activeSpaceId: "default", activeTabId: "t1", activeOverlay: "none",
       windowMaximized: false, fullscreen: false, canReopenClosedTab: false,
       spaces: [{ spaceId: "default", name: "Default", isolation: "shared", status: "idle", tabCount: 2 }],
@@ -542,7 +542,7 @@ describe("cairn-shell UI themes & design hygiene", () => {
     const navigations = [];
     const stateListeners = [];
     let currentState = {
-      version: "2.0.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+      version: "2.1.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
       windowId: 1, activeSpaceId: "default", activeTabId: "t1", activeOverlay: "none",
       windowMaximized: false, fullscreen: false, canReopenClosedTab: false,
       spaces: [{ spaceId: "default", name: "Default", isolation: "shared", status: "idle", tabCount: 1 }],
@@ -760,7 +760,7 @@ describe("cairn-shell UI themes & design hygiene", () => {
 
     const cockpitEls = new Map();
     for (const id of [
-      "cockpit-mode-badge", "cockpit-close-btn", "cockpit-origin-chip", "cockpit-tab-meta",
+      "cockpit-mode-badge", "cockpit-close-btn", "open-3d-studio", "cockpit-origin-chip", "cockpit-tab-meta",
       "cockpit-transcript", "cockpit-form", "cockpit-input", "cockpit-send-btn",
       "cmd-status", "cmd-tabs", "cmd-spaces", "cmd-help",
     ]) {
@@ -769,9 +769,10 @@ describe("cairn-shell UI themes & design hygiene", () => {
     cockpitEls.get("cmd-status").setAttribute("data-cmd", "/status");
 
     const toggleCalls = [];
+    const newTabCalls = [];
     const stateListeners = [];
     let currentState = {
-      version: "2.0.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+      version: "2.1.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
       windowId: 1, activeSpaceId: "default", activeTabId: "t1", activeOverlay: "none",
       windowMaximized: false, fullscreen: false, cockpitOpen: false, canReopenClosedTab: false,
       spaces: [{ spaceId: "default", name: "Default", isolation: "shared", status: "idle", tabCount: 1 }],
@@ -785,6 +786,10 @@ describe("cairn-shell UI themes & design hygiene", () => {
       getState: async () => currentState,
       onState: (cb) => { stateListeners.push(cb); },
       onFocusOmnibox: () => {},
+      newTab: async (url, spaceId) => {
+        newTabCalls.push({ url, spaceId });
+        return { tabId: "studio-tab-1" };
+      },
       toggleCockpit: async (open) => {
         toggleCalls.push(open);
         const next = typeof open === "boolean" ? open : !currentState.cockpitOpen;
@@ -863,6 +868,13 @@ describe("cairn-shell UI themes & design hygiene", () => {
     assert.equal(lastTwo[0].children[1].innerHTML, undefined);
     assert.equal(lastTwo[1].getAttribute("data-role"), "assistant");
     assert.equal(lastTwo[1].children[1].textContent, `Echo: ${xssPayload} <img src=x onerror=alert(1)>`);
+
+    // Verify #open-3d-studio button opens a cairn://3d tab via newTab("cairn://3d")
+    const cockpitHtml = readUiFile("cockpit.html");
+    assert.ok(cockpitHtml.includes('id="open-3d-studio"'), "cockpit.html must expose #open-3d-studio launcher button");
+    cockpitEls.get("open-3d-studio").emit("click");
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(newTabCalls, [{ url: "cairn://3d", spaceId: undefined }]);
 
     // Verify Escape closes cockpit
     cockpitInput.emit("keydown", { key: "Escape", preventDefault() {} });
@@ -961,7 +973,7 @@ describe("cairn-shell UI themes & design hygiene", () => {
 
     const cockpitEls = new Map();
     for (const id of [
-      "cockpit-mode-badge", "cockpit-close-btn", "cockpit-origin-chip", "cockpit-tab-meta",
+      "cockpit-mode-badge", "cockpit-close-btn", "open-3d-studio", "cockpit-origin-chip", "cockpit-tab-meta",
       "cockpit-transcript", "cockpit-form", "cockpit-input", "cockpit-send-btn",
       "cmd-status", "cmd-tabs", "cmd-spaces", "cmd-help",
     ]) {
@@ -971,7 +983,7 @@ describe("cairn-shell UI themes & design hygiene", () => {
     const pendingQueries = [];
     const stateListeners = [];
     const state = {
-      version: "2.0.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+      version: "2.1.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
       windowId: 1, activeSpaceId: "default", activeTabId: "t1", activeOverlay: "none",
       windowMaximized: false, fullscreen: false, cockpitOpen: true, canReopenClosedTab: false,
       spaces: [{ spaceId: "default", name: "Default", isolation: "shared", status: "idle", tabCount: 1 }],

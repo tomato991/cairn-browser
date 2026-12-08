@@ -17,7 +17,7 @@ const pkgRoot = dirname(dirname(testDir));
 
 test("sanitizeUserAgent removes Electron, Cairn, and cairn-shell tokens and aligns Chrome version", () => {
   const raw =
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Cairn/2.0.0 cairn-shell/2.0.0 Chrome/156.0.8078.109 Electron/45.5.0 Safari/537.36";
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Cairn/2.1.0 cairn-shell/2.1.0 Chrome/156.0.8078.109 Electron/45.5.0 Safari/537.36";
   const clean = sanitizeUserAgent(raw, "156.0.8078.109");
   assert.equal(/electron/i.test(clean), false);
   assert.equal(/cairn/i.test(clean), false);
@@ -32,9 +32,12 @@ test("resolvePartition maps shared, ephemeral, and profile isolation modes accur
   assert.equal(resolvePartition("sp1", "profile", "work-1"), "persist:profile-work-1");
 });
 
-test("normalizeNavigationInput handles cairn://home, URLs, localhost, and search queries", () => {
+test("normalizeNavigationInput handles cairn://home, cairn://3d, URLs, localhost, and search queries", () => {
   const home = "file:///opt/cairn/assets/home.html";
+  const studio = "file:///opt/cairn/shell/app/studio/3d-studio.html";
   assert.equal(normalizeNavigationInput("cairn://home", home), home);
+  assert.equal(normalizeNavigationInput("cairn://3d", home, studio), studio);
+  assert.equal(normalizeNavigationInput("CAIRN://3D/", home, studio), studio);
   assert.equal(normalizeNavigationInput("https://example.com", home), "https://example.com");
   assert.equal(normalizeNavigationInput("localhost:3000/app", home), "http://localhost:3000/app");
   assert.equal(normalizeNavigationInput("github.com/trending", home), "https://github.com/trending");
@@ -82,15 +85,18 @@ test("sanitizeHttpNavigationUrl and normalizeNavigationInput unwrap terminal-wra
   );
 });
 
-test("build.mjs emits dist/main.cjs, dist/preload-ui.cjs, and dist/package.json", async () => {
+test("build.mjs emits dist/main.cjs, dist/preload-ui.cjs, dist/package.json, and dist/studio/3d-studio.{html,js,css}", async () => {
   await buildShell();
   const distDir = join(pkgRoot, "dist");
   assert.equal(existsSync(join(distDir, "main.cjs")), true);
   assert.equal(existsSync(join(distDir, "preload-ui.cjs")), true);
   assert.equal(existsSync(join(distDir, "package.json")), true);
+  assert.equal(existsSync(join(distDir, "studio", "3d-studio.html")), true);
+  assert.equal(existsSync(join(distDir, "studio", "3d-studio.js")), true);
+  assert.equal(existsSync(join(distDir, "studio", "3d-studio.css")), true);
 
   const distPkg = JSON.parse(await readFile(join(distDir, "package.json"), "utf8"));
   assert.equal(distPkg.name, "cairn-shell");
-  assert.equal(distPkg.version, "2.0.0");
+  assert.equal(distPkg.version, "2.1.0");
   assert.equal(distPkg.main, "main.cjs");
 });

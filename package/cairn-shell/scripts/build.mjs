@@ -8,8 +8,10 @@ const scriptDir = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = dirname(scriptDir);
 const distDir = join(pkgRoot, "dist");
 const distUiDir = join(distDir, "ui");
+const distStudioDir = join(distDir, "studio");
 const srcMainDir = join(pkgRoot, "src", "main");
 const srcUiDir = join(pkgRoot, "src", "ui");
+const srcStudioDir = join(pkgRoot, "src", "studio");
 
 export async function loadEsbuild() {
   const candidates = [];
@@ -50,6 +52,7 @@ export async function buildShell() {
   const esbuild = await loadEsbuild();
   await mkdir(distDir, { recursive: true });
   await mkdir(distUiDir, { recursive: true });
+  await mkdir(distStudioDir, { recursive: true });
 
   await Promise.all([
     esbuild.build({
@@ -123,10 +126,34 @@ export async function buildShell() {
     await copyFile(srcPath, join(distUiDir, file));
   }
 
+  const studioEntry = join(srcStudioDir, "3d-studio.ts");
+  if (!existsSync(studioEntry)) {
+    throw new Error(`Missing declared studio entry file: ${studioEntry}`);
+  }
+  await esbuild.build({
+    entryPoints: [studioEntry],
+    outfile: join(distStudioDir, "3d-studio.js"),
+    bundle: true,
+    platform: "browser",
+    format: "iife",
+    target: "chrome120",
+    sourcemap: false,
+    logLevel: "silent",
+  });
+
+  const staticStudioFiles = ["3d-studio.html", "3d-studio.css"];
+  for (const file of staticStudioFiles) {
+    const srcPath = join(srcStudioDir, file);
+    if (!existsSync(srcPath)) {
+      throw new Error(`Missing declared static studio file: ${srcPath}`);
+    }
+    await copyFile(srcPath, join(distStudioDir, file));
+  }
+
   const shellPkg = JSON.parse(await readFile(join(pkgRoot, "package.json"), "utf8"));
   const distPkg = {
     name: "cairn-shell",
-    version: typeof shellPkg?.version === "string" && shellPkg.version.trim() ? shellPkg.version.trim() : "2.0.0",
+    version: typeof shellPkg?.version === "string" && shellPkg.version.trim() ? shellPkg.version.trim() : "2.1.0",
     main: "main.cjs",
   };
   await writeFile(join(distDir, "package.json"), `${JSON.stringify(distPkg, null, 2)}\n`, "utf8");

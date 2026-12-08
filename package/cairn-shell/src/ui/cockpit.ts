@@ -26,6 +26,7 @@ const byId = <T extends HTMLElement>(id: string): T => {
 
 const modeBadge = byId<HTMLSpanElement>("cockpit-mode-badge");
 const closeBtn = byId<HTMLButtonElement>("cockpit-close-btn");
+const openStudioBtn = document.getElementById("open-3d-studio") as HTMLButtonElement | null;
 const originChip = byId<HTMLSpanElement>("cockpit-origin-chip");
 const tabMeta = byId<HTMLSpanElement>("cockpit-tab-meta");
 const transcriptEl = byId<HTMLElement>("cockpit-transcript");
@@ -168,6 +169,10 @@ async function submitPrompt(rawPrompt: string): Promise<void> {
 
 closeBtn.addEventListener("click", () => {
   void api()?.toggleCockpit?.(false);
+});
+
+openStudioBtn?.addEventListener("click", () => {
+  void api()?.newTab?.("cairn://3d");
 });
 
 for (const id of ["cmd-status", "cmd-tabs", "cmd-spaces", "cmd-help"]) {
