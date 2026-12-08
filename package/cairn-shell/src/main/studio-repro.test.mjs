@@ -670,12 +670,25 @@ test("3d-studio.js exposes v2 hooks, urban-cyberpunk qaAudit, GLB deploy/battle,
   const edgeIssue = qaZoomed.issues.find((i) => i.code === "FRUSTUM_EDGE_CLIP");
   assert.ok(edgeIssue, "Expected FRUSTUM_EDGE_CLIP issue on close-up camera");
   assert.equal(edgeIssue.suggestedPatch?.action, "camera_pose");
+  assert.equal(Array.isArray(edgeIssue.suggestedPatch?.position), true);
+  assert.equal(Array.isArray(edgeIssue.suggestedPatch?.lookAt), true);
 
-  // Behind-camera view must not invert NDC via |clipW|
+  // Behind-camera view must not invert NDC via |clipW| and marks behind nodes edgeClipped
   api.setCameraPose({ position: [0, 1, 10], lookAt: [0, 1, 20], fov: 42 });
   const qaBehind = api.qaAudit();
   assert.equal(qaBehind.ok, true);
   assert.ok(qaBehind.nodes.every((n) => Number.isFinite(n.ndcMin[0]) && Number.isFinite(n.ndcMax[1])));
+  assert.ok(qaBehind.nodes.some((n) => n.edgeClipped), "Behind-camera nodes must be flagged edgeClipped");
+
+  // Unknown layout/preset fail closed; data URI prefix stripped in load_glb_base64
+  assert.equal(api.studioAction({ studioOp: "set_layout", layout: "bogus" }).ok, false);
+  assert.equal(api.studioAction({ studioOp: "load_scene_preset", preset: "bogus" }).ok, false);
+  const dataUriLoad = api.studioAction({
+    studioOp: "load_glb_base64",
+    glbBase64: `data:model/gltf-binary;base64,${rigGlbB64}`,
+    label: "data-uri.glb",
+  });
+  assert.equal(dataUriLoad.ok, true);
 
   // set_timers guards non-finite numbers
   api.studioAction({ studioOp: "set_timers", leftSec: Number.NaN, leftLabel: "Battle" });
@@ -687,6 +700,15 @@ test("3d-studio.js exposes v2 hooks, urban-cyberpunk qaAudit, GLB deploy/battle,
   const startOutcome = await startPromise;
   assert.equal(abortStop.ok, false);
   assert.equal(startOutcome.ok, false);
+  assert.equal(api.recorder.getStatus().recording, false);
+
+  // Concurrent stop() calls share a single finalized stop outcome
+  const recStart = await api.recorder.start({ fps: 30, includeAudio: false });
+  assert.equal(recStart.ok, true);
+  const [stopA, stopB] = await Promise.all([api.recorder.stop(), api.recorder.stop()]);
+  assert.equal(stopA.ok, true);
+  assert.equal(stopB.ok, true);
+  assert.equal(stopA.bytes, stopB.bytes);
   assert.equal(api.recorder.getStatus().recording, false);
 });
 
@@ -847,11 +869,12 @@ test("split-arena 640x660 layout collapses sidebars, preserves 1:1 aspect in rec
   };
 
   const drawCalls2d = [];
+  const fillTextCalls2d = [];
   const fake2dCtx = {
     fillStyle: "#000",
     font: "",
     fillRect() {},
-    fillText() {},
+    fillText(...args) { fillTextCalls2d.push(args); },
     drawImage(...args) { drawCalls2d.push(args); },
     getImageData(_x, _y, w, h) {
       const buf = new Uint8ClampedArray(w * h * 4);
@@ -953,25 +976,31 @@ test("split-arena 640x660 layout collapses sidebars, preserves 1:1 aspect in rec
     elapsedSec: 3.1,
   });
   assert.equal(loadRes.ok, true);
-  assert.equal(els.get("arena-right-timer").textContent, "Blender GLB · 3.1s");
+  assert.equal(els.get("arena-right-timer").textContent, "Blender GLB · 3.1s build");
 
   api.studioAction({ studioOp: "deploy_battle" });
-  for (const t of [0.8, 2.0, 3.5, 5.5]) {
+  for (const t of [0.2, 0.8, 2.0, 3.5, 5.5, 6.0]) {
     api.studioAction({ studioOp: "seek_timeline", timeSec: t });
     const qaT = api.qaAudit();
     assert.equal(qaT.passed, true, `Failed QA at t=${t}: ${JSON.stringify(qaT.issues)}`);
     assert.equal(qaT.issues.length, 0, `Unexpected QA warnings/errors at t=${t}: ${JSON.stringify(qaT.issues)}`);
   }
 
-  // Verify recorder drawImage preserves exact 1:1 aspect ratio
+  // Verify recordTimeline resets battle clock to 0.0s at frame 0, uses full-bleed 640x720 panes, and restores buffers
   drawCalls2d.length = 0;
+  fillTextCalls2d.length = 0;
   const rec = await api.recorder.recordTimeline({ durationMs: 260, fps: 30, includeAudio: false });
   assert.equal(rec.ok, true);
+  assert.equal(fillTextCalls2d[0]?.[0], "Battle · 0.0s / 6.0s");
+  assert.equal(els.get("studio-viewport").width, 639);
+  assert.equal(els.get("studio-viewport").height, 660);
+  assert.equal(api.studioAction({ studioOp: "get_status" }).battleActive, false);
   const compCalls = drawCalls2d.filter((args) => args.length === 9);
   assert.ok(compCalls.length >= 2, "Expected 9-arg aspect-preserving drawImage calls in split-arena");
   for (const [_src, _sx, _sy, sw, sh, _dx, _dy, dw, dh] of compCalls) {
-    const srcRatio = sw / sh;
-    const dstRatio = dw / dh;
-    assert.ok(Math.abs(srcRatio - dstRatio) < 1e-3, `Aspect ratio distorted: src=${srcRatio} dst=${dstRatio}`);
+    assert.equal(sw, 640);
+    assert.equal(sh, 720);
+    assert.equal(dw, 640);
+    assert.equal(dh, 720);
   }
 });

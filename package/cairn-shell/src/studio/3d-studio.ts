@@ -86,6 +86,7 @@ interface StudioSceneState {
   clearColor: [number, number, number, number];
   backdropGradient?: {
     top: [number, number, number];
+    mid?: [number, number, number];
     bottom: [number, number, number];
     horizonGlow?: [number, number, number];
   };
@@ -705,15 +706,17 @@ const BACKDROP_FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
 uniform vec3 uBottomColor;
+uniform vec3 uMidColor;
 uniform vec3 uTopColor;
 uniform vec3 uHorizonGlow;
 out vec4 fragColor;
 void main() {
   float y = clamp(vUv.y, 0.0, 1.0);
-  vec3 base = mix(uBottomColor, uTopColor, smoothstep(0.05, 0.92, y));
-  float horizon = exp(-pow((y - 0.30) * 3.6, 2.0));
-  float radial = 1.0 - smoothstep(0.15, 0.95, length(vUv - vec2(0.5, 0.38)));
-  vec3 col = base + uHorizonGlow * (0.55 * horizon + 0.35 * radial);
+  vec3 lower = mix(uBottomColor, uMidColor, smoothstep(0.02, 0.48, y));
+  vec3 base = mix(lower, uTopColor, smoothstep(0.42, 0.94, y));
+  float horizon = exp(-pow((y - 0.28) * 3.8, 2.0));
+  float radial = 1.0 - smoothstep(0.15, 0.95, length(vUv - vec2(0.5, 0.36)));
+  vec3 col = base + uHorizonGlow * (0.58 * horizon + 0.34 * radial);
   fragColor = vec4(col, 1.0);
 }
 `;
@@ -1276,6 +1279,102 @@ function createUrbanCyberpunkScene(): StudioSceneState {
     { id: "r4", x: 10.5, z: -24.8, w: 1.8, d: 1.8, h: 6.9, wallColor: "#1e2942", winColor: "#ffaa1a", signColor: "#48a8ff", verticalSign: false },
   ];
 
+  const horizonTowers: Array<{
+    id: string;
+    x: number;
+    z: number;
+    w: number;
+    d: number;
+    h: number;
+    wallColor: string;
+    winColor: string;
+    signColor: string;
+  }> = [
+    { id: "h1", x: -12.2, z: -31.5, w: 2.0, d: 2.0, h: 8.6, wallColor: "#131b31", winColor: "#48a8ff", signColor: "#00f5d4" },
+    { id: "h2", x: -9.4, z: -26.5, w: 1.9, d: 1.9, h: 7.4, wallColor: "#171f36", winColor: "#ff2a85", signColor: "#ffaa1a" },
+    { id: "h3", x: -6.2, z: -29.0, w: 2.1, d: 2.0, h: 9.4, wallColor: "#121a2e", winColor: "#00f5d4", signColor: "#ff2a85" },
+    { id: "h4", x: -3.6, z: -22.5, w: 1.7, d: 1.7, h: 6.4, wallColor: "#19223a", winColor: "#ffaa1a", signColor: "#48a8ff" },
+    { id: "h5", x: -1.2, z: -33.0, w: 2.3, d: 2.1, h: 9.8, wallColor: "#141c33", winColor: "#48a8ff", signColor: "#ff2a85" },
+    { id: "h6", x: 1.6, z: -25.0, w: 1.8, d: 1.8, h: 7.9, wallColor: "#182038", winColor: "#00f5d4", signColor: "#ffaa1a" },
+    { id: "h7", x: 4.1, z: -30.5, w: 2.1, d: 2.0, h: 9.1, wallColor: "#131b30", winColor: "#ff2a85", signColor: "#00f5d4" },
+    { id: "h8", x: 6.8, z: -21.0, w: 1.7, d: 1.7, h: 6.1, wallColor: "#1a233b", winColor: "#ffaa1a", signColor: "#48a8ff" },
+    { id: "h9", x: 9.6, z: -28.0, w: 2.0, d: 1.9, h: 8.3, wallColor: "#151e34", winColor: "#48a8ff", signColor: "#ff2a85" },
+    { id: "h10", x: 12.4, z: -33.5, w: 2.1, d: 2.0, h: 7.2, wallColor: "#161f36", winColor: "#00f5d4", signColor: "#ffaa1a" },
+  ];
+
+  for (const t of horizonTowers) {
+    meshes.push({
+      uuid: `node-cyber-horizon-${t.id}`,
+      name: `cyber-horizon-${t.id}`,
+      type: "Mesh",
+      visible: true,
+      position: [t.x, t.h * 0.5, t.z],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      material: makeMaterial(`mat-horizon-${t.id}`, `horizon-${t.id}`, t.wallColor, {
+        emissive: "#060916",
+        metalness: 0.45,
+        roughness: 0.42,
+      }),
+      geometry: buildBoxGeometry(t.w, t.h, t.d),
+      tag: "scene",
+    });
+
+    for (const [bandIdx, frac] of [0.24, 0.38, 0.52, 0.66, 0.80].entries()) {
+      meshes.push({
+        uuid: `node-cyber-hwin-${t.id}-${bandIdx}`,
+        name: `cyber-hwin-${t.id}-${bandIdx}`,
+        type: "Mesh",
+        visible: true,
+        position: [t.x, t.h * frac, t.z],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        material: makeMaterial(`mat-hwin-${t.id}-${bandIdx}`, "horizon-windows", t.winColor, {
+          emissive: t.winColor,
+          metalness: 0.12,
+          roughness: 0.22,
+        }),
+        geometry: buildBoxGeometry(t.w + 0.06, 0.14, t.d + 0.06),
+        tag: "scene",
+      });
+    }
+
+    meshes.push(
+      {
+        uuid: `node-cyber-hsign-${t.id}`,
+        name: `cyber-hsign-${t.id}`,
+        type: "Mesh",
+        visible: true,
+        position: [t.x + (t.x < 0 ? 0.35 : -0.35), t.h * 0.54, t.z + t.d * 0.5 + 0.08],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        material: makeMaterial(`mat-hsign-${t.id}`, "horizon-sign-v", t.signColor, {
+          emissive: t.signColor,
+          metalness: 0.12,
+          roughness: 0.18,
+        }),
+        geometry: buildBoxGeometry(0.18, t.h * 0.42, 0.10),
+        tag: "scene",
+      },
+      {
+        uuid: `node-cyber-hbeacon-${t.id}`,
+        name: `cyber-hbeacon-${t.id}`,
+        type: "Mesh",
+        visible: true,
+        position: [t.x, t.h + 0.18, t.z],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        material: makeMaterial(`mat-hbeacon-${t.id}`, "aviation-beacon", "#ff1f3d", {
+          emissive: "#ff2442",
+          metalness: 0.1,
+          roughness: 0.15,
+        }),
+        geometry: buildBoxGeometry(0.20, 0.20, 0.20),
+        tag: "scene",
+      },
+    );
+  }
+
   for (const t of skyscrapers) {
     meshes.push({
       uuid: `node-cyber-tower-${t.id}`,
@@ -1482,11 +1581,12 @@ function createUrbanCyberpunkScene(): StudioSceneState {
     meshes,
     lights,
     camera,
-    clearColor: [0.071, 0.106, 0.22, 1.0],
+    clearColor: [0.027, 0.047, 0.133, 1.0],
     backdropGradient: {
-      top: [0.063, 0.098, 0.212],
-      bottom: [0.118, 0.173, 0.345],
-      horizonGlow: [0.06, 0.07, 0.14],
+      top: [0.027, 0.047, 0.133],
+      mid: [0.098, 0.110, 0.282],
+      bottom: [0.173, 0.114, 0.306],
+      horizonGlow: [0.20, 0.10, 0.32],
     },
   };
 }
@@ -1544,6 +1644,7 @@ function createGlRenderer(
   let lineVpLoc: WebGLUniformLocation | null = null;
   let lineColorLoc: WebGLUniformLocation | null = null;
   let backdropBottomLoc: WebGLUniformLocation | null = null;
+  let backdropMidLoc: WebGLUniformLocation | null = null;
   let backdropTopLoc: WebGLUniformLocation | null = null;
   let backdropGlowLoc: WebGLUniformLocation | null = null;
   let backdropVao: WebGLVertexArrayObject | null = null;
@@ -1572,6 +1673,7 @@ function createGlRenderer(
     lineVpLoc = ctx.getUniformLocation(lineProgram, "uVP");
     lineColorLoc = ctx.getUniformLocation(lineProgram, "uLineColor");
     backdropBottomLoc = ctx.getUniformLocation(backdropProgram, "uBottomColor");
+    backdropMidLoc = ctx.getUniformLocation(backdropProgram, "uMidColor");
     backdropTopLoc = ctx.getUniformLocation(backdropProgram, "uTopColor");
     backdropGlowLoc = ctx.getUniformLocation(backdropProgram, "uHorizonGlow");
 
@@ -1695,6 +1797,14 @@ function createGlRenderer(
       ctx.depthMask(false);
       ctx.useProgram(backdropProgram);
       ctx.uniform3fv(backdropBottomLoc, scene.backdropGradient.bottom);
+      ctx.uniform3fv(
+        backdropMidLoc,
+        scene.backdropGradient.mid ?? [
+          (scene.backdropGradient.bottom[0] + scene.backdropGradient.top[0]) * 0.5,
+          (scene.backdropGradient.bottom[1] + scene.backdropGradient.top[1]) * 0.5,
+          (scene.backdropGradient.bottom[2] + scene.backdropGradient.top[2]) * 0.5,
+        ],
+      );
       ctx.uniform3fv(backdropTopLoc, scene.backdropGradient.top);
       ctx.uniform3fv(
         backdropGlowLoc,
@@ -1841,7 +1951,8 @@ function createGlRenderer(
 }
 
 function decodeBase64Bytes(raw: string): Uint8Array {
-  const cleaned = raw.replace(/\s+/g, "");
+  const stripped = raw.trim().replace(/^data:[^;,]+(?:;[^,]+)?,/i, "");
+  const cleaned = stripped.replace(/\s+/g, "");
   if (typeof atob === "function") {
     const binStr = atob(cleaned);
     const out = new Uint8Array(binStr.length);
@@ -1878,6 +1989,7 @@ interface DeployedRigBinding {
   nodeMeshes: Map<number, StudioMeshNode[]>;
   enemyRootPos: Vec3;
   enemyNodes: StudioMeshNode[];
+  vfxLandingRing: StudioMeshNode;
   vfxBeam: StudioMeshNode;
   vfxBeamCore: StudioMeshNode;
   vfxMuzzleOrb: StudioMeshNode;
@@ -1886,6 +1998,7 @@ interface DeployedRigBinding {
   vfxSlashCore: StudioMeshNode;
   vfxBurst: StudioMeshNode;
   vfxSparks: StudioMeshNode[];
+  cameraBase?: { position: Vec3; lookAt: Vec3 };
 }
 
 const KUMO_BASE_POS: Vec3 = [1.85, 0, 0.05];
@@ -2227,6 +2340,7 @@ function createStudioController(): CairnThreeDevToolsV1 {
   let activeAudioCtx: AudioContext | null = null;
   let activeAudioDest: MediaStreamAudioDestinationNode | null = null;
   let ambientOsc: OscillatorNode | null = null;
+  let recordingSplitTargetSize: { width: number; height: number } | null = null;
 
   const triggerSynthSfx = (cue: SfxCue): void => {
     if (!activeAudioCtx || !activeAudioDest) return;
@@ -2255,24 +2369,66 @@ function createStudioController(): CairnThreeDevToolsV1 {
         gain.gain.setValueAtTime(0.22, now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
       } else {
+        // Explosion thump + bright victory triad chord
+        const boomGain = activeAudioCtx.createGain();
+        const boomOsc = activeAudioCtx.createOscillator();
+        boomOsc.type = "sawtooth";
+        boomOsc.frequency.setValueAtTime(115, now);
+        boomOsc.frequency.exponentialRampToValueAtTime(32, now + 0.36);
+        boomGain.gain.setValueAtTime(0.24, now);
+        boomGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+        boomOsc.connect(boomGain);
+        boomGain.connect(activeAudioDest);
+        boomOsc.start(now);
+        boomOsc.stop(now + 0.4);
+
         osc.type = "triangle";
-        osc.frequency.setValueAtTime(523.25, now);
-        osc.frequency.setValueAtTime(659.25, now + 0.12);
-        osc.frequency.setValueAtTime(783.99, now + 0.24);
-        gain.gain.setValueAtTime(0.18, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+        osc.frequency.setValueAtTime(523.25, now + 0.08);
+        osc.frequency.setValueAtTime(659.25, now + 0.2);
+        osc.frequency.setValueAtTime(783.99, now + 0.32);
+        gain.gain.setValueAtTime(0.18, now + 0.08);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
       }
 
       osc.connect(gain);
       gain.connect(activeAudioDest);
       osc.start(now);
-      osc.stop(now + 0.65);
+      osc.stop(now + 0.68);
     } catch {
       // Ignore WebAudio node scheduling errors in constrained environments.
     }
   };
 
+  const triggerBattleBeatSfx = (t: number): void => {
+    if (t >= 0.2 && lastBattleCueStage < 0) {
+      lastBattleCueStage = 0;
+      triggerSynthSfx("deploy");
+    }
+    if (t >= 1.5 && lastBattleCueStage < 1) {
+      lastBattleCueStage = 1;
+      triggerSynthSfx("railgun");
+    }
+    if (t >= 3.3 && lastBattleCueStage < 2) {
+      lastBattleCueStage = 2;
+      triggerSynthSfx("slash");
+    }
+    if (t >= 4.9 && lastBattleCueStage < 3) {
+      lastBattleCueStage = 3;
+      triggerSynthSfx("victory");
+    }
+  };
+
   const getViewportMetrics = (targetCanvas: HTMLCanvasElement | null = canvas) => {
+    if (
+      recordingSplitTargetSize &&
+      (targetCanvas === canvas || targetCanvas === previewCanvas)
+    ) {
+      return {
+        width: recordingSplitTargetSize.width,
+        height: recordingSplitTargetSize.height,
+        dpr: 1,
+      };
+    }
     const dpr =
       typeof window !== "undefined"
         ? clamp(window.devicePixelRatio || 1, 1, 2)
@@ -2672,10 +2828,10 @@ function createStudioController(): CairnThreeDevToolsV1 {
         position: [0, -0.05, 0],
         rotation: [0, 0, 0],
         scale: [1, 1, 1],
-        material: makeMaterial("mat-preview-disc", "turntable-gunmetal", "#171e2c", {
-          emissive: "#05080f",
-          metalness: 0.58,
-          roughness: 0.32,
+        material: makeMaterial("mat-preview-disc", "turntable-gunmetal", "#0e131d", {
+          emissive: "#020408",
+          metalness: 0.18,
+          roughness: 0.84,
         }),
         geometry: buildCylinder(1.68, 0.10, 48),
         tag: "scene",
@@ -2688,11 +2844,11 @@ function createStudioController(): CairnThreeDevToolsV1 {
         position: [0, 0.0, 0],
         rotation: [0, 0, 0],
         scale: [1, 1, 1],
-        material: makeMaterial("mat-preview-rim", "turntable-cyan-rim", "#00f5d4", {
-          emissive: "#008f7c",
-          metalness: 0.65,
-          roughness: 0.24,
-          opacity: 0.72,
+        material: makeMaterial("mat-preview-rim", "turntable-cyan-rim", "#00b8a2", {
+          emissive: "#004d44",
+          metalness: 0.35,
+          roughness: 0.45,
+          opacity: 0.55,
           transparent: true,
         }),
         geometry: buildTorus(1.68, 0.02, 48, 12),
@@ -2774,7 +2930,7 @@ function createStudioController(): CairnThreeDevToolsV1 {
       }
     }
 
-    const dist = Math.max(boundingRadius * 3.15, 4.8);
+    const dist = Math.max(boundingRadius * 3.55, 5.4);
     const camPitch = 0.36;
     const camYaw = 0.58;
     const camX = dist * Math.cos(camPitch) * Math.sin(camYaw);
@@ -2880,7 +3036,7 @@ function createStudioController(): CairnThreeDevToolsV1 {
     previewScene = buildPreviewSceneFromGlb(parsed);
 
     if (rightTimerEl) {
-      rightTimerEl.textContent = `Blender GLB · ${previewElapsedSec.toFixed(1)}s`;
+      rightTimerEl.textContent = `Blender GLB · ${previewElapsedSec.toFixed(1)}s build`;
     }
     if (glbTelemetryEl) {
       const rigsText =
@@ -2918,6 +3074,7 @@ function createStudioController(): CairnThreeDevToolsV1 {
       nodeMeshes,
       enemyRootPos,
       enemyNodes,
+      vfxLandingRing,
       vfxBeam,
       vfxBeamCore,
       vfxMuzzleOrb,
@@ -2929,10 +3086,10 @@ function createStudioController(): CairnThreeDevToolsV1 {
     } = deployedRig;
 
     // 4-phase choreography:
-    // [0.0, 1.2) Heroic athletic ready stance
-    // [1.2, 2.8) Railgun barrage + Mach shockwave rings + impact sparks
+    // [0.0, 1.0) Orbital landing crouch & stand-up ready stance + cyan dust ring
+    // [1.0, 2.8) Railgun barrage + Mach shockwave rings + impact sparks
     // [2.8, 4.6) Overboost dash & outward plasma slash crescent + cleave sparks
-    // [4.6, 6.0] Heroic victory 3/4 stance over downed KUMO-MKII
+    // [4.6, 6.0] Spider collapse/embers + heroic blade-aloft victory + gentle camera orbit
     let heroOffsetX = 0;
     let heroOffsetY = 0;
     let heroPitch = 0;
@@ -2956,6 +3113,7 @@ function createStudioController(): CairnThreeDevToolsV1 {
     let enemyCoreEmissive = "#ff8c00";
     let enemyCarapaceEmissive = "#0a0f18";
 
+    vfxLandingRing.visible = false;
     vfxBeam.visible = false;
     vfxBeamCore.visible = false;
     vfxMuzzleOrb.visible = false;
@@ -2968,20 +3126,30 @@ function createStudioController(): CairnThreeDevToolsV1 {
     const heroBaseX = -1.65;
     const heroBaseZ = 0.05;
 
-    if (t < 1.2) {
-      const p = clamp(t / 0.85, 0, 1);
-      const breathe = Math.sin(t * Math.PI * 1.5) * 0.03;
-      heroOffsetY = (1 - p) * 0.06;
-      legBend = 0.16 + breathe;
-      heroPitch = 0.04;
+    if (t < 1.0) {
+      const landingP = clamp(t / 0.35, 0, 1);
+      const standP = clamp((t - 0.22) / 0.68, 0, 1);
+      const breathe = Math.sin(t * Math.PI * 1.5) * 0.025;
+      heroOffsetY = (1 - landingP) * 0.42;
+      legBend = 0.34 * (1 - standP) + 0.16 * standP + breathe;
+      heroPitch = 0.12 * (1 - standP) + 0.04 * standP;
       torsoYaw = -0.10;
       armLPitch = -0.36;
       armLRoll = -0.32;
       armRPitch = -0.44;
       armRRoll = 0.28;
-      wingSpread = 0.35 + 0.12 * p;
+      wingSpread = 0.24 + 0.24 * standP;
+
+      if (t >= 0.14 && t < 0.96) {
+        const ringP = (t - 0.14) / 0.82;
+        const ringScale = 0.65 + ringP * 1.15;
+        vfxLandingRing.visible = true;
+        vfxLandingRing.position = [heroBaseX, 0.04, heroBaseZ];
+        vfxLandingRing.scale = [ringScale, 1, ringScale];
+        vfxLandingRing.material.opacity = clamp(0.75 * (1 - ringP), 0.05, 0.75);
+      }
     } else if (t < 2.8) {
-      const p = (t - 1.2) / 1.6;
+      const p = (t - 1.0) / 1.8;
       const aimPulse = Math.sin(clamp(p, 0, 1) * Math.PI);
       torsoYaw = -0.18 * aimPulse;
       armRPitch = -1.46 * aimPulse - 0.1 * (1 - aimPulse);
@@ -2993,9 +3161,15 @@ function createStudioController(): CairnThreeDevToolsV1 {
       legBend = 0.18;
       wingSpread = 0.45;
 
-      if (t > 1.32 && t < 2.65) {
-        const beamP = (t - 1.32) / 1.33;
+      if (t > 1.24 && t < 2.66) {
+        const beamP = (t - 1.24) / 1.42;
         const beamPulse = Math.sin(beamP * Math.PI);
+        enemyRecoilX = 0.24 * beamPulse;
+        enemyTiltZ = -0.14 * beamPulse;
+        enemyVisorEmissive = "#ff6b81";
+        enemyCoreEmissive = "#ffffff";
+        enemyCarapaceEmissive = "#591120";
+
         const muzzle: Vec3 = [heroBaseX + 0.68, 1.26, heroBaseZ + 0.16];
         const impact: Vec3 = [enemyRootPos[0] - 0.42 + enemyRecoilX, 0.68, enemyRootPos[2]];
 
@@ -3071,12 +3245,6 @@ function createStudioController(): CairnThreeDevToolsV1 {
           sp.material.color = s % 2 === 0 ? "#ffcf48" : "#00f5d4";
           sp.material.emissive = s % 2 === 0 ? "#ffaa1a" : "#00f5d4";
         }
-
-        enemyRecoilX = 0.24 * beamPulse;
-        enemyTiltZ = -0.14 * beamPulse;
-        enemyVisorEmissive = "#ff6b81";
-        enemyCoreEmissive = "#ffffff";
-        enemyCarapaceEmissive = "#591120";
       }
     } else if (t < 4.6) {
       const p = (t - 2.8) / 1.8;
@@ -3154,24 +3322,88 @@ function createStudioController(): CairnThreeDevToolsV1 {
         enemyCarapaceEmissive = "#6b1326";
       }
     } else {
-      const p = clamp((t - 4.6) / 0.75, 0, 1);
+      const vt = t - 4.6;
+      const p = clamp(vt / 0.9, 0, 1);
+      const emberPulse = 0.5 + 0.5 * Math.sin(vt * 8.5);
       heroYaw = -0.32 * p;
-      torsoYaw = 0.16 * p;
-      armLPitch = -0.58 * p - 0.32 * (1 - p);
-      armLYaw = 0.25 * p;
+      torsoYaw = 0.16 * p + Math.sin(vt * 2.2) * 0.025;
+      armLPitch = -0.95 * p - 0.32 * (1 - p);
+      armLYaw = 0.28 * p;
       armLRoll = -0.52;
       weaponLPitch = 0.18;
       armRPitch = -0.38;
       armRRoll = 0.32;
       weaponRPitch = 0;
-      legBend = 0.08;
-      wingSpread = 0.62 * p;
+      legBend = 0.08 + Math.sin(vt * 2.0) * 0.015;
+      wingSpread = 0.64 * p + 0.06 * Math.sin(vt * 3.0);
 
-      enemyDropY = -0.24 * p;
-      enemyTiltZ = -0.20 * p;
-      enemyVisorEmissive = "#4a0e1d";
-      enemyCoreEmissive = "#3b1e08";
-      enemyCarapaceEmissive = "#070a12";
+      enemyRecoilX = 0.18 * p;
+      enemyDropY = -0.30 * p;
+      enemyTiltZ = -0.28 * p - 0.03 * Math.sin(vt * 7.0) * (1 - p * 0.5);
+      enemyVisorEmissive = emberPulse > 0.5 ? "#ff6a00" : "#591a08";
+      enemyCoreEmissive = emberPulse > 0.45 ? "#ffaa1a" : "#6e2c00";
+      enemyCarapaceEmissive = "#180a06";
+
+      const wreckPos: Vec3 = [enemyRootPos[0] + enemyRecoilX - 0.14, 0.46, enemyRootPos[2]];
+      vfxBurst.visible = true;
+      vfxBurst.position = wreckPos;
+      const bs = 0.32 + 0.18 * emberPulse;
+      vfxBurst.scale = [bs, bs, bs];
+      vfxBurst.material.color = "#ff8c1a";
+      vfxBurst.material.emissive = "#ffaa1a";
+      vfxBurst.material.opacity = 0.55 + 0.28 * emberPulse;
+
+      for (let s = 0; s < 10; s += 1) {
+        const sp = vfxSparks[s];
+        const cycle = (vt * 0.9 + s * 0.17) % 1;
+        const ang = s * 0.95 + vt * 1.4;
+        const rad = 0.22 + 0.26 * Math.sin(cycle * Math.PI);
+        const y0 = 0.26 + cycle * 0.62;
+        const p0: Vec3 = [
+          wreckPos[0] + Math.cos(ang) * rad,
+          y0,
+          wreckPos[2] + Math.sin(ang) * rad,
+        ];
+        const p1: Vec3 = [
+          p0[0] + Math.cos(ang) * 0.06,
+          y0 + 0.16,
+          p0[2] + Math.sin(ang) * 0.06,
+        ];
+        const smat = orientSegmentMatrix(p0, p1, 1);
+        const sdec = decomposeMatrixTRS(smat);
+        sp.visible = true;
+        sp.worldMatrixOverride = smat;
+        sp.position = sdec.translation;
+        sp.rotation = sdec.rotationEuler;
+        sp.scale = sdec.scale;
+        sp.material.color = s % 2 === 0 ? "#ffcf48" : "#ff6b1a";
+        sp.material.emissive = s % 2 === 0 ? "#ffaa1a" : "#ff4d00";
+      }
+    }
+
+    if (deployedRig.cameraBase) {
+      const basePos = deployedRig.cameraBase.position;
+      const baseLook = deployedRig.cameraBase.lookAt;
+      const dx = basePos[0] - baseLook[0];
+      const dy = basePos[1] - baseLook[1];
+      const dz = basePos[2] - baseLook[2];
+      const victoryP = t > 4.6 ? (t - 4.6) / (BATTLE_DURATION_SEC - 4.6) : 0;
+      const smoothV = victoryP * victoryP * (3 - 2 * victoryP);
+      const orbitYaw = 0.022 * Math.sin(t * 0.7) + 0.06 * smoothV;
+      const zoomScale = 1 - 0.055 * smoothV;
+      const cosY = Math.cos(orbitYaw);
+      const sinY = Math.sin(orbitYaw);
+      scene.camera.position = [
+        baseLook[0] + (dx * cosY + dz * sinY) * zoomScale,
+        baseLook[1] + dy * (1 - 0.03 * smoothV) + 0.05 * smoothV,
+        baseLook[2] + (-dx * sinY + dz * cosY) * zoomScale,
+      ];
+      scene.camera.lookAt = [
+        baseLook[0] - 0.22 * smoothV,
+        baseLook[1] - 0.04 * smoothV,
+        baseLook[2],
+      ];
+      syncSphericalFromPosition(scene.camera);
     }
 
     const rigAnimationFor = (rig: RigGroupName | null): { pos: Vec3; rot: Vec3 } => {
@@ -3327,6 +3559,32 @@ function createStudioController(): CairnThreeDevToolsV1 {
       scene.meshes.push(...enemyNodes);
     }
 
+    if (activePreset === "default") {
+      scene.camera.position = [0.0, 2.55, 8.8];
+      scene.camera.lookAt = [0.0, 1.05, 0.0];
+      scene.camera.fov = 46;
+      syncSphericalFromPosition(scene.camera);
+    }
+
+    const vfxLandingRing: StudioMeshNode = {
+      uuid: "vfx-landing-ring",
+      name: "vfx-landing-ring",
+      type: "Mesh",
+      visible: false,
+      position: [heroBaseX, 0.04, heroBaseZ],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      material: makeMaterial("mat-vfx-landing-ring", "landing-ring", "#00f5d4", {
+        emissive: "#00e5c8",
+        metalness: 0.1,
+        roughness: 0.15,
+        opacity: 0.72,
+        transparent: true,
+      }),
+      geometry: buildTorus(0.75, 0.022, 32, 10),
+      tag: "vfx",
+    };
+
     const vfxBeam: StudioMeshNode = {
       uuid: "vfx-railgun-beam",
       name: "vfx-railgun-beam",
@@ -3480,6 +3738,7 @@ function createStudioController(): CairnThreeDevToolsV1 {
     }));
 
     scene.meshes.push(
+      vfxLandingRing,
       vfxBeam,
       vfxBeamCore,
       vfxMuzzleOrb,
@@ -3496,6 +3755,7 @@ function createStudioController(): CairnThreeDevToolsV1 {
       nodeMeshes,
       enemyRootPos: [...KUMO_BASE_POS],
       enemyNodes,
+      vfxLandingRing,
       vfxBeam,
       vfxBeamCore,
       vfxMuzzleOrb,
@@ -3504,6 +3764,10 @@ function createStudioController(): CairnThreeDevToolsV1 {
       vfxSlashCore,
       vfxBurst,
       vfxSparks,
+      cameraBase: {
+        position: [...scene.camera.position] as Vec3,
+        lookAt: [...scene.camera.lookAt] as Vec3,
+      },
     };
 
     rebuildSelectOptions();
@@ -3524,19 +3788,7 @@ function createStudioController(): CairnThreeDevToolsV1 {
       battleLastPerfMs = nowMs;
       const nextT = battleTimeSec + dt;
 
-      if (nextT >= 0.68 && lastBattleCueStage < 0) {
-        lastBattleCueStage = 0;
-        triggerSynthSfx("deploy");
-      } else if (nextT >= 1.38 && lastBattleCueStage < 1) {
-        lastBattleCueStage = 1;
-        triggerSynthSfx("railgun");
-      } else if (nextT >= 3.1 && lastBattleCueStage < 2) {
-        lastBattleCueStage = 2;
-        triggerSynthSfx("slash");
-      } else if (nextT >= 4.7 && lastBattleCueStage < 3) {
-        lastBattleCueStage = 3;
-        triggerSynthSfx("victory");
-      }
+      triggerBattleBeatSfx(nextT);
 
       if (nextT >= BATTLE_DURATION_SEC) {
         evaluateBattleAt(BATTLE_DURATION_SEC);
@@ -3777,7 +4029,8 @@ function createStudioController(): CairnThreeDevToolsV1 {
         if (ny > maxNdcY) maxNdcY = ny;
       }
       if (!Number.isFinite(minWorldY)) minWorldY = 0;
-      if (!Number.isFinite(minNdcX)) {
+      const allBehindCamera = !Number.isFinite(minNdcX);
+      if (allBehindCamera) {
         minNdcX = 0;
         minNdcY = 0;
         maxNdcX = 0;
@@ -3787,7 +4040,11 @@ function createStudioController(): CairnThreeDevToolsV1 {
       const isEnvGround = ENV_GROUND_NODE_RE.test(node.name);
       const edgeClipped =
         !isEnvGround &&
-        (minNdcX < -0.92 || maxNdcX > 0.92 || minNdcY < -0.92 || maxNdcY > 0.92);
+        (allBehindCamera ||
+          minNdcX < -0.92 ||
+          maxNdcX > 0.92 ||
+          minNdcY < -0.92 ||
+          maxNdcY > 0.92);
       const hudOverlap = !isEnvGround && (minNdcY < -0.84 || maxNdcY > 0.84);
       const groundClipped = !isEnvGround && minWorldY < -0.05;
 
@@ -3819,14 +4076,28 @@ function createStudioController(): CairnThreeDevToolsV1 {
         });
       }
       if (edgeClipped) {
+        const camPos = scene.camera.position;
+        const camLook = scene.camera.lookAt;
+        const pulledPosition: Vec3 = [
+          Number((camLook[0] + (camPos[0] - camLook[0]) * 1.25).toFixed(3)),
+          Number((camLook[1] + (camPos[1] - camLook[1]) * 1.25).toFixed(3)),
+          Number((camLook[2] + (camPos[2] - camLook[2]) * 1.25).toFixed(3)),
+        ];
         issues.push({
           code: "FRUSTUM_EDGE_CLIP",
           severity: "error",
           targetName: node.name,
-          message: `Node ${node.name} exceeds frustum margin (|ndc| > 0.92)`,
+          message: allBehindCamera
+            ? `Node ${node.name} is behind camera`
+            : `Node ${node.name} exceeds frustum margin (|ndc| > 0.92)`,
           suggestedPatch: {
             action: "camera_pose",
-            distanceScale: 1.25,
+            position: pulledPosition,
+            lookAt: [
+              Number(camLook[0].toFixed(3)),
+              Number(camLook[1].toFixed(3)),
+              Number(camLook[2].toFixed(3)),
+            ],
           },
         });
       }
@@ -3876,6 +4147,30 @@ function createStudioController(): CairnThreeDevToolsV1 {
   let compositorTimerId: ReturnType<typeof setInterval> | null = null;
   let safetyStopTimerId: ReturnType<typeof setTimeout> | null = null;
   let activeVideoUrl: string | null = null;
+  let activeStopPromise: Promise<RecorderStopResult> | null = null;
+  let lockstepBattleDurationMs: number | null = null;
+  let savedSplitCanvasSizes: {
+    leftW: number;
+    leftH: number;
+    rightW: number;
+    rightH: number;
+  } | null = null;
+
+  const restoreSplitRecordingCanvasSizes = (): void => {
+    recordingSplitTargetSize = null;
+    if (!savedSplitCanvasSizes) return;
+    const saved = savedSplitCanvasSizes;
+    savedSplitCanvasSizes = null;
+    if (canvas && saved.leftW > 0 && saved.leftH > 0) {
+      canvas.width = saved.leftW;
+      canvas.height = saved.leftH;
+    }
+    if (previewCanvas && saved.rightW > 0 && saved.rightH > 0) {
+      previewCanvas.width = saved.rightW;
+      previewCanvas.height = saved.rightH;
+    }
+    renderFrame();
+  };
 
   const cleanupRecordingResources = (): void => {
     if (compositorTimerId !== null) {
@@ -3886,6 +4181,8 @@ function createStudioController(): CairnThreeDevToolsV1 {
       clearTimeout(safetyStopTimerId);
       safetyStopTimerId = null;
     }
+    lockstepBattleDurationMs = null;
+    restoreSplitRecordingCanvasSizes();
     if (activeCompositeStream) {
       for (const track of activeCompositeStream.getTracks()) {
         try {
@@ -4022,31 +4319,53 @@ function createStudioController(): CairnThreeDevToolsV1 {
           if (layoutMode === "split-arena" && previewCanvas && previewCanvas.width > 0) {
             const halfW = outW * 0.5;
             if (canvas && canvas.width > 0 && canvas.height > 0) {
-              drawAspectPreserving(canvas, 0, 0, halfW - 1, outH);
+              drawAspectPreserving(canvas, 0, 0, halfW, outH);
             }
-            drawAspectPreserving(previewCanvas, halfW + 1, 0, halfW - 1, outH);
+            drawAspectPreserving(previewCanvas, halfW, 0, halfW, outH);
             compCtx.fillStyle = "rgba(255,255,255,0.22)";
             compCtx.fillRect(halfW - 1, 0, 2, outH);
 
+            const leftText = leftTimerEl?.textContent || "Left Scene";
+            const rightText = rightTimerEl?.textContent || "Blender GLB · 0.0s build";
+            const leftPillW = Math.max(256, Math.ceil((leftText.length + 2) * 10));
+            const rightPillW = Math.max(256, Math.ceil((rightText.length + 2) * 10));
             compCtx.font = "600 16px monospace";
             compCtx.fillStyle = "rgba(11,13,18,0.84)";
-            compCtx.fillRect(14, 14, 256, 28);
-            compCtx.fillRect(halfW + 14, 14, 256, 28);
+            compCtx.fillRect(14, 14, leftPillW, 28);
+            compCtx.fillRect(halfW + 14, 14, rightPillW, 28);
             compCtx.fillStyle = "#64d2ff";
-            compCtx.fillText(leftTimerEl?.textContent || "Left Scene", 24, 33);
+            compCtx.fillText(leftText, 24, 33);
             compCtx.fillStyle = "#ff69b4";
-            compCtx.fillText(rightTimerEl?.textContent || "Blender GLB · 0.0s", halfW + 24, 33);
+            compCtx.fillText(rightText, halfW + 24, 33);
           } else if (canvas && canvas.width > 0 && canvas.height > 0) {
             drawAspectPreserving(canvas, 0, 0, outW, outH);
             if (leftTimerEl && !leftTimerEl.hidden && leftTimerEl.textContent) {
+              const leftText = leftTimerEl.textContent;
+              const leftPillW = Math.max(256, Math.ceil((leftText.length + 2) * 10));
               compCtx.font = "600 16px monospace";
               compCtx.fillStyle = "rgba(11,13,18,0.84)";
-              compCtx.fillRect(14, 14, 256, 28);
+              compCtx.fillRect(14, 14, leftPillW, 28);
               compCtx.fillStyle = "#64d2ff";
-              compCtx.fillText(leftTimerEl.textContent, 24, 33);
+              compCtx.fillText(leftText, 24, 33);
             }
           }
         };
+
+        // Resize WebGL drawing buffers to exact 640x720 in split-arena before frame 0
+        if (layoutMode === "split-arena" && canvas && previewCanvas) {
+          savedSplitCanvasSizes = {
+            leftW: canvas.width,
+            leftH: canvas.height,
+            rightW: previewCanvas.width,
+            rightH: previewCanvas.height,
+          };
+          recordingSplitTargetSize = { width: 640, height: 720 };
+          canvas.width = 640;
+          canvas.height = 720;
+          previewCanvas.width = 640;
+          previewCanvas.height = 720;
+          renderFrame();
+        }
 
         drawCompositedFrame();
         const videoStream = compCanvas.captureStream(fps);
@@ -4136,7 +4455,16 @@ function createStudioController(): CairnThreeDevToolsV1 {
         setStatusBadge("Recording...");
 
         compositorTimerId = setInterval(() => {
-          if (layoutMode === "split-arena" && previewScene && !battleActive) {
+          if (lockstepBattleDurationMs !== null && lockstepBattleDurationMs > 0) {
+            const recElapsedMs = Math.max(0, Date.now() - activeStartMs);
+            const battleT = Math.min(
+              BATTLE_DURATION_SEC,
+              (recElapsedMs / lockstepBattleDurationMs) * BATTLE_DURATION_SEC,
+            );
+            evaluateBattleAt(battleT);
+            triggerBattleBeatSfx(battleT);
+            renderFrame();
+          } else if (layoutMode === "split-arena" && previewScene && !battleActive) {
             previewTurntableYaw += 0.03;
             renderPreviewFrame();
           }
@@ -4155,12 +4483,25 @@ function createStudioController(): CairnThreeDevToolsV1 {
           mimeType: activeRecorder.mimeType || activeMimeType,
           hasAudioTrack: activeHasAudio,
         };
+      } catch (err) {
+        cleanupRecordingResources();
+        recordingActive = false;
+        activeRecorder = null;
+        return {
+          ok: false,
+          mimeType: "",
+          hasAudioTrack: false,
+          error: err instanceof Error ? err.message : String(err),
+        };
       } finally {
         recordingStarting = false;
       }
     },
 
     async stop() {
+      if (activeStopPromise) {
+        return activeStopPromise;
+      }
       if (recordingStarting) {
         abortStartRequested = true;
         return {
@@ -4183,84 +4524,108 @@ function createStudioController(): CairnThreeDevToolsV1 {
         };
       }
 
-      const rec = activeRecorder;
-      const mime = rec.mimeType || activeMimeType || "video/webm";
-      const hasAudio = activeHasAudio;
-      const elapsed = Math.max(0, Date.now() - activeStartMs);
+      const runStop = async (): Promise<RecorderStopResult> => {
+        const rec = activeRecorder!;
+        const mime = rec.mimeType || activeMimeType || "video/webm";
+        const hasAudio = activeHasAudio;
+        const elapsed = Math.max(0, Date.now() - activeStartMs);
 
-      const finalized = await new Promise<{ blob: Blob; error?: string }>((resolve) => {
-        rec.onstop = () => {
-          resolve({ blob: new Blob(recordedChunks, { type: mime }) });
-        };
-        rec.onerror = () => {
-          resolve({
-            blob: new Blob(recordedChunks, { type: mime }),
-            error: "MediaRecorder error during stop",
-          });
-        };
         try {
-          if (rec.state !== "inactive") {
-            rec.stop();
-          } else {
-            resolve({ blob: new Blob(recordedChunks, { type: mime }) });
+          const finalized = await new Promise<{ blob: Blob; error?: string }>((resolve) => {
+            rec.onstop = () => {
+              resolve({ blob: new Blob(recordedChunks, { type: mime }) });
+            };
+            rec.onerror = () => {
+              resolve({
+                blob: new Blob(recordedChunks, { type: mime }),
+                error: "MediaRecorder error during stop",
+              });
+            };
+            try {
+              if (rec.state !== "inactive") {
+                rec.stop();
+              } else {
+                resolve({ blob: new Blob(recordedChunks, { type: mime }) });
+              }
+            } catch {
+              resolve({ blob: new Blob(recordedChunks, { type: mime }) });
+            }
+          });
+
+          if (finalized.error) {
+            return {
+              ok: false,
+              mimeType: mime,
+              durationMs: elapsed,
+              bytes: finalized.blob.size,
+              hasAudioTrack: hasAudio,
+              error: finalized.error,
+            };
           }
-        } catch {
-          resolve({ blob: new Blob(recordedChunks, { type: mime }) });
+
+          const ab = await finalized.blob.arrayBuffer();
+          const bytes = new Uint8Array(ab);
+          const dataBase64 = encodeBase64Bytes(bytes);
+
+          if (
+            downloadVideoEl &&
+            typeof URL !== "undefined" &&
+            typeof URL.createObjectURL === "function"
+          ) {
+            if (activeVideoUrl && typeof URL.revokeObjectURL === "function") {
+              URL.revokeObjectURL(activeVideoUrl);
+            }
+            activeVideoUrl = URL.createObjectURL(finalized.blob);
+            downloadVideoEl.href = activeVideoUrl;
+            downloadVideoEl.download = `cairn-studio-${Date.now()}.webm`;
+            downloadVideoEl.hidden = false;
+          }
+          setStatusBadge(`Recorded ${(bytes.byteLength / 1024).toFixed(1)} KB`);
+
+          return {
+            ok: true,
+            mimeType: mime,
+            durationMs: elapsed,
+            bytes: bytes.byteLength,
+            hasAudioTrack: hasAudio,
+            dataBase64,
+          };
+        } finally {
+          recordingActive = false;
+          activeRecorder = null;
+          cleanupRecordingResources();
         }
-      });
-
-      recordingActive = false;
-      activeRecorder = null;
-      cleanupRecordingResources();
-
-      if (finalized.error) {
-        return {
-          ok: false,
-          mimeType: mime,
-          durationMs: elapsed,
-          bytes: finalized.blob.size,
-          hasAudioTrack: hasAudio,
-          error: finalized.error,
-        };
-      }
-
-      const ab = await finalized.blob.arrayBuffer();
-      const bytes = new Uint8Array(ab);
-      const dataBase64 = encodeBase64Bytes(bytes);
-
-      if (
-        downloadVideoEl &&
-        typeof URL !== "undefined" &&
-        typeof URL.createObjectURL === "function"
-      ) {
-        if (activeVideoUrl && typeof URL.revokeObjectURL === "function") {
-          URL.revokeObjectURL(activeVideoUrl);
-        }
-        activeVideoUrl = URL.createObjectURL(finalized.blob);
-        downloadVideoEl.href = activeVideoUrl;
-        downloadVideoEl.download = `cairn-studio-${Date.now()}.webm`;
-        downloadVideoEl.hidden = false;
-      }
-      setStatusBadge(`Recorded ${(bytes.byteLength / 1024).toFixed(1)} KB`);
-
-      return {
-        ok: true,
-        mimeType: mime,
-        durationMs: elapsed,
-        bytes: bytes.byteLength,
-        hasAudioTrack: hasAudio,
-        dataBase64,
       };
+
+      activeStopPromise = runStop();
+      try {
+        return await activeStopPromise;
+      } finally {
+        activeStopPromise = null;
+      }
     },
 
     async recordTimeline(opts) {
       const durationMs = clamp(Math.round(opts?.durationMs ?? 4000), 250, 30000);
+      if (importedGlb && !deployedRig) {
+        deployGlbToArena();
+      }
+      const syncBattle = deployedRig !== null || battleActive;
+      if (syncBattle) {
+        stopBattleLoop();
+        lastBattleCueStage = -1;
+        evaluateBattleAt(0);
+        renderFrame();
+        lockstepBattleDurationMs = durationMs;
+      }
+
       const startRes = await recorder.start({
         fps: opts?.fps ?? 30,
         maxDurationMs: Math.min(30000, durationMs + 500),
         includeAudio: opts?.includeAudio ?? true,
       });
       if (!startRes.ok) {
+        lockstepBattleDurationMs = null;
         return {
           ok: false,
           mimeType: startRes.mimeType,
@@ -4271,13 +4636,23 @@ function createStudioController(): CairnThreeDevToolsV1 {
         };
       }
 
-      if (importedGlb && !battleActive) {
-        deployGlbToArena();
+      if (syncBattle) {
+        triggerBattleBeatSfx(0);
       } else {
         triggerSynthSfx("deploy");
       }
 
-      await new Promise<void>((resolve) => setTimeout(resolve, durationMs));
+      try {
+        await new Promise<void>((resolve) => setTimeout(resolve, durationMs));
+        if (syncBattle) {
+          evaluateBattleAt(BATTLE_DURATION_SEC);
+          triggerBattleBeatSfx(BATTLE_DURATION_SEC);
+          renderFrame();
+        }
+      } finally {
+        lockstepBattleDurationMs = null;
+        stopBattleLoop();
+      }
       return await recorder.stop();
     },
 
@@ -4619,6 +4994,9 @@ function createStudioController(): CairnThreeDevToolsV1 {
       };
     },
     setCameraPose(req) {
+      if (deployedRig && (isFiniteVec3(req.position) || isFiniteVec3(req.lookAt))) {
+        deployedRig.cameraBase = undefined;
+      }
       if (isFiniteVec3(req.position)) {
         scene.camera.position = [req.position[0], req.position[1], req.position[2]];
       }
@@ -4678,13 +5056,14 @@ function createStudioController(): CairnThreeDevToolsV1 {
       markDirty();
     },
     exportModel(format) {
+      const visibleMeshes = scene.meshes.filter((m) => m.visible !== false);
       let data: Uint8Array;
       if (format === "glb") {
-        data = buildGlbBytes(scene.meshes);
+        data = buildGlbBytes(visibleMeshes);
       } else if (format === "obj") {
-        data = buildObjBytes(scene.meshes);
+        data = buildObjBytes(visibleMeshes);
       } else if (format === "stl") {
-        data = buildStlBytes(scene.meshes);
+        data = buildStlBytes(visibleMeshes);
       } else {
         throw new Error(`Unsupported export format: ${String(format)}`);
       }
@@ -4704,14 +5083,17 @@ function createStudioController(): CairnThreeDevToolsV1 {
       }
       switch (params.studioOp) {
         case "set_layout": {
-          const next = params.layout === "split-arena" ? "split-arena" : "single";
-          setArenaLayout(next);
+          if (params.layout !== "single" && params.layout !== "split-arena") {
+            return { ok: false, error: `Unknown layout: ${String(params.layout)}` };
+          }
+          setArenaLayout(params.layout);
           return { ok: true, layout: layoutMode };
         }
         case "load_scene_preset": {
-          const next =
-            params.preset === "urban-cyberpunk" ? "urban-cyberpunk" : "default";
-          loadScenePreset(next);
+          if (params.preset !== "default" && params.preset !== "urban-cyberpunk") {
+            return { ok: false, error: `Unknown preset: ${String(params.preset)}` };
+          }
+          loadScenePreset(params.preset);
           return {
             ok: true,
             preset: activePreset,
@@ -4883,6 +5265,9 @@ function createStudioController(): CairnThreeDevToolsV1 {
         scene.camera.yaw -= dx * 0.008;
         scene.camera.pitch = clamp(scene.camera.pitch + dy * 0.008, -1.48, 1.48);
       }
+      if (deployedRig) {
+        deployedRig.cameraBase = undefined;
+      }
       syncPositionFromSpherical(scene.camera);
       syncInspectorUi();
       markDirty();
@@ -4904,6 +5289,9 @@ function createStudioController(): CairnThreeDevToolsV1 {
         e.preventDefault();
         const factor = Math.exp(e.deltaY * 0.0012);
         scene.camera.distance = clamp(scene.camera.distance * factor, 0.8, 45);
+        if (deployedRig) {
+          deployedRig.cameraBase = undefined;
+        }
         syncPositionFromSpherical(scene.camera);
         syncInspectorUi();
         markDirty();
