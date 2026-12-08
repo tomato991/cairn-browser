@@ -451,7 +451,7 @@ Terminal=false
 Categories=Network;WebBrowser;
 MimeType=x-scheme-handler/http;x-scheme-handler/https;
 StartupNotify=true
-StartupWMClass=Cairn
+StartupWMClass=cairn-shell
 Actions=new-window;chrome-engine;
 
 [Desktop Action new-window]
