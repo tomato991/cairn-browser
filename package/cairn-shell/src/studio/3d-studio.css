@@ -602,3 +602,31 @@ body[data-layout="split-arena"] .studio-sidebar,
     grid-template-columns: 220px minmax(0, 1fr) 250px;
   }
 }
+
+body[data-hud-hidden="true"] .studio-topbar,
+body[data-hud-hidden="true"] .studio-toolbar,
+body[data-hud-hidden="true"] .studio-sidebar,
+body[data-hud-hidden="true"] .viewport-hud-bottom,
+body[data-hud-hidden="true"] .arena-hud-badge,
+body[data-hud-hidden="true"] .arena-rig-readout,
+body[data-hud-hidden="true"] .hud-pill,
+.studio-workspace[data-hud-hidden="true"] .studio-sidebar,
+.viewport-stage[data-hud-hidden="true"] .viewport-hud-bottom,
+.viewport-stage[data-hud-hidden="true"] .arena-hud-badge,
+.viewport-stage[data-hud-hidden="true"] .arena-rig-readout,
+.viewport-stage[data-hud-hidden="true"] .hud-pill {
+  display: none !important;
+}
+
+body[data-hud-hidden="true"] .studio-workspace,
+.studio-workspace[data-hud-hidden="true"] {
+  grid-template-columns: minmax(0, 1fr);
+  width: 100vw;
+  height: 100vh;
+}
+
+body[data-hud-hidden="true"] .viewport-stage,
+.viewport-stage[data-hud-hidden="true"] {
+  width: 100vw;
+  height: 100vh;
+}
