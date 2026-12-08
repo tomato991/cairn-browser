@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { probeBlenderBridge, runBlenderAction } from "./blender-bridge.mjs";
 import { probeBackends } from "./external-cli.mjs";
 import { exportGlb, exportObj, exportStl } from "./exporters.mjs";
 import { resolveSafeExportPath } from "./path-guard.mjs";
@@ -137,7 +138,201 @@ export const MCP_TOOLS = [
       },
     },
   },
+  {
+    name: "blender_probe",
+    description:
+      "Probe local Blender availability, arbitrary-script kill switch status, and 8-IOC supply-chain addon scan.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        verifyVersion: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "blender_scene_info",
+    description:
+      "Inspect objects, materials, cameras, lights, and render engine in an isolated .blend file.",
+    inputSchema: {
+      type: "object",
+      required: ["blendPath"],
+      properties: {
+        blendPath: { type: "string", minLength: 1 },
+      },
+    },
+  },
+  {
+    name: "blender_create_primitive",
+    description:
+      "Create a parametric primitive in a .blend file (creating the file if absent) inside exportRoot.",
+    inputSchema: {
+      type: "object",
+      required: ["blendPath", "primitive"],
+      properties: {
+        blendPath: { type: "string", minLength: 1 },
+        primitive: {
+          type: "string",
+          enum: [
+            "cube",
+            "uv_sphere",
+            "ico_sphere",
+            "cylinder",
+            "cone",
+            "torus",
+            "plane",
+          ],
+        },
+        name: { type: "string", minLength: 1 },
+        location: {
+          type: "array",
+          items: { type: "number" },
+          minItems: 3,
+          maxItems: 3,
+        },
+        rotationEuler: {
+          type: "array",
+          items: { type: "number" },
+          minItems: 3,
+          maxItems: 3,
+        },
+        scale: {
+          type: "array",
+          items: { type: "number" },
+          minItems: 3,
+          maxItems: 3,
+        },
+        size: { type: "number", exclusiveMinimum: 0 },
+        radius: { type: "number", exclusiveMinimum: 0 },
+        depth: { type: "number", exclusiveMinimum: 0 },
+        minorRadius: { type: "number", exclusiveMinimum: 0 },
+        segments: { type: "integer", minimum: 3, maximum: 128 },
+        rings: { type: "integer", minimum: 3, maximum: 128 },
+        subdivisions: { type: "integer", minimum: 1, maximum: 5 },
+      },
+    },
+  },
+  {
+    name: "blender_transform",
+    description:
+      "Set or offset location, Euler rotation, and scale of a named object in a .blend file.",
+    inputSchema: {
+      type: "object",
+      required: ["blendPath", "objectName"],
+      properties: {
+        blendPath: { type: "string", minLength: 1 },
+        objectName: { type: "string", minLength: 1 },
+        location: {
+          type: "array",
+          items: { type: "number" },
+          minItems: 3,
+          maxItems: 3,
+        },
+        rotationEuler: {
+          type: "array",
+          items: { type: "number" },
+          minItems: 3,
+          maxItems: 3,
+        },
+        scale: {
+          type: "array",
+          items: { type: "number" },
+          minItems: 3,
+          maxItems: 3,
+        },
+        delta: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "blender_assign_pbr",
+    description:
+      "Assign or update a Principled BSDF PBR material on a mesh object in a .blend file.",
+    inputSchema: {
+      type: "object",
+      required: ["blendPath", "objectName"],
+      properties: {
+        blendPath: { type: "string", minLength: 1 },
+        objectName: { type: "string", minLength: 1 },
+        materialName: { type: "string", minLength: 1 },
+        baseColor: {
+          type: "array",
+          items: { type: "number" },
+          minItems: 3,
+          maxItems: 4,
+        },
+        metallic: { type: "number", minimum: 0, maximum: 1 },
+        roughness: { type: "number", minimum: 0, maximum: 1 },
+        emissiveColor: {
+          type: "array",
+          items: { type: "number" },
+          minItems: 3,
+          maxItems: 3,
+        },
+        emissiveStrength: { type: "number", minimum: 0, maximum: 100 },
+      },
+    },
+  },
+  {
+    name: "blender_export_glb",
+    description:
+      "Export a .blend scene or selected objects to binary .glb inside exportRoot.",
+    inputSchema: {
+      type: "object",
+      required: ["blendPath", "outputPath"],
+      properties: {
+        blendPath: { type: "string", minLength: 1 },
+        outputPath: { type: "string", minLength: 1 },
+        selectedOnly: { type: "boolean" },
+        objectNames: {
+          type: "array",
+          items: { type: "string", minLength: 1 },
+        },
+        applyModifiers: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "blender_render_preview",
+    description:
+      "Render a bounded PNG preview image from a .blend file inside exportRoot.",
+    inputSchema: {
+      type: "object",
+      required: ["blendPath", "outputPath"],
+      properties: {
+        blendPath: { type: "string", minLength: 1 },
+        outputPath: { type: "string", minLength: 1 },
+        engine: {
+          type: "string",
+          enum: ["EEVEE", "WORKBENCH", "CYCLES"],
+        },
+        width: { type: "integer", minimum: 64, maximum: 1920 },
+        height: { type: "integer", minimum: 64, maximum: 1080 },
+        samples: { type: "integer", minimum: 1, maximum: 64 },
+        cameraLocation: {
+          type: "array",
+          items: { type: "number" },
+          minItems: 3,
+          maxItems: 3,
+        },
+        cameraTarget: {
+          type: "array",
+          items: { type: "number" },
+          minItems: 3,
+          maxItems: 3,
+        },
+      },
+    },
+  },
 ];
+
+const BLENDER_TOOL_ACTION_MAP = Object.freeze({
+  blender_scene_info: "scene_info",
+  blender_create_primitive: "create_primitive",
+  blender_transform: "transform",
+  blender_assign_pbr: "assign_pbr",
+  blender_export_glb: "export_glb",
+  blender_render_preview: "render_preview",
+});
 
 function rpcResult(id, result) {
   return { jsonrpc: "2.0", id, result };
@@ -159,6 +354,9 @@ export function createStudioMcpHandler({
   exportRoot = process.cwd(),
   threeDir = undefined,
   env = process.env,
+  execFileImpl = undefined,
+  probeImpl = undefined,
+  extraScanDirs = [],
 } = {}) {
   let preview = null;
 
@@ -316,8 +514,29 @@ export function createStudioMcpHandler({
           verifyVersion: Boolean(args.verifyVersion),
         });
       }
-      default:
+      case "blender_probe": {
+        return probeBlenderBridge({
+          env,
+          verifyVersion: Boolean(args.verifyVersion),
+          extraScanDirs,
+          probeImpl,
+        });
+      }
+      default: {
+        const blenderAction = BLENDER_TOOL_ACTION_MAP[name];
+        if (blenderAction) {
+          return runBlenderAction({
+            action: blenderAction,
+            params: args,
+            exportRoot,
+            env,
+            execFileImpl,
+            probeImpl,
+            extraScanDirs,
+          });
+        }
         throw new RangeError(`Unknown tool: ${name}`);
+      }
     }
   }
 

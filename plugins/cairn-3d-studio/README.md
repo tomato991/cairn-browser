@@ -31,7 +31,7 @@ Open the printed `http://127.0.0.1:<port>` URL directly in Cairn (`cairn open <p
 node plugins/cairn-3d-studio/bin/cairn-3d-studio.mjs mcp --export-root ./exports
 ```
 
-Exposed MCP tools (7):
+Exposed MCP tools (14):
 
 1. `studio_create_primitive` — Create `box`, `sphere`, `cylinder`, `cone`, `torus`, or `extrude` node.
 2. `studio_boolean` — Run `union`, `subtract`, or `intersect` between two nodes.
@@ -40,15 +40,24 @@ Exposed MCP tools (7):
 5. `studio_export_model` — Export `.glb`, `.stl`, or `.obj` inside the canonical `exportRoot`.
 6. `studio_preview_control` — `start`, `stop`, `status`, or `load_demo` on the loopback preview server.
 7. `studio_probe_backends` — Probe optional Forma / Blender CLIs with automatic `builtin-csg` fallback.
+8. `blender_probe` — Probe local Blender availability, `CAIRN_BLENDER_DISABLE_ARBITRARY_SCRIPT` kill switch status, and local 8-IOC addon scan.
+9. `blender_scene_info` — Inspect objects, materials, cameras, lights, and render engine in an isolated `.blend` file.
+10. `blender_create_primitive` — Create a parametric primitive in a `.blend` file (creating it if absent) inside `exportRoot`.
+11. `blender_transform` — Set or offset location, Euler rotation, and scale of a named object in a `.blend` file.
+12. `blender_assign_pbr` — Assign or update a Principled BSDF PBR material on a mesh object in a `.blend` file.
+13. `blender_export_glb` — Export a `.blend` scene or selected objects to binary `.glb` inside `exportRoot`.
+14. `blender_render_preview` — Render a bounded PNG preview image (`[64..1920]x[64..1080]`, `[1..64]` samples) from a `.blend` file inside `exportRoot`.
 
 ### 3. Optional External Backends & Local Three.js
 
 - `CAIRN_3D_FORMA_BIN` / `CAIRN_3D_BLENDER_BIN`: Optional external CLI paths invoked strictly via `execFile` (`shell: false`), minimal allowlisted env (`PATH`, `HOME`, `TMPDIR`), `30s` timeout, and automatic fallback to `builtin-csg`.
+- `CAIRN_BLENDER_DISABLE_ARBITRARY_SCRIPT`: Defaults to `"1"` (fail-closed). Blocks raw `--python-expr`, `-P`, and `--python` flags in `runExternalBackend` unless explicitly opted into `"0"` or authorized via `INTERNAL_BLENDER_BRIDGE_TOKEN`.
+- **Hardened MIT Blender Bridge (`src/blender-bridge.mjs` + `src/blender-worker.py`):** Clean-room MIT process-isolated worker invoked with `--background --factory-startup --disable-autoexec --python-exit-code 1` and `0o600` JSON payload files, plus a bounded non-symlink-following 8-IOC supply-chain guard (`CAIRN_BLENDER_IOC_BLOCKED`).
 - `CAIRN_3D_THREE_DIR` / `--three-dir`: Optional local directory serving `/vendor/three.module.js` with strict canonical containment (zero external CDN).
 
 ## Security Guarantees
 
-- **Export Path Jail (`src/path-guard.mjs`):** Rejects absolute paths, `..`, null bytes, symlink escapes outside `exportRoot`, and extensions outside `{.glb, .stl, .obj}`.
+- **Export Path Jail (`src/path-guard.mjs`):** Rejects absolute paths, `..`, null bytes, symlink escapes outside `exportRoot`, and disallowed extensions (`{.glb, .stl, .obj}` by default, or `{.blend, .glb, .png}` per Blender bridge action).
 - **Loopback & Zero-CDN CSP:** Preview server binds strictly to `127.0.0.1` (or loopback) with `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; object-src 'none'`.
 - **Zero Lingering Handles:** Every open TCP socket and SSE response is tracked and destroyed on `close()`, `SIGINT`, `SIGTERM`, or MCP `stdin` EOF.
 
