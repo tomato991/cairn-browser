@@ -7,12 +7,13 @@ import { app, ipcMain, nativeTheme, protocol, session, shell } from "electron";
 import { ControlRpcError, ControlServer } from "./control-server.js";
 import { DownloadsManager } from "./downloads-bridge.js";
 import { readStoredThemeChoice, resolveStateDir, ShellPersistence, writeStoredThemeChoice } from "./persistence.js";
+import { installSessionSecurity, sanitizeOriginForLog } from "./security.js";
 import { TabViewManager } from "./tab-views.js";
 import * as T from "./types.js";
 import { UI_PARTITION, WindowManager } from "./window-manager.js";
 
 const SHELL_VERSION = process.env.CAIRN_VERSION?.trim() || "1.8.0";
-const INTERNAL_UI_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; object-src 'none'";
+const INTERNAL_UI_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; object-src 'none'";
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json; charset=utf-8",
@@ -32,7 +33,7 @@ function resolveHomeUrl(appPath: string): string {
     resolve(appPath, "..", "..", "package", "cairn", "assets", "home.html"),
     resolve(appPath, "..", "cairn", "assets", "home.html"),
     resolve(dirname(appPath), "..", "cairn", "assets", "home.html"),
-    "/opt/cairn/assets/home.html",
+    "/opt/cairn/lib/out/assets/home.html",
   ].find((p) => existsSync(p));
   return hit ? pathToFileURL(hit).href : "about:blank";
 }
@@ -93,7 +94,16 @@ function notifyHostUserClosing(reason: string): void {
 
 async function bootstrap(): Promise<void> {
   await app.whenReady();
-  session.defaultSession.setUserAgent(cleanUserAgent);
+  app.on("certificate-error", (event, _wc, url, error, _cert, callback) => {
+    event.preventDefault();
+    console.error("[cairn-shell] rejected TLS certificate:", error, sanitizeOriginForLog(url));
+    callback(false);
+  });
+  if (session.defaultSession) {
+    session.defaultSession.setUserAgent(cleanUserAgent);
+    installSessionSecurity(session.defaultSession);
+  }
+  installSessionSecurity(session.fromPartition(UI_PARTITION), { isInternalUi: true });
   const appPath = app.getAppPath();
   const homeUrl = resolveHomeUrl(appPath);
   const stateDir = resolveStateDir();

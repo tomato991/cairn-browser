@@ -3,6 +3,7 @@ import { session, WebContentsView, type WebContents } from "electron";
 import { attachPageContextMenu } from "./context-menu.js";
 import type { DownloadsManager } from "./downloads-bridge.js";
 import type { ShellPersistence } from "./persistence.js";
+import { installSessionSecurity } from "./security.js";
 import * as T from "./types.js";
 import type { WindowManager } from "./window-manager.js";
 
@@ -195,6 +196,7 @@ export class TabViewManager {
     const sess = session.fromPartition(partition);
     if (!this.configuredSessions.has(sess)) {
       this.configuredSessions.add(sess);
+      installSessionSecurity(sess);
       sess.setUserAgent(this.opts.getUserAgent());
       this.opts.downloads.attachToSession(sess, (wcId) => {
         const ownerId = this.webContentsToTabId.get(wcId);

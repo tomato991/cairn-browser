@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { BaseWindow, nativeImage, WebContentsView, type Rectangle, type WebContents } from "electron";
+import { isInternalUiNavigationAllowed } from "./security.js";
 import { SHELL_TOPBAR_HEIGHT, THEME_BG_HEX, type OverlayAnchor, type OverlayKind, type ResolvedTheme, type ShellState, type WindowAction } from "./types.js";
 
 export const UI_PARTITION = "cairn-internal-ui";
@@ -80,6 +81,11 @@ export class WindowManager {
   private wireUiWebContents(wc: WebContents, windowId: number): void {
     this.uiWebContentsToWindowId.set(wc.id, windowId);
     wc.on("destroyed", () => { this.uiWebContentsToWindowId.delete(wc.id); });
+    const guardedWc = wc as WebContents & { setWindowOpenHandler?: (fn: () => { action: "deny" }) => void };
+    guardedWc.setWindowOpenHandler?.(() => ({ action: "deny" }));
+    wc.on("will-navigate", (ev, url) => {
+      if (!isInternalUiNavigationAllowed(url)) ev.preventDefault();
+    });
     if (this.opts.onUiKeyEvent) {
       const handler = this.opts.onUiKeyEvent;
       wc.on("before-input-event", (ev, input) => handler(input, ev, wc));
