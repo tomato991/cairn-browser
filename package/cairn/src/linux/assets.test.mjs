@@ -478,7 +478,7 @@ test("docs/assets SVGs stay version-locked with zero stale telemetry, CDNs, or e
       /cairn record/,
       /cairn export/,
       /cairn archive/,
-      /1,447\/1,447/,
+      /1,547\/1,547/,
     ],
   };
 

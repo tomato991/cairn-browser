@@ -1,4 +1,4 @@
-# Cairn (`v1.8.0` Cognitive Runtime & Node Helper SDK)
+# Cairn (`v1.9.0` Cognitive Runtime & Node Helper SDK)
 
 Cairn is a Linux-native, multi-kernel cognitive browser OS and persistent
 Chrome/CDP host. It pairs zero-Chrome and process-isolated execution kernels
@@ -62,7 +62,7 @@ document/frame.
 
 ## Diagnostics
 
-`cairn doctor` runs **19 read-only checks**:
+`cairn doctor` runs **20 read-only checks**:
 
 1. `node` (Node.js `22+`)
 2. `chrome-binary` (Chrome/Chromium discovery or `CAIRN_CHROME_BIN`)
@@ -76,21 +76,22 @@ document/frame.
 10. `profile-isolation` (`CAIRN_PROFILE_ISOLATION`)
 11. `mcp` (stdio MCP bundle availability)
 12. `disk` (free disk space thresholds)
-13. `cairn-version` (Cairn CLI version `1.8.0` and host protocol alignment)
+13. `cairn-version` (Cairn CLI version `1.9.0` and host protocol alignment)
 14. `worker-spa-bundle` (`dist/out/worker-spa-runtime.js` readability and non-zero size)
 15. `remote-cdp` (`CAIRN_REMOTE_CDP_URL` / `CAIRN_REMOTE_CDP_ENDPOINT`)
 16. `firefox-bidi` (`CAIRN_BIDI_ENDPOINT` / `CAIRN_FIREFOX_BIN` or passive `PATH` version probe)
 17. `external-proc` (`CAIRN_EXTERNAL_PROC_CMD` / `CAIRN_EXTERNAL_PROC_SOCKET`)
 18. `diff-baseline-store` (`diff-baselines.json` persistence, permissions, or `CAIRN_PERSIST_DIFF_BASELINES=0`)
 19. `bot-interstitial-escalation` (`evaluateEscalationSignals()` + `FastHttpDomEngine` HTTP-200 bot/PoW guard readiness)
+20. `shell-runtime` (active `native` vs `chrome` shell runtime discovery and `--engine=chrome` override check)
 
 Unconfigured optional remote engines report `ok` so `cairn doctor --strict`
 passes out of the box. `--json` prints a structured `DoctorReport` (`version`,
-`hostProtocol`, `status`, `strict`, `summary`, `checks`) on `stdout` and
-diagnostics on `stderr`; any `fail` exits `1`, and `--strict` turns warnings
-into failures. `node scripts/doctor-linux.mjs [--strict]` prints the full JSON
-diagnostics summary including `cairnVersion`, `hostProtocol`, `workerSpaBundle`,
-`engines`, and all 19 checks.
+`hostProtocol`, `shellMode`, `status`, `strict`, `summary`, `checks`) on
+`stdout` and diagnostics on `stderr`; any `fail` exits `1`, and `--strict` turns
+warnings into failures. `node scripts/doctor-linux.mjs [--strict]` prints the
+full JSON diagnostics summary including `cairnVersion`, `hostProtocol`,
+`workerSpaBundle`, `engines`, and all 20 checks.
 
 ## MCP server
 
@@ -147,6 +148,11 @@ JS
 ```
 
 Use `-h` or `--help` to print the local CLI usage.
+
+## `v1.9.0` Native Shell, Security Hardening & SDK Ergonomics
+
+- **Native `cairn-shell` & Multi-Window Isolation (`package/cairn-shell`, `v1.9.0`)**: Castlabs Electron `BaseWindow + WebContentsView` desktop shell (`0` runtime dependencies) with per-window `windowId` scoping, `--process-per-site` burst reduction, lazy session restore (`shared`/`profile` only, never `ephemeral`), omnibox autocomplete (`0` new IPC), and `sanitizeHttpNavigationUrl()` unwrapping multi-line / space-padded OAuth URLs pasted into the omnibox or passed via navigation.
+- **Tier-2 AX Security & SDK / `doctor --json` Ergonomics (`v1.9.0`)**: `snapshot-ax.ts` filters covert `opacity < 0.05` DOM nodes from Tier-2 AXTree snapshots (`0` opacity leaks); `task.finish()` accepts optional args; `page.waitForFunction(fn, opts)` supports the 2-arg form alongside `(fn, arg, opts)`; `cairn doctor --json` surfaces top-level `shellMode` (`"native" | "chrome"`) and on-demand `host` diagnostics.
 
 ## `v1.8.0` Runtime Slimming, Tier-1 Fast-Settle & Workflow CLI
 
@@ -304,7 +310,7 @@ different spaces so failures and receipts stay unambiguous.
 ```text
 src/
   index.ts                 CLI entry & command router (cairn, mcp, doctor, theme, open, status, stop, skill, teleport, router, record, schedule, archive, export)
-  version.ts               CAIRN_VERSION (1.8.0)
+  version.ts               CAIRN_VERSION (1.9.0)
   record-playbook.ts       zero-plaintext demonstration-to-playbook compiler (cairn record)
   scheduler.ts             Space-isolated bitmask Cron scheduler & circuit breaker (cairn schedule)
   teleport.ts              AES-256-GCM session teleport & PSL-guarded --domain slicing (cairn teleport)

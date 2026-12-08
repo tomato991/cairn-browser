@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -119,9 +119,10 @@ export async function buildShell() {
     await copyFile(srcPath, join(distUiDir, file));
   }
 
+  const shellPkg = JSON.parse(await readFile(join(pkgRoot, "package.json"), "utf8"));
   const distPkg = {
     name: "cairn-shell",
-    version: "1.8.0",
+    version: typeof shellPkg?.version === "string" && shellPkg.version.trim() ? shellPkg.version.trim() : "1.9.0",
     main: "main.cjs",
   };
   await writeFile(join(distDir, "package.json"), `${JSON.stringify(distPkg, null, 2)}\n`, "utf8");

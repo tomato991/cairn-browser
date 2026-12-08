@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1364" width="1200" height="1364" role="img" aria-labelledby="landscape-title landscape-desc">
-  <title id="landscape-title">Cairn v1.8.0 24 Real-World Community Playbooks Across 6 Verticals</title>
-  <desc id="landscape-desc">Luminous Obsidian landscape infographic organizing 24 real-world X Chinese and global ego-lite community browser-agent playbooks (S01 through S24) across 6 industry verticals, visualizing 56 color-coded compound Cairn v1.8.0 advantages across Security &amp; Isolation, Speed &amp; Concurrency, Ops/Data/Memory, and Human Control &amp; DOM, including cairn teleport --domain, cairn schedule, cairn record, cairn export, cairn archive, HostWriteBarrier, and 1,447/1,447 verified tests.</desc>
+  <title id="landscape-title">Cairn v1.9.0 24 Real-World Community Playbooks Across 6 Verticals</title>
+  <desc id="landscape-desc">Luminous Obsidian landscape infographic organizing 24 real-world X Chinese and global ego-lite community browser-agent playbooks (S01 through S24) across 6 industry verticals, visualizing 56 color-coded compound Cairn v1.9.0 advantages across Security &amp; Isolation, Speed &amp; Concurrency, Ops/Data/Memory, and Human Control &amp; DOM, including cairn teleport --domain, cairn schedule, cairn record, cairn export, cairn archive, HostWriteBarrier, and 1,547/1,547 verified tests.</desc>
   <defs>
     <radialGradient id="obs-bg" cx="0.26" cy="0.16" r="0.96">
       <stop offset="0%" stop-color="#151C2B" />
@@ -66,11 +66,11 @@
 
       <!-- Eyebrow Badge -->
       <rect x="68" y="0" width="338" height="21" rx="10.5" fill="#0D1D2E" stroke="#38BDF8" stroke-opacity="0.48" stroke-width="1" />
-      <text x="80" y="14" fill="#7DD3FC" font-size="10.2" font-weight="700" letter-spacing="0.6" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN v1.8.0  |  COMMUNITY ECOSYSTEM LANDSCAPE</text>
+      <text x="80" y="14" fill="#7DD3FC" font-size="10.2" font-weight="700" letter-spacing="0.6" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">CAIRN v1.9.0  |  COMMUNITY ECOSYSTEM LANDSCAPE</text>
 
       <!-- Title & Subtitle -->
       <text x="68" y="44" fill="#F8FAFC" font-size="21" font-weight="700" letter-spacing="0.2">24 Real-World Community Playbooks Across 6 Verticals</text>
-      <text x="68" y="64" fill="#94A3B8" font-size="12">Every Case Visualized with Compound Cairn v1.8.0 Zero-Trust, Speed, Ops &amp; Human-Control Advantages</text>
+      <text x="68" y="64" fill="#94A3B8" font-size="12">Every Case Visualized with Compound Cairn v1.9.0 Zero-Trust, Speed, Ops &amp; Human-Control Advantages</text>
 
       <!-- Right Status Pill -->
       <rect x="896" y="14" width="256" height="34" rx="17" fill="#0A201B" fill-opacity="0.92" stroke="#34D399" stroke-opacity="0.52" stroke-width="1.1" />
@@ -512,7 +512,7 @@
       <text x="38" y="29" fill="#CBD5E1" font-size="11.2" font-weight="600">
         <tspan fill="#34D399" font-weight="700">CAIRN v1.8.0 [MEASURED]:</tspan>
         <tspan> Tier-0 1.16 ms  |  CoW fork() 1.03 ms  |  c8 29.85 ops/s  |  773 tok  |  6/6 Shield  |  88.54x Replay  |  </tspan>
-        <tspan fill="#7DD3FC" font-weight="700">1,447/1,447 Tests</tspan>
+        <tspan fill="#7DD3FC" font-weight="700">1,547/1,547 Tests</tspan>
       </text>
     </g>
 
