@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/cairn-hero-architecture.svg" alt="Cairn v1.9.0 Architecture" width="100%" />
+<img src="docs/assets/cairn-hero-architecture.svg" alt="Cairn v2.0.0 Architecture" width="100%" />
 
 # Cairn
 
@@ -8,7 +8,7 @@
 
 Cairn объединяет движки без Chrome (`FastHttpDomEngine`) и изолированные SPA-ядра (`WorkerSpaEngine`: `process` / опциональный `thread`) с нативной оболочкой `cairn-shell` на базе Castlabs Electron, постоянным Chrome/CDP, `RemoteCdp`, `FirefoxBiDi` и внешними процессами `ExternalProc` — предоставляя эластичную изоляцию `Profile × Space`, инкрементальные `diff`-снимки, спекулятивный CoW `fork()` с `HostWriteBarrier`, самовосстанавливающиеся причинные плейбуки (`CausalPlaybookStoreV2`), контур автоматизации (`record`/`schedule`/`teleport`/`archive`/`export`) и MCP-сервер с 17 инструментами при строго **1 runtime-зависимости (`acorn`)**.
 
-[![Version v1.9.0](https://img.shields.io/badge/version-v1.9.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
+[![Version v2.0.0](https://img.shields.io/badge/version-v2.0.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
 [![Matrix 5/5 4B | 6/6 Covert](https://img.shields.io/badge/matrix_bench-5%2F5_4B_%7C_6%2F6_Covert-34D399?style=flat-square&labelColor=0B0F19)](#подтверждённые-бенчмарки-и-e2e-аудит-внешних-клиентов-cli)
 [![MCP 17 Tools](https://img.shields.io/badge/MCP-17_Tools-38BDF8?style=flat-square&labelColor=0B0F19)](docs/mcp.md)
 [![Runtime Deps: 1 (acorn)](https://img.shields.io/badge/runtime_deps-1_(acorn)-2DD4BF?style=flat-square&labelColor=0B0F19)](package/cairn/package.json)
@@ -27,7 +27,7 @@ Cairn объединяет движки без Chrome (`FastHttpDomEngine`) и �
   <b>Русский</b>
 </p>
 
-[Почему Cairn](#почему-нативный-cdpdom--agent-os-быстрее-computer-use) · [Архитектура и новинки v1.9.0](#4-уровневая-гибридная-архитектура-и-ключевые-улучшения-v190) · [Бенчмарки и Table 5](#подтверждённые-бенчмарки-и-e2e-аудит-внешних-клиентов-cli) · [Установка и запуск](#установка-и-использование-в-linux) · [Безопасность](#безопасность-ноль-телеметрии-и-совместимость)
+[Почему Cairn](#почему-нативный-cdpdom--agent-os-быстрее-computer-use) · [Архитектура и новинки `v2.0.0`](#4-уровневая-гибридная-архитектура-и-ключевые-улучшения-v200) · [Бенчмарки и Table 5](#подтверждённые-бенчмарки-и-e2e-аудит-внешних-клиентов-cli) · [Установка и запуск](#установка-и-использование-в-linux) · [Безопасность](#безопасность-ноль-телеметрии-и-совместимость)
 
 </div>
 
@@ -50,7 +50,7 @@ Cairn объединяет движки без Chrome (`FastHttpDomEngine`) и �
 
 ---
 
-## 4-уровневая гибридная архитектура и ключевые улучшения `v1.9.0`
+## 4-уровневая гибридная архитектура и ключевые улучшения `v2.0.0`
 
 `HybridEngineRouter` направляет каждый переход к самому лёгкому движку и при необходимости повышает уровень с сохранением состояния через `PortableSessionBundle` (`HttpOnly`-куки, `localStorage`/`sessionStorage`, DOM-черновик и манифест `TaintBit`):
 
@@ -61,14 +61,25 @@ Cairn объединяет движки без Chrome (`FastHttpDomEngine`) и �
 | **Уровень 2 Нативный** (`cairn-shell` / `ChromeCdpEngine` / `RemoteCdpEngine` / `FirefoxBiDiEngine`) | `cairn-shell`, `chrome-cdp`, `remote-cdp`, `firefox-bidi` | Нативная оболочка **`cairn-shell`** на базе Castlabs Electron, постоянный Linux Chrome через `--remote-debugging-pipe` (без TCP-порта), беззависимый RFC 6455 WebSocket (`remote-cdp`) и `FirefoxBiDiEngine` (Firefox `136+`) с изоляцией `storageKey`. | WebGL, сложные редакторы, OOPIF, скриншоты, авторизация или эскалация после `empty_dom`. |
 | **Уровень 2 IPC** (`ExternalProcEngine`) | `external-proc` | Внешний протокол NDJSON `cairn-ext-v1` через `stdio` или Unix-сокет с очищенным окружением и watchdog. | Изоляция сторонних движков и лицензионный барьер. |
 
-### Ключевые улучшения `v1.9.0`
+### Ключевые новинки `v2.0.0`
 
-- **Нативный `cairn-shell` на Castlabs Electron и изоляция окон (`.deb` `126M`)**: по-оконная изоляция (`cairn open` с каскадом окон, `--new-window`, `--focus`, мгновенный откат `--engine=chrome` / `CAIRN_SHELL=chrome`), объединение процессов `--process-per-site`, профиль AppArmor 4.0 и оптимизация встроенного Node (`strip`), уменьшившая `.deb`-пакет до **`126M`** (`382 408 KB` после установки).
-- **`P0-1` Анти-инъекционный фильтр AXTree `opacity < 0.05` (Tier-2)**: единая пакетная CDP-проверка в `snapshot-ax.ts` отфильтровывает невидимые/почти прозрачные узлы (`effectiveOpacity < 0.05`, включая унаследованную прозрачность предков), сохраняя легитимные прозрачные интерактивные элементы `<input>`/`<button>` (отключается через `EGO_SNAPSHOT_OPACITY_FILTER=0`).
-- **`P0-2` Эргономика SDK и `doctor --json`**: поддержка вызова `task.finish()` без аргументов, безопасная 2-аргументная форма `waitForFunction(fn, opts)` (с сохранением обратной совместимости для 3 аргументов), а также верхнеуровневые поля `shellMode` и `summary` в выводе `cairn doctor --json` (**20 проверок**).
-- **`P0-4` Санитайзер перенесённых OAuth-URL при вставке**: автоматическое склеивание многострочных переносов и лишних пробелов при вставке `https?://` URL в омнибокс (`#omnibox-input`) и обработчик навигации, устраняющее ошибку Google OAuth `Error 401: invalid_client` из-за разрывов в `client_id`.
-- **`P1-1` Ленивое восстановление сессий (только `shared`/`profile`)**: сохранение и ленивое восстановление открытых окон/вкладок (неактивные вкладки остаются выгруженными до активации) строго для пространств `shared` и `profile` — пространства **`ephemeral` никогда не сохраняются** (`CAIRN_SESSION_RESTORE=0`).
-- **`P1-2` Автодополнение в омнибоксе и зелёный прогон тестов**: выпадающие подсказки в `topbar` + `overlay` поверх существующих preload-API `getHistory`/`getBookmarks` (**`0` новых IPC-каналов**, строго **`1` runtime-зависимость `acorn`**); пройдены все тесты: **`1 548/1 548`** (`cairn`) + **`42/42`** (`cairn-shell` main) + **`11/11`** (`cairn-shell` UI).
+- **Боковая панель AI Cockpit (`Ctrl+Shift+A`)**: zero-trust loopback LLM-мост, темы `Obsidian`/`Paper`, монотонное отсечение устаревших запросов (*monotonic request gating*) и кольцевой буфер на `200` сообщений.
+- **Опциональный системный трей (`--tray` / `CAIRN_TRAY=1`)**: подключается по явному флагу или переменной среды, при отключении не создаёт никаких накладных расходов.
+- **Автономный плагин без зависимостей `@cairn/3d-studio` (`plugins/cairn-3d-studio`)**: CSG-моделирование на чистом JS, экспорт `GLB`/`STL`/`OBJ`, офлайн-предпросмотр WebGL2 и собственный MCP-сервер; исключён из `.deb`-пакета.
+- **Подтверждённая производительность критических путей и усиление защиты в `v2.0.0`** (парные замеры `old vs new`, Node `v22.23.5 linux-x64`):
+  - Кэш ревизий 3D Studio (`inspect` / `GLB` / `STL` / `OBJ`): быстрее в **1,805x–69,001x**, на **18,766x–49,429x** меньше аллокаций в куче на операцию.
+  - Некэшированный CSG в 3D Studio (`loadDemoScene`): `509.7 ms -> 19.4 ms` (**26.2x**); некэшированный `OBJ`: `179.5 ms -> 26.8 ms` (**6.7x**); отрисовка WebGL2 в простое: `60fps -> 0 draws/sec`.
+  - Омнибокс оболочки (`2,500` элементов x `300` нажатий клавиш): `499.0 ms -> 0.40 ms` (**1,244x** быстрее, на `32.2x` меньше аллокаций в куче; холодные избирательные запросы `~335x`).
+  - Ядро `buildSnapshotResult`: `55.1 ms -> 10.9 ms` (**5.1x**); `matchPromptInjections`: быстрее в `2.7x` и на **47.5x** меньше аллокаций в куче; `computeLayout2d`: быстрее в `2.3x`.
+  - **Честное примечание по памяти**: базовый RSS процессов Electron/Node на уровне ОС (~120–180 MB) остаётся физически ограниченным; снижение >1,000x относится к пооперационным аллокациям кучи и нагрузке на GC на горячих путях.
+  - **Безопасность и надёжность**: усиление по результатам слепого аудита, исправление плавающего сбоя `ENOTEMPTY` в CI (`20/20`) и генеративное property-based тестирование.
+
+<details>
+<summary><strong>Консолидированная база <code>v1.3.0</code>–<code>v1.9.0</code></strong></summary>
+
+- **Нативный `cairn-shell` на Castlabs Electron и изоляция окон (`v1.9.0`)**: по-оконная изоляция и профиль AppArmor 4.0; фильтр AXTree `opacity < 0.05` (`P0-1`); эргономика `task.finish()`, `waitForFunction(fn, opts)` и `doctor --json` (`P0-2`); санитайзер многострочных OAuth-URL (`P0-4`); ленивое восстановление сессий строго для `shared`/`profile` (`P1-1`); и автодополнение в омнибоксе с **`0`** новых IPC-каналов и строго **`1`** runtime-зависимостью (`acorn`).
+
+</details>
 
 ---
 
@@ -111,13 +122,18 @@ Cairn объединяет движки без Chrome (`FastHttpDomEngine`) и �
 - **Node.js**: **`>= 22`** для сборки из исходников и тестов (`.deb`-пакет включает встроенный runtime Node 22 и нативную оболочку `cairn-shell` на Castlabs Electron).
 - **Браузер**: Chrome или Chromium **`140–170`** (опционально `CAIRN_CHROME_BIN`); опционально Firefox `136+` для `FirefoxBiDiEngine`.
 
-### 1. Установка из `.deb`-релиза (`tomato991/cairn-browser`) или из исходников
+### 1. Установка из релиза `v2.0.0` (`.deb` / `.zip` в `tomato991/cairn-browser`) или из исходников
 
-Скачайте `cairn_1.9.0_amd64.deb` (`126M`, и при желании `cairn-ego-compat_1.9.0_amd64.deb`) со страницы Releases репозитория `tomato991/cairn-browser`, проверьте `SHA256SUMS` и установите:
+Скачайте `cairn_2.0.0_amd64.deb`, автономный архив `cairn-v2.0.0.zip` или опциональный `cairn-ego-compat_2.0.0_amd64.deb` со страницы релиза `v2.0.0` репозитория `tomato991/cairn-browser`, проверьте `SHA256SUMS` и установите:
 
 ```bash
-sudo dpkg -i cairn_1.9.0_amd64.deb
-sudo dpkg -i cairn-ego-compat_1.9.0_amd64.deb   # опциональный shim для ego-browser
+curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.0.0/cairn_2.0.0_amd64.deb
+curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.0.0/SHA256SUMS
+sha256sum -c SHA256SUMS --ignore-missing
+sudo dpkg -i cairn_2.0.0_amd64.deb
+sudo dpkg -i cairn-ego-compat_2.0.0_amd64.deb   # опциональный shim для ego-browser
+# Или скачайте переносимый архив:
+# curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.0.0/cairn-v2.0.0.zip
 cairn doctor --json
 ```
 
@@ -125,7 +141,7 @@ cairn doctor --json
 
 ```bash
 sh skills/ego-browser/scripts/install-linux.sh
-CAIRN_DEB_VERSION=1.9.0 sh skills/ego-browser/scripts/build-deb.sh
+CAIRN_DEB_VERSION=2.0.0 sh skills/ego-browser/scripts/build-deb.sh
 cairn doctor
 ```
 
