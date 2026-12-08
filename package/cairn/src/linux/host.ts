@@ -810,6 +810,8 @@ export class LinuxHost {
   private diffBaselineLoad: Promise<void> = Promise.resolve();
   private diffBaselinesLoaded = false;
   private diffDeletedTargetsBeforeLoad = new Set<string>();
+  private closed = false;
+  private closingPromise?: Promise<void>;
   private diffSeq = new Map<string, number>();
   private spaEpoch = new Map<string, number>();
   private pageEnabled = new Set<string>();
@@ -1009,6 +1011,7 @@ export class LinuxHost {
     }
   }
   private auditWrite(entry: any) {
+    if (this.closed) return Promise.resolve();
     return this.audit?.write(entry).catch(() => {}) ?? Promise.resolve();
   }
 
@@ -1217,17 +1220,36 @@ export class LinuxHost {
     bridge?.close();
   }
 
+  async close(
+    options: { deleteState?: boolean; flush?: boolean } = {},
+  ): Promise<void> {
+    if (this.closingPromise) return this.closingPromise;
+    this.closingPromise = (async () => {
+      this.closed = true;
+      this.closeShellBridge();
+      this.closeX11Helper();
+      for (const timer of this.dialogTimers.values()) clearTimeout(timer);
+      this.dialogTimers.clear();
+      await this.diffBaselineLoad.catch(() => {});
+      if (options.deleteState) {
+        await this.store?.delete().catch(() => {});
+      } else if (options.flush !== false) {
+        await this.store?.flush().catch(() => {});
+      }
+      await this.store?.close().catch(() => {});
+      if (options.flush !== false) {
+        await this.diffStore?.flush().catch(() => {});
+      }
+      await this.diffStore?.close().catch(() => {});
+      await this.audit?.close().catch(() => {});
+      await this.closeProfileInstances().catch(() => {});
+      this.endRecovery();
+    })();
+    return this.closingPromise;
+  }
+
   async shutdownCleanup(deleteState = true): Promise<void> {
-    this.closeShellBridge();
-    this.closeX11Helper();
-    for (const timer of this.dialogTimers.values()) clearTimeout(timer);
-    this.dialogTimers.clear();
-    if (deleteState) await this.store?.delete().catch(() => {});
-    else await this.store?.flush().catch(() => {});
-    await this.store?.close().catch(() => {});
-    await this.flushDiffBaselines().catch(() => {});
-    await this.closeProfileInstances().catch(() => {});
-    this.endRecovery();
+    await this.close({ deleteState, flush: true });
   }
 
   private wireShellBridgeEvents(bridge: ShellControlBridge): void {
@@ -1406,7 +1428,7 @@ export class LinuxHost {
   }
 
   private persistSoon(): void {
-    if (!this.store) return;
+    if (this.closed || !this.store) return;
     try {
       this.store.schedule(this.stateSnapshot());
     } catch {}
@@ -1442,13 +1464,14 @@ export class LinuxHost {
       }
       this.diffDeletedTargetsBeforeLoad.clear();
       this.diffBaselinesLoaded = true;
-      if (prunedBeforeLoad) this.persistDiffBaselinesSoon();
+      if (prunedBeforeLoad && !this.closed) this.persistDiffBaselinesSoon();
     } catch {
       this.diffBaselinesLoaded = true;
     }
   }
 
   private persistDiffBaselinesSoon(): void {
+    if (this.closed || !this.diffStore) return;
     const now = this.now();
     const combined = new Map<string, PersistedDiffBaselineEntry>();
     for (const [key, baseline] of this.diffBaselines) {
