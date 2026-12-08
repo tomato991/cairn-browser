@@ -1,10 +1,10 @@
-# Cairn Task Priority & Scheduling Matrix (`v1.8.0+` -> `v1.9.0` -> `v2.0.0`)
+# Cairn Task Priority & Scheduling Matrix (`v1.8.0+` -> `v2.0.0` -> `v2.1.0`)
 
 > Canonical execution queue, dependency DAG, Micro-PR ownership, and verification redlines for Cairn after `main @ 6822270` (`v1.8.0+` native `cairn-shell` + P0 hardening).
 >
 > Companion architectural roadmap: [`roadmap-linux-agent-browser.md`](./roadmap-linux-agent-browser.md).
 
-**Baseline:** `feat/v2.0-perf-hardening-release` (`v2.0.0`) | **Last updated:** 2026-12-08 | **Execution rule:** Branch from `main`, Micro-PRs (`<= 3` source files + tests), merge via `--no-ff` only after mechanical gates pass.
+**Baseline:** `feat/v2.1-threejs-studio-cdp-mcp` (`v2.1.0`) | **Last updated:** 2026-12-08 | **Execution rule:** Branch from `main`, Micro-PRs (`<= 3` source files + tests), merge via `--no-ff` only after mechanical gates pass.
 
 ---
 
@@ -35,6 +35,7 @@
 | **`P2-4`** | **P2** | Optional External Plugin | **`plugins/cairn-3d-studio`**: standalone zero-dep companion plugin pairing pure-JS parametric/BSP CSG modeling + `.glb`/`.stl`/`.obj` export + optional Forma/Blender CLI adapter + 7-tool stdio MCP server with sandboxed loopback WebGL2/Three.js preview (`http://127.0.0.1:<port>`) | `plugins/cairn-3d-studio/` (outside `package/cairn`, outside `package/cairn-shell`, outside `cairn-ext-v1`) | M (1–2w) | Medium–High (for 3D authoring & interactive verification) | Medium (sandbox/WebGL GPU boundary & process cleanup) | `P1-3` (and Decision #3) | Standalone optional plugin — uninstalling leaves Cairn 100% untouched | `VERIFIED` |
 | **`P2-3`** | **P2** | Micro-Perf | Cold-start (`~1341 ms`, `9` procs) & shared framebuffer (`~34 MiB/win` PSS) micro-tuning | Electron shell startup flags | M–L | Low | High (Chromium flag fragility) | Triggered only if bottleneck recurs | Revert flags | `DEFERRED` |
 | **`v2.0-Perf`** | **P1/P2** | Perf & Hardening | **`v2.0.0` Perf Overhaul & Blind-Audit Hardening**: `3d-studio` revision caches (`69,001x` inspect / `26,519x` OBJ / `2,224x` STL / `1,805x` GLB) + AABB CSG (`26.2x`) + `ETag`/`304` (`43.2x` JSON) + `idleDrawDelta=0`; `cairn-shell` omnibox 2-char index (`1,244x`) + blind-audit SSRF/IPC/abort fixes; `cairn` injection prefilter (`2.7x` / `47.5x` heap) + snapshot (`5.1x`) + `layout-2d` (`2.3x`) + `LinuxHost` `ENOTEMPTY` close drain + property fuzzers | `plugins/cairn-3d-studio/**`, `package/cairn-shell/**`, `package/cairn/**`, `docs/rfc-v2.0-perf-hardening-release.md` | M (2–4d) | **Critical** | Low (paired `bench_v2_perf.mjs` + property tests) | `P2-1`, `P2-2`, `P2-4` | Revert isolated PRs; core deps locked at `1` (`acorn`) | `VERIFIED` |
+| **`v2.1-3D`** | **P1** | 3D & Browser Toolchain | **`v2.1.0` Deterministic 3D & Browser Productivity Toolchain**: `threejs_devtools` native CDP MCP (`17 -> 18` tools) + `CausalPlaybookStoreV2` blind-audit hardening (`15.71x` amortized speedup); offline zero-CDN `cairn://3d` WebGL2 PBR 3D Studio tab (`idleDrawDelta === 0`) + AI Cockpit launcher; 13 Three.js r186 skills + `cairn-3d-toolchain`; clean-room MIT process-isolated Blender bridge (`7 -> 14` tools, `CAIRN_BLENDER_DISABLE_ARBITRARY_SCRIPT=1` default fail-closed, 8-IOC StealC v2 guard) | `package/cairn/src/mcp/**`, `package/cairn/src/engine/causal-playbook-store.ts`, `package/cairn-shell/src/studio/**`, `skills/threejs-*`, `skills/cairn-3d-toolchain`, `plugins/cairn-3d-studio/**`, `docs/rfc-v2.1-threejs-cdp-mcp-blender-bridge.md` | M (2–4d) | **Critical** | Low (unit + live CDP `VISUAL_PASS` + blind-audit gates) | `v2.0-Perf` | `CAIRN_BLENDER_DISABLE_ARBITRARY_SCRIPT=1`; core deps locked at `1` (`acorn`) | `VERIFIED` |
 
 ---
 
@@ -66,6 +67,10 @@ Wave 4 (Completed & VERIFIED)
           ▼
 Wave 5 (Completed & VERIFIED — v2.0.0 Lockstep Release)
   └── v2.0-Perf + Hardening: 3d-studio (69,001x inspect, 26.2x CSG, idleDrawDelta=0) + shell (1,244x omnibox, blind-audit fixes) + core (47.5x injection heap, 5.1x snapshot, ENOTEMPTY fix) + v2.0.0 lockstep
+          │
+          ▼
+Wave 6 (Completed & VERIFIED — v2.1.0 Lockstep Release)
+  └── v2.1-3D: threejs_devtools CDP MCP (18 tools) + CausalPlaybookStoreV2 hardening + cairn://3d WebGL2 Studio + 14 skills + MIT Blender bridge (14 tools, 8-IOC guard) + v2.1.0 lockstep
   (Deferred: P2-3 cold-start & framebuffer micro-tuning)
 ```
 

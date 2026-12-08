@@ -184,7 +184,7 @@ test("WindowManager locks internal UI webContents against external navigation an
     appPath: pkgRoot,
     getInitialTheme: () => "dark",
     getState: () => ({
-      version: "2.0.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+      version: "2.1.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
       activeSpaceId: "default", activeTabId: null, activeOverlay: "none", windowMaximized: false, fullscreen: false,
       canReopenClosedTab: false, spaces: [], tabs: [], downloads: [], bookmarks: [],
       findState: { active: false, text: "", activeMatchOrdinal: 0, matches: 0 },

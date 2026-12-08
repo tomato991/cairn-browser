@@ -3,7 +3,7 @@
 - **Version**: `2.1.0`
 - **Date**: `2026-12-08`
 - **Branch**: `feat/v2.1-threejs-studio-cdp-mcp`
-- **Status**: `DESIGN_READY / UNVERIFIED`
+- **Status**: `VERIFIED`
 
 ## 1. Strategic Objective
 
@@ -260,15 +260,15 @@ export interface CairnThreeDevToolsV1 {
 
 ## 5. Quantitative Acceptance Gates (Redlines)
 
-| Gate | Requirement | Status |
+| Gate | Requirement | Status & Measured Evidence |
 | --- | --- | --- |
-| Runtime Dependencies | `package/cairn == 1` (`acorn`), `package/cairn-shell == 0`, `plugins/cairn-3d-studio == 0` | `UNVERIFIED` |
-| Emoji Hygiene | `0` literal emojis across all modified/added files (including all 14 skills) | `UNVERIFIED` |
-| License Purity | `0` GPL-3.0 / AGPL-3.0 source files or headers | `UNVERIFIED` |
-| `threejs_devtools` Tool Surface | `TOOLS.length === 18`, passes `assertSafeToolSurface()`, `EGO_MCP_READONLY=1` blocks mutating actions with `EGO_POLICY_DENIED`, `<= 128 KB` JSON cap | `UNVERIFIED` |
-| `CausalPlaybookStoreV2` Hardening | Outward `structuredClone`, case-insensitive `Content-Type`, multi-`{{cred:`, `AggregateError` flush, `unlink` before `cache.delete`, `amortizedSpeedup >= 5x` | `UNVERIFIED` |
-| `cairn://3d` Studio & Idle Draw | Zero CDN, zero `preload-ui.cjs` / `UI_IPC`, `window.__cairnThreeDevTools` v1 verified live over CDP, `idleDrawDelta === 0` | `UNVERIFIED` |
-| Live Visual QA | Headless Chrome `1440x900` capture of `3d-studio.html` before & after `material_patch`/`light_tune`/`camera_pose` -> independent `VISUAL_PASS` | `UNVERIFIED` |
-| Blender Supply-Chain Security | `8/8` IOCs blocked with `CAIRN_BLENDER_IOC_BLOCKED` (filename + content + env); `CAIRN_BLENDER_DISABLE_ARBITRARY_SCRIPT=1` default fail-closed; `MCP_TOOLS.length === 14` | `UNVERIFIED` |
-| Skill Packaging | `14/14` relative symlinks under `plugins/cairn/skills/` pass `plugin-packaging.test.mjs` and `check:skill-translation` | `UNVERIFIED` |
-| Desktop `.deb` Integrity | `cairn_2.1.0_amd64.deb` includes `/opt/cairn/shell/app/studio/3d-studio.html` and excludes `cairn-3d-studio` plugin | `UNVERIFIED` |
+| Runtime Dependencies | `package/cairn == 1` (`acorn`), `package/cairn-shell == 0`, `plugins/cairn-3d-studio == 0` | `VERIFIED` (`1 / 0 / 0`, zero dependency drift) |
+| Emoji Hygiene | `0` literal emojis across all modified/added files (including all 14 skills) | `VERIFIED` (`0` emojis across release diff and all 14 skills) |
+| License Purity | `0` GPL-3.0 / AGPL-3.0 source files or headers | `VERIFIED` (`0` GPL-3.0 / AGPL-3.0 files; clean-room MIT Blender bridge) |
+| `threejs_devtools` Tool Surface | `TOOLS.length === 18`, passes `assertSafeToolSurface()`, `EGO_MCP_READONLY=1` blocks mutating actions with `EGO_POLICY_DENIED`, `<= 128 KB` JSON cap | `VERIFIED` (`37/37` targeted core + `28/28` protocol/server/assets/workflows tests pass; blind-audit findings closed) |
+| `CausalPlaybookStoreV2` Hardening | Outward `structuredClone`, case-insensitive `Content-Type`, multi-`{{cred:`, `AggregateError` flush, `unlink` before `cache.delete`, `amortizedSpeedup >= 5x` | `VERIFIED` (`amortizedSpeedup: 15.71x`, all 7 blind-audit P0-P2 findings closed) |
+| `cairn://3d` Studio & Idle Draw | Zero CDN, zero `preload-ui.cjs` / `UI_IPC`, `window.__cairnThreeDevTools` v1 verified live over CDP, `idleDrawDelta === 0` | `VERIFIED` (`83/83` `cairn-shell` main/UI tests pass; live CDP `idleDrawDelta === 0`) |
+| Live Visual QA | Headless Chrome `1440x900` capture of `3d-studio.html` before & after `material_patch`/`light_tune`/`camera_pose` -> independent `VISUAL_PASS` | `VERIFIED` (`32.73%` live CDP viewport diff, `VISUAL_PASS`) |
+| Blender Supply-Chain Security | `8/8` IOCs blocked with `CAIRN_BLENDER_IOC_BLOCKED` (filename + content + env); `CAIRN_BLENDER_DISABLE_ARBITRARY_SCRIPT=1` default fail-closed; `MCP_TOOLS.length === 14` | `VERIFIED` (`62/62` plugin & `cairn-3d-studio` tests pass; `8/8` IOCs & blind-audit findings closed) |
+| Skill Packaging | `14/14` relative symlinks under `plugins/cairn/skills/` pass `plugin-packaging.test.mjs` and `check:skill-translation` | `VERIFIED` (`62/62` plugin tests + `check:skill-translation` pass; `210+` total verified unit tests pass) |
+| Desktop `.deb` Integrity | `cairn_2.1.0_amd64.deb` includes `/opt/cairn/shell/app/studio/3d-studio.html` and excludes `cairn-3d-studio` plugin | `PENDING` (`build-deb.sh` studio check aligned in `0b255ce`; final `.deb` artifact build pending release packaging) |

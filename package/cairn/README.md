@@ -1,14 +1,14 @@
-# Cairn (`v2.0.0` Cognitive Runtime & Node Helper SDK)
+# Cairn (`v2.1.0` Cognitive Runtime & Node Helper SDK)
 
 Cairn is a Linux-native, multi-kernel cognitive browser OS and persistent
 Chrome/CDP host. It pairs zero-Chrome and process-isolated execution kernels
 with real Chrome/Chromium, RemoteCDP, Firefox WebDriver BiDi, and
 out-of-process `ExternalProc` adapters — exposing Agent-OS super-tools,
-self-healing causal API playbooks, `TaskSpace` isolation, a 17-tool MCP
+self-healing causal API playbooks, `TaskSpace` isolation, an 18-tool MCP
 server, and `globalThis.ego` helper compatibility.
 
 ```text
-cairn CLI / 17-tool MCP / stdin JS SDK (TaskSpace, Page, Agent-OS, globalThis.ego)
+cairn CLI / 18-tool MCP / stdin JS SDK (TaskSpace, Page, Agent-OS, globalThis.ego)
        |
        v  HybridEngineRouter (enginePreference: auto | fast-http | worker-spa | chrome-cdp | firefox-bidi | remote-cdp | external-proc)
        |-- Tier-0:  FastHttpDomEngine    -- streaming HTML/DOM, JSON-LD/RSC, HTTP-200 bot/PoW signals (0 Chrome)
@@ -76,7 +76,7 @@ document/frame.
 10. `profile-isolation` (`CAIRN_PROFILE_ISOLATION`)
 11. `mcp` (stdio MCP bundle availability)
 12. `disk` (free disk space thresholds)
-13. `cairn-version` (Cairn CLI version `2.0.0` and host protocol alignment)
+13. `cairn-version` (Cairn CLI version `2.1.0` and host protocol alignment)
 14. `worker-spa-bundle` (`dist/out/worker-spa-runtime.js` readability and non-zero size)
 15. `remote-cdp` (`CAIRN_REMOTE_CDP_URL` / `CAIRN_REMOTE_CDP_ENDPOINT`)
 16. `firefox-bidi` (`CAIRN_BIDI_ENDPOINT` / `CAIRN_FIREFOX_BIN` or passive `PATH` version probe)
@@ -98,10 +98,10 @@ full JSON diagnostics summary including `cairnVersion`, `hostProtocol`,
 `cairn mcp` serves the browser helpers over MCP stdio (newline-delimited JSON-RPC
 2.0). `stdout` carries protocol frames only; diagnostics go to `stderr`.
 
-The server exposes **17 tools** (`8` readonly tools; `additionalProperties: false`;
+The server exposes **18 tools** (`9` readonly-hinted tools; `additionalProperties: false`;
 validated by `assertSafeToolSurface()`):
 
-- **12 enhanced core tools**: `browser`, `task_space` (accepts `enginePreference`, `isolation`, `quota`, `cookieBundleId`, `profileId`), `tabs` (supports CoW `fork`, `fork_inspect`, `fork_commit`, `fork_discard` + `writeBarrier`), `navigate` (accepts `enginePreference`), `snapshot` (`diff`, `maxTokens`, `budgetKb`), `act` (supports `intent`, `autoDismiss`, `verify`), `fill_form` (`smartData`, `autoDismiss`, `verify`), `wait`, `network` (`list`, `body`, `discover`, `query`), `auth_state` (`export`, `import`), `screenshot`, and `pdf`.
+- **13 enhanced core & inspection tools**: `browser`, `task_space` (accepts `enginePreference`, `isolation`, `quota`, `cookieBundleId`, `profileId`), `tabs` (supports CoW `fork`, `fork_inspect`, `fork_commit`, `fork_discard` + `writeBarrier`), `navigate` (accepts `enginePreference`), `snapshot` (`diff`, `maxTokens`, `budgetKb`), `act` (supports `intent`, `autoDismiss`, `verify`), `fill_form` (`smartData`, `autoDismiss`, `verify`), `wait`, `network` (`list`, `body`, `discover`, `query`), `auth_state` (`export`, `import`), `screenshot`, `pdf`, and `threejs_devtools` (`detect`, `inspect`, `material_patch`, `light_tune`, `camera_pose`, `perf_stats`, `capture_frame`; mutating actions enforce `EGO_POLICY_DENIED` under `CAIRN_MCP_READONLY=1`).
 - **5 Agent-OS super-tools**: `sense`, `extract`, `playbook` (includes causal API actions `api_list`, `api_inspect`, `api_delete`, `api_run` with host-only `credentialProvider`), `parallel`, and `diagnose`.
 
 Claude Desktop (`claude_desktop_config.json`):
@@ -148,6 +148,11 @@ JS
 ```
 
 Use `-h` or `--help` to print the local CLI usage.
+
+## `v2.1.0` Deterministic 3D & Browser Productivity Toolchain
+
+- **Native CDP `threejs_devtools` MCP Tool (`17 -> 18` tools) & `CausalPlaybookStoreV2` Hardening (`package/cairn`)**: Added structured 3D scene inspection and manipulation (`detect`, `inspect`, `material_patch`, `light_tune`, `camera_pose`, `perf_stats`, `capture_frame`) with `128 KB` JSON cap and `EGO_MCP_READONLY=1` guard on mutating actions, plus blind-audit hardening for `CausalPlaybookStoreV2` (`structuredClone` boundaries, case-insensitive `Content-Type` gate, multi-`{{cred:` scan, `AggregateError` flush, `unlink`-before-evict, `15.71x` amortized speedup).
+- **Offline `cairn://3d` WebGL2 PBR 3D Studio, Skills & Hardened Blender Bridge (`package/cairn-shell`, `skills/`, `plugins/cairn-3d-studio`)**: Added zero-CDN `cairn://3d` workspace tab (`window.__cairnThreeDevTools` v1, demand-driven `idleDrawDelta === 0`, GLB/OBJ/STL export, zero `preload-ui.cjs` / `UI_IPC`) with AI Cockpit launcher; bundled 13 curated Three.js r186 skills + `cairn-3d-toolchain` (`14/14` relative symlinks); and added a clean-room MIT process-isolated Blender bridge (`7 -> 14` MCP tools) with `CAIRN_BLENDER_DISABLE_ARBITRARY_SCRIPT=1` default fail-closed kill switch and 8-IOC StealC v2 supply-chain guard (`dependencies` locked at `1`: `acorn`).
 
 ## `v2.0.0` Performance Overhaul, AI Cockpit, System Tray, 3D Studio & Blind-Audit Hardening
 
@@ -315,7 +320,7 @@ different spaces so failures and receipts stay unambiguous.
 ```text
 src/
   index.ts                 CLI entry & command router (cairn, mcp, doctor, theme, open, status, stop, skill, teleport, router, record, schedule, archive, export)
-  version.ts               CAIRN_VERSION (2.0.0)
+  version.ts               CAIRN_VERSION (2.1.0)
   record-playbook.ts       zero-plaintext demonstration-to-playbook compiler (cairn record)
   scheduler.ts             Space-isolated bitmask Cron scheduler & circuit breaker (cairn schedule)
   teleport.ts              AES-256-GCM session teleport & PSL-guarded --domain slicing (cairn teleport)

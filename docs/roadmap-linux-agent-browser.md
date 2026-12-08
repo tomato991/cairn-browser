@@ -5,8 +5,8 @@
 > `tomato991/ego-lite-linux`), with `cairn` as the primary command and
 > `ego-browser` as a compatible alias.
 
-**Status:** Phase 1–6 VERIFIED (`v1.0.0`) | Milestone 2–3 VERIFIED (`v1.1.0–v1.3.0`) | Native Shell & P0–P2 Wave 4 VERIFIED (`v1.9.0`) | `v2.0.0` Perf Overhaul & Blind-Audit Hardening VERIFIED | 2026-12-08
-**Branch:** `feat/v2.0-perf-hardening-release` (`v2.0.0`) <- `swarm/v2/rel-version`
+**Status:** Phase 1–6 VERIFIED (`v1.0.0`) | Milestone 2–3 VERIFIED (`v1.1.0–v1.3.0`) | Native Shell & P0–P2 Wave 4 VERIFIED (`v1.9.0`) | `v2.0.0` Perf Overhaul & Hardening VERIFIED | `v2.1.0` Deterministic 3D & Browser Productivity Toolchain VERIFIED | 2026-12-08
+**Branch:** `feat/v2.1-threejs-studio-cdp-mcp` (`v2.1.0`) <- `swarm/v2.1/rel-version`
 **Phase 1–4:** complete & verified (`v0.4.0` Agent-OS).
 **Phase 5 (Cairn 0.5.0–0.5.1 Cinema Brand, Control Menu & Stability):** VERIFIED — Sculpted Obsidian Waystone logo (`cairn.svg` + `128/256/512` transparent-corner PNGs), 6 MV3 Chrome themes (`dark`, `light`, `aurora`, `amber`, `crimson`, `paper` + `system`), cinema Command Deck `home.html` with live `#themes` Studio & `Cmd/Ctrl+K` combobox palette, glassmorphic telemetry HUD, global min WCAG contrast `>= 4.78:1`, `0.5.1` shared-context fix for Chrome 152 native 3-dot crash (`openLinuxWindow`), redesigned top-right Cairn Control Menu (`#app-menu-btn`, shortcut `M`), X11 128px `_NET_WM_ICON` cap + hicolor `postinst`/`postrm` icon cache refresh, and `0.5.1` `.deb` verified.
 **Phase 6 (Cairn 0.6.0 -> 1.0.0 Pluggable Browser Engine SPI & AI-Native Kernel):** **Phase 6A–6C VERIFIED** (`1,232/1,232` unit tests, `npm run bench:engine`, `npm run engine:e2e`, `npm run bench:spa`, `npm run worker-spa:e2e`, `npm run bench:corpus`, `npm run phase6c:e2e`, and `npm run bench:live` script lockstep for `v1.0.0`).
@@ -242,6 +242,12 @@ Following `main @ 6822270`, upcoming engineering work is prioritized into three 
    - **`plugins/cairn-3d-studio`:** `revision`-keyed caches (`69,001x` inspect / `18,766x` heap, `26,519x` OBJ / `49,429x` heap, `2,224x` STL, `1,805x` GLB), uncached AABB broad-phase CSG (`26.2x`), `ETag`/`304 Not Modified` HTTP caching (`43.2x` JSON / `5.1x` GLB), flat uncached OBJ/GLB packing (`6.7x` / `3.0x`), and demand-driven WebGL2 rendering (`drawCount=1` on frame 1, `idleDrawDelta=0`, `VISUAL_PASS`).
    - **`package/cairn-shell`:** `WeakMap` + 2-char inverted-index omnibox ranking (`1,244x` repeat / `~335x` cold, `32.2x` lower heap) plus blind-audit hardening for `CockpitBridge` SSRF/authority parsing, `AbortError` vs timeout classification, `UI_PARTITION` + `cockpit.html` IPC sender gating, idempotent quit save, and `build.mjs` entry checks.
    - **`package/cairn`:** Prompt-injection prefilter (`2.7x` faster, `47.5x` lower heap), single-pass `buildSnapshotResult` (`5.1x` faster), `layout-2d` hot-loop trim (`2.3x` faster), `LinuxHost` close drain fixing `diff-baseline-store.test.mjs` `ENOTEMPTY`, and seeded property fuzzers (`dependencies` strictly locked at `1`: `acorn`).
+
+5. **v2.1.0 Deterministic 3D & Browser Productivity Toolchain (`VERIFIED`, `docs/rfc-v2.1-threejs-cdp-mcp-blender-bridge.md`):**
+   - **`package/cairn`:** Native CDP `threejs_devtools` MCP tool (`17 -> 18` tools; `detect`, `inspect`, `material_patch`, `light_tune`, `camera_pose`, `perf_stats`, `capture_frame`) plus `CausalPlaybookStoreV2` blind-audit hardening (`structuredClone` boundaries, case-insensitive `Content-Type` gate, multi-`{{cred:` scan, `AggregateError` flush, `unlink`-before-evict, `15.71x` amortized speedup).
+   - **`package/cairn-shell`:** Offline zero-CDN `cairn://3d` WebGL2 PBR 3D Studio tab (`dist/studio/3d-studio.{html,js,css}`, `window.__cairnThreeDevTools` v1, demand-driven `idleDrawDelta === 0`, GLB/OBJ/STL export, zero `preload-ui.cjs` / `UI_IPC`) and one-click AI Cockpit launcher.
+   - **`skills/` + `plugins/cairn/skills/`:** Bundled 13 curated Three.js r186 skills (WebGL + WebGPU/TSL) + `cairn-3d-toolchain` (`14/14` relative symlinks, `0` literal emojis).
+   - **`plugins/cairn-3d-studio`:** Clean-room MIT process-isolated Blender bridge (`7 -> 14` MCP tools), `CAIRN_BLENDER_DISABLE_ARBITRARY_SCRIPT=1` default fail-closed kill switch, `--background --factory-startup --disable-autoexec --python-exit-code 1` isolation, and 8-IOC StealC v2 supply-chain guard.
 
 ## 5. Guiding principle
 

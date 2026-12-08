@@ -16,7 +16,7 @@ import * as T from "./types.js";
 import * as windowManagerModule from "./window-manager.js";
 import { UI_PARTITION, WindowManager } from "./window-manager.js";
 
-const SHELL_VERSION = process.env.CAIRN_VERSION?.trim() || "2.0.0";
+const SHELL_VERSION = process.env.CAIRN_VERSION?.trim() || "2.1.0";
 const QUIT_FLUSH_CAP_MS = 500;
 const COCKPIT_FRAME_URL = "cairn-ui://shell/cockpit.html";
 const INTERNAL_UI_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'";
