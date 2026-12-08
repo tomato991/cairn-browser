@@ -322,7 +322,7 @@ test("Microtask state coalescing, hidden-overlay IPC skip, bounds cache, and foc
   });
   const managed = wm.createWindow();
   const topBar = managed.topBarView.webContents;
-  const overlayWc = managed.overlayView.webContents;
+  assert.equal(managed.overlayView, null, "overlayView must be lazily created only when opened");
 
   // Coalesce 10 sync mutations in 1 tick via queueMicrotask while overlay is hidden
   let dirty = false;
@@ -335,7 +335,7 @@ test("Microtask state coalescing, hidden-overlay IPC skip, bounds cache, and foc
   await new Promise((r) => queueMicrotask(() => setTimeout(r, 10)));
 
   assert.equal(topBar.sent.filter((m) => m.ch === "cairn:state").length, 1);
-  assert.equal(overlayWc.sent.filter((m) => m.ch === "cairn:state").length, 0);
+  assert.equal(managed.overlayView, null);
 
   // Verify focusOmnibox uses IPC channel instead of executeJavaScript
   wm.focusOmnibox();
@@ -359,13 +359,14 @@ test("Microtask state coalescing, hidden-overlay IPC skip, bounds cache, and foc
   let prev = "none";
   for (let i = 0; i < 100; i += 1) {
     const next = kinds[Math.floor(rng() * kinds.length)];
-    const beforeOverlaySends = overlayWc.sent.length;
+    const beforeOverlaySends = managed.overlayView ? managed.overlayView.webContents.sent.length : 0;
     const beforeTabFocus = tabView.webContents.focusCalls;
     overlay = next;
     wm.setOverlayState(next);
     wm.broadcastState(makeState());
 
-    const deltaSends = overlayWc.sent.length - beforeOverlaySends;
+    const afterOverlaySends = managed.overlayView ? managed.overlayView.webContents.sent.length : 0;
+    const deltaSends = afterOverlaySends - beforeOverlaySends;
     if (prev === "none" && next === "none") assert.equal(deltaSends, 0);
     else assert.equal(deltaSends, 1);
 

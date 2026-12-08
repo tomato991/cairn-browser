@@ -54,10 +54,12 @@ async function buildWithElectronStub(dir) {
                 id: nextWcId++,
                 loadedUrls: [],
                 sent: [],
+                execCalls: 0,
                 destroyed: false,
                 isDestroyed() { return this.destroyed; },
                 loadURL(u) { this.loadedUrls.push(u); return Promise.resolve(); },
                 send(ch, data) { this.sent.push({ ch, data }); },
+                executeJavaScript() { this.execCalls += 1; return Promise.resolve(); },
                 focus() {},
                 setAudioMuted() {},
                 setZoomFactor() {},
@@ -212,23 +214,38 @@ test("WindowManager creates hidden theme-matched BaseWindow and reveals cleanly 
   assert.equal(m1.win.opts.show, false);
   assert.equal(m1.win.opts.backgroundColor, THEME_BG_HEX.aurora);
   assert.equal(m1.win.showCalls, 0);
+  assert.equal(m1.overlayView, null, "overlayView must not be eagerly created on cold boot");
+  assert.equal(wm1.getOverlayView(m1.windowId), null);
 
   const tab1 = new m1.topBarView.constructor();
   wm1.mountTabView(m1.windowId, tab1);
   m1.topBarView.webContents.emit("did-finish-load");
+  await new Promise((r) => setTimeout(r, 25));
   assert.equal(m1.win.showCalls, 0, "Window should wait briefly for mounted initial tab after topBar ready");
 
+  // dom-ready alone must not reveal before did-finish-load + compositor frame
   tab1.webContents.emit("dom-ready");
+  assert.equal(m1.win.showCalls, 0);
+
+  tab1.webContents.emit("did-finish-load");
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(tab1.webContents.execCalls, 1);
   assert.equal(m1.win.showCalls, 1);
   assert.equal(m1.win.focusCalls, 1);
 
-  // Subsequent warm window: reveals on topBar ready via setImmediate without waiting on tab
+  // Opening an overlay lazily creates overlayView and loads OVERLAY_URL
+  wm1.setOverlayState("menu");
+  assert.ok(m1.overlayView, "overlayView must be created lazily on first overlay open");
+  assert.equal(wm1.getOverlayView(m1.windowId), m1.overlayView);
+  assert.equal(m1.overlayView.webContents.loadedUrls[0], "cairn-ui://shell/overlay.html");
+
+  // Subsequent warm window: reveals on topBar ready without waiting on tab
   const m2 = wm1.createWindow();
   assert.equal(m2.win.opts.show, false);
   const tab2 = new m2.topBarView.constructor();
   wm1.mountTabView(m2.windowId, tab2);
   m2.topBarView.webContents.emit("did-finish-load");
-  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setTimeout(r, 25));
   assert.equal(m2.win.showCalls, 1, "Warm subsequent window must reveal immediately once topBar paints");
   m1.win.close();
   m2.win.close();
