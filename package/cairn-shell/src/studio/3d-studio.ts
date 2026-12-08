@@ -84,6 +84,11 @@ interface StudioSceneState {
   lights: StudioLight[];
   camera: StudioCamera;
   clearColor: [number, number, number, number];
+  backdropGradient?: {
+    top: [number, number, number];
+    bottom: [number, number, number];
+    horizonGlow?: [number, number, number];
+  };
 }
 
 export interface QaAuditIssue {
@@ -325,7 +330,7 @@ export interface CairnThreeDevToolsV1 {
 const SCENE_ROOT_UUID = "scene-root";
 const BATTLE_DURATION_SEC = 6.0;
 const ENV_GROUND_NODE_RE =
-  /^(?:ground-grid|pedestal-disc|cyber-asphalt-road|cyber-crosswalk-\d+|cyber-curb-[ns]|cyber-holo-ring|turntable-disc)$/i;
+  /^(?:ground-grid|pedestal-disc|cyber-asphalt-road|cyber-crosswalk-\d+|cyber-road-line-[lr]|cyber-curb-[nslr]|cyber-holo-ring|turntable-disc|turntable-rim-ring)$/i;
 
 function finalizeIndexedGeometry(
   type: string,
@@ -608,6 +613,110 @@ function buildGridGeometry(halfExtent: number, step: number): MeshGeometryData {
     triangles: 0,
   };
 }
+
+function buildCrescentArcGeometry(
+  outerRadius: number,
+  innerRadius: number,
+  thickness: number,
+  arcRad: number,
+  segments = 28,
+): MeshGeometryData {
+  const pos: number[] = [];
+  const norm: number[] = [];
+  const idx: number[] = [];
+
+  for (let i = 0; i <= segments; i += 1) {
+    const t = i / segments;
+    const angle = (t - 0.5) * arcRad;
+    const ca = Math.cos(angle);
+    const sa = Math.sin(angle);
+    const taper = Math.sin(t * Math.PI);
+    const rOut = outerRadius;
+    const rIn = outerRadius - (outerRadius - innerRadius) * (0.15 + 0.85 * taper);
+    const rMid = rIn * 0.42 + rOut * 0.58;
+    const halfT = thickness * 0.5 * (0.12 + 0.88 * taper);
+
+    // 4-point diamond blade cross-section: outer, +Z ridge, inner, -Z ridge
+    pos.push(
+      rOut * ca, rOut * sa, 0,
+      rMid * ca, rMid * sa, halfT,
+      rIn * ca, rIn * sa, 0,
+      rMid * ca, rMid * sa, -halfT,
+    );
+    norm.push(
+      ca, sa, 0,
+      ca * 0.35, sa * 0.35, 0.94,
+      -ca, -sa, 0,
+      ca * 0.35, sa * 0.35, -0.94,
+    );
+  }
+
+  for (let i = 0; i < segments; i += 1) {
+    const a = i * 4;
+    const b = (i + 1) * 4;
+    for (let k = 0; k < 4; k += 1) {
+      const kNext = (k + 1) % 4;
+      idx.push(a + k, b + k, b + kNext);
+      idx.push(a + k, b + kNext, a + kNext);
+    }
+  }
+
+  return finalizeIndexedGeometry("CrescentArcGeometry", pos, norm, idx);
+}
+
+function orientSegmentMatrix(p0: Vec3, p1: Vec3, thickness = 1): Mat4 {
+  const dx = p1[0] - p0[0];
+  const dy = p1[1] - p0[1];
+  const dz = p1[2] - p0[2];
+  const len = Math.max(Math.hypot(dx, dy, dz), 1e-4);
+  const uy: Vec3 = [dx / len, dy / len, dz / len];
+  const ref: Vec3 = Math.abs(uy[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  let ux: Vec3 = [
+    ref[1] * uy[2] - ref[2] * uy[1],
+    ref[2] * uy[0] - ref[0] * uy[2],
+    ref[0] * uy[1] - ref[1] * uy[0],
+  ];
+  const uxLen = Math.hypot(ux[0], ux[1], ux[2]) || 1;
+  ux = [ux[0] / uxLen, ux[1] / uxLen, ux[2] / uxLen];
+  const uz: Vec3 = [
+    ux[1] * uy[2] - ux[2] * uy[1],
+    ux[2] * uy[0] - ux[0] * uy[2],
+    ux[0] * uy[1] - ux[1] * uy[0],
+  ];
+  return new Float32Array([
+    ux[0] * thickness, ux[1] * thickness, ux[2] * thickness, 0,
+    uy[0] * len, uy[1] * len, uy[2] * len, 0,
+    uz[0] * thickness, uz[1] * thickness, uz[2] * thickness, 0,
+    (p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5, (p0[2] + p1[2]) * 0.5, 1,
+  ]);
+}
+
+const BACKDROP_VS = `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aPos;
+out vec2 vUv;
+void main() {
+  vUv = aPos * 0.5 + 0.5;
+  gl_Position = vec4(aPos, 0.9999, 1.0);
+}
+`;
+
+const BACKDROP_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform vec3 uBottomColor;
+uniform vec3 uTopColor;
+uniform vec3 uHorizonGlow;
+out vec4 fragColor;
+void main() {
+  float y = clamp(vUv.y, 0.0, 1.0);
+  vec3 base = mix(uBottomColor, uTopColor, smoothstep(0.05, 0.92, y));
+  float horizon = exp(-pow((y - 0.30) * 3.6, 2.0));
+  float radial = 1.0 - smoothstep(0.15, 0.95, length(vUv - vec2(0.5, 0.38)));
+  vec3 col = base + uHorizonGlow * (0.55 * horizon + 0.35 * radial);
+  fragColor = vec4(col, 1.0);
+}
+`;
 
 const MESH_VS = `#version 300 es
 precision highp float;
@@ -1052,45 +1161,77 @@ function createUrbanCyberpunkScene(): StudioSceneState {
       name: "cyber-asphalt-road",
       type: "Mesh",
       visible: true,
-      position: [0, -0.08, 0],
+      position: [0, -0.08, -7.0],
       rotation: [0, 0, 0],
       scale: [1, 1, 1],
-      material: makeMaterial("mat-cyber-asphalt", "wet-asphalt", "#151c29", {
-        emissive: "#03060d",
-        metalness: 0.32,
-        roughness: 0.16,
+      material: makeMaterial("mat-cyber-asphalt", "wet-asphalt", "#192234", {
+        emissive: "#050914",
+        metalness: 0.42,
+        roughness: 0.14,
       }),
-      geometry: buildBoxGeometry(7.6, 0.16, 6.6),
+      geometry: buildBoxGeometry(13.8, 0.16, 24.0),
       tag: "scene",
     },
     {
-      uuid: "node-cyber-curb-n",
-      name: "cyber-curb-n",
+      uuid: "node-cyber-curb-l",
+      name: "cyber-curb-l",
       type: "Mesh",
       visible: true,
-      position: [0, 0.06, -3.05],
+      position: [-6.4, 0.04, -7.0],
       rotation: [0, 0, 0],
       scale: [1, 1, 1],
-      material: makeMaterial("mat-cyber-curb-n", "concrete-curb", "#263044", {
-        metalness: 0.18,
-        roughness: 0.58,
+      material: makeMaterial("mat-cyber-curb-l", "sidewalk-l", "#28344a", {
+        metalness: 0.22,
+        roughness: 0.52,
       }),
-      geometry: buildBoxGeometry(7.6, 0.12, 0.42),
+      geometry: buildBoxGeometry(1.6, 0.08, 24.0),
       tag: "scene",
     },
     {
-      uuid: "node-cyber-curb-s",
-      name: "cyber-curb-s",
+      uuid: "node-cyber-curb-r",
+      name: "cyber-curb-r",
       type: "Mesh",
       visible: true,
-      position: [0, 0.06, 3.05],
+      position: [6.4, 0.04, -7.0],
       rotation: [0, 0, 0],
       scale: [1, 1, 1],
-      material: makeMaterial("mat-cyber-curb-s", "concrete-curb-s", "#263044", {
-        metalness: 0.18,
-        roughness: 0.58,
+      material: makeMaterial("mat-cyber-curb-r", "sidewalk-r", "#28344a", {
+        metalness: 0.22,
+        roughness: 0.52,
       }),
-      geometry: buildBoxGeometry(7.6, 0.12, 0.42),
+      geometry: buildBoxGeometry(1.6, 0.08, 24.0),
+      tag: "scene",
+    },
+    {
+      uuid: "node-cyber-road-line-l",
+      name: "cyber-road-line-l",
+      type: "Mesh",
+      visible: true,
+      position: [-0.14, 0.006, -8.5],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      material: makeMaterial("mat-road-line-l", "yellow-divider", "#f5b82e", {
+        emissive: "#5e4308",
+        metalness: 0.1,
+        roughness: 0.4,
+      }),
+      geometry: buildBoxGeometry(0.11, 0.012, 13.5),
+      tag: "scene",
+    },
+    {
+      uuid: "node-cyber-road-line-r",
+      name: "cyber-road-line-r",
+      type: "Mesh",
+      visible: true,
+      position: [0.14, 0.006, -8.5],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      material: makeMaterial("mat-road-line-r", "yellow-divider", "#f5b82e", {
+        emissive: "#5e4308",
+        metalness: 0.1,
+        roughness: 0.4,
+      }),
+      geometry: buildBoxGeometry(0.11, 0.012, 13.5),
       tag: "scene",
     },
     {
@@ -1098,189 +1239,177 @@ function createUrbanCyberpunkScene(): StudioSceneState {
       name: "cyber-holo-ring",
       type: "Mesh",
       visible: true,
-      position: [0, 0.035, 0],
+      position: [0, 0.028, 0],
       rotation: [0, 0, 0],
       scale: [1, 1, 1],
       material: makeMaterial("mat-cyber-holo", "neon-cyan-ring", "#00f5d4", {
         emissive: "#00b59d",
-        metalness: 0.72,
-        roughness: 0.18,
-      }),
-      geometry: buildTorus(1.92, 0.035, 48, 14),
-      tag: "scene",
-    },
-    {
-      uuid: "node-cyber-tower-nw",
-      name: "cyber-tower-nw",
-      type: "Mesh",
-      visible: true,
-      position: [-2.2, 1.5, -2.55],
-      rotation: [0, 0, 0],
-      scale: [1, 1, 1],
-      material: makeMaterial("mat-tower-nw", "slate-tower", "#182135", {
-        metalness: 0.55,
-        roughness: 0.34,
-      }),
-      geometry: buildBoxGeometry(0.95, 3.0, 0.95),
-      tag: "scene",
-    },
-    {
-      uuid: "node-cyber-neon-nw",
-      name: "cyber-neon-nw",
-      type: "Mesh",
-      visible: true,
-      position: [-2.2, 2.25, -2.05],
-      rotation: [0, 0, 0],
-      scale: [1, 1, 1],
-      material: makeMaterial("mat-neon-nw", "neon-cyan", "#00f5d4", {
-        emissive: "#00e5c8",
-        metalness: 0.2,
+        metalness: 0.6,
         roughness: 0.2,
+        opacity: 0.52,
+        transparent: true,
       }),
-      geometry: buildBoxGeometry(0.82, 0.14, 0.06),
-      tag: "scene",
-    },
-    {
-      uuid: "node-cyber-tower-ne",
-      name: "cyber-tower-ne",
-      type: "Mesh",
-      visible: true,
-      position: [2.1, 1.65, -2.65],
-      rotation: [0, 0, 0],
-      scale: [1, 1, 1],
-      material: makeMaterial("mat-tower-ne", "obsidian-tower", "#1a2034", {
-        metalness: 0.58,
-        roughness: 0.32,
-      }),
-      geometry: buildBoxGeometry(1.0, 3.3, 1.0),
-      tag: "scene",
-    },
-    {
-      uuid: "node-cyber-neon-ne",
-      name: "cyber-neon-ne",
-      type: "Mesh",
-      visible: true,
-      position: [2.1, 2.48, -2.13],
-      rotation: [0, 0, 0],
-      scale: [1, 1, 1],
-      material: makeMaterial("mat-neon-ne", "neon-magenta", "#ff2a85", {
-        emissive: "#e01b72",
-        metalness: 0.2,
-        roughness: 0.2,
-      }),
-      geometry: buildBoxGeometry(0.88, 0.16, 0.06),
-      tag: "scene",
-    },
-    {
-      uuid: "node-cyber-tower-c",
-      name: "cyber-tower-c",
-      type: "Mesh",
-      visible: true,
-      position: [-0.05, 1.35, -2.75],
-      rotation: [0, 0, 0],
-      scale: [1, 1, 1],
-      material: makeMaterial("mat-tower-c", "center-monolith", "#161d2f", {
-        metalness: 0.62,
-        roughness: 0.28,
-      }),
-      geometry: buildBoxGeometry(1.25, 2.7, 0.9),
-      tag: "scene",
-    },
-    {
-      uuid: "node-cyber-neon-c",
-      name: "cyber-neon-c",
-      type: "Mesh",
-      visible: true,
-      position: [-0.05, 2.18, -2.28],
-      rotation: [0, 0, 0],
-      scale: [1, 1, 1],
-      material: makeMaterial("mat-neon-c", "neon-amber", "#ffaa1a", {
-        emissive: "#d9880f",
-        metalness: 0.2,
-        roughness: 0.2,
-      }),
-      geometry: buildBoxGeometry(1.06, 0.14, 0.06),
-      tag: "scene",
-    },
-    {
-      uuid: "node-cyber-pillar-l",
-      name: "cyber-pillar-l",
-      type: "Mesh",
-      visible: true,
-      position: [-2.45, 0.72, 0.8],
-      rotation: [0, 0, 0],
-      scale: [1, 1, 1],
-      material: makeMaterial("mat-pillar-l", "street-pillar-l", "#28334a", {
-        metalness: 0.78,
-        roughness: 0.26,
-      }),
-      geometry: buildCylinder(0.11, 1.44, 20),
-      tag: "scene",
-    },
-    {
-      uuid: "node-cyber-beacon-l",
-      name: "cyber-beacon-l",
-      type: "Mesh",
-      visible: true,
-      position: [-2.45, 1.54, 0.8],
-      rotation: [0, 0, 0],
-      scale: [1, 1, 1],
-      material: makeMaterial("mat-beacon-l", "beacon-cyan", "#00f5d4", {
-        emissive: "#00d4b8",
-        metalness: 0.3,
-        roughness: 0.15,
-      }),
-      geometry: buildSphere(0.14, 20, 14),
-      tag: "scene",
-    },
-    {
-      uuid: "node-cyber-pillar-r",
-      name: "cyber-pillar-r",
-      type: "Mesh",
-      visible: true,
-      position: [2.45, 0.72, 0.8],
-      rotation: [0, 0, 0],
-      scale: [1, 1, 1],
-      material: makeMaterial("mat-pillar-r", "street-pillar-r", "#28334a", {
-        metalness: 0.78,
-        roughness: 0.26,
-      }),
-      geometry: buildCylinder(0.11, 1.44, 20),
-      tag: "scene",
-    },
-    {
-      uuid: "node-cyber-beacon-r",
-      name: "cyber-beacon-r",
-      type: "Mesh",
-      visible: true,
-      position: [2.45, 1.54, 0.8],
-      rotation: [0, 0, 0],
-      scale: [1, 1, 1],
-      material: makeMaterial("mat-beacon-r", "beacon-magenta", "#ff2a85", {
-        emissive: "#df1c70",
-        metalness: 0.3,
-        roughness: 0.15,
-      }),
-      geometry: buildSphere(0.14, 20, 14),
+      geometry: buildTorus(2.42, 0.026, 48, 12),
       tag: "scene",
     },
   ];
 
-  for (let i = 0; i < 4; i += 1) {
-    const x = -1.2 + i * 0.8;
+  const skyscrapers: Array<{
+    id: string;
+    x: number;
+    z: number;
+    w: number;
+    d: number;
+    h: number;
+    wallColor: string;
+    winColor: string;
+    signColor: string;
+    verticalSign: boolean;
+  }> = [
+    { id: "l1", x: -7.2, z: -16.0, w: 1.5, d: 1.5, h: 5.4, wallColor: "#1b253b", winColor: "#48a8ff", signColor: "#00f5d4", verticalSign: true },
+    { id: "l2", x: -8.3, z: -18.8, w: 1.6, d: 1.6, h: 7.2, wallColor: "#1e2840", winColor: "#00f5d4", signColor: "#ff2a85", verticalSign: false },
+    { id: "l3", x: -9.4, z: -21.6, w: 1.7, d: 1.7, h: 6.1, wallColor: "#222d46", winColor: "#ffaa1a", signColor: "#48a8ff", verticalSign: true },
+    { id: "l4", x: -10.5, z: -24.5, w: 1.8, d: 1.8, h: 7.8, wallColor: "#182236", winColor: "#ff2a85", signColor: "#ffaa1a", verticalSign: false },
+    { id: "r1", x: 7.2, z: -16.2, w: 1.5, d: 1.5, h: 5.8, wallColor: "#1c263d", winColor: "#ff2a85", signColor: "#ffaa1a", verticalSign: true },
+    { id: "r2", x: 8.3, z: -19.0, w: 1.6, d: 1.6, h: 7.5, wallColor: "#202b44", winColor: "#48a8ff", signColor: "#00f5d4", verticalSign: false },
+    { id: "r3", x: 9.4, z: -21.8, w: 1.7, d: 1.7, h: 5.2, wallColor: "#192338", winColor: "#00f5d4", signColor: "#ff2a85", verticalSign: true },
+    { id: "r4", x: 10.5, z: -24.8, w: 1.8, d: 1.8, h: 6.9, wallColor: "#1e2942", winColor: "#ffaa1a", signColor: "#48a8ff", verticalSign: false },
+  ];
+
+  for (const t of skyscrapers) {
+    meshes.push({
+      uuid: `node-cyber-tower-${t.id}`,
+      name: `cyber-tower-${t.id}`,
+      type: "Mesh",
+      visible: true,
+      position: [t.x, t.h * 0.5, t.z],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      material: makeMaterial(`mat-tower-${t.id}`, `tower-${t.id}`, t.wallColor, {
+        emissive: "#070c1a",
+        metalness: 0.52,
+        roughness: 0.34,
+      }),
+      geometry: buildBoxGeometry(t.w, t.h, t.d),
+      tag: "scene",
+    });
+
+    for (const [bandIdx, frac] of [0.34, 0.56, 0.78].entries()) {
+      meshes.push({
+        uuid: `node-cyber-win-${t.id}-${bandIdx}`,
+        name: `cyber-win-${t.id}-${bandIdx}`,
+        type: "Mesh",
+        visible: true,
+        position: [t.x, t.h * frac, t.z],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        material: makeMaterial(`mat-win-${t.id}-${bandIdx}`, "neon-windows", t.winColor, {
+          emissive: t.winColor,
+          metalness: 0.15,
+          roughness: 0.2,
+        }),
+        geometry: buildBoxGeometry(t.w + 0.05, 0.14, t.d + 0.05),
+        tag: "scene",
+      });
+    }
+
+    const inwardSign = t.x < 0 ? 1 : -1;
+    if (t.verticalSign) {
+      meshes.push({
+        uuid: `node-cyber-sign-${t.id}`,
+        name: `cyber-sign-${t.id}`,
+        type: "Mesh",
+        visible: true,
+        position: [t.x + inwardSign * (t.w * 0.5 + 0.14), t.h * 0.55, t.z + t.d * 0.32],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        material: makeMaterial(`mat-sign-${t.id}`, "cyber-sign-v", t.signColor, {
+          emissive: t.signColor,
+          metalness: 0.15,
+          roughness: 0.15,
+        }),
+        geometry: buildBoxGeometry(0.16, t.h * 0.36, 0.10),
+        tag: "scene",
+      });
+    } else {
+      meshes.push({
+        uuid: `node-cyber-sign-${t.id}`,
+        name: `cyber-sign-${t.id}`,
+        type: "Mesh",
+        visible: true,
+        position: [t.x, t.h * 0.44, t.z + t.d * 0.5 + 0.06],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        material: makeMaterial(`mat-sign-${t.id}`, "cyber-sign-h", t.signColor, {
+          emissive: t.signColor,
+          metalness: 0.15,
+          roughness: 0.15,
+        }),
+        geometry: buildBoxGeometry(t.w * 0.84, 0.24, 0.08),
+        tag: "scene",
+      });
+    }
+  }
+
+  const lampConfigs: Array<{ id: string; x: number; z: number; color: string }> = [
+    { id: "l1", x: -6.4, z: -8.8, color: "#00f5d4" },
+    { id: "r1", x: 6.4, z: -8.8, color: "#ff2a85" },
+    { id: "l2", x: -6.4, z: -12.6, color: "#ffaa1a" },
+    { id: "r2", x: 6.4, z: -12.6, color: "#48a8ff" },
+  ];
+  for (const lamp of lampConfigs) {
+    const armDir = lamp.x < 0 ? 1 : -1;
+    meshes.push(
+      {
+        uuid: `node-cyber-lamp-pole-${lamp.id}`,
+        name: `cyber-lamp-pole-${lamp.id}`,
+        type: "Mesh",
+        visible: true,
+        position: [lamp.x, 1.15, lamp.z],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        material: makeMaterial(`mat-lamp-pole-${lamp.id}`, "streetlamp-pole", "#34425c", {
+          metalness: 0.8,
+          roughness: 0.28,
+        }),
+        geometry: buildCylinder(0.06, 2.3, 12),
+        tag: "scene",
+      },
+      {
+        uuid: `node-cyber-lamp-head-${lamp.id}`,
+        name: `cyber-lamp-head-${lamp.id}`,
+        type: "Mesh",
+        visible: true,
+        position: [lamp.x + armDir * 0.35, 2.32, lamp.z],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        material: makeMaterial(`mat-lamp-head-${lamp.id}`, "streetlamp-head", lamp.color, {
+          emissive: lamp.color,
+          metalness: 0.2,
+          roughness: 0.15,
+        }),
+        geometry: buildBoxGeometry(0.55, 0.09, 0.18),
+        tag: "scene",
+      },
+    );
+  }
+
+  for (let i = 0; i < 6; i += 1) {
+    const x = -2.25 + i * 0.9;
     meshes.push({
       uuid: `node-cyber-crosswalk-${i}`,
       name: `cyber-crosswalk-${i}`,
       type: "Mesh",
       visible: true,
-      position: [x, 0.006, 1.72],
+      position: [x, 0.006, 2.25],
       rotation: [0, 0, 0],
       scale: [1, 1, 1],
-      material: makeMaterial(`mat-crosswalk-${i}`, "road-paint", "#dce6f2", {
+      material: makeMaterial(`mat-crosswalk-${i}`, "road-paint", "#e2ebf7", {
+        emissive: "#1b2434",
         metalness: 0.05,
-        roughness: 0.45,
+        roughness: 0.42,
       }),
-      geometry: buildBoxGeometry(0.42, 0.012, 1.05),
+      geometry: buildBoxGeometry(0.46, 0.012, 1.15),
       tag: "scene",
     });
   }
@@ -1293,11 +1422,11 @@ function createUrbanCyberpunkScene(): StudioSceneState {
     position: [0, -0.165, 0],
     rotation: [0, 0, 0],
     scale: [1, 1, 1],
-    material: makeMaterial("mat-ground-grid", "cyber-grid", "#1e324c", {
+    material: makeMaterial("mat-ground-grid", "cyber-grid", "#243a59", {
       type: "LineBasicMaterial",
       metalness: 0,
       roughness: 1,
-      opacity: 0.65,
+      opacity: 0.55,
       transparent: true,
     }),
     geometry: buildGridGeometry(6, 0.5),
@@ -1309,18 +1438,18 @@ function createUrbanCyberpunkScene(): StudioSceneState {
       uuid: "light-key",
       name: "key-light",
       type: "DirectionalLight",
-      color: "#e2f1ff",
-      intensity: 2.9,
-      position: [4.5, 7.0, 5.5],
+      color: "#e8f3ff",
+      intensity: 3.1,
+      position: [4.5, 7.5, 6.0],
       castShadow: true,
     },
     {
       uuid: "light-rim",
       name: "rim-light",
       type: "DirectionalLight",
-      color: "#ff2a85",
-      intensity: 2.4,
-      position: [-5.5, 4.2, -4.5],
+      color: "#ff3b8d",
+      intensity: 2.5,
+      position: [-5.5, 4.4, -4.8],
       castShadow: false,
     },
     {
@@ -1328,8 +1457,8 @@ function createUrbanCyberpunkScene(): StudioSceneState {
       name: "fill-light",
       type: "PointLight",
       color: "#00f5d4",
-      intensity: 2.2,
-      position: [0.0, 2.8, 3.8],
+      intensity: 2.6,
+      position: [0.0, 3.0, 4.5],
       castShadow: false,
     },
   ];
@@ -1338,14 +1467,14 @@ function createUrbanCyberpunkScene(): StudioSceneState {
     uuid: "cam-cyber",
     name: "studio-camera",
     type: "PerspectiveCamera",
-    position: [5.4, 3.5, 7.4],
-    lookAt: [0, 0.9, -0.2],
-    fov: 44,
+    position: [0.0, 2.95, 10.4],
+    lookAt: [0, 1.30, -1.2],
+    fov: 50,
     near: 0.05,
     far: 200,
     yaw: 0,
     pitch: 0,
-    distance: 8.5,
+    distance: 11.7,
   };
   syncSphericalFromPosition(camera);
 
@@ -1353,7 +1482,12 @@ function createUrbanCyberpunkScene(): StudioSceneState {
     meshes,
     lights,
     camera,
-    clearColor: [0.031, 0.039, 0.078, 1.0],
+    clearColor: [0.071, 0.106, 0.22, 1.0],
+    backdropGradient: {
+      top: [0.063, 0.098, 0.212],
+      bottom: [0.118, 0.173, 0.345],
+      horizonGlow: [0.06, 0.07, 0.14],
+    },
   };
 }
 
@@ -1405,13 +1539,19 @@ function createGlRenderer(
 
   let meshProgram: WebGLProgram;
   let lineProgram: WebGLProgram;
+  let backdropProgram: WebGLProgram;
   const meshUniforms: Record<string, WebGLUniformLocation | null> = {};
   let lineVpLoc: WebGLUniformLocation | null = null;
   let lineColorLoc: WebGLUniformLocation | null = null;
+  let backdropBottomLoc: WebGLUniformLocation | null = null;
+  let backdropTopLoc: WebGLUniformLocation | null = null;
+  let backdropGlowLoc: WebGLUniformLocation | null = null;
+  let backdropVao: WebGLVertexArrayObject | null = null;
 
   try {
     meshProgram = linkProgram(MESH_VS, MESH_FS);
     lineProgram = linkProgram(LINE_VS, LINE_FS);
+    backdropProgram = linkProgram(BACKDROP_VS, BACKDROP_FS);
     for (const name of [
       "uMVP",
       "uModel",
@@ -1431,6 +1571,24 @@ function createGlRenderer(
     }
     lineVpLoc = ctx.getUniformLocation(lineProgram, "uVP");
     lineColorLoc = ctx.getUniformLocation(lineProgram, "uLineColor");
+    backdropBottomLoc = ctx.getUniformLocation(backdropProgram, "uBottomColor");
+    backdropTopLoc = ctx.getUniformLocation(backdropProgram, "uTopColor");
+    backdropGlowLoc = ctx.getUniformLocation(backdropProgram, "uHorizonGlow");
+
+    backdropVao = ctx.createVertexArray();
+    const quadBuf = ctx.createBuffer();
+    if (backdropVao && quadBuf) {
+      ctx.bindVertexArray(backdropVao);
+      ctx.bindBuffer(ctx.ARRAY_BUFFER, quadBuf);
+      ctx.bufferData(
+        ctx.ARRAY_BUFFER,
+        new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
+        ctx.STATIC_DRAW,
+      );
+      ctx.enableVertexAttribArray(0);
+      ctx.vertexAttribPointer(0, 2, ctx.FLOAT, false, 0, 0);
+      ctx.bindVertexArray(null);
+    }
   } catch {
     return null;
   }
@@ -1532,6 +1690,21 @@ function createGlRenderer(
       scene.clearColor[3],
     );
     ctx.clear(ctx.COLOR_BUFFER_BIT | ctx.DEPTH_BUFFER_BIT);
+    if (scene.backdropGradient && backdropVao) {
+      ctx.disable(ctx.DEPTH_TEST);
+      ctx.depthMask(false);
+      ctx.useProgram(backdropProgram);
+      ctx.uniform3fv(backdropBottomLoc, scene.backdropGradient.bottom);
+      ctx.uniform3fv(backdropTopLoc, scene.backdropGradient.top);
+      ctx.uniform3fv(
+        backdropGlowLoc,
+        scene.backdropGradient.horizonGlow ?? [0, 0, 0],
+      );
+      ctx.bindVertexArray(backdropVao);
+      ctx.drawArrays(ctx.TRIANGLES, 0, 6);
+      ctx.bindVertexArray(null);
+      ctx.depthMask(true);
+    }
     ctx.enable(ctx.DEPTH_TEST);
 
     const proj = m4Perspective(
@@ -1706,68 +1879,275 @@ interface DeployedRigBinding {
   enemyRootPos: Vec3;
   enemyNodes: StudioMeshNode[];
   vfxBeam: StudioMeshNode;
+  vfxBeamCore: StudioMeshNode;
+  vfxMuzzleOrb: StudioMeshNode;
+  vfxMachRings: StudioMeshNode[];
   vfxSlash: StudioMeshNode;
+  vfxSlashCore: StudioMeshNode;
   vfxBurst: StudioMeshNode;
+  vfxSparks: StudioMeshNode[];
+}
+
+const KUMO_BASE_POS: Vec3 = [1.85, 0, 0.05];
+const KUMO_LEG_SPECS: ReadonlyArray<{
+  tag: string;
+  hipOffset: Vec3;
+  kneeOffset: Vec3;
+  footOffset: Vec3;
+}> = [
+  { tag: "fl", hipOffset: [-0.30, 0.58, 0.34], kneeOffset: [-0.66, 0.88, 0.68], footOffset: [-0.90, 0.05, 0.92] },
+  { tag: "fr", hipOffset: [-0.30, 0.58, -0.34], kneeOffset: [-0.66, 0.88, -0.68], footOffset: [-0.90, 0.05, -0.92] },
+  { tag: "bl", hipOffset: [0.30, 0.58, 0.34], kneeOffset: [0.68, 0.88, 0.68], footOffset: [0.94, 0.05, 0.92] },
+  { tag: "br", hipOffset: [0.30, 0.58, -0.34], kneeOffset: [0.68, 0.88, -0.68], footOffset: [0.94, 0.05, -0.92] },
+];
+
+function updateEnemyKumoPose(
+  enemyNodes: StudioMeshNode[],
+  rootPos: Vec3,
+  recoilX: number,
+  tiltZ: number,
+  dropY: number,
+  visorEmissive: string,
+  coreEmissive: string,
+  carapaceEmissive: string,
+): void {
+  const bx = rootPos[0] + recoilX;
+  const by = Math.max(0.28, 0.62 + dropY);
+  const bz = rootPos[2];
+  const kneeY = Math.max(0.26, 0.88 + dropY * 1.15);
+
+  const byName = new Map<string, StudioMeshNode>();
+  for (const node of enemyNodes) {
+    byName.set(node.name, node);
+  }
+
+  const lower = byName.get("enemy-kumo-carapace-lower");
+  if (lower) {
+    lower.position = [bx, by, bz];
+    lower.rotation = [0, -Math.PI * 0.5, tiltZ];
+    lower.material.emissive = carapaceEmissive;
+  }
+  const upper = byName.get("enemy-kumo-carapace-upper");
+  if (upper) {
+    upper.position = [bx + 0.04, by + 0.18, bz];
+    upper.rotation = [0, -Math.PI * 0.5, tiltZ];
+    upper.material.emissive = carapaceEmissive;
+  }
+  const ridge = byName.get("enemy-kumo-dorsal-ridge");
+  if (ridge) {
+    ridge.position = [bx + 0.06, by + 0.28, bz];
+    ridge.rotation = [0, 0, tiltZ];
+  }
+  const visor = byName.get("enemy-kumo-visor");
+  if (visor) {
+    visor.position = [bx - 0.50, by + 0.04, bz];
+    visor.rotation = [0, 0, tiltZ];
+    visor.material.emissive = visorEmissive;
+  }
+  const core = byName.get("enemy-kumo-core");
+  if (core) {
+    core.position = [bx - 0.38, by - 0.06, bz];
+    core.material.emissive = coreEmissive;
+  }
+
+  for (const spec of KUMO_LEG_SPECS) {
+    const hip: Vec3 = [
+      bx + spec.hipOffset[0],
+      by + (spec.hipOffset[1] - 0.62),
+      bz + spec.hipOffset[2],
+    ];
+    const knee: Vec3 = [
+      bx + spec.kneeOffset[0] * 0.92 + recoilX * 0.25,
+      kneeY,
+      bz + spec.kneeOffset[2],
+    ];
+    const foot: Vec3 = [
+      rootPos[0] + spec.footOffset[0] + recoilX * 0.35,
+      spec.footOffset[1],
+      bz + spec.footOffset[2],
+    ];
+
+    const femur = byName.get(`enemy-kumo-leg-${spec.tag}-femur`);
+    if (femur) {
+      const mat = orientSegmentMatrix(hip, knee, 1);
+      const dec = decomposeMatrixTRS(mat);
+      femur.worldMatrixOverride = mat;
+      femur.position = dec.translation;
+      femur.rotation = dec.rotationEuler;
+      femur.scale = dec.scale;
+    }
+    const kneeJoint = byName.get(`enemy-kumo-leg-${spec.tag}-knee`);
+    if (kneeJoint) {
+      kneeJoint.position = knee;
+    }
+    const tibia = byName.get(`enemy-kumo-leg-${spec.tag}-tibia`);
+    if (tibia) {
+      const mat = orientSegmentMatrix(knee, foot, 1);
+      const dec = decomposeMatrixTRS(mat);
+      tibia.worldMatrixOverride = mat;
+      tibia.position = dec.translation;
+      tibia.rotation = dec.rotationEuler;
+      tibia.scale = dec.scale;
+    }
+    const claw = byName.get(`enemy-kumo-leg-${spec.tag}-claw`);
+    if (claw) {
+      claw.position = [foot[0], 0.04, foot[2]];
+    }
+  }
 }
 
 function buildEnemyKumoNodes(): StudioMeshNode[] {
-  const baseX = 1.55;
-  const baseZ = -0.05;
-  const chassis: StudioMeshNode = {
-    uuid: "enemy-kumo-chassis",
-    name: "enemy-kumo-chassis",
-    type: "Mesh",
-    visible: true,
-    position: [baseX, 0.56, baseZ],
-    rotation: [0, -Math.PI * 0.5, 0],
-    scale: [1, 1, 1],
-    material: makeMaterial("mat-enemy-chassis", "kumo-armor", "#2a1f36", {
-      metalness: 0.78,
-      roughness: 0.28,
-    }),
-    geometry: buildChamferedPrism(6, 0.56, 0.42, 0.22, 0.06),
-    tag: "enemy",
-  };
-  const core: StudioMeshNode = {
-    uuid: "enemy-kumo-core",
-    name: "enemy-kumo-core",
-    type: "Mesh",
-    visible: true,
-    position: [baseX - 0.34, 0.62, baseZ],
-    rotation: [0, 0, 0],
-    scale: [1, 1, 1],
-    material: makeMaterial("mat-enemy-core", "kumo-optic", "#ff2a85", {
-      emissive: "#e6176d",
-      metalness: 0.3,
-      roughness: 0.15,
-    }),
-    geometry: buildSphere(0.18, 20, 14),
-    tag: "enemy",
-  };
-
-  const legOffsets: Array<[string, number, number]> = [
-    ["fl", -0.45, 0.46],
-    ["fr", -0.45, -0.46],
-    ["bl", 0.45, 0.46],
-    ["br", 0.45, -0.46],
+  const nodes: StudioMeshNode[] = [
+    {
+      uuid: "enemy-kumo-carapace-lower",
+      name: "enemy-kumo-carapace-lower",
+      type: "Mesh",
+      visible: true,
+      position: [KUMO_BASE_POS[0], 0.62, KUMO_BASE_POS[2]],
+      rotation: [0, -Math.PI * 0.5, 0],
+      scale: [1, 1, 1],
+      material: makeMaterial("mat-enemy-carapace-lower", "kumo-carapace", "#415068", {
+        emissive: "#0a0f18",
+        metalness: 0.72,
+        roughness: 0.32,
+      }),
+      geometry: buildChamferedPrism(8, 0.60, 0.48, 0.24, 0.06),
+      tag: "enemy",
+    },
+    {
+      uuid: "enemy-kumo-carapace-upper",
+      name: "enemy-kumo-carapace-upper",
+      type: "Mesh",
+      visible: true,
+      position: [KUMO_BASE_POS[0] + 0.04, 0.80, KUMO_BASE_POS[2]],
+      rotation: [0, -Math.PI * 0.5, 0],
+      scale: [1, 1, 1],
+      material: makeMaterial("mat-enemy-carapace-upper", "kumo-dome", "#526480", {
+        emissive: "#0c1320",
+        metalness: 0.76,
+        roughness: 0.26,
+      }),
+      geometry: buildChamferedPrism(8, 0.44, 0.30, 0.16, 0.05),
+      tag: "enemy",
+    },
+    {
+      uuid: "enemy-kumo-dorsal-ridge",
+      name: "enemy-kumo-dorsal-ridge",
+      type: "Mesh",
+      visible: true,
+      position: [KUMO_BASE_POS[0] + 0.06, 0.90, KUMO_BASE_POS[2]],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      material: makeMaterial("mat-enemy-ridge", "kumo-crimson-ridge", "#d91c38", {
+        emissive: "#7a0a1e",
+        metalness: 0.55,
+        roughness: 0.25,
+      }),
+      geometry: buildBoxGeometry(0.56, 0.10, 0.14),
+      tag: "enemy",
+    },
+    {
+      uuid: "enemy-kumo-visor",
+      name: "enemy-kumo-visor",
+      type: "Mesh",
+      visible: true,
+      position: [KUMO_BASE_POS[0] - 0.50, 0.66, KUMO_BASE_POS[2]],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      material: makeMaterial("mat-enemy-visor", "kumo-visor", "#ff2442", {
+        emissive: "#ff2442",
+        metalness: 0.2,
+        roughness: 0.12,
+      }),
+      geometry: buildBoxGeometry(0.14, 0.13, 0.40),
+      tag: "enemy",
+    },
+    {
+      uuid: "enemy-kumo-core",
+      name: "enemy-kumo-core",
+      type: "Mesh",
+      visible: true,
+      position: [KUMO_BASE_POS[0] - 0.38, 0.56, KUMO_BASE_POS[2]],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      material: makeMaterial("mat-enemy-core", "kumo-amber-core", "#ffaa1a", {
+        emissive: "#ff8c00",
+        metalness: 0.25,
+        roughness: 0.15,
+      }),
+      geometry: buildSphere(0.15, 18, 12),
+      tag: "enemy",
+    },
   ];
-  const legs: StudioMeshNode[] = legOffsets.map(([tag, dx, dz]) => ({
-    uuid: `enemy-kumo-leg-${tag}`,
-    name: `enemy-kumo-leg-${tag}`,
-    type: "Mesh",
-    visible: true,
-    position: [baseX + dx, 0.28, baseZ + dz],
-    rotation: [dz > 0 ? -0.25 : 0.25, 0, dx > 0 ? -0.22 : 0.22],
-    scale: [1, 1, 1],
-    material: makeMaterial(`mat-enemy-leg-${tag}`, "kumo-leg", "#4b5568", {
-      metalness: 0.85,
-      roughness: 0.24,
-    }),
-    geometry: buildCylinder(0.07, 0.62, 14),
-    tag: "enemy",
-  }));
 
-  return [chassis, core, ...legs];
+  for (const spec of KUMO_LEG_SPECS) {
+    nodes.push(
+      {
+        uuid: `enemy-kumo-leg-${spec.tag}-femur`,
+        name: `enemy-kumo-leg-${spec.tag}-femur`,
+        type: "Mesh",
+        visible: true,
+        position: [0, 0.5, 0],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        material: makeMaterial(`mat-enemy-femur-${spec.tag}`, "kumo-femur", "#4a5a75", {
+          metalness: 0.78,
+          roughness: 0.28,
+        }),
+        geometry: buildCylinder(0.052, 1.0, 12),
+        tag: "enemy",
+      },
+      {
+        uuid: `enemy-kumo-leg-${spec.tag}-knee`,
+        name: `enemy-kumo-leg-${spec.tag}-knee`,
+        type: "Mesh",
+        visible: true,
+        position: [0, 0.88, 0],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        material: makeMaterial(`mat-enemy-knee-${spec.tag}`, "kumo-knee", "#e02444", {
+          emissive: "#7a0a1e",
+          metalness: 0.5,
+          roughness: 0.24,
+        }),
+        geometry: buildSphere(0.082, 12, 10),
+        tag: "enemy",
+      },
+      {
+        uuid: `enemy-kumo-leg-${spec.tag}-tibia`,
+        name: `enemy-kumo-leg-${spec.tag}-tibia`,
+        type: "Mesh",
+        visible: true,
+        position: [0, 0.4, 0],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        material: makeMaterial(`mat-enemy-tibia-${spec.tag}`, "kumo-tibia", "#3b4960", {
+          metalness: 0.8,
+          roughness: 0.28,
+        }),
+        geometry: buildCylinder(0.042, 1.0, 12),
+        tag: "enemy",
+      },
+      {
+        uuid: `enemy-kumo-leg-${spec.tag}-claw`,
+        name: `enemy-kumo-leg-${spec.tag}-claw`,
+        type: "Mesh",
+        visible: true,
+        position: [0, 0.04, 0],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        material: makeMaterial(`mat-enemy-claw-${spec.tag}`, "kumo-claw", "#627491", {
+          metalness: 0.82,
+          roughness: 0.26,
+        }),
+        geometry: buildChamferedPrism(4, 0.11, 0.05, 0.08, 0.02),
+        tag: "enemy",
+      },
+    );
+  }
+
+  updateEnemyKumoPose(nodes, KUMO_BASE_POS, 0, 0, 0, "#ff2442", "#ff8c00", "#0a0f18");
+  return nodes;
 }
 
 function createStudioController(): CairnThreeDevToolsV1 {
@@ -1928,29 +2308,42 @@ function createStudioController(): CairnThreeDevToolsV1 {
     return { calls, tris, lines };
   };
 
+  const syncCanvasSize = (
+    targetCanvas: HTMLCanvasElement | null,
+  ): { width: number; height: number; dpr: number } => {
+    const metrics = getViewportMetrics(targetCanvas);
+    if (
+      targetCanvas &&
+      (targetCanvas.width !== metrics.width || targetCanvas.height !== metrics.height)
+    ) {
+      targetCanvas.width = metrics.width;
+      targetCanvas.height = metrics.height;
+    }
+    return metrics;
+  };
+
   const renderPreviewFrame = (): void => {
-    if (!previewScene || layoutMode !== "split-arena") return;
+    if (layoutMode !== "split-arena" || !previewCanvas) return;
+    const { width, height } = syncCanvasSize(previewCanvas);
+    if (!previewRenderer) return;
+    if (!previewScene) {
+      const pGl = previewRenderer.gl;
+      pGl.viewport(0, 0, width, height);
+      pGl.clearColor(0.043, 0.078, 0.149, 1.0);
+      pGl.clear(pGl.COLOR_BUFFER_BIT | pGl.DEPTH_BUFFER_BIT);
+      return;
+    }
     for (const node of previewScene.meshes) {
       if (node.tag === "hero") {
         node.rotation = [0, previewTurntableYaw, 0];
       }
-    }
-    if (!previewCanvas || !previewRenderer) return;
-    const { width, height } = getViewportMetrics(previewCanvas);
-    if (previewCanvas.width !== width || previewCanvas.height !== height) {
-      previewCanvas.width = width;
-      previewCanvas.height = height;
     }
     previewRenderer.draw(previewScene, width, height, false);
   };
 
   const renderFrame = (): void => {
     drawCountTotal += 1;
-    const { width, height } = getViewportMetrics(canvas);
-    if (canvas && (canvas.width !== width || canvas.height !== height)) {
-      canvas.width = width;
-      canvas.height = height;
-    }
+    const { width, height } = syncCanvasSize(canvas);
 
     if (renderer) {
       const stats = renderer.draw(scene, width, height, globalWireframe);
@@ -2203,8 +2596,18 @@ function createStudioController(): CairnThreeDevToolsV1 {
     }
   };
 
+  const workspaceMain =
+    document.getElementById("studio-workspace") ??
+    (typeof document.querySelector === "function"
+      ? document.querySelector<HTMLElement>("main.studio-workspace")
+      : null);
+
   const setArenaLayout = (nextLayout: "single" | "split-arena"): void => {
     layoutMode = nextLayout;
+    if (typeof document !== "undefined") {
+      document.body?.setAttribute?.("data-layout", nextLayout);
+    }
+    workspaceMain?.setAttribute?.("data-layout", nextLayout);
     if (viewportStage) {
       viewportStage.setAttribute("data-layout", nextLayout);
     }
@@ -2214,7 +2617,9 @@ function createStudioController(): CairnThreeDevToolsV1 {
     if (leftTimerEl) {
       leftTimerEl.hidden = nextLayout !== "split-arena" && !battleActive;
     }
-    markDirty();
+    syncCanvasSize(canvas);
+    syncCanvasSize(previewCanvas);
+    renderFrame();
   };
 
   const stopBattleLoop = (): void => {
@@ -2264,17 +2669,40 @@ function createStudioController(): CairnThreeDevToolsV1 {
         name: "turntable-disc",
         type: "Mesh",
         visible: true,
-        position: [0, -0.06, 0],
+        position: [0, -0.05, 0],
         rotation: [0, 0, 0],
         scale: [1, 1, 1],
-        material: makeMaterial("mat-preview-disc", "turntable-slate", "#1a2232", {
-          metalness: 0.45,
-          roughness: 0.35,
+        material: makeMaterial("mat-preview-disc", "turntable-gunmetal", "#171e2c", {
+          emissive: "#05080f",
+          metalness: 0.58,
+          roughness: 0.32,
         }),
-        geometry: buildCylinder(1.65, 0.12, 48),
+        geometry: buildCylinder(1.68, 0.10, 48),
+        tag: "scene",
+      },
+      {
+        uuid: "preview-turntable-rim",
+        name: "turntable-rim-ring",
+        type: "Mesh",
+        visible: true,
+        position: [0, 0.0, 0],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        material: makeMaterial("mat-preview-rim", "turntable-cyan-rim", "#00f5d4", {
+          emissive: "#008f7c",
+          metalness: 0.65,
+          roughness: 0.24,
+          opacity: 0.72,
+          transparent: true,
+        }),
+        geometry: buildTorus(1.68, 0.02, 48, 12),
         tag: "scene",
       },
     ];
+
+    let bakedMinY = Infinity;
+    let bakedMaxY = -Infinity;
+    const bakedBuffers: Float32Array[] = [];
 
     for (let i = 0; i < parsed.nodes.length; i += 1) {
       const entry = parsed.nodes[i];
@@ -2289,9 +2717,14 @@ function createStudioController(): CairnThreeDevToolsV1 {
           pos[v + 1],
           pos[v + 2],
         );
-        bakedPos[v] = (wp[0] - centerX) * scaleFactor;
-        bakedPos[v + 1] = (wp[1] - min[1]) * scaleFactor;
-        bakedPos[v + 2] = (wp[2] - centerZ) * scaleFactor;
+        const bx = (wp[0] - centerX) * scaleFactor;
+        const by = (wp[1] - min[1]) * scaleFactor;
+        const bz = (wp[2] - centerZ) * scaleFactor;
+        bakedPos[v] = bx;
+        bakedPos[v + 1] = by;
+        bakedPos[v + 2] = bz;
+        if (by < bakedMinY) bakedMinY = by;
+        if (by > bakedMaxY) bakedMaxY = by;
 
         const wn = transformNormal(
           nMat,
@@ -2303,6 +2736,7 @@ function createStudioController(): CairnThreeDevToolsV1 {
         bakedNorm[v + 1] = wn[1];
         bakedNorm[v + 2] = wn[2];
       }
+      bakedBuffers.push(bakedPos);
 
       const bounds = computeGeometryBounds(bakedPos);
       meshes.push({
@@ -2328,32 +2762,60 @@ function createStudioController(): CairnThreeDevToolsV1 {
       });
     }
 
+    const centerY =
+      Number.isFinite(bakedMinY) && Number.isFinite(bakedMaxY)
+        ? (bakedMinY + bakedMaxY) * 0.5
+        : 1.0;
+    let boundingRadius = 0.9;
+    for (const buf of bakedBuffers) {
+      for (let v = 0; v + 2 < buf.length; v += 3) {
+        const r = Math.hypot(buf[v], buf[v + 1] - centerY, buf[v + 2]);
+        if (r > boundingRadius) boundingRadius = r;
+      }
+    }
+
+    const dist = Math.max(boundingRadius * 3.15, 4.8);
+    const camPitch = 0.36;
+    const camYaw = 0.58;
+    const camX = dist * Math.cos(camPitch) * Math.sin(camYaw);
+    const camY = centerY + dist * Math.sin(camPitch);
+    const camZ = dist * Math.cos(camPitch) * Math.cos(camYaw);
+
     const lights: StudioLight[] = [
       {
         uuid: "preview-key",
         name: "preview-key",
         type: "DirectionalLight",
-        color: "#ffffff",
-        intensity: 3.1,
-        position: [4, 6, 5],
+        color: "#f4f8ff",
+        intensity: 3.2,
+        position: [4.2, 6.2, 5.2],
         castShadow: true,
       },
       {
-        uuid: "preview-rim",
-        name: "preview-rim",
+        uuid: "preview-rim-cyan",
+        name: "preview-rim-cyan",
         type: "DirectionalLight",
-        color: "#00f5d4",
-        intensity: 2.2,
-        position: [-4, 3, -4],
+        color: "#38e8ff",
+        intensity: 2.6,
+        position: [-5.2, 3.6, -4.4],
+        castShadow: false,
+      },
+      {
+        uuid: "preview-rim-amber",
+        name: "preview-rim-amber",
+        type: "DirectionalLight",
+        color: "#ffb347",
+        intensity: 2.4,
+        position: [5.2, 3.0, -4.4],
         castShadow: false,
       },
       {
         uuid: "preview-fill",
         name: "preview-fill",
         type: "PointLight",
-        color: "#ff2a85",
-        intensity: 1.6,
-        position: [2, 2, -4],
+        color: "#7da8e0",
+        intensity: 1.8,
+        position: [0.0, 2.2, 4.6],
         castShadow: false,
       },
     ];
@@ -2362,14 +2824,14 @@ function createStudioController(): CairnThreeDevToolsV1 {
       uuid: "preview-cam",
       name: "preview-camera",
       type: "PerspectiveCamera",
-      position: [3.2, 2.0, 3.6],
-      lookAt: [0, 0.95, 0],
-      fov: 40,
+      position: [camX, camY, camZ],
+      lookAt: [0, centerY, 0],
+      fov: 42,
       near: 0.05,
-      far: 100,
+      far: 120,
       yaw: 0,
       pitch: 0,
-      distance: 5.2,
+      distance: dist,
     };
     syncSphericalFromPosition(camera);
 
@@ -2377,7 +2839,12 @@ function createStudioController(): CairnThreeDevToolsV1 {
       meshes,
       lights,
       camera,
-      clearColor: [0.035, 0.043, 0.075, 1.0],
+      clearColor: [0.043, 0.078, 0.149, 1.0],
+      backdropGradient: {
+        top: [0.043, 0.078, 0.149],
+        bottom: [0.094, 0.149, 0.259],
+        horizonGlow: [0.035, 0.075, 0.14],
+      },
     };
   };
 
@@ -2413,7 +2880,7 @@ function createStudioController(): CairnThreeDevToolsV1 {
     previewScene = buildPreviewSceneFromGlb(parsed);
 
     if (rightTimerEl) {
-      rightTimerEl.textContent = `Turntable · ${previewElapsedSec.toFixed(1)}s`;
+      rightTimerEl.textContent = `Blender GLB · ${previewElapsedSec.toFixed(1)}s`;
     }
     if (glbTelemetryEl) {
       const rigsText =
@@ -2445,144 +2912,280 @@ function createStudioController(): CairnThreeDevToolsV1 {
 
     if (!deployedRig) return t;
 
-    const { parsed, rootTransform, nodeMeshes, enemyRootPos, enemyNodes, vfxBeam, vfxSlash, vfxBurst } =
-      deployedRig;
+    const {
+      parsed,
+      rootTransform,
+      nodeMeshes,
+      enemyRootPos,
+      enemyNodes,
+      vfxBeam,
+      vfxBeamCore,
+      vfxMuzzleOrb,
+      vfxMachRings,
+      vfxSlash,
+      vfxSlashCore,
+      vfxBurst,
+      vfxSparks,
+    } = deployedRig;
 
     // 4-phase choreography:
-    // [0.0, 1.2) Orbital drop + crouch
-    // [1.2, 2.8) Railgun energy beam
-    // [2.8, 4.6) Plasma slash sweep
-    // [4.6, 6.0] Victory pose
+    // [0.0, 1.2) Heroic athletic ready stance
+    // [1.2, 2.8) Railgun barrage + Mach shockwave rings + impact sparks
+    // [2.8, 4.6) Overboost dash & outward plasma slash crescent + cleave sparks
+    // [4.6, 6.0] Heroic victory 3/4 stance over downed KUMO-MKII
     let heroOffsetX = 0;
     let heroOffsetY = 0;
     let heroPitch = 0;
     let heroYaw = 0;
     let torsoYaw = 0;
-    let armLPitch = 0;
-    let armRPitch = 0;
+    let armLPitch = -0.32;
+    let armLYaw = 0;
+    let armLRoll = -0.28;
+    let armRPitch = -0.36;
     let armRYaw = 0;
-    let legBend = 0;
-    let wingSpread = 0;
+    let armRRoll = 0.26;
+    let legBend = 0.14;
+    let wingSpread = 0.3;
     let weaponRPitch = 0;
-    let weaponLPitch = 0;
+    let weaponLPitch = 0.12;
 
     let enemyRecoilX = 0;
     let enemyTiltZ = 0;
     let enemyDropY = 0;
-    let enemyCoreEmissive = "#e6176d";
+    let enemyVisorEmissive = "#ff2442";
+    let enemyCoreEmissive = "#ff8c00";
+    let enemyCarapaceEmissive = "#0a0f18";
 
     vfxBeam.visible = false;
+    vfxBeamCore.visible = false;
+    vfxMuzzleOrb.visible = false;
+    for (const ring of vfxMachRings) ring.visible = false;
     vfxSlash.visible = false;
+    vfxSlashCore.visible = false;
     vfxBurst.visible = false;
+    for (const sp of vfxSparks) sp.visible = false;
+
+    const heroBaseX = -1.65;
+    const heroBaseZ = 0.05;
 
     if (t < 1.2) {
-      const p = clamp(t / 0.72, 0, 1);
-      heroOffsetY = (1 - p) * (1 - p) * 2.15;
-      const crouch = t > 0.65 ? Math.sin(((t - 0.65) / 0.55) * Math.PI) : 0;
-      legBend = crouch * 0.42;
-      heroPitch = crouch * 0.18;
-      wingSpread = 0.45 * (1 - p) + crouch * 0.25;
-      armLPitch = -0.35 - crouch * 0.3;
-      armRPitch = -0.35 - crouch * 0.3;
-
-      if (t >= 0.68) {
-        const ringT = clamp((t - 0.68) / 0.45, 0, 1);
-        vfxBurst.visible = true;
-        vfxBurst.position = [-1.25, 0.14, 0.15];
-        const s = 0.35 + ringT * 1.45;
-        vfxBurst.scale = [s, 0.25, s];
-        vfxBurst.material.color = "#00f5d4";
-        vfxBurst.material.emissive = "#00e5c8";
-        vfxBurst.material.opacity = clamp(1 - ringT * 0.85, 0.1, 0.9);
-        vfxBurst.material.transparent = true;
-      }
+      const p = clamp(t / 0.85, 0, 1);
+      const breathe = Math.sin(t * Math.PI * 1.5) * 0.03;
+      heroOffsetY = (1 - p) * 0.06;
+      legBend = 0.16 + breathe;
+      heroPitch = 0.04;
+      torsoYaw = -0.10;
+      armLPitch = -0.36;
+      armLRoll = -0.32;
+      armRPitch = -0.44;
+      armRRoll = 0.28;
+      wingSpread = 0.35 + 0.12 * p;
     } else if (t < 2.8) {
       const p = (t - 1.2) / 1.6;
-      const firePulse = Math.sin(clamp(p, 0, 1) * Math.PI);
-      torsoYaw = -0.25 * firePulse;
-      armRPitch = -1.38 * firePulse;
-      armRYaw = -0.12;
-      weaponRPitch = -1.45 * firePulse;
-      armLPitch = -0.55;
-      wingSpread = 0.35;
+      const aimPulse = Math.sin(clamp(p, 0, 1) * Math.PI);
+      torsoYaw = -0.18 * aimPulse;
+      armRPitch = -1.46 * aimPulse - 0.1 * (1 - aimPulse);
+      armRYaw = 0.06;
+      armRRoll = 0.24;
+      weaponRPitch = 0;
+      armLPitch = -0.38;
+      armLRoll = -0.38;
+      legBend = 0.18;
+      wingSpread = 0.45;
 
-      if (t > 1.38 && t < 2.55) {
-        const beamP = (t - 1.38) / 1.17;
+      if (t > 1.32 && t < 2.65) {
+        const beamP = (t - 1.32) / 1.33;
+        const beamPulse = Math.sin(beamP * Math.PI);
+        const muzzle: Vec3 = [heroBaseX + 0.68, 1.26, heroBaseZ + 0.16];
+        const impact: Vec3 = [enemyRootPos[0] - 0.42 + enemyRecoilX, 0.68, enemyRootPos[2]];
+
+        const thickOuter = 0.75 + 0.55 * beamPulse;
+        const outerMat = orientSegmentMatrix(muzzle, impact, thickOuter);
+        const outerDec = decomposeMatrixTRS(outerMat);
         vfxBeam.visible = true;
-        vfxBeam.position = [0.15, 1.08, 0.05];
-        vfxBeam.rotation = [0, 0, Math.PI * 0.5];
-        const radiusScale = 0.7 + 0.55 * Math.sin(beamP * Math.PI);
-        vfxBeam.scale = [radiusScale, 1.0, radiusScale];
+        vfxBeam.worldMatrixOverride = outerMat;
+        vfxBeam.position = outerDec.translation;
+        vfxBeam.rotation = outerDec.rotationEuler;
+        vfxBeam.scale = outerDec.scale;
+
+        const coreMat = orientSegmentMatrix(muzzle, impact, thickOuter * 0.48);
+        const coreDec = decomposeMatrixTRS(coreMat);
+        vfxBeamCore.visible = true;
+        vfxBeamCore.worldMatrixOverride = coreMat;
+        vfxBeamCore.position = coreDec.translation;
+        vfxBeamCore.rotation = coreDec.rotationEuler;
+        vfxBeamCore.scale = coreDec.scale;
+
+        vfxMuzzleOrb.visible = true;
+        vfxMuzzleOrb.position = muzzle;
+        const orbS = 0.8 + 0.5 * Math.sin(beamP * Math.PI * 3);
+        vfxMuzzleOrb.scale = [orbS, orbS, orbS];
+
+        for (let r = 0; r < vfxMachRings.length; r += 1) {
+          const ring = vfxMachRings[r];
+          const phase = (beamP * 1.8 + r * 0.33) % 1;
+          const frac = 0.18 + phase * 0.72;
+          ring.visible = true;
+          ring.position = [
+            muzzle[0] + (impact[0] - muzzle[0]) * frac,
+            muzzle[1] + (impact[1] - muzzle[1]) * frac,
+            muzzle[2] + (impact[2] - muzzle[2]) * frac,
+          ];
+          ring.rotation = [0, 0, Math.PI * 0.5];
+          const rs = 0.6 + phase * 1.15;
+          ring.scale = [rs, 1.0, rs];
+          ring.material.opacity = clamp(0.95 - phase * 0.6, 0.25, 0.95);
+        }
 
         vfxBurst.visible = true;
-        vfxBurst.position = [enemyRootPos[0] - 0.2, 0.68, enemyRootPos[2]];
-        const bs = 0.65 + 0.55 * Math.sin(beamP * Math.PI * 2);
+        vfxBurst.position = impact;
+        const bs = 0.75 + 0.45 * Math.sin(beamP * Math.PI * 2);
         vfxBurst.scale = [bs, bs, bs];
-        vfxBurst.material.color = "#ffaa1a";
-        vfxBurst.material.emissive = "#ff7700";
-        vfxBurst.material.opacity = 0.9;
-        vfxBurst.material.transparent = true;
+        vfxBurst.material.color = "#ffcf48";
+        vfxBurst.material.emissive = "#ffaa1a";
+        vfxBurst.material.opacity = 0.92;
 
-        enemyRecoilX = 0.22 * Math.sin(beamP * Math.PI);
-        enemyTiltZ = -0.14 * Math.sin(beamP * Math.PI);
+        for (let s = 0; s < 12; s += 1) {
+          const sp = vfxSparks[s];
+          const ang = (s / 12) * Math.PI * 2 + beamP * 1.4;
+          const elev = Math.sin(s * 1.7 + beamP * 4) * 0.55;
+          const r0 = 0.16;
+          const r1 = 0.48 + 0.22 * Math.sin(beamP * Math.PI);
+          const p0: Vec3 = [
+            impact[0] + Math.cos(ang) * r0,
+            Math.max(0.15, impact[1] + elev * r0),
+            impact[2] + Math.sin(ang) * r0,
+          ];
+          const p1: Vec3 = [
+            impact[0] + Math.cos(ang) * r1,
+            Math.max(0.18, impact[1] + elev * r1),
+            impact[2] + Math.sin(ang) * r1,
+          ];
+          const smat = orientSegmentMatrix(p0, p1, 1);
+          const sdec = decomposeMatrixTRS(smat);
+          sp.visible = true;
+          sp.worldMatrixOverride = smat;
+          sp.position = sdec.translation;
+          sp.rotation = sdec.rotationEuler;
+          sp.scale = sdec.scale;
+          sp.material.color = s % 2 === 0 ? "#ffcf48" : "#00f5d4";
+          sp.material.emissive = s % 2 === 0 ? "#ffaa1a" : "#00f5d4";
+        }
+
+        enemyRecoilX = 0.24 * beamPulse;
+        enemyTiltZ = -0.14 * beamPulse;
+        enemyVisorEmissive = "#ff6b81";
         enemyCoreEmissive = "#ffffff";
+        enemyCarapaceEmissive = "#591120";
       }
     } else if (t < 4.6) {
       const p = (t - 2.8) / 1.8;
       const dash = Math.sin(p * Math.PI);
       heroOffsetX = dash * 1.45;
-      heroYaw = 0.25 * Math.sin(p * Math.PI * 2);
-      torsoYaw = Math.sin(p * Math.PI * 2) * 0.75;
-      armLPitch = -1.1 - 0.5 * Math.sin(p * Math.PI * 2);
-      armRPitch = -1.2 + 0.65 * Math.cos(p * Math.PI * 2);
-      weaponLPitch = -1.25;
-      weaponRPitch = -1.1;
-      wingSpread = 0.55;
+      heroOffsetY = dash * 0.14;
+      heroYaw = 0.12 * Math.sin(p * Math.PI);
+      torsoYaw = -0.35 + p * 0.85;
+      armLPitch = -1.15;
+      armLYaw = -0.65 + p * 1.55;
+      armLRoll = -0.46;
+      weaponLPitch = 0.16;
+      armRPitch = -0.45;
+      armRRoll = 0.36;
+      weaponRPitch = 0;
+      legBend = 0.18;
+      wingSpread = 0.65;
 
-      if (t > 3.1 && t < 4.35) {
-        const slashP = (t - 3.1) / 1.25;
+      if (t > 3.05 && t < 4.42) {
+        const slashP = (t - 3.05) / 1.37;
+        const slashPulse = Math.sin(slashP * Math.PI);
+        const cleaveCenter: Vec3 = [0.95, 1.26, 0.05];
         vfxSlash.visible = true;
-        vfxSlash.position = [0.75, 0.92, 0.0];
-        vfxSlash.rotation = [0.55, slashP * Math.PI * 1.4, -0.45];
-        const ss = 0.8 + 0.45 * Math.sin(slashP * Math.PI);
+        vfxSlash.position = cleaveCenter;
+        vfxSlash.rotation = [0.38, -0.85 + slashP * 2.1, -0.36];
+        const ss = 0.88 + 0.32 * slashPulse;
         vfxSlash.scale = [ss, ss, ss];
 
-        vfxBurst.visible = true;
-        vfxBurst.position = [enemyRootPos[0], 0.72, enemyRootPos[2]];
-        vfxBurst.scale = [1.1 * Math.sin(slashP * Math.PI), 1.1 * Math.sin(slashP * Math.PI), 1.1 * Math.sin(slashP * Math.PI)];
-        vfxBurst.material.color = "#ff2a85";
-        vfxBurst.material.emissive = "#ff2a85";
-        vfxBurst.material.opacity = 0.85;
-        vfxBurst.material.transparent = true;
+        vfxSlashCore.visible = true;
+        vfxSlashCore.position = cleaveCenter;
+        vfxSlashCore.rotation = vfxSlash.rotation;
+        vfxSlashCore.scale = [ss * 0.96, ss * 0.96, ss * 0.96];
 
-        enemyRecoilX = 0.35 * Math.sin(slashP * Math.PI);
-        enemyTiltZ = -0.22 * Math.sin(slashP * Math.PI);
-        enemyCoreEmissive = "#ffaa1a";
+        const impactPos: Vec3 = [enemyRootPos[0] - 0.1, 0.82, enemyRootPos[2]];
+        vfxBurst.visible = true;
+        vfxBurst.position = impactPos;
+        const bs = 0.95 * slashPulse;
+        vfxBurst.scale = [bs, bs, bs];
+        vfxBurst.material.color = "#ff2a85";
+        vfxBurst.material.emissive = "#ff5ca8";
+        vfxBurst.material.opacity = 0.9;
+
+        for (let s = 0; s < vfxSparks.length; s += 1) {
+          const sp = vfxSparks[s];
+          const ang = (s / vfxSparks.length) * Math.PI * 2 + slashP * 2.2;
+          const elev = Math.cos(s * 1.3 + slashP * 3) * 0.65;
+          const r0 = 0.18;
+          const r1 = 0.56 + 0.25 * slashPulse;
+          const p0: Vec3 = [
+            impactPos[0] + Math.cos(ang) * r0,
+            Math.max(0.16, impactPos[1] + elev * r0),
+            impactPos[2] + Math.sin(ang) * r0,
+          ];
+          const p1: Vec3 = [
+            impactPos[0] + Math.cos(ang) * r1,
+            Math.max(0.20, impactPos[1] + elev * r1),
+            impactPos[2] + Math.sin(ang) * r1,
+          ];
+          const smat = orientSegmentMatrix(p0, p1, 1);
+          const sdec = decomposeMatrixTRS(smat);
+          sp.visible = true;
+          sp.worldMatrixOverride = smat;
+          sp.position = sdec.translation;
+          sp.rotation = sdec.rotationEuler;
+          sp.scale = sdec.scale;
+          sp.material.color = s % 2 === 0 ? "#ffcf48" : "#ff2a85";
+          sp.material.emissive = s % 2 === 0 ? "#ffaa1a" : "#ff2a85";
+        }
+
+        enemyRecoilX = 0.34 * slashPulse;
+        enemyTiltZ = -0.22 * slashPulse;
+        enemyDropY = -0.14 * slashP;
+        enemyVisorEmissive = "#ffaa1a";
+        enemyCoreEmissive = "#ff2a85";
+        enemyCarapaceEmissive = "#6b1326";
       }
     } else {
-      const p = clamp((t - 4.6) / 0.8, 0, 1);
-      torsoYaw = 0.15 * p;
-      armRPitch = -2.15 * p;
-      weaponRPitch = -1.65 * p;
-      armLPitch = -0.35 * p;
-      wingSpread = 0.65 * p;
-      enemyDropY = -0.04 * p;
-      enemyTiltZ = -0.08 * p;
-      enemyCoreEmissive = "#330a1c";
+      const p = clamp((t - 4.6) / 0.75, 0, 1);
+      heroYaw = -0.32 * p;
+      torsoYaw = 0.16 * p;
+      armLPitch = -0.58 * p - 0.32 * (1 - p);
+      armLYaw = 0.25 * p;
+      armLRoll = -0.52;
+      weaponLPitch = 0.18;
+      armRPitch = -0.38;
+      armRRoll = 0.32;
+      weaponRPitch = 0;
+      legBend = 0.08;
+      wingSpread = 0.62 * p;
+
+      enemyDropY = -0.24 * p;
+      enemyTiltZ = -0.20 * p;
+      enemyVisorEmissive = "#4a0e1d";
+      enemyCoreEmissive = "#3b1e08";
+      enemyCarapaceEmissive = "#070a12";
     }
 
     const rigAnimationFor = (rig: RigGroupName | null): { pos: Vec3; rot: Vec3 } => {
       switch (rig) {
         case "pelvis":
-          return { pos: [0, -legBend * 0.25, 0], rot: [heroPitch, 0, 0] };
+          return { pos: [0, -legBend * 0.1, 0], rot: [heroPitch, 0, 0] };
         case "torso":
-          return { pos: [0, 0, 0], rot: [heroPitch * 0.4, torsoYaw, 0] };
+          return { pos: [0, 0, 0], rot: [heroPitch * 0.35, torsoYaw, 0] };
         case "head":
           return { pos: [0, 0, 0], rot: [-heroPitch * 0.3, -torsoYaw * 0.4, 0] };
         case "arm_l":
-          return { pos: [0, 0, 0], rot: [armLPitch, 0, 0.15] };
+          return { pos: [0, 0, 0], rot: [armLPitch, armLYaw, armLRoll] };
         case "arm_r":
-          return { pos: [0, 0, 0], rot: [armRPitch, armRYaw, -0.15] };
+          return { pos: [0, 0, 0], rot: [armRPitch, armRYaw, armRRoll] };
         case "weapon_l":
           return { pos: [0, 0, 0], rot: [weaponLPitch, 0, 0] };
         case "weapon_r":
@@ -2590,7 +3193,7 @@ function createStudioController(): CairnThreeDevToolsV1 {
         case "leg_l":
           return { pos: [0, 0, 0], rot: [legBend, 0, 0] };
         case "leg_r":
-          return { pos: [0, 0, 0], rot: [-legBend * 0.8, 0, 0] };
+          return { pos: [0, 0, 0], rot: [-legBend * 0.75, 0, 0] };
         case "wings":
           return { pos: [0, 0, 0], rot: [-wingSpread * 0.4, 0, 0] };
         default:
@@ -2621,7 +3224,9 @@ function createStudioController(): CairnThreeDevToolsV1 {
         h.parentIndex !== null
           ? resolveHierarchyWorld(h.parentIndex, effectiveRig)
           : rootWorld;
-      const anim = h.rigGroup ? rigAnimationFor(h.rigGroup) : { pos: [0, 0, 0] as Vec3, rot: [0, 0, 0] as Vec3 };
+      const anim = h.rigGroup
+        ? rigAnimationFor(h.rigGroup)
+        : { pos: [0, 0, 0] as Vec3, rot: [0, 0, 0] as Vec3 };
       const animMat = m4FromEulerTRS(anim.pos, anim.rot, [1, 1, 1]);
       const localMat = h.hasMatrix
         ? h.localMatrix
@@ -2643,24 +3248,16 @@ function createStudioController(): CairnThreeDevToolsV1 {
       }
     }
 
-    for (const en of enemyNodes) {
-      if (en.name === "enemy-kumo-chassis") {
-        en.position = [enemyRootPos[0] + enemyRecoilX, 0.56 + enemyDropY, enemyRootPos[2]];
-        en.rotation = [0, -Math.PI * 0.5, enemyTiltZ];
-      } else if (en.name === "enemy-kumo-core") {
-        en.position = [
-          enemyRootPos[0] - 0.34 + enemyRecoilX,
-          0.62 + enemyDropY,
-          enemyRootPos[2],
-        ];
-        en.material.emissive = enemyCoreEmissive;
-      } else {
-        const tag = en.name.replace("enemy-kumo-leg-", "");
-        const dx = tag.startsWith("f") ? -0.45 : 0.45;
-        const dz = tag.endsWith("l") ? 0.46 : -0.46;
-        en.position = [enemyRootPos[0] + dx + enemyRecoilX * 0.5, 0.28, enemyRootPos[2] + dz];
-      }
-    }
+    updateEnemyKumoPose(
+      enemyNodes,
+      enemyRootPos,
+      enemyRecoilX,
+      enemyTiltZ,
+      enemyDropY,
+      enemyVisorEmissive,
+      enemyCoreEmissive,
+      enemyCarapaceEmissive,
+    );
 
     return t;
   };
@@ -2689,13 +3286,13 @@ function createStudioController(): CairnThreeDevToolsV1 {
     const min = importedGlb.boundsMin;
     const max = importedGlb.boundsMax;
     const sizeY = Math.max(max[1] - min[1], 0.05);
-    const normScale = clamp(2.1 / sizeY, 0.05, 25);
+    const normScale = clamp(2.15 / sizeY, 0.05, 25);
     const centerX = (min[0] + max[0]) * 0.5;
     const centerZ = (min[2] + max[2]) * 0.5;
 
-    // Normalize hero to minWorldY = 0 at (-1.25, 0, 0.15) facing +X toward enemy
-    const heroBaseX = -1.25;
-    const heroBaseZ = 0.15;
+    // Normalize hero to minWorldY = 0 at (-1.65, 0, 0.05) facing +X toward enemy
+    const heroBaseX = -1.65;
+    const heroBaseZ = 0.05;
     const placeMat = m4FromEulerTRS([heroBaseX, 0, heroBaseZ], [0, Math.PI * 0.5, 0], [normScale, normScale, normScale]);
     const recenterMat = m4FromEulerTRS([-centerX, -min[1], -centerZ], [0, 0, 0], [1, 1, 1]);
     const rootTransform = m4Multiply(placeMat, recenterMat);
@@ -2735,36 +3332,112 @@ function createStudioController(): CairnThreeDevToolsV1 {
       name: "vfx-railgun-beam",
       type: "Mesh",
       visible: false,
-      position: [0.15, 1.08, 0.05],
+      position: [0, 1.0, 0],
       rotation: [0, 0, Math.PI * 0.5],
       scale: [1, 1, 1],
       material: makeMaterial("mat-vfx-beam", "railgun-beam", "#00f5d4", {
         emissive: "#00f5d4",
         metalness: 0.1,
-        roughness: 0.1,
-        opacity: 0.88,
+        roughness: 0.08,
+        opacity: 0.78,
         transparent: true,
       }),
-      geometry: buildCylinder(0.08, 2.55, 16),
+      geometry: buildCylinder(0.11, 1.0, 16),
       tag: "vfx",
     };
+
+    const vfxBeamCore: StudioMeshNode = {
+      uuid: "vfx-railgun-core",
+      name: "vfx-railgun-core",
+      type: "Mesh",
+      visible: false,
+      position: [0, 1.0, 0],
+      rotation: [0, 0, Math.PI * 0.5],
+      scale: [1, 1, 1],
+      material: makeMaterial("mat-vfx-beam-core", "railgun-core", "#ffffff", {
+        emissive: "#e8ffff",
+        metalness: 0.05,
+        roughness: 0.05,
+        opacity: 0.96,
+        transparent: true,
+      }),
+      geometry: buildCylinder(0.05, 1.0, 14),
+      tag: "vfx",
+    };
+
+    const vfxMuzzleOrb: StudioMeshNode = {
+      uuid: "vfx-muzzle-orb",
+      name: "vfx-muzzle-orb",
+      type: "Mesh",
+      visible: false,
+      position: [-1.0, 1.26, 0.2],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      material: makeMaterial("mat-vfx-muzzle", "muzzle-orb", "#b8ffff", {
+        emissive: "#00f5d4",
+        metalness: 0.1,
+        roughness: 0.1,
+        opacity: 0.92,
+        transparent: true,
+      }),
+      geometry: buildSphere(0.20, 16, 12),
+      tag: "vfx",
+    };
+
+    const vfxMachRings: StudioMeshNode[] = [0, 1, 2].map((idx) => ({
+      uuid: `vfx-mach-ring-${idx}`,
+      name: `vfx-mach-ring-${idx}`,
+      type: "Mesh",
+      visible: false,
+      position: [0, 1.0, 0],
+      rotation: [0, 0, Math.PI * 0.5],
+      scale: [1, 1, 1],
+      material: makeMaterial(`mat-vfx-mach-${idx}`, "mach-ring", "#64f5ff", {
+        emissive: "#00e5c8",
+        metalness: 0.1,
+        roughness: 0.1,
+        opacity: 0.86,
+        transparent: true,
+      }),
+      geometry: buildTorus(0.32, 0.026, 28, 10),
+      tag: "vfx",
+    }));
 
     const vfxSlash: StudioMeshNode = {
       uuid: "vfx-plasma-slash",
       name: "vfx-plasma-slash",
       type: "Mesh",
       visible: false,
-      position: [0.75, 0.92, 0.0],
-      rotation: [0.55, 0, -0.45],
+      position: [0.95, 1.26, 0.05],
+      rotation: [0.38, 0, -0.36],
       scale: [1, 1, 1],
       material: makeMaterial("mat-vfx-slash", "plasma-slash", "#ff2a85", {
-        emissive: "#ff2a85",
+        emissive: "#ff4da6",
         metalness: 0.1,
-        roughness: 0.12,
-        opacity: 0.85,
+        roughness: 0.1,
+        opacity: 0.9,
         transparent: true,
       }),
-      geometry: buildTorus(0.95, 0.055, 32, 12),
+      geometry: buildCrescentArcGeometry(1.08, 0.74, 0.075, Math.PI * 1.15, 28),
+      tag: "vfx",
+    };
+
+    const vfxSlashCore: StudioMeshNode = {
+      uuid: "vfx-plasma-slash-core",
+      name: "vfx-plasma-slash-core",
+      type: "Mesh",
+      visible: false,
+      position: [0.95, 1.26, 0.05],
+      rotation: [0.38, 0, -0.36],
+      scale: [1, 1, 1],
+      material: makeMaterial("mat-vfx-slash-core", "plasma-slash-core", "#ffffff", {
+        emissive: "#ffe3f1",
+        metalness: 0.05,
+        roughness: 0.08,
+        opacity: 0.95,
+        transparent: true,
+      }),
+      geometry: buildCrescentArcGeometry(1.04, 0.88, 0.04, Math.PI * 1.05, 28),
       tag: "vfx",
     };
 
@@ -2773,31 +3446,64 @@ function createStudioController(): CairnThreeDevToolsV1 {
       name: "vfx-impact-burst",
       type: "Mesh",
       visible: false,
-      position: [1.35, 0.68, -0.05],
+      position: [KUMO_BASE_POS[0] - 0.3, 0.68, KUMO_BASE_POS[2]],
       rotation: [0, 0, 0],
       scale: [1, 1, 1],
-      material: makeMaterial("mat-vfx-burst", "impact-burst", "#ffaa1a", {
-        emissive: "#ff8800",
+      material: makeMaterial("mat-vfx-burst", "impact-burst", "#ffcf48", {
+        emissive: "#ffaa1a",
         metalness: 0.1,
-        roughness: 0.15,
-        opacity: 0.85,
+        roughness: 0.12,
+        opacity: 0.9,
         transparent: true,
       }),
-      geometry: buildSphere(0.32, 20, 14),
+      geometry: buildSphere(0.30, 18, 14),
       tag: "vfx",
     };
 
-    scene.meshes.push(vfxBeam, vfxSlash, vfxBurst);
+    const vfxSparks: StudioMeshNode[] = Array.from({ length: 16 }, (_, s) => ({
+      uuid: `vfx-spark-${s}`,
+      name: `vfx-spark-${s}`,
+      type: "Mesh",
+      visible: false,
+      position: [KUMO_BASE_POS[0], 0.8, KUMO_BASE_POS[2]],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      material: makeMaterial(`mat-vfx-spark-${s}`, "impact-spark", "#ffcf48", {
+        emissive: "#ffaa1a",
+        metalness: 0.1,
+        roughness: 0.1,
+        opacity: 0.94,
+        transparent: true,
+      }),
+      geometry: buildCylinder(0.022, 1.0, 8),
+      tag: "vfx",
+    }));
+
+    scene.meshes.push(
+      vfxBeam,
+      vfxBeamCore,
+      vfxMuzzleOrb,
+      ...vfxMachRings,
+      vfxSlash,
+      vfxSlashCore,
+      vfxBurst,
+      ...vfxSparks,
+    );
 
     deployedRig = {
       parsed: importedGlb,
       rootTransform,
       nodeMeshes,
-      enemyRootPos: [1.55, 0, -0.05],
+      enemyRootPos: [...KUMO_BASE_POS],
       enemyNodes,
       vfxBeam,
+      vfxBeamCore,
+      vfxMuzzleOrb,
+      vfxMachRings,
       vfxSlash,
+      vfxSlashCore,
       vfxBurst,
+      vfxSparks,
     };
 
     rebuildSelectOptions();
@@ -3275,33 +3981,67 @@ function createStudioController(): CairnThreeDevToolsV1 {
           };
         }
 
+        const drawAspectPreserving = (
+          src: HTMLCanvasElement,
+          dx: number,
+          dy: number,
+          dw: number,
+          dh: number,
+        ): void => {
+          const sw = Math.max(src.width, 1);
+          const sh = Math.max(src.height, 1);
+          const srcAspect = sw / sh;
+          const dstAspect = dw / Math.max(dh, 1);
+          if (Math.abs(srcAspect - dstAspect) <= 0.1) {
+            let sx = 0;
+            let sy = 0;
+            let cw = sw;
+            let ch = sh;
+            if (srcAspect > dstAspect) {
+              cw = sh * dstAspect;
+              sx = (sw - cw) * 0.5;
+            } else if (srcAspect < dstAspect) {
+              ch = sw / dstAspect;
+              sy = (sh - ch) * 0.5;
+            }
+            compCtx.drawImage(src, sx, sy, cw, ch, dx, dy, dw, dh);
+            return;
+          }
+          const scale = Math.min(dw / sw, dh / sh);
+          const rw = sw * scale;
+          const rh = sh * scale;
+          const rx = dx + (dw - rw) * 0.5;
+          const ry = dy + (dh - rh) * 0.5;
+          compCtx.drawImage(src, 0, 0, sw, sh, rx, ry, rw, rh);
+        };
+
         const drawCompositedFrame = (): void => {
-          compCtx.fillStyle = "#0b0d12";
+          compCtx.fillStyle = "#0b1426";
           compCtx.fillRect(0, 0, outW, outH);
 
           if (layoutMode === "split-arena" && previewCanvas && previewCanvas.width > 0) {
             const halfW = outW * 0.5;
             if (canvas && canvas.width > 0 && canvas.height > 0) {
-              compCtx.drawImage(canvas, 0, 0, halfW - 1, outH);
+              drawAspectPreserving(canvas, 0, 0, halfW - 1, outH);
             }
-            compCtx.drawImage(previewCanvas, halfW + 1, 0, halfW - 1, outH);
+            drawAspectPreserving(previewCanvas, halfW + 1, 0, halfW - 1, outH);
             compCtx.fillStyle = "rgba(255,255,255,0.22)";
             compCtx.fillRect(halfW - 1, 0, 2, outH);
 
             compCtx.font = "600 16px monospace";
-            compCtx.fillStyle = "rgba(11,13,18,0.82)";
-            compCtx.fillRect(14, 14, 240, 28);
-            compCtx.fillRect(halfW + 14, 14, 240, 28);
+            compCtx.fillStyle = "rgba(11,13,18,0.84)";
+            compCtx.fillRect(14, 14, 256, 28);
+            compCtx.fillRect(halfW + 14, 14, 256, 28);
             compCtx.fillStyle = "#64d2ff";
             compCtx.fillText(leftTimerEl?.textContent || "Left Scene", 24, 33);
             compCtx.fillStyle = "#ff69b4";
-            compCtx.fillText(rightTimerEl?.textContent || "Turntable", halfW + 24, 33);
+            compCtx.fillText(rightTimerEl?.textContent || "Blender GLB · 0.0s", halfW + 24, 33);
           } else if (canvas && canvas.width > 0 && canvas.height > 0) {
-            compCtx.drawImage(canvas, 0, 0, outW, outH);
+            drawAspectPreserving(canvas, 0, 0, outW, outH);
             if (leftTimerEl && !leftTimerEl.hidden && leftTimerEl.textContent) {
               compCtx.font = "600 16px monospace";
-              compCtx.fillStyle = "rgba(11,13,18,0.82)";
-              compCtx.fillRect(14, 14, 240, 28);
+              compCtx.fillStyle = "rgba(11,13,18,0.84)";
+              compCtx.fillRect(14, 14, 256, 28);
               compCtx.fillStyle = "#64d2ff";
               compCtx.fillText(leftTimerEl.textContent, 24, 33);
             }
@@ -4013,7 +4753,7 @@ function createStudioController(): CairnThreeDevToolsV1 {
             leftTimerEl.hidden = false;
           }
           if (rightTimerEl && (params.rightSec !== undefined || params.rightLabel)) {
-            const label = params.rightLabel ?? "Turntable";
+            const label = params.rightLabel ?? "Blender GLB";
             const sec =
               typeof params.rightSec === "number" && Number.isFinite(params.rightSec)
                 ? Math.max(0, params.rightSec)
@@ -4314,7 +5054,11 @@ function createStudioController(): CairnThreeDevToolsV1 {
   });
 
   if (typeof window !== "undefined") {
-    window.addEventListener("resize", markDirty);
+    window.addEventListener("resize", () => {
+      syncCanvasSize(canvas);
+      syncCanvasSize(previewCanvas);
+      markDirty();
+    });
     window.addEventListener("keydown", (e) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;

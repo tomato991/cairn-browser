@@ -7,7 +7,7 @@
   <title>Cairn 3D Studio</title>
   <link rel="stylesheet" href="./3d-studio.css">
 </head>
-<body class="studio-shell">
+<body class="studio-shell" data-layout="single">
   <header class="studio-topbar" role="banner">
     <div class="studio-brand">
       <span class="studio-brand-mark" aria-hidden="true">
@@ -58,7 +58,7 @@
     </div>
   </header>
 
-  <main class="studio-workspace">
+  <main id="studio-workspace" class="studio-workspace" data-layout="single">
     <aside class="studio-sidebar studio-sidebar-left" aria-label="Scene hierarchy and telemetry">
       <section class="inspector-panel inspector-panel-grow">
         <div class="panel-head">
@@ -106,7 +106,7 @@
 
       <div class="arena-pane arena-pane-right" aria-label="Blender GLB Turntable Preview">
         <canvas id="arena-preview-viewport" tabindex="0" aria-label="Imported GLB Turntable Viewport"></canvas>
-        <div id="arena-right-timer" class="arena-hud-badge arena-hud-right">Turntable · 00.0s</div>
+        <div id="arena-right-timer" class="arena-hud-badge arena-hud-right">Blender GLB · 0.0s</div>
         <div id="arena-glb-telemetry" class="arena-rig-readout">No GLB loaded</div>
       </div>
 
