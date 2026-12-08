@@ -7,6 +7,7 @@ import json
 import math
 import os
 import sys
+import tempfile
 import time
 
 JSON_START = "CAIRN_BLENDER_JSON_START"
@@ -132,6 +133,7 @@ def save_blend(bpy, blend_path):
     parent = os.path.dirname(blend_path)
     if parent:
         os.makedirs(parent, exist_ok=True)
+    bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_as_mainfile(filepath=blend_path)
 
 
@@ -873,8 +875,6 @@ def _render_assembly_preview(bpy, created_meshes, preview_path, preview_opts):
     parent = os.path.dirname(preview_path)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    tmp_preview = f"{preview_path[:-4]}.tmp.png"
-    scene.render.filepath = tmp_preview
 
     candidate_engines = (
         ["EEVEE", "WORKBENCH", "CYCLES"]
@@ -884,13 +884,18 @@ def _render_assembly_preview(bpy, created_meshes, preview_path, preview_opts):
     used_engine = None
     last_err = None
     for eng in candidate_engines:
+        fd, tmp_preview = tempfile.mkstemp(
+            dir=parent or ".", prefix=".cairn_", suffix=".png"
+        )
+        os.close(fd)
+        scene.render.filepath = tmp_preview
         try:
             resolved = resolve_render_engine(bpy, eng)
             scene.render.engine = resolved
             if resolved in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT") and hasattr(scene, "eevee"):
                 scene.eevee.taa_render_samples = samples
             elif resolved == "CYCLES" and hasattr(scene, "cycles"):
-                scene.cycles.samples = min(samples, 8)
+                scene.cycles.samples = samples
             bpy.ops.render.render(write_still=True)
             if os.path.exists(tmp_preview) and os.path.getsize(tmp_preview) > 0:
                 os.replace(tmp_preview, preview_path)
@@ -898,7 +903,8 @@ def _render_assembly_preview(bpy, created_meshes, preview_path, preview_opts):
                 break
         except Exception as exc:  # noqa: BLE001
             last_err = exc
-            if os.path.exists(tmp_preview):
+        finally:
+            if os.path.lexists(tmp_preview):
                 os.remove(tmp_preview)
 
     if used_engine is None:
@@ -972,9 +978,10 @@ def handle_build_assembly(bpy, params):
     glb_parent = os.path.dirname(glb_path)
     if glb_parent:
         os.makedirs(glb_parent, exist_ok=True)
-    tmp_glb = f"{glb_path[:-4]}.tmp.glb"
-    if os.path.exists(tmp_glb):
-        os.remove(tmp_glb)
+    fd, tmp_glb = tempfile.mkstemp(
+        dir=glb_parent or ".", prefix=".cairn_", suffix=".glb"
+    )
+    os.close(fd)
     try:
         bpy.ops.export_scene.gltf(
             filepath=tmp_glb,
@@ -988,7 +995,7 @@ def handle_build_assembly(bpy, params):
             raise RuntimeError("GLB export did not produce output file")
         os.replace(tmp_glb, glb_path)
     finally:
-        if os.path.exists(tmp_glb):
+        if os.path.lexists(tmp_glb):
             os.remove(tmp_glb)
 
     preview_bytes = 0

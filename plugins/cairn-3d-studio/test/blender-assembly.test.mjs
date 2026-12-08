@@ -13,6 +13,8 @@ import {
   ASSEMBLY_RIG_GROUPS,
   BLENDER_IOC_DENYLIST,
   MAX_ASSEMBLY_PARTS,
+  PRESET_BASE_METADATA,
+  assertNoBlenderIoc,
   probeBlenderBridge,
   runBlenderAction,
 } from "../src/blender-bridge.mjs";
@@ -264,10 +266,65 @@ test("build_assembly enforces 8-IOC denylist across nested parts[], path jail, s
       {
         blendPath: "asm/a.blend",
         glbPath: "asm/a.glb",
+        parts: [{ name: "x", primitive: "box", pos: [0, 0, 0], scale: [1, 1, 1], bevel: { width: 5.0, segments: 2 } }],
+      },
+      {
+        blendPath: "asm/a.blend",
+        glbPath: "asm/a.glb",
+        parts: [{ name: "x", primitive: "box", pos: [0, 0, 0], scale: [1, 1, 1], bevel: { width: 0.01, segments: 99 } }],
+      },
+      {
+        blendPath: "asm/a.blend",
+        glbPath: "asm/a.glb",
+        preset: "scifi_drone",
+        unknownTopLevelKey: "forbidden",
+      },
+      {
+        blendPath: "asm/a.blend",
+        glbPath: "asm/a.glb",
         parts: [
           { name: "dup", primitive: "box", pos: [0, 0, 0], scale: [1, 1, 1] },
           { name: "dup", primitive: "cone", pos: [1, 0, 0], scale: [1, 1, 1] },
         ],
+      },
+      {
+        blendPath: "asm/a.blend",
+        glbPath: "asm/a.glb",
+        parts: [
+          { name: "wing", primitive: "box", pos: [1, 0, 0], scale: [1, 1, 1], mirrorX: true },
+          { name: "wing_R", primitive: "box", pos: [-1, 0, 0], scale: [1, 1, 1] },
+        ],
+      },
+      {
+        blendPath: "asm/a.blend",
+        glbPath: "asm/a.glb",
+        preset: "mecha_raijin",
+        parts: [
+          { name: "pelvis_skirt_front_R", primitive: "box", pos: [0, 0, 1], scale: [1, 1, 1] },
+        ],
+      },
+      {
+        blendPath: "asm/a.blend",
+        glbPath: "asm/a.glb",
+        parts: Array.from({ length: 161 }, (_, i) => ({
+          name: `m_${i}`,
+          primitive: "box",
+          pos: [1, 0, 0],
+          scale: [1, 1, 1],
+          mirrorX: true,
+        })),
+      },
+      {
+        blendPath: "asm/a.blend",
+        glbPath: "asm/a.glb",
+        preset: "mecha_raijin",
+        parts: Array.from({ length: 85 }, (_, i) => ({
+          name: `extra_${i}`,
+          primitive: "box",
+          pos: [1, 0, 0],
+          scale: [1, 1, 1],
+          mirrorX: true,
+        })),
       },
     ];
     for (const bad of invalidCases) {
@@ -284,6 +341,64 @@ test("build_assembly enforces 8-IOC denylist across nested parts[], path jail, s
         RangeError,
       );
     }
+
+    // 3b. IOC in object key, backslash-obfuscated IOC, IOC in exportRoot, and truncated scan fail closed
+    await assert.rejects(
+      () =>
+        runBlenderAction({
+          action: "build_assembly",
+          params: {
+            blendPath: "asm/a.blend",
+            glbPath: "asm/a.glb",
+            preset: "scifi_drone",
+            "mod-stealc.py": "innocent",
+          },
+          exportRoot,
+          env: { PATH: process.env.PATH },
+          probeImpl: makeMockProbe(),
+          execFileImpl: mockExecFile,
+        }),
+      (err) => err?.code === "CAIRN_BLENDER_IOC_BLOCKED",
+    );
+    await assert.rejects(
+      () =>
+        runBlenderAction({
+          action: "build_assembly",
+          params: {
+            blendPath: "asm/a.blend",
+            glbPath: "asm/a.glb",
+            parts: [
+              {
+                name: "okimesem1983\\blender-ai-mcp-addon",
+                primitive: "box",
+                pos: [0, 0, 0],
+                scale: [1, 1, 1],
+              },
+            ],
+          },
+          exportRoot,
+          env: { PATH: process.env.PATH },
+          probeImpl: makeMockProbe(),
+          execFileImpl: mockExecFile,
+        }),
+      (err) => err?.code === "CAIRN_BLENDER_IOC_BLOCKED",
+    );
+    await assert.rejects(
+      () =>
+        runBlenderAction({
+          action: "build_assembly",
+          params: { blendPath: "asm/a.blend", glbPath: "asm/a.glb", preset: "scifi_drone" },
+          exportRoot: path.join(exportRoot, "anujasid"),
+          env: { PATH: process.env.PATH },
+          probeImpl: makeMockProbe(),
+          execFileImpl: mockExecFile,
+        }),
+      (err) => err?.code === "CAIRN_BLENDER_IOC_BLOCKED",
+    );
+    assert.throws(
+      () => assertNoBlenderIoc([], { clean: true, truncated: true, findings: [] }),
+      (err) => err?.code === "CAIRN_BLENDER_IOC_BLOCKED" && err?.truncated === true,
+    );
 
     // 4. Hostile deep nesting triggers collectInputStrings maxDepth=8
     let deep = "leaf";
@@ -303,20 +418,20 @@ test("build_assembly enforces 8-IOC denylist across nested parts[], path jail, s
 
     assert.equal(spawned, false, "Mock execFile must not be called on rejected inputs");
 
-    // 5. Bevel clamping (width: 5.0 -> 0.25, segments: 99 -> 6) and exact subprocess invariants
-    const clampedRes = await runBlenderAction({
+    // 5. Max boundary bevel (width: 0.25, segments: 6) and exact subprocess invariants
+    const validRes = await runBlenderAction({
       action: "build_assembly",
       params: {
         blendPath: "asm/clamped.blend",
         glbPath: "asm/clamped.glb",
         parts: [
           {
-            name: "bevel_clamp",
+            name: "bevel_max",
             primitive: "wedge",
             pos: [0, 0, 1],
             rot: [0.1, 0.2, 0.3],
             scale: [1, 2, 0.5],
-            bevel: { width: 5.0, segments: 99 },
+            bevel: { width: 0.25, segments: 6 },
             mirrorX: true,
             rigGroup: "weapon_l",
             material: "gold_anodized",
@@ -343,11 +458,11 @@ test("build_assembly enforces 8-IOC denylist across nested parts[], path jail, s
     ]);
     assert.equal(lastInvocation.opts.shell, false);
     assert.equal(lastInvocation.opts.timeout, 60_000);
-    assert.equal(clampedRes.iocClean, true);
-    assert.ok(clampedRes.elapsedSec > 0);
-    assert.equal(clampedRes.blendPath, "asm/clamped.blend");
-    assert.equal(clampedRes.glbPath, "asm/clamped.glb");
-    assert.equal(clampedRes.previewPath, null);
+    assert.equal(validRes.iocClean, true);
+    assert.ok(validRes.elapsedSec > 0);
+    assert.equal(validRes.blendPath, "asm/clamped.blend");
+    assert.equal(validRes.glbPath, "asm/clamped.glb");
+    assert.equal(validRes.previewPath, null);
   } finally {
     fs.rmSync(exportRoot, { recursive: true, force: true });
     fs.rmSync(outsideDir, { recursive: true, force: true });
@@ -366,7 +481,12 @@ for name in ap.PRESET_NAMES:
     exp1 = ap.expand_mirror_parts(raw)
     exp2 = ap.expand_mirror_parts(ap.generate_preset_parts(name))
     assert json.dumps(exp1, sort_keys=True) == json.dumps(exp2, sort_keys=True)
-    out[name] = {"raw": len(raw), "expanded": len(exp1), "parts": exp1}
+    out[name] = {
+        "raw": len(raw),
+        "expanded": len(exp1),
+        "meta": [[item["name"], bool(item.get("mirrorX", False))] for item in raw],
+        "parts": exp1,
+    }
 print(json.dumps(out))
 `;
   const stdout = execFileSync("python3", ["-c", script], { encoding: "utf8" });
@@ -381,6 +501,7 @@ print(json.dumps(out))
   for (const preset of ASSEMBLY_PRESETS) {
     const entry = data[preset];
     assert.ok(entry, `Missing preset ${preset}`);
+    assert.deepEqual(entry.meta, PRESET_BASE_METADATA[preset]);
     const [minParts, maxParts] = ranges[preset];
     assert.ok(
       entry.expanded >= minParts && entry.expanded <= maxParts,
@@ -469,6 +590,7 @@ test("live Blender integration builds all 3 presets and mecha_raijin custom over
     const absPng = path.join(exportRoot, res.previewPath);
 
     assert.ok(fs.existsSync(absBlend) && fs.statSync(absBlend).size > 10_000);
+    assert.equal(fs.existsSync(`${absBlend}1`), false, "save_version=0 must prevent .blend1 backup files");
     assert.ok(fs.existsSync(absGlb));
     assert.equal(res.glbBytes, fs.statSync(absGlb).size);
     assert.ok(res.glbBytes > 10_000);
