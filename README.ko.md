@@ -1,16 +1,17 @@
 <div align="center">
 
-<img src="docs/assets/cairn-hero-architecture.svg" alt="Cairn v1.3.0 Architecture" width="100%" />
+<img src="docs/assets/cairn-hero-architecture.svg" alt="Cairn v1.9.0 Architecture" width="100%" />
 
 # Cairn
 
 **`ego-browser` 하네스와 호환되는 Linux 네이티브 멀티-커널 AI 에이전트 브라우저 & Chrome/CDP 호스트.**
 
-Cairn은 Chrome 없는 HTTP/DOM 커널(`FastHttpDomEngine`)과 프로세스 격리형 Worker-SPA 커널(`WorkerSpaEngine`)을 영속 Chrome/CDP, `RemoteCdp`, `FirefoxBiDi`, 외부 프로세스 `ExternalProc` 런타임과 결합합니다. `TaskSpace` 격리, 증분 `diff` 스냅샷, `HostWriteBarrier` 기반 CoW `fork()` 투기적 실행, 자가 치유 인과 API 플레이북(`CausalPlaybookStoreV2`), 17개 도구 MCP 서버를 제공합니다.
+Cairn은 Chrome 없는 HTTP/DOM 커널(`FastHttpDomEngine`)과 격리된 Worker-SPA 커널(`WorkerSpaEngine`: `process` / 옵트인 `thread`)을 Castlabs Electron 기반 네이티브 `cairn-shell`, 영속 Chrome/CDP, `RemoteCdp`, `FirefoxBiDi`, 외부 프로세스 `ExternalProc` 런타임과 결합합니다. `Profile × Space` 탄력 격리, 증분 `diff` 스냅샷, `HostWriteBarrier` 기반 CoW `fork()` 투기적 실행, 자가 치유 인과 플레이북(`CausalPlaybookStoreV2`), 워크플로 도구(`record`/`schedule`/`teleport`/`archive`/`export`), 17개 도구 MCP 서버를 **단 1개의 런타임 의존성(`acorn`)** 으로 제공합니다.
 
-[![Version v1.3.0](https://img.shields.io/badge/version-v1.3.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
-[![Live Bench 25/32 PASS](https://img.shields.io/badge/live_bench-25%2F32_PASS-34D399?style=flat-square&labelColor=0B0F19)](package/cairn/scripts/bench/README.md)
+[![Version v1.9.0](https://img.shields.io/badge/version-v1.9.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
+[![Matrix 5/5 4B | 6/6 Covert](https://img.shields.io/badge/matrix_bench-5%2F5_4B_%7C_6%2F6_Covert-34D399?style=flat-square&labelColor=0B0F19)](#검증된-벤치마크-및-외부-에이전트-cli-e2e-감사)
 [![MCP 17 Tools](https://img.shields.io/badge/MCP-17_Tools-38BDF8?style=flat-square&labelColor=0B0F19)](docs/mcp.md)
+[![Runtime Deps: 1 (acorn)](https://img.shields.io/badge/runtime_deps-1_(acorn)-2DD4BF?style=flat-square&labelColor=0B0F19)](package/cairn/package.json)
 [![Linux x86_64 | Node >=22](https://img.shields.io/badge/platform-Linux_x86__64_%7C_Node_%3E%3D22-A78BFA?style=flat-square&labelColor=0B0F19)](docs/release.md)
 [![MIT License](https://img.shields.io/badge/license-MIT-F5B041?style=flat-square&labelColor=0B0F19)](LICENSE)
 
@@ -26,7 +27,7 @@ Cairn은 Chrome 없는 HTTP/DOM 커널(`FastHttpDomEngine`)과 프로세스 격�
   <a href="README.ru.md">Русский</a>
 </p>
 
-[왜 Cairn인가](#왜-네이티브-cdpdom--agent-os가-스크린샷-기반-computer-use를-압도하는가) · [4계층 하이브리드 아키텍처](#4계층-하이브리드-아키텍처-및-v130-하드닝) · [벤치마크](#검증된-벤치마크-v130) · [설치 및 사용법](#linux-설치-및-사용법) · [보안](#보안-제로-텔레메트리-및-호환성)
+[왜 Cairn인가](#왜-네이티브-cdpdom--agent-os가-스크린샷-기반-computer-use를-압도하는가) · [아키텍처 및 v1.9.0 핵심 기능](#4계층-하이브리드-아키텍처-및-v190-핵심-개선-사항) · [벤치마크 & Table 5](#검증된-벤치마크-및-외부-에이전트-cli-e2e-감사) · [설치 및 사용법](#linux-설치-및-사용법) · [보안](#보안-제로-텔레메트리-및-호환성)
 
 </div>
 
@@ -42,49 +43,63 @@ Cairn은 Chrome 없는 HTTP/DOM 커널(`FastHttpDomEngine`)과 프로세스 격�
 
 스크린샷 기반 "Computer Use" 에이전트는 매 턴 픽셀 렌더링, 이미지 전송, 좌표 추론에 **`2,000–8,000 ms`**를 소모합니다. Cairn은 구조화된 **Accessibility / DOM / Network** 트리 위에서 직접 동작하며 반복 작업을 결정론적 HTTP 플레이북으로 증류합니다:
 
-- **자릿수가 다른 실행 속도**: Tier-0 파싱 **`1.17–3.62 ms`**(`276–852 pages/s`), SPA `Quiescence` 안정화 **`82.07 ms`**(`p50`), 플레이북 재생 **`1.34 ms`**(`p50`, 웜 캐시 **`88.54x`** 가속, 100회 분할 상환 **`32.58x`** 가속).
+- **자릿수가 다른 실행 속도**: Tier-0 웜 탐색 **`1.16 ms`** `p50`(Chromium 대비 **`469.75x`**, 콜드 **`2.50 ms`** / **`228.71x`**), Tier-1 Process 웜 **`56.34 ms`** `p50`(콜드 **`59.25 ms`** / **`9.65x`**), 플레이북 재생 **`1.34 ms`**(`p50`, 웜 캐시 **`88.54x`** 가속, 100회 분할 상환 **`32.58x`** 가속).
 - **압도적인 토큰 및 턴 절감**: 100회 실행 기준 토큰 **`87.96%`** 절감(`59,196` 토큰 절약, 회당 `673 -> 68.96` 토큰). 6개 시나리오 Agent-OS 벤치마크(`bench:agent`)에서 턴 수 **`3.67x`**(`33 -> 9`), `tokens_v1` **`10.04x`**(`110,045 -> 10,965`)를 줄여 종합 효율 지수 **`36.85x`**를 기록했습니다.
-- **CoW `fork()` + `HostWriteBarrier`**: 격리된 VM 분기를 **`1.26 ms` `p50`**(`3.098 ms` `p95`)에 복제하고 `HostWriteBarrier`가 비멱등 요청(`POST`/`PUT`/`PATCH`/`DELETE`)을 가로챕니다. `fork_discard` 시 원본 서버 오발송 **`0`건**을 보장하며 `fork_commit` 시 `HttpOnly` 쿠키를 유지해 재생합니다.
+- **CoW `fork()` + `HostWriteBarrier`**: 격리된 VM 분기를 **`1.27 ms` `p50`**(`thread` 모드 **`0.96 ms`**)에 복제하고 `HostWriteBarrier`가 비멱등 요청(`POST`/`PUT`/`PATCH`/`DELETE`)을 가로챕니다. `fork_discard` 시 원본 서버 오발송 **`0`건**을 보장하며 `fork_commit` 시 `HttpOnly` 쿠키를 유지해 재생합니다.
 - **자가 치유 인과 플레이북(`CausalPlaybookStoreV2`)**: 실행 중 `401`/`403`/`410` 또는 `schema_drift`를 자동 감지해 재녹화/복구하며(`401` 51회차 `125.2 ms` 자동 치유, `schema_drift` 3건 위반 `132.3 ms` 치유), `0o700`/`0o600` 제로 평문 저장을 강제합니다.
 
 ---
 
-## 4계층 하이브리드 아키텍처 및 `v1.3.0` 하드닝
+## 4계층 하이브리드 아키텍처 및 `v1.9.0` 핵심 개선 사항
 
 `HybridEngineRouter`는 각 탐색에 가장 가벼운 커널을 배정하고, 필요 시 `PortableSessionBundle`(`HttpOnly` 쿠키, `localStorage`/`sessionStorage`, DOM 초안, `TaintBit` 매니페스트)을 통해 상태를 유지한 채 상위 엔진으로 에스컬레이션합니다:
 
-| 계층 / 엔진 | ID | 런타임 메커니즘 및 `v1.3.0` 강화 | 선택 기준 |
+| 계층 / 엔진 | ID | 런타임 메커니즘 및 강화 | 선택 기준 |
 | :--- | :--- | :--- | :--- |
-| **Tier-0** (`FastHttpDomEngine`) | `fast-http` | Chrome 없는 HTTP/DOM 파서(`1.17–3.62 ms`). 범용 **HTTP-200 봇 / 쿠키 / Anubis-PoW 인터스티셜 탐지**(`interstitial:bot_check`, `interstitial:js_pow_or_cookie_gate`)로 `codeberg-explore`와 `kernel-git`을 우회 없이 `waf_or_challenge`로 정확히 분류. | 정적 페이지, SSR, JSON-LD, 기술 문서. |
-| **Tier-1** (`WorkerSpaEngine`) | `worker-spa` | `child_process.fork` + `node:vm` + `Layout2D` AABB(`p50=4.00 ms`) + `Quiescence`(`p50=82.07 ms`) + CoW `fork()` & `HostWriteBarrier`. **안정화 후 빈 DOM 탐지**로 Tier-2 자동 승격(`empty_dom` 오탐 **`0`**). | 하이드레이션 SPA, 폼, 가상 스크롤 목록, 투기적 분기 탐색. |
-| **Tier-2 네이티브** (`ChromeCdpEngine` / `RemoteCdpEngine` / `FirefoxBiDiEngine`) | `chrome-cdp`, `remote-cdp`, `firefox-bidi` | `--remote-debugging-pipe` 기반 영속 Linux Chrome(TCP 포트 미사용), 무의존성 RFC 6455 WebSocket(`remote-cdp`), `storageKey`(`userContext` + `sourceOrigin`) 격리를 갖춘 `FirefoxBiDiEngine`(Firefox `136+`). | WebGL, 리치 에디터, OOPIF, 스크린샷, 인증 흐름, 빈 DOM 에스컬레이션(예: `crates-serde`). |
+| **Tier-0** (`FastHttpDomEngine`) | `fast-http` | Chrome 없는 HTTP/DOM 파서(웜 `1.16 ms` `p50`). 범용 **HTTP-200 봇 / 쿠키 / Anubis-PoW 인터스티셜 탐지**(`interstitial:bot_check`, `interstitial:js_pow_or_cookie_gate`)로 우회 없이 `waf_or_challenge`로 정확히 분류. | 정적 페이지, SSR, JSON-LD, 기술 문서. |
+| **Tier-1** (`WorkerSpaEngine`) | `worker-spa` | `child_process.fork`(기본) 또는 옵트인 `isolationMode: "thread"` + `node:vm` + `Layout2D` 공간 그리드(`0.752 ms` `p50`) + 인과 제로 유휴 `Quiescence` 고속 안정화 + CoW `fork()` & `HostWriteBarrier`. | 하이드레이션 SPA, 폼, 가상 스크롤 목록, 투기적 분기 탐색. |
+| **Tier-2 네이티브** (`cairn-shell` / `ChromeCdpEngine` / `RemoteCdpEngine` / `FirefoxBiDiEngine`) | `cairn-shell`, `chrome-cdp`, `remote-cdp`, `firefox-bidi` | Castlabs Electron 기반 네이티브 **`cairn-shell`**, `--remote-debugging-pipe` 영속 Linux Chrome(TCP 포트 미사용), 무의존성 RFC 6455 WebSocket(`remote-cdp`), `storageKey` 격리를 갖춘 `FirefoxBiDiEngine`(Firefox `136+`). | WebGL, 리치 에디터, OOPIF, 스크린샷, 인증 흐름, 빈 DOM 에스컬레이션. |
 | **Tier-2 IPC** (`ExternalProcEngine`) | `external-proc` | `stdio` 또는 Unix 소켓 기반 외부 프로세스 `cairn-ext-v1` NDJSON 프로토콜(환경 변수 정제 및 watchdog 포함). | 외부 엔진 격리 및 라이선스 방화벽. |
 
-### `v1.3.0` 핵심 개선 사항
+### `v1.9.0` 핵심 개선 사항
 
-- **영속 Diff 베이스라인(`DiffBaselineStore`)**: 증분 스냅샷 기준선을 `diff-baselines.json`(원자적 `0o600`, LRU `64`개, TTL `24h`, `2 MiB` 상한)에 저장해 호스트 재시작 후에도 유지합니다.
-- **`frameId` 스코프 기반 iframe / OOPIF 격리**: diff 키와 stale-ref 치유 지문을 `frameId:backendNodeId`로 격리해 동일 프로세스 iframe과 OOPIF 간 노드 ID 충돌을 제거했습니다.
-- **자동 `.deb` 릴리스 CI 및 19항목 `cairn doctor`**: `tomato991/cairn-browser` GitHub Releases에서 `.deb` 패키지 및 `SHA256SUMS`를 자동 빌드하고, `cairn doctor`를 **19개 검사**로 확장했습니다.
+- **Castlabs Electron 네이티브 `cairn-shell` 및 다중 창 격리(`.deb` `126M`)**: 다중 창 격리(`cairn open` 계단식 창 배치, `--new-window`, `--focus`, `--engine=chrome` / `CAIRN_SHELL=chrome` 즉시 롤백), `--process-per-site` 렌더러 병합, AppArmor 4.0 지원 및 내장 Node `strip` 경량화를 통해 `.deb` 패키지를 **`126M`**(설치 크기 `382,408 KB`)으로 축소했습니다.
+- **`P0-1` Tier-2 AXTree `opacity < 0.05` 인젝션 방지 필터**: `snapshot-ax.ts`에서 단일 일괄 CDP 검사로 비가시·초저투명도 노드(조상 투명도 전파 포함 `effectiveOpacity < 0.05`)를 차단하면서도, 실제 동작하는 투명 `<input>`/`<button>` 컨트롤은 보존합니다(`EGO_SNAPSHOT_OPACITY_FILTER=0`으로 비활성화 가능).
+- **`P0-2` SDK 및 `doctor --json` 사용성 개선**: 무인자 `task.finish()`, 2인자 호출 지원 `waitForFunction(fn, opts)`(기존 3인자 호출 호환 유지), 그리고 `cairn doctor --json`(**20개 항목**) 최상위 `shellMode` 및 `summary` 필드를 추가했습니다.
+- **`P0-4` OAuth 줄바꿈 URL 붙여넣기 정규화**: 터미널에서 복사된 여러 줄 줄바꿈·공백 패딩 `https?://` URL을 주소창(`#omnibox-input`) 붙여넣기 및 탐색 입력 시 자동 정리해, `client_id` 내 공백 유입으로 발생하는 Google OAuth `Error 401: invalid_client`를 방지합니다.
+- **`P1-1` 지연 세션 복원(`shared`/`profile` 전용)**: `shared` 및 `profile` 공간의 열린 창·탭을 저장하고 비활성 탭은 포커스 시 지연 로드합니다. **`ephemeral` 공간은 절대 저장하지 않습니다**(`CAIRN_SESSION_RESTORE=0`으로 비활성화 가능).
+- **`P1-2` 주소창 자동완성 및 전체 테스트 통과**: 기존 `getHistory` / `getBookmarks` 프리로드 API를 재사용해 **신규 IPC 채널 `0`개**·런타임 의존성 **`acorn` 단 `1`개**를 유지하며 드롭다운 자동완성을 구현했습니다. **`1,547/1,547`**(`cairn`) + **`39/39`**(`cairn-shell` main) + **`11/11`**(`cairn-shell` UI) 테스트가 모두 통과했습니다.
 
 ---
 
-## 검증된 벤치마크 (`v1.3.0`)
+## 검증된 벤치마크 및 외부 에이전트 CLI E2E 감사
 
 <div align="center">
 
-<img src="docs/assets/cairn-benchmarks-infographic.svg" alt="Cairn v1.3.0 Verified Benchmarks" width="100%" />
+<img src="docs/assets/cairn-v16-competitor-matrix.svg" alt="Cairn Cross-Competitor & Cross-Paradigm Matrix" width="100%" />
 
 </div>
 
-| 스위트 / 역량 | 실측 결과 (`v1.3.0`) | 범위 및 세부 수치 |
-| :--- | :--- | :--- |
-| **100회 자가 치유 플레이북 곡선** | **분할 상환 `32.58x` 가속**(`429.1 ms` vs `13,980.0 ms`), **웜 `88.54x`**(`1.34 ms` `p50`, `98/100` 적중), **토큰 `87.96%` 절감** | `R1` 콜드 `149.1 ms` -> `R2-50` `1.49 ms` `p50` -> `R51` `401` 자가 치유 `125.2 ms` -> `R52-100` `1.26 ms` `p50`; `schema_drift` 치유 `132.3 ms`. |
-| **Live Public-Web Bench (실제 웹 32개 사이트)** | **온라인 `25/32` PASS**(`78.1%`, `liveNetworkVerified: true`), **`empty_dom` `0`건**, 타임아웃 `0` | Tier-0 `fast-http` `24`개, Tier-2 `remote-cdp` `1`개(`crates-serde`), 우회 없는 `waf_or_challenge` `7`개; 평균 `811.67 ms`(`p50=656.22 ms`), 추정 메모리 `4,320 MB` 절약. |
-| **Agent-OS 6개 시나리오 (`bench:agent`)** | **턴 수 `3.67x` 감소**(`33 -> 9`), **`tokens_v1` `10.04x` 감소**(`110,045 -> 10,965`), **종합 효율 지수 `36.85x`** | 추출/폼 정확도 `100.0%`, 적대적 프롬프트 주입 등 `3/3` 안전 게이트 탐지. |
-| **스냅샷 토큰 절감** | `interactive` 모드 기준 `list` **`-84.3%`**, `table` **`-95.4%`**, `long` **`-98.3%`** | 상호작용 대상을 보존하면서 불필요한 텍스트를 제거. |
-| **CoW `fork()` 및 컨텍스트 밀도** | `fork()` **`p50=1.26 ms / p95=3.098 ms`**; **`300`개 격리 컨텍스트** **`73.15 KB/ctx`** | 기본 `56.2 MB` 대비 `+21.43 MB` RSS 증가; 코퍼스 `100/100`, Red-Team 오염 차단 `20/20`. |
+### Table 5 · 외부 에이전트 CLI E2E 역량 감사(`LIVE`, 설치된 `cairn 1.8.0` `.deb`, `2026-12-08`)
 
-전체 방법론 및 실행 스크립트는 [package/cairn/scripts/bench/README.md](package/cairn/scripts/bench/README.md)를 참고하세요.
+<sub>독립된 외부 에이전트 CLI가 격리된 `Xvfb` + 임시 상태 디렉터리 환경에서 설치된 `/usr/bin/cairn`(`1.8.0`, 네이티브 `cairn-shell`)을 직접 구동해 동적 로컬 HTTP 논스 픽스처(`CLI/doctor`, 2창 캐스케이드/`--focus`/충돌 종료 코드 `2`/`theme aurora`, 실제 Chromium JS + `POST /api/verify` + 필터 테이블 합산, 17개 도구 MCP stdio 핸드셰이크, 종료 후 잔류 프로세스 `0`; Kimi는 라이브 Tier-2 `page.snapshot()` 숨김 인젝션 트랩도 추가 검증)를 수행한 실측 결과입니다.</sub>
+
+| CLI 러너 & 모델 | 핵심 14항목 | 확장 합계 | 스텝 / 도구 호출 | 토큰(`In [Uncached + Cache]` + `Out`) | 소요 시간 | 검증 결과 및 발견 사항 |
+| :--- | :---: | :---: | :---: | :--- | ---: | :--- |
+| **Kimi CLI `2.9.0`**<br><sub>`deepseek/deepseek-v4.1-flash-1017`</sub> | **`14/14`**<br><sub>100%</sub> | **`15/16`**<br><sub>93.8%</sub> | 20 steps<br><sub>29 bash calls</sub> | `786,013` `[71,261 + 714,752]` + `7,940`<br><sub>`793,953` total · `90.9%` cache hit</sub> | **71.2&nbsp;s** turn<br><sub>74.1&nbsp;s CLI · 54.5&nbsp;s LLM</sub> | CLI/doctor(`19 ok/1 warn/0 fail`), 2창 캐스케이드, JS/폼/`POST`(`BETA`), 카탈로그 합산(`495`), 17개 MCP 도구, 잔류 프로세스 `0` 통과; `opacity:0.001` 기반 **1/3 라이브 AXTree 누수** 및 SDK 인자/`doctor --json` 개선점 포착(**`v1.9.0`의 `P0-1`/`P0-2`에서 수정 완료**). |
+| **OpenCode `1.19.2`**<br><sub>`opencode/deepseek-v4.1-flash-free`</sub> | **`14/14`**<br><sub>100%</sub> | `14/14`<br><sub>100%</sub> | `--pure --auto`<br><sub>격리 1회 실행</sub> | — *(CLI 러너 미출력)* | **96.3&nbsp;s**<br><sub>CLI wall</sub> | 핵심 14항목 전체 통과(`Chrome/156.0.8078.109`에서 `/`, `/form`, `/catalog`, `POST /api/verify`, 17개 MCP 도구, 잔류 프로세스 `0`); `EGO_LINUX_STATE_DIR` → `CAIRN_LINUX_STATE_DIR` 지원 중단 경고 확인. |
+
+### 주요 런타임·에이전트 지표 (`v1.8.0` 매트릭스 & `v1.3.0` 기준선)
+
+| 스위트 / 역량 | 실측 결과 | 범위 및 세부 수치 |
+| :--- | :--- | :--- |
+| **고정 로컬 `Qwen3.5-4B` 5개 태스크 폐루프**(`v1.8.0`) | **`5/5` PASS**(`100%`), `18`턴, `7,296` 토큰, 총 **`9,578.98 ms`** | `@playwright/mcp`(`20,928.45 ms`) 대비 전체 **`2.18x`**·브라우저 **`6.33x`** 빠르며 유일하게 `c8` 격리 + **`6/6`** 숨김 인젝션 차단 달성. |
+| **동일 하네스 다중 러너 비교(20회 반복)**(`v1.8.0`) | Tier-0 추출 **`3.24 ms`**, `773 tok`(2턴), **`6/6` 차단**, 20회 총 **`2,216.75 ms`**(최고 속도) | 병렬 `c8` 격리 **`41.98 ops/s`**(`167.34 ms`); Tier-1 `thread` 모드는 단일 프로세스 RSS `154.59 MB`(`c8` `289.43 MB`, 프로세스 풀 대비 `2.45x` 절감). |
+| **100회 자가 치유 플레이북 곡선**(`v1.3.0` 기준선) | **분할 상환 `32.58x` 가속**(`429.1 ms` vs `13,980.0 ms`), **웜 `88.54x`**(`1.34 ms` `p50`, `98/100` 적중), **토큰 `87.96%` 절감** | `R1` 콜드 `149.1 ms` -> `R2-50` `1.49 ms` `p50` -> `R51` `401` 자가 치유 `125.2 ms` -> `R52-100` `1.26 ms` `p50`; `schema_drift` 치유 `132.3 ms`. |
+| **Agent-OS 6개 시나리오(`bench:agent`)**(`v1.3.0` 기준선) | **턴 수 `3.67x` 감소**(`33 -> 9`), **`tokens_v1` `10.04x` 감소**(`110,045 -> 10,965`), **종합 효율 지수 `36.85x`** | 추출/폼 정확도 `100.0%`, 적대적 프롬프트 주입 등 `3/3` 안전 게이트 탐지. |
+| **CoW `fork()` 및 컨텍스트 밀도** | `fork()` **`p50=1.27 ms`**(`thread` **`0.96 ms`**); **`300`개 격리 컨텍스트** **`73.15 KB/ctx`** | `cairn` **`1,547/1,547`** + `cairn-shell` main **`39/39`** + UI **`11/11`** 테스트 PASS(`v1.9.0`). |
+
+전체 방법론 및 실행 스크립트는 [README.md](README.md) 및 [package/cairn/scripts/bench/README.md](package/cairn/scripts/bench/README.md)를 참고하세요.
 
 ---
 
@@ -93,30 +108,30 @@ Cairn은 Chrome 없는 HTTP/DOM 커널(`FastHttpDomEngine`)과 프로세스 격�
 ### 요구 사양
 
 - **OS**: Linux `x86_64` (Chrome 샌드박스는 항상 활성 상태를 유지합니다).
-- **Node.js**: **`>= 22`** (소스 빌드/테스트 시 필요; `.deb` 패키지에는 Node 22 런타임이 내장됨).
+- **Node.js**: **`>= 22`** (소스 빌드/테스트 시 필요; `.deb` 패키지에는 Node 22 런타임과 Castlabs Electron 네이티브 `cairn-shell`이 내장됨).
 - **브라우저**: Chrome 또는 Chromium **`140–170`** (`CAIRN_CHROME_BIN` 지정 가능), 선택적 Firefox `136+` (`FirefoxBiDiEngine`).
 
 ### 1. `.deb` 릴리스(`tomato991/cairn-browser`) 또는 소스 체크아웃 설치
 
-`tomato991/cairn-browser` Releases에서 `cairn_1.3.0_amd64.deb`(선택 사항: `cairn-ego-compat_1.3.0_amd64.deb`)를 내려받아 `SHA256SUMS` 확인 후 설치합니다:
+`tomato991/cairn-browser` Releases에서 `cairn_1.9.0_amd64.deb`(`126M`, 선택 사항: `cairn-ego-compat_1.9.0_amd64.deb`)를 내려받아 `SHA256SUMS` 확인 후 설치합니다:
 
 ```bash
-sudo dpkg -i cairn_1.3.0_amd64.deb
-sudo dpkg -i cairn-ego-compat_1.3.0_amd64.deb   # 선택적 ego-browser 별칭 심(shim)
-cairn doctor
+sudo dpkg -i cairn_1.9.0_amd64.deb
+sudo dpkg -i cairn-ego-compat_1.9.0_amd64.deb   # 선택적 ego-browser 별칭 심(shim)
+cairn doctor --json
 ```
 
 저장소 체크아웃에서 직접 설치/빌드하는 경우:
 
 ```bash
 sh skills/ego-browser/scripts/install-linux.sh
-CAIRN_DEB_VERSION=1.3.0 sh skills/ego-browser/scripts/build-deb.sh
+CAIRN_DEB_VERSION=1.9.0 sh skills/ego-browser/scripts/build-deb.sh
 cairn doctor
 ```
 
-`cairn doctor`는 **19개 항목**(Node, Chrome 버전 범위, 헤드리스 프로브, 디스플레이, 프록시, 상태 디렉터리 권한, 프로필 격리, MCP 가용성, `DiffBaselineStore`, 인터스티셜 탐지)을 점검합니다.
+`cairn doctor`는 **20개 항목**(Node, Chrome 버전 범위, 헤드리스 프로브, 디스플레이, 프록시, 상태 디렉터리 권한, 프로필 격리, MCP 가용성, `DiffBaselineStore`, 인터스티셜 탐지, `shell-runtime` 등)을 점검합니다.
 
-### 2. JS 스크립트 실행(`cairn nodejs`) 및 MCP 연결(`cairn mcp`)
+### 2. JS 스크립트 실행(`cairn nodejs`), 창 관리(`cairn open`) 및 MCP 연결(`cairn mcp`)
 
 ```bash
 cairn nodejs <<'EOF'
@@ -125,24 +140,31 @@ const page = task.page('p1')
 await page.goto('https://example.com')
 console.log(await page.snapshot({ mode: 'interactive' }))
 await page.click('a')
+await task.finish()
 EOF
+
+cairn open                              # 새 계단식 창 열기
+cairn open https://example.com          # 활성 창의 탭에서 열기
+cairn open --new-window https://example.com
+cairn open --focus                      # 기존 창 포커스
+cairn open --engine=chrome              # 시스템 Chrome으로 즉시 폴백
 ```
 
-관리형 Chrome 창을 열거나(`cairn open https://example.com`) Claude Code, Cursor, Codex를 `stdio` 기반 **17개 도구**(**8개 읽기 전용**; `CAIRN_MCP_READONLY=1`, `CAIRN_MCP_TOOLS=snapshot,network`, `CAIRN_MCP_DISABLE=1`로 제한 가능) MCP 서버에 연결합니다:
+Claude Code, Cursor, Codex를 `stdio` 기반 **17개 도구**(**8개 읽기 전용**; `CAIRN_MCP_READONLY=1`, `CAIRN_MCP_TOOLS=snapshot,network`, `CAIRN_MCP_DISABLE=1`로 제한 가능) MCP 서버에 연결합니다:
 
 ```json
 { "mcpServers": { "cairn": { "command": "cairn", "args": ["mcp"] } } }
 ```
 
-전체 MCP 스키마는 [docs/mcp.md](docs/mcp.md), 6종 스튜디오 테마(`cairn theme <id>`)는 [README.md](README.md)에서 확인할 수 있습니다.
+전체 MCP 스키마는 [docs/mcp.md](docs/mcp.md), 워크플로 CLI(`record`/`schedule`/`teleport`/`archive`/`export`/`router`) 및 6종 스튜디오 테마(`cairn theme <id>`)는 [README.md](README.md)에서 확인할 수 있습니다.
 
 ---
 
 ## 보안, 제로 텔레메트리 및 호환성
 
-- **제로 텔레메트리 및 합성 프로필 격리**: Cairn은 **어떠한 사용 통계나 텔레메트리도 수집하지 않으며**, 첫 실행 시 **개인 Chrome 로그인 정보나 쿠키를 절대 가져오지 않습니다**. 모든 프로필은 격리된 합성 디렉터리(`0o700`/`0o600`)에서 동작합니다.
-- **호스트 측 강제 보안 정책(프롬프트 외부 제어)**: 다운로드/업로드/대화상자/권한 기본 거부, 호스트 전용 `{{cred:...}}` 자격 증명 주입, AES-GCM 암호화 번들(`0600`), JSONL 감사 로그(`0600`), SSRF 차단 및 숨김 텍스트 프롬프트 주입을 막는 `TaintBit`을 제공합니다.
-- **엄격한 경계**: JS 지문 스푸핑 금지, CAPTCHA/안티봇 우회 금지(`handoff`만 지원), Chrome 샌드박스 비활성화 금지.
+- **제로 텔레메트리 및 합성 프로필 격리**: Cairn은 **어떠한 사용 통계나 텔레메트리도 수집하지 않으며**, 첫 실행 시 **개인 Chrome 로그인 정보나 쿠키를 절대 가져오지 않습니다**. 모든 프로필은 격리된 합성 디렉터리(`0o700`/`0o600`)에서 동작하며 `ephemeral` 공간은 세션 복원 시에도 저장되지 않습니다.
+- **호스트 측 강제 보안 정책(프롬프트 외부 제어)**: 다운로드/업로드/대화상자/권한 기본 거부, 호스트 전용 `cred://` 및 `{{cred:...}}` 자격 증명 주입, AES-256-GCM 암호화 번들(`0600`), JSONL 감사 로그(`0600`), SSRF 차단, Layer 0 `cairn router` 가드 및 `opacity < 0.05`를 포함한 숨김 텍스트 프롬프트 주입을 제거·탐지하는 `TaintBit`을 제공합니다.
+- **엄격한 경계**: JS 지문 스푸핑 금지, CAPTCHA/안티봇 우회 금지(`handoff`만 지원), Chrome 샌드박스 비활성화 금지. 런타임 의존성은 **`acorn` 단 1개**로 고정되어 있습니다.
 - **호환성 및 출처**: `CAIRN_*`이 기본 환경 변수 접두사이며(`EGO_*` 호환 매핑 유지), `globalThis.ego`, 16개 헬퍼, `role "name" [ref=N]` 스냅샷 계약을 유지합니다. Cairn은 `ego-lite`(MIT, © CitroLabs)에서 파생된 독립 Linux 프로젝트로, CitroLabs와 제휴 또는 후원 관계가 없습니다.
 
 [Changelog](CHANGELOG.md) · [MCP 문서](docs/mcp.md) · [릴리스 가이드](docs/release.md) · [벤치마크](package/cairn/scripts/bench/README.md) · [보안](SECURITY.md) · [기여 가이드](CONTRIBUTING.md) · [지원](SUPPORT.md) · [고지 사항](NOTICE) · [MIT 라이선스](LICENSE)
