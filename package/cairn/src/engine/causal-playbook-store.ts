@@ -305,6 +305,64 @@ function sanitizeJsonTemplatePlaceholders(raw: string): string {
   return out;
 }
 
+function assertCleanUnparsedJsonLikeBody(
+  trimmed: string,
+  context: string,
+): void {
+  const keyRe = /(["']?)([A-Za-z0-9_-]+)\1\s*:\s*/g;
+  let match: RegExpExecArray | null;
+  while ((match = keyRe.exec(trimmed)) !== null) {
+    const key = match[2];
+    if (!isSensitiveKeyName(key)) continue;
+    const valStart = match.index + match[0].length;
+    const rest = trimmed.slice(valStart);
+    if (rest.startsWith("{{")) {
+      const tplMatch = /^\{\{[^}]*\}\}/.exec(rest);
+      const tplVal = tplMatch ? tplMatch[0] : rest;
+      if (!isRedactedPlaceholderValue(tplVal, true)) {
+        throw new Error(
+          `Zero-plaintext violation (${context}.${key}): un-placeholdered sensitive JSON key "${key}" in unparseable body`,
+        );
+      }
+      continue;
+    }
+    if (!rest || rest.startsWith("{") || rest.startsWith("[")) {
+      if (!rest) {
+        throw new Error(
+          `Zero-plaintext violation (${context}.${key}): unparseable JSON body with sensitive key "${key}"`,
+        );
+      }
+      continue;
+    }
+    let scalarVal = "";
+    const quote = rest[0];
+    if (quote === '"' || quote === "'") {
+      let endIdx = 1;
+      let escaped = false;
+      while (endIdx < rest.length) {
+        const ch = rest[endIdx];
+        if (escaped) {
+          escaped = false;
+        } else if (ch === "\\") {
+          escaped = true;
+        } else if (ch === quote) {
+          break;
+        }
+        endIdx += 1;
+      }
+      scalarVal = rest.slice(1, endIdx);
+    } else {
+      const endMatch = /^([^,}\]\r\n]+)/.exec(rest);
+      scalarVal = endMatch ? endMatch[1].trim() : "";
+    }
+    if (!isRedactedPlaceholderValue(scalarVal, true)) {
+      throw new Error(
+        `Zero-plaintext violation (${context}.${key}): un-placeholdered sensitive JSON key "${key}" in unparseable body`,
+      );
+    }
+  }
+}
+
 function extractQueryString(urlTemplate: string): string | null {
   const hashIdx = urlTemplate.indexOf("#");
   const withoutHash =
@@ -384,14 +442,12 @@ export function assertZeroPlaintextPlaybook(
         ([k]) => k.trim().toLowerCase() === "content-type",
       );
       const contentType = String(contentTypeEntry?.[1] ?? "").toLowerCase();
+      const looksLikeJson = trimmed.startsWith("{") || trimmed.startsWith("[");
+      const expectsJson = contentType.includes("json");
 
-      if (
-        trimmed.startsWith("{") ||
-        trimmed.startsWith("[") ||
-        contentType.includes("json")
-      ) {
+      let isJson = false;
+      if (looksLikeJson || expectsJson) {
         let parsed: unknown;
-        let isJson = false;
         try {
           parsed = JSON.parse(sanitizeJsonTemplatePlaceholders(trimmed));
           isJson = true;
@@ -400,20 +456,33 @@ export function assertZeroPlaintextPlaybook(
         }
         if (isJson) {
           assertCleanJsonBodyNode(parsed, "", `${stepLabel}.bodyTemplate`);
+        } else if (expectsJson) {
+          throw new Error(
+            `Zero-plaintext violation (${stepLabel}.bodyTemplate): unparseable JSON body with json Content-Type`,
+          );
         }
-      } else if (
-        contentType.includes("application/x-www-form-urlencoded") ||
-        /^[A-Za-z0-9_.~%-]+=[^&\s]*(?:&[A-Za-z0-9_.~%-]+=[^&\s]*)*$/.test(
-          trimmed,
-        )
-      ) {
-        const params = new URLSearchParams(trimmed);
-        for (const [fk, fv] of params.entries()) {
-          if (isSensitiveKeyName(fk) && !isRedactedPlaceholderValue(fv, true)) {
-            throw new Error(
-              `Zero-plaintext violation (${stepLabel}.bodyTemplate.${fk}): un-placeholdered sensitive form field "${fk}"`,
-            );
+      }
+
+      if (!isJson) {
+        const isFormUrlEncoded =
+          contentType.includes("application/x-www-form-urlencoded") ||
+          /^[A-Za-z0-9_.~%-]+=[^&\s]*(?:&[A-Za-z0-9_.~%-]+=[^&\s]*)*$/.test(
+            trimmed,
+          );
+        if (isFormUrlEncoded) {
+          const params = new URLSearchParams(trimmed);
+          for (const [fk, fv] of params.entries()) {
+            if (
+              isSensitiveKeyName(fk) &&
+              !isRedactedPlaceholderValue(fv, true)
+            ) {
+              throw new Error(
+                `Zero-plaintext violation (${stepLabel}.bodyTemplate.${fk}): un-placeholdered sensitive form field "${fk}"`,
+              );
+            }
           }
+        } else if (looksLikeJson) {
+          assertCleanUnparsedJsonLikeBody(trimmed, `${stepLabel}.bodyTemplate`);
         }
       }
     }

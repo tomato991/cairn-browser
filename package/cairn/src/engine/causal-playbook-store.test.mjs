@@ -1176,6 +1176,63 @@ test("assertZeroPlaintextPlaybook hardening: case-insensitive Content-Type, temp
     () => assertZeroPlaintextPlaybook(singleBraceThenValid),
     /Zero-plaintext violation/,
   );
+
+  // 4. Unparseable JSON with json Content-Type fails closed
+  const trailingCommaJsonCt = makeSafePlaybook();
+  trailingCommaJsonCt.steps[0].method = "POST";
+  trailingCommaJsonCt.steps[0].headersTemplate["Content-Type"] =
+    "application/json";
+  trailingCommaJsonCt.steps[0].bodyTemplate =
+    '{"password":"plaintext-secret",}';
+  assert.throws(
+    () => assertZeroPlaintextPlaybook(trailingCommaJsonCt),
+    /Zero-plaintext violation/,
+  );
+
+  const unquotedVarJsonCt = makeSafePlaybook();
+  unquotedVarJsonCt.steps[0].method = "POST";
+  unquotedVarJsonCt.steps[0].headersTemplate["Content-Type"] =
+    "application/json";
+  unquotedVarJsonCt.steps[0].bodyTemplate = '{"limit": {{var}}, "ok": true}';
+  assert.throws(
+    () => assertZeroPlaintextPlaybook(unquotedVarJsonCt),
+    /Zero-plaintext violation/,
+  );
+
+  // 5. Unparseable '{'/'[' body without json Content-Type still catches sensitive keys & form payloads
+  const unparseableNoCt = makeSafePlaybook();
+  unparseableNoCt.steps[0].method = "POST";
+  unparseableNoCt.steps[0].bodyTemplate = '{"password": "raw",}';
+  assert.throws(
+    () => assertZeroPlaintextPlaybook(unparseableNoCt),
+    /Zero-plaintext violation/,
+  );
+
+  const unparseableVarNoCt = makeSafePlaybook();
+  unparseableVarNoCt.steps[0].method = "POST";
+  unparseableVarNoCt.steps[0].bodyTemplate = '{"password": {{var}}}';
+  assert.throws(
+    () => assertZeroPlaintextPlaybook(unparseableVarNoCt),
+    /Zero-plaintext violation/,
+  );
+
+  const unparseableSafeCredNoCt = makeSafePlaybook();
+  unparseableSafeCredNoCt.steps[0].method = "POST";
+  unparseableSafeCredNoCt.steps[0].bodyTemplate =
+    '{"password": {{cred:demo.api_key}},}';
+  assert.doesNotThrow(() =>
+    assertZeroPlaintextPlaybook(unparseableSafeCredNoCt),
+  );
+
+  const formStartingWithBrace = makeSafePlaybook();
+  formStartingWithBrace.steps[0].method = "POST";
+  formStartingWithBrace.steps[0].headersTemplate["Content-Type"] =
+    "application/x-www-form-urlencoded";
+  formStartingWithBrace.steps[0].bodyTemplate = "{prefix}=1&password=raw";
+  assert.throws(
+    () => assertZeroPlaintextPlaybook(formStartingWithBrace),
+    /Zero-plaintext violation/,
+  );
 });
 
 test("CausalPlaybookStoreV2 auto-flushes on batch size, statsFlushMaxAgeMs: 0, positive maxAge, and preserves dirty entries under LRU eviction", async () => {
