@@ -30,7 +30,22 @@ export function isInternalUiNavigationAllowed(url: string): boolean {
     const parsed = new URL(url);
     if (parsed.protocol !== "cairn-ui:" || parsed.hostname !== "shell") return false;
     const rawPath = parsed.pathname.replace(/^\/+/, "");
-    if (!rawPath || rawPath.includes("..") || rawPath.includes("\\") || rawPath.includes("/")) return false;
+    let decodedPath: string;
+    try {
+      decodedPath = decodeURIComponent(rawPath);
+    } catch {
+      return false;
+    }
+    if (
+      !rawPath ||
+      !decodedPath ||
+      decodedPath !== rawPath ||
+      decodedPath.includes("..") ||
+      decodedPath.includes("\\") ||
+      decodedPath.includes("/")
+    ) {
+      return false;
+    }
     if (INTERNAL_UI_HTML_ALLOWLIST.has(rawPath)) return true;
     const dot = rawPath.lastIndexOf(".");
     return dot > 0 && INTERNAL_UI_ASSET_EXTS.has(rawPath.slice(dot).toLowerCase());

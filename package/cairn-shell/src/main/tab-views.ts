@@ -545,7 +545,11 @@ export class TabViewManager {
     const winId = this.getWindowIdForWebContents(sourceWebContents);
     const lower = input.key.toLowerCase();
     if (input.control && !input.alt && !input.meta) {
-      if (lower === "a" && input.shift) { event.preventDefault(); this.opts.windowManager.toggleCockpit(winId); return; }
+      if (lower === "a" && input.shift) {
+        event.preventDefault();
+        if (!input.isAutoRepeat) this.opts.windowManager.toggleCockpit(winId);
+        return;
+      }
       if (Object.hasOwn(this.ctrlKeys, lower)) { event.preventDefault(); this.ctrlKeys[lower](Boolean(input.shift), winId); return; }
     }
     if (input.alt && !input.control && !input.meta && Object.hasOwn(this.altKeys, lower)) { event.preventDefault(); this.altKeys[lower](winId); return; }

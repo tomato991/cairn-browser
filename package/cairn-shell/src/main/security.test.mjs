@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 
 const testDir = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = dirname(dirname(testDir));
@@ -101,9 +105,18 @@ test("isInternalUiNavigationAllowed and sanitizeOriginForLog enforce strict UI n
 
   assert.equal(isInternalUiNavigationAllowed("cairn-ui://shell/topbar.html"), true);
   assert.equal(isInternalUiNavigationAllowed("cairn-ui://shell/overlay.html"), true);
+  assert.equal(isInternalUiNavigationAllowed("cairn-ui://shell/cockpit.html"), true);
+  assert.equal(isInternalUiNavigationAllowed("cairn-ui://shell/themes.css"), true);
+  assert.equal(isInternalUiNavigationAllowed("cairn-ui://shell/shared.css"), true);
+  assert.equal(isInternalUiNavigationAllowed("cairn-ui://shell/topbar.js"), true);
+  assert.equal(isInternalUiNavigationAllowed("cairn-ui://shell/overlay.js"), true);
+  assert.equal(isInternalUiNavigationAllowed("cairn-ui://shell/cockpit.js"), true);
+  assert.equal(isInternalUiNavigationAllowed("cairn-ui://shell/logo.svg"), true);
   for (const blocked of [
     "", "about:blank", "https://example.com/", "http://127.0.0.1:8080/",
     "file:///etc/passwd", "javascript:alert(1)", "cairn-ui://other/index.html",
+    "cairn-ui://shell/", "cairn-ui://shell/evil.html", "cairn-ui://shell/sub/topbar.js",
+    "cairn-ui://shell/%2e%2e%2fsecret.js",
   ]) {
     assert.equal(isInternalUiNavigationAllowed(blocked), false, `must block ${blocked}`);
   }
@@ -211,6 +224,9 @@ test("shell-app.ts pins /opt/cairn/lib/out/assets/home.html fallback, tightens C
   assert.ok(cspLine, "INTERNAL_UI_CSP definition must exist");
   assert.equal(cspLine.includes("http:"), false, "INTERNAL_UI_CSP must not allow plaintext http:");
   assert.match(cspLine, /img-src 'self' data: https:/);
+  assert.match(cspLine, /connect-src 'none'/);
+  assert.match(cspLine, /form-action 'none'/);
+  assert.match(cspLine, /base-uri 'none'/);
 
   assert.match(src, /app\.on\("certificate-error"/);
   assert.match(src, /callback\(false\)/);
@@ -236,4 +252,196 @@ test("shouldEnableProcessPerSite honors CAIRN_PROCESS_PER_SITE and shell-app ena
   assert.notEqual(schemeIdx, -1, "shell-app.ts must call protocol.registerSchemesAsPrivileged");
   assert.equal(enableIdx < switchMatch.index, true);
   assert.equal(switchMatch.index < schemeIdx, true);
+});
+
+test("shell-app registerInternalUiProtocol rejects directory hits & unknown HTML and ipcMain enforces allowlist + mainFrame", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-sec-proto-ipc-"));
+  tempDirs.push(dir);
+  const uiDir = join(dir, "ui");
+  await mkdir(join(uiDir, "subdir.css"), { recursive: true });
+  await mkdir(join(uiDir, "subdir"), { recursive: true });
+  await Promise.all([
+    writeFile(join(uiDir, "topbar.html"), "<!doctype html><html>topbar</html>"),
+    writeFile(join(uiDir, "evil.html"), "<!doctype html><html>evil</html>"),
+    writeFile(join(uiDir, "themes.css"), "body { color: #fff; }"),
+    writeFile(join(uiDir, "shared.css"), "* { box-sizing: border-box; }"),
+    writeFile(join(uiDir, "topbar.js"), "console.log('topbar');"),
+    writeFile(join(uiDir, "overlay.js"), "console.log('overlay');"),
+    writeFile(join(uiDir, "cockpit.js"), "console.log('cockpit');"),
+    writeFile(join(uiDir, "logo.svg"), "<svg></svg>"),
+  ]);
+
+  const esbuild = await loadEsbuild();
+  const outFile = join(dir, "shell-app-sec.mjs");
+  const electronStub = join(dir, "electron.mjs");
+  const wmStub = join(dir, "wm.mjs");
+  const tvStub = join(dir, "tv.mjs");
+  const csStub = join(dir, "cs.mjs");
+  const dlStub = join(dir, "dl.mjs");
+  const pStub = join(dir, "persist.mjs");
+
+  await Promise.all([
+    writeFile(
+      electronStub,
+      `
+        import { EventEmitter } from "node:events";
+        export const app = Object.assign(new EventEmitter(), {
+          setName() {},
+          commandLine: { appendSwitch() {} },
+          userAgentFallback: "Mozilla/5.0 Chrome/156.0.0.0 Electron/45.5.0",
+          getAppPath: () => ${JSON.stringify(dir)},
+          whenReady: () => Promise.resolve(),
+          quit() {},
+          exit() {},
+        });
+        export const ipcMain = {
+          handle(ch, fn) { globalThis.__secTestLog.ipcHandlers.set(ch, fn); },
+        };
+        export const nativeTheme = Object.assign(new EventEmitter(), { shouldUseDarkColors: true });
+        export const protocol = { registerSchemesAsPrivileged() {} };
+        export const session = {
+          defaultSession: { setUserAgent() {} },
+          fromPartition: () => ({
+            protocol: {
+              handle(scheme, fn) { globalThis.__secTestLog.protocolHandlers.set(scheme, fn); },
+            },
+          }),
+        };
+        export const shell = { openPath: async () => "", showItemInFolder() {} };
+      `,
+    ),
+    writeFile(
+      wmStub,
+      `
+        export const UI_PARTITION = "persist:cairn-ui";
+        export class WindowManager {
+          getActiveWindowId() { return 1; }
+          ensureActiveWindow() { return { windowId: 1 }; }
+          isWindowMaximized() { return false; }
+          isWindowFullscreen() { return false; }
+          isCockpitOpen() { return false; }
+          getWindowIdForWebContents() { return 1; }
+          broadcastState() {}
+        }
+      `,
+    ),
+    writeFile(
+      tvStub,
+      `
+        export class TabViewManager {
+          getActiveSpaceId() { return "default"; }
+          getActiveTabId() { return null; }
+          getActiveOverlay() { return "none"; }
+          getOverlayAnchor() { return undefined; }
+          getSpacesSummary() { return []; }
+          getTabsSummary() { return []; }
+          getFindState() { return { active: false, text: "", activeMatchOrdinal: 0, matches: 0 }; }
+          newTabFromUi() { return { tabId: "t1", windowId: 1 }; }
+          restoreSession() { return false; }
+          async beginQuitAndSaveSession() {}
+        }
+      `,
+    ),
+    writeFile(csStub, `export class ControlRpcError extends Error {} export class ControlServer {}`),
+    writeFile(dlStub, `export class DownloadsManager { list() { return []; } }`),
+    writeFile(
+      pStub,
+      `
+        export const resolveStateDir = () => ${JSON.stringify(dir)};
+        export const readStoredThemeChoice = () => "dark";
+        export const writeStoredThemeChoice = async () => {};
+        export class ShellPersistence {
+          canReopenClosedTab() { return false; }
+          getBookmarks() { return []; }
+          loadSessionSync() { return null; }
+          async flush() {}
+        }
+      `,
+    ),
+  ]);
+
+  await esbuild.build({
+    entryPoints: [join(pkgRoot, "src", "main", "shell-app.ts")],
+    outfile: outFile,
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    plugins: [
+      {
+        name: "stub-shell-app-sec",
+        setup(build) {
+          build.onResolve({ filter: /^electron$/ }, () => ({ path: electronStub }));
+          build.onResolve({ filter: /window-manager\.js$/ }, () => ({ path: wmStub }));
+          build.onResolve({ filter: /tab-views\.js$/ }, () => ({ path: tvStub }));
+          build.onResolve({ filter: /control-server\.js$/ }, () => ({ path: csStub }));
+          build.onResolve({ filter: /downloads-bridge\.js$/ }, () => ({ path: dlStub }));
+          build.onResolve({ filter: /persistence\.js$/ }, () => ({ path: pStub }));
+        },
+      },
+    ],
+    logLevel: "silent",
+  });
+
+  const runnerPath = join(dir, "run-sec-test.mjs");
+  await writeFile(
+    runnerPath,
+    `
+      import assert from "node:assert/strict";
+      globalThis.__secTestLog = { ipcHandlers: new Map(), protocolHandlers: new Map() };
+      await import(${JSON.stringify(pathToFileURL(outFile).href)});
+      await new Promise((r) => setTimeout(r, 30));
+
+      const protoHandler = globalThis.__secTestLog.protocolHandlers.get("cairn-ui");
+      assert.equal(typeof protoHandler, "function");
+
+      // Directory hits must never throw EISDIR and must be rejected with 403
+      const dirRes = await protoHandler({ url: "cairn-ui://shell/subdir.css" });
+      assert.equal(dirRes.status, 403);
+      const plainDirRes = await protoHandler({ url: "cairn-ui://shell/subdir" });
+      assert.equal(plainDirRes.status, 403);
+
+      // Non-allowlisted HTML must be rejected
+      const evilHtmlRes = await protoHandler({ url: "cairn-ui://shell/evil.html" });
+      assert.equal(evilHtmlRes.status, 403);
+
+      // Allowed HTML & CSS/JS/SVG assets must be served with hardened CSP
+      for (const asset of ["topbar.html", "cockpit.html", "themes.css", "shared.css", "topbar.js", "overlay.js", "cockpit.js", "logo.svg"]) {
+        const res = await protoHandler({ url: \`cairn-ui://shell/\${asset}\` });
+        assert.equal(res.status, 200, \`expected 200 for \${asset}\`);
+        const csp = res.headers.get("Content-Security-Policy") || "";
+        assert.match(csp, /connect-src 'none'/);
+        assert.match(csp, /form-action 'none'/);
+        assert.match(csp, /base-uri 'none'/);
+      }
+
+      // ipcMain handler checks isInternalUiNavigationAllowed + mainFrame
+      const getStateHandler = globalThis.__secTestLog.ipcHandlers.get("cairn:getState");
+      assert.equal(typeof getStateHandler, "function");
+
+      const mainFrame = { url: "cairn-ui://shell/topbar.html" };
+      const okState = await getStateHandler({ senderFrame: mainFrame, sender: { mainFrame } }, {});
+      assert.equal(okState.windowId, 1);
+
+      const cockpitFrame = { url: "cairn-ui://shell/cockpit.html" };
+      const okCockpit = await getStateHandler({ senderFrame: cockpitFrame, sender: { mainFrame: cockpitFrame } }, {});
+      assert.equal(okCockpit.windowId, 1);
+
+      await assert.rejects(
+        () => getStateHandler({ senderFrame: { url: "cairn-ui://shell/evil.html" }, sender: { mainFrame: { url: "cairn-ui://shell/evil.html" } } }, {}),
+        /Unauthorized IPC sender/,
+      );
+      await assert.rejects(
+        () => getStateHandler({ senderFrame: { url: "cairn-ui://shell/topbar.html" }, sender: { mainFrame } }, {}),
+        /Unauthorized IPC sender/,
+      );
+      await assert.rejects(
+        () => getStateHandler({ sender: {} }, {}),
+        /Unauthorized IPC sender/,
+      );
+    `,
+  );
+
+  await execFileAsync(process.execPath, [runnerPath], {
+    env: { ...process.env, CAIRN_SHELL_SOCK: "", CAIRN_BOOT_URL: "" },
+  });
 });
