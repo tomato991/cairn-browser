@@ -12,7 +12,7 @@ import { TabViewManager } from "./tab-views.js";
 import * as T from "./types.js";
 import { UI_PARTITION, WindowManager } from "./window-manager.js";
 
-const SHELL_VERSION = process.env.CAIRN_VERSION?.trim() || "1.8.0";
+const SHELL_VERSION = process.env.CAIRN_VERSION?.trim() || "1.9.0";
 const QUIT_FLUSH_CAP_MS = 500;
 const INTERNAL_UI_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; object-src 'none'";
 const MIME_TYPES: Record<string, string> = {
@@ -144,7 +144,7 @@ async function bootstrap(): Promise<void> {
   windowManager = new WindowManager({
     preloadPath: join(appPath, "preload-ui.cjs"), appPath, getInitialTheme: () => resolvedTheme, getState: getShellState,
     onWindowClosed: (id) => tabManager.handleWindowClosed(id),
-    onWindowClosing: (_id, remainingBeforeClose) => { if (remainingBeforeClose <= 1) void tabManager.beginQuitAndSaveSession(); },
+    onWindowClosing: (_id, remainingBeforeClose) => { if (remainingBeforeClose <= 1) void tabManager.beginQuitAndSaveSession().catch(() => {}); },
     onWindowStateChanged: emitState,
     onWindowBoundsChanged: () => tabManager.scheduleSessionSave(),
     onWindowFocused: (id) => tabManager.handleWindowFocused(id),
@@ -259,9 +259,9 @@ app.on("window-all-closed", () => {
 app.on("before-quit", (event) => {
   if (isQuitting) return;
   event.preventDefault(); isQuitting = true;
-  const sessionFlush = activeTabManager?.beginQuitAndSaveSession() ?? Promise.resolve();
+  const sessionFlush = (activeTabManager?.beginQuitAndSaveSession() ?? Promise.resolve()).catch(() => {});
   if (!signalShutdown) notifyHostUserClosing("window-all-closed");
-  const flush = pendingCloseFlush ?? Promise.resolve();
+  const flush = (pendingCloseFlush ?? Promise.resolve()).catch(() => {});
   const waitAll = flush.then(() => Promise.allSettled([
     controlServer?.close(),
     sessionFlush.then(() => persistence?.flush()),
@@ -271,7 +271,10 @@ app.on("before-quit", (event) => {
     const t = setTimeout(resolveCap, QUIT_FLUSH_CAP_MS);
     t.unref?.();
   });
-  void Promise.race([waitAll, cap]).finally(() => app.exit(0));
+  void Promise.race([waitAll, cap]).finally(() => {
+    const exitCode = typeof process.exitCode === "number" ? process.exitCode : 0;
+    app.exit(exitCode);
+  });
 });
 for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { signalShutdown = true; app.quit(); });
 void bootstrap().catch((err) => { console.error("[cairn-shell] fatal bootstrap error:", err); signalShutdown = true; process.exitCode = 1; app.quit(); });

@@ -355,7 +355,7 @@ describe("cairn-shell UI themes & design hygiene", () => {
 
     let stateListener = null;
     const baseState = {
-      version: "1.8.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+      version: "1.9.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
       windowId: 1, activeSpaceId: "default", activeTabId: "t1", activeOverlay: "none",
       windowMaximized: false, fullscreen: false, canReopenClosedTab: false,
       spaces: [{ spaceId: "default", name: "Default", isolation: "shared", status: "idle", tabCount: 2 }],
@@ -535,7 +535,7 @@ describe("cairn-shell UI themes & design hygiene", () => {
     const navigations = [];
     const stateListeners = [];
     let currentState = {
-      version: "1.8.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+      version: "1.9.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
       windowId: 1, activeSpaceId: "default", activeTabId: "t1", activeOverlay: "none",
       windowMaximized: false, fullscreen: false, canReopenClosedTab: false,
       spaces: [{ spaceId: "default", name: "Default", isolation: "shared", status: "idle", tabCount: 1 }],
