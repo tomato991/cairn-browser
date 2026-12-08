@@ -5,8 +5,8 @@
 > `tomato991/ego-lite-linux`), with `cairn` as the primary command and
 > `ego-browser` as a compatible alias.
 
-**Status:** Phase 1–6 VERIFIED (`v1.0.0`) | Milestone 2–3 VERIFIED (`v1.1.0–v1.3.0`) | Native Shell & P0 Hardening VERIFIED (`v1.8.0+`, `main @ 6822270`) | `v1.9.0+` Planning ACTIVE | 2026-12-08
-**Branch:** `main` (`v1.8.0+`) <- `docs/roadmap-and-task-matrix`
+**Status:** Phase 1–6 VERIFIED (`v1.0.0`) | Milestone 2–3 VERIFIED (`v1.1.0–v1.3.0`) | Native Shell & P0–P2 Wave 4 VERIFIED (`v1.9.0`) | `v2.0.0` Perf Overhaul & Blind-Audit Hardening VERIFIED | 2026-12-08
+**Branch:** `feat/v2.0-perf-hardening-release` (`v2.0.0`) <- `swarm/v2/rel-version`
 **Phase 1–4:** complete & verified (`v0.4.0` Agent-OS).
 **Phase 5 (Cairn 0.5.0–0.5.1 Cinema Brand, Control Menu & Stability):** VERIFIED — Sculpted Obsidian Waystone logo (`cairn.svg` + `128/256/512` transparent-corner PNGs), 6 MV3 Chrome themes (`dark`, `light`, `aurora`, `amber`, `crimson`, `paper` + `system`), cinema Command Deck `home.html` with live `#themes` Studio & `Cmd/Ctrl+K` combobox palette, glassmorphic telemetry HUD, global min WCAG contrast `>= 4.78:1`, `0.5.1` shared-context fix for Chrome 152 native 3-dot crash (`openLinuxWindow`), redesigned top-right Cairn Control Menu (`#app-menu-btn`, shortcut `M`), X11 128px `_NET_WM_ICON` cap + hicolor `postinst`/`postrm` icon cache refresh, and `0.5.1` `.deb` verified.
 **Phase 6 (Cairn 0.6.0 -> 1.0.0 Pluggable Browser Engine SPI & AI-Native Kernel):** **Phase 6A–6C VERIFIED** (`1,232/1,232` unit tests, `npm run bench:engine`, `npm run engine:e2e`, `npm run bench:spa`, `npm run worker-spa:e2e`, `npm run bench:corpus`, `npm run phase6c:e2e`, and `npm run bench:live` script lockstep for `v1.0.0`).
@@ -232,11 +232,16 @@ Following `main @ 6822270`, upcoming engineering work is prioritized into three 
    - **`P1-2` Omnibox Autocomplete:** Add history & bookmark completion in `package/cairn-shell/src/ui/topbar.ts` + `overlayView` reusing frozen `window.cairnShell.getHistory`/`getBookmarks` (zero new IPC channels or dependencies).
    - **`P1-3` `v1.9.0` Lockstep Release & 7-Locale README Sync:** Bump `package/cairn`, `package/cairn-shell`, and `skills/ego-browser/scripts/build-deb.sh`, verify `.deb` + headless E2E, and sync `README.{es,fr,it,ja,ko,pt,ru}.md`.
 
-3. **P2 — Optional Decoupled Capabilities & External Plugins (`Wave 4`):**
-   - **`P2-1` AI Cockpit Sidebar:** Optional collapsible internal sidebar (`cairn-internal-ui`) paired with `agy-gemini-bridge` / external orchestrators (strictly decoupled; `0` LLM dependencies in `package/cairn`).
-   - **`P2-2` Optional Keep-Alive / System Tray:** Strictly opt-in (`CAIRN_KEEP_ALIVE=1`, default **OFF**) so CLI/agent runs always exit with `0` lingering processes.
-   - **`P2-3` Deferred Cold-Start & Framebuffer Micro-Tuning:** Low-ROI native flag tweaks (`~1341 ms` cold start, `~34 MiB/win` shared PSS) held in `DEFERRED` unless bottlenecks recur.
-   - **`P2-4` Optional External `plugins/cairn-3d-studio` (Three.js + ~1.8 MB Pure-Rust/WASM 3D CSG Engine):** Combine a ~1.8 MB Forma-class pure-Rust/WASM 3D polyhedral/CSG modeling engine (`.glb`/`.stl`/`.obj` export + MCP server — *not* full Blender `bpy`/Cycles) with a sandboxed local `http://127.0.0.1:<port>` Three.js WebGL2/WebGPU preview view inside `cairn-shell` `WebContentsView`. Strictly kept out of `package/cairn` core, out of `.deb` (`126M`), and off `cairn-ext-v1` (which remains strictly for browser kernel SPI).
+3. **P2 — Decoupled Capabilities & External Plugins (`Wave 4` — `VERIFIED`):**
+   - **`P2-1` AI Cockpit Sidebar (`VERIFIED`):** Optional collapsible internal sidebar (`cairn-ui://shell/cockpit.html` in `cairn-internal-ui`, `connect-src 'none'`) paired with loopback-only `CockpitBridge` (`CAIRN_COCKPIT_ENDPOINT` or deterministic offline commands; `0` LLM dependencies in `package/cairn`).
+   - **`P2-2` Optional Keep-Alive / System Tray (`VERIFIED`):** Strictly opt-in (`CAIRN_KEEP_ALIVE=1`, default **OFF**, disabled under `CAIRN_SHELL_SOCK`/headless) preserving the `0` lingering processes contract.
+   - **`P2-3` Deferred Cold-Start & Framebuffer Micro-Tuning (`DEFERRED`):** Low-ROI native flag tweaks (`~1341 ms` cold start, `~34 MiB/win` shared PSS) held in `DEFERRED` unless bottlenecks recur.
+   - **`P2-4` Optional External `plugins/cairn-3d-studio` (`VERIFIED`):** Standalone zero-dep pure-JS BSP CSG modeling kernel + `.glb`/`.stl`/`.obj` exporters + optional Forma/Blender adapter + 7-tool stdio MCP server + sandboxed loopback WebGL2 Studio (`http://127.0.0.1:<port>`), keeping `package/cairn` (`1` dep), `package/cairn-shell` (`0` deps), `.deb`, and `cairn-ext-v1` untouched.
+
+4. **v2.0.0 Performance Overhaul & Blind-Audit Hardening (`VERIFIED`, `docs/rfc-v2.0-perf-hardening-release.md`):**
+   - **`plugins/cairn-3d-studio`:** `revision`-keyed caches (`69,001x` inspect / `18,766x` heap, `26,519x` OBJ / `49,429x` heap, `2,224x` STL, `1,805x` GLB), uncached AABB broad-phase CSG (`26.2x`), `ETag`/`304 Not Modified` HTTP caching (`43.2x` JSON / `5.1x` GLB), flat uncached OBJ/GLB packing (`6.7x` / `3.0x`), and demand-driven WebGL2 rendering (`drawCount=1` on frame 1, `idleDrawDelta=0`, `VISUAL_PASS`).
+   - **`package/cairn-shell`:** `WeakMap` + 2-char inverted-index omnibox ranking (`1,244x` repeat / `~335x` cold, `32.2x` lower heap) plus blind-audit hardening for `CockpitBridge` SSRF/authority parsing, `AbortError` vs timeout classification, `UI_PARTITION` + `cockpit.html` IPC sender gating, idempotent quit save, and `build.mjs` entry checks.
+   - **`package/cairn`:** Prompt-injection prefilter (`2.7x` faster, `47.5x` lower heap), single-pass `buildSnapshotResult` (`5.1x` faster), `layout-2d` hot-loop trim (`2.3x` faster), `LinuxHost` close drain fixing `diff-baseline-store.test.mjs` `ENOTEMPTY`, and seeded property fuzzers (`dependencies` strictly locked at `1`: `acorn`).
 
 ## 5. Guiding principle
 

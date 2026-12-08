@@ -304,7 +304,7 @@ test("Microtask state coalescing, hidden-overlay IPC skip, bounds cache, and foc
 
   let overlay = "none";
   const makeState = () => ({
-    version: "1.9.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+    version: "2.0.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
     activeSpaceId: "default", activeTabId: "t1", activeOverlay: overlay, windowMaximized: false, fullscreen: false,
     canReopenClosedTab: false, spaces: [], tabs: [], downloads: [], bookmarks: [],
     findState: { active: false, text: "", activeMatchOrdinal: 0, matches: 0 },
@@ -475,7 +475,7 @@ test("AI Cockpit lazy WebContentsView, split bounds, z-order, hidden IPC skip, a
   let wmRef;
   let overlay = "none";
   const makeState = () => ({
-    version: "1.9.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+    version: "2.0.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
     activeSpaceId: "default", activeTabId: "t1", activeOverlay: overlay, windowMaximized: false, fullscreen: false,
     cockpitOpen: wmRef ? wmRef.isCockpitOpen() : false,
     canReopenClosedTab: false, spaces: [], tabs: [], downloads: [], bookmarks: [],

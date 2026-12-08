@@ -1,4 +1,4 @@
-# Cairn (`v1.9.0` Cognitive Runtime & Node Helper SDK)
+# Cairn (`v2.0.0` Cognitive Runtime & Node Helper SDK)
 
 Cairn is a Linux-native, multi-kernel cognitive browser OS and persistent
 Chrome/CDP host. It pairs zero-Chrome and process-isolated execution kernels
@@ -76,7 +76,7 @@ document/frame.
 10. `profile-isolation` (`CAIRN_PROFILE_ISOLATION`)
 11. `mcp` (stdio MCP bundle availability)
 12. `disk` (free disk space thresholds)
-13. `cairn-version` (Cairn CLI version `1.9.0` and host protocol alignment)
+13. `cairn-version` (Cairn CLI version `2.0.0` and host protocol alignment)
 14. `worker-spa-bundle` (`dist/out/worker-spa-runtime.js` readability and non-zero size)
 15. `remote-cdp` (`CAIRN_REMOTE_CDP_URL` / `CAIRN_REMOTE_CDP_ENDPOINT`)
 16. `firefox-bidi` (`CAIRN_BIDI_ENDPOINT` / `CAIRN_FIREFOX_BIN` or passive `PATH` version probe)
@@ -148,6 +148,11 @@ JS
 ```
 
 Use `-h` or `--help` to print the local CLI usage.
+
+## `v2.0.0` Performance Overhaul, AI Cockpit, System Tray, 3D Studio & Blind-Audit Hardening
+
+- **Wave 4 Capabilities (`P2-1`, `P2-2`, `P2-4`)**: collapsible AI Cockpit sidebar (`cairn-ui://shell/cockpit.html` with `connect-src 'none'` and loopback-only main-process bridge), opt-in `CAIRN_KEEP_ALIVE=1` system tray lifecycle (default OFF; zero lingering processes), and optional standalone zero-dependency `plugins/cairn-3d-studio` plugin (BSP CSG kernel, `.glb`/`.stl`/`.obj` exporters, loopback WebGL2 Studio, 7-tool stdio MCP server).
+- **Algorithmic Hot-Path Optimization & Blind-Audit Hardening (`v2.0.0`)**: revision-keyed `cairn-3d-studio` inspect/GLB/STL/OBJ caches (**1,805x–69,001x** faster; **18,766x–49,429x** lower per-op heap), AABB broad-phase CSG (**26.2x**), `ETag`/`304` HTTP serving (**43.2x** JSON / **5.1x** GLB), demand-driven WebGL2 rendering (`idleDrawDelta=0`), `cairn-shell` omnibox 2-char inverted index (**1,244x** repeat / `~335x` cold), core prompt-injection prefilter (**2.7x** faster, **47.5x** lower heap) + snapshot builder (**5.1x**) + `layout-2d` (**2.3x**), plus blind-audit security/concurrency fixes, `LinuxHost` close drain (`ENOTEMPTY` fix), and seeded property tests (`dependencies` locked at `1`: `acorn`).
 
 ## `v1.9.0` Native Shell, Security Hardening & SDK Ergonomics
 
@@ -310,7 +315,7 @@ different spaces so failures and receipts stay unambiguous.
 ```text
 src/
   index.ts                 CLI entry & command router (cairn, mcp, doctor, theme, open, status, stop, skill, teleport, router, record, schedule, archive, export)
-  version.ts               CAIRN_VERSION (1.9.0)
+  version.ts               CAIRN_VERSION (2.0.0)
   record-playbook.ts       zero-plaintext demonstration-to-playbook compiler (cairn record)
   scheduler.ts             Space-isolated bitmask Cron scheduler & circuit breaker (cairn schedule)
   teleport.ts              AES-256-GCM session teleport & PSL-guarded --domain slicing (cairn teleport)
