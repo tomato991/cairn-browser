@@ -851,10 +851,11 @@ def _render_assembly_preview(bpy, created_meshes, preview_path, preview_opts):
         if "cameraLocation" in preview_opts:
             camera.location = tuple(preview_opts["cameraLocation"])
         else:
+            frame_r = radius * 1.155
             camera.location = (
-                center.x + radius * 1.45,
-                center.y - radius * 1.85,
-                center.z + radius * 0.65,
+                center.x + frame_r * 1.45,
+                center.y - frame_r * 1.85,
+                center.z + frame_r * 0.65,
             )
 
         target = (
