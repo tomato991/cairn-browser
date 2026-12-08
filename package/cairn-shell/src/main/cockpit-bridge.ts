@@ -101,7 +101,7 @@ export function validateLoopbackEndpoint(raw: string | undefined): LoopbackValid
 
 function sanitizeTextField(raw: unknown, maxLen = 200): string {
   if (typeof raw !== "string") return "";
-  return raw.replace(/[\r\n\0\t]+/g, " ").trim().slice(0, maxLen);
+  return raw.replace(/[\x00-\x1f\x7f]+/g, " ").trim().slice(0, maxLen);
 }
 
 function cleanOriginCandidate(raw: unknown): string {
@@ -192,22 +192,32 @@ function extractBridgeReply(rawText: string, contentType: string | null): Extrac
         choices?: Array<{ message?: { content?: unknown }; text?: unknown }>;
       } | null;
       if (parsed && typeof parsed === "object") {
-        if (typeof parsed.error === "string" && parsed.error.trim()) {
-          return { ok: false, reply: `Loopback endpoint error: ${parsed.error.trim()}`, error: "ENDPOINT_ERROR" };
-        }
-        if (parsed.error && typeof parsed.error === "object") {
-          const errObj = parsed.error as { message?: unknown; error?: unknown };
-          const msg =
-            typeof errObj.message === "string" && errObj.message.trim()
-              ? errObj.message.trim()
-              : typeof errObj.error === "string" && errObj.error.trim()
-                ? errObj.error.trim()
-                : "Loopback endpoint returned an error.";
-          return {
-            ok: false,
-            reply: msg.startsWith("Loopback endpoint") ? msg : `Loopback endpoint error: ${msg}`,
-            error: "ENDPOINT_ERROR",
-          };
+        if (parsed.error) {
+          if (typeof parsed.error === "string") {
+            const msg = parsed.error.trim();
+            if (msg) {
+              return { ok: false, reply: `Loopback endpoint error: ${msg}`, error: "ENDPOINT_ERROR" };
+            }
+          } else if (typeof parsed.error === "object") {
+            const errObj = parsed.error as { message?: unknown; error?: unknown };
+            const msg =
+              typeof errObj.message === "string" && errObj.message.trim()
+                ? errObj.message.trim()
+                : typeof errObj.error === "string" && errObj.error.trim()
+                  ? errObj.error.trim()
+                  : "Loopback endpoint returned an error.";
+            return {
+              ok: false,
+              reply: msg.startsWith("Loopback endpoint") ? msg : `Loopback endpoint error: ${msg}`,
+              error: "ENDPOINT_ERROR",
+            };
+          } else {
+            return {
+              ok: false,
+              reply: `Loopback endpoint error: ${String(parsed.error)}`,
+              error: "ENDPOINT_ERROR",
+            };
+          }
         }
         if (typeof parsed.reply === "string" && parsed.reply.trim()) return { ok: true, reply: parsed.reply.trim() };
         if (typeof parsed.text === "string" && parsed.text.trim()) return { ok: true, reply: parsed.text.trim() };
@@ -250,7 +260,11 @@ export class CockpitBridge {
       typeof rawTimeout === "number" && Number.isFinite(rawTimeout) && rawTimeout > 0
         ? Math.min(Math.max(Math.floor(rawTimeout), 50), 300_000)
         : DEFAULT_TIMEOUT_MS;
-    this.maxResponseBytes = opts.maxResponseBytes ?? MAX_RESPONSE_BYTES;
+    const rawMaxBytes = opts.maxResponseBytes;
+    this.maxResponseBytes =
+      typeof rawMaxBytes === "number" && Number.isFinite(rawMaxBytes) && Math.floor(rawMaxBytes) > 0
+        ? Math.min(Math.floor(rawMaxBytes), MAX_RESPONSE_BYTES)
+        : MAX_RESPONSE_BYTES;
   }
 
   private resolveEndpointStatus(): { status: CockpitStatus; fetchEndpoint: string | null } {
@@ -355,7 +369,7 @@ export class CockpitBridge {
       }
       const lines = ctx.tabs.slice(0, 20).map((t, idx) => {
         const title = sanitizeTextField(t.title, 80) || "Untitled";
-        const origin = sanitizeTabOrigin({ url: t.url, tabCount, spaceCount });
+        const origin = sanitizeTabOrigin({ url: t.url });
         return `${t.active ? "*" : `${idx + 1}.`} ${title} [${origin}]`;
       });
       if (ctx.tabs.length > 20) lines.push(`...and ${ctx.tabs.length - 20} more`);

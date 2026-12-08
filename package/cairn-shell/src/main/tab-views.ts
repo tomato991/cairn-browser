@@ -50,6 +50,7 @@ export class TabViewManager {
   private readonly sessionPersistenceEnabled: boolean;
   private quitting = false;
   private quitSavePromise: Promise<void> | null = null;
+  private pendingSessionSavePromise: Promise<void> | null = null;
   private restoringSession = false;
   private sessionSaveTimer: ReturnType<typeof setTimeout> | null = null;
   private activeSpaceId = "default";
@@ -654,7 +655,7 @@ export class TabViewManager {
     this.clearSessionSaveTimer();
     this.sessionSaveTimer = setTimeout(() => {
       this.sessionSaveTimer = null;
-      if (!this.quitting && !this.restoringSession && this.sessionPersistenceEnabled) {
+      if (!this.quitting && !this.restoringSession && this.sessionPersistenceEnabled && this.opts.windowManager.getWindowCount() > 0) {
         void this.opts.persistence.saveSession(this.buildSessionSnapshot()).catch(() => {});
       }
     }, SESSION_SAVE_DEBOUNCE_MS);
@@ -776,7 +777,13 @@ export class TabViewManager {
     if (this.quitting || !this.sessionPersistenceEnabled || this.opts.windowManager.getWindowCount() === 0) {
       return Promise.resolve();
     }
-    return this.opts.persistence.saveSession(this.buildSessionSnapshot()).catch(() => {});
+    const snapshot = this.buildSessionSnapshot();
+    const p = this.opts.persistence.saveSession(snapshot).catch(() => {});
+    this.pendingSessionSavePromise = p;
+    void p.finally(() => {
+      if (this.pendingSessionSavePromise === p) this.pendingSessionSavePromise = null;
+    });
+    return p;
   }
 
   beginQuitAndSaveSession(): Promise<void> {
@@ -784,7 +791,7 @@ export class TabViewManager {
     this.quitting = true;
     this.clearSessionSaveTimer();
     if (!this.sessionPersistenceEnabled || this.opts.windowManager.getWindowCount() === 0) {
-      this.quitSavePromise = Promise.resolve();
+      this.quitSavePromise = this.pendingSessionSavePromise ?? Promise.resolve();
       return this.quitSavePromise;
     }
     this.quitSavePromise = this.opts.persistence.saveSession(this.buildSessionSnapshot()).catch(() => {});

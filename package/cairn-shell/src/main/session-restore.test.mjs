@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { loadEsbuild } from "../../scripts/build.mjs";
 import { ShellPersistence } from "../../dist/lib/persistence.mjs";
 import { resolvePartition } from "../../dist/lib/types.mjs";
 
@@ -14,16 +14,6 @@ const execFileAsync = promisify(execFile);
 const testDir = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = dirname(dirname(testDir));
 const tempDirs = [];
-
-async function loadEsbuild() {
-  for (const p of [
-    resolve(pkgRoot, "..", "cairn", "node_modules", "esbuild", "lib", "main.js"),
-    resolve(pkgRoot, "node_modules", "esbuild", "lib", "main.js"),
-  ]) {
-    if (existsSync(p)) return await import(pathToFileURL(p).href);
-  }
-  return await import("esbuild");
-}
 
 async function buildSessionHarness(dir) {
   const esbuild = await loadEsbuild();

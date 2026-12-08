@@ -670,10 +670,11 @@ test("shell-app cairn:cockpitQuery isolates tabs per window and aborts in-flight
           constructor(opts) { globalThis.__cockpitIpcLog.wmOpts = opts; }
           getActiveWindowId() { return 1; }
           ensureActiveWindow() { return { windowId: 1 }; }
+          getWindow(id) { return globalThis.__cockpitIpcLog.closedWindows.has(id) ? undefined : { windowId: id }; }
           isWindowMaximized() { return false; }
           isWindowFullscreen() { return false; }
           isCockpitOpen() { return true; }
-          getWindowIdForWebContents(wc) { return wc?.windowId; }
+          getWindowIdForWebContents(wc) { return wc?.closed ? undefined : wc?.windowId; }
           broadcastState() {}
         }
       `,
@@ -760,7 +761,7 @@ test("shell-app cairn:cockpitQuery isolates tabs per window and aborts in-flight
         if (k === "cairn:cockpitQuery") resolveHandlersReady();
         return res;
       };
-      globalThis.__cockpitIpcLog = { handlers, wmOpts: null };
+      globalThis.__cockpitIpcLog = { handlers, wmOpts: null, closedWindows: new Set() };
       const fetchCalls = [];
       let fetchWaiter = null;
       const waitForFetchCount = (targetCount) => {
@@ -809,11 +810,31 @@ test("shell-app cairn:cockpitQuery isolates tabs per window and aborts in-flight
       assert.equal(fetchCalls.length, 1);
       assert.equal(fetchCalls[0].body.context.tabCount, 1);
       assert.equal(fetchCalls[0].body.context.origin, "https://win-a.example");
+      globalThis.__cockpitIpcLog.closedWindows.add(1);
       globalThis.__cockpitIpcLog.wmOpts.onWindowClosed(1);
       const abortedRes = await pendingWin1;
       assert.equal(abortedRes.ok, false);
       assert.equal(abortedRes.error, "ABORTED");
       assert.equal(fetchCalls[0].signal.aborted, true);
+
+      // Stale/closed sender must fail closed with ABORTED and leak zero cross-window tabs
+      const staleSlashRes = await cockpitQuery(
+        { senderFrame: frame1, sender: { windowId: 1, closed: true, isDestroyed: () => true, mainFrame: frame1 } },
+        { prompt: "/tabs" },
+      );
+      assert.equal(staleSlashRes.ok, false);
+      assert.equal(staleSlashRes.error, "ABORTED");
+      assert.equal(staleSlashRes.reply.includes("Window B Secret"), false);
+      assert.equal(staleSlashRes.reply.includes("win-b.example"), false);
+      assert.equal(staleSlashRes.reply.includes("Window A Docs"), false);
+
+      const staleLlmRes = await cockpitQuery(
+        { senderFrame: frame1, sender: { windowId: 1, mainFrame: frame1 } },
+        { prompt: "leak tabs?" },
+      );
+      assert.equal(staleLlmRes.ok, false);
+      assert.equal(staleLlmRes.error, "ABORTED");
+      assert.equal(fetchCalls.length, 1, "stale sender must not issue network fetch");
 
       // Verify before-quit aborts remaining in-flight cockpit requests across windows
       const frame2 = { url: "cairn-ui://shell/cockpit.html" };

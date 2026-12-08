@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
@@ -270,7 +270,9 @@ test("shell-app registerInternalUiProtocol rejects directory hits & unknown HTML
   const uiDir = join(dir, "ui");
   await mkdir(join(uiDir, "subdir.css"), { recursive: true });
   await mkdir(join(uiDir, "subdir"), { recursive: true });
+  const outsideSecret = join(dir, "outside-secret.css");
   await Promise.all([
+    writeFile(outsideSecret, "/* outside root */"),
     writeFile(join(uiDir, "topbar.html"), "<!doctype html><html>topbar</html>"),
     writeFile(join(uiDir, "cockpit.html"), "<!doctype html><html>cockpit-from-uiDir</html>"),
     writeFile(join(uiDir, "evil.html"), "<!doctype html><html>evil</html>"),
@@ -280,6 +282,10 @@ test("shell-app registerInternalUiProtocol rejects directory hits & unknown HTML
     writeFile(join(uiDir, "cockpit.js"), "console.log('cockpit');"),
     writeFile(join(uiDir, "logo.svg"), "<svg></svg>"),
   ]);
+  await symlink(outsideSecret, join(uiDir, "escape.css"));
+  const unreadableCss = join(uiDir, "unreadable.css");
+  await writeFile(unreadableCss, "body {}");
+  await chmod(unreadableCss, 0o000);
 
   const esbuild = await loadEsbuild();
   const outFile = join(dir, "shell-app-sec.mjs");
@@ -429,6 +435,16 @@ test("shell-app registerInternalUiProtocol rejects directory hits & unknown HTML
       assert.equal(dirRes.status, 403);
       const plainDirRes = await protoHandler({ url: "cairn-ui://shell/subdir" });
       assert.equal(plainDirRes.status, 403);
+
+      // Symlink escaping uiDir must be rejected with 403
+      const symlinkEscapeRes = await protoHandler({ url: "cairn-ui://shell/escape.css" });
+      assert.equal(symlinkEscapeRes.status, 403);
+
+      // Unreadable file inside uiDir must resolve cleanly (403 on EACCES for non-root) instead of rejecting
+      if (typeof process.getuid === "function" && process.getuid() !== 0) {
+        const unreadableRes = await protoHandler({ url: "cairn-ui://shell/unreadable.css" });
+        assert.equal(unreadableRes.status, 403);
+      }
 
       // Non-allowlisted HTML must be rejected
       const evilHtmlRes = await protoHandler({ url: "cairn-ui://shell/evil.html" });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, test } from "node:test";
@@ -611,6 +611,256 @@ test("shell-app keep-alive lifecycle keeps process alive on last window close, r
   );
 
   await execFileAsync(process.execPath, [runnerPath], {
+    env: { ...process.env, CAIRN_KEEP_ALIVE: "1", DISPLAY: ":0", CAIRN_SHELL_SOCK: "", CAIRN_BOOT_URL: "" },
+  });
+});
+
+test("keep-alive close-last-window -> tray-quit preserves saved session tabs and tray construction throw falls back cleanly", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-tray-session-"));
+  tempDirs.push(dir);
+  const esbuild = await loadEsbuild();
+  const stubFile = join(dir, "electron-stub.mjs");
+  await writeFile(
+    stubFile,
+    `
+      import { EventEmitter } from "node:events";
+      let nextWcId = 1;
+      let nextWinId = 1;
+      export class WebContentsView {
+        constructor() {
+          const emitter = new EventEmitter();
+          this.webContents = Object.assign(emitter, {
+            id: nextWcId++,
+            loadedUrls: [],
+            destroyed: false,
+            isDestroyed() { return this.destroyed; },
+            loadURL(u) { this.loadedUrls.push(u); return Promise.resolve(); },
+            send() {},
+            focus() {},
+            setAudioMuted() {},
+            setZoomFactor() {},
+            executeJavaScript() { return Promise.resolve(); },
+            getURL() { return this.loadedUrls.at(-1) || ""; },
+            getTitle() { return "KeepAlive Page"; },
+            getZoomFactor() { return 1; },
+            navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+            setWindowOpenHandler() {},
+            close() { this.destroyed = true; this.emit("destroyed"); },
+          });
+        }
+        setBackgroundColor() {}
+        setBounds() {}
+      }
+      export class BaseWindow extends EventEmitter {
+        constructor() {
+          super();
+          this.id = nextWinId++;
+          this.destroyed = false;
+          this.contentView = { addChildView() {}, removeChildView() {} };
+        }
+        getBounds() { return { x: 0, y: 0, width: 1280, height: 800 }; }
+        getNormalBounds() { return { x: 0, y: 0, width: 1280, height: 800 }; }
+        getContentSize() { return [1280, 800]; }
+        isDestroyed() { return this.destroyed; }
+        isMaximized() { return false; }
+        isFullScreen() { return false; }
+        setFullScreen() {}
+        setBackgroundColor() {}
+        minimize() {} maximize() {} unmaximize() {}
+        close() { this.emit("close"); this.destroyed = true; this.emit("closed"); }
+        show() {} restore() {} focus() {} isMinimized() { return false; }
+      }
+      export const screen = {
+        getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }),
+        getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }),
+      };
+      export const nativeImage = { createFromPath: () => ({ isEmpty: () => true }) };
+      export const session = { fromPartition: () => ({ setUserAgent() {}, on() {} }) };
+      export const Menu = { buildFromTemplate: () => ({ popup() {} }) };
+      export const clipboard = { writeText() {} };
+    `,
+    "utf8",
+  );
+
+  const stubUrl = pathToFileURL(stubFile).href;
+  const stubPlugin = {
+    name: "stub-electron-tray-session",
+    setup(build) {
+      build.onResolve({ filter: /^electron$/ }, () => ({ path: stubUrl, external: true }));
+    },
+  };
+  const wmOut = join(dir, "wm.mjs");
+  const tvOut = join(dir, "tv.mjs");
+  await Promise.all([
+    esbuild.build({
+      entryPoints: [join(pkgRoot, "src", "main", "window-manager.ts")],
+      outfile: wmOut, bundle: true, platform: "node", format: "esm", plugins: [stubPlugin], logLevel: "silent",
+    }),
+    esbuild.build({
+      entryPoints: [join(pkgRoot, "src", "main", "tab-views.ts")],
+      outfile: tvOut, bundle: true, platform: "node", format: "esm", plugins: [stubPlugin], logLevel: "silent",
+    }),
+  ]);
+  const [wmMod, tvMod] = await Promise.all([
+    import(pathToFileURL(wmOut).href),
+    import(pathToFileURL(tvOut).href),
+  ]);
+
+  const store = new ShellPersistence(dir);
+  const keepAlive = new KeepAliveStateMachine(true);
+  let tm;
+  const wm = new wmMod.WindowManager({
+    preloadPath: join(pkgRoot, "dist", "preload-ui.cjs"),
+    appPath: pkgRoot,
+    getInitialTheme: () => "dark",
+    getState: () => ({}),
+    onWindowClosed: (id) => tm.handleWindowClosed(id),
+    onWindowClosing: (_id, remainingBeforeClose) => {
+      if (remainingBeforeClose <= 1) {
+        void (keepAlive.isKeepingAlive() ? tm.saveSessionNow() : tm.beginQuitAndSaveSession());
+      }
+    },
+    onWindowStateChanged: () => {},
+  });
+  tm = new tvMod.TabViewManager({
+    windowManager: wm,
+    persistence: store,
+    downloads: { attachToSession() {} },
+    getHomeUrl: () => "about:blank",
+    getUserAgent: () => "Mozilla/5.0",
+    emitState: () => {},
+    emitEvent: () => {},
+    sessionPersistenceEnabled: true,
+  });
+
+  tm.newTabFromUi("https://keep-a.example", "default");
+  tm.newTabFromUi("https://keep-b.example", "default");
+  const win = wm.getAllWindows()[0].win;
+
+  // Closing the last window under keep-alive triggers saveSessionNow() and keeps process alive
+  win.close();
+  assert.equal(wm.getWindowCount(), 0);
+  assert.equal(keepAlive.shouldKeepAliveOnAllWindowsClosed(), true);
+  assert.equal(keepAlive.getState(), "ACTIVE_HIDDEN");
+
+  // Tray Quit triggers requestQuit() + beginQuitAndSaveSession() with 0 open windows; must NOT overwrite session.json with []
+  keepAlive.requestQuit();
+  await tm.beginQuitAndSaveSession();
+  await store.flush();
+
+  const restored = store.loadSessionSync();
+  assert.ok(restored, "saved session must remain non-null after tray quit");
+  assert.equal(restored.windows.length, 1);
+  assert.deepEqual(
+    restored.windows[0].tabs.map((t) => t.url),
+    ["https://keep-a.example", "https://keep-b.example"],
+  );
+
+  // Verify shell-app bootstrap survives nativeImage.createFromPath throwing inside tray init
+  const shellDir = join(dir, "shell-throw");
+  await mkdir(shellDir, { recursive: true });
+  const outFile = join(shellDir, "shell-app-tray-throw.mjs");
+  const eStub = join(shellDir, "electron.mjs");
+  const wStub = join(shellDir, "wm.mjs");
+  const tStub = join(shellDir, "tv.mjs");
+  const cStub = join(shellDir, "cs.mjs");
+  const dStub = join(shellDir, "dl.mjs");
+  const pStub = join(shellDir, "p.mjs");
+  const sStub = join(shellDir, "sec.mjs");
+  await Promise.all([
+    writeFile(eStub, `
+      import { EventEmitter } from "node:events";
+      export const app = Object.assign(new EventEmitter(), {
+        setName() {}, commandLine: { appendSwitch() {} },
+        userAgentFallback: "Mozilla/5.0 Chrome/156.0.0.0 Electron/45.5.0",
+        getAppPath: () => ${JSON.stringify(shellDir)},
+        whenReady: () => Promise.resolve(),
+        quit() { globalThis.__trayThrowLog.quitCalls += 1; this.emit("before-quit", { preventDefault() {} }); },
+        exit(code) { globalThis.__trayThrowLog.exitCodes.push(code); },
+      });
+      globalThis.__trayThrowLog.app = app;
+      export const ipcMain = { handle() {} };
+      export const nativeTheme = Object.assign(new EventEmitter(), { shouldUseDarkColors: true });
+      export const protocol = { registerSchemesAsPrivileged() {} };
+      export const session = { defaultSession: { setUserAgent() {} }, fromPartition: () => ({ protocol: { handle() {} } }) };
+      export const shell = { openPath: async () => "", showItemInFolder() {} };
+      export class Tray {}
+      export const Menu = { buildFromTemplate: () => ({}) };
+      export const nativeImage = { createFromPath() { throw new Error("SNW nativeImage crash"); } };
+    `),
+    writeFile(wStub, `
+      export const UI_PARTITION = "persist:cairn-ui";
+      export const resolveWindowIconPath = () => "/tmp/fake.png";
+      export class WindowManager {
+        constructor() { globalThis.__trayThrowLog.bootstrapped = true; }
+        getActiveWindowId() { return 1; }
+        ensureActiveWindow() { return { windowId: 1 }; }
+        isWindowMaximized() { return false; }
+        isWindowFullscreen() { return false; }
+        broadcastState() {}
+      }
+    `),
+    writeFile(tStub, `
+      export class TabViewManager {
+        getActiveSpaceId() { return "default"; }
+        getActiveTabId() { return null; }
+        getActiveOverlay() { return "none"; }
+        getOverlayAnchor() { return undefined; }
+        getSpacesSummary() { return []; }
+        getTabsSummary() { return []; }
+        getFindState() { return { active: false, text: "", activeMatchOrdinal: 0, matches: 0 }; }
+        newTabFromUi() { return { tabId: "t1", windowId: 1 }; }
+        restoreSession() { return false; }
+        async beginQuitAndSaveSession() {}
+      }
+    `),
+    writeFile(cStub, `export class ControlRpcError extends Error {} export class ControlServer {}`),
+    writeFile(dStub, `export class DownloadsManager { list() { return []; } }`),
+    writeFile(pStub, `
+      export const resolveStateDir = () => ${JSON.stringify(shellDir)};
+      export const readStoredThemeChoice = () => "dark";
+      export const writeStoredThemeChoice = async () => {};
+      export class ShellPersistence {
+        canReopenClosedTab() { return false; }
+        getBookmarks() { return []; }
+        loadSessionSync() { return null; }
+        async flush() {}
+      }
+    `),
+    writeFile(sStub, `export const installSessionSecurity = () => {}; export const isInternalUiNavigationAllowed = () => true; export const sanitizeOriginForLog = (u) => u; export const shouldEnableProcessPerSite = () => false;`),
+  ]);
+  await esbuild.build({
+    entryPoints: [join(pkgRoot, "src", "main", "shell-app.ts")],
+    outfile: outFile, bundle: true, platform: "node", format: "esm",
+    plugins: [{
+      name: "stub-tray-throw",
+      setup(build) {
+        build.onResolve({ filter: /^electron$/ }, () => ({ path: eStub }));
+        build.onResolve({ filter: /window-manager\.js$/ }, () => ({ path: wStub }));
+        build.onResolve({ filter: /tab-views\.js$/ }, () => ({ path: tStub }));
+        build.onResolve({ filter: /control-server\.js$/ }, () => ({ path: cStub }));
+        build.onResolve({ filter: /downloads-bridge\.js$/ }, () => ({ path: dStub }));
+        build.onResolve({ filter: /persistence\.js$/ }, () => ({ path: pStub }));
+        build.onResolve({ filter: /security\.js$/ }, () => ({ path: sStub }));
+      },
+    }],
+    logLevel: "silent",
+  });
+  const throwRunner = join(shellDir, "run-throw.mjs");
+  await writeFile(throwRunner, `
+    import assert from "node:assert/strict";
+    globalThis.__trayThrowLog = { bootstrapped: false, quitCalls: 0, exitCodes: [] };
+    await import(${JSON.stringify(pathToFileURL(outFile).href)});
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(globalThis.__trayThrowLog.bootstrapped, true);
+    assert.equal(globalThis.__trayThrowLog.quitCalls, 0);
+    // Because keepAlive fell back to DISABLED, window-all-closed must quit cleanly instead of stranding a headless process
+    globalThis.__trayThrowLog.app.emit("window-all-closed");
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(globalThis.__trayThrowLog.quitCalls, 1);
+    assert.deepEqual(globalThis.__trayThrowLog.exitCodes, [0]);
+  `);
+  await execFileAsync(process.execPath, [throwRunner], {
     env: { ...process.env, CAIRN_KEEP_ALIVE: "1", DISPLAY: ":0", CAIRN_SHELL_SOCK: "", CAIRN_BOOT_URL: "" },
   });
 });
