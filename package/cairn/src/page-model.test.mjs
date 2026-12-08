@@ -1493,8 +1493,172 @@ test("Page.waitForFunction validates input and reports its timeout", async () =>
     );
     await assert.rejects(
       () => page.waitForFunction(() => false, { timeout: 60 }),
-      /options are the third argument.*pass undefined.*Expected: await page\.waitForFunction\(fnOrString, argument\?, \{ timeout\?, polling\? \}\)/,
+      /page\.waitForFunction timed out after 60ms/,
     );
+    await assert.rejects(
+      () => page.waitForFunction(() => true, { timeout: 0 }),
+      /timeout must be a positive number of milliseconds/,
+    );
+    await assert.rejects(
+      () => page.waitForFunction(() => true, { pollInterval: 0 }),
+      /pollInterval must be a positive number of milliseconds/,
+    );
+    await assert.rejects(
+      () => page.waitForFunction(() => true, { signal: "not-a-signal" }),
+      /page\.waitForFunction signal must be an AbortSignal/,
+    );
+    await assert.rejects(
+      () => page.waitForFunction("document.readyState", { timeout: 60 }),
+      /string expression does not accept an argument/,
+    );
+  });
+});
+
+test("Page.waitForFunction accepts 2-arg options for zero-arg callbacks while preserving predicate objects", async () => {
+  await withFixture(async (fixture) => {
+    const baseCdp = fixture.services.cdp;
+    const sleepCalls = [];
+    const task = taskForRound(fixture, "round-a", {
+      async sleep(ms) {
+        sleepCalls.push(ms);
+        await fixture.services.sleep(ms);
+      },
+      async cdp(method, params, sessionId, timeoutMs) {
+        if (
+          method === "Runtime.evaluate" &&
+          params.expression.includes("__egoWaitForFunction")
+        ) {
+          const value = await runInNewContext(params.expression, {
+            location: { href: "https://example.test/wait" },
+            document: { title: "wait" },
+          });
+          return { result: { type: "object", value } };
+        }
+        return baseCdp(method, params, sessionId, timeoutMs);
+      },
+    });
+    const page = await openTestPage(task, "https://example.test/wait");
+
+    assert.equal(
+      await page.waitForFunction((arg) => arg.timeout === 5000, {
+        timeout: 5000,
+      }),
+      true,
+    );
+    assert.equal(
+      await page.waitForFunction((arg = {}) => arg.extra === true, {
+        timeout: 5000,
+        extra: true,
+      }),
+      true,
+    );
+
+    let polls = 0;
+    const ac = new AbortController();
+    let addCalls = 0;
+    let removeCalls = 0;
+    const origAdd = ac.signal.addEventListener.bind(ac.signal);
+    const origRemove = ac.signal.removeEventListener.bind(ac.signal);
+    ac.signal.addEventListener = (type, listener, opts) => {
+      if (type === "abort") {
+        addCalls += 1;
+        assert.equal(opts?.once, true);
+      }
+      return origAdd(type, listener, opts);
+    };
+    ac.signal.removeEventListener = (type, listener, opts) => {
+      if (type === "abort") removeCalls += 1;
+      return origRemove(type, listener, opts);
+    };
+
+    const pageWithPolls = await openTestPage(task, "https://example.test/poll");
+    const taskPolls = taskForRound(fixture, "round-b", {
+      async sleep(ms) {
+        sleepCalls.push(ms);
+        await fixture.services.sleep(ms);
+      },
+      async cdp(method, params, sessionId, timeoutMs) {
+        if (
+          method === "Runtime.evaluate" &&
+          params.expression.includes("__egoWaitForFunction")
+        ) {
+          polls += 1;
+          return {
+            result: {
+              type: "object",
+              value: {
+                matched: polls >= 3,
+                url: "https://example.test/poll",
+                title: "poll",
+              },
+            },
+          };
+        }
+        return baseCdp(method, params, sessionId, timeoutMs);
+      },
+    });
+    const pollPage = taskPolls.page(pageWithPolls.label);
+    sleepCalls.length = 0;
+    assert.equal(
+      await pollPage.waitForFunction(() => true, {
+        timeout: 500,
+        pollInterval: 17,
+        signal: ac.signal,
+      }),
+      true,
+    );
+    assert.equal(polls, 3);
+    assert.deepEqual(sleepCalls, [17, 17]);
+    assert.equal(addCalls, 5);
+    assert.equal(removeCalls, 5);
+
+    const aborted = new AbortController();
+    aborted.abort(new Error("stop now"));
+    await assert.rejects(
+      () => pollPage.waitForFunction(() => false, { signal: aborted.signal }),
+      /stop now/,
+    );
+
+    const midController = new AbortController();
+    let midPolls = 0;
+    const midTask = taskForRound(fixture, "round-c", {
+      async sleep(ms) {
+        if (midPolls >= 1) {
+          midController.abort(new Error("cancelled mid-wait"));
+        }
+        await fixture.services.sleep(ms);
+      },
+      async cdp(method, params, sessionId, timeoutMs) {
+        if (
+          method === "Runtime.evaluate" &&
+          params.expression.includes("__egoWaitForFunction")
+        ) {
+          midPolls += 1;
+          return {
+            result: {
+              type: "object",
+              value: {
+                matched: false,
+                url: "https://example.test/poll",
+                title: "poll",
+              },
+            },
+          };
+        }
+        return baseCdp(method, params, sessionId, timeoutMs);
+      },
+    });
+    const midPage = midTask.page(pageWithPolls.label);
+    await assert.rejects(
+      () =>
+        midPage.waitForFunction(() => false, undefined, {
+          timeout: 500,
+          pollInterval: 20,
+          signal: midController.signal,
+        }),
+      /cancelled mid-wait/,
+    );
+    assert.equal(page.label, "p1");
   });
 });
 
@@ -1547,7 +1711,10 @@ test("Page.evaluate explains that its callback cannot capture Node variables", a
 
 test("v2 methods reject option fields that are absent from the public schema", async () => {
   await withFixture(async (fixture) => {
-    const task = taskForRound(fixture, "round-a");
+    const task = taskForRound(fixture, "round-a", {
+      async closeTaskSpace() {},
+      async completeTaskSpace() {},
+    });
     await assert.rejects(
       () => task.newPage({ reuse: true }),
       /task\.newPage does not accept arguments/,
@@ -1560,15 +1727,49 @@ test("v2 methods reject option fields that are absent from the public schema", a
       /page\.click received unknown option: trial/,
     );
     await assert.rejects(
-      () => task.finish(),
+      () => task.finish(null),
       /task\.finish options must be an object/,
     );
     await assert.rejects(
       () => task.finish({}),
       /task\.finish requires the keep option/,
     );
+    await assert.rejects(
+      () => task.finish({ keep: undefined }),
+      /task\.finish requires the keep option/,
+    );
     assert.equal(task.close, undefined, "TaskSpace has one terminal API");
+    const defaultReceipt = await task.finish();
+    assert.deepEqual(defaultReceipt, {
+      spaceId: 7,
+      closedSpace: true,
+      keptManagedLabels: [],
+      closedManagedLabels: [page.label],
+      preservedUnmanagedCount: 0,
+    });
   });
+});
+
+test("TaskSpace.finish() with 0 args matches TaskSpace.finish({ keep: [] })", async () => {
+  const zeroArgReceipt = await withFixture(async (fixture) => {
+    const task = taskForRound(fixture, "round-a", {
+      async closeTaskSpace() {},
+      async completeTaskSpace() {},
+    });
+    await openTestPage(task, "https://example.test/a");
+    return task.finish();
+  });
+
+  const explicitReceipt = await withFixture(async (fixture) => {
+    const task = taskForRound(fixture, "round-a", {
+      async closeTaskSpace() {},
+      async completeTaskSpace() {},
+    });
+    await openTestPage(task, "https://example.test/a");
+    return task.finish({ keep: [] });
+  });
+
+  assert.deepEqual(zeroArgReceipt, explicitReceipt);
 });
 
 test("TaskSpace uses spaceId and finishes while keeping every managed Page", async () => {

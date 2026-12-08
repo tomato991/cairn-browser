@@ -21,7 +21,8 @@ export type PublicApiOptionKind =
   | "refTarget"
   | "plainObject"
   | "booleanOrString"
-  | "stringOrObject";
+  | "stringOrObject"
+  | "abortSignal";
 
 export type PublicApiOption = {
   description: string;
@@ -224,13 +225,13 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
   },
   {
     name: "TaskSpace.finish",
-    signature: "await task.finish({ keep })",
+    signature: "await task.finish({ keep? })",
     summary:
-      "Finish the task and return a receipt with retained and closed managed Page labels; an empty list closes the space when no protected tabs remain.",
+      "Finish the task and return a receipt with retained and closed managed Page labels; defaults to { keep: [] }, which closes the space when no protected tabs remain.",
     options: {
       keep: option(
         "pageRetention",
-        'Required Page retention policy: "all" or an array of managed Page labels.',
+        'Page retention policy: "all" or an array of managed Page labels (defaults to []).',
       ),
     },
   },
@@ -748,14 +749,22 @@ export const PUBLIC_API_SCHEMA: readonly PublicApiEntry[] = [
   {
     name: "Page.waitForFunction",
     signature:
-      "await page.waitForFunction(fnOrString, argument?, { timeout?, polling? })",
+      "await page.waitForFunction(fnOrString, argument?, { timeout?, polling?, pollInterval?, signal? })",
     summary:
-      "Wait until a Page function or expression returns a truthy value; resolves to true, not that value, and throws on timeout. Read Page state afterwards with page.evaluate().",
+      "Wait until a Page function or expression returns a truthy value; resolves to true, not that value, and throws on timeout. Zero-arg callbacks also accept options as the second argument. Read Page state afterwards with page.evaluate().",
     options: {
       timeout,
       polling: option(
         "positiveMilliseconds",
         "Polling interval in milliseconds; defaults to 100.",
+      ),
+      pollInterval: option(
+        "positiveMilliseconds",
+        "Alias for polling interval in milliseconds; defaults to 100.",
+      ),
+      signal: option(
+        "abortSignal",
+        "Optional AbortSignal to cancel waiting early.",
       ),
     },
   },
@@ -1486,6 +1495,9 @@ function validateOptionValue(
       valid =
         (typeof value === "string" && value.length > 0) || isPlainObject(value);
       break;
+    case "abortSignal":
+      valid = isAbortSignal(value);
+      break;
   }
   if (!valid) {
     if (specification.kind === "positiveMilliseconds") {
@@ -1549,6 +1561,9 @@ function validateOptionValue(
         `${apiName} ${optionName} must be {current,total} integers or a non-empty string`,
       );
     }
+    if (specification.kind === "abortSignal") {
+      throw new TypeError(`${apiName} ${optionName} must be an AbortSignal`);
+    }
     throw new TypeError(
       `${apiName} ${optionName} must be ${specification.kind}`,
     );
@@ -1562,6 +1577,16 @@ function validateOptionValue(
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isAbortSignal(value: unknown): value is AbortSignal {
+  return (
+    Boolean(value) &&
+    typeof value === "object" &&
+    typeof (value as AbortSignal).aborted === "boolean" &&
+    typeof (value as AbortSignal).addEventListener === "function" &&
+    typeof (value as AbortSignal).removeEventListener === "function"
+  );
 }
 
 function isPoint(value: unknown): boolean {

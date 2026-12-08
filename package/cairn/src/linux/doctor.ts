@@ -51,6 +51,14 @@ import {
 } from "./chrome-version.js";
 
 export type DoctorStatus = "ok" | "warn" | "fail";
+export type DoctorShellMode = "native" | "chrome";
+export type ShellRuntimeResolution = {
+  mode: DoctorShellMode;
+  detected: boolean;
+  shell: NativeShellPaths | null;
+  explicit?: string;
+  gtkFlag: string;
+};
 export type DoctorCheck = {
   name: string;
   status: DoctorStatus;
@@ -66,6 +74,7 @@ export type DoctorReport = {
   hostProtocol: string;
   status: DoctorStatus;
   strict: boolean;
+  shellMode: DoctorShellMode;
   summary: DoctorSummary;
   checks: DoctorCheck[];
 };
@@ -890,15 +899,15 @@ function checkBotInterstitialEscalation(): DoctorCheck {
   };
 }
 
-export function checkShellRuntime(
+export function resolveShellRuntime(
   env: NodeJS.ProcessEnv = process.env,
   findShell: () => NativeShellPaths | null = () => findNativeShell(env),
-): DoctorCheck {
+): ShellRuntimeResolution {
   const shell = findShell();
   const gtkFlag = detectGtkFlag();
-  const explicit = (env.CAIRN_SHELL ?? env.EGO_SHELL)?.trim();
+  const explicit = (env.CAIRN_SHELL ?? env.EGO_SHELL)?.trim() || undefined;
   const normalizedExplicit = explicit?.toLowerCase();
-  const effectiveMode =
+  const mode: DoctorShellMode =
     normalizedExplicit === "chrome" || normalizedExplicit === "native"
       ? normalizedExplicit
       : resolveHeadless(env)
@@ -906,17 +915,34 @@ export function checkShellRuntime(
         : shell
           ? "native"
           : "chrome";
+  return {
+    mode,
+    detected: shell !== null,
+    shell,
+    ...(explicit ? { explicit } : {}),
+    gtkFlag,
+  };
+}
+
+export function checkShellRuntime(
+  env: NodeJS.ProcessEnv = process.env,
+  findShell: () => NativeShellPaths | null = () => findNativeShell(env),
+): DoctorCheck {
+  const { mode, shell, explicit, gtkFlag } = resolveShellRuntime(
+    env,
+    findShell,
+  );
   if (shell) {
     return {
       name: "shell-runtime",
       status: "ok",
-      detail: `cairn-shell detected (${shell.binary}, app=${shell.appDir}, mode=${effectiveMode}${explicit ? ` via CAIRN_SHELL=${explicit}` : ""}, ${gtkFlag})`,
+      detail: `cairn-shell detected (${shell.binary}, app=${shell.appDir}, mode=${mode}${explicit ? ` via CAIRN_SHELL=${explicit}` : ""}, ${gtkFlag})`,
     };
   }
   return {
     name: "shell-runtime",
     status: "ok",
-    detail: `cairn-shell not detected; falling back to Chrome (mode=${effectiveMode}${explicit ? ` via CAIRN_SHELL=${explicit}` : ""}, ${gtkFlag})`,
+    detail: `cairn-shell not detected; falling back to Chrome (mode=${mode}${explicit ? ` via CAIRN_SHELL=${explicit}` : ""}, ${gtkFlag})`,
   };
 }
 
@@ -1075,7 +1101,7 @@ export async function collectDoctorChecks(
     host.running ? "ok" : "warn",
     host.running
       ? `Linux host running${host.instanceId ? ` (${host.instanceId})` : ""}`
-      : "Linux host not running (starts on demand)",
+      : "Linux host not running (benign before first launch; host starts automatically on demand)",
   );
 
   push(
@@ -1117,9 +1143,18 @@ export async function collectDoctorChecks(
   return checks;
 }
 
+function deriveShellModeFromChecks(checks: DoctorCheck[]): DoctorShellMode {
+  const shellCheck = checks.find((check) => check.name === "shell-runtime");
+  const matched = shellCheck?.detail.match(/\bmode=(native|chrome)\b/);
+  return matched?.[1] === "native" ? "native" : "chrome";
+}
+
 export function summarizeDoctor(
   checks: DoctorCheck[],
-  { strict = false }: { strict?: boolean } = {},
+  {
+    strict = false,
+    shellMode,
+  }: { strict?: boolean; shellMode?: DoctorShellMode } = {},
 ): DoctorReport {
   const effective = checks.map((check) =>
     strict && check.status === "warn"
@@ -1138,6 +1173,7 @@ export function summarizeDoctor(
     hostProtocol: HOST_VERSION,
     status,
     strict,
+    shellMode: shellMode ?? deriveShellModeFromChecks(checks),
     summary,
     checks: effective,
   };

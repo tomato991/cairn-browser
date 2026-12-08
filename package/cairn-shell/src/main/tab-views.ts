@@ -2,7 +2,15 @@ import { randomUUID } from "node:crypto";
 import { session, WebContentsView, type WebContents } from "electron";
 import { attachPageContextMenu } from "./context-menu.js";
 import type { DownloadsManager } from "./downloads-bridge.js";
-import type { ShellPersistence } from "./persistence.js";
+import {
+  isPersistableIsolation,
+  sanitizeSessionSnapshot,
+  sanitizeSessionUrl,
+  type SessionSnapshot,
+  type SessionTabRecord,
+  type SessionWindowRecord,
+  type ShellPersistence,
+} from "./persistence.js";
 import { installSessionSecurity } from "./security.js";
 import * as T from "./types.js";
 import type { WindowManager } from "./window-manager.js";
@@ -10,7 +18,7 @@ import type { WindowManager } from "./window-manager.js";
 export interface SpaceRecord { spaceId: string; name: string; isolation: T.IsolationMode; profileId?: string; status: T.SpaceStatus; reason?: string; }
 export interface TabRecord {
   tabId: string; correlationId: string; targetId?: string; spaceId: string; windowId: number; partition: string;
-  view: WebContentsView; title: string; url: string; favicon?: string; loading: boolean;
+  view: WebContentsView | null; discarded: boolean; pendingUrl?: string; title: string; url: string; favicon?: string; loading: boolean;
   canGoBack: boolean; canGoForward: boolean; audible: boolean; muted: boolean; zoomFactor: number;
 }
 export interface OpenTabOptions {
@@ -20,10 +28,12 @@ export interface OpenTabOptions {
 export interface TabManagerOptions {
   windowManager: WindowManager; persistence: ShellPersistence; downloads: DownloadsManager;
   getHomeUrl: () => string; getUserAgent: () => string; emitState: () => void; emitEvent: (event: string, data: unknown) => void;
+  sessionPersistenceEnabled?: boolean;
 }
 
 const OVERLAY_ROUTES: Record<string, T.OverlayKind> = { bookmarks: "bookmarks", history: "history", downloads: "downloads" };
 const EMPTY_FIND: T.FindState = { active: false, text: "", activeMatchOrdinal: 0, matches: 0 };
+const SESSION_SAVE_DEBOUNCE_MS = 750;
 
 export class TabViewManager {
   private readonly opts: TabManagerOptions;
@@ -37,6 +47,10 @@ export class TabViewManager {
   private readonly overlayByWindow = new Map<number, { kind: T.OverlayKind; anchor?: T.OverlayAnchor }>();
   private readonly findStateByWindow = new Map<number, T.FindState>();
   private readonly configuredSessions = new WeakSet<Electron.Session>();
+  private readonly sessionPersistenceEnabled: boolean;
+  private quitting = false;
+  private restoringSession = false;
+  private sessionSaveTimer: ReturnType<typeof setTimeout> | null = null;
   private activeSpaceId = "default";
   private activeTabId: string | null = null;
 
@@ -63,6 +77,7 @@ export class TabViewManager {
 
   constructor(opts: TabManagerOptions) {
     this.opts = opts;
+    this.sessionPersistenceEnabled = opts.sessionPersistenceEnabled ?? true;
     this.spaces.set("default", { spaceId: "default", name: "Default", isolation: "shared", status: "idle" });
   }
 
@@ -180,6 +195,45 @@ export class TabViewManager {
     return undefined;
   }
 
+  private ensureConfiguredSession(partition: string): Electron.Session {
+    const sess = session.fromPartition(partition);
+    if (!this.configuredSessions.has(sess)) {
+      this.configuredSessions.add(sess);
+      installSessionSecurity(sess);
+      sess.setUserAgent(this.opts.getUserAgent());
+      this.opts.downloads.attachToSession(sess, (wcId) => {
+        const ownerId = this.webContentsToTabId.get(wcId);
+        return (ownerId ? this.tabs.get(ownerId)?.spaceId : undefined) ?? this.activeSpaceId ?? "default";
+      });
+    }
+    return sess;
+  }
+
+  private ensureTabView(record: TabRecord, overrideUrl?: string): WebContentsView {
+    if (record.view) {
+      if (overrideUrl !== undefined) {
+        record.url = overrideUrl;
+        record.loading = true;
+        void record.view.webContents.loadURL(overrideUrl).catch(() => {});
+      }
+      return record.view;
+    }
+    this.ensureConfiguredSession(record.partition);
+    const view = new WebContentsView({ webPreferences: { partition: record.partition, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true } });
+    const targetUrl = overrideUrl ?? record.pendingUrl ?? record.url;
+    record.view = view;
+    record.discarded = false;
+    record.pendingUrl = undefined;
+    record.url = targetUrl;
+    record.loading = true;
+    this.webContentsToTabId.set(view.webContents.id, record.tabId);
+    this.wireWebContents(record, view);
+    if (record.muted) view.webContents.setAudioMuted(true);
+    if (record.zoomFactor !== 1) view.webContents.setZoomFactor(record.zoomFactor);
+    void view.webContents.loadURL(targetUrl).catch(() => {});
+    return view;
+  }
+
   openTab(urlOrOpts: string | OpenTabOptions, extra?: Omit<OpenTabOptions, "url">): TabRecord {
     const opts: OpenTabOptions = typeof urlOrOpts === "string" ? { ...extra, url: urlOrOpts } : urlOrOpts;
     const space = this.ensureSpace(opts.spaceId?.trim() || this.getActiveSpaceId(opts.windowId) || "default", { name: opts.spaceName, isolation: opts.isolation, profileId: opts.profileId });
@@ -193,32 +247,24 @@ export class TabViewManager {
     const correlationId = randomUUID();
     const partition = T.resolvePartition(space.spaceId, opts.isolation ?? space.isolation, opts.profileId ?? space.profileId);
 
-    const sess = session.fromPartition(partition);
-    if (!this.configuredSessions.has(sess)) {
-      this.configuredSessions.add(sess);
-      installSessionSecurity(sess);
-      sess.setUserAgent(this.opts.getUserAgent());
-      this.opts.downloads.attachToSession(sess, (wcId) => {
-        const ownerId = this.webContentsToTabId.get(wcId);
-        return (ownerId ? this.tabs.get(ownerId)?.spaceId : undefined) ?? this.activeSpaceId ?? "default";
-      });
-    }
+    this.ensureConfiguredSession(partition);
 
     const view = new WebContentsView({ webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true } });
     const startUrl = opts.correlationOnly
       ? `about:blank${T.CORRELATION_HASH_PREFIX}${correlationId}`
       : opts.url ? T.normalizeNavigationInput(opts.url, this.opts.getHomeUrl()) : this.opts.getHomeUrl();
     const record: TabRecord = {
-      tabId, correlationId, spaceId: space.spaceId, windowId: managedWin.windowId, partition, view,
+      tabId, correlationId, spaceId: space.spaceId, windowId: managedWin.windowId, partition, view, discarded: false,
       title: "New Tab", url: startUrl, loading: true, canGoBack: false, canGoForward: false, audible: false, muted: false, zoomFactor: 1,
     };
     this.tabs.set(tabId, record);
     this.tabOrder.push(tabId);
     this.webContentsToTabId.set(view.webContents.id, tabId);
-    this.wireWebContents(record);
+    this.wireWebContents(record, view);
     if (opts.activate !== false) this.activateTabInternal(tabId, false);
     else this.opts.emitState();
     void view.webContents.loadURL(startUrl).catch(() => {});
+    this.scheduleSessionSave();
     return record;
   }
 
@@ -275,7 +321,7 @@ export class TabViewManager {
       this.activeTabId = (activeWin !== null ? this.activeTabByWindow.get(activeWin) : undefined) ?? this.tabOrder[this.tabOrder.length - 1] ?? null;
     }
 
-    this.destroyTabView(tab.view);
+    if (tab.view) this.destroyTabView(tab.view);
     if (byUser) {
       this.opts.emitEvent("tabClosedByUser", { tabId: tab.tabId, targetId: tab.targetId, spaceId: tab.spaceId });
       if (!this.hasTabsInWindow(closedWin)) {
@@ -283,6 +329,7 @@ export class TabViewManager {
         else if (this.tabs.size === 0) this.newTabFromUi(this.opts.getHomeUrl(), this.getActiveSpaceId(closedWin), closedWin);
       }
     }
+    this.scheduleSessionSave();
     this.opts.emitState();
     return { closed: true, remainingTabs: this.tabs.size };
   }
@@ -371,7 +418,7 @@ export class TabViewManager {
     const tab = this.tabs.get(tabId);
     if (!tab) return false;
     tab.muted = !tab.muted;
-    tab.view.webContents.setAudioMuted(tab.muted);
+    if (tab.view && !tab.view.webContents.isDestroyed()) tab.view.webContents.setAudioMuted(tab.muted);
     this.opts.emitState();
     return tab.muted;
   }
@@ -384,7 +431,8 @@ export class TabViewManager {
     const tab = this.getActiveTab(windowId);
     if (!tab) { this.newTabFromUi(url, this.getActiveSpaceId(windowId), windowId); return; }
     tab.url = url; this.opts.emitState();
-    void tab.view.webContents.loadURL(url).catch(() => {});
+    this.ensureTabView(tab, url);
+    this.scheduleSessionSave();
   }
 
   openHome(view?: string, windowId?: number): void {
@@ -393,11 +441,11 @@ export class TabViewManager {
     const targetUrl = view ? `${home}#${encodeURIComponent(view)}` : home;
     const tab = this.getActiveTab(windowId);
     if (!tab) this.newTabFromUi(targetUrl, this.getActiveSpaceId(windowId), windowId);
-    else void tab.view.webContents.loadURL(targetUrl).catch(() => {});
+    else { this.ensureTabView(tab, targetUrl); this.scheduleSessionSave(); }
   }
 
   private getWc(windowId?: number): WebContents | undefined {
-    const wc = this.getActiveTab(windowId)?.view.webContents;
+    const wc = this.getActiveTab(windowId)?.view?.webContents;
     return wc && !wc.isDestroyed() ? wc : undefined;
   }
   goBack(windowId?: number): void { const nh = this.getWc(windowId)?.navigationHistory; if (nh?.canGoBack?.()) nh.goBack(); }
@@ -413,7 +461,8 @@ export class TabViewManager {
     const cur = tab.zoomFactor || 1;
     const next = action === "in" ? Math.min(3, Math.round((cur + 0.1) * 100) / 100) : action === "out" ? Math.max(0.25, Math.round((cur - 0.1) * 100) / 100) : 1;
     tab.zoomFactor = next;
-    tab.view.webContents.setZoomFactor(next);
+    if (tab.view && !tab.view.webContents.isDestroyed()) tab.view.webContents.setZoomFactor(next);
+    this.scheduleSessionSave();
     this.opts.emitState();
     return next;
   }
@@ -421,7 +470,7 @@ export class TabViewManager {
   findInPage(text: string, opts?: T.FindOptions, windowId?: number): void {
     const winId = this.resolveWindowId(windowId);
     const tab = this.getActiveTab(winId);
-    if (!tab || winId === undefined) return;
+    if (!tab || !tab.view || winId === undefined) return;
     if (!text) { this.stopFindInPage(winId); return; }
     const cur = this.findStateByWindow.get(winId) ?? { ...EMPTY_FIND };
     this.findStateByWindow.set(winId, { ...cur, active: true, text });
@@ -470,7 +519,7 @@ export class TabViewManager {
       if (!tab || tab.windowId !== windowId) continue;
       this.tabOrder.splice(i, 1);
       this.deleteTabMaps(tab);
-      this.destroyTabView(tab.view);
+      if (tab.view) this.destroyTabView(tab.view);
       if (notifyHost) this.opts.emitEvent("tabClosedByUser", { tabId: tab.tabId, targetId: tab.targetId, spaceId: tab.spaceId });
     }
     this.activeTabByWindow.delete(windowId);
@@ -486,6 +535,8 @@ export class TabViewManager {
       this.activeTabId = this.tabOrder[this.tabOrder.length - 1] ?? null;
       if (this.activeTabId) this.activateTabInternal(this.activeTabId, false);
     }
+    if (!this.quitting && this.opts.windowManager.getWindowCount() > 0) this.scheduleSessionSave();
+    else if (this.opts.windowManager.getWindowCount() === 0) this.clearSessionSaveTimer();
     this.opts.emitState();
   }
 
@@ -505,8 +556,8 @@ export class TabViewManager {
     }
   }
 
-  private wireWebContents(record: TabRecord): void {
-    const wc = record.view.webContents;
+  private wireWebContents(record: TabRecord, view: WebContentsView): void {
+    const wc = view.webContents;
     let lastHistUrl = ""; let lastHistTitle = "";
     const urlBase = (url: string) => url.split(/[?#]/, 1)[0];
     attachPageContextMenu(wc, {
@@ -543,10 +594,11 @@ export class TabViewManager {
           void this.opts.persistence.appendHistory(record.url, record.title);
         }
       }
+      this.scheduleSessionSave();
       this.opts.emitState();
     };
     const on = wc.on.bind(wc);
-    on("page-title-updated", (_e, title) => { record.title = title || record.title; this.opts.emitState(); });
+    on("page-title-updated", (_e, title) => { record.title = title || record.title; this.scheduleSessionSave(); this.opts.emitState(); });
     on("page-favicon-updated", (_e, favicons) => { if (favicons.length > 0) { record.favicon = favicons[0]; this.opts.emitState(); } });
     on("did-start-loading", () => { record.loading = true; this.opts.emitState(); });
     on("did-stop-loading", () => { record.loading = false; sync(true); });
@@ -566,22 +618,155 @@ export class TabViewManager {
   private activateTabInternal(tabId: string, byUser: boolean): void {
     const tab = this.tabs.get(tabId);
     if (!tab) return;
+    const view = this.ensureTabView(tab);
     this.activeTabByWindow.set(tab.windowId, tab.tabId);
     this.activeSpaceByWindow.set(tab.windowId, tab.spaceId);
     if (tab.windowId === this.opts.windowManager.getActiveWindowId() || byUser || this.activeTabId === null) {
       this.activeTabId = tab.tabId;
       this.activeSpaceId = tab.spaceId;
     }
-    this.opts.windowManager.mountTabView(tab.windowId, tab.view);
+    this.opts.windowManager.mountTabView(tab.windowId, view);
     if (byUser) this.opts.emitEvent("tabActivatedByUser", { tabId: tab.tabId, targetId: tab.targetId, spaceId: tab.spaceId });
+    this.scheduleSessionSave();
     this.opts.emitState();
+  }
+
+  private clearSessionSaveTimer(): void {
+    if (this.sessionSaveTimer) {
+      clearTimeout(this.sessionSaveTimer);
+      this.sessionSaveTimer = null;
+    }
+  }
+
+  scheduleSessionSave(): void {
+    if (!this.sessionPersistenceEnabled || this.quitting || this.restoringSession) return;
+    this.clearSessionSaveTimer();
+    this.sessionSaveTimer = setTimeout(() => {
+      this.sessionSaveTimer = null;
+      if (!this.quitting && !this.restoringSession && this.sessionPersistenceEnabled) {
+        void this.opts.persistence.saveSession(this.buildSessionSnapshot()).catch(() => {});
+      }
+    }, SESSION_SAVE_DEBOUNCE_MS);
+    this.sessionSaveTimer.unref?.();
+  }
+
+  buildSessionSnapshot(): SessionSnapshot {
+    const allWindows = this.opts.windowManager.getAllWindows();
+    const activeWinId = this.opts.windowManager.getActiveWindowId();
+    const windows: SessionWindowRecord[] = [];
+    let activeWindowIndex = 0;
+
+    for (const managedWin of allWindows) {
+      const winActiveTabId = this.activeTabByWindow.get(managedWin.windowId);
+      const keptTabs: SessionTabRecord[] = [];
+      let activeTabIndex = 0;
+      for (const tabId of this.tabOrder) {
+        const t = this.tabs.get(tabId);
+        if (!t || t.windowId !== managedWin.windowId) continue;
+        const space = this.spaces.get(t.spaceId);
+        if (!space || !isPersistableIsolation(space.isolation)) continue;
+        const cleanUrl = sanitizeSessionUrl(t.url);
+        if (!cleanUrl) continue;
+        if (t.tabId === winActiveTabId) activeTabIndex = keptTabs.length;
+        keptTabs.push({
+          url: cleanUrl,
+          title: t.title || "New Tab",
+          spaceId: space.spaceId,
+          spaceName: space.name,
+          isolation: space.isolation,
+          ...(space.profileId ? { profileId: space.profileId } : {}),
+          ...(t.zoomFactor !== 1 ? { zoomFactor: t.zoomFactor } : {}),
+        });
+      }
+      if (keptTabs.length === 0) continue;
+      if (activeTabIndex >= keptTabs.length) activeTabIndex = 0;
+      const rawActiveSpace = this.getActiveSpaceId(managedWin.windowId);
+      const activeSpaceId = keptTabs.some((t) => t.spaceId === rawActiveSpace) ? rawActiveSpace : keptTabs[activeTabIndex].spaceId;
+      const { bounds, maximized } = this.opts.windowManager.getWindowBoundsSnapshot(managedWin.windowId);
+      if (managedWin.windowId === activeWinId) activeWindowIndex = windows.length;
+      windows.push({
+        ...(bounds ? { bounds } : {}),
+        maximized,
+        activeSpaceId,
+        activeTabIndex,
+        tabs: keptTabs,
+      });
+    }
+    return { version: 1, savedAt: Date.now(), activeWindowIndex, windows };
+  }
+
+  restoreSession(snapshot: SessionSnapshot): boolean {
+    const clean = sanitizeSessionSnapshot(snapshot);
+    if (!clean || clean.windows.length === 0) return false;
+    this.restoringSession = true;
+    let activeRestoredWindowId: number | undefined;
+    try {
+      for (let wi = 0; wi < clean.windows.length; wi += 1) {
+        const winData = clean.windows[wi];
+        const managedWin = this.opts.windowManager.createWindow({
+          bounds: winData.bounds,
+          maximized: winData.maximized,
+        });
+        if (wi === clean.activeWindowIndex) activeRestoredWindowId = managedWin.windowId;
+        for (let ti = 0; ti < winData.tabs.length; ti += 1) {
+          const tabData = winData.tabs[ti];
+          if (!isPersistableIsolation(tabData.isolation)) continue;
+          const cleanUrl = sanitizeSessionUrl(tabData.url);
+          if (!cleanUrl) continue;
+          const space = this.ensureSpace(tabData.spaceId, {
+            name: tabData.spaceName,
+            isolation: tabData.isolation,
+            profileId: tabData.profileId,
+          });
+          const partition = T.resolvePartition(space.spaceId, tabData.isolation, tabData.profileId ?? space.profileId);
+          if (partition.startsWith("ephemeral:")) continue;
+          const tabId = randomUUID();
+          const correlationId = randomUUID();
+          const record: TabRecord = {
+            tabId, correlationId, spaceId: space.spaceId, windowId: managedWin.windowId, partition,
+            view: null, discarded: true, pendingUrl: cleanUrl,
+            title: tabData.title || "New Tab", url: cleanUrl, loading: false,
+            canGoBack: false, canGoForward: false, audible: false, muted: false,
+            zoomFactor: tabData.zoomFactor ?? 1,
+          };
+          this.tabs.set(tabId, record);
+          this.tabOrder.push(tabId);
+          // Only materialize the active tab per window at startup; inactive tabs stay lazy.
+          if (ti === winData.activeTabIndex) this.activateTabInternal(tabId, false);
+        }
+        if (this.spaces.has(winData.activeSpaceId)) {
+          this.activeSpaceByWindow.set(managedWin.windowId, winData.activeSpaceId);
+        }
+      }
+      if (activeRestoredWindowId !== undefined) {
+        const activeTabId = this.activeTabByWindow.get(activeRestoredWindowId) ?? null;
+        if (activeTabId) this.activeTabId = activeTabId;
+        this.activeSpaceId = this.activeSpaceByWindow.get(activeRestoredWindowId) ?? this.activeSpaceId;
+        this.opts.windowManager.focusWindow({ windowId: activeRestoredWindowId });
+      }
+    } finally {
+      this.restoringSession = false;
+    }
+    this.opts.emitState();
+    return true;
+  }
+
+  beginQuitAndSaveSession(): Promise<void> {
+    if (this.quitting) return Promise.resolve();
+    this.quitting = true;
+    this.clearSessionSaveTimer();
+    if (!this.sessionPersistenceEnabled || this.opts.windowManager.getWindowCount() === 0) {
+      return Promise.resolve();
+    }
+    return this.opts.persistence.saveSession(this.buildSessionSnapshot()).catch(() => {});
   }
 
   private findTab(tabId?: string, targetId?: string): TabRecord | undefined {
     return (tabId ? this.tabs.get(tabId) : undefined) ?? (targetId && this.targetIdToTabId.get(targetId) ? this.tabs.get(this.targetIdToTabId.get(targetId)!) : undefined);
   }
   private deleteTabMaps(tab: TabRecord): void {
-    this.tabs.delete(tab.tabId); this.webContentsToTabId.delete(tab.view.webContents.id);
+    this.tabs.delete(tab.tabId);
+    if (tab.view) this.webContentsToTabId.delete(tab.view.webContents.id);
     if (tab.targetId) this.targetIdToTabId.delete(tab.targetId);
   }
   private findNeighborTab(windowId: number, spaceId: string | undefined, closedOrderIdx: number): TabRecord | undefined {

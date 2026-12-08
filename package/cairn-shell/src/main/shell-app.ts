@@ -13,6 +13,7 @@ import * as T from "./types.js";
 import { UI_PARTITION, WindowManager } from "./window-manager.js";
 
 const SHELL_VERSION = process.env.CAIRN_VERSION?.trim() || "1.8.0";
+const QUIT_FLUSH_CAP_MS = 500;
 const INTERNAL_UI_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; object-src 'none'";
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8",
@@ -81,6 +82,7 @@ app.userAgentFallback = cleanUserAgent;
 
 let controlServer: ControlServer | null = null;
 let persistence: ShellPersistence | null = null;
+let activeTabManager: TabViewManager | null = null;
 let pendingThemeWrite: Promise<void> = Promise.resolve();
 let isQuitting = false;
 let closingNotified = false;
@@ -135,13 +137,24 @@ async function bootstrap(): Promise<void> {
   const emitEvent = (event: string, data: unknown) => controlServer?.emitEvent(event, data);
   const downloads = new DownloadsManager({ stateDir, opener: { openPath: (p) => shell.openPath(p), showItemInFolder: (p) => shell.showItemInFolder(p) }, onChange: emitState });
 
+  const sockPath = process.env.CAIRN_SHELL_SOCK?.trim();
+  const bootUrl = T.parseBootUrl(process.env.CAIRN_BOOT_URL);
+  const sessionRestoreEnabled = process.env.CAIRN_SESSION_RESTORE !== "0" && !sockPath && !bootUrl;
+
   windowManager = new WindowManager({
     preloadPath: join(appPath, "preload-ui.cjs"), appPath, getInitialTheme: () => resolvedTheme, getState: getShellState,
-    onWindowClosed: (id) => tabManager.handleWindowClosed(id), onWindowStateChanged: emitState,
+    onWindowClosed: (id) => tabManager.handleWindowClosed(id),
+    onWindowClosing: (_id, remainingBeforeClose) => { if (remainingBeforeClose <= 1) void tabManager.beginQuitAndSaveSession(); },
+    onWindowStateChanged: emitState,
+    onWindowBoundsChanged: () => tabManager.scheduleSessionSave(),
     onWindowFocused: (id) => tabManager.handleWindowFocused(id),
     onUiKeyEvent: (input, ev, wc) => tabManager.handleKeyboardShortcut(input, ev, wc),
   });
-  tabManager = new TabViewManager({ windowManager, persistence: store, downloads, getHomeUrl: () => homeUrl, getUserAgent: () => cleanUserAgent, emitState, emitEvent });
+  tabManager = new TabViewManager({
+    windowManager, persistence: store, downloads, getHomeUrl: () => homeUrl, getUserAgent: () => cleanUserAgent,
+    emitState, emitEvent, sessionPersistenceEnabled: sessionRestoreEnabled,
+  });
+  activeTabManager = tabManager;
 
   const applyTheme = (nextChoice: T.ThemeChoice, nextResolved: T.ResolvedTheme, byUser: boolean) => {
     const start = performance.now();
@@ -211,7 +224,6 @@ async function bootstrap(): Promise<void> {
     });
   }
 
-  const sockPath = process.env.CAIRN_SHELL_SOCK?.trim();
   if (sockPath) {
     controlServer = new ControlServer(sockPath, {
       ping: () => ({ ok: true, pid: process.pid, electronVersion: process.versions.electron ?? "", chromeVersion: process.versions.chrome ?? "", protocolVersion: 1 }),
@@ -226,12 +238,17 @@ async function bootstrap(): Promise<void> {
     await controlServer.start();
   }
 
-  const mainWin = windowManager.ensureActiveWindow();
-  const bootUrl = T.parseBootUrl(process.env.CAIRN_BOOT_URL);
   if (bootUrl) {
+    const mainWin = windowManager.ensureActiveWindow();
     tabManager.openTab(bootUrl, { windowId: mainWin.windowId });
-  } else if (!sockPath && mainWin.mountedTabView === null) {
-    tabManager.newTabFromUi(homeUrl, "default", mainWin.windowId);
+  } else if (sockPath) {
+    windowManager.ensureActiveWindow();
+  } else {
+    const savedSession = sessionRestoreEnabled ? store.loadSessionSync() : null;
+    if (!savedSession || !tabManager.restoreSession(savedSession)) {
+      const mainWin = windowManager.ensureActiveWindow();
+      tabManager.newTabFromUi(homeUrl, "default", mainWin.windowId);
+    }
   }
 }
 
@@ -242,9 +259,19 @@ app.on("window-all-closed", () => {
 app.on("before-quit", (event) => {
   if (isQuitting) return;
   event.preventDefault(); isQuitting = true;
+  const sessionFlush = activeTabManager?.beginQuitAndSaveSession() ?? Promise.resolve();
   if (!signalShutdown) notifyHostUserClosing("window-all-closed");
   const flush = pendingCloseFlush ?? Promise.resolve();
-  void flush.then(() => Promise.allSettled([controlServer?.close(), persistence?.flush(), pendingThemeWrite])).finally(() => app.exit(0));
+  const waitAll = flush.then(() => Promise.allSettled([
+    controlServer?.close(),
+    sessionFlush.then(() => persistence?.flush()),
+    pendingThemeWrite,
+  ]));
+  const cap = new Promise<void>((resolveCap) => {
+    const t = setTimeout(resolveCap, QUIT_FLUSH_CAP_MS);
+    t.unref?.();
+  });
+  void Promise.race([waitAll, cap]).finally(() => app.exit(0));
 });
 for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { signalShutdown = true; app.quit(); });
 void bootstrap().catch((err) => { console.error("[cairn-shell] fatal bootstrap error:", err); signalShutdown = true; process.exitCode = 1; app.quit(); });

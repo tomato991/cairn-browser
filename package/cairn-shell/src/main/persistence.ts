@@ -2,12 +2,37 @@ import { existsSync, readFileSync } from "node:fs";
 import { appendFile, mkdir, open, rename } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { isThemeChoice, type BookmarkItem, type HistoryItem, type IsolationMode, type ThemeChoice } from "./types.js";
+import { isThemeChoice, parseBootUrl, resolvePartition, type BookmarkItem, type HistoryItem, type IsolationMode, type ThemeChoice } from "./types.js";
 
 export const HISTORY_MAX_ENTRIES = 2000;
 export const CLOSED_TAB_MAX_ENTRIES = 30;
 const HISTORY_COMPACT_THRESHOLD = HISTORY_MAX_ENTRIES * 1.25;
 const INTERNAL_URL_RE = /^(about:|cairn-ui:\/\/|devtools:\/\/|chrome-devtools:\/\/|data:|javascript:)/i;
+
+export type PersistableIsolation = "shared" | "profile";
+export interface SessionBounds { x: number; y: number; width: number; height: number; }
+export interface SessionTabRecord {
+  url: string;
+  title: string;
+  spaceId: string;
+  spaceName: string;
+  isolation: PersistableIsolation;
+  profileId?: string;
+  zoomFactor?: number;
+}
+export interface SessionWindowRecord {
+  bounds?: SessionBounds;
+  maximized: boolean;
+  activeSpaceId: string;
+  activeTabIndex: number;
+  tabs: SessionTabRecord[];
+}
+export interface SessionSnapshot {
+  version: 1;
+  savedAt: number;
+  activeWindowIndex: number;
+  windows: SessionWindowRecord[];
+}
 
 export interface ClosedTabRecord { url: string; title: string; spaceId: string; isolation: IsolationMode; profileId?: string; closedAt: number; }
 
@@ -17,6 +42,96 @@ export const resolveStateDir = (env: NodeJS.ProcessEnv = process.env): string =>
 };
 export const resolveShellDataDir = (stateDir: string): string => join(resolve(stateDir), "shell");
 export const shouldRecordHistory = (url: string): boolean => { const t = url.trim(); return Boolean(t) && !INTERNAL_URL_RE.test(t); };
+export const isPersistableIsolation = (isolation: unknown): isolation is PersistableIsolation =>
+  isolation === "shared" || isolation === "profile";
+
+export function sanitizeSessionUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const parsed = parseBootUrl(raw);
+  if (!parsed || !shouldRecordHistory(parsed)) return null;
+  return parsed;
+}
+
+function sanitizeSessionBounds(raw: unknown): SessionBounds | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  if (
+    typeof r.x !== "number" || !Number.isFinite(r.x) ||
+    typeof r.y !== "number" || !Number.isFinite(r.y) ||
+    typeof r.width !== "number" || !Number.isFinite(r.width) ||
+    typeof r.height !== "number" || !Number.isFinite(r.height)
+  ) return undefined;
+  const width = Math.round(r.width);
+  const height = Math.round(r.height);
+  if (width < 200 || height < 200) return undefined;
+  return { x: Math.round(r.x), y: Math.round(r.y), width, height };
+}
+
+export function sanitizeSessionSnapshot(raw: unknown): SessionSnapshot | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  if (obj.version !== 1 || !Array.isArray(obj.windows)) return null;
+  const rawActiveWinIdx = typeof obj.activeWindowIndex === "number" && Number.isInteger(obj.activeWindowIndex) ? obj.activeWindowIndex : 0;
+  const windows: SessionWindowRecord[] = [];
+  let activeWindowIndex = 0;
+  let matchedActiveWindow = false;
+
+  for (let wi = 0; wi < obj.windows.length; wi += 1) {
+    const winRaw = obj.windows[wi];
+    if (!winRaw || typeof winRaw !== "object") continue;
+    const winObj = winRaw as Record<string, unknown>;
+    if (!Array.isArray(winObj.tabs)) continue;
+    const rawActiveTabIdx = typeof winObj.activeTabIndex === "number" && Number.isInteger(winObj.activeTabIndex) ? winObj.activeTabIndex : 0;
+    const tabs: SessionTabRecord[] = [];
+    let activeTabIndex = 0;
+    let matchedActiveTab = false;
+
+    for (let ti = 0; ti < winObj.tabs.length; ti += 1) {
+      const tabRaw = winObj.tabs[ti];
+      if (!tabRaw || typeof tabRaw !== "object") continue;
+      const t = tabRaw as Record<string, unknown>;
+      // INVARIANT: Fail-closed allowlist; ephemeral tabs/spaces are never persisted or restored.
+      if (!isPersistableIsolation(t.isolation)) continue;
+      const cleanUrl = sanitizeSessionUrl(t.url);
+      if (!cleanUrl) continue;
+      const spaceId = typeof t.spaceId === "string" ? t.spaceId.trim() : "";
+      if (!spaceId) continue;
+      const profileId = t.isolation === "profile" && typeof t.profileId === "string" && t.profileId.trim() ? t.profileId.trim() : undefined;
+      if (resolvePartition(spaceId, t.isolation, profileId).startsWith("ephemeral:")) continue;
+      const spaceName = typeof t.spaceName === "string" && t.spaceName.trim()
+        ? t.spaceName.trim()
+        : (spaceId === "default" ? "Default" : spaceId);
+      const title = typeof t.title === "string" && t.title.trim() ? t.title.trim() : "New Tab";
+      const zoomFactor = typeof t.zoomFactor === "number" && Number.isFinite(t.zoomFactor) && t.zoomFactor >= 0.25 && t.zoomFactor <= 3
+        ? t.zoomFactor
+        : undefined;
+      if (ti === rawActiveTabIdx) { activeTabIndex = tabs.length; matchedActiveTab = true; }
+      tabs.push({
+        url: cleanUrl, title, spaceId, spaceName, isolation: t.isolation,
+        ...(profileId ? { profileId } : {}),
+        ...(zoomFactor !== undefined && zoomFactor !== 1 ? { zoomFactor } : {}),
+      });
+    }
+    if (tabs.length === 0) continue;
+    if (!matchedActiveTab) activeTabIndex = Math.min(Math.max(0, rawActiveTabIdx), tabs.length - 1);
+    const rawSpaceId = typeof winObj.activeSpaceId === "string" ? winObj.activeSpaceId.trim() : "";
+    const activeSpaceId = rawSpaceId && tabs.some((t) => t.spaceId === rawSpaceId) ? rawSpaceId : tabs[activeTabIndex].spaceId;
+    if (wi === rawActiveWinIdx) { activeWindowIndex = windows.length; matchedActiveWindow = true; }
+    const bounds = sanitizeSessionBounds(winObj.bounds);
+    windows.push({
+      ...(bounds ? { bounds } : {}),
+      maximized: Boolean(winObj.maximized),
+      activeSpaceId,
+      activeTabIndex,
+      tabs,
+    });
+  }
+  if (!matchedActiveWindow) {
+    activeWindowIndex = windows.length > 0 ? Math.min(Math.max(0, rawActiveWinIdx), windows.length - 1) : 0;
+  }
+  const savedAt = typeof obj.savedAt === "number" && Number.isFinite(obj.savedAt) ? obj.savedAt : Date.now();
+  return { version: 1, savedAt, activeWindowIndex, windows };
+}
 
 export async function atomicWriteFile(filePath: string, content: string, mode = 0o600): Promise<void> {
   await mkdir(dirname(filePath), { recursive: true, mode: 0o700 });
@@ -39,12 +154,14 @@ export async function writeStoredThemeChoice(stateDir: string, mode: ThemeChoice
 }
 
 export class ShellPersistence {
-  readonly stateDir: string; readonly shellDir: string; readonly bookmarksPath: string; readonly historyPath: string;
+  readonly stateDir: string; readonly shellDir: string; readonly bookmarksPath: string; readonly historyPath: string; readonly sessionPath: string;
   private bookmarks: BookmarkItem[] = [];
   private bookmarkUrls = new Set<string>();
   private bookmarksSnapshot: BookmarkItem[] | null = null;
   private bookmarkDirty = false;
   private bookmarkFlush: Promise<void> | null = null;
+  private pendingSession: SessionSnapshot | null = null;
+  private sessionFlush: Promise<void> | null = null;
   private history: HistoryItem[] = [];
   private historyLineCount = 0;
   private needsLeadingNewline = false;
@@ -57,6 +174,7 @@ export class ShellPersistence {
     this.shellDir = resolveShellDataDir(this.stateDir);
     this.bookmarksPath = join(this.shellDir, "bookmarks.json");
     this.historyPath = join(this.shellDir, "history.jsonl");
+    this.sessionPath = join(this.shellDir, "session.json");
     this.loadSync();
   }
 
@@ -110,7 +228,37 @@ export class ShellPersistence {
     return this.bookmarkFlush;
   }
 
-  async flush(): Promise<void> { await Promise.all([this.bookmarkFlush ?? Promise.resolve(), this.historyQueue]); }
+  async flush(): Promise<void> {
+    await Promise.all([this.bookmarkFlush ?? Promise.resolve(), this.sessionFlush ?? Promise.resolve(), this.historyQueue]);
+  }
+
+  loadSessionSync(): SessionSnapshot | null {
+    try {
+      if (!existsSync(this.sessionPath)) return null;
+      const parsed = JSON.parse(readFileSync(this.sessionPath, "utf8")) as unknown;
+      const sanitized = sanitizeSessionSnapshot(parsed);
+      return sanitized && sanitized.windows.length > 0 ? sanitized : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async saveSession(snapshot: SessionSnapshot): Promise<void> {
+    const sanitized = sanitizeSessionSnapshot(snapshot);
+    if (!sanitized) return;
+    this.pendingSession = sanitized;
+    if (!this.sessionFlush) {
+      this.sessionFlush = (async () => {
+        await Promise.resolve();
+        while (this.pendingSession) {
+          const next = this.pendingSession;
+          this.pendingSession = null;
+          await atomicWriteFile(this.sessionPath, `${JSON.stringify(next, null, 2)}\n`, 0o600);
+        }
+      })().finally(() => { this.sessionFlush = null; });
+    }
+    return this.sessionFlush;
+  }
 
   getBookmarks(): BookmarkItem[] {
     return (this.bookmarksSnapshot ??= Object.freeze(this.bookmarks.map((x) => Object.freeze({ ...x }))) as BookmarkItem[]);

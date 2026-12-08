@@ -110,6 +110,26 @@
     .mini-btn { height: 28px; padding: 0 10px; border: 1px solid var(--shell-border); border-radius: 7px; background: var(--shell-elevated); color: var(--shell-text); font: 500 12.5px/1 var(--shell-font-ui); cursor: pointer; }
     .mini-btn:hover { background: var(--shell-hover); border-color: var(--shell-accent); }
 
+    .panel-omnibox { top: 4px; left: 10px; width: 640px; padding: 6px; }
+    .omnibox-list { display: flex; flex-direction: column; gap: 3px; max-height: 360px; overflow-y: auto; }
+    .omnibox-row {
+      display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 7px 10px;
+      border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--shell-text);
+      text-align: left; cursor: pointer;
+      transition: background-color var(--shell-dur) var(--shell-ease), border-color var(--shell-dur) var(--shell-ease);
+    }
+    .omnibox-row:hover { background: var(--shell-elevated); }
+    .omnibox-row[aria-selected="true"] { background: var(--shell-accent-soft); border-color: color-mix(in srgb, var(--shell-accent) 42%, transparent); }
+    .omnibox-row-icon { width: 16px; height: 16px; color: var(--shell-muted); flex: none; }
+    .omnibox-row-icon[data-bookmarked="true"] { color: var(--shell-warn); }
+    .omnibox-row[aria-selected="true"] .omnibox-row-icon:not([data-bookmarked="true"]) { color: var(--shell-text-accent); }
+    .omnibox-row-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+    .omnibox-row-title { font: 500 var(--fs-base)/1.2 var(--shell-font-ui); color: var(--shell-text); }
+    .omnibox-row-url { font: 400 var(--fs-xs)/1.2 var(--shell-font-mono); color: var(--shell-muted); }
+    .omnibox-row-host { max-width: 140px; color: var(--shell-muted); font: 500 var(--fs-xs)/1.2 var(--shell-font-mono); flex: none; }
+    .omnibox-row-badge { padding: 2px 7px; border-radius: 999px; background: var(--shell-accent-soft); color: var(--shell-text-accent); font: 600 var(--fs-xs)/1.1 var(--shell-font-mono); flex: none; }
+    .omnibox-empty { padding: 14px 12px; color: var(--shell-muted); font: 400 var(--fs-sm)/1.35 var(--shell-font-ui); text-align: center; }
+
     .panel-about { position: relative; width: 410px; max-width: calc(100vw - 24px); padding: 22px; align-items: center; text-align: center; gap: 12px; }
     .about-title-row { display: flex; align-items: center; gap: 8px; }
     .about-name { margin: 0; font: 700 23px/1.1 var(--shell-font-ui); letter-spacing: -0.02em; }
