@@ -73,6 +73,8 @@ function clampString(value: string): string {
   return value.length > MAX_STRING_LEN ? value.slice(0, MAX_STRING_LEN) : value;
 }
 
+const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 function sanitizeJsonValue(value: unknown, seen = new WeakSet<object>()): any {
   if (value === null || value === undefined) return null;
   if (typeof value === "number") {
@@ -97,7 +99,16 @@ function sanitizeJsonValue(value: unknown, seen = new WeakSet<object>()): any {
       if (v === undefined || typeof v === "function" || typeof v === "symbol") {
         continue;
       }
-      out[clampString(k)] = sanitizeJsonValue(v, seen);
+      const safeKey = clampString(k);
+      if (DANGEROUS_KEYS.has(safeKey)) {
+        continue;
+      }
+      Object.defineProperty(out, safeKey, {
+        value: sanitizeJsonValue(v, seen),
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
     }
     return out;
   }
@@ -804,10 +815,19 @@ function buildCanvasRectExpression(canvasSelector?: string): string {
     if (x === null || y === null || w === null || h === null || w <= 0 || h <= 0) {
       return { found: true, positiveArea: false };
     }
+    var left = Math.max(0, x);
+    var top = Math.max(0, y);
+    var right = x + w;
+    var bottom = y + h;
+    var visW = right - left;
+    var visH = bottom - top;
+    if (visW <= 0 || visH <= 0) {
+      return { found: true, positiveArea: false };
+    }
     return {
       found: true,
       positiveArea: true,
-      clip: { x: Math.max(0, x), y: Math.max(0, y), width: w, height: h }
+      clip: { x: left, y: top, width: visW, height: visH }
     };
   })(${payloadLiteral})`;
 }

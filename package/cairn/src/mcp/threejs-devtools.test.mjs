@@ -647,3 +647,110 @@ test("threejs_devtools handles __THREE_DEVTOOLS__, non-3D pages, stalled rAF cap
   assert.equal(badCam.isError, true);
   assert.match(badCam.text, /^\[EGO_INVALID_ARGUMENT\]/);
 });
+
+test("threejs_devtools clips scrolled off-screen canvases safely and strips prototype-polluting keys", async () => {
+  // 1. Partially off-screen canvas (left=-100, top=-50, width=300, height=200) -> visible 200x150 at (0,0)
+  const partialCanvas = {
+    tagName: "CANVAS",
+    getBoundingClientRect: () => ({
+      left: -100,
+      top: -50,
+      width: 300,
+      height: 200,
+    }),
+  };
+  const partialSandbox = {
+    window: {},
+    document: {
+      querySelector: () => partialCanvas,
+      querySelectorAll: () => [partialCanvas],
+    },
+    setTimeout,
+    clearTimeout,
+  };
+  const { runtime: partialRt, screenshotCalls: partialShots } =
+    makeRuntimeForSandbox(partialSandbox);
+  const partialRes = await partialRt.call(
+    "threejs_devtools",
+    { action: "capture_frame" },
+    {},
+  );
+  const partialMeta = JSON.parse(partialRes.text);
+  assert.equal(partialMeta.canvasFound, true);
+  assert.deepEqual(partialMeta.clip, { x: 0, y: 0, width: 200, height: 150 });
+  assert.deepEqual(partialShots[0].clip, {
+    x: 0,
+    y: 0,
+    width: 200,
+    height: 150,
+  });
+
+  // 2. Completely off-screen canvas (left=-400, width=300) -> positiveArea: false, no clip
+  const offscreenCanvas = {
+    tagName: "CANVAS",
+    getBoundingClientRect: () => ({
+      left: -400,
+      top: 10,
+      width: 300,
+      height: 200,
+    }),
+  };
+  const offscreenSandbox = {
+    window: {},
+    document: {
+      querySelector: () => offscreenCanvas,
+      querySelectorAll: () => [offscreenCanvas],
+    },
+    setTimeout,
+    clearTimeout,
+  };
+  const { runtime: offscreenRt, screenshotCalls: offscreenShots } =
+    makeRuntimeForSandbox(offscreenSandbox);
+  const offscreenRes = await offscreenRt.call(
+    "threejs_devtools",
+    { action: "capture_frame" },
+    {},
+  );
+  const offscreenMeta = JSON.parse(offscreenRes.text);
+  assert.equal(offscreenMeta.canvasFound, true);
+  assert.equal(offscreenMeta.clip, undefined);
+  assert.equal(offscreenShots[0].clip, undefined);
+
+  // 3. Prototype-pollution guard in sanitizeJsonValue strips __proto__, constructor, prototype
+  const protoNode = {};
+  Object.defineProperty(protoNode, "__proto__", {
+    value: { polluted: true },
+    enumerable: true,
+  });
+  Object.defineProperty(protoNode, "constructor", {
+    value: { evil: true },
+    enumerable: true,
+  });
+  Object.defineProperty(protoNode, "prototype", {
+    value: { bad: true },
+    enumerable: true,
+  });
+  protoNode.safe = "ok";
+
+  const protoSandbox = {
+    window: {
+      __cairnThreeDevTools: {
+        version: "1.0.0",
+        adapter: "cairn-studio",
+        detect: () => protoNode,
+      },
+    },
+    document: { querySelectorAll: () => [] },
+    setTimeout,
+    clearTimeout,
+  };
+  const { runtime: protoRt } = makeRuntimeForSandbox(protoSandbox);
+  const protoRes = parseUntrustedPayload(
+    await protoRt.call("threejs_devtools", { action: "detect" }, {}),
+  );
+  assert.equal(protoRes.safe, "ok");
+  assert.equal(Object.hasOwn(protoRes, "__proto__"), false);
+  assert.equal(Object.hasOwn(protoRes, "constructor"), false);
+  assert.equal(Object.hasOwn(protoRes, "prototype"), false);
+  assert.equal({}.polluted, undefined);
+});
