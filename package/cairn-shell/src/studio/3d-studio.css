@@ -176,6 +176,16 @@ body {
   min-height: 0;
 }
 
+body[data-layout="split-arena"] .studio-workspace,
+.studio-workspace[data-layout="split-arena"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+body[data-layout="split-arena"] .studio-sidebar,
+.studio-workspace[data-layout="split-arena"] .studio-sidebar {
+  display: none;
+}
+
 .studio-sidebar {
   display: flex;
   flex-direction: column;
@@ -366,7 +376,15 @@ body {
   );
 }
 
+.arena-pane-right {
+  background: linear-gradient(180deg, #0b1426 0%, #182642 100%);
+}
+
 .viewport-stage[data-layout="single"] .arena-pane-right {
+  display: none;
+}
+
+[data-layout="split-arena"] .viewport-hud-bottom {
   display: none;
 }
 

@@ -689,3 +689,289 @@ test("3d-studio.js exposes v2 hooks, urban-cyberpunk qaAudit, GLB deploy/battle,
   assert.equal(startOutcome.ok, false);
   assert.equal(api.recorder.getStatus().recording, false);
 });
+
+test("split-arena 640x660 layout collapses sidebars, preserves 1:1 aspect in recorder, and passes battle QA with 0 issues", async () => {
+  await buildShell();
+  const html = await readFile(join(pkgRoot, "dist", "studio", "3d-studio.html"), "utf8");
+  const css = await readFile(join(pkgRoot, "dist", "studio", "3d-studio.css"), "utf8");
+  const studioJs = await readFile(join(pkgRoot, "dist", "studio", "3d-studio.js"), "utf8");
+
+  assert.match(css, /\[data-layout="split-arena"\][\s\S]*\.studio-sidebar[\s\S]*display:\s*none/);
+  assert.ok(html.includes('id="studio-workspace"'));
+  assert.ok(html.includes("Blender GLB · 0.0s"));
+
+  const makeEl = (tagName = "div") => ({
+    tagName: tagName.toUpperCase(),
+    className: "",
+    value: "",
+    checked: false,
+    hidden: false,
+    textContent: "",
+    href: "",
+    download: "",
+    children: [],
+    options: [],
+    style: {},
+    attrs: {},
+    listeners: {},
+    clientWidth: 1280,
+    clientHeight: 720,
+    width: 1280,
+    height: 720,
+    classList: {
+      set: new Set(),
+      toggle(cls, force) {
+        if (force === undefined) {
+          if (this.set.has(cls)) this.set.delete(cls);
+          else this.set.add(cls);
+        } else if (force) this.set.add(cls);
+        else this.set.delete(cls);
+      },
+      add(cls) { this.set.add(cls); },
+      remove(cls) { this.set.delete(cls); },
+    },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return this.attrs[k] ?? null; },
+    addEventListener(type, fn) {
+      if (!this.listeners[type]) this.listeners[type] = [];
+      this.listeners[type].push(fn);
+    },
+    append(...items) {
+      for (const item of items) {
+        this.children.push(item);
+        if (item.tagName === "OPTION") this.options.push(item);
+      }
+    },
+    appendChild(item) { this.append(item); return item; },
+    click() {},
+  });
+
+  const makeGlStub = () => ({
+    VERTEX_SHADER: 0x8b31,
+    FRAGMENT_SHADER: 0x8b30,
+    COMPILE_STATUS: 0x8b81,
+    LINK_STATUS: 0x8b82,
+    ARRAY_BUFFER: 0x8892,
+    ELEMENT_ARRAY_BUFFER: 0x8893,
+    STATIC_DRAW: 0x88e4,
+    FLOAT: 0x1406,
+    UNSIGNED_INT: 0x1405,
+    COLOR_BUFFER_BIT: 0x4000,
+    DEPTH_BUFFER_BIT: 0x0100,
+    DEPTH_TEST: 0x0b71,
+    BLEND: 0x0be2,
+    SRC_ALPHA: 0x0302,
+    ONE_MINUS_SRC_ALPHA: 0x0303,
+    POLYGON_OFFSET_FILL: 0x8037,
+    TRIANGLES: 0x0004,
+    LINES: 0x0001,
+    RENDERER: 0x1f01,
+    getExtension: () => ({ UNMASKED_RENDERER_WEBGL: 0x9246 }),
+    getParameter: () => "Mock WebGL2 GPU",
+    createShader: () => ({}),
+    shaderSource() {},
+    compileShader() {},
+    getShaderParameter: () => true,
+    getShaderInfoLog: () => "",
+    deleteShader() {},
+    createProgram: () => ({}),
+    attachShader() {},
+    linkProgram() {},
+    getProgramParameter: () => true,
+    getProgramInfoLog: () => "",
+    deleteProgram() {},
+    getUniformLocation: (_p, name) => ({ name }),
+    createVertexArray: () => ({}),
+    bindVertexArray() {},
+    deleteVertexArray() {},
+    createBuffer: () => ({}),
+    bindBuffer() {},
+    bufferData() {},
+    enableVertexAttribArray() {},
+    vertexAttribPointer() {},
+    viewport() {},
+    clearColor() {},
+    clear() {},
+    enable() {},
+    disable() {},
+    depthMask() {},
+    blendFunc() {},
+    polygonOffset() {},
+    useProgram() {},
+    uniformMatrix4fv() {},
+    uniformMatrix3fv() {},
+    uniform4f() {},
+    uniform3fv() {},
+    uniform1f() {},
+    uniform1i() {},
+    uniform1fv() {},
+    uniform1iv() {},
+    drawElements() {},
+    drawArrays() {},
+  });
+
+  const els = new Map();
+  for (const id of [
+    "studio-workspace", "viewport-stage", "studio-viewport", "arena-preview-viewport", "webgl-fallback",
+    "renderer-badge", "scene-tree-list", "node-count-pill",
+    "stat-calls", "stat-tris", "stat-draws", "stat-viewport",
+    "mat-target-select", "mat-target-badge", "mat-color", "mat-emissive",
+    "mat-metalness", "mat-metalness-val", "mat-roughness", "mat-roughness-val",
+    "mat-opacity", "mat-opacity-val", "mat-wireframe", "mat-visible",
+    "light-target-select", "light-target-badge", "light-color", "light-intensity", "light-intensity-val",
+    "light-cast-shadow", "cam-fov", "cam-fov-val", "cam-pos-readout", "cam-look-readout",
+    "preset-iso", "preset-front", "preset-top", "btn-reset-cam", "btn-grid", "btn-wireframe",
+    "btn-export-glb", "btn-export-obj", "btn-export-stl",
+    "btn-split-arena", "select-scene-preset", "input-import-glb", "btn-import-glb",
+    "btn-deploy-battle", "btn-record-studio", "studio-status-badge", "studio-recording-download",
+    "arena-left-timer", "arena-right-timer", "arena-glb-telemetry",
+  ]) {
+    const tag = id.includes("viewport") && id !== "viewport-stage" ? "canvas" : "div";
+    els.set(id, makeEl(tag));
+  }
+  const bodyEl = makeEl("body");
+  els.get("viewport-stage").setAttribute("data-layout", "single");
+  els.get("studio-viewport").getContext = (type) => (type === "webgl2" ? makeGlStub() : null);
+  els.get("arena-preview-viewport").getContext = (type) => (type === "webgl2" ? makeGlStub() : null);
+
+  // Simulate CSS collapsing sidebars on split-arena -> both panes become ~639x660
+  const origSetAttr = els.get("viewport-stage").setAttribute.bind(els.get("viewport-stage"));
+  els.get("viewport-stage").setAttribute = (k, v) => {
+    origSetAttr(k, v);
+    if (k === "data-layout" && v === "split-arena") {
+      els.get("studio-viewport").clientWidth = 639;
+      els.get("studio-viewport").clientHeight = 660;
+      els.get("arena-preview-viewport").clientWidth = 639;
+      els.get("arena-preview-viewport").clientHeight = 660;
+    }
+  };
+
+  const drawCalls2d = [];
+  const fake2dCtx = {
+    fillStyle: "#000",
+    font: "",
+    fillRect() {},
+    fillText() {},
+    drawImage(...args) { drawCalls2d.push(args); },
+    getImageData(_x, _y, w, h) {
+      const buf = new Uint8ClampedArray(w * h * 4);
+      for (let i = 0; i < w * h; i += 1) {
+        buf[i * 4] = 80;
+        buf[i * 4 + 1] = 110;
+        buf[i * 4 + 2] = 140;
+        buf[i * 4 + 3] = 255;
+      }
+      return { data: buf };
+    },
+  };
+
+  class FakeMediaRecorder {
+    static isTypeSupported() { return true; }
+    constructor(_stream, opts) {
+      this.mimeType = opts?.mimeType || "video/webm";
+      this.state = "inactive";
+      this.ondataavailable = null;
+      this.onstop = null;
+    }
+    start() {
+      this.state = "recording";
+      this.ondataavailable?.({ data: new FakeBlob([new Uint8Array(512)], { type: this.mimeType }) });
+    }
+    stop() {
+      this.state = "inactive";
+      this.onstop?.();
+    }
+  }
+
+  class FakeBlob {
+    constructor(parts, opts = {}) {
+      this.type = opts.type || "application/octet-stream";
+      this._buf = parts[0] instanceof Uint8Array ? parts[0] : new Uint8Array(64);
+      this.size = this._buf.byteLength;
+    }
+    async arrayBuffer() { return this._buf.buffer; }
+  }
+
+  const windowObj = { devicePixelRatio: 1, addEventListener() {} };
+  vm.runInNewContext(studioJs, {
+    window: windowObj,
+    document: {
+      body: bodyEl,
+      getElementById: (id) => els.get(id) ?? null,
+      createElement: (tag) => {
+        const el = makeEl(tag);
+        if (tag === "canvas") {
+          el.getContext = (type) => (type === "2d" ? fake2dCtx : null);
+          el.captureStream = () => ({ getVideoTracks: () => [{ kind: "video", stop() {} }] });
+        }
+        return el;
+      },
+    },
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+    MediaRecorder: FakeMediaRecorder,
+    MediaStream: class {
+      constructor(tracks) { this._tracks = tracks; }
+      getTracks() { return this._tracks; }
+    },
+    Blob: FakeBlob,
+    URL: { createObjectURL: () => "blob:mock", revokeObjectURL() {} },
+    TextEncoder,
+    TextDecoder,
+    atob: (s) => Buffer.from(s, "base64").toString("binary"),
+    btoa: (s) => Buffer.from(s, "binary").toString("base64"),
+    Uint8Array,
+    Uint8ClampedArray,
+    Float32Array,
+    Int32Array,
+    Uint32Array,
+    DataView,
+    Buffer,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+  });
+
+  const api = windowObj.__cairnThreeDevTools;
+  api.studioAction({ studioOp: "set_layout", layout: "split-arena" });
+  assert.equal(bodyEl.getAttribute("data-layout"), "split-arena");
+  assert.equal(els.get("studio-workspace").getAttribute("data-layout"), "split-arena");
+  assert.equal(els.get("viewport-stage").getAttribute("data-layout"), "split-arena");
+  assert.equal(els.get("studio-viewport").width, 639);
+  assert.equal(els.get("arena-preview-viewport").width, 639);
+
+  api.studioAction({ studioOp: "load_scene_preset", preset: "urban-cyberpunk" });
+  const qaScene = api.qaAudit();
+  assert.equal(qaScene.passed, true);
+  assert.equal(qaScene.issues.length, 0, `Unexpected urban-cyberpunk issues: ${JSON.stringify(qaScene.issues)}`);
+
+  const loadRes = api.studioAction({
+    studioOp: "load_glb_base64",
+    glbBase64: Buffer.from(makeFakeGlbHierarchy()).toString("base64"),
+    label: "mecha_raijin.glb",
+    elapsedSec: 3.1,
+  });
+  assert.equal(loadRes.ok, true);
+  assert.equal(els.get("arena-right-timer").textContent, "Blender GLB · 3.1s");
+
+  api.studioAction({ studioOp: "deploy_battle" });
+  for (const t of [0.8, 2.0, 3.5, 5.5]) {
+    api.studioAction({ studioOp: "seek_timeline", timeSec: t });
+    const qaT = api.qaAudit();
+    assert.equal(qaT.passed, true, `Failed QA at t=${t}: ${JSON.stringify(qaT.issues)}`);
+    assert.equal(qaT.issues.length, 0, `Unexpected QA warnings/errors at t=${t}: ${JSON.stringify(qaT.issues)}`);
+  }
+
+  // Verify recorder drawImage preserves exact 1:1 aspect ratio
+  drawCalls2d.length = 0;
+  const rec = await api.recorder.recordTimeline({ durationMs: 260, fps: 30, includeAudio: false });
+  assert.equal(rec.ok, true);
+  const compCalls = drawCalls2d.filter((args) => args.length === 9);
+  assert.ok(compCalls.length >= 2, "Expected 9-arg aspect-preserving drawImage calls in split-arena");
+  for (const [_src, _sx, _sy, sw, sh, _dx, _dy, dw, dh] of compCalls) {
+    const srcRatio = sw / sh;
+    const dstRatio = dw / dh;
+    assert.ok(Math.abs(srcRatio - dstRatio) < 1e-3, `Aspect ratio distorted: src=${srcRatio} dst=${dstRatio}`);
+  }
+});
