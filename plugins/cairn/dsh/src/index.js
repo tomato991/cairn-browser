@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const SKILL_URL = new URL("../../skills/ego-browser/SKILL.md", import.meta.url);
+const SKILL_URL = new URL("../../skills/cairn-browser/SKILL.md", import.meta.url);
 const SKILL_PATH = fileURLToPath(SKILL_URL);
 const SKILL_DIRECTORY = dirname(SKILL_PATH);
 const INVOCATION = Object.freeze({

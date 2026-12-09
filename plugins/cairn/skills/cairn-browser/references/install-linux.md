@@ -3,7 +3,7 @@
 From a clone of this repository, with Node.js 22+ and Chrome or Chromium installed:
 
 ```sh
-sh skills/ego-browser/scripts/install-linux.sh
+sh skills/cairn-browser/scripts/install-linux.sh
 cairn skill
 cairn status
 cairn nodejs <<'EOF_JS'
@@ -15,16 +15,13 @@ EOF_JS
 ```
 
 The installer requires Node.js 22+ (from `PATH`, `~/.local/node22/bin/node`, or
-`CAIRN_NODE_BIN`/`EGO_NODE_BIN`) and a Chrome/Chromium binary (`google-chrome`,
-`chromium`, or `CAIRN_CHROME_BIN`/`EGO_CHROME_BIN`). It builds this checkout
+`CAIRN_NODE_BIN`) and a Chrome/Chromium binary (`google-chrome`,
+`chromium`, or `CAIRN_CHROME_BIN`). It builds this checkout
 when `dist/out/index.js` is missing and writes `~/.local/bin/cairn`, a wrapper
 that pins the Node.js path and supports `-e CODE`, `nodejs`, `skill`, `status`,
-and `stop`. Pass `--with-ego-alias` to also write `~/.local/bin/ego-browser` as
-a shim that forwards to `cairn` (not a symlink); the default install leaves it
-alone. No system security policy is changed. Linux activation happens after
+and `stop`. No system security policy is changed. Linux activation happens after
 `.env` loading and browser discovery; `CAIRN_LINUX=1` enables it explicitly
-(including CI), and `CAIRN_LINUX=0` disables it. Existing native `ego` bindings
-are preserved.
+(including CI), and `CAIRN_LINUX=0` disables it.
 
 `CAIRN_*` is the primary environment prefix. Every `CAIRN_X` is mapped to
 `EGO_X` before configuration is read, and `CAIRN_X` wins when both are set.
@@ -51,7 +48,7 @@ Configuration (process environment or the agent workspace's `.env`):
 | `EGO_CHROME_MAX_VERSION`      | Highest supported Chrome major; default `170`.                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `EGO_CHROME_STRICT_VERSION`   | `1` makes an out-of-range Chrome version abort host startup; by default it only adds an audit warning.                                                                                                                                                                                                                                                                                                                                                |
 | `EGO_LINUX_HEADLESS`          | `1` forces headless; `0` requires `DISPLAY` or `WAYLAND_DISPLAY`. Otherwise a display selects headed mode.                                                                                                                                                                                                                                                                                                                                            |
-| `EGO_LINUX_STATE_DIR`         | Private host directory; default is `$XDG_CACHE_HOME/ego-lite/linux` or `~/.cache/ego-lite/linux`. Use a short path for Unix sockets.                                                                                                                                                                                                                                                                                                                  |
+| `EGO_LINUX_STATE_DIR`         | Private host directory; defaults under `$XDG_CACHE_HOME` or `~/.cache`. Use a short path for Unix sockets.                                                                                                                                                                                                                                                                                                                  |
 | `EGO_BROWSER_STATE_DIR`       | Optional page-label/ref ledger location; defaults to the Linux host's private directory.                                                                                                                                                                                                                                                                                                                                                              |
 | `EGO_CHROME_PROXY`            | `off` sends `--no-proxy-server`; `system` passes no proxy flags and keeps the platform settings; `pac+URL` uses `--proxy-pac-url=URL`; `auto` (or unset) probes the local candidates; any other value is used as `--proxy-server`. Proxy variables win over detection: `https_proxy`/`HTTPS_PROXY`, then `http_proxy`/`HTTP_PROXY`, then `all_proxy`/`ALL_PROXY`. `socks5h://` is rewritten to `socks5://` because Chrome does not accept the former. |
 | `EGO_CHROME_PROXY_CANDIDATES` | Comma-separated `host:port` list tried in order by automatic detection; default `127.0.0.1:7890,127.0.0.1:7899,192.168.0.245:7890`.                                                                                                                                                                                                                                                                                                                   |
@@ -98,8 +95,7 @@ user-owned; `task.close()` disposes its context. Headless handoff and finish
 that retains tabs fail explicitly because there is no user window;
 `task.finish({ keep: [] })` can close an entirely agent-owned task. Use
 `takeOverTaskSpace(task.id)` only when the user has authorized taking back
-control. The Linux host has no native Ego Lite Spaces permission-prompt
-integration. In the non-legacy snapshot modes it covers the main document AX
+control. The Linux host has no native permission-prompt integration. In the non-legacy snapshot modes it covers the main document AX
 tree plus same-process and out-of-process iframe (OOPIF) subtrees, which are
 nested under their `Iframe` owners and recurse through nested frames. Set
 `EGO_SAME_PROCESS_IFRAME=0` or `EGO_OOPIF_SNAPSHOT=0` to disable either kind.
@@ -151,11 +147,9 @@ Stop the host and discard its contexts with:
 cairn stop
 ```
 
-Every command above also accepts the compatible `ego-browser` alias.
-
 ## Debian package (`.deb`), Cairn Native Shell, and bundled Chromium
 
-`sh skills/ego-browser/scripts/build-deb.sh` builds a self-contained `.deb`
+`sh skills/cairn-browser/scripts/build-deb.sh` builds a self-contained `.deb`
 that bundles Node.js 22 (`/opt/cairn/node`) and Cairn Native Shell under
 `/opt/cairn/shell/` (Castlabs Electron runtime at `/opt/cairn/shell/electron`
 plus the `package/cairn-shell` app at `/opt/cairn/shell/app/`), so headed

@@ -1,7 +1,7 @@
 {
   "name": "cairn",
   "version": "2.2.1",
-  "description": "Browser automation with the ego-browser Skill",
+  "description": "Browser automation with the cairn-browser Skill",
   "author": {
     "name": "tomato",
     "email": "tomatofrank99@gmail.com",
@@ -14,19 +14,19 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Cairn",
-    "shortDescription": "Automate user's ego browser",
-    "longDescription": "Control ego lite through the packaged ego-browser Skill while keeping agent browsing isolated from the user's own tabs.",
+    "shortDescription": "Automate Cairn browser",
+    "longDescription": "Control Cairn through the packaged cairn-browser Skill while keeping agent browsing isolated from the user's own tabs.",
     "developerName": "tomato",
-    "websiteURL": "https://lite.ego.app/",
+    "websiteURL": "https://github.com/tomato991/cairn-browser",
     "supportURL": "https://github.com/tomato991/cairn-browser/issues",
-    "privacyPolicyURL": "https://lite.ego.app/privacy",
-    "termsOfServiceURL": "https://lite.ego.app/terms",
+    "privacyPolicyURL": "https://github.com/tomato991/cairn-browser#privacy",
+    "termsOfServiceURL": "https://github.com/tomato991/cairn-browser#terms",
     "category": "Developer Tools",
     "capabilities": ["Interactive", "Read", "Write"],
     "defaultPrompt": [
-      "Use ego-browser to inspect https://example.com and report its title."
+      "Use cairn-browser to inspect https://example.com and report its title."
     ],
-    "composerIcon": "./skills/ego-browser/assets/composer-icon.png",
-    "logo": "./skills/ego-browser/assets/logo.png"
+    "composerIcon": "./skills/cairn-browser/assets/composer-icon.png",
+    "logo": "./skills/cairn-browser/assets/logo.png"
   }
 }

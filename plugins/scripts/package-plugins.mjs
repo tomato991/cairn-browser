@@ -86,7 +86,7 @@ const TARGETS = [
     package: (version) => ({
       pi: {
         skills: ["./skills"],
-        image: `https://raw.githubusercontent.com/tomato991/cairn-browser/v${version}/skills/ego-browser/assets/logo.png`,
+        image: `https://raw.githubusercontent.com/tomato991/cairn-browser/v${version}/skills/cairn-browser/assets/logo.png`,
       },
     }),
   },
