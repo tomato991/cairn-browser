@@ -59,10 +59,48 @@ test("fight_director_validate_manifest passes clean battle manifest and catches 
         last_imax: "missing_still",
         prompt: "Keep <Picture 1> pure clay look with no timecode.",
       },
+      {
+        id: "shot2",
+        first_imax: "kf1_imax",
+        last_imax: "kf1_imax",
+        prompt: "Identical start/end anchors must fail validation 0.0-2.0s.",
+      },
+      {
+        id: "shot3",
+        prompt: "Missing anchors entirely must fail validation 0.0-2.0s.",
+      },
     ],
   });
   assert.equal(bad.ok, false);
   assert.equal(bad.readyForGpu, false);
-  assert.ok(bad.violations.length >= 4);
+  assert.ok(bad.violations.some((v) => v.includes("must be distinct anchors")));
+  assert.ok(bad.violations.some((v) => v.includes("missing required first_imax")));
+  assert.ok(bad.violations.some((v) => v.includes("missing required last_imax")));
+
+  const negatedList = validateFightManifest({
+    imax_stills: [
+      {
+        id: "kf1_imax",
+        prompt:
+          "Transform <Picture 1> into a photorealistic 35mm IMAX live-action film still on wet concrete with zero text, numbers, signage, billboards, swords, or monsters anywhere in frame.",
+      },
+      {
+        id: "kf2_imax",
+        prompt:
+          "Transform <Picture 1> into a photorealistic 35mm IMAX live-action film still with weathered white-titanium armor, obsidian siege rival, storm rain, and without neon signs or billboards.",
+      },
+    ],
+    fl2va_shots: [
+      {
+        id: "shot1",
+        first_imax: "kf1_imax",
+        last_imax: "kf2_imax",
+        prompt:
+          "Screen-left RAIJIN braces shield against Screen-right TITAN missile pods. 28mm steady push-in. 0.0-1.6s rain lashes concrete; 1.6-3.4s steam hisses; 3.4-5.1s lock-on holds.",
+      },
+    ],
+  });
+  assert.equal(negatedList.ok, true);
+  assert.equal(negatedList.score, 10);
   assert.ok(getFightDirectorPlaybook().ok);
 });
