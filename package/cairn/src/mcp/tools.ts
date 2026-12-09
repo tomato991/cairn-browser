@@ -1096,6 +1096,126 @@ export const TOOLS: McpTool[] = [
     },
     annotations: { readOnlyHint: true, destructiveHint: false },
   },
+  {
+    name: "skills_inspect",
+    description:
+      "Inspect discovered Cairn skills, run 5-layer precedence and conflict audits, or compile a token-budgeted skill bundle offline.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: ["list", "audit", "resolve"],
+          description: "Skill governance inspection action.",
+        },
+        roots: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Optional skill root directories to scan instead of default discovery roots.",
+        },
+        policyPath: {
+          type: "string",
+          description: "Optional path to skills-policy.json lockfile.",
+        },
+        layer: {
+          type: "string",
+          enum: [
+            "L0_runtime",
+            "L1_platform",
+            "L2_orchestration",
+            "L3_domain",
+            "L4_project",
+          ],
+          description: "Filter results to a specific taxonomy layer.",
+        },
+        includeInactive: {
+          type: "boolean",
+          description: "Include inactive or superseded skills when listing.",
+        },
+        query: {
+          type: "string",
+          description: "Task prompt or search query for resolve.",
+        },
+        domains: {
+          type: "array",
+          items: { type: "string" },
+          description: "Target domain filters for resolve.",
+        },
+        skills: {
+          type: "array",
+          items: { type: "string" },
+          description: "Explicit skill names to include for resolve.",
+        },
+        maxTokens: {
+          type: "integer",
+          minimum: 64,
+          maximum: 64000,
+          description: "Hard token budget ceiling for resolve (default 4000).",
+        },
+        maxTier: {
+          type: "string",
+          enum: ["T0_index", "T1_contract", "T2_full"],
+          description: "Maximum disclosure tier for resolve (default T2_full).",
+        },
+        overlapThreshold: {
+          type: "number",
+          minimum: 0.1,
+          maximum: 1,
+          description:
+            "Jaccard trigger overlap threshold for audit (default 0.55).",
+        },
+      },
+      required: ["action"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+  },
+  {
+    name: "skills_policy",
+    description:
+      "Manage the persistent Cairn skills policy lockfile (pin, unpin, mute/deactivate, or reactivate skills by name) offline.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: ["pin", "unpin", "disable", "enable"],
+          description: "Policy mutation action for skills-policy.json.",
+        },
+        name: {
+          type: "string",
+          minLength: 1,
+          description: "Target skill name.",
+        },
+        version: {
+          type: "string",
+          description: "Pinned skill version constraint for pin.",
+        },
+        sha256: {
+          type: "string",
+          minLength: 8,
+          maxLength: 64,
+          description: "Pinned SHA-256 prefix or digest constraint for pin.",
+        },
+        source: {
+          type: "string",
+          description: "Pinned origin or root path constraint for pin.",
+        },
+        reason: {
+          type: "string",
+          description: "Optional human-readable policy rationale.",
+        },
+        policyPath: {
+          type: "string",
+          description: "Optional path to skills-policy.json lockfile.",
+        },
+      },
+      required: ["action", "name"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
 ];
 
 const FORBIDDEN_SURFACE =
