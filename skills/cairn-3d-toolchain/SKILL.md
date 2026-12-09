@@ -176,7 +176,7 @@ Stage: urban-cyberpunk (swap: default | urban-cyberpunk)
 
 ## 7. Stage 3 — Broadcast Video Assembly & HyperFrames Packaging Handoff
 
-Close the full Cairn production loop — `Pure Clay 3D (Three.js + Blender) -> MiniMax-H3-Image & FL2VA -> Cairn Video Studio (HyperFrames + FFmpeg EDL) -> In-Browser Cinema Playback` — by handing off `raw_uncut_x11.mkv`, `phase_events.json`, and `h3_render_storyboard` MP4 artifacts to [skills/cairn-video-studio/SKILL.md](../cairn-video-studio/SKILL.md).
+Close the full Cairn production loop — `Pure Clay 3D (Three.js + Blender) -> MiniMax-H3-Image & FL2VA -> Cairn Video Studio (HyperFrames + FFmpeg EDL) -> In-Browser Cinema Playback` — by handing off `raw_uncut_x11.mkv`, `phase_events.json`, and `h3_render_storyboard` MP4 artifacts to the sibling `cairn-video-studio` skill (`skills/cairn-video-studio/SKILL.md`).
 
 1. Run `video_doctor` and `video_inspect` (`plugins/cairn-video-studio`) to verify `ffmpeg`, `ffprobe`, `hyperframes@0.10.25`, and media/phase timings inside `CAIRN_VIDEO_EXPORT_ROOT`.
 2. Render local HTML/CSS/JS intro/outro cards (`mp4`) and transparent alpha overlays (`webm`/`mov`) via `video_render_hyperframes` (`HYPERFRAMES_SKIP_SKILLS=1`, zero `preview`/`cloud`/`share`/`publish`).

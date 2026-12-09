@@ -22,6 +22,8 @@ export const MINIMAL_ENV_KEYS = Object.freeze([
   "DISPLAY",
   "XAUTHORITY",
   "XDG_RUNTIME_DIR",
+  "HYPERFRAMES_BROWSER_PATH",
+  "HYPERFRAMES_EXTRACT_CACHE_DIR",
 ]);
 
 export const TOOL_SPECS = Object.freeze({
