@@ -25,10 +25,13 @@ export function runCommand(command, args, options = {}) {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
-      if (error.code === "ENOENT" && options.egoBrowserSdkPath) {
+      if (
+        error.code === "ENOENT" &&
+        (options.cairnSdkPath || options.egoBrowserSdkPath)
+      ) {
         reject(
           new Error(
-            `Ego Lite CLI not found at ${command}; install/open Ego Lite or set EGO_BROWSER_REAL_E2E_CLI`,
+            `Cairn CLI not found at ${command}; install/open Cairn or set CAIRN_REAL_E2E_CLI`,
           ),
         );
         return;
@@ -53,7 +56,7 @@ export function runCommand(command, args, options = {}) {
         )
       ) {
         const error = new Error(
-          `ego-browser nodejs --sdk-path is not supported; cannot verify SDK path ${options.egoBrowserSdkPath || "configured SDK path"}`,
+          `cairn nodejs --sdk-path is not supported; cannot verify SDK path ${options.cairnSdkPath || options.egoBrowserSdkPath || "configured SDK path"}`,
         );
         error.stdout = stdout;
         error.stderr = stderr;
@@ -67,7 +70,7 @@ export function runCommand(command, args, options = {}) {
           )
         ) {
           const error = new Error(
-            `ego-browser nodejs reported an inner failure while exiting 0`,
+            `cairn nodejs reported an inner failure while exiting 0`,
           );
           error.stdout = stdout;
           error.stderr = stderr;

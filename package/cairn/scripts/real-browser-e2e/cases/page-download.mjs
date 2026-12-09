@@ -29,7 +29,7 @@ export function pageDownloadCase() {
       await download.saveAs(savedPath);
       assertEqual(
         await readFile(savedPath, "utf8"),
-        "ego-browser download fixture\\n",
+        "cairn download fixture\\n",
         "download.saveAs preserves the response body"
       );
       const temporaryPath = await download.path();
@@ -143,12 +143,12 @@ export function concurrentTaskSpaceDownloadCase() {
       await secondDownload.saveAs(secondSavedPath);
       assertEqual(
         await readFile(firstSavedPath, "utf8"),
-        "ego-browser first TaskSpace download\\n",
+        "cairn first TaskSpace download\\n",
         "the first TaskSpace saves its own response body"
       );
       assertEqual(
         await readFile(secondSavedPath, "utf8"),
-        "ego-browser second TaskSpace download\\n",
+        "cairn second TaskSpace download\\n",
         "deleting the first artifact does not affect the second TaskSpace"
       );
       await secondDownload.delete();
@@ -178,7 +178,7 @@ export function concurrentTaskSpaceDownloadCase() {
       await secondAfterResetDownload.saveAs(secondAfterResetPath);
       assertEqual(
         await readFile(secondAfterResetPath, "utf8"),
-        "ego-browser second TaskSpace download\\n",
+        "cairn second TaskSpace download\\n",
         "the first TaskSpace reset does not disarm the second TaskSpace"
       );
       await secondAfterResetDownload.delete();
@@ -270,12 +270,12 @@ export function concurrentPageSlowDownloadCase() {
       );
       assertEqual(
         await readFile(firstTemporaryPath, "utf8"),
-        "ego-browser first TaskSpace download\\n",
+        "cairn first TaskSpace download\\n",
         "the first download reaches its Page although the second armed after it started"
       );
       assertEqual(
         await readFile(secondTemporaryPath, "utf8"),
-        "ego-browser second TaskSpace download\\n",
+        "cairn second TaskSpace download\\n",
         "the second download is not mixed up with the first"
       );
       await Promise.all([firstDownload.delete(), secondDownload.delete()]);
@@ -390,7 +390,7 @@ export function pageDownloadPrepareRoundCase() {
     await download.saveAs(savedPath);
     assertEqual(
       await readFile(savedPath, "utf8"),
-      "ego-browser download fixture\\n",
+      "cairn download fixture\\n",
       "the first process saves its download"
     );
     await download.delete();
@@ -431,7 +431,7 @@ export function pageDownloadResumeRoundCase() {
     await download.saveAs(savedPath);
     assertEqual(
       await readFile(savedPath, "utf8"),
-      "ego-browser download fixture\\n",
+      "cairn download fixture\\n",
       "the second process saves into its explicit destination"
     );
     await download.delete();

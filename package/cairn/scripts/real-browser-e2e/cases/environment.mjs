@@ -20,7 +20,7 @@ export function environmentCase() {
     assert(home.targetId, "environment opens a real fixture tab");
 
     const info = await pageInfo();
-    assertEqual(info.title, "ego-lite helper e2e", "environment page title is stable");
+    assertEqual(info.title, "cairn helper e2e", "environment page title is stable");
     assertIncludes(info.url, baseUrl + "/", "environment page URL is fixture root");
     assert(info.w > 0 && info.h > 0, "environment viewport is usable");
 

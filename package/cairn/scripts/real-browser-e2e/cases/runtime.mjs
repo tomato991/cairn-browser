@@ -102,7 +102,7 @@ export function runtimeCase() {
       expression: "document.title",
       returnByValue: true,
     });
-    assertEqual(evalResult.result.value, "ego-lite helper e2e", "cdp evaluates in page");
+    assertEqual(evalResult.result.value, "cairn helper e2e", "cdp evaluates in page");
 
     await assertRejects(
       () => cdp("EgoBrowser.MissingMethodForE2E"),
@@ -111,16 +111,16 @@ export function runtimeCase() {
     );
 
     const title = await js("return document.title");
-    assertEqual(title, "ego-lite helper e2e", "js returns evaluated value");
+    assertEqual(title, "cairn helper e2e", "js returns evaluated value");
 
     const wrappedReturn = await js("const title = document.title; return title;");
-    assertEqual(wrappedReturn, "ego-lite helper e2e", "js wraps top-level return statements");
+    assertEqual(wrappedReturn, "cairn helper e2e", "js wraps top-level return statements");
 
     const arithmetic = await js("1 + 2");
     assertEqual(arithmetic, 3, "js evaluates expression values");
 
     const titleFromFunction = await js(() => document.title);
-    assertEqual(titleFromFunction, "ego-lite helper e2e", "js supports function input");
+    assertEqual(titleFromFunction, "cairn helper e2e", "js supports function input");
 
     await assertRejects(
       () => js("throw new Error('js boom')"),

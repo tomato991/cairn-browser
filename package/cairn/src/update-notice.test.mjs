@@ -28,9 +28,9 @@ test("update notice is emitted only for a valid available update", async () => {
   );
   assert.equal(lines.length, 1);
   const [line] = lines;
-  assert.match(line, /^\[ego-browser:notice\]/);
+  assert.match(line, /^\[cairn:notice\]/);
   assert.match(line, /current 0\.5\.0\.5/);
-  assert.match(line, /ego-browser upgrade/);
+  assert.match(line, /cairn upgrade/);
   assert.match(line, /ask the user/i);
 });
 
@@ -66,8 +66,8 @@ test("SDK startup appends one update notice on a clean run", () => {
   `);
 
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.stdout.match(/\[ego-browser:notice\]/g)?.length, 1);
-  assert.match(result.stdout, /ego-browser upgrade/);
+  assert.equal(result.stdout.match(/\[cairn:notice\]/g)?.length, 1);
+  assert.match(result.stdout, /cairn upgrade/);
 });
 
 test("a hard stop discards a queued update notice", () => {
@@ -86,7 +86,7 @@ test("a hard stop discards a queued update notice", () => {
 
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /\[ego-browser:skill-stale\]/);
-  assert.doesNotMatch(result.stdout, /\[ego-browser:notice\]/);
+  assert.doesNotMatch(result.stdout, /\[cairn:notice\]/);
 });
 
 function runSdk(source) {

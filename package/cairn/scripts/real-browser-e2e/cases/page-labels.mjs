@@ -243,7 +243,7 @@ export function pageBasicOperationsCase() {
     assertEqual((await currentTab()).targetId, second.targetId, "second page starts active");
 
     assertIncludes(await first.url(), "page-api=first", "page.url reads its own target");
-    assertEqual(await first.title(), "ego-lite helper e2e", "page.title reads its own target");
+    assertEqual(await first.title(), "cairn helper e2e", "page.title reads its own target");
     const info = await first.info();
     assertIncludes(info.url, "page-api=first", "page.info reads its own URL");
     assert(info.w > 0 && info.h > 0, "page.info reports a usable viewport");
@@ -286,7 +286,7 @@ export function pageBasicOperationsCase() {
     );
     assertEqual(evaluated.text, "Helper e2e fixture", "function evaluate receives one JSON argument");
     assertEqual(evaluated.suffix, "ok", "function evaluate preserves argument values");
-    assertEqual(evaluated.title, "ego-lite helper e2e", "function evaluate stays target-scoped");
+    assertEqual(evaluated.title, "cairn helper e2e", "function evaluate stays target-scoped");
     await assertRejects(
       () => first.evaluate(() => { throw new Error("page evaluate boom"); }),
       "page evaluate boom",
@@ -298,7 +298,7 @@ export function pageBasicOperationsCase() {
       { expression: "document.title", returnByValue: true },
       { timeout: 2_000 }
     );
-    assertEqual(cdpTitle.result.value, "ego-lite helper e2e", "page.cdp uses the addressed Page session");
+    assertEqual(cdpTitle.result.value, "cairn helper e2e", "page.cdp uses the addressed Page session");
     const targetList = await task.cdp("Target.getTargets", {}, { timeout: 2_000 });
     assert(Array.isArray(targetList.targetInfos), "task.cdp sends Target commands inside the task space");
 

@@ -1,4 +1,4 @@
-// End-to-end MCP smoke test: spawn `ego-browser mcp`, drive the protocol over
+// End-to-end MCP smoke test: spawn `cairn mcp`, drive the protocol over
 // pipes, and exercise snapshot -> act -> network -> body on a real page.
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";

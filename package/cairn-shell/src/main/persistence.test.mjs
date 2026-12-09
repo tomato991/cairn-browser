@@ -11,6 +11,7 @@ import {
   ShellPersistence,
   atomicWriteFile,
   readStoredThemeChoice,
+  resolveStateDir,
   sanitizeSessionSnapshot,
   shouldRecordHistory,
   writeStoredThemeChoice,
@@ -32,6 +33,18 @@ afterEach(async () => {
     const dir = tempDirs.pop();
     if (dir) await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("resolveStateDir honors CAIRN_STATE_DIR, XDG_CACHE_HOME, and defaults to ~/.cache/cairn/linux", () => {
+  assert.equal(
+    resolveStateDir({ CAIRN_STATE_DIR: "/tmp/custom-cairn-state" }),
+    resolve("/tmp/custom-cairn-state"),
+  );
+  assert.equal(
+    resolveStateDir({ XDG_CACHE_HOME: "/tmp/xdg-cache" }),
+    resolve("/tmp/xdg-cache", "cairn", "linux"),
+  );
+  assert.match(resolveStateDir({}), /[/\\]\.cache[/\\]cairn[/\\]linux$/);
 });
 
 test("bookmarks add, toggle, remove, and persist atomically with 0600 mode", async () => {

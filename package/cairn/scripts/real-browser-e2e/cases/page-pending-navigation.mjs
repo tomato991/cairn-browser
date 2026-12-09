@@ -233,7 +233,7 @@ export function pagePendingNavigationEvaluateScreenshotCase() {
     const evaluateAgainStartedAt = Date.now();
     assertEqual(
       await page.evaluate(() => document.title),
-      "ego-lite nav target",
+      "cairn nav target",
       "the next evaluate answers on the previous document"
     );
     assert(

@@ -35,7 +35,7 @@ export function profileSelectionCase() {
       await page.goto(baseUrl + "/?profile=explicit");
       assertEqual(
         await page.title(),
-        "ego-lite helper e2e",
+        "cairn helper e2e",
         "the selected Profile TaskSpace is operable"
       );
       const navigatedTabs = await explicitTask.tabs();
@@ -68,7 +68,7 @@ export function profileSelectionCase() {
     await assertRejects(
       () => taskSpace(invalidName, { profileId: missingProfileId }),
       "Profile not found",
-      "an unknown profile is reported by Ego Lite"
+      "an unknown profile is reported by Cairn"
     );
     assert(
       !(await listTaskSpaces()).some((space) => space.name === invalidName),

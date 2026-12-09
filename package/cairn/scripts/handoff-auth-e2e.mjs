@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Isolated real-Chrome Xvfb E2E verification for native handoff UI and persistAuth.
-// Never attaches to personal Chrome, DISPLAY=:1, or ~/.cache/ego-lite.
+// Never attaches to personal Chrome, DISPLAY=:1, or ~/.cache/cairn.
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
