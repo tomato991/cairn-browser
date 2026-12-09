@@ -634,6 +634,7 @@ export async function validateHyperframesComposition(
   );
 
   const res = await runExternalCli("hyperframes", [mode, compDir], {
+    cwd: compDir,
     env,
     execFileImpl,
     timeoutMs: DEFAULT_PROBE_TIMEOUT_MS,
@@ -759,10 +760,13 @@ export async function renderHyperframesComposition(
         allowedExtensions: new Set([`.${format}`]),
       });
 
+  const compDir = path.dirname(entryHtml);
+  const relEntryHtml = path.basename(entryHtml);
+
   const buildArgv = (targetOut) => [
     "render",
     "-c",
-    entryHtml,
+    relEntryHtml,
     "-o",
     targetOut,
     "--fps",
@@ -797,6 +801,7 @@ export async function renderHyperframesComposition(
     if (safeFramesCacheDir) fs.mkdirSync(safeFramesCacheDir, { recursive: true });
     const startedAt = performance.now();
     await runExternalCli("hyperframes", buildArgv(safeOutputPath), {
+      cwd: compDir,
       env,
       execFileImpl,
       timeoutMs,
@@ -834,6 +839,7 @@ export async function renderHyperframesComposition(
   try {
     const startedAt = performance.now();
     await runExternalCli("hyperframes", buildArgv(tmpOut), {
+      cwd: compDir,
       env,
       execFileImpl,
       timeoutMs,
