@@ -89,7 +89,8 @@ export const CAMERA_MOVES_CATALOG = deepFreeze({
       label: "Pan Left / Right",
       group: "basic",
       aliases: ["pan left", "pan right", "pan", "左摇", "右摇"],
-      avoidWhen: "Rotation exceeds 90 degrees and invents mismatched background",
+      avoidWhen:
+        "Rotation exceeds 90 degrees and invents mismatched background",
     },
     {
       id: "pedestal_rise",
@@ -381,9 +382,7 @@ export function validateCameraPlan(input = {}) {
         : null;
 
     if (startSec === null || startSec < 0) {
-      violations.push(
-        `segments[${id}]: startSec must be a finite number >= 0`,
-      );
+      violations.push(`segments[${id}]: startSec must be a finite number >= 0`);
     }
     if (endSec === null || (startSec !== null && endSec <= startSec)) {
       violations.push(

@@ -88,7 +88,7 @@ Pacing: Smooth steady glide across the first two-thirds, accelerating subtly int
 Avoid: zero text, zero subtitles, zero watermarks.
 ```
 
-*(Do not re-describe static details already fixed in `<first_frame>` and `<last_frame>`; describe only the physical and lighting transition.)*
+_(Do not re-describe static details already fixed in `<first_frame>` and `<last_frame>`; describe only the physical and lighting transition.)_
 
 ## 7. Product Showcase (`<first_frame>` Only, Omit `aspectRatio`)
 
@@ -102,4 +102,4 @@ Audio: [Tactile foley], [score style].
 Avoid: zero generated text, zero price overlays, zero subtitles, zero watermarks.
 ```
 
-*(Add typography, callouts, and pricing in post-production via `cairn-video-studio` `video_render_hyperframes` + `video_render_edl`.)*
+_(Add typography, callouts, and pricing in post-production via `cairn-video-studio` `video_render_hyperframes` + `video_render_edl`.)_

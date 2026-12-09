@@ -54,10 +54,12 @@ Select an explicit engine profile from [references/engine-profiles.md](reference
 ## Step-by-Step Directing Workflow
 
 ### Step 0: Confirm Target & Engine Profile
+
 1. Clarify subject, setting, action, target duration, aspect ratio (default `16:9`), mood, deliverable type (master cut, opener, or model benchmark), and whether to generate or output prompts only.
 2. Select one profile from [references/engine-profiles.md](references/engine-profiles.md).
 
 ### Step 1: Segment Timeline & Select Camera Moves
+
 1. Partition the target runtime into contiguous, non-overlapping `[startSec, endSec]` segments matching the selected engine profile (`5s-8s` per beat for `cloud_long_take`; `2.04s-3.04s` atomic beats for `minimax_h3_fl2va`).
 2. Assign **one** primary move per segment from the 22-move catalog in [references/camera-moves.md](references/camera-moves.md):
    - **Establish environment**: `fpv_dive`, `pedestal_rise`, `slow_pull_back`, `lateral_track`
@@ -68,18 +70,22 @@ Select an explicit engine profile from [references/engine-profiles.md](reference
 3. Verify spatial continuity between adjacent segments (`End(Segment k) === Start(Segment k+1)`) and review every move's "Avoid When" guard.
 
 ### Step 2: Lock Immutable Continuity Blocks
+
 Draft three canonical text blocks and copy them verbatim across every prompt without rewording:
+
 - **Subject**: Age, hairstyle, upper garment, trousers/skirt, footwear, and held props (state `empty-handed` if none). Use high-contrast wardrobe colors when multiple characters appear.
 - **Scene**: Location, time of day, key landmarks/props and positions, primary light sources.
 - **Style**: Photoreal/stylized medium, color palette, and rendering texture.
 
 ### Step 3: Generate Keyframes & Reference Plates
+
 1. **Single-protagonist one-take**: Generate `<first_frame>` in the target aspect ratio.
 2. **Multi-character / multi-location sequence**: Generate one neutral light-gray seamless full-body front standing sheet per character (`<ref_char_A>`, `<ref_char_B>`) and one unpopulated wide plate per scene (`<ref_scene_1>`, `<ref_scene_2>`).
 3. **Frame-to-frame transition**: Generate both `<first_frame>` and `<last_frame>`.
 4. Inspect every image for wardrobe accuracy, extra limbs/bystanders, and zero accidental text/logos/watermarks before video generation.
 
 ### Step 4: Author 4-Part Prompts & Validate via MCP
+
 Use the templates in [references/prompt-templates.md](references/prompt-templates.md) with universal slot grammar (`<first_frame>`, `<last_frame>`, `<ref_char_A>`, `<ref_scene_1>`):
 
 - **Zero conditioning mix**: Never combine `<first_frame>` / `<last_frame>` with `<ref_*>` reference arrays in the same task.
@@ -87,10 +93,12 @@ Use the templates in [references/prompt-templates.md](references/prompt-template
 - **Mandatory MCP gate**: Call `camera_craft_validate_plan` (and `camera_craft_get_playbook` if loading the contract) on `cairn-video-studio` MCP until `ok === true` and `readyForProduction === true`.
 
 ### Step 5: Preview Pass & Frame-Level QA
+
 1. Render a preview pass (or execute `cairn-fight-director` Stage 4 for `minimax_h3_fl2va`).
 2. Inspect dense frames across every segment for trajectory compliance, unintended hard cuts, wardrobe/face drift, prop continuity, and zero text/watermark leaks.
 
 ### Step 6: Troubleshoot, Reroll (Max 2), or Final Master
+
 - On defect: consult [references/troubleshooting.md](references/troubleshooting.md), revise only the affected segment or anchor, and limit retries to 2 rerolls.
 - On pass: upgrade to final resolution (`720P`/`1080P`/`4K`) or assemble speed-ramped timelines and HyperFrames title/HUD cards with `cairn-video-studio` (`video_render_hyperframes` + `video_render_edl`).
 

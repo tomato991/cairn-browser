@@ -4,12 +4,12 @@ Always bind an explicit `engineProfile` before authoring prompts or calling `cam
 
 ## Profile Matrix
 
-| Profile ID | Target Runtime | Duration / Beat Window | Conditioning Rules | Quality & QA Gate |
-| --- | --- | --- | --- | --- |
-| `minimax_h3_fl2va` | Cairn local RTX 3080 (`cairn-fight-director` v2.0.0) | `49f-73f` (`61f` default @ `24fps`, `2.04s-3.04s`) | `<first_frame>` + `<last_frame>` ONLY; zero mid-frame `--pins`; Pika 6-step LCM `cfg=1.0` | Dense 5-frame QA (`minPassScore: 9.5`, max 2 surgical rerolls). **Defers to `cairn-fight-director`**. |
-| `cloud_long_take` | Generic long-take I2V (`2s-45s`) | `5s-8s` per beat, max `45s` total | `<first_frame>` / `<last_frame>` mutually exclusive with `<ref_*>`; omit `aspectRatio` when `<first_frame>` bound | `480P` preview pass before `720P`/`1080P`; explicit cost/quota confirmation before paid dispatch. |
-| `cloud_continuation` | Generic edit/extend I2V (`4s-30s`) | `4s-30s` total, up to `4K` | `<first_frame>` / `<last_frame>` mutually exclusive with `<ref_*>`; supports forward/backward clip extension | Inspect seam frame at extension boundary; max 2 surgical rerolls. |
-| `keyframe_image` | Still keyframe & reference plate generator | Single still (`1K` / `2K` / `4K`) | Neutral light-gray full-body front standing character sheet (`<ref_char_*>`); unpopulated wide plate (`<ref_scene_*>`) | Inspect every still for wardrobe fidelity and zero text/logo/watermark artifacts before video stage. |
+| Profile ID           | Target Runtime                                       | Duration / Beat Window                             | Conditioning Rules                                                                                                     | Quality & QA Gate                                                                                     |
+| -------------------- | ---------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `minimax_h3_fl2va`   | Cairn local RTX 3080 (`cairn-fight-director` v2.0.0) | `49f-73f` (`61f` default @ `24fps`, `2.04s-3.04s`) | `<first_frame>` + `<last_frame>` ONLY; zero mid-frame `--pins`; Pika 6-step LCM `cfg=1.0`                              | Dense 5-frame QA (`minPassScore: 9.5`, max 2 surgical rerolls). **Defers to `cairn-fight-director`**. |
+| `cloud_long_take`    | Generic long-take I2V (`2s-45s`)                     | `5s-8s` per beat, max `45s` total                  | `<first_frame>` / `<last_frame>` mutually exclusive with `<ref_*>`; omit `aspectRatio` when `<first_frame>` bound      | `480P` preview pass before `720P`/`1080P`; explicit cost/quota confirmation before paid dispatch.     |
+| `cloud_continuation` | Generic edit/extend I2V (`4s-30s`)                   | `4s-30s` total, up to `4K`                         | `<first_frame>` / `<last_frame>` mutually exclusive with `<ref_*>`; supports forward/backward clip extension           | Inspect seam frame at extension boundary; max 2 surgical rerolls.                                     |
+| `keyframe_image`     | Still keyframe & reference plate generator           | Single still (`1K` / `2K` / `4K`)                  | Neutral light-gray full-body front standing character sheet (`<ref_char_*>`); unpopulated wide plate (`<ref_scene_*>`) | Inspect every still for wardrobe fidelity and zero text/logo/watermark artifacts before video stage.  |
 
 ## Harmonization With `cairn-fight-director` v2.0.0
 
