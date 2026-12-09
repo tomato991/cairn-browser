@@ -30,6 +30,17 @@ const FORBIDDEN_FL2VA_LEAKS = [
 
 const TIMECODE_RE = /\d+(?:\.\d+)?\s*[-–]\s*\d+(?:\.\d+)?\s*s/i;
 
+function hasUnnegatedForbiddenTerm(lowerText, term) {
+  let idx = lowerText.indexOf(term);
+  while (idx !== -1) {
+    const prefix = lowerText.slice(Math.max(0, idx - 60), idx);
+    const negated = /\b(?:zero|no|without|avoid|ban|never)\b[^.!;]*$/.test(prefix);
+    if (!negated) return true;
+    idx = lowerText.indexOf(term, idx + term.length);
+  }
+  return false;
+}
+
 export const FIGHT_DIRECTOR_CONTRACT = Object.freeze({
   skill: "cairn-fight-director",
   version: "1.0.0",
@@ -99,7 +110,7 @@ export function validateFightManifest(input = {}) {
       warnings.push(`imax_stills[${id}]: prompt is unusually short (<25 words)`);
     }
     for (const term of FORBIDDEN_TEXT_TERMS) {
-      if (lower.includes(term) && !lower.includes(`zero ${term}`) && !lower.includes(`no ${term}`)) {
+      if (hasUnnegatedForbiddenTerm(lower, term)) {
         violations.push(`imax_stills[${id}]: forbidden text/signage artifact term '${term}'`);
       }
     }
@@ -110,11 +121,20 @@ export function validateFightManifest(input = {}) {
     const prompt = String(sh?.prompt ?? "");
     const lower = prompt.toLowerCase();
 
-    if (sh?.first_imax && !stillIds.has(String(sh.first_imax))) {
-      violations.push(`fl2va_shots[${id}]: first_imax '${sh.first_imax}' not found in imax_stills`);
+    const firstImax = typeof sh?.first_imax === "string" ? sh.first_imax.trim() : "";
+    const lastImax = typeof sh?.last_imax === "string" ? sh.last_imax.trim() : "";
+    if (!firstImax) {
+      violations.push(`fl2va_shots[${id}]: missing required first_imax anchor`);
+    } else if (!stillIds.has(firstImax)) {
+      violations.push(`fl2va_shots[${id}]: first_imax '${firstImax}' not found in imax_stills`);
     }
-    if (sh?.last_imax && !stillIds.has(String(sh.last_imax))) {
-      violations.push(`fl2va_shots[${id}]: last_imax '${sh.last_imax}' not found in imax_stills`);
+    if (!lastImax) {
+      violations.push(`fl2va_shots[${id}]: missing required last_imax anchor`);
+    } else if (!stillIds.has(lastImax)) {
+      violations.push(`fl2va_shots[${id}]: last_imax '${lastImax}' not found in imax_stills`);
+    }
+    if (firstImax && lastImax && firstImax === lastImax) {
+      violations.push(`fl2va_shots[${id}]: first_imax and last_imax must be distinct anchors ('${firstImax}')`);
     }
     for (const leak of FORBIDDEN_FL2VA_LEAKS) {
       if (lower.includes(leak)) {
@@ -122,7 +142,7 @@ export function validateFightManifest(input = {}) {
       }
     }
     for (const term of FORBIDDEN_TEXT_TERMS) {
-      if (lower.includes(term) && !lower.includes(`zero ${term}`) && !lower.includes(`no ${term}`)) {
+      if (hasUnnegatedForbiddenTerm(lower, term)) {
         violations.push(`fl2va_shots[${id}]: forbidden text/signage artifact term '${term}'`);
       }
     }
