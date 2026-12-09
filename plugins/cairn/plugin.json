@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "cairn",
   "version": "2.2.1",
-  "description": "Browser automation with the ego-browser Skill",
+  "description": "Browser automation with the cairn-browser Skill",
   "author": {
     "name": "tomato",
     "email": "tomatofrank99@gmail.com"

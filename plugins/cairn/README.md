@@ -1,21 +1,19 @@
 # Cairn agent plugin
 
-Package the same `ego-browser` Skill (`v2.2.1` retained Skill contract, paired
-with the Cairn `v1.3.0` Linux host and synced
-`skills/ego-browser/scripts/{build-deb.sh,install-linux.sh}`) for ten agent
+Package the same `cairn-browser` Skill (`v2.2.1` Skill contract, paired
+with the Cairn Linux host and synced
+`skills/cairn-browser/scripts/{build-deb.sh,install-linux.sh}`) for ten agent
 hosts. Each distribution contains only its host entry points, a complete copy of
 the canonical Skill, and installation instructions for that host.
 
 This plugin is intentionally **pure-Skill** (driving browser automation via
-`cairn nodejs` / `ego-browser nodejs` heredoc scripts). If your host prefers a
+`cairn nodejs` heredoc scripts). If your host prefers a
 standalone 17-tool JSON-RPC stdio server instead of Skill-driven CLI scripts,
 configure the `cairn` host binary directly per [the root README](../../README.md).
 
 ## Requirements
 
-- Linux `x86_64` with Cairn `v1.3.0` installed (`cairn` on `PATH`, optionally
-  with `cairn-ego-compat` or `--with-ego-alias` providing `ego-browser`), or a
-  compatible `ego-browser` host
+- Linux `x86_64` with Cairn installed (`cairn` on `PATH`)
 - Chrome or Chromium (`140-170`); Node.js `22+` for checkout installs (`.deb`
   releases bundle Node 22)
 - An agent host that can read Skills and execute local shell commands
@@ -39,9 +37,9 @@ The output directory is `dist/plugins/cairn-v2.2.1/`:
 | Grok Build       | `cairn-grok-build-v2.2.1.zip`       | Agent Plugins and Claude-compatible manifests      |
 | WorkBuddy        | `cairn-workbuddy-v2.2.1.zip`        | Local marketplace and CodeBuddy manifest           |
 | QwenWork Desktop | `cairn-qwenwork-v2.2.1.zip`         | Claude-compatible expert kit                       |
-| OpenCode         | `cairn-opencode-v2.2.1.tgz`         | `@ego-lite/opencode-plugin` npm package            |
-| DeepSeek Harness | `cairn-deepseek-harness-v2.2.1.tgz` | `@ego-lite/dsh-plugin` npm bundle                  |
-| Pi               | `cairn-pi-v2.2.1.tgz`               | `@ego-lite/pi-plugin` Pi package                   |
+| OpenCode         | `cairn-opencode-v2.2.1.tgz`         | `@cairn/opencode-plugin` npm package               |
+| DeepSeek Harness | `cairn-deepseek-harness-v2.2.1.tgz` | `@cairn/dsh-plugin` npm bundle                     |
+| Pi               | `cairn-pi-v2.2.1.tgz`               | `@cairn/pi-plugin` Pi package                      |
 
 Every ZIP includes a host-specific `README.md` at its root; npm archives include
 it under `package/`. The WorkBuddy ZIP contains a marketplace root with the
@@ -51,7 +49,7 @@ the public plugin directory rejects an archive whose manifest is not at the
 root. The GitHub Copilot ZIP carries its marketplace file the same way, because
 Copilot CLI deprecates installing a plugin directly from a local path.
 
-The three npm packages keep the retained `@ego-lite/*` adapter names and
+The three npm packages use the `@cairn/*` adapter names and
 separate exports so their adapters cannot be confused by package caches. Use
 the local `.tgz` archives (or Git install) unless your environment resolves a
 published registry mirror for those names. They are versioned apart from the
@@ -83,7 +81,7 @@ points, while each npm artifact carries only its own.
 
 ## Repository distribution
 
-`plugins/cairn` is a complete plugin directory: its `skills/ego-browser` holds real
+`plugins/cairn` is a complete plugin directory: its `skills/cairn-browser` holds real
 files, not a link. Hosts and plugin directories that read a plugin straight
 from Git can therefore use this repository, with `plugins/cairn` as the plugin
 path. The repository root carries the marketplace files that point there:
@@ -113,7 +111,7 @@ Extract the Claude Code ZIP, then load its plugin directory for a session:
 claude --plugin-dir /absolute/path/to/cairn-claude-code
 ```
 
-Use `/cairn:ego-browser`. This flag loads the plugin for that session. Persistent
+Use `/cairn:cairn-browser`. This flag loads the plugin for that session. Persistent
 installation uses a plugin marketplace. The repository marketplace exposes
 `cairn@cairn-agent-skills` at the version on its default branch:
 
@@ -137,7 +135,7 @@ codex plugin marketplace add /absolute/path/to/cairn-codex
 codex plugin add cairn@cairn-codex-local
 ```
 
-Restart Codex if the plugin does not appear, then ask it to use `$ego-browser`.
+Restart Codex if the plugin does not appear, then ask it to use `$cairn-browser`.
 Remove the installed plugin with `codex plugin remove cairn@cairn-codex-local`.
 
 The repository is a Codex marketplace too, at the version on its default
@@ -174,7 +172,7 @@ Cursor Desktop, extract the ZIP to `~/.cursor/plugins/local/cairn`, then run
 **Developer: Reload Window**.
 
 The package declares its Skill, logo, category, and tags through
-`.cursor-plugin/plugin.json`. Use `/ego-browser` in the session. The Cursor
+`.cursor-plugin/plugin.json`. Use `/cairn-browser` in the session. The Cursor
 Marketplace takes submissions as public Git repositories, not ZIP uploads.
 
 See the [Cursor plugin guide](https://cursor.com/docs/plugins).
@@ -192,8 +190,8 @@ copilot plugin install cairn@cairn-github-copilot-local
 ```
 
 To load it for one session instead, run
-`copilot --plugin-dir /absolute/path/to/cairn-github-copilot`. Use `/ego-browser`,
-and confirm that `copilot skill list` shows `ego-browser` under **Plugin
+`copilot --plugin-dir /absolute/path/to/cairn-github-copilot`. Use `/cairn-browser`,
+and confirm that `copilot skill list` shows `cairn-browser` under **Plugin
 skills**. Copilot CLI deprecates `copilot plugin install` from a local path, so
 use the marketplace route for a persistent install.
 
@@ -209,7 +207,7 @@ grok plugin install /absolute/path/to/cairn-grok-build --trust
 ```
 
 Without `--trust`, `grok plugin install` exits and tells you to re-run it with
-`--trust`. Use `/ego-browser`. Remove it with `grok plugin uninstall cairn`.
+`--trust`. Use `/cairn-browser`. Remove it with `grok plugin uninstall cairn`.
 
 Grok Build reads the Agent Plugins `plugin.json` first. The package also
 carries `.claude-plugin/plugin.json`, because the Grok plugin marketplace
@@ -223,7 +221,7 @@ The WorkBuddy ZIP is a marketplace root. It contains
 
 Extract the ZIP into a persistent directory. In **添加市场**, enter the absolute
 path of the extracted root, select **cairn-workbuddy-local**, install **cairn**,
-then start a new task and ask it to use the ego-browser Skill. A directory
+then start a new task and ask it to use the cairn-browser Skill. A directory
 marketplace runs the plugin from that directory, so keep it in place. The
 bundled CodeBuddy CLI also accepts the ZIP path itself as a marketplace and
 copies the plugin into its cache.
@@ -236,7 +234,7 @@ See the [CodeBuddy plugin marketplace guide](https://www.codebuddy.cn/docs/cli/p
 ### QwenWork Desktop
 
 Upload the QwenWork ZIP directly through **扩展 → 专家套件 → + 添加 → 上传套件**,
-then click **安装**. Start a new task and ask it to use ego-browser.
+then click **安装**. Start a new task and ask it to use cairn-browser.
 
 This package uses `.claude-plugin/plugin.json`, an explicitly supported expert
 kit format. QwenWork was formed from QoderWork, MuleRun, and Wukong; the
@@ -252,7 +250,7 @@ two install plugins differently.
 On OpenCode 1, install the package by name:
 
 ```bash
-opencode plugin @ego-lite/opencode-plugin -g
+opencode plugin @cairn/opencode-plugin -g
 ```
 
 To remove the plugin, delete its entry from the `plugin` array of the
@@ -261,10 +259,10 @@ applicable `opencode.json` or `opencode.jsonc`.
 On OpenCode 2, `opencode plugin add` accepts only npm and Git packages:
 
 ```bash
-opencode plugin add @ego-lite/opencode-plugin
+opencode plugin add @cairn/opencode-plugin
 ```
 
-Remove it with `opencode plugin remove @ego-lite/opencode-plugin`.
+Remove it with `opencode plugin remove @cairn/opencode-plugin`.
 
 To try a local npm archive instead, extract it into a persistent directory and
 keep it in place; OpenCode does not install the `.tgz` itself:
@@ -279,11 +277,11 @@ The last command registers it on OpenCode 1. On OpenCode 2, add the absolute
 path of the extracted `package` directory to the `plugins` array of
 `opencode.json` in the folder that `opencode debug paths config` prints.
 
-The package is named `@ego-lite/opencode-plugin`. Its `.` and `./server` exports
+The package is named `@cairn/opencode-plugin`. Its `.` and `./server` exports
 load `index.js`, whose default export serves both versions. OpenCode 1 calls
 `server()`, which adds the packaged `skills/` directory to its Skill paths and
-offers ego-browser as the `/ego-browser` command. OpenCode 2 calls `setup()`,
-which adds the packaged ego-browser Skill.
+offers cairn-browser as the `/cairn-browser` command. OpenCode 2 calls `setup()`,
+which adds the packaged cairn-browser Skill.
 
 See the plugin guides for [OpenCode 1](https://opencode.ai/docs/plugins/) and
 [OpenCode 2](https://opencode.ai/v2/docs/build/plugins/).
@@ -293,7 +291,7 @@ See the plugin guides for [OpenCode 1](https://opencode.ai/docs/plugins/) and
 Add the package to the desired profile by name:
 
 ```bash
-dsh plugin --profile web add @ego-lite/dsh-plugin
+dsh plugin --profile web add @cairn/dsh-plugin
 dsh --profile web --dump-config
 dsh --profile web
 ```
@@ -308,10 +306,10 @@ dsh plugin --profile web add /absolute/path/to/cairn-deepseek-harness-v2.2.1.tgz
 The bundle declares `engines.dsh` as `>=0.2.0`, and DSH refuses it on earlier
 versions.
 
-The package is named `@ego-lite/dsh-plugin`. Its bundle patch loads
-`@ego-lite/dsh-plugin/dsh` and registers the packaged Skill. Use
-`/ego-browser`. Remove it with
-`dsh plugin --profile web remove @ego-lite/dsh-plugin`.
+The package is named `@cairn/dsh-plugin`. Its bundle patch loads
+`@cairn/dsh-plugin/dsh` and registers the packaged Skill. Use
+`/cairn-browser`. Remove it with
+`dsh plugin --profile web remove @cairn/dsh-plugin`.
 
 See the [DeepSeek Harness local package guide](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/publish.md).
 
@@ -320,13 +318,13 @@ See the [DeepSeek Harness local package guide](https://github.com/deepseek-ai/de
 Install the npm package, or a local npm archive:
 
 ```bash
-pi install npm:@ego-lite/pi-plugin
-pi install "npm:@ego-lite/pi-plugin@file:/absolute/path/to/cairn-pi-v2.2.1.tgz"
+pi install npm:@cairn/pi-plugin
+pi install "npm:@cairn/pi-plugin@file:/absolute/path/to/cairn-pi-v2.2.1.tgz"
 ```
 
 Pass the archive through the `npm:` source: a bare `.tgz` path installs without
-loading any Skill. Use `/skill:ego-browser`. Remove it with
-`pi remove npm:@ego-lite/pi-plugin`.
+loading any Skill. Use `/skill:cairn-browser`. Remove it with
+`pi remove npm:@cairn/pi-plugin`.
 
 The package declares the `pi-package` keyword, which makes a published package
 eligible for the [Pi package gallery](https://pi.dev/packages), and `pi.image`
@@ -343,7 +341,7 @@ the repository. These checks do not establish end-to-end compatibility in all
 ten host applications.
 
 After installation, confirm that the host discovers `cairn` (`cairn doctor`)
-and can run both `cairn` and the optional `ego-browser` compatibility alias:
+and can execute Cairn scripts:
 
 ```bash
 cairn doctor && cairn nodejs <<'EOF'
@@ -351,21 +349,13 @@ console.log('cairn ready')
 EOF
 ```
 
-If `cairn-ego-compat` (`--with-ego-alias`) is installed:
-
-```bash
-ego-browser nodejs <<'EOF'
-console.log('ego-browser ready')
-EOF
-```
-
 ## Development
 
-`skills/ego-browser` here is a copy of the canonical `skills/ego-browser` at the
+`skills/cairn-browser` here is a copy of the canonical `skills/cairn-browser` at the
 repository root, the thin entry Skill (including synced
 `scripts/build-deb.sh` and `scripts/install-linux.sh`). The usage guide it
 points to lives in `package/cairn/skill-body/SKILL.md` and ships with Cairn
-(`package/cairn`). Edit only the canonical Skill. When a commit stages changes under `skills/ego-browser/`,
+(`package/cairn`). Edit only the canonical Skill. When a commit stages changes under `skills/cairn-browser/`,
 the commit hook refreshes the copy from the staged Skill and stages it too, so
 unstaged edits and untracked drafts never reach the copy. Without the hook,
 refresh the copy yourself:

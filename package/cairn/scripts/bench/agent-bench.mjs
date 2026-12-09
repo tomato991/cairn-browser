@@ -170,7 +170,7 @@ export function renderAgentBenchMarkdown(report) {
   );
   lines.push("| --- | ---: | ---: | ---: | ---: |");
   for (const [label, cmp] of [
-    ["0.4.0 vs ego-lite legacy", ov.vs_ego_lite_legacy],
+    ["0.4.0 vs legacy baseline", ov.vs_ego_lite_legacy],
     ["0.4.0 vs Cairn 0.3.0", ov.vs_cairn_030],
   ]) {
     lines.push(

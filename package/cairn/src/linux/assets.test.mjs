@@ -380,14 +380,10 @@ test("version lockstep across manifests, CAIRN_VERSION, and bundled home.html", 
   const cairnLock = JSON.parse(
     await readFile(join(pkgRoot, "package-lock.json"), "utf8"),
   );
-  const compatPkg = JSON.parse(
-    await readFile(join(pkgRoot, "..", "cairn-compat", "package.json"), "utf8"),
-  );
 
   assert.equal(cairnPkg.version, CAIRN_VERSION);
   assert.equal(cairnLock.version, CAIRN_VERSION);
   assert.equal(cairnLock.packages?.[""]?.version, CAIRN_VERSION);
-  assert.equal(compatPkg.version, CAIRN_VERSION);
 
   const home = await readFile(join(bundledAssets, "home.html"), "utf8");
   assert.doesNotMatch(home, /0\.5\.1/);

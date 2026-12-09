@@ -6,7 +6,7 @@ const repoFile = (path) => new URL(`../../../${path}`, import.meta.url);
 const pluginRoot = "plugins/cairn";
 const runtimeTerms =
   /\b(?:MCP|REPL|Bun)\b|\brepl_(?:start|eval|read|status|interrupt|stop)\b/i;
-const skillVersion = read("skills/ego-browser/SKILL.md").match(
+const skillVersion = read("skills/cairn-browser/SKILL.md").match(
   /^\s+version: "([^"]+)"/m,
 )[1];
 
@@ -43,7 +43,7 @@ test("one pure-Skill portable root serves Agent Plugins hosts", () => {
   assert.equal(manifest.name, "cairn");
   assert.equal(manifest.version, skillVersion);
   assertPureSkillText(source, "Agent Plugins manifest");
-  read(`${pluginRoot}/skills/ego-browser/SKILL.md`);
+  read(`${pluginRoot}/skills/cairn-browser/SKILL.md`);
   assertMissing(`${pluginRoot}/mcp.json`);
 });
 
@@ -53,8 +53,8 @@ test("branded hosts expose explicit pure-Skill manifests", () => {
 
   for (const [host, path, skills] of [
     ["Cursor", ".cursor-plugin/plugin.json", "./skills/"],
-    ["CodeBuddy", ".codebuddy-plugin/plugin.json", ["./skills/ego-browser"]],
-    ["QoderWork", ".qoder-plugin/plugin.json", ["./skills/ego-browser"]],
+    ["CodeBuddy", ".codebuddy-plugin/plugin.json", ["./skills/cairn-browser"]],
+    ["QoderWork", ".qoder-plugin/plugin.json", ["./skills/cairn-browser"]],
   ]) {
     const source = read(`${pluginRoot}/${path}`);
     const manifest = JSON.parse(source);
@@ -279,7 +279,7 @@ test("OpenCode adapter registers only the packaged Skill", async () => {
   assert.equal(
     config.command,
     undefined,
-    "OpenCode derives /ego-browser from the Skill",
+    "OpenCode derives /cairn-browser from the Skill",
   );
   // OpenCode reads only skills.paths from the normalized config, even when
   // the user's file lists Skill folders as a plain array.
@@ -308,8 +308,8 @@ test("OpenCode adapter registers only the packaged Skill", async () => {
     },
   };
   await plugin.setup(ctx);
-  const skill = skills.get("ego-browser");
-  const skillText = read(`${pluginRoot}/skills/ego-browser/SKILL.md`);
+  const skill = skills.get("cairn-browser");
+  const skillText = read(`${pluginRoot}/skills/cairn-browser/SKILL.md`);
   assert.deepEqual(Object.keys(skill), [
     "id",
     "name",
@@ -317,8 +317,8 @@ test("OpenCode adapter registers only the packaged Skill", async () => {
     "path",
     "content",
   ]);
-  assert.equal(skill.name, "ego-browser");
-  assert.match(skill.path, /plugins\/cairn\/skills\/ego-browser\/SKILL\.md$/);
+  assert.equal(skill.name, "cairn-browser");
+  assert.match(skill.path, /plugins\/cairn\/skills\/cairn-browser\/SKILL\.md$/);
   // OpenCode 2 stores the Skill body without its front matter.
   assert.equal(
     skill.content,
@@ -331,10 +331,10 @@ test("OpenCode adapter registers only the packaged Skill", async () => {
     "the adapter reads a plain one-line description",
   );
 
-  skills.set("ego-browser", { id: "ego-browser", path: "/user/SKILL.md" });
+  skills.set("cairn-browser", { id: "cairn-browser", path: "/user/SKILL.md" });
   await plugin.setup(ctx);
   assert.equal(
-    skills.get("ego-browser").path,
+    skills.get("cairn-browser").path,
     "/user/SKILL.md",
     "a Skill the user already has keeps priority",
   );
@@ -342,7 +342,7 @@ test("OpenCode adapter registers only the packaged Skill", async () => {
 });
 
 test("every host that shows a plugin logo uses the Skill logo", () => {
-  const logo = "skills/ego-browser/assets/logo.png";
+  const logo = "skills/cairn-browser/assets/logo.png";
   for (const [label, value] of [
     [
       "Codex interface.logo",
@@ -357,12 +357,12 @@ test("every host that shows a plugin logo uses the Skill logo", () => {
 });
 
 test("portable Skill is the standalone entry Skill without runtime tools", () => {
-  const standalone = read("skills/ego-browser/SKILL.md");
-  const portable = read(`${pluginRoot}/skills/ego-browser/SKILL.md`);
+  const standalone = read("skills/cairn-browser/SKILL.md");
+  const portable = read(`${pluginRoot}/skills/cairn-browser/SKILL.md`);
 
   assert.equal(portable, standalone);
-  assert.match(portable, /^# Cairn \(ego-browser Skill\)$/m);
-  assert.match(portable, /`ego-browser` remains a\ncompatible alias/);
+  assert.match(portable, /^# Cairn \(cairn-browser Skill\)$/m);
+  assert.match(portable, /`cairn` is the primary command/);
   assertPureSkillText(portable, "portable Skill");
 });
 
@@ -404,16 +404,18 @@ test("portable plugin ships the repository license", () => {
 });
 
 test("portable Skill includes Codex UI metadata", () => {
-  const metadata = read(`${pluginRoot}/skills/ego-browser/agents/openai.yaml`);
+  const metadata = read(
+    `${pluginRoot}/skills/cairn-browser/agents/openai.yaml`,
+  );
 
-  assert.match(metadata, /display_name: ["']ego-browser["']/);
+  assert.match(metadata, /display_name: ["']cairn-browser["']/);
   assert.match(metadata, /short_description:/);
-  assert.match(metadata, /default_prompt: ["'][^"']*\$ego-browser/);
+  assert.match(metadata, /default_prompt: ["'][^"']*\$cairn-browser/);
 });
 
 test("versioned guide remains the heredoc source of truth", () => {
   const guide = read("package/cairn/skill-body/SKILL.md");
-  assert.match(guide, /ego-browser nodejs <<'EOF'/);
+  assert.match(guide, /nodejs <<'EOF'/);
   assertPureSkillText(guide, "versioned guide");
 });
 
@@ -445,15 +447,15 @@ test("plugin README documents every host as a pure-Skill install", () => {
   assert.match(readme, /\.codebuddy-plugin\/plugin\.json/);
   assert.match(readme, /\.qoder-plugin\/plugin\.json/);
   assert.match(readme, /opencode plugin \/absolute\/path/);
-  assert.match(readme, /opencode plugin add @ego-lite\/opencode-plugin/);
+  assert.match(readme, /opencode plugin add @cairn\/opencode-plugin/);
   assert.match(readme, /dsh plugin --profile web add \/absolute\/path/);
-  assert.match(readme, /pi install npm:@ego-lite\/pi-plugin/);
+  assert.match(readme, /pi install npm:@cairn\/pi-plugin/);
   assert.match(
     readme,
     new RegExp(
       `dist/plugins/cairn-v${json(`${pluginRoot}/plugin.json`).version}/`,
     ),
   );
-  assert.match(readme, /ego-browser nodejs <<'EOF'/);
+  assert.match(readme, /cairn nodejs <<'EOF'/);
   assertPureSkillText(readme, "plugin README");
 });

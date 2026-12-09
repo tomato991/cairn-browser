@@ -824,7 +824,7 @@ export const TOOLS: McpTool[] = [
   },
   {
     name: "threejs_devtools",
-    description: `Detect, inspect, tune materials/lights/camera, measure render stats, and capture canvas frames on Three.js and WebGL pages. ${CANCEL_NOTE}`,
+    description: `Detect, inspect, tune materials/lights/camera, audit visual QA, drive 3D studio arena actions, measure render stats, capture frames, and record WebM/MP4 video on Three.js and WebGL pages. ${CANCEL_NOTE}`,
     inputSchema: {
       type: "object",
       properties: {
@@ -838,6 +838,9 @@ export const TOOLS: McpTool[] = [
             "camera_pose",
             "perf_stats",
             "capture_frame",
+            "qa_audit",
+            "record_video",
+            "studio_action",
           ],
           description: "Three.js and WebGL inspection or scene-tuning action.",
         },
@@ -970,6 +973,120 @@ export const TOOLS: McpTool[] = [
           type: "boolean",
           description:
             "Include base64 PNG image data in capture_frame when within size limit.",
+        },
+        recordMode: {
+          type: "string",
+          enum: ["start", "stop", "record_timeline"],
+          description: "Video recording mode for record_video.",
+        },
+        durationMs: {
+          type: "integer",
+          minimum: 250,
+          maximum: 30000,
+          description:
+            "Recording duration in milliseconds for record_video (default 4000).",
+        },
+        fps: {
+          type: "integer",
+          minimum: 10,
+          maximum: 60,
+          description:
+            "Target capture frame rate for record_video (default 30).",
+        },
+        includeAudio: {
+          type: "boolean",
+          description:
+            "Include WebAudio synth track during record_video (default true).",
+        },
+        remuxMp4: {
+          type: "boolean",
+          description:
+            "Remux recorded WebM to H.264 MP4 via ffmpeg when available (default false).",
+        },
+        outputPath: {
+          type: "string",
+          description:
+            "Optional output .webm path inside the runtime state directory for record_video.",
+        },
+        studioOp: {
+          type: "string",
+          enum: [
+            "set_layout",
+            "set_hud",
+            "load_scene_preset",
+            "load_glb_base64",
+            "load_glb_path",
+            "deploy_battle",
+            "seek_timeline",
+            "set_timers",
+            "get_status",
+          ],
+          description: "Studio operation for studio_action.",
+        },
+        layout: {
+          type: "string",
+          enum: ["single", "split-arena"],
+          description: "Viewport layout mode for studio_action set_layout.",
+        },
+        visible: {
+          type: "boolean",
+          description:
+            "Show or hide studio HUD chrome for studio_action set_hud (default false).",
+        },
+        preset: {
+          type: "string",
+          enum: ["default", "urban-cyberpunk"],
+          description:
+            "Built-in studio scene preset for studio_action load_scene_preset.",
+        },
+        glbBase64: {
+          type: "string",
+          description:
+            "Base64-encoded binary GLB 2.0 payload for studio_action load_glb_base64.",
+        },
+        glbPath: {
+          type: "string",
+          description:
+            "Path to a .glb file inside the runtime state or export root directory for studio_action load_glb_path.",
+        },
+        label: {
+          type: "string",
+          description:
+            "Display label for an imported GLB model in studio_action.",
+        },
+        elapsedSec: {
+          type: "number",
+          minimum: 0,
+          description:
+            "Build or generation elapsed time in seconds for studio_action.",
+        },
+        timeSec: {
+          type: "number",
+          minimum: 0,
+          description:
+            "Deterministic timeline seek timestamp in seconds for studio_action seek_timeline.",
+        },
+        leftSec: {
+          type: "number",
+          minimum: 0,
+          description:
+            "Left arena timer value in seconds for studio_action set_timers.",
+        },
+        rightSec: {
+          type: "number",
+          minimum: 0,
+          description:
+            "Right arena timer value in seconds for studio_action set_timers.",
+        },
+        leftLabel: {
+          type: "string",
+          description:
+            "Left arena timer HUD label for studio_action set_timers.",
+        },
+        rightLabel: {
+          type: "string",
+          description:
+            "Right arena timer HUD label for studio_action set_timers.",
         },
         page: locator.page,
         space: locator.space,

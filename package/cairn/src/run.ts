@@ -150,7 +150,7 @@ export async function runMain(options: RunMainOptions = {}) {
     write(
       stdout,
       await readFile(
-        new URL("./ego-browser/SKILL.md", import.meta.url),
+        new URL("./cairn-browser/SKILL.md", import.meta.url),
         "utf8",
       ),
     );

@@ -4,7 +4,7 @@ export function navigationCase() {
     const home = await resetHome();
 
     const info = await pageInfo();
-    assertEqual(info.title, "ego-lite helper e2e", "pageInfo reads fixture title");
+    assertEqual(info.title, "cairn helper e2e", "pageInfo reads fixture title");
     assertIncludes(info.url, baseUrl + "/", "pageInfo reads current URL");
     assert(info.w > 0 && info.h > 0, "pageInfo returns viewport size");
     assert(Number.isFinite(info.pw) && Number.isFinite(info.ph), "pageInfo returns page dimensions");
@@ -49,9 +49,9 @@ export function navigationCase() {
     await switchTab(secondary);
     assert(await waitForLoad({ timeout: 10 }), "secondary tab loads before target-id evaluation");
     const secondaryTitleViaTarget = await js("return document.title", secondary.targetId);
-    assertEqual(secondaryTitleViaTarget, "ego-lite secondary", "js evaluates against explicit target id");
+    assertEqual(secondaryTitleViaTarget, "cairn secondary", "js evaluates against explicit target id");
     const homeTitleViaTarget = await js("return document.title", home.targetId);
-    assertEqual(homeTitleViaTarget, "ego-lite helper e2e", "js target id leaves current tab independent");
+    assertEqual(homeTitleViaTarget, "cairn helper e2e", "js target id leaves current tab independent");
 
     const secondaryByIncludes = await openOrReuseTab("/secondary", {
       match: "includes",
@@ -60,7 +60,7 @@ export function navigationCase() {
     assertEqual(secondaryByIncludes.reused, true, "openOrReuseTab reuses by URL substring");
     await switchTab(secondary);
     const secondaryInfo = await pageInfo();
-    assertEqual(secondaryInfo.title, "ego-lite secondary", "switchTab selects secondary tab");
+    assertEqual(secondaryInfo.title, "cairn secondary", "switchTab selects secondary tab");
 
     const closedId = await closeTab(secondary);
     assertEqual(closedId, secondary.targetId, "closeTab returns closed target id");
@@ -87,7 +87,7 @@ export function navigationCase() {
     await gotoUrl(baseUrl + "/nav-target");
     assert(await waitForLoad({ timeout: 10 }), "waitForLoad observes gotoUrl navigation");
     const navInfo = await pageInfo();
-    assertEqual(navInfo.title, "ego-lite nav target", "gotoUrl navigates current tab");
+    assertEqual(navInfo.title, "cairn nav target", "gotoUrl navigates current tab");
 
     const noWaitNav = await gotoAndWait(baseUrl + "/nav-target?no-wait=1", {
       wait: false,

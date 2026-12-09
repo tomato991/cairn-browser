@@ -54,9 +54,9 @@ const npmKeywords = {
   pi: "pi-package",
 };
 const npmNames = {
-  opencode: "@ego-lite/opencode-plugin",
-  "deepseek-harness": "@ego-lite/dsh-plugin",
-  pi: "@ego-lite/pi-plugin",
+  opencode: "@cairn/opencode-plugin",
+  "deepseek-harness": "@cairn/dsh-plugin",
+  pi: "@cairn/pi-plugin",
 };
 
 function write(path, value) {
@@ -135,13 +135,13 @@ function addPlugin(root, name, version, skillName, npmPackages, npmVersion) {
 }
 
 function createFixture() {
-  const root = mkdtempSync(join(tmpdir(), "ego-plugin-packaging-"));
+  const root = mkdtempSync(join(tmpdir(), "cairn-plugin-packaging-"));
   mkdirSync(join(root, "plugins", "scripts"), { recursive: true });
   copyFileSync(
     join(repositoryRoot, "plugins", "scripts", "package-plugins.mjs"),
     join(root, "plugins", "scripts", "package-plugins.mjs"),
   );
-  addPlugin(root, "cairn", "1.3.1", "ego-browser", npmNames, "1.0.0");
+  addPlugin(root, "cairn", "1.3.1", "cairn-browser", npmNames, "1.0.0");
   addPlugin(root, "sample", "2.4.0", "sample-skill");
   return root;
 }
@@ -203,7 +203,7 @@ function assertArtifacts(root, output, name, version, skillName) {
     readdirSync(release).sort(),
     targets.map((target) => artifactName(name, version, target)).sort(),
   );
-  const extracted = mkdtempSync(join(tmpdir(), "ego-plugin-extracted-"));
+  const extracted = mkdtempSync(join(tmpdir(), "cairn-plugin-extracted-"));
   const packages = new Map();
   const sourcePackage = JSON.parse(
     readFileSync(join(root, "plugins", name, "package.json"), "utf8"),
@@ -263,7 +263,7 @@ function assertArtifacts(root, output, name, version, skillName) {
         assert.equal(
           pkg.name,
           name === "cairn" ? npmNames[id] : `${sourcePackage.name}-${id}`,
-          "only ego names its npm packages; other plugins derive theirs",
+          "only cairn names its npm packages; other plugins derive theirs",
         );
         assert.equal(pkg.npmPackages, undefined);
         assert.equal(pkg.npmVersion, undefined);
@@ -294,7 +294,7 @@ function assertArtifacts(root, output, name, version, skillName) {
           assert.deepEqual(pkg.pi.skills, ["./skills"]);
           assert.equal(
             pkg.pi.image,
-            `https://raw.githubusercontent.com/tomato991/cairn-browser/v${sourcePackage.version}/skills/ego-browser/assets/logo.png`,
+            `https://raw.githubusercontent.com/tomato991/cairn-browser/v${sourcePackage.version}/skills/cairn-browser/assets/logo.png`,
             "the gallery image is pinned to the plugin's release tag",
           );
         } else {
@@ -377,10 +377,10 @@ function assertArtifacts(root, output, name, version, skillName) {
         import assert from 'node:assert/strict';
         import { existsSync } from 'node:fs';
         import { join } from 'node:path';
-        import plugin from '@ego-lite/opencode-plugin/server';
+        import plugin from '@cairn/opencode-plugin/server';
         const config = {};
         await (await plugin.server()).config(config);
-        assert.ok(existsSync(join(config.skills.paths[0], 'ego-browser', 'SKILL.md')));
+        assert.ok(existsSync(join(config.skills.paths[0], 'cairn-browser', 'SKILL.md')));
         const added = [];
         await plugin.setup({ skill: { transform: async (edit) => edit({ get() {}, add: (skill) => added.push(skill) }) } });
         assert.equal(added.length, 1);
@@ -405,8 +405,8 @@ function assertArtifacts(root, output, name, version, skillName) {
         apply({ skills: { registerProvider: create => { provider = create(); } } });
         const [candidate] = await provider.list();
         const skill = await provider.get(candidate);
-        assert.match(skill.content, /^# Cairn \\(ego-browser Skill\\)$/m);
-        assert.match(skill.content, /ego-browser\` remains a/);
+        assert.match(skill.content, /^# Cairn \\(cairn-browser Skill\\)$/m);
+        assert.match(skill.content, /\`cairn\` is the primary command/);
         assert.ok(existsSync(skill.path));
       `,
           ],
@@ -422,19 +422,19 @@ function assertArtifacts(root, output, name, version, skillName) {
 test("one command builds ten independent host packages without changing source links", () => {
   const root = createFixture();
   const output = join(root, "plugins", "cairn", "release-output");
-  const link = join(root, "plugins", "cairn", "skills", "ego-browser");
+  const link = join(root, "plugins", "cairn", "skills", "cairn-browser");
   const target = readlinkSync(link);
   try {
     write(join(output, "old-artifact.zip"), "keep this existing artifact\n");
     assertSuccess(runPackager(root, ["cairn", "--output", output]));
-    assertArtifacts(root, output, "cairn", "1.3.1", "ego-browser");
+    assertArtifacts(root, output, "cairn", "1.3.1", "cairn-browser");
     assert.equal(readlinkSync(link), target);
     write(
-      join(root, "skills", "ego-browser", "references", "install.md"),
+      join(root, "skills", "cairn-browser", "references", "install.md"),
       "updated canonical reference\n",
     );
     assertSuccess(runPackager(root, ["cairn", "--output", output]));
-    assertArtifacts(root, output, "cairn", "1.3.1", "ego-browser");
+    assertArtifacts(root, output, "cairn", "1.3.1", "cairn-browser");
     assert.equal(readlinkSync(link), target);
     assert.equal(
       readFileSync(join(output, "old-artifact.zip"), "utf8"),
@@ -454,7 +454,7 @@ test("--all creates ten artifacts per plugin in separate version directories", (
       "cairn-v1.3.1",
       "sample-v2.4.0",
     ]);
-    assertArtifacts(root, output, "cairn", "1.3.1", "ego-browser");
+    assertArtifacts(root, output, "cairn", "1.3.1", "cairn-browser");
     assertArtifacts(root, output, "sample", "2.4.0", "sample-skill");
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -465,7 +465,7 @@ test("an output directory above plugins does not exclude the plugin itself", () 
   const root = createFixture();
   try {
     assertSuccess(runPackager(root, ["cairn", "--output", root]));
-    assertArtifacts(root, root, "cairn", "1.3.1", "ego-browser");
+    assertArtifacts(root, root, "cairn", "1.3.1", "cairn-browser");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -486,7 +486,7 @@ test("a missing host adapter fails the batch without replacing previous artifact
     );
     rmSync(join(root, "plugins", "cairn", "dsh", "src", "index.js"));
     write(
-      join(root, "skills", "ego-browser", "SKILL.md"),
+      join(root, "skills", "cairn-browser", "SKILL.md"),
       "changed after last successful package\n",
     );
     const result = runPackager(root, ["cairn", "--output", output]);
@@ -510,7 +510,7 @@ for (const kind of [
   test(`${kind} symlinks fail packaging without changing the source`, () => {
     const root = createFixture();
     const output = join(root, "plugins", "cairn", "release-output");
-    const skillLink = join(root, "plugins", "cairn", "skills", "ego-browser");
+    const skillLink = join(root, "plugins", "cairn", "skills", "cairn-browser");
     try {
       write(join(root, "outside", "secret.txt"), "PRIVATE-DATA\n");
       if (kind === "external-file")
@@ -521,7 +521,7 @@ for (const kind of [
       if (kind === "canonical-child")
         symlinkSync(
           join(root, "outside", "secret.txt"),
-          join(root, "skills", "ego-browser", "secret.txt"),
+          join(root, "skills", "cairn-browser", "secret.txt"),
         );
       if (kind === "output-link") symlinkSync(join(root, "outside"), output);
       if (kind === "missing-skill" || kind === "different-skill") {
@@ -561,7 +561,7 @@ test("invalid selectors fail with clear errors", () => {
 });
 
 test("the documented npm command builds all ten artifacts with working isolated adapters", () => {
-  const output = mkdtempSync(join(tmpdir(), "ego-plugin-npm-"));
+  const output = mkdtempSync(join(tmpdir(), "cairn-plugin-npm-"));
   try {
     assertSuccess(
       spawnSync(
@@ -586,7 +586,8 @@ test("the documented npm command builds all ten artifacts with working isolated 
     );
     const shippedSkills = [
       "cairn-3d-toolchain",
-      "ego-browser",
+      "cairn-browser",
+      "cairn-fight-director",
       "threejs-animation",
       "threejs-asset-pipeline",
       "threejs-fundamentals",

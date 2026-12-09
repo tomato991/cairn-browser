@@ -9,7 +9,7 @@ const dshPluginUrl = new URL(
   import.meta.url,
 );
 const packagedSkillUrl = new URL(
-  "../../../plugins/cairn/skills/ego-browser/SKILL.md",
+  "../../../plugins/cairn/skills/cairn-browser/SKILL.md",
   import.meta.url,
 );
 
@@ -68,11 +68,11 @@ test("DSH plugin exposes only the Skill service contract", async () => {
   );
 });
 
-test("packaged plugin Skill defers to the ego-browser alias and contains no repl tools", () => {
+test("packaged plugin Skill uses pure cairn-browser naming and contains no repl tools", () => {
   const skill = readFileSync(packagedSkillUrl, "utf8");
 
-  assert.match(skill, /^# Cairn \(ego-browser Skill\)$/m);
-  assert.match(skill, /`ego-browser` remains a/);
+  assert.match(skill, /^# Cairn \(cairn-browser Skill\)$/m);
+  assert.match(skill, /`cairn` is the primary command/);
   assert.doesNotMatch(
     skill,
     /\brepl_(?:start|eval|read|status|interrupt|stop)\b/,
@@ -101,9 +101,9 @@ test("DSH registers only the packaged Skill as a bundled provider", async () => 
   const candidates = await provider.list({ cwd: "/tmp/project" });
   assert.equal(candidates.length, 1);
   const candidate = candidates[0];
-  assert.equal(candidate.name, "ego-browser");
+  assert.equal(candidate.name, "cairn-browser");
   const canonical = readFileSync(
-    new URL("../../../skills/ego-browser/SKILL.md", import.meta.url),
+    new URL("../../../skills/cairn-browser/SKILL.md", import.meta.url),
     "utf8",
   );
   assert.equal(
@@ -117,16 +117,16 @@ test("DSH registers only the packaged Skill as a bundled provider", async () => 
   assert.deepEqual(candidate.resourceBase, resourceBase);
 
   const skill = await provider.get(candidate, { cwd: "/tmp/project" });
-  assert.equal(skill.name, "ego-browser");
+  assert.equal(skill.name, "cairn-browser");
   assert.equal(skill.description, candidate.description);
   assert.equal(skill.provider, "cairn");
   assert.equal(skill.source, "bundled");
-  assert.match(skill.content, /^# Cairn \(ego-browser Skill\)$/m);
+  assert.match(skill.content, /^# Cairn \(cairn-browser Skill\)$/m);
   assert.equal(
     skill.content,
     canonical.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "").trimStart(),
   );
-  assert.match(skill.content, /`ego-browser` remains a/);
+  assert.match(skill.content, /`cairn` is the primary command/);
   assert.doesNotMatch(
     skill.content,
     /\brepl_(?:start|eval|read|status|interrupt|stop)\b/,

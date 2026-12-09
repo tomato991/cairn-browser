@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  MACOS_EGO_LITE_CLI,
-  resolveEgoBrowserCli,
-} from "../scripts/real-browser-e2e/ego-browser-cli.mjs";
+  MACOS_CAIRN_CLI,
+  resolveCairnCli,
+} from "../scripts/real-browser-e2e/cairn-cli.mjs";
 import { pageActionabilityCase } from "../scripts/real-browser-e2e/cases/page-actionability.mjs";
 import { pageScrolledScreenshotCase } from "../scripts/real-browser-e2e/cases/page-screenshot.mjs";
 import {
@@ -12,35 +12,35 @@ import {
   parseOnlyCases,
 } from "../scripts/real-browser-e2e/runner.mjs";
 
-test("real-browser E2E honors an explicit Ego Lite CLI", () => {
+test("real-browser E2E honors an explicit Cairn CLI", () => {
   assert.equal(
-    resolveEgoBrowserCli({
-      configured: "/custom/ego-lite/ego-browser",
+    resolveCairnCli({
+      configured: "/custom/cairn/cairn",
       platform: "darwin",
       pathExists: () => true,
     }),
-    "/custom/ego-lite/ego-browser",
+    "/custom/cairn/cairn",
   );
 });
 
-test("real-browser E2E prefers the stable Ego Lite app path on macOS", () => {
+test("real-browser E2E prefers the stable Cairn app path on macOS", () => {
   assert.equal(
-    resolveEgoBrowserCli({
+    resolveCairnCli({
       configured: "",
       platform: "darwin",
-      pathExists: (path) => path === MACOS_EGO_LITE_CLI,
+      pathExists: (path) => path === MACOS_CAIRN_CLI,
     }),
-    MACOS_EGO_LITE_CLI,
+    MACOS_CAIRN_CLI,
   );
 });
 
 test("real-browser E2E falls back to PATH when no app-specific CLI exists", () => {
   assert.equal(
-    resolveEgoBrowserCli({
+    resolveCairnCli({
       platform: "linux",
       pathExists: () => false,
     }),
-    "ego-browser",
+    "cairn",
   );
 });
 
@@ -96,10 +96,10 @@ test("real-browser E2E rejects an explicitly empty selection", () => {
 
 test("real-browser E2E reports the reason a case logged for failing", () => {
   const stdout = [
-    "[ego-browser:notice] an update is available",
+    "[cairn:notice] an update is available",
     '{"ok":false,"assertions":15,"error":"page.click timed out"}',
     "",
-    "ego's nodejs process exited with code 1.",
+    "cairn's nodejs process exited with code 1.",
   ].join("\n");
   assert.equal(extractCaseError(stdout, ""), "page.click timed out");
   assert.equal(extractCaseError('{"ok":true,"assertions":3}'), null);

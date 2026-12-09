@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { e2eCases } from "./cases/index.mjs";
-import { resolveEgoBrowserCli } from "./ego-browser-cli.mjs";
+import { resolveCairnCli } from "./cairn-cli.mjs";
 import { egoSource } from "./ego-source.mjs";
 import {
   computeE2eFingerprint,
@@ -17,8 +17,8 @@ import { runCommand } from "./run-command.mjs";
 
 const runnerDir = dirname(fileURLToPath(import.meta.url));
 const packageDir = join(runnerDir, "..", "..");
-const egoBrowserSdkPath = join(packageDir, "dist", "out", "index.js");
-const egoBrowserArgs = ["nodejs", "--sdk-path", egoBrowserSdkPath];
+const cairnSdkPath = join(packageDir, "dist", "out", "index.js");
+const cairnArgs = ["nodejs", "--sdk-path", cairnSdkPath];
 const sdkOutDir = join(packageDir, "dist", "out");
 // Last full pass, keyed by the inputs' fingerprint. Lives under node_modules so
 // `npm ci` and `npm run clean` never leave a stale record behind.
@@ -26,7 +26,7 @@ const lastPassRecordPath = join(
   packageDir,
   "node_modules",
   ".cache",
-  "ego-browser-real-e2e",
+  "cairn-real-e2e",
   "last-pass.json",
 );
 
@@ -82,11 +82,15 @@ export function parseOnlyCases(configured, availableCaseNames) {
 }
 
 export async function runRealBrowserE2e() {
-  const egoBrowserCli = resolveEgoBrowserCli();
-  const keepTaskSpace = isTruthyFlag(process.env.EGO_BROWSER_REAL_E2E_KEEP);
-  const forceRun = isTruthyFlag(process.env.EGO_BROWSER_REAL_E2E_FORCE);
+  const cairnCli = resolveCairnCli();
+  const keepTaskSpace = isTruthyFlag(
+    process.env.CAIRN_REAL_E2E_KEEP || process.env.EGO_BROWSER_REAL_E2E_KEEP,
+  );
+  const forceRun = isTruthyFlag(
+    process.env.CAIRN_REAL_E2E_FORCE || process.env.EGO_BROWSER_REAL_E2E_FORCE,
+  );
   const onlyCases = parseOnlyCases(
-    process.env.EGO_BROWSER_REAL_E2E_ONLY,
+    process.env.CAIRN_REAL_E2E_ONLY || process.env.EGO_BROWSER_REAL_E2E_ONLY,
     e2eCases.map((testCase) => testCase.name),
   );
 
@@ -113,16 +117,12 @@ export async function runRealBrowserE2e() {
     });
     const startedAt = Date.now();
     try {
-      const { stdout, stderr } = await runCommand(
-        egoBrowserCli,
-        egoBrowserArgs,
-        {
-          cwd: packageDir,
-          egoBrowserSdkPath,
-          input: source,
-          timeoutMs,
-        },
-      );
+      const { stdout, stderr } = await runCommand(cairnCli, cairnArgs, {
+        cwd: packageDir,
+        cairnSdkPath,
+        input: source,
+        timeoutMs,
+      });
       const durationMs = Date.now() - startedAt;
       const output = [stdout, stderr].filter(Boolean).join("\n");
       if (expectedOutput && !output.includes(expectedOutput)) {
@@ -271,11 +271,11 @@ export async function runRealBrowserE2e() {
   try {
     console.log("== build ==");
     await runCommand("npm", ["run", "build"], { cwd: packageDir });
-    await stat(egoBrowserSdkPath);
+    await stat(cairnSdkPath);
 
     const fingerprint = await computeE2eFingerprint({
       inputDirs: [sdkOutDir, runnerDir],
-      cliPath: egoBrowserCli,
+      cliPath: cairnCli,
     });
     const isFullRun = onlyCases.size === 0;
     if (isFullRun && !forceRun) {
@@ -284,19 +284,19 @@ export async function runRealBrowserE2e() {
         console.log(
           `== E2E skipped: the build, the suite, and the CLI are unchanged since the full pass at ${lastPass.passedAt} ==`,
         );
-        console.log("set EGO_BROWSER_REAL_E2E_FORCE=1 to run it anyway");
+        console.log("set CAIRN_REAL_E2E_FORCE=1 to run it anyway");
         return;
       }
     }
 
-    tempDir = await mkdtemp(join(tmpdir(), "ego-browser-real-e2e-"));
+    tempDir = await mkdtemp(join(tmpdir(), "cairn-real-e2e-"));
     const artifactDir = join(tempDir, "artifacts");
     const uploadPath = join(tempDir, "fixture-upload.txt");
     const uploadPathTwo = join(tempDir, "fixture-upload-two.txt");
     const explicitScreenshotPath = join(artifactDir, "explicit-shot.png");
     const environmentScreenshotPath = join(artifactDir, "environment-shot.png");
     const metadataPath = join(tempDir, "metadata.json");
-    const taskName = `ego-lite real browser e2e ${Date.now()}-${Math.random()
+    const taskName = `cairn real browser e2e ${Date.now()}-${Math.random()
       .toString(16)
       .slice(2)}`;
 
@@ -312,7 +312,7 @@ export async function runRealBrowserE2e() {
     });
 
     await mkdir(artifactDir, { recursive: true });
-    await writeFile(uploadPath, "ego-browser upload fixture\n", "utf8");
+    await writeFile(uploadPath, "cairn upload fixture\n", "utf8");
     await writeFile(uploadPathTwo, "second upload fixture\n", "utf8");
 
     const fixture = await startFixtureServer(taskName);
@@ -323,8 +323,8 @@ export async function runRealBrowserE2e() {
     console.log("== E2E (real browser helpers) ==");
     console.log(`fixture: ${context.baseUrl}`);
     console.log(`task: ${taskName}`);
-    console.log(`cli: ${egoBrowserCli}`);
-    console.log(`sdk: ${egoBrowserSdkPath}`);
+    console.log(`cli: ${cairnCli}`);
+    console.log(`sdk: ${cairnSdkPath}`);
 
     for (const testCase of e2eCases) await maybeRunTestCase(testCase);
 
@@ -333,9 +333,12 @@ export async function runRealBrowserE2e() {
 
     // Optional machine-readable results for external callers. Written only when
     // every case ran, so its absence means the suite did not finish.
-    if (process.env.EGO_BROWSER_REAL_E2E_RESULTS) {
+    const resultsPath =
+      process.env.CAIRN_REAL_E2E_RESULTS ||
+      process.env.EGO_BROWSER_REAL_E2E_RESULTS;
+    if (resultsPath) {
       await writeFile(
-        process.env.EGO_BROWSER_REAL_E2E_RESULTS,
+        resultsPath,
         JSON.stringify({ cases: caseResults }, null, 2),
         "utf8",
       );
@@ -347,7 +350,7 @@ export async function runRealBrowserE2e() {
       await writeLastPass(lastPassRecordPath, {
         fingerprint,
         passedAt: new Date().toISOString(),
-        cli: egoBrowserCli,
+        cli: cairnCli,
       });
     }
   } catch (error) {

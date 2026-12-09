@@ -140,6 +140,6 @@ export function observationCase() {
     assertEqual(iframeMarkerText, "iframe target", "js evaluates inside iframe using targetId");
 
     const iframeTitle = await js("return document.title", frameTarget);
-    assertEqual(iframeTitle, "ego-lite iframe", "js reads iframe page title via targetId");
+    assertEqual(iframeTitle, "cairn iframe", "js reads iframe page title via targetId");
   `;
 }

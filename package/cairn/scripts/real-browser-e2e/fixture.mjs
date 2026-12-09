@@ -32,7 +32,7 @@ export async function startFixtureServer(taskName) {
         JSON.stringify({
           ok: true,
           taskName,
-          fixture: "ego-browser-real-e2e",
+          fixture: "cairn-real-e2e",
           now: Date.now(),
         }),
       );
@@ -73,8 +73,8 @@ document.getElementById("load-json").onclick = () => {
           ? requestedSpace
           : undefined;
       const body = space
-        ? `ego-browser ${space} TaskSpace download\n`
-        : "ego-browser download fixture\n";
+        ? `cairn ${space} TaskSpace download\n`
+        : "cairn download fixture\n";
       const filename = space ? `ego-${space}-download.txt` : "ego-download.txt";
       // `delay` holds the response headers back, like a server that generates
       // an export before it answers: Chromium only creates the download, and
@@ -637,12 +637,12 @@ document.getElementById("load-json").onclick = () => {
 function pageHtml(kind, { iframeUrl = "/frame.html" } = {}) {
   const title =
     kind === "nav-target"
-      ? "ego-lite nav target"
+      ? "cairn nav target"
       : kind === "secondary"
-        ? "ego-lite secondary"
+        ? "cairn secondary"
         : kind === "frame"
-          ? "ego-lite iframe"
-          : "ego-lite helper e2e";
+          ? "cairn iframe"
+          : "cairn helper e2e";
   const heading =
     kind === "nav-target"
       ? "Navigation target"
@@ -961,7 +961,7 @@ function visualPageHtml() {
 <html>
   <head>
     <meta charset="utf-8">
-    <title>ego-lite visual fixture</title>
+    <title>cairn visual fixture</title>
     <style>
       html, body { height: 100%; margin: 0; overflow: hidden; }
       body { background: #f4f6fa; }
@@ -1006,7 +1006,7 @@ function pointerWorkbenchHtml() {
 <html>
   <head>
     <meta charset="utf-8">
-    <title>ego-lite pointer workbench</title>
+    <title>cairn pointer workbench</title>
     <style>
       * { box-sizing: border-box; }
       body { background: #f6f7fb; font-family: system-ui, sans-serif; margin: 0; }
@@ -1207,7 +1207,7 @@ function mediaWorkbenchHtml() {
 <html>
   <head>
     <meta charset="utf-8">
-    <title>ego-lite media workbench</title>
+    <title>cairn media workbench</title>
     <style>
       * { box-sizing: border-box; }
       body {

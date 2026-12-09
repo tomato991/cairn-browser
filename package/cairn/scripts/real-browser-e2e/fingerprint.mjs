@@ -4,7 +4,7 @@ import { join, relative, sep } from "node:path";
 
 /**
  * A full real-browser E2E run only tells something new when its inputs
- * changed: the built SDK (`dist/out`), the suite itself, or the ego lite CLI
+ * changed: the built SDK (`dist/out`), the suite itself, or the Cairn CLI
  * that drives it. The fingerprint hashes those so an unchanged checkout can
  * skip the suite after one full pass.
  */

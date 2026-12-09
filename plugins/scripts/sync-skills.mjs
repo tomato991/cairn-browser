@@ -15,7 +15,7 @@ const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 const [name, mode] = process.argv.slice(2);
 if (!name || (mode && mode !== "--staged")) {
   console.error(
-    "Usage: node plugins/scripts/sync-skills.mjs <plugin> [--staged]",
+    "Usage: node plugins/scripts/sync-skills.mjs <plugin|--all> [--staged]",
   );
   process.exit(1);
 }
@@ -25,17 +25,32 @@ function git(args, input) {
   return execFileSync("git", args, { cwd: repositoryRoot, input });
 }
 
-const exportRoot = staged
-  ? await mkdtemp(join(tmpdir(), "ego-skill-sync-"))
-  : undefined;
-try {
-  const skillsRoot = join(repositoryRoot, "plugins", name, "skills");
-  for (const skill of await readdir(skillsRoot)) {
+async function resolvePluginNames() {
+  if (name !== "--all") return [name];
+  const entries = await readdir(join(repositoryRoot, "plugins"), {
+    withFileTypes: true,
+  });
+  return entries
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+    .map((entry) => entry.name)
+    .sort();
+}
+
+async function syncPluginSkills(pluginName, exportRoot, ignoreMissing) {
+  const skillsRoot = join(repositoryRoot, "plugins", pluginName, "skills");
+  let skills;
+  try {
+    skills = await readdir(skillsRoot);
+  } catch (error) {
+    if (ignoreMissing && error?.code === "ENOENT") return;
+    throw error;
+  }
+  for (const skill of skills.sort()) {
     if (skill.startsWith(".")) continue;
     const canonical = `skills/${skill}`;
     if (staged) {
       git(
-        ["checkout-index", `--prefix=${exportRoot}/`, "-z", "--stdin"],
+        ["checkout-index", "-f", `--prefix=${exportRoot}/`, "-z", "--stdin"],
         git(["ls-files", "-z", "--", canonical]),
       );
     }
@@ -45,7 +60,18 @@ try {
       recursive: true,
     });
     if (staged) git(["add", "-A", "--", copy]);
-    console.log(`Synced ${canonical} -> plugins/${name}/skills/${skill}`);
+    console.log(`Synced ${canonical} -> plugins/${pluginName}/skills/${skill}`);
+  }
+}
+
+const exportRoot = staged
+  ? await mkdtemp(join(tmpdir(), "cairn-skill-sync-"))
+  : undefined;
+try {
+  const pluginNames = await resolvePluginNames();
+  const ignoreMissing = name === "--all";
+  for (const pluginName of pluginNames) {
+    await syncPluginSkills(pluginName, exportRoot, ignoreMissing);
   }
 } finally {
   if (exportRoot) await rm(exportRoot, { recursive: true, force: true });

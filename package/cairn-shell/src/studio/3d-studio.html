@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
   <title>Cairn 3D Studio</title>
   <link rel="stylesheet" href="./3d-studio.css">
 </head>
-<body class="studio-shell">
+<body class="studio-shell" data-layout="single">
   <header class="studio-topbar" role="banner">
     <div class="studio-brand">
       <span class="studio-brand-mark" aria-hidden="true">
@@ -33,6 +33,23 @@
         <button id="btn-wireframe" class="studio-btn" type="button" aria-pressed="false" title="Toggle wireframe overlay (W)">Wireframe</button>
       </div>
 
+      <div class="toolbar-group" role="group" aria-label="Arena layout and scene preset">
+        <button id="btn-split-arena" class="studio-btn" type="button" aria-pressed="false" title="Toggle 50/50 Split Arena">Arena 50/50</button>
+        <select id="select-scene-preset" class="studio-select studio-toolbar-select" aria-label="Scene preset">
+          <option value="default">Default</option>
+          <option value="urban-cyberpunk">Urban Cyberpunk</option>
+        </select>
+      </div>
+
+      <div class="toolbar-group" role="group" aria-label="GLB import and battle">
+        <input id="input-import-glb" type="file" accept=".glb" hidden>
+        <button id="btn-import-glb" class="studio-btn" type="button">Import GLB</button>
+        <button id="btn-deploy-battle" class="studio-btn studio-btn-accent" type="button">Deploy &amp; Battle</button>
+        <button id="btn-record-studio" class="studio-btn" type="button" aria-pressed="false">Record</button>
+        <span id="studio-status-badge" class="studio-badge studio-status-badge" hidden>Idle</span>
+        <a id="studio-recording-download" class="studio-btn studio-btn-accent" hidden>Save Video</a>
+      </div>
+
       <div class="toolbar-group" role="group" aria-label="Export 3D model">
         <button id="btn-export-glb" class="studio-btn studio-btn-accent" type="button">Export GLB</button>
         <button id="btn-export-obj" class="studio-btn" type="button">OBJ</button>
@@ -41,7 +58,7 @@
     </div>
   </header>
 
-  <main class="studio-workspace">
+  <main id="studio-workspace" class="studio-workspace" data-layout="single">
     <aside class="studio-sidebar studio-sidebar-left" aria-label="Scene hierarchy and telemetry">
       <section class="inspector-panel inspector-panel-grow">
         <div class="panel-head">
@@ -77,12 +94,22 @@
       </section>
     </aside>
 
-    <section class="viewport-stage" aria-label="3D Viewport">
-      <canvas id="studio-viewport" tabindex="0" aria-label="Interactive WebGL2 3D Viewport"></canvas>
-      <div id="webgl-fallback" class="webgl-fallback" hidden>
-        <h2>WebGL2 Context Unavailable</h2>
-        <p>Hardware or software WebGL2 could not be initialized in this environment. Scene inspection and GLB/OBJ/STL export remain active via window.__cairnThreeDevTools.</p>
+    <section id="viewport-stage" class="viewport-stage" data-layout="single" aria-label="3D Viewport">
+      <div class="arena-pane arena-pane-left">
+        <canvas id="studio-viewport" tabindex="0" aria-label="Interactive WebGL2 3D Viewport"></canvas>
+        <div id="arena-left-timer" class="arena-hud-badge arena-hud-left" hidden>Left Scene · 00.0s</div>
+        <div id="webgl-fallback" class="webgl-fallback" hidden>
+          <h2>WebGL2 Context Unavailable</h2>
+          <p>Hardware or software WebGL2 could not be initialized in this environment. Scene inspection and GLB/OBJ/STL export remain active via window.__cairnThreeDevTools.</p>
+        </div>
       </div>
+
+      <div class="arena-pane arena-pane-right" aria-label="Blender GLB Turntable Preview">
+        <canvas id="arena-preview-viewport" tabindex="0" aria-label="Imported GLB Turntable Viewport"></canvas>
+        <div id="arena-right-timer" class="arena-hud-badge arena-hud-right">Blender GLB · 0.0s</div>
+        <div id="arena-glb-telemetry" class="arena-rig-readout">No GLB loaded</div>
+      </div>
+
       <div class="viewport-hud-bottom" aria-hidden="true">
         <span>Drag: Orbit</span>
         <span>Shift+Drag: Pan</span>

@@ -10,26 +10,33 @@ const SRC_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(SRC_DIR, "..");
 
 export function agentWorkspace() {
-  if (process.env.EGO_BROWSER_AGENT_WORKSPACE) {
-    return resolvePath(process.env.EGO_BROWSER_AGENT_WORKSPACE);
+  const configured =
+    process.env.CAIRN_BROWSER_AGENT_WORKSPACE ||
+    process.env.EGO_BROWSER_AGENT_WORKSPACE;
+  if (configured) {
+    return resolvePath(configured);
   }
 
-  const bundledSkill = resolve(SRC_DIR, "agent-skills", "ego-browser");
+  const bundledSkill = resolve(SRC_DIR, "agent-skills", "cairn-browser");
   if (existsSync(bundledSkill)) {
     return bundledSkill;
   }
 
-  return resolve(REPO_ROOT, "..", "..", "skills", "ego-browser");
+  const cairnSkill = resolve(REPO_ROOT, "..", "..", "skills", "cairn-browser");
+  return existsSync(cairnSkill)
+    ? cairnSkill
+    : resolve(REPO_ROOT, "..", "..", "skills", "ego-browser");
 }
 
 /**
- * Root of the per-user state ego-browser keeps between rounds: Page ledgers
+ * Root of the per-user state Cairn keeps between rounds: Page ledgers
  * and the shared download directory.
  */
 export function runtimeStateDir() {
   return resolvePath(
-    process.env.EGO_BROWSER_STATE_DIR ||
-      join(homedir(), ".ego-browser", "state"),
+    process.env.CAIRN_BROWSER_STATE_DIR ||
+      process.env.EGO_BROWSER_STATE_DIR ||
+      join(homedir(), ".cairn", "state"),
   );
 }
 

@@ -37,8 +37,8 @@ export interface SessionSnapshot {
 export interface ClosedTabRecord { url: string; title: string; spaceId: string; isolation: IsolationMode; profileId?: string; closedAt: number; }
 
 export const resolveStateDir = (env: NodeJS.ProcessEnv = process.env): string => {
-  const explicit = env.CAIRN_STATE_DIR?.trim() || env.EGO_LINUX_STATE_DIR?.trim();
-  return explicit ? resolve(explicit) : resolve(env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), "ego-lite", "linux");
+  const explicit = env.CAIRN_STATE_DIR?.trim();
+  return explicit ? resolve(explicit) : resolve(env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), "cairn", "linux");
 };
 export const resolveShellDataDir = (stateDir: string): string => join(resolve(stateDir), "shell");
 export const shouldRecordHistory = (url: string): boolean => { const t = url.trim(); return Boolean(t) && !INTERNAL_URL_RE.test(t); };

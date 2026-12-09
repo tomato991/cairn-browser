@@ -97,7 +97,7 @@ test("CLI --version prints 0.1.0", async () => {
   assert.equal(out, "0.1.0");
 });
 
-test("spawned stdio MCP server exposes all 14 tools, tests blender_probe, and exits cleanly on stdin EOF", async () => {
+test("spawned stdio MCP server exposes all 17 tools, tests blender_probe, and exits cleanly on stdin EOF", async () => {
   const exportRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cairn-3d-mcp-"));
   const child = spawn(
     process.execPath,
@@ -127,7 +127,7 @@ test("spawned stdio MCP server exposes all 14 tools, tests blender_probe, and ex
 
     const list = await rpc.request("tools/list", {});
     const toolNames = list.result.tools.map((t) => t.name);
-    assert.equal(toolNames.length, 14);
+    assert.equal(toolNames.length, 17);
     assert.deepEqual(toolNames, [
       "studio_create_primitive",
       "studio_boolean",
@@ -143,6 +143,9 @@ test("spawned stdio MCP server exposes all 14 tools, tests blender_probe, and ex
       "blender_assign_pbr",
       "blender_export_glb",
       "blender_render_preview",
+      "blender_build_assembly",
+      "h3_doctor",
+      "h3_render_storyboard",
     ]);
 
     // 1. studio_probe_backends
@@ -279,5 +282,147 @@ test("spawned stdio MCP server exposes all 14 tools, tests blender_probe, and ex
   } finally {
     if (child.exitCode === null) child.kill("SIGKILL");
     fs.rmSync(exportRoot, { recursive: true, force: true });
+  }
+});
+
+test("stdio JSON-RPC tools/call dispatches blender_build_assembly and surfaces validation errors", async () => {
+  const exportRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cairn-3d-mcp-asm-"));
+  const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), "cairn-3d-stub-"));
+  const stubBin = path.join(stubDir, "blender-stub.mjs");
+  const argsLogPath = path.join(stubDir, "invoked-args.json");
+
+  fs.writeFileSync(
+    stubBin,
+    `#!${process.execPath}
+import fs from "node:fs";
+const args = process.argv.slice(2);
+if (args.includes("--version")) {
+  process.stdout.write("Blender 4.2.0\\n");
+  process.exit(0);
+}
+const sepIdx = args.indexOf("--");
+const payloadPath = args[sepIdx + 1];
+const payload = JSON.parse(fs.readFileSync(payloadPath, "utf8"));
+fs.writeFileSync(${JSON.stringify(argsLogPath)}, JSON.stringify({ args, action: payload.action, preset: payload.params.preset ?? null }));
+const out = {
+  ok: true,
+  action: payload.action,
+  preset: payload.params.preset ?? null,
+  parts: 87,
+  verts: 100,
+  polys: 50,
+  tris: 100,
+  glbBytes: 512,
+  previewBytes: 0,
+  previewEngine: null,
+};
+process.stdout.write(\`\\nCAIRN_BLENDER_JSON_START_\${payload.sentinelNonce}\\n\${JSON.stringify(out)}\\nCAIRN_BLENDER_JSON_END_\${payload.sentinelNonce}\\n\`);
+`,
+    { mode: 0o755 },
+  );
+
+  const child = spawn(
+    process.execPath,
+    [BIN_PATH, "mcp", "--export-root", exportRoot],
+    {
+      stdio: ["pipe", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        CAIRN_3D_BLENDER_BIN: stubBin,
+      },
+    },
+  );
+  const rpc = new RpcClient(child);
+
+  try {
+    await rpc.request("initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "test-client", version: "1.0" },
+    });
+    rpc.notify("notifications/initialized", {});
+
+    // 1. Validation errors over real stdio JSON-RPC tools/call
+    const badPreset = await rpc.callTool("blender_build_assembly", {
+      blendPath: "asm/bad.blend",
+      glbPath: "asm/bad.glb",
+      preset: "nonexistent_preset",
+    });
+    assert.equal(badPreset.isError, true);
+    assert.match(badPreset.text, /Unsupported assembly preset/);
+
+    const reservedPart = await rpc.callTool("blender_build_assembly", {
+      blendPath: "asm/bad.blend",
+      glbPath: "asm/bad.glb",
+      parts: [
+        {
+          name: "torso",
+          primitive: "box",
+          pos: [0, 0, 0],
+          scale: [1, 1, 1],
+        },
+      ],
+    });
+    assert.equal(reservedPart.isError, true);
+    assert.match(reservedPart.text, /reserved/);
+
+    const longMirrorPart = await rpc.callTool("blender_build_assembly", {
+      blendPath: "asm/bad.blend",
+      glbPath: "asm/bad.glb",
+      parts: [
+        {
+          name: "x".repeat(60),
+          primitive: "box",
+          pos: [0, 0, 0],
+          scale: [1, 1, 1],
+          mirrorX: true,
+        },
+      ],
+    });
+    assert.equal(longMirrorPart.isError, true);
+    assert.match(longMirrorPart.text, /must match/);
+
+    // 2. Valid blender_build_assembly dispatch over stdio JSON-RPC tools/call
+    const valid = await rpc.callTool("blender_build_assembly", {
+      blendPath: "asm/drone.blend",
+      glbPath: "asm/drone.glb",
+      preset: "scifi_drone",
+    });
+    assert.equal(valid.isError, false);
+    assert.equal(valid.data.ok, true);
+    assert.equal(valid.data.action, "build_assembly");
+    assert.equal(valid.data.preset, "scifi_drone");
+    assert.equal(valid.data.iocClean, true);
+    assert.equal(valid.data.blendPath, "asm/drone.blend");
+    assert.equal(valid.data.glbPath, "asm/drone.glb");
+
+    const invoked = JSON.parse(fs.readFileSync(argsLogPath, "utf8"));
+    assert.equal(invoked.action, "build_assembly");
+    assert.equal(invoked.preset, "scifi_drone");
+    assert.deepEqual(invoked.args.slice(0, 6), [
+      "--background",
+      "--factory-startup",
+      "--disable-autoexec",
+      "--python-exit-code",
+      "1",
+      "--python",
+    ]);
+
+    child.stdin.end();
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error("MCP server hung on stdin EOF")),
+        1500,
+      );
+      child.once("exit", (code) => {
+        clearTimeout(timer);
+        assert.equal(code, 0);
+        resolve();
+      });
+    });
+  } finally {
+    if (child.exitCode === null) child.kill("SIGKILL");
+    fs.rmSync(exportRoot, { recursive: true, force: true });
+    fs.rmSync(stubDir, { recursive: true, force: true });
   }
 });

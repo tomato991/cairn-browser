@@ -1,5 +1,5 @@
 // Default screenshot paths must stay unique across separate runs. The
-// embedded host executes every `ego-browser nodejs` run in one long-lived
+// embedded host executes every `cairn nodejs` run in one long-lived
 // Node process and reloads the SDK per run, so a pid-plus-counter name
 // collides. These two cases are two separate runs on purpose.
 

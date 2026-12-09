@@ -30,7 +30,7 @@ test("cairn://3d build artifacts enforce strict CSP, zero external URLs/CDNs, ze
   const distStudioDir = join(pkgRoot, "dist", "studio");
   const srcStudioDir = join(pkgRoot, "src", "studio");
   const expectedCsp =
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'";
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'";
 
   const html = await readFile(join(distStudioDir, "3d-studio.html"), "utf8");
   const css = await readFile(join(distStudioDir, "3d-studio.css"), "utf8");

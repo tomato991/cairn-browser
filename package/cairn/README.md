@@ -33,8 +33,8 @@ The build emits:
 - `dist/out/host.js`: persistent Linux host daemon (`Unix` socket `0600`)
 - `dist/out/worker-spa-runtime.js`: isolated Tier-1 `WorkerSpaEngine` child runtime
 - `dist/out/assets/`: Command Deck `home.html`, SVG/PNG icons, and 6 Chrome MV3 themes
-- `dist/out/ego-browser/SKILL.md`: rendered versioned usage guide printed by `cairn skill`
-- `dist/out/agent-skills/ego-browser`: bundled entry Skill and site learnings
+- `dist/out/cairn-browser/SKILL.md`: rendered versioned usage guide printed by `cairn skill`
+- `dist/out/agent-skills/cairn-browser`: bundled entry Skill and site learnings
 
 The v2 `TaskSpace`, `Page`, and Agent-OS APIs are preloaded in heredoc scripts;
 the v1 global helpers remain available for existing scripts.
@@ -192,7 +192,7 @@ On Linux, `src/linux/` launches a private Chrome/Chromium over
 install with:
 
 ```bash
-sh ../../skills/ego-browser/scripts/install-linux.sh
+sh ../../skills/cairn-browser/scripts/install-linux.sh
 cairn status
 ```
 
@@ -200,7 +200,7 @@ The installer requires Node.js 22+ and a Chrome/Chromium binary (or
 `CAIRN_CHROME_BIN`), writes `~/.local/bin/cairn`, and supports `cairn -e CODE`,
 `cairn nodejs <<'EOF' ... EOF`, `skill`, `status`, `stop`, `theme`, `doctor`,
 `mcp`, and `open [URL]`. It also installs a `Cairn` desktop entry and multi-size
-hicolor icons. See `../../skills/ego-browser/references/install-linux.md` for
+hicolor icons. See `../../skills/cairn-browser/references/install-linux.md` for
 details.
 
 ### Configuration (`CAIRN_*` primary, `EGO_*` deprecated alias)
@@ -226,9 +226,9 @@ Known Linux host boundaries:
 ## Skill workspace
 
 The usage guide lives in `skill-body/SKILL.md`; the build renders it to
-`dist/out/ego-browser/SKILL.md`, where `cairn skill` prints it. Site learnings
-live in the entry Skill at `../../skills/ego-browser/learnings/`; the build
-copies the entry Skill to `dist/out/agent-skills/ego-browser`. Override the
+`dist/out/cairn-browser/SKILL.md`, where `cairn skill` prints it. Site learnings
+live in the entry Skill at `../../skills/cairn-browser/learnings/`; the build
+copies the entry Skill to `dist/out/agent-skills/cairn-browser`. Override the
 runtime skill workspace with `CAIRN_BROWSER_AGENT_WORKSPACE`:
 
 ```bash
@@ -395,7 +395,7 @@ surface for existing scripts.
 - `fill()` verifies that editing took effect, not that application formatting preserved the requested string byte-for-byte. Business postconditions remain explicit Page reads or waits.
 - New public APIs must be added to `public-api-schema.ts`; runtime validation, default `help()`, and the usage guide must remain aligned.
 - Embedded hosts should await the exported `disposeEgoSdk()` hook before discarding a Node context, then drop that context.
-- Site-specific reusable experience belongs under `../../skills/ego-browser/learnings/`, not in this package.
+- Site-specific reusable experience belongs under `../../skills/cairn-browser/learnings/`, not in this package.
 
 ## License
 

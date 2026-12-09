@@ -71,7 +71,7 @@ agent-home/.pi/agent/skills/*/sites/*
 
 evals/reports/*
 .agents/skills/*
-!.agents/skills/ego-browser
+!.agents/skills/cairn-browser
 .gitmodules
 
 issues.md

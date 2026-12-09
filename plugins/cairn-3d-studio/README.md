@@ -31,7 +31,7 @@ Open the printed `http://127.0.0.1:<port>` URL directly in Cairn (`cairn open <p
 node plugins/cairn-3d-studio/bin/cairn-3d-studio.mjs mcp --export-root ./exports
 ```
 
-Exposed MCP tools (14):
+Exposed MCP tools (17):
 
 1. `studio_create_primitive` — Create `box`, `sphere`, `cylinder`, `cone`, `torus`, or `extrude` node.
 2. `studio_boolean` — Run `union`, `subtract`, or `intersect` between two nodes.
@@ -47,6 +47,9 @@ Exposed MCP tools (14):
 12. `blender_assign_pbr` — Assign or update a Principled BSDF PBR material on a mesh object in a `.blend` file.
 13. `blender_export_glb` — Export a `.blend` scene or selected objects to binary `.glb` inside `exportRoot`.
 14. `blender_render_preview` — Render a bounded PNG preview image (`[64..1920]x[64..1080]`, `[1..64]` samples) from a `.blend` file inside `exportRoot`.
+15. `blender_build_assembly` — Build a named multi-part parametric assembly preset inside a `.blend` file within `exportRoot`.
+16. `h3_doctor` — Probe local MiniMax-H3 / `sfumato tela` binary, model checkpoints, and GPU availability.
+17. `h3_render_storyboard` — Render a storyboard still or batch via the hardened local H3 bridge inside `exportRoot`.
 
 ### 3. Optional External Backends & Local Three.js
 
@@ -60,6 +63,10 @@ Exposed MCP tools (14):
 - **Export Path Jail (`src/path-guard.mjs`):** Rejects absolute paths, `..`, null bytes, symlink escapes outside `exportRoot`, and disallowed extensions (`{.glb, .stl, .obj}` by default, or `{.blend, .glb, .png}` per Blender bridge action).
 - **Loopback & Zero-CDN CSP:** Preview server binds strictly to `127.0.0.1` (or loopback) with `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; object-src 'none'`.
 - **Zero Lingering Handles:** Every open TCP socket and SSE response is tracked and destroyed on `close()`, `SIGINT`, `SIGTERM`, or MCP `stdin` EOF.
+
+## Featured Marketplace
+
+`cairn-3d-studio` is published in the official Cairn Featured Marketplace catalog ([`plugins/marketplace.json`](../marketplace.json), collection `cairn-cinema-studio-trio`) as an opt-in featured studio plugin (`distribution: "marketplace_featured"`, `bundledInDeb: false`). Core `cairn` ships pre-installed inside the Cairn Browser `.deb` (`distribution: "default_preinstalled"`, `bundledInDeb: true`), while `cairn-3d-studio` and `cairn-video-studio` remain decoupled marketplace plugins that install on demand.
 
 ## Testing
 

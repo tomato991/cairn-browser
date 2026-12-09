@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 const skillsPath = fileURLToPath(new URL("./skills", import.meta.url));
 const skillFile = fileURLToPath(
-  new URL("./skills/ego-browser/SKILL.md", import.meta.url),
+  new URL("./skills/cairn-browser/SKILL.md", import.meta.url),
 );
 
 // OpenCode 1 calls server() and OpenCode 2 calls setup(); each ignores the
@@ -33,7 +33,7 @@ export default {
     const field = (key) =>
       frontMatter.match(new RegExp(`^${key}: (.+)$`, "m"))[1].trim();
     const skill = {
-      id: "ego-browser",
+      id: "cairn-browser",
       name: field("name"),
       description: field("description"),
       path: skillFile,
