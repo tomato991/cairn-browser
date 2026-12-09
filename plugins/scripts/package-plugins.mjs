@@ -97,7 +97,7 @@ function usage() {
   node plugins/scripts/package-plugins.mjs <plugin> [--output <directory>]
   node plugins/scripts/package-plugins.mjs --all [--output <directory>]
 
-Builds ten host artifacts per plugin (seven ZIPs and three npm archives).`;
+Builds ten host artifacts per plugin (seven ZIPs and three npm archives), or a single .tgz archive for plugins with "packaging": "standalone-mcp".`;
 }
 
 function parseArguments(args) {
@@ -270,6 +270,78 @@ async function writeJson(path, value) {
   await writeFile(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
+async function packageStandaloneMcp(
+  repositoryRoot,
+  pluginRoot,
+  name,
+  manifest,
+  sourcePackage,
+  temporaryRoot,
+) {
+  const stagingRoot = join(temporaryRoot, "standalone-mcp");
+  for (const entry of ["LICENSE", "plugin.json", "README.md", "bin", "src"]) {
+    const source = join(pluginRoot, entry);
+    await validateLinks(source, `Plugin ${name} (${entry})`);
+    const destination = join(stagingRoot, entry);
+    await mkdir(dirname(destination), { recursive: true });
+    await cp(source, destination, {
+      recursive: true,
+      preserveTimestamps: true,
+    });
+  }
+
+  const skills = manifest.skills ?? [];
+  if (!Array.isArray(skills)) {
+    throw new Error(`Plugin ${name} manifest.skills must be an array`);
+  }
+  await mkdir(join(stagingRoot, "skills"), { recursive: true });
+  for (const skill of skills) {
+    if (typeof skill !== "string" || !/^[a-z0-9][a-z0-9._-]*$/i.test(skill)) {
+      throw new Error(`Invalid skill name in ${name}: ${skill}`);
+    }
+    const source = join(repositoryRoot, "skills", skill);
+    if (!(await isDirectory(source))) {
+      throw new Error(`Canonical Skill not found: skills/${skill}`);
+    }
+    if ((await realpath(source)) !== source) {
+      throw new Error(`Canonical Skill ${skill} contains a symbolic link`);
+    }
+    await validateLinks(source, `Canonical Skill ${skill}`);
+    const destination = join(stagingRoot, "skills", skill);
+    await cp(source, destination, {
+      recursive: true,
+      preserveTimestamps: true,
+    });
+    await readFile(join(destination, "SKILL.md"), "utf8");
+  }
+
+  const pkg = {
+    ...sourcePackage,
+    files: ["LICENSE", "plugin.json", "README.md", "bin", "src", "skills"],
+  };
+  delete pkg.scripts;
+  await writeJson(join(stagingRoot, "package.json"), pkg);
+  await validateLinks(stagingRoot, `Staged ${name} plugin`);
+
+  const archiveName = `${name}-v${manifest.version}.tgz`;
+  const archive = join(temporaryRoot, archiveName);
+  const [packed] = JSON.parse(
+    run(
+      "npm",
+      [
+        "pack",
+        "--json",
+        "--ignore-scripts",
+        "--pack-destination",
+        temporaryRoot,
+      ],
+      { cwd: stagingRoot },
+    ),
+  );
+  await rename(join(temporaryRoot, packed.filename), archive);
+  return archiveName;
+}
+
 async function packagePlugin(repositoryRoot, name, outputRoot) {
   if (!/^[a-z0-9][a-z0-9._-]*$/i.test(name)) {
     throw new Error(`Invalid plugin name: ${name}`);
@@ -296,9 +368,6 @@ async function packagePlugin(repositoryRoot, name, outputRoot) {
     throw new Error(`Plugin ${name} has an invalid version`);
   }
 
-  const skills = await collectSkills(repositoryRoot, pluginRoot);
-  const readme = await readFile(join(pluginRoot, "README.md"), "utf8");
-  const requirements = readmeSection(readme, "## Requirements");
   const sourcePackage = JSON.parse(
     await readFile(join(pluginRoot, "package.json"), "utf8"),
   );
@@ -312,126 +381,146 @@ async function packagePlugin(repositoryRoot, name, outputRoot) {
   const releaseRoot = join(outputRoot, `${name}-v${manifest.version}`);
   const archives = [];
   try {
-    for (const target of TARGETS) {
-      const stagingRoot = join(temporaryRoot, target.id);
-      const payloadRoot =
-        target.marketplace && !target.flat
-          ? join(stagingRoot, "plugins", name)
-          : stagingRoot;
-      const entries = [
-        "LICENSE",
-        ...target.files,
-        ...(target.npm ? [] : ["plugin.json"]),
-      ];
-      for (const entry of entries) {
-        const destination = join(payloadRoot, entry);
-        await mkdir(dirname(destination), { recursive: true });
-        await cp(join(pluginRoot, entry), destination, {
-          preserveTimestamps: true,
-        });
-      }
-      for (const skill of skills) {
-        const destination = join(payloadRoot, "skills", skill);
-        await cp(join(repositoryRoot, "skills", skill), destination, {
-          recursive: true,
-          preserveTimestamps: true,
-        });
-        await readFile(join(destination, "SKILL.md"), "utf8");
-      }
-      const installation = readmeSection(readme, `### ${target.title}`);
-      const hostReadme = `# ${name} for ${target.title}\n\n## Requirements\n\n${requirements}\n\n## Installation\n\n${installation}\n`;
-      await writeFile(join(payloadRoot, "README.md"), hostReadme);
-      if (target.marketplace) {
-        const source = target.flat ? "./" : `./plugins/${name}`;
-        const catalog =
-          target.id === "codex"
-            ? {
-                interface: { displayName: `${name} for ${target.title}` },
-                plugins: [
-                  {
-                    name,
-                    source: { source: "local", path: source },
-                    policy: {
-                      installation: "AVAILABLE",
-                      authentication: "ON_INSTALL",
+    if (manifest.packaging === "standalone-mcp") {
+      archives.push(
+        await packageStandaloneMcp(
+          repositoryRoot,
+          pluginRoot,
+          name,
+          manifest,
+          sourcePackage,
+          temporaryRoot,
+        ),
+      );
+    } else if (manifest.packaging) {
+      throw new Error(
+        `Unsupported packaging mode for ${name}: ${manifest.packaging}`,
+      );
+    } else {
+      const skills = await collectSkills(repositoryRoot, pluginRoot);
+      const readme = await readFile(join(pluginRoot, "README.md"), "utf8");
+      const requirements = readmeSection(readme, "## Requirements");
+      for (const target of TARGETS) {
+        const stagingRoot = join(temporaryRoot, target.id);
+        const payloadRoot =
+          target.marketplace && !target.flat
+            ? join(stagingRoot, "plugins", name)
+            : stagingRoot;
+        const entries = [
+          "LICENSE",
+          ...target.files,
+          ...(target.npm ? [] : ["plugin.json"]),
+        ];
+        for (const entry of entries) {
+          const destination = join(payloadRoot, entry);
+          await mkdir(dirname(destination), { recursive: true });
+          await cp(join(pluginRoot, entry), destination, {
+            preserveTimestamps: true,
+          });
+        }
+        for (const skill of skills) {
+          const destination = join(payloadRoot, "skills", skill);
+          await cp(join(repositoryRoot, "skills", skill), destination, {
+            recursive: true,
+            preserveTimestamps: true,
+          });
+          await readFile(join(destination, "SKILL.md"), "utf8");
+        }
+        const installation = readmeSection(readme, `### ${target.title}`);
+        const hostReadme = `# ${name} for ${target.title}\n\n## Requirements\n\n${requirements}\n\n## Installation\n\n${installation}\n`;
+        await writeFile(join(payloadRoot, "README.md"), hostReadme);
+        if (target.marketplace) {
+          const source = target.flat ? "./" : `./plugins/${name}`;
+          const catalog =
+            target.id === "codex"
+              ? {
+                  interface: { displayName: `${name} for ${target.title}` },
+                  plugins: [
+                    {
+                      name,
+                      source: { source: "local", path: source },
+                      policy: {
+                        installation: "AVAILABLE",
+                        authentication: "ON_INSTALL",
+                      },
+                      category: "Productivity",
                     },
-                    category: "Productivity",
-                  },
-                ],
-              }
-            : {
-                description: manifest.description,
-                owner: manifest.author,
-                metadata: { version: manifest.version },
-                plugins: [
-                  {
-                    name,
-                    version: manifest.version,
-                    description: manifest.description,
-                    source,
-                  },
-                ],
-              };
-        await writeJson(join(stagingRoot, target.marketplace), {
-          name: `${name}-${target.id}-local`,
-          ...catalog,
-        });
-        if (!target.flat) {
-          await writeFile(join(stagingRoot, "README.md"), hostReadme);
+                  ],
+                }
+              : {
+                  description: manifest.description,
+                  owner: manifest.author,
+                  metadata: { version: manifest.version },
+                  plugins: [
+                    {
+                      name,
+                      version: manifest.version,
+                      description: manifest.description,
+                      source,
+                    },
+                  ],
+                };
+          await writeJson(join(stagingRoot, target.marketplace), {
+            name: `${name}-${target.id}-local`,
+            ...catalog,
+          });
+          if (!target.flat) {
+            await writeFile(join(stagingRoot, "README.md"), hostReadme);
+          }
         }
-      }
-      const archiveName = `${name}-${target.id}-v${manifest.version}.${target.npm ? "tgz" : "zip"}`;
-      const archive = join(temporaryRoot, archiveName);
-      if (target.npm) {
-        const pkg = {
-          ...sourcePackage,
-          // A plugin may name its npm packages; otherwise derive them.
-          name:
-            sourcePackage.npmPackages?.[target.id] ??
-            `${sourcePackage.name}-${target.id}`,
-          // npm releases may be numbered apart from the plugin.
-          version: sourcePackage.npmVersion ?? sourcePackage.version,
-          files: ["LICENSE", "README.md", "skills", ...target.files],
-          keywords: [...target.keywords, ...sourcePackage.keywords],
-          exports: target.exports,
-          ...target.package?.(manifest.version),
-        };
-        delete pkg.scripts;
-        delete pkg.npmPackages;
-        delete pkg.npmVersion;
-        if (target.id === "deepseek-harness") {
-          const patchPath = join(payloadRoot, "cordis.patch.yml");
-          const patch = await readFile(patchPath, "utf8");
-          await writeFile(
-            patchPath,
-            patch.replaceAll(`${sourcePackage.name}/dsh`, `${pkg.name}/dsh`),
+        const archiveName = `${name}-${target.id}-v${manifest.version}.${target.npm ? "tgz" : "zip"}`;
+        const archive = join(temporaryRoot, archiveName);
+        if (target.npm) {
+          const pkg = {
+            ...sourcePackage,
+            // A plugin may name its npm packages; otherwise derive them.
+            name:
+              sourcePackage.npmPackages?.[target.id] ??
+              `${sourcePackage.name}-${target.id}`,
+            // npm releases may be numbered apart from the plugin.
+            version: sourcePackage.npmVersion ?? sourcePackage.version,
+            files: ["LICENSE", "README.md", "skills", ...target.files],
+            keywords: [...target.keywords, ...(sourcePackage.keywords ?? [])],
+            exports: target.exports,
+            ...target.package?.(manifest.version),
+          };
+          delete pkg.scripts;
+          delete pkg.npmPackages;
+          delete pkg.npmVersion;
+          if (target.id === "deepseek-harness") {
+            const patchPath = join(payloadRoot, "cordis.patch.yml");
+            const patch = await readFile(patchPath, "utf8");
+            await writeFile(
+              patchPath,
+              patch.replaceAll(`${sourcePackage.name}/dsh`, `${pkg.name}/dsh`),
+            );
+          } else {
+            delete pkg.dsh;
+          }
+          await writeJson(join(payloadRoot, "package.json"), pkg);
+        }
+        await validateLinks(stagingRoot, `Staged ${target.title} plugin`);
+        if (target.npm) {
+          const [packed] = JSON.parse(
+            run(
+              "npm",
+              [
+                "pack",
+                "--json",
+                "--ignore-scripts",
+                "--pack-destination",
+                temporaryRoot,
+              ],
+              { cwd: payloadRoot },
+            ),
           );
+          await rename(join(temporaryRoot, packed.filename), archive);
         } else {
-          delete pkg.dsh;
+          run("zip", ["-q", "-r", "-X", archive, "."], { cwd: stagingRoot });
+          run("unzip", ["-tqq", archive]);
         }
-        await writeJson(join(payloadRoot, "package.json"), pkg);
+        archives.push(archiveName);
       }
-      await validateLinks(stagingRoot, `Staged ${target.title} plugin`);
-      if (target.npm) {
-        const [packed] = JSON.parse(
-          run(
-            "npm",
-            [
-              "pack",
-              "--json",
-              "--ignore-scripts",
-              "--pack-destination",
-              temporaryRoot,
-            ],
-            { cwd: payloadRoot },
-          ),
-        );
-        await rename(join(temporaryRoot, packed.filename), archive);
-      } else {
-        run("zip", ["-q", "-r", "-X", archive, "."], { cwd: stagingRoot });
-        run("unzip", ["-tqq", archive]);
-      }
-      archives.push(archiveName);
     }
     // Publish only after every host has packaged successfully.
     await mkdir(releaseRoot, { recursive: true });
