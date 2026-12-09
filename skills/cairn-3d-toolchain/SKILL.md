@@ -173,3 +173,11 @@ Stage: urban-cyberpunk (swap: default | urban-cyberpunk)
 5. 运镜规则：禁止写 <Picture 1>；用具体镜头、物理动作与音效描述分镜，台词用 <d>[Chinese] ...</d>，并设 chain=false。
 6. 成片：调用 h3_render_storyboard 生成 25s 原生 32kHz 立体声 MP4，输出最终成片路径与时长。
 ```
+
+## 7. Stage 3 — Broadcast Video Assembly & HyperFrames Packaging Handoff
+
+Close the full Cairn production loop — `Pure Clay 3D (Three.js + Blender) -> MiniMax-H3-Image & FL2VA -> Cairn Video Studio (HyperFrames + FFmpeg EDL) -> In-Browser Cinema Playback` — by handing off `raw_uncut_x11.mkv`, `phase_events.json`, and `h3_render_storyboard` MP4 artifacts to [skills/cairn-video-studio/SKILL.md](../cairn-video-studio/SKILL.md).
+
+1. Run `video_doctor` and `video_inspect` (`plugins/cairn-video-studio`) to verify `ffmpeg`, `ffprobe`, `hyperframes@0.10.25`, and media/phase timings inside `CAIRN_VIDEO_EXPORT_ROOT`.
+2. Render local HTML/CSS/JS intro/outro cards (`mp4`) and transparent alpha overlays (`webm`/`mov`) via `video_render_hyperframes` (`HYPERFRAMES_SKIP_SKILLS=1`, zero `preview`/`cloud`/`share`/`publish`).
+3. Assemble `105x`/`55x` GPU timelapse + `1.0x` reveals, `.ass` wall-clock/multiplier HUD, and aligned audio via `video_render_edl` (`dryRun: true` then encode), then open the final MP4 in Cairn for in-browser cinema playback.
