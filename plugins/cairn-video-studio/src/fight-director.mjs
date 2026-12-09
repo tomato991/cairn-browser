@@ -33,7 +33,7 @@ const TIMECODE_RE = /\d+(?:\.\d+)?\s*[-–]\s*\d+(?:\.\d+)?\s*s/i;
 function hasUnnegatedForbiddenTerm(lowerText, term) {
   let idx = lowerText.indexOf(term);
   while (idx !== -1) {
-    const prefix = lowerText.slice(Math.max(0, idx - 60), idx);
+    const prefix = lowerText.slice(Math.max(0, idx - 140), idx);
     const negated = /\b(?:zero|no|without|avoid|ban|never)\b[^.!;]*$/.test(prefix);
     if (!negated) return true;
     idx = lowerText.indexOf(term, idx + term.length);
