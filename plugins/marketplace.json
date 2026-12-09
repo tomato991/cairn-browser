@@ -48,7 +48,7 @@
       "bundledInDeb": false,
       "recommended": true,
       "description": "Hardened headless Blender MIT bridge, zero-dependency Manifold/BSP CSG CAD, GLB/glTF/STL/OBJ exporter, offline WebGL2 preview studio, and H3 storyboard MCP.",
-      "installCommand": "node plugins/cairn-3d-studio/bin/cairn-3d-studio.mjs --mcp --export-root ./exports",
+      "installCommand": "node plugins/cairn-3d-studio/bin/cairn-3d-studio.mjs mcp --export-root ./exports",
       "prerequisites": [
         "Node.js >=20 (Node.js >=22 recommended for @cairn/3d-studio engine)",
         "Blender >=3.0 (required for headless Blender bridge tools)",
