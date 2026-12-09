@@ -6,8 +6,6 @@
 #  - discovers Chrome/Chromium (or CAIRN_CHROME_BIN)
 #  - builds package/cairn when dist/out/index.js is missing
 #  - writes ~/.local/bin/cairn with a pinned Node.js path
-#  - with --with-ego-alias, also writes ~/.local/bin/ego-browser as a shim
-#    that forwards to cairn (it is not a symlink)
 
 set -eu
 
@@ -16,15 +14,11 @@ PKG_DIR="$SCRIPT_DIR/../../../package/cairn"
 BIN_DIR="$HOME/.local/bin"
 HELPER_NAME="cairn"
 HELPER_PATH="$BIN_DIR/$HELPER_NAME"
-COMPAT_NAME="ego-browser"
-COMPAT_PATH="$BIN_DIR/$COMPAT_NAME"
-WITH_EGO_ALIAS=0
 
 for arg in "$@"; do
 	case "$arg" in
-	--with-ego-alias) WITH_EGO_ALIAS=1 ;;
 	-h | --help)
-		printf '%s\n' "usage: install-linux.sh [--with-ego-alias]"
+		printf '%s\n' "usage: install-linux.sh"
 		exit 0
 		;;
 	*)
@@ -124,7 +118,7 @@ set -eu
 NODE_BIN="$NODE_BIN"
 CLI="$PKG_DIR/dist/out/index.js"
 if [ ! -f "\$CLI" ]; then
-	printf '%s\n' "cairn: \$CLI is missing; re-run skills/ego-browser/scripts/install-linux.sh" >&2
+	printf '%s\n' "cairn: \$CLI is missing; re-run skills/cairn-browser/scripts/install-linux.sh" >&2
 	exit 1
 fi
 case "\${1:-}" in
@@ -147,30 +141,11 @@ exec "\$NODE_BIN" "\$CLI" "\$@"
 SHIM
 chmod +x "$HELPER_PATH"
 
-if [ "$WITH_EGO_ALIAS" = "1" ]; then
-	# Replace any old symlink first: writing through it would overwrite cairn.
-	rm -f "$COMPAT_PATH"
-	cat >"$COMPAT_PATH" <<COMPAT
-#!/bin/sh
-set -eu
-if [ ! -x "$HELPER_PATH" ]; then
-	printf '%s\n' "ego-browser: $HELPER_PATH is missing; reinstall cairn" >&2
-	exit 127
-fi
-exec "$HELPER_PATH" "\$@"
-COMPAT
-	chmod +x "$COMPAT_PATH"
-fi
-
 log "Verifying $HELPER_PATH --help ..."
 HELP=$("$HELPER_PATH" --help) || die "cairn --help failed"
 printf '%s\n' "$HELP" | head -n 1
 
-if [ "$WITH_EGO_ALIAS" = "1" ]; then
-	log "Installed $HELPER_PATH (ego-browser shim: $COMPAT_PATH)"
-else
-	log "Installed $HELPER_PATH (add --with-ego-alias for the ego-browser shim)"
-fi
+log "Installed $HELPER_PATH"
 
 log "Running cairn doctor ..."
 "$HELPER_PATH" doctor || log "warning: cairn doctor reported problems"
@@ -182,15 +157,12 @@ DESKTOP_PATH="$APPS_DIR/cairn.desktop"
 LOGO="$SCRIPT_DIR/../../../docs/assets/cairn.svg"
 if [ -f "$LOGO" ]; then
 	mkdir -p "$APPS_DIR" "$ICON_DIR"
-	# Remove the pre-Cairn desktop entry and icon so launchers do not show both.
-	rm -f "$APPS_DIR/ego-browser.desktop" \
-		"$HOME/.local/share/icons/hicolor/512x512/apps/ego-browser.png"
 	cp "$LOGO" "$ICON_PATH"
 	cat >"$DESKTOP_PATH" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=Cairn
-Comment=Browser automation runtime for AI agents (ego-browser compatible)
+Comment=Browser automation runtime for AI agents
 Exec="$HELPER_PATH" open %u
 Icon=cairn
 Terminal=false

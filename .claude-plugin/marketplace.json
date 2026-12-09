@@ -7,7 +7,7 @@
     "email": "tomatofrank99@gmail.com"
   },
   "metadata": {
-    "description": "Cairn (ego-browser Skill) plugins for AI agents",
+    "description": "Cairn (cairn-browser Skill) plugins for AI agents",
     "version": "2.2.1"
   },
   "plugins": [

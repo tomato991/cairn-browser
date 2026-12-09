@@ -2,7 +2,7 @@
   "name": "cairn",
   "displayName": "Cairn",
   "version": "2.2.1",
-  "description": "Browser automation with the ego-browser Skill",
+  "description": "Browser automation with the cairn-browser Skill",
   "author": {
     "name": "tomato",
     "email": "tomatofrank99@gmail.com"
@@ -11,7 +11,7 @@
   "repository": "https://github.com/tomato991/cairn-browser",
   "license": "MIT",
   "keywords": ["browser", "automation", "skill", "playwright"],
-  "logo": "skills/ego-browser/assets/logo.png",
+  "logo": "skills/cairn-browser/assets/logo.png",
   "category": "developer-tools",
   "tags": ["browser", "automation", "testing"],
   "skills": "./skills/"

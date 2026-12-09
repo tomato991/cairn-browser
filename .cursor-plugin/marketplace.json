@@ -8,7 +8,7 @@
     {
       "name": "cairn",
       "source": "./plugins/cairn",
-      "description": "Browser automation with the ego-browser Skill"
+      "description": "Browser automation with the cairn-browser Skill"
     }
   ]
 }

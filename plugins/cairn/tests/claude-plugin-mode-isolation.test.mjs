@@ -5,17 +5,17 @@ import test from "node:test";
 
 const repoFile = (path) => new URL(`../../../${path}`, import.meta.url);
 
-const standaloneSkillPath = "skills/ego-browser/SKILL.md";
+const standaloneSkillPath = "skills/cairn-browser/SKILL.md";
 const guidePath = "package/cairn/skill-body/SKILL.md";
 const claudePluginRoot = "plugins/cairn";
 const claudeManifestPath = `${claudePluginRoot}/.claude-plugin/plugin.json`;
-const claudeSkillPath = `${claudePluginRoot}/skills/ego-browser/SKILL.md`;
+const claudeSkillPath = `${claudePluginRoot}/skills/cairn-browser/SKILL.md`;
 const claudeSkillSupportPaths = [
-  `${claudePluginRoot}/skills/ego-browser/references/install.md`,
-  `${claudePluginRoot}/skills/ego-browser/references/install-macos.md`,
-  `${claudePluginRoot}/skills/ego-browser/references/install-windows.md`,
-  `${claudePluginRoot}/skills/ego-browser/references/clearing-state.md`,
-  `${claudePluginRoot}/skills/ego-browser/scripts/install.sh`,
+  `${claudePluginRoot}/skills/cairn-browser/references/install.md`,
+  `${claudePluginRoot}/skills/cairn-browser/references/install-macos.md`,
+  `${claudePluginRoot}/skills/cairn-browser/references/install-windows.md`,
+  `${claudePluginRoot}/skills/cairn-browser/references/clearing-state.md`,
+  `${claudePluginRoot}/skills/cairn-browser/scripts/install.sh`,
 ];
 const runtimeTerms =
   /\b(?:REPL|MCP|Bun)\b|\brepl_(?:start|eval|read|status|interrupt|stop)\b/i;
@@ -126,22 +126,22 @@ test("Claude plugin publishes under the cairn install and slash namespace", () =
   assert.equal(manifest.name, "cairn");
   assert.match(pluginReadme, /claude --plugin-dir/);
   assert.match(pluginReadme, /cairn@cairn-agent-skills/);
-  assert.match(pluginReadme, /\/cairn:ego-browser/);
-  assert.doesNotMatch(pluginReadme, /ego-skills|browser-skills/);
+  assert.match(pluginReadme, /\/cairn:cairn-browser/);
+  assert.doesNotMatch(pluginReadme, /\bego[- ](?:lite|browser|skills)|browser-skills/);
 });
 
 test("standalone Skill defers usage to the versioned guide", () => {
   const skill = readRequiredFile(standaloneSkillPath);
 
-  assert.match(skill, /^# Cairn \(ego-browser Skill\)$/m);
-  assert.match(skill, /`ego-browser` remains a/);
+  assert.match(skill, /^# Cairn \(cairn-browser Skill\)$/m);
+  assert.match(skill, /`cairn` is the primary command/);
   assertPureSkillText(skill, "standalone Skill");
 });
 
 test("versioned guide keeps the heredoc execution contract", () => {
   const guide = readRequiredFile(guidePath);
 
-  assert.match(guide, /ego-browser nodejs <<'EOF'/);
+  assert.match(guide, /nodejs <<'EOF'/);
   assertPureSkillText(guide, "versioned guide");
 });
 
@@ -151,8 +151,8 @@ test("portable Skill and support files use the same heredoc contract", () => {
   const support = claudeSkillSupportPaths.map(readRequiredFile).join("\n");
 
   assert.equal(portable, standalone);
-  assert.match(portable, /^# Cairn \(ego-browser Skill\)$/m);
-  assert.match(support, /ego-browser nodejs <<'EOF'/);
+  assert.match(portable, /^# Cairn \(cairn-browser Skill\)$/m);
+  assert.match(support, /cairn nodejs <<'EOF'/);
   assertPureSkillText(`${portable}\n${support}`, "portable Skill package");
 });
 
@@ -172,8 +172,8 @@ test("versioned guide restores v2 Pages across script rounds", () => {
 });
 
 test("source plugin carries an exact copy of the canonical Skill", () => {
-  const canonicalRoot = "skills/ego-browser";
-  const copyRoot = `${claudePluginRoot}/skills/ego-browser`;
+  const canonicalRoot = "skills/cairn-browser";
+  const copyRoot = `${claudePluginRoot}/skills/cairn-browser`;
   // Hosts that install the plugin straight from Git drop links that leave
   // the plugin root, so the copy must be real files. Compare the Git index,
   // which is what a commit ships, so untracked drafts do not count.

@@ -4,13 +4,13 @@
 set -eu
 
 # Default package URL and installation paths.
-DMG_URL_ARM64="https://cdn.ego.app/setup/macos/arm64/egolite-fHoqgZ74bOEM.dmg"
-DMG_URL_X64="https://cdn.ego.app/setup/macos/x64/egolite-fHoqgZ74bOEM.dmg"
-APP_NAME="ego lite"
+DMG_URL_ARM64="https://github.com/tomato991/cairn-browser/releases/latest/download/cairn-arm64.dmg"
+DMG_URL_X64="https://github.com/tomato991/cairn-browser/releases/latest/download/cairn-x64.dmg"
+APP_NAME="Cairn"
 APP_BUNDLE_NAME="$APP_NAME.app"
 APP_PATH="/Applications/$APP_BUNDLE_NAME"
 USER_APP_PATH="$HOME/Applications/$APP_BUNDLE_NAME"
-EGO_BROWSER_HELPER_NAME="ego-browser"
+CAIRN_HELPER_NAME="cairn"
 
 # Temporary directories created when mounting the DMG; cleaned up on exit.
 TEMP_DIR=""
@@ -75,22 +75,22 @@ strip_quarantine_attributes() {
 
 trap cleanup EXIT HUP INT TERM
 
-find_ego_browser_in_app() {
+find_cairn_in_app() {
 	app_path="$1"
 
 	[ -d "$app_path/Contents" ] || return 1
 
 	# A Chromium app bundle may contain multiple versions; prefer the one under Current.
-	for candidate in "$app_path"/Contents/Frameworks/*.framework/Versions/Current/Helpers/"$EGO_BROWSER_HELPER_NAME"; do
+	for candidate in "$app_path"/Contents/Frameworks/*.framework/Versions/Current/Helpers/"$CAIRN_HELPER_NAME"; do
 		if [ -x "$candidate" ]; then
 			printf '%s\n' "$candidate"
 			return 0
 		fi
 	done
 
-	# ego-browser may live in various locations inside the bundle; search under Contents.
+	# cairn may live in various locations inside the bundle; search under Contents.
 	browser_path=$(
-		find "$app_path/Contents" -type f -name "$EGO_BROWSER_HELPER_NAME" 2>/dev/null |
+		find "$app_path/Contents" -type f -name "$CAIRN_HELPER_NAME" 2>/dev/null |
 			while IFS= read -r candidate; do
 				if [ -x "$candidate" ]; then
 					printf '%s\n' "$candidate"
@@ -107,17 +107,17 @@ find_ego_browser_in_app() {
 	return 1
 }
 
-is_ego_lite_app() {
+is_cairn_app() {
 	app_path="$1"
 
-	# The directory exists and contains a working ego-browser — ego lite is considered installed.
+	# The directory exists and contains a working cairn — Cairn is considered installed.
 	[ -d "$app_path" ] || return 1
-	find_ego_browser_in_app "$app_path" >/dev/null
+	find_cairn_in_app "$app_path" >/dev/null
 }
 
-find_ego_lite_app() {
+find_cairn_app() {
 	for app_path in "$APP_PATH" "$USER_APP_PATH"; do
-		if is_ego_lite_app "$app_path"; then
+		if is_cairn_app "$app_path"; then
 			printf '%s\n' "$app_path"
 			return 0
 		fi
@@ -129,7 +129,7 @@ find_ego_lite_app() {
 		app_path=$(
 			find "$apps_dir" -maxdepth 1 -type d -iname "$APP_BUNDLE_NAME" 2>/dev/null |
 				while IFS= read -r candidate; do
-					if is_ego_lite_app "$candidate"; then
+					if is_cairn_app "$candidate"; then
 						printf '%s\n' "$candidate"
 						break
 					fi
@@ -144,16 +144,16 @@ find_ego_lite_app() {
 	return 1
 }
 
-install_ego_lite() {
+install_cairn() {
 	require_command curl
 	require_command hdiutil
 
 	# Download and mount the DMG in an isolated temp directory to avoid polluting the CWD.
 	temp_base_dir=${TMPDIR:-/tmp}
 	temp_base_dir=${temp_base_dir%/}
-	TEMP_DIR=$(mktemp -d "$temp_base_dir/ego-lite-install.XXXXXX")
+	TEMP_DIR=$(mktemp -d "$temp_base_dir/cairn-install.XXXXXX")
 	MOUNT_DIR="$TEMP_DIR/mount"
-	dmg_path="$TEMP_DIR/egolite.dmg"
+	dmg_path="$TEMP_DIR/cairn.dmg"
 	dmg_url=$(select_dmg_url)
 	mkdir -p "$MOUNT_DIR"
 
@@ -179,8 +179,8 @@ install_ego_lite() {
 		log "Installing $APP_NAME to $APP_PATH ..."
 		ditto "$app_in_dmg" "$staged_app" ||
 			die "failed to stage $APP_NAME from installer"
-		find_ego_browser_in_app "$staged_app" >/dev/null ||
-			die "installed $APP_NAME does not contain $EGO_BROWSER_HELPER_NAME"
+		find_cairn_in_app "$staged_app" >/dev/null ||
+			die "installed $APP_NAME does not contain $CAIRN_HELPER_NAME"
 
 		# Strip quarantine attributes to prevent Gatekeeper from blocking the first launch.
 		log "Removing quarantine attributes from $APP_NAME ..."
@@ -213,13 +213,13 @@ install_ego_lite() {
 }
 
 main() {
-	[ "$(uname -s)" = "Darwin" ] || die "this script only supports macOS; on Windows and other platforms install from https://lite.ego.app/"
+	[ "$(uname -s)" = "Darwin" ] || die "this script only supports macOS; on Windows and other platforms install from https://github.com/tomato991/cairn-browser/releases"
 
-	# Install first if not present; otherwise use the ego-browser bundled inside the app.
-	installed_app_path=$(find_ego_lite_app || true)
+	# Install first if not present; otherwise use the cairn binary bundled inside the app.
+	installed_app_path=$(find_cairn_app || true)
 	if [ -z "$installed_app_path" ]; then
-		install_ego_lite
-		installed_app_path=$(find_ego_lite_app || true)
+		install_cairn
+		installed_app_path=$(find_cairn_app || true)
 		[ -n "$installed_app_path" ] ||
 			die "$APP_NAME install completed, but app was not found"
 	fi

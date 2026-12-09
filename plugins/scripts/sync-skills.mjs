@@ -65,7 +65,7 @@ async function syncPluginSkills(pluginName, exportRoot, ignoreMissing) {
 }
 
 const exportRoot = staged
-  ? await mkdtemp(join(tmpdir(), "ego-skill-sync-"))
+  ? await mkdtemp(join(tmpdir(), "cairn-skill-sync-"))
   : undefined;
 try {
   const pluginNames = await resolvePluginNames();

@@ -2,7 +2,7 @@
   "name": "cairn-plugin",
   "version": "2.2.1",
   "private": true,
-  "description": "Portable ego-browser Skill for AI agent hosts",
+  "description": "Portable cairn-browser Skill for AI agent hosts",
   "type": "module",
   "scripts": {
     "test": "node --test \"tests/**/*.test.mjs\"",
@@ -34,9 +34,9 @@
     }
   },
   "npmPackages": {
-    "opencode": "@ego-lite/opencode-plugin",
-    "deepseek-harness": "@ego-lite/dsh-plugin",
-    "pi": "@ego-lite/pi-plugin"
+    "opencode": "@cairn/opencode-plugin",
+    "deepseek-harness": "@cairn/dsh-plugin",
+    "pi": "@cairn/pi-plugin"
   },
   "npmVersion": "1.0.0",
   "keywords": [
