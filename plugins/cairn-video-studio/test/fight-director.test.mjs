@@ -273,4 +273,234 @@ test("featured marketplace catalog and synced cairn-fight-director SKILL.md copi
   assert.match(contents[0], /v2\.0\.0/);
   assert.match(contents[0], /61f/);
   assert.doesNotMatch(contents[0], legacyBrandRe);
+
+  const studio3dReadme = fs.readFileSync(
+    path.join(REPO_ROOT, "plugins", "cairn-3d-studio", "README.md"),
+    "utf8",
+  );
+  const studioVideoReadme = fs.readFileSync(
+    path.join(REPO_ROOT, "plugins", "cairn-video-studio", "README.md"),
+    "utf8",
+  );
+  assert.match(studio3dReadme, /Exposed MCP tools \(17\):/);
+  assert.equal(byName.get("cairn-3d-studio").mcpTools.length, 17);
+  assert.match(studioVideoReadme, /## MCP Tools \(6\)/);
+  assert.equal(byName.get("cairn-video-studio").mcpTools.length, 6);
+});
+
+test("fight_director v2.0.0 deep-freezes shared contract and covers validator edge cases", () => {
+  assert.equal(Object.isFrozen(FIGHT_DIRECTOR_CONTRACT), true);
+  assert.equal(Object.isFrozen(FIGHT_DIRECTOR_CONTRACT.decoupledPipeline), true);
+  assert.equal(Object.isFrozen(FIGHT_DIRECTOR_CONTRACT.recommendedRenderProfile), true);
+  assert.equal(Object.isFrozen(FIGHT_DIRECTOR_CONTRACT.antiBlooperLaws), true);
+  assert.equal(
+    Object.isFrozen(FIGHT_DIRECTOR_CONTRACT.antiBlooperLaws.atomicShotDurationFrames),
+    true,
+  );
+  assert.equal(Object.isFrozen(FIGHT_DIRECTOR_CONTRACT.antiBlooperLaws.fourBeatLoop), true);
+  assert.equal(Object.isFrozen(FIGHT_DIRECTOR_CONTRACT.antiBlooperLaws.threeDetailAudit), true);
+
+  const stills = [
+    {
+      id: "  kf1_imax  ",
+      prompt:
+        "Transform <Picture 1> into a photorealistic 35mm IMAX live-action film still on a rain-lashed brutalist concrete causeway with Screen-Left weathered white-titanium RAIJIN facing Screen-Right obsidian TITAN under storm skies.",
+    },
+    {
+      id: "kf2_imax",
+      prompt:
+        "Transform <Picture 1> into a photorealistic 35mm IMAX live-action film still locking Screen-Left weathered white-titanium RAIJIN raising its gunmetal tower shield against Screen-Right obsidian TITAN firing twin missile pods.",
+    },
+  ];
+  const basePrompt =
+    "Screen-left RAIJIN plants rear foot and braces tower shield against Screen-right TITAN missile salvo. 28mm anamorphic steady push-in. 0.0-0.8s launch; 0.8-1.7s impact; 1.7-2.5s recoil.";
+
+  // Boundary values inside recommended window + empty-string pins array should emit ZERO warnings.
+  const cleanBoundary = validateFightManifest({
+    imax_stills: stills,
+    fl2va_shots: [
+      {
+        id: "shot_min",
+        first_imax: "kf1_imax",
+        last_imax: "kf2_imax",
+        frames: 49,
+        durationSec: 2.04,
+        cfg: 1.0,
+        sampler: "lcm",
+        pins: ["", "   "],
+        prompt: basePrompt,
+      },
+      {
+        id: "shot_max",
+        first_imax: "kf1_imax",
+        last_imax: "kf2_imax",
+        frames: 73,
+        durationSec: 3.1,
+        cfg: 1.5,
+        pins: {},
+        prompt: basePrompt,
+      },
+    ],
+  });
+  assert.equal(cleanBoundary.ok, true);
+  assert.equal(cleanBoundary.readyForGpu, true);
+  assert.equal(cleanBoundary.violations.length, 0);
+  assert.equal(cleanBoundary.warnings.length, 0);
+  assert.equal(cleanBoundary.score, 10);
+
+  // Edge-case warnings: useMidPins, object-map pins, high-CFG/Euler without pins, boundary violations.
+  const edgeWarnings = validateFightManifest({
+    imax_stills: stills,
+    fl2va_shots: [
+      {
+        id: "shot_use_mid_pins",
+        first_imax: "kf1_imax",
+        last_imax: "kf2_imax",
+        frames: 61,
+        useMidPins: true,
+        prompt: basePrompt,
+      },
+      {
+        id: "shot_obj_pins_cfg_edge",
+        first_imax: "kf1_imax",
+        last_imax: "kf2_imax",
+        frames: 61,
+        cfg: 1.51,
+        pins: { 30: "kf_mid.png" },
+        prompt: basePrompt,
+      },
+      {
+        id: "shot_euler_high_cfg",
+        first_imax: "kf1_imax",
+        last_imax: "kf2_imax",
+        frames: 61,
+        sampler: "euler",
+        cfg: 3.5,
+        prompt: basePrompt,
+      },
+      {
+        id: "shot_euler_only",
+        first_imax: "kf1_imax",
+        last_imax: "kf2_imax",
+        frames: 61,
+        sampler: "euler_a",
+        cfg: 1.0,
+        prompt: basePrompt,
+      },
+      {
+        id: "shot_under_min_frames",
+        first_imax: "kf1_imax",
+        last_imax: "kf2_imax",
+        frames: 48,
+        prompt: basePrompt,
+      },
+      {
+        id: "shot_over_max_frames",
+        first_imax: "kf1_imax",
+        last_imax: "kf2_imax",
+        frames: 74,
+        prompt: basePrompt,
+      },
+      {
+        id: "shot_bad_frames_and_duration",
+        first_imax: "kf1_imax",
+        last_imax: "kf2_imax",
+        frames: 61.5,
+        duration_sec: 3.11,
+        prompt: basePrompt,
+      },
+      {
+        id: "shot_zero_duration",
+        first_imax: "kf1_imax",
+        last_imax: "kf2_imax",
+        frames: 0,
+        durationSec: 0,
+        prompt: basePrompt,
+      },
+    ],
+  });
+  assert.equal(edgeWarnings.ok, true);
+  assert.equal(edgeWarnings.readyForGpu, true);
+  assert.equal(edgeWarnings.violations.length, 0);
+  assert.ok(edgeWarnings.warnings.some((w) => w.includes("shot_use_mid_pins") && w.includes("mid-frame pins")));
+  assert.ok(
+    edgeWarnings.warnings.some(
+      (w) => w.includes("shot_obj_pins_cfg_edge") && w.includes("cfg (1.51 > 1.5)"),
+    ),
+  );
+  assert.ok(
+    edgeWarnings.warnings.some(
+      (w) =>
+        w.includes("shot_euler_high_cfg") &&
+        w.includes("sampler='euler'") &&
+        w.includes("cfg=3.5"),
+    ),
+  );
+  assert.ok(
+    edgeWarnings.warnings.some(
+      (w) => w.includes("shot_euler_only") && w.includes("sampler='euler_a'"),
+    ),
+  );
+  assert.ok(
+    edgeWarnings.warnings.some(
+      (w) => w.includes("shot_under_min_frames") && w.includes("48f") && w.includes("49f"),
+    ),
+  );
+  assert.ok(
+    edgeWarnings.warnings.some(
+      (w) => w.includes("shot_over_max_frames") && w.includes("74f"),
+    ),
+  );
+  assert.ok(
+    edgeWarnings.warnings.some(
+      (w) => w.includes("shot_bad_frames_and_duration") && w.includes("positive integer"),
+    ),
+  );
+  assert.ok(
+    edgeWarnings.warnings.some(
+      (w) => w.includes("shot_bad_frames_and_duration") && w.includes("3.11s"),
+    ),
+  );
+  assert.ok(
+    edgeWarnings.warnings.some(
+      (w) => w.includes("shot_zero_duration") && w.includes("must be positive"),
+    ),
+  );
+
+  // Duplicate still IDs, cross-clause false negation, null inputs, and score floor clamping at 0.
+  const dupAndLeak = validateFightManifest({
+    imax_stills: [
+      {
+        id: "kf1_imax",
+        prompt:
+          "Transform <Picture 1> into a photorealistic 35mm IMAX still. Zero monsters in frame, while a glowing neon sign towers overhead in the rain.",
+      },
+      {
+        id: "kf1_imax",
+        prompt: "Duplicate still with missing anchor and billboard and hud text and neon sign.",
+      },
+      null,
+    ],
+    fl2va_shots: [
+      {
+        id: "shot_fail",
+        first_imax: "missing_a",
+        last_imax: "missing_b",
+        prompt: "<Picture 1> pure clay 3d render blender viewport under a billboard and neon sign",
+      },
+    ],
+  });
+  assert.equal(dupAndLeak.ok, false);
+  assert.equal(dupAndLeak.readyForGpu, false);
+  assert.equal(dupAndLeak.score, 0);
+  assert.ok(dupAndLeak.violations.some((v) => v.includes("duplicate still id 'kf1_imax'")));
+  assert.ok(
+    dupAndLeak.violations.some(
+      (v) => v.includes("imax_stills[kf1_imax]") && v.includes("'neon sign'"),
+    ),
+  );
+
+  const nullRes = validateFightManifest(null);
+  assert.equal(nullRes.ok, false);
+  assert.equal(nullRes.readyForGpu, false);
 });

@@ -34,7 +34,10 @@ function hasUnnegatedForbiddenTerm(lowerText, term) {
   let idx = lowerText.indexOf(term);
   while (idx !== -1) {
     const prefix = lowerText.slice(Math.max(0, idx - 140), idx);
-    const negated = /\b(?:zero|no|without|avoid|ban|never)\b[^.!;]*$/.test(prefix);
+    const negMatch = /\b(?:zero|no|without|avoid|ban|never)\b([^.!;]*)$/.exec(prefix);
+    const negated =
+      negMatch !== null &&
+      !/,\s*(?:while|but|although|whereas|yet|however)\b/.test(negMatch[1]);
     if (!negated) return true;
     idx = lowerText.indexOf(term, idx + term.length);
   }
@@ -44,13 +47,13 @@ function hasUnnegatedForbiddenTerm(lowerText, term) {
 export const FIGHT_DIRECTOR_CONTRACT = Object.freeze({
   skill: "cairn-fight-director",
   version: "2.0.0",
-  decoupledPipeline: [
+  decoupledPipeline: Object.freeze([
     "Stage 1A (Left Pane, Three.js From Zero): Build ONLY static clay battle arena from empty grid (ZERO fighters inside).",
     "Stage 1B (Right Pane, Blender From Zero): Build articulated clay fighters from empty scene and export named-pivot .glb files.",
     "Stage 2 (Unified Assembly): Merge static arena + exported .glb fighters into one scene, articulate combat beats with floor clamping y>=0, and capture 1280x704 clay storyboards.",
     "Stage 3 (Pre-GPU QA + Manifest Validation): Verify unobstructed framing, 180-degree axis lock, and call fight_director_validate_manifest until readyForGpu === true.",
     "Stage 4 (H3 Lookdev -> Atomic 61f-73f FL2VA + 32kHz Audio -> Dense 5-Frame Per-Shot QA & Surgical Auto-Reroll -> HyperFrames Broadcast Cut -> Cairn 1x Playback).",
-  ],
+  ]),
   recommendedRenderProfile: Object.freeze({
     checkpoint: "minimax-h3-fl2va-int4.safetensors",
     sampler: "lcm",
@@ -65,7 +68,7 @@ export const FIGHT_DIRECTOR_CONTRACT = Object.freeze({
     minPassScore: 9.5,
     maxRerollRounds: 2,
   }),
-  antiBlooperLaws: {
+  antiBlooperLaws: Object.freeze({
     zeroTextArena: true,
     strict180DegreeAxis: true,
     chainedAnchorContinuity: true,
@@ -80,13 +83,13 @@ export const FIGHT_DIRECTOR_CONTRACT = Object.freeze({
     denseQaFramesPerShot: 5,
     minPassScore: 9.5,
     maxRerollRounds: 2,
-    fourBeatLoop: ["Setup", "Impact", "Environmental Reaction", "Recovery"],
-    threeDetailAudit: [
+    fourBeatLoop: Object.freeze(["Setup", "Impact", "Environmental Reaction", "Recovery"]),
+    threeDetailAudit: Object.freeze([
       "Environmental Pressure",
       "Physical Micro-Action",
       "Timecoded 32kHz Sound Anchor",
-    ],
-  },
+    ]),
+  }),
 });
 
 export const FIGHT_DIRECTOR_PLAYBOOK = FIGHT_DIRECTOR_CONTRACT;
@@ -126,9 +129,13 @@ export function validateFightManifest(input = {}) {
 
   const stillIds = new Set();
   for (const [idx, s] of stills.entries()) {
-    const id = String(s?.id ?? `still_${idx + 1}`);
+    const rawId = typeof s?.id === "string" ? s.id.trim() : s?.id;
+    const id = String(rawId || `still_${idx + 1}`);
     const prompt = String(s?.prompt ?? "");
     const lower = prompt.toLowerCase();
+    if (stillIds.has(id)) {
+      violations.push(`imax_stills[${id}]: duplicate still id '${id}'`);
+    }
     stillIds.add(id);
 
     if (!prompt.includes("<Picture 1>")) {
@@ -188,17 +195,47 @@ export function validateFightManifest(input = {}) {
         : typeof sh?.duration_sec === "number" && Number.isFinite(sh.duration_sec)
           ? sh.duration_sec
           : null;
-    if ((frames !== null && frames > 73) || (durationSec !== null && durationSec > 3.1)) {
-      const metric = frames !== null && frames > 73 ? `${frames}f` : `${durationSec}s`;
-      warnings.push(
-        `fl2va_shots[${id}]: shot length (${metric}) exceeds 73f (3.04s @ 24fps) atomic combat ceiling, increasing mid-clip FL2VA morphing/blooper risk; split into 61f-73f atomic beats`,
-      );
+
+    let warnedLongDuration = false;
+    if (frames !== null) {
+      if (frames <= 0 || !Number.isInteger(frames)) {
+        warnings.push(
+          `fl2va_shots[${id}]: frames (${frames}) must be a positive integer within 49f-73f (default 61f @ 24fps)`,
+        );
+      } else if (frames < 49) {
+        warnings.push(
+          `fl2va_shots[${id}]: shot length (${frames}f) is below the 49f atomic combat floor; prefer 61f-73f atomic beats @ 24fps`,
+        );
+      } else if (frames > 73) {
+        warnedLongDuration = true;
+        warnings.push(
+          `fl2va_shots[${id}]: shot length (${frames}f) exceeds 73f (3.04s @ 24fps) atomic combat ceiling, increasing mid-clip FL2VA morphing/blooper risk; split into 61f-73f atomic beats`,
+        );
+      }
+    }
+    if (durationSec !== null) {
+      if (durationSec <= 0) {
+        warnings.push(
+          `fl2va_shots[${id}]: durationSec (${durationSec}s) must be positive (recommended 2.04s-3.04s / 49f-73f @ 24fps)`,
+        );
+      } else if (durationSec > 3.1 && !warnedLongDuration) {
+        warnings.push(
+          `fl2va_shots[${id}]: shot length (${durationSec}s) exceeds 73f (3.04s @ 24fps) atomic combat ceiling, increasing mid-clip FL2VA morphing/blooper risk; split into 61f-73f atomic beats`,
+        );
+      }
     }
 
     const hasPins =
-      (Array.isArray(sh?.pins) && sh.pins.length > 0) ||
-      (typeof sh?.pins === "string" && sh.pins.trim().length > 0);
+      sh?.useMidPins === true ||
+      (Array.isArray(sh?.pins) && sh.pins.some((p) => String(p ?? "").trim().length > 0)) ||
+      (typeof sh?.pins === "string" && sh.pins.trim().length > 0) ||
+      (sh?.pins !== null &&
+        typeof sh?.pins === "object" &&
+        !Array.isArray(sh?.pins) &&
+        Object.values(sh.pins).some((v) => String(v ?? "").trim().length > 0));
     const cfg = typeof sh?.cfg === "number" && Number.isFinite(sh.cfg) ? sh.cfg : null;
+    const sampler = typeof sh?.sampler === "string" ? sh.sampler.trim().toLowerCase() : "";
+    const isEuler = sampler === "euler" || sampler.startsWith("euler_");
     if (hasPins && cfg !== null && cfg > 1.5) {
       warnings.push(
         `fl2va_shots[${id}]: combining mid-frame pins with high cfg (${cfg} > 1.5) causes temporal stalling and late-frame morph snap (RTX 3080 ablation: B=8.9/10, C=8.0/10 at 4.9x GPU cost vs A=9.5/10 with first+last frame ONLY and Pika 6-step LCM cfg=1.0)`,
@@ -206,6 +243,16 @@ export function validateFightManifest(input = {}) {
     } else if (hasPins) {
       warnings.push(
         `fl2va_shots[${id}]: mid-frame pins risk temporal stalling and late-frame morph snap (RTX 3080 ablation: B=8.9/10, C=8.0/10 vs A=9.5/10); prefer first+last frame ONLY with Pika 6-step LCM cfg=1.0`,
+      );
+    } else if ((cfg !== null && cfg > 1.5) || isEuler) {
+      const detail = [
+        isEuler ? `sampler='${sampler}'` : null,
+        cfg !== null && cfg > 1.5 ? `cfg=${cfg}` : null,
+      ]
+        .filter(Boolean)
+        .join(", ");
+      warnings.push(
+        `fl2va_shots[${id}]: high-CFG / multi-step Euler setting (${detail}) increases GPU cost and morph-snap risk (RTX 3080 ablation: C=8.0/10 at 4.9x GPU time vs A=9.5/10); prefer Pika 6-step LCM with cfg=1.0`,
       );
     }
   }
