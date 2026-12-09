@@ -81,10 +81,7 @@ try {
     env.DISPLAY = `:${display}`;
     delete env.WAYLAND_DISPLAY;
   }
-  assert.match(
-    await run("", ["skill"]),
-    /\[(cairn|ego-browser):skill\] end of guide/,
-  );
+  assert.match(await run("", ["skill"]), /\[cairn:skill\] end of guide/);
   assert.equal(await run('console.log("nodejs works")'), "nodejs works");
   assert.equal(
     await run("console.log(Boolean(globalThis.ego))", ["nodejs"], {

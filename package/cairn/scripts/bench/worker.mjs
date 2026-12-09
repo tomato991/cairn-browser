@@ -1,5 +1,5 @@
 // Self-contained worker. The runner reads this file and pipes it to
-// `ego-browser nodejs`, so it must not use top-level import statements.
+// `cairn nodejs`, so it must not use top-level import statements.
 // Configuration arrives as JSON in EGO_BENCH_CONFIG.
 
 const config = JSON.parse(process.env.EGO_BENCH_CONFIG || "{}");

@@ -5,13 +5,11 @@ date: "2026-10-16"
 
 Experimental Linux: sandboxed Chrome, isolated task storage, no personal logins.
 Tasks last until host exit/restart, build/configuration change or 30 minutes idle.
-Handoff and retaining tabs on finish require a display; `ego-browser stop` discards
+Handoff and retaining tabs on finish require a display; `cairn stop` discards
 contexts. Snapshots cover the main document; native permission prompts are unsupported.
 Setup and environment options: `references/install-linux.md` in the entry Skill.
 
 # Cairn
-
-`cairn` is primary; `ego-browser` is a compatible alias.
 
 Call `help()` or `help("page.click")` to print signatures and uncommon options
 of APIs named below; it prints by itself, so do not wrap it in `console.log`.
@@ -20,7 +18,7 @@ Skill directory.
 
 ## Run browser scripts
 
-Pass the script to `ego-browser nodejs`.
+Pass the script to `cairn nodejs`.
 
 <!-- platform: windows -->
 
@@ -31,7 +29,7 @@ Heredoc exists only in Bash/Zsh, so the form depends on your shell.
 <!-- /platform -->
 
 ```bash
-ego-browser nodejs <<'EOF'
+cairn nodejs <<'EOF'
 const task = await taskSpace("inspect example page");
 const page = task.page("p1");
 await page.goto("https://example.com");
@@ -41,7 +39,7 @@ console.log(await page.snapshot());
 EOF
 ```
 
-When a sandbox blocks heredoc input, use `ego-browser nodejs -e '<code>'`
+When a sandbox blocks heredoc input, use `cairn nodejs -e '<code>'`
 instead. Use single quotes around the code and double quotes for JavaScript
 strings; single quotes within the code require shell quoting.
 
@@ -55,7 +53,7 @@ double-quoted script to `-e`. Write a UTF-8 `.mjs` file and evaluate this
 one-line entry point:
 
 ```powershell
-ego-browser nodejs -e "await import('file:///C:/Users/<name>/ego/task.mjs')"
+cairn nodejs -e "await import('file:///C:/Users/<name>/cairn/task.mjs')"
 ```
 
 The module gets the same helpers and `console` as an inline script, so put the
@@ -70,7 +68,7 @@ truncates strings. PowerShell has no `<` redirection either.
 cmd has no heredoc but supports input redirection:
 
 ```bat
-ego-browser nodejs < C:\Users\<name>\ego\task.mjs
+cairn nodejs < C:\Users\<name>\cairn\task.mjs
 ```
 
 ### Later rounds with a script file
@@ -78,7 +76,7 @@ ego-browser nodejs < C:\Users\<name>\ego\task.mjs
 Each run is a new process, so write a new, complete file per round
 (`round-01.mjs`, `round-02.mjs`, ...); editing the previous one replays old
 steps. Keep one goal's files in a new directory named for the goal and time,
-such as `C:/Users/<name>/ego/laptop-prices-20260922-1405/`, and only run files
+such as `C:/Users/<name>/cairn/laptop-prices-20260922-1405/`, and only run files
 written in this conversation. Create files with your file tool: PowerShell
 `Set-Content`, `Out-File`, and `>` write ANSI or UTF-16 on 5.1.
 
@@ -115,7 +113,7 @@ as `fill()`, `press()`, `focus()`, `selectOption()`, `waitForSelector()`,
 The `label` in `selectOption(selector, { label })` is different: it selects the
 option whose visible text matches.
 
-When the user explicitly asks for ego-browser, start with a real browser command
+When the user explicitly asks for Cairn, start with a real browser command
 and diagnose the CLI or installation only if it fails.
 
 ## Spaces, rounds, and pages
@@ -136,7 +134,7 @@ and diagnose the CLI or installation only if it fails.
 - All time values are milliseconds.
 
 Do not inspect or select profiles unless the user explicitly requests a
-particular Ego Lite profile. A `profileId` applies only when creating a space;
+particular Cairn profile. A `profileId` applies only when creating a space;
 use `help("profiles")` for the exact workflow.
 
 Supported TaskSpace API:
@@ -245,7 +243,7 @@ Use `waitForURL()`, `waitForSelector()`, or `waitForFunction()` instead of fixed
 console.log(await page.snapshot({ scope: "subtree", root: "@12" }));
 ```
 
-`diff:true` (or `EGO_ACTION_DIFF=1`) attaches `{diff,diffText}` to receipts; `batch(steps)` runs ordered steps; `snapshot({budgetKb})` maps KB to tokens unless `maxTokens` is set.
+`diff:true` (or `CAIRN_ACTION_DIFF=1`) attaches `{diff,diffText}` to receipts; `batch(steps)` runs ordered steps; `snapshot({budgetKb})` maps KB to tokens unless `maxTokens` is set.
 
 `waitForLoadState()` defaults to `load`. `waitForFunction()` takes `(fn, arg, opts)` and returns `true`:
 
@@ -554,13 +552,13 @@ never blocks closing. Do not close unwanted Pages one by one at completion; list
 the Pages to keep instead. Do not call `finish()` when the task stops for user
 control or an error.
 
-If the final output contains `[ego-browser:notice]`, finish the current browser
-task, tell the user an Ego Lite update is available, and run
-`ego-browser upgrade` only with their approval. Run `ego-browser skill` again
+If the final output contains `[cairn:notice]`, finish the current browser
+task, tell the user a Cairn update is available, and run
+`cairn upgrade` only with their approval. Run `cairn skill` again
 after the upgrade.
 
 ## Clearing cookies, cache, and storage
 
 Before clearing any cookie, cache, or storage, read
-`references/clearing-state.md` in the ego-browser Skill directory. Some clears
+`references/clearing-state.md` in the `cairn-browser` Skill directory. Some clears
 reach the whole browser profile.

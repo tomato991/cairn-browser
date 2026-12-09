@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import {
   chmod,
   cp,
@@ -29,13 +30,17 @@ const distDir = join(root, "dist");
 const outDir = join(distDir, "out");
 const bundledCliDir = outDir;
 const bundledCli = join(bundledCliDir, "index.js");
-// The usage guide printed by `ego-browser skill`, versioned with this SDK.
+// The usage guide printed by `cairn skill`, versioned with this SDK.
 const guideSource = join(root, "skill-body", "SKILL.md");
-const bundledGuideDir = join(outDir, "ego-browser");
-// The entry Skill the browser installs into ~/.agents/skills/ego-browser. It
+const bundledGuideDir = join(outDir, "cairn-browser");
+// The entry Skill the browser installs into ~/.agents/skills/cairn-browser. It
 // carries the site learnings, which the runtime also reads from this copy.
-const entrySkillSourceDir = join(repoRoot, "skills", "ego-browser");
-const bundledEntrySkillDir = join(outDir, "agent-skills", "ego-browser");
+const entrySkillSourceDir = existsSync(
+  join(repoRoot, "skills", "cairn-browser"),
+)
+  ? join(repoRoot, "skills", "cairn-browser")
+  : join(repoRoot, "skills", "ego-browser");
+const bundledEntrySkillDir = join(outDir, "agent-skills", "cairn-browser");
 // Icon, branded home page and the theme extension, resolved next to the CLI.
 const assetsSourceDir = join(root, "assets");
 const bundledAssetsDir = join(outDir, "assets");
@@ -51,14 +56,17 @@ const buildLock = join(root, ".build.lock");
 
 // The pre-commit hooks build once and then run several checks that each start
 // with `npm run build`. They set this flag so those checks reuse that output.
-if (isTruthy(process.env.EGO_BROWSER_REUSE_BUILD)) {
+if (
+  isTruthy(process.env.CAIRN_BROWSER_REUSE_BUILD) ||
+  isTruthy(process.env.EGO_BROWSER_REUSE_BUILD)
+) {
   if (await exists(bundledCli)) {
     console.log(
-      `reusing the existing build at ${bundledCli} (EGO_BROWSER_REUSE_BUILD)`,
+      `reusing the existing build at ${bundledCli} (CAIRN_BROWSER_REUSE_BUILD)`,
     );
     process.exit(0);
   }
-  console.log("EGO_BROWSER_REUSE_BUILD is set but no build exists; building");
+  console.log("CAIRN_BROWSER_REUSE_BUILD is set but no build exists; building");
 }
 
 let lock;
@@ -66,7 +74,7 @@ try {
   lock = await open(buildLock, "wx");
 } catch (error) {
   if (error?.code === "EEXIST") {
-    throw new Error("another ego-browser-v2 build is already running");
+    throw new Error("another cairn build is already running");
   }
   throw error;
 }
@@ -74,7 +82,6 @@ try {
 try {
   await rm(distDir, { recursive: true, force: true });
   await rm(join(root, "artifacts"), { recursive: true, force: true });
-  await rm(join(root, "ego-browser.js"), { force: true });
   await rm(join(root, "bin"), { recursive: true, force: true });
   await mkdir(bundledCliDir, { recursive: true });
 

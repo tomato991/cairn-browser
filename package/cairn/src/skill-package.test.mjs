@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { readdir, readFile, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +13,9 @@ import {
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const outDir = fileURLToPath(new URL("../dist/out/", import.meta.url));
+const skillDirName = existsSync(join(repoRoot, "skills/cairn-browser"))
+  ? "cairn-browser"
+  : "ego-browser";
 const guideSource = fileURLToPath(
   new URL("../skill-body/SKILL.md", import.meta.url),
 );
@@ -22,12 +26,15 @@ const words = (markdown) => markdown.split(/\s+/).filter(Boolean);
 const platformMarker = /^\s*<!--\s*\/?platform\b.*-->\s*$/gm;
 
 test("the bundled usage guide is the unwrapped source guide between version and end markers", async () => {
-  const bundled = await readFile(join(outDir, "ego-browser/SKILL.md"), "utf8");
+  const bundled = await readFile(
+    join(outDir, "cairn-browser/SKILL.md"),
+    "utf8",
+  );
   const source = await readFile(guideSource, "utf8");
   const version = /^version: "([^"]+)"$/m.exec(source)[1];
   const lines = bundled.trimEnd().split("\n");
 
-  assert.deepEqual((await readdir(join(outDir, "ego-browser"))).sort(), [
+  assert.deepEqual((await readdir(join(outDir, "cairn-browser"))).sort(), [
     "SKILL.macos.md",
     "SKILL.md",
     "SKILL.windows.md",
@@ -48,7 +55,7 @@ test("the bundled usage guide is the unwrapped source guide between version and 
 });
 
 test("the guide hands login, verification and manual steps back to the user", async () => {
-  const guide = await readFile(join(outDir, "ego-browser/SKILL.md"), "utf8");
+  const guide = await readFile(join(outDir, "cairn-browser/SKILL.md"), "utf8");
   const section = /^## User control$[\s\S]*?(?=^## )/m.exec(guide)[0];
   const rule = section
     .split("\n\n")
@@ -70,7 +77,7 @@ test("the guide hands login, verification and manual steps back to the user", as
 
 test("the clearing-state reference does not clear a sign-in wall away", async () => {
   const reference = await readFile(
-    join(repoRoot, "skills/ego-browser/references/clearing-state.md"),
+    join(repoRoot, `skills/${skillDirName}/references/clearing-state.md`),
     "utf8",
   );
   assert.doesNotMatch(reference, /^Sign-in wall or /m);
@@ -80,12 +87,12 @@ test("the clearing-state reference does not clear a sign-in wall away", async ()
 test("each platform guide keeps only its own passages", async () => {
   const source = await readFile(guideSource, "utf8");
   const version = /^version: "([^"]+)"$/m.exec(source)[1];
-  const all = await readFile(join(outDir, "ego-browser/SKILL.md"), "utf8");
+  const all = await readFile(join(outDir, "cairn-browser/SKILL.md"), "utf8");
   const sourceBody = source.replace(/^---\n[\s\S]*?\n---\n/, "");
   const guides = {};
   for (const platform of guidePlatforms) {
     const guide = await readFile(
-      join(outDir, `ego-browser/SKILL.${platform}.md`),
+      join(outDir, `cairn-browser/SKILL.${platform}.md`),
       "utf8",
     );
     const lines = guide.trimEnd().split("\n");
@@ -108,7 +115,7 @@ test("each platform guide keeps only its own passages", async () => {
   assert.match(guides.windows, /^### PowerShell$/m);
   assert.match(guides.windows, /^### cmd$/m);
   assert.match(guides.windows, /forward slashes/);
-  assert.match(guides.macos, /^ego-browser nodejs <<'EOF'$/m);
+  assert.match(guides.macos, /^cairn nodejs <<'EOF'$/m);
   assert.doesNotMatch(
     guides.macos,
     /PowerShell|### cmd|Get-Content|forward slashes/,
@@ -117,7 +124,7 @@ test("each platform guide keeps only its own passages", async () => {
 });
 
 test("the visual pages guide says how to recover from a screenshot timeout", async () => {
-  const guide = await readFile(join(outDir, "ego-browser/SKILL.md"), "utf8");
+  const guide = await readFile(join(outDir, "cairn-browser/SKILL.md"), "utf8");
   const section = /^### Visual pages:[\s\S]*?(?=^### )/m.exec(guide)?.[0] ?? "";
   assert.match(section, /EGO_PAGE_UNRESPONSIVE/);
   assert.match(section, /Page\.captureScreenshot/);
@@ -204,7 +211,7 @@ test("selectPlatform rejects malformed platform blocks", () => {
 });
 
 test("the bundled entry Skill matches the published entry Skill", async () => {
-  const entry = join(outDir, "agent-skills/ego-browser");
+  const entry = join(outDir, "agent-skills/cairn-browser");
   assert.deepEqual((await readdir(entry)).sort(), [
     "SKILL.md",
     "agents",
@@ -222,17 +229,17 @@ test("the bundled entry Skill matches the published entry Skill", async () => {
   ]);
   assert.equal(
     await readFile(join(entry, "SKILL.md"), "utf8"),
-    await readFile(join(repoRoot, "skills/ego-browser/SKILL.md"), "utf8"),
+    await readFile(join(repoRoot, `skills/${skillDirName}/SKILL.md`), "utf8"),
   );
   assert.deepEqual(
     (await readdir(join(entry, "learnings"))).sort(),
-    (await readdir(join(repoRoot, "skills/ego-browser/learnings"))).sort(),
+    (await readdir(join(repoRoot, `skills/${skillDirName}/learnings`))).sort(),
   );
 });
 
 test("the entry Skill defers usage to cairn skill", async () => {
   const entry = await readFile(
-    join(repoRoot, "skills/ego-browser/SKILL.md"),
+    join(repoRoot, `skills/${skillDirName}/SKILL.md`),
     "utf8",
   );
   assert.match(entry, /^\s+bootstrap: "true"$/m);
@@ -245,7 +252,7 @@ test("the entry Skill defers usage to cairn skill", async () => {
 });
 
 test("the shared install guide routes to a file per operating system", async () => {
-  const references = join(repoRoot, "skills/ego-browser/references");
+  const references = join(repoRoot, `skills/${skillDirName}/references`);
   const shared = await readFile(join(references, "install.md"), "utf8");
   assert.match(shared, /\(install-macos\.md\)/);
   assert.match(shared, /\(install-windows\.md\)/);
@@ -269,8 +276,8 @@ test("the shared install guide routes to a file per operating system", async () 
 test("project Agent and Codex entries share the canonical Skill", async () => {
   for (const directory of [".agents", ".codex"]) {
     assert.equal(
-      await readlink(join(repoRoot, directory, "skills/ego-browser")),
-      "../../skills/ego-browser",
+      await readlink(join(repoRoot, directory, `skills/${skillDirName}`)),
+      `../../skills/${skillDirName}`,
     );
   }
 });

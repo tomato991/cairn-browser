@@ -2,7 +2,7 @@
   "name": "cairn-browser",
   "version": "2.1.0",
   "private": true,
-  "description": "Cairn: a Linux Chrome/CDP host compatible with the ego-browser harness.",
+  "description": "Cairn: a Linux Chrome/CDP host and multi-kernel cognitive browser runtime for AI agents.",
   "type": "module",
   "repository": {
     "type": "git",
@@ -41,7 +41,7 @@
     "style:check": "prettier --check \"src/**/*.{ts,mjs,js}\" \"scripts/**/*.{ts,mjs,js}\" package.json README.md",
     "typecheck": "tsc --noEmit",
     "test": "npm run build && npm run check:skill-translation && npm run typecheck && node --test \"src/**/*.test.mjs\" \"scripts/bench/*.test.mjs\" \"tests/bench/*.test.mjs\"",
-    "validate:site-skills": "npm run build && EGO_BROWSER_AGENT_WORKSPACE=../../skills/ego-browser node dist/scripts/validate-site-skills.js",
+    "validate:site-skills": "npm run build && CAIRN_BROWSER_AGENT_WORKSPACE=../../skills/cairn-browser node dist/scripts/validate-site-skills.js",
     "bench": "npm run build && node scripts/bench/run.mjs",
     "bench:agent": "npm run build && node scripts/bench/agent-bench.mjs",
     "bench:engine": "npm run build && node scripts/bench/engine-bench.mjs",
