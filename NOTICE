@@ -100,3 +100,9 @@ Third-party components
   included unmodified for attribution of the upstream project; see
   `docs/upstream/README.md`. `docs/assets/cairn.svg` is the original Cairn
   icon. Images are not part of the runtime package.
+- `lonely-dance-lab/ai-video-guide` (MIT License, Copyright (c) 2026
+  lonely-dance-lab): camera-movement taxonomy and prompt-structuring reference
+  material adapted into `skills/cairn-camera-craft/` (and its synced copies
+  under `plugins/cairn/skills/cairn-camera-craft/` and
+  `plugins/cairn-video-studio/skills/cairn-camera-craft/`). Upstream MIT terms
+  are preserved verbatim in `skills/cairn-camera-craft/LICENSE.upstream.MIT`.
