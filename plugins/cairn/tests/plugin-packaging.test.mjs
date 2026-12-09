@@ -587,6 +587,7 @@ test("the documented npm command builds all ten artifacts with working isolated 
     const shippedSkills = [
       "cairn-3d-toolchain",
       "cairn-browser",
+      "cairn-camera-craft",
       "cairn-fight-director",
       "threejs-animation",
       "threejs-asset-pipeline",

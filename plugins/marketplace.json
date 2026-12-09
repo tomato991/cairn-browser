@@ -12,7 +12,7 @@
       "distribution": "default_preinstalled",
       "bundledInDeb": true,
       "recommended": true,
-      "description": "Core AI browser automation, cairn://3d offline Three.js WebGL2 Studio, 13 bundled Three.js r186 skills, cairn-3d-toolchain, and cairn-fight-director v2.0.0 skill.",
+      "description": "Core AI browser automation, cairn://3d offline Three.js WebGL2 Studio, 13 bundled Three.js r186 skills, cairn-3d-toolchain, cairn-camera-craft v1.0.0, and cairn-fight-director v2.0.0 skill.",
       "installCommand": "bash plugins/cairn/skills/cairn-browser/scripts/install.sh",
       "prerequisites": [
         "Node.js >=20",
@@ -21,6 +21,7 @@
       "skills": [
         "cairn-browser",
         "cairn-3d-toolchain",
+        "cairn-camera-craft",
         "cairn-fight-director",
         "threejs-fundamentals",
         "threejs-geometry",
@@ -83,7 +84,7 @@
       "distribution": "marketplace_featured",
       "bundledInDeb": false,
       "recommended": true,
-      "description": "MiniMax-H3 FL2VA / sfumato tela combat directing bridge, Apache-2.0 HyperFrames programmatic HTML/CSS composition, deterministic FFmpeg EDL assembly, and fight_director v2.0.0 MCP.",
+      "description": "MiniMax-H3 FL2VA / sfumato tela combat directing bridge, Apache-2.0 HyperFrames programmatic HTML/CSS composition, deterministic FFmpeg EDL assembly, camera_craft v1.0.0 MCP, and fight_director v2.0.0 MCP.",
       "installCommand": "node plugins/cairn-video-studio/bin/cairn-video-studio.mjs --export-root ./exports",
       "prerequisites": [
         "Node.js >=20",
@@ -91,14 +92,20 @@
         "hyperframes@0.10.25 (npm install -g hyperframes@0.10.25)",
         "sfumato tela 0.5.16 + 10GB GPU (for local MiniMax-H3 FL2VA GPU renders)"
       ],
-      "skills": ["cairn-video-studio", "cairn-fight-director"],
+      "skills": [
+        "cairn-video-studio",
+        "cairn-fight-director",
+        "cairn-camera-craft"
+      ],
       "mcpTools": [
         "video_doctor",
         "video_inspect",
         "video_render_edl",
         "video_render_hyperframes",
         "fight_director_get_playbook",
-        "fight_director_validate_manifest"
+        "fight_director_validate_manifest",
+        "camera_craft_get_playbook",
+        "camera_craft_validate_plan"
       ]
     }
   ]

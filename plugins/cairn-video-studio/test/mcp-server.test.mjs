@@ -100,7 +100,7 @@ test("CLI --version and --help exit cleanly", async () => {
   assert.match(help.stdout, /--export-root/);
 });
 
-test("spawned stdio MCP server exposes exact 6 tools, handles errors, and exits cleanly on EOF", async () => {
+test("spawned stdio MCP server exposes exact 8 tools, handles errors, and exits cleanly on EOF", async () => {
   const exportRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cairn-video-mcp-"));
   const child = spawn(
     process.execPath,
@@ -138,6 +138,8 @@ test("spawned stdio MCP server exposes exact 6 tools, handles errors, and exits 
         "video_render_hyperframes",
         "fight_director_get_playbook",
         "fight_director_validate_manifest",
+        "camera_craft_get_playbook",
+        "camera_craft_validate_plan",
       ],
     );
 
@@ -145,6 +147,33 @@ test("spawned stdio MCP server exposes exact 6 tools, handles errors, and exits 
     assert.equal(pb.isError, false);
     assert.equal(pb.data.ok, true);
     assert.equal(pb.data.skillName, "cairn-fight-director");
+
+    const ccPb = await rpc.callTool("camera_craft_get_playbook", {});
+    assert.equal(ccPb.isError, false);
+    assert.equal(ccPb.data.ok, true);
+    assert.equal(ccPb.data.skillName, "cairn-camera-craft");
+    assert.equal(ccPb.data.contract.movesCount, 22);
+
+    const ccVal = await rpc.callTool("camera_craft_validate_plan", {
+      engineProfile: "cloud_long_take",
+      firstFrame: "<first_frame>",
+      negativePrompt: "zero text, zero watermarks",
+      segments: [
+        {
+          id: "seg_1",
+          startSec: 0,
+          endSec: 6,
+          move: "slow_push_in",
+          camera: "Smooth forward push-in toward courier shoulder",
+          subject: "Courier adjusts satchel strap and looks down alley",
+          environment: "Rain droplets glint on wet cobblestones",
+          pacing: "Steady glide settling crisply at 6s",
+        },
+      ],
+    });
+    assert.equal(ccVal.isError, false);
+    assert.equal(ccVal.data.ok, true);
+    assert.equal(ccVal.data.readyForProduction, true);
 
     const doc = await rpc.callTool("video_doctor", {});
     assert.equal(doc.isError, false);
@@ -203,8 +232,8 @@ test("spawned stdio MCP server exposes exact 6 tools, handles errors, and exits 
   }
 });
 
-test("createVideoMcpHandler dispatches all 6 MCP tools with mocked external CLIs", async () => {
-  assert.equal(MCP_TOOLS.length, 6);
+test("createVideoMcpHandler dispatches all 8 MCP tools with mocked external CLIs", async () => {
+  assert.equal(MCP_TOOLS.length, 8);
   const exportRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cairn-video-hdl-"));
   try {
     fs.writeFileSync(path.join(exportRoot, "raw.mkv"), "RAW");

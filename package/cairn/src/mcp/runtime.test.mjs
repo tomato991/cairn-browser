@@ -604,14 +604,14 @@ test("snapshot explicit maxTokens wins over budgetKb", async () => {
   ]);
 });
 
-test("assertSafeToolSurface preserves 18 tools, readonly subset, and closed schemas", () => {
-  assert.equal(TOOLS.length, 18);
+test("assertSafeToolSurface preserves 20 tools, readonly subset, and closed schemas", () => {
+  assert.equal(TOOLS.length, 20);
   assert.doesNotThrow(() => assertSafeToolSurface());
   for (const tool of TOOLS) {
     assert.equal(tool.inputSchema.additionalProperties, false, tool.name);
   }
   const readonly = selectTools({ EGO_MCP_READONLY: "1" }).map((t) => t.name);
-  assert.equal(readonly.length, 9);
+  assert.equal(readonly.length, 10);
   assert.deepEqual(readonly, [
     "snapshot",
     "wait",
@@ -622,6 +622,7 @@ test("assertSafeToolSurface preserves 18 tools, readonly subset, and closed sche
     "parallel",
     "diagnose",
     "threejs_devtools",
+    "skills_inspect",
   ]);
   const playbookTool = TOOLS.find((t) => t.name === "playbook");
   assert.ok(playbookTool);
@@ -1018,4 +1019,21 @@ test("playbook api_* actions support list, inspect, delete, and api_run with cre
   );
   assert.equal(missingId.isError, true);
   assert.match(missingId.text, /^\[EGO_INVALID_ARGUMENT\]/);
+});
+
+test("skills_inspect and skills_policy dispatch offline before ensureReady()", async () => {
+  const runtime = new McpRuntime({ env: {} });
+  // Ensure runtime.ready stays false and ensureReady() is never invoked.
+  runtime.ensureReady = async () => {
+    throw new Error("ensureReady must not be called for offline skill tools");
+  };
+  const res = await runtime.call(
+    "skills_inspect",
+    { action: "list", roots: [] },
+    {},
+  );
+  assert.equal(res.isError, undefined);
+  const parsed = JSON.parse(res.text);
+  assert.equal(parsed.schemaVersion, 1);
+  assert.equal(Array.isArray(parsed.skills), true);
 });

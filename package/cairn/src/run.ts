@@ -26,6 +26,7 @@ import { runExportCli } from "./artifact-export.js";
 import { runRecordCli } from "./record-playbook.js";
 import { runRouterCli } from "./router.js";
 import { runScheduleCli } from "./scheduler.js";
+import { runSkillsCli } from "./skill-governor/cli.js";
 import { runTeleportCli } from "./teleport.js";
 
 import { formatCliLogValue } from "./format.js";
@@ -104,6 +105,8 @@ Commands:
                    sanitized local snapshot archive with BM25 search & token-budgeted context
   cairn export --format <html|csv|json|md> [options]
                    sanitized CSV/HTML/JSON/Markdown artifact export with CSP & formula guard
+  cairn skills <list|audit|resolve|pin|unpin|disable|enable> [options]
+                   5-layer skill registry, conflict audit, token-budget resolver & policy lockfile
 `;
 
 export const USAGE = `Usage:
@@ -126,6 +129,7 @@ export const USAGE = `Usage:
   cairn schedule <add|list|get|pause|resume|remove|next|tick> [options]
   cairn archive <add|list|get|delete|search|context> [options]
   cairn export --format <html|csv|json|md> [options]
+  cairn skills <list|audit|resolve|pin|unpin|disable|enable> [options]
 `;
 
 export async function runMain(options: RunMainOptions = {}) {
@@ -356,6 +360,14 @@ export async function runMain(options: RunMainOptions = {}) {
       ...(options.stdinText !== undefined
         ? { stdinText: options.stdinText }
         : {}),
+      env: process.env,
+    });
+  }
+  if (argv[0] === "skills") {
+    return runSkillsCli({
+      argv: argv.slice(1),
+      stdout,
+      stderr,
       env: process.env,
     });
   }
