@@ -1,0 +1,33 @@
+{
+  "name": "@cairn/video-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Zero-shell HyperFrames (Apache 2.0) and deterministic FFmpeg EDL video studio MCP plugin for Cairn Browser.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {},
+  "bin": {
+    "cairn-video-studio": "./bin/cairn-video-studio.mjs"
+  },
+  "exports": {
+    ".": "./src/mcp-server.mjs",
+    "./path-guard": "./src/path-guard.mjs",
+    "./external-cli": "./src/external-cli.mjs",
+    "./edl-engine": "./src/edl-engine.mjs",
+    "./hyperframes-bridge": "./src/hyperframes-bridge.mjs",
+    "./mcp-server": "./src/mcp-server.mjs"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "keywords": [
+    "cairn",
+    "mcp",
+    "video",
+    "ffmpeg",
+    "hyperframes"
+  ],
+  "license": "MIT"
+}
