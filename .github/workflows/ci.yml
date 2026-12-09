@@ -188,7 +188,7 @@ jobs:
           CAIRN_SHELL_ELECTRON_DIR="$HOME/.cache/cairn/electron-shell/v45.5.0+wvcus" \
           CAIRN_DEB_VERSION="$deb_version" \
           CAIRN_DEB_OUT="$GITHUB_WORKSPACE/release/cairn_${deb_version}_amd64.deb" \
-          sh skills/ego-browser/scripts/build-deb.sh
+          sh skills/cairn-browser/scripts/build-deb.sh
       - name: Generate SHA256SUMS
         if: steps.release.outputs.supported == 'true'
         working-directory: .
