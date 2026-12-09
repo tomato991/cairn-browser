@@ -36,6 +36,7 @@ import {
   type WriteBarrierMode,
 } from "../engine/index.js";
 import type { McpCallContext, McpToolCallResult } from "./server.js";
+import { handleSkillsMcp } from "../skill-governor/mcp.js";
 import { handleThreejsDevtools } from "./threejs-devtools.js";
 
 const APPROVAL_TIMEOUT_MS = 120_000;
@@ -475,6 +476,10 @@ export class McpRuntime {
     args: Record<string, unknown>,
     _context: McpCallContext,
   ): Promise<McpToolCallResult> {
+    // Offline skill governance runs directly on local files without a browser host.
+    if (name === "skills_inspect" || name === "skills_policy") {
+      return handleSkillsMcp(name, args, this.env);
+    }
     await this.ensureReady();
     if (name === "browser") return this.browser(args);
     if (name === "task_space") return this.taskSpace(args);
