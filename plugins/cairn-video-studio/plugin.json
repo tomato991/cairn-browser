@@ -4,6 +4,7 @@
   "packaging": "standalone-mcp",
   "description": "Zero-shell HyperFrames (Apache 2.0) + deterministic FFmpeg EDL video studio MCP plugin for Cairn Browser",
   "skills": [
-    "cairn-video-studio"
+    "cairn-video-studio",
+    "cairn-fight-director"
   ]
 }

@@ -21,6 +21,10 @@ import {
   runExternalCli,
 } from "./external-cli.mjs";
 import {
+  getFightDirectorPlaybook,
+  validateFightManifest,
+} from "./fight-director.mjs";
+import {
   BLOCKED_HYPERFRAMES_SUBCOMMANDS,
   HYPERFRAMES_FORMATS,
   HYPERFRAMES_QUALITIES,
@@ -206,6 +210,30 @@ export const MCP_TOOLS = [
           exclusiveMinimum: 0,
           maximum: MAX_RENDER_TIMEOUT_MS,
         },
+      },
+    },
+  },
+  {
+    name: "fight_director_get_playbook",
+    description:
+      "Return the bundled cairn-fight-director SKILL playbook and decoupled From-Zero 3D + MiniMax-H3 combat contract for autonomous AI agents inside Cairn Browser.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {},
+    },
+  },
+  {
+    name: "fight_director_validate_manifest",
+    description:
+      "Deterministically validate an AI agent's authored 7-still H3-Image + 5-shot H3 FL2VA combat manifest against cairn-fight-director zero-blooper laws before GPU rendering.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: true,
+      properties: {
+        manifest: { type: "object" },
+        imax_stills: { type: "array" },
+        fl2va_shots: { type: "array" },
       },
     },
   },
@@ -407,6 +435,12 @@ export function createVideoMcpHandler({
           });
         }
         throw new RangeError(`Unsupported hyperframes action: ${action}`);
+      }
+      case "fight_director_get_playbook": {
+        return getFightDirectorPlaybook();
+      }
+      case "fight_director_validate_manifest": {
+        return validateFightManifest(args);
       }
       default: {
         throw new RangeError(`Unknown tool: ${name}`);
