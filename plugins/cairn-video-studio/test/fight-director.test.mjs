@@ -284,8 +284,10 @@ test("featured marketplace catalog and synced cairn-fight-director SKILL.md copi
   );
   assert.match(studio3dReadme, /Exposed MCP tools \(17\):/);
   assert.equal(byName.get("cairn-3d-studio").mcpTools.length, 17);
-  assert.match(studioVideoReadme, /## MCP Tools \(6\)/);
-  assert.equal(byName.get("cairn-video-studio").mcpTools.length, 6);
+  assert.match(studioVideoReadme, /## MCP Tools \(8\)/);
+  assert.equal(byName.get("cairn-video-studio").mcpTools.length, 8);
+  assert.ok(byName.get("cairn-video-studio").mcpTools.includes("camera_craft_get_playbook"));
+  assert.ok(byName.get("cairn-video-studio").mcpTools.includes("camera_craft_validate_plan"));
 });
 
 test("fight_director v2.0.0 deep-freezes shared contract and covers validator edge cases", () => {

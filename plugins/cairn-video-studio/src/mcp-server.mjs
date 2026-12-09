@@ -21,6 +21,10 @@ import {
   runExternalCli,
 } from "./external-cli.mjs";
 import {
+  getCameraCraftPlaybook,
+  validateCameraPlan,
+} from "./camera-craft.mjs";
+import {
   getFightDirectorPlaybook,
   validateFightManifest,
 } from "./fight-director.mjs";
@@ -237,6 +241,45 @@ export const MCP_TOOLS = [
       },
     },
   },
+  {
+    name: "camera_craft_get_playbook",
+    description:
+      "Return the bundled cairn-camera-craft SKILL playbook, 22-move catalog, universal slot grammar, and engine profile contracts.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {},
+    },
+  },
+  {
+    name: "camera_craft_validate_plan",
+    description:
+      "Deterministically validate an engine-agnostic camera plan (contiguous segments, 1 primary move per segment, 4-part fields, firstFrame/referenceImages mutual exclusion, aspectRatio binding, and engine limits).",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        plan: { type: "object" },
+        engineProfile: {
+          type: "string",
+          enum: [
+            "minimax_h3_fl2va",
+            "cloud_long_take",
+            "cloud_continuation",
+            "keyframe_image",
+          ],
+        },
+        segments: { type: "array" },
+        firstFrame: { type: "string" },
+        lastFrame: { type: "string" },
+        referenceImages: { type: "array" },
+        aspectRatio: { type: "string" },
+        rerollCount: { type: "integer", minimum: 0 },
+        negativePrompt: { type: "string" },
+        avoid: { type: "array" },
+      },
+    },
+  },
 ];
 
 function rpcResult(id, result) {
@@ -441,6 +484,12 @@ export function createVideoMcpHandler({
       }
       case "fight_director_validate_manifest": {
         return validateFightManifest(args);
+      }
+      case "camera_craft_get_playbook": {
+        return getCameraCraftPlaybook();
+      }
+      case "camera_craft_validate_plan": {
+        return validateCameraPlan(args);
       }
       default: {
         throw new RangeError(`Unknown tool: ${name}`);

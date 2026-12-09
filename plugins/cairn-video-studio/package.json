@@ -16,6 +16,7 @@
     "./path-guard": "./src/path-guard.mjs",
     "./external-cli": "./src/external-cli.mjs",
     "./edl-engine": "./src/edl-engine.mjs",
+    "./camera-craft": "./src/camera-craft.mjs",
     "./hyperframes-bridge": "./src/hyperframes-bridge.mjs",
     "./mcp-server": "./src/mcp-server.mjs"
   },

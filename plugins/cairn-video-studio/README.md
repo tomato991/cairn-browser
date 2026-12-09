@@ -20,7 +20,7 @@ Flags:
 - `--version`, `-v`: Print package version (`0.1.0`).
 - `--help`, `-h`: Print CLI usage.
 
-## MCP Tools (6)
+## MCP Tools (8)
 
 1. **`video_doctor`** — Probe `ffmpeg`, `ffprobe`, and `hyperframes` (`hyperframes doctor`), returning availability, versions, required check status (never failing on missing optional `whisper`/`kokoro`/`musicgen`), and actionable install hints.
 2. **`video_inspect`** — Inspect a media file (`.mp4`, `.mkv`, `.mov`, `.webm`, `.wav`, `.aac`, `.m4a`) via `ffprobe` JSON output or parse Cairn `phase_events.json` (`{"events": [{"name": "...", "sec": 0}]}`) inside `exportRoot`.
@@ -29,6 +29,8 @@ Flags:
 
 5. **`fight_director_get_playbook`** — Return the bundled `cairn-fight-director` v2.0.0 SKILL playbook, decoupled From-Zero 3D pipeline contract, and empirically proven RTX 3080 `recommendedRenderProfile` (`61f-73f` atomic shots, Pika 6-step LCM `cfg=1.0`, first+last frame ONLY).
 6. **`fight_director_validate_manifest`** — Deterministically validate an AI agent's H3-Image + H3 FL2VA combat manifest against zero-blooper hard rules and v2.0.0 non-breaking advisories (`frames > 73` / `durationSec > 3.1`, mid-frame `pins` / high-CFG Euler anti-patterns).
+7. **`camera_craft_get_playbook`** — Return the bundled `cairn-camera-craft` v1.0.0 SKILL playbook, 22-move catalog (`basic`, `orbit_follow`, `impact_transition`), universal slot grammar (`<first_frame>`, `<last_frame>`, `<ref_char_*>`, `<ref_scene_*>`), and engine profile contracts.
+8. **`camera_craft_validate_plan`** — Deterministically validate an engine-agnostic camera plan against contiguous non-overlapping `[startSec, endSec]` segments, 1 primary move per segment, 4-part fields (`camera`, `subject`, `environment`, `pacing`), `firstFrame`/`lastFrame` vs `referenceImages` mutual exclusion, `aspectRatio` lock, and engine limits.
 
 ## Environment Variables
 
