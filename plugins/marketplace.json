@@ -1,0 +1,108 @@
+{
+  "catalogVersion": "1.0.0",
+  "name": "cairn-featured-marketplace",
+  "featuredCollection": "cairn-cinema-studio-trio",
+  "description": "Official Cairn Browser featured plugin marketplace catalog pairing the default pre-installed core browser plugin with opt-in 3D and video studio MCP plugins.",
+  "plugins": [
+    {
+      "name": "cairn",
+      "version": "2.2.1",
+      "source": "./plugins/cairn",
+      "category": "browser-core",
+      "distribution": "default_preinstalled",
+      "bundledInDeb": true,
+      "recommended": true,
+      "description": "Core AI browser automation, cairn://3d offline Three.js WebGL2 Studio, 13 bundled Three.js r186 skills, cairn-3d-toolchain, and cairn-fight-director v2.0.0 skill.",
+      "installCommand": "bash plugins/cairn/skills/cairn-browser/scripts/install.sh",
+      "prerequisites": [
+        "Node.js >=20",
+        "Cairn Browser desktop package (.deb) or Chromium runtime"
+      ],
+      "skills": [
+        "cairn-browser",
+        "cairn-3d-toolchain",
+        "cairn-fight-director",
+        "threejs-fundamentals",
+        "threejs-geometry",
+        "threejs-materials",
+        "threejs-lighting",
+        "threejs-textures",
+        "threejs-loaders",
+        "threejs-animation",
+        "threejs-interaction",
+        "threejs-postprocessing",
+        "threejs-shaders",
+        "threejs-performance",
+        "threejs-asset-pipeline",
+        "threejs-react-three-fiber"
+      ],
+      "mcpTools": []
+    },
+    {
+      "name": "cairn-3d-studio",
+      "packageName": "@cairn/3d-studio",
+      "version": "0.1.0",
+      "source": "./plugins/cairn-3d-studio",
+      "category": "3d-production",
+      "distribution": "marketplace_featured",
+      "bundledInDeb": false,
+      "recommended": true,
+      "description": "Hardened headless Blender MIT bridge, zero-dependency Manifold/BSP CSG CAD, GLB/glTF/STL/OBJ exporter, offline WebGL2 preview studio, and H3 storyboard MCP.",
+      "installCommand": "node plugins/cairn-3d-studio/bin/cairn-3d-studio.mjs --mcp --export-root ./exports",
+      "prerequisites": [
+        "Node.js >=20 (Node.js >=22 recommended for @cairn/3d-studio engine)",
+        "Blender >=3.0 (required for headless Blender bridge tools)",
+        "sfumato tela 0.5.16 + 10GB GPU (optional, for local H3 storyboard rendering)"
+      ],
+      "mcpTools": [
+        "studio_create_primitive",
+        "studio_boolean",
+        "studio_set_material",
+        "studio_inspect_scene",
+        "studio_export_model",
+        "studio_preview_control",
+        "studio_probe_backends",
+        "blender_probe",
+        "blender_scene_info",
+        "blender_create_primitive",
+        "blender_transform",
+        "blender_assign_pbr",
+        "blender_export_glb",
+        "blender_render_preview",
+        "blender_build_assembly",
+        "h3_doctor",
+        "h3_render_storyboard"
+      ]
+    },
+    {
+      "name": "cairn-video-studio",
+      "packageName": "@cairn/video-studio",
+      "version": "0.1.0",
+      "source": "./plugins/cairn-video-studio",
+      "category": "video-production",
+      "distribution": "marketplace_featured",
+      "bundledInDeb": false,
+      "recommended": true,
+      "description": "MiniMax-H3 FL2VA / sfumato tela combat directing bridge, Apache-2.0 HyperFrames programmatic HTML/CSS composition, deterministic FFmpeg EDL assembly, and fight_director v2.0.0 MCP.",
+      "installCommand": "node plugins/cairn-video-studio/bin/cairn-video-studio.mjs --export-root ./exports",
+      "prerequisites": [
+        "Node.js >=20",
+        "FFmpeg & ffprobe",
+        "hyperframes@0.10.25 (npm install -g hyperframes@0.10.25)",
+        "sfumato tela 0.5.16 + 10GB GPU (for local MiniMax-H3 FL2VA GPU renders)"
+      ],
+      "skills": [
+        "cairn-video-studio",
+        "cairn-fight-director"
+      ],
+      "mcpTools": [
+        "video_doctor",
+        "video_inspect",
+        "video_render_edl",
+        "video_render_hyperframes",
+        "fight_director_get_playbook",
+        "fight_director_validate_manifest"
+      ]
+    }
+  ]
+}

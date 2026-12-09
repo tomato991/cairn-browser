@@ -61,6 +61,10 @@ Exposed MCP tools (14):
 - **Loopback & Zero-CDN CSP:** Preview server binds strictly to `127.0.0.1` (or loopback) with `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; object-src 'none'`.
 - **Zero Lingering Handles:** Every open TCP socket and SSE response is tracked and destroyed on `close()`, `SIGINT`, `SIGTERM`, or MCP `stdin` EOF.
 
+## Featured Marketplace
+
+`cairn-3d-studio` is published in the official Cairn Featured Marketplace catalog ([`plugins/marketplace.json`](../marketplace.json), collection `cairn-cinema-studio-trio`) as an opt-in featured studio plugin (`distribution: "marketplace_featured"`, `bundledInDeb: false`). Core `cairn` ships pre-installed inside the Cairn Browser `.deb` (`distribution: "default_preinstalled"`, `bundledInDeb: true`), while `cairn-3d-studio` and `cairn-video-studio` remain decoupled marketplace plugins that install on demand.
+
 ## Testing
 
 ```bash
