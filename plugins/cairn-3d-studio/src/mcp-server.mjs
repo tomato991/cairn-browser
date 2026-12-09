@@ -3,9 +3,31 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { probeBlenderBridge, runBlenderAction } from "./blender-bridge.mjs";
+import {
+  ASSEMBLY_MATERIALS,
+  ASSEMBLY_PRESETS,
+  ASSEMBLY_PRIMITIVES,
+  ASSEMBLY_RIG_GROUPS,
+  MAX_ASSEMBLY_PARTS,
+  probeBlenderBridge,
+  runBlenderAction,
+} from "./blender-bridge.mjs";
 import { probeBackends } from "./external-cli.mjs";
 import { exportGlb, exportObj, exportStl } from "./exporters.mjs";
+import {
+  DEFAULT_H3_AUDIO_MODE,
+  DEFAULT_H3_PRESET,
+  H3_PRESET_ARGS,
+  MAX_H3_FRAMES,
+  MAX_H3_HEIGHT,
+  MAX_H3_SHOTS,
+  MAX_H3_WIDTH,
+  MAX_H3_RENDER_TIMEOUT_MS,
+  MIN_H3_DIM,
+  MIN_H3_FRAMES,
+  probeH3Engine,
+  renderH3Storyboard,
+} from "./h3-cinema.mjs";
 import { resolveSafeExportPath } from "./path-guard.mjs";
 import { createPreviewServer } from "./preview-server.mjs";
 import { loadDemoScene, StudioScene } from "./scene.mjs";
@@ -323,6 +345,173 @@ export const MCP_TOOLS = [
       },
     },
   },
+  {
+    name: "blender_build_assembly",
+    description:
+      "Build a deterministic hard-surface PBR assembly in Blender from a built-in preset (mecha_raijin, spider_kumo, scifi_drone) and/or declarative parts with bevel, mirrorX, and semantic rigGroup hierarchy, exporting .blend, .glb, and optional auto-framed PNG preview.",
+    inputSchema: {
+      type: "object",
+      required: ["blendPath", "glbPath"],
+      properties: {
+        blendPath: { type: "string", minLength: 1 },
+        glbPath: { type: "string", minLength: 1 },
+        previewPath: { type: "string", minLength: 1 },
+        preset: {
+          type: "string",
+          enum: [...ASSEMBLY_PRESETS],
+        },
+        parts: {
+          type: "array",
+          maxItems: MAX_ASSEMBLY_PARTS,
+          items: {
+            type: "object",
+            required: ["name", "primitive", "pos", "scale"],
+            properties: {
+              name: { type: "string", minLength: 1, maxLength: 56 },
+              primitive: {
+                type: "string",
+                enum: [...ASSEMBLY_PRIMITIVES],
+              },
+              pos: {
+                type: "array",
+                items: { type: "number" },
+                minItems: 3,
+                maxItems: 3,
+              },
+              rot: {
+                type: "array",
+                items: { type: "number" },
+                minItems: 3,
+                maxItems: 3,
+              },
+              scale: {
+                type: "array",
+                items: { type: "number" },
+                minItems: 3,
+                maxItems: 3,
+              },
+              bevel: {
+                type: "object",
+                properties: {
+                  width: { type: "number", minimum: 0, maximum: 0.25 },
+                  segments: { type: "integer", minimum: 1, maximum: 6 },
+                },
+              },
+              mirrorX: { type: "boolean" },
+              rigGroup: {
+                type: "string",
+                enum: [...ASSEMBLY_RIG_GROUPS],
+              },
+              material: {
+                type: "string",
+                enum: [...ASSEMBLY_MATERIALS],
+              },
+            },
+          },
+        },
+        preview: {
+          type: "object",
+          properties: {
+            engine: {
+              type: "string",
+              enum: ["EEVEE", "WORKBENCH", "CYCLES"],
+            },
+            width: { type: "integer", minimum: 64, maximum: 1920 },
+            height: { type: "integer", minimum: 64, maximum: 1080 },
+            samples: { type: "integer", minimum: 1, maximum: 64 },
+            cameraLocation: {
+              type: "array",
+              items: { type: "number" },
+              minItems: 3,
+              maxItems: 3,
+            },
+            cameraTarget: {
+              type: "array",
+              items: { type: "number" },
+              minItems: 3,
+              maxItems: 3,
+            },
+          },
+        },
+      },
+    },
+  },
+  {
+    name: "h3_doctor",
+    description:
+      "Probe MiniMax H3 (sfumato-ai/tela) neural cinema engine availability, version, GPU, and installed model checkpoints via tela doctor --json.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+    },
+  },
+  {
+    name: "h3_render_storyboard",
+    description:
+      "Render a 1-8 shot 3D storyboard (with optional FL2VA PNG/JPG/WEBP keyframes inside exportRoot) into an MP4 video with native 32kHz stereo audio via MiniMax H3 (tela).",
+    inputSchema: {
+      type: "object",
+      required: ["shots", "outputPath"],
+      properties: {
+        shots: {
+          type: "array",
+          minItems: 1,
+          maxItems: MAX_H3_SHOTS,
+          items: {
+            type: "object",
+            required: ["prompt"],
+            properties: {
+              name: { type: "string", minLength: 1 },
+              prompt: { type: "string", minLength: 1 },
+              firstFrame: { type: "string", minLength: 1 },
+              lastFrame: { type: "string", minLength: 1 },
+              frames: {
+                type: "integer",
+                minimum: MIN_H3_FRAMES,
+                maximum: MAX_H3_FRAMES,
+              },
+              seed: { type: "integer" },
+            },
+          },
+        },
+        outputPath: { type: "string", minLength: 1 },
+        width: {
+          type: "integer",
+          minimum: MIN_H3_DIM,
+          maximum: MAX_H3_WIDTH,
+        },
+        height: {
+          type: "integer",
+          minimum: MIN_H3_DIM,
+          maximum: MAX_H3_HEIGHT,
+        },
+        audioMode: {
+          type: "string",
+          enum: ["generate", "none"],
+          default: DEFAULT_H3_AUDIO_MODE,
+        },
+        preset: {
+          type: "string",
+          enum: Object.keys(H3_PRESET_ARGS),
+          default: DEFAULT_H3_PRESET,
+        },
+        vramBudget: {
+          type: "string",
+          pattern: "^[0-9]+([mM][bB]|[gG][bB])$",
+        },
+        ramBudget: {
+          type: "string",
+          pattern: "^[0-9]+([mM][bB]|[gG][bB])$",
+        },
+        spillDir: { type: "string", minLength: 1 },
+        timeoutMs: {
+          type: "number",
+          exclusiveMinimum: 0,
+          maximum: MAX_H3_RENDER_TIMEOUT_MS,
+        },
+      },
+    },
+  },
 ];
 
 const BLENDER_TOOL_ACTION_MAP = Object.freeze({
@@ -332,6 +521,7 @@ const BLENDER_TOOL_ACTION_MAP = Object.freeze({
   blender_assign_pbr: "assign_pbr",
   blender_export_glb: "export_glb",
   blender_render_preview: "render_preview",
+  blender_build_assembly: "build_assembly",
 });
 
 function rpcResult(id, result) {
@@ -351,13 +541,15 @@ function rpcError(id, code, message, data = undefined) {
  */
 export function createStudioMcpHandler({
   scene = new StudioScene(),
-  exportRoot = process.cwd(),
+  exportRoot = undefined,
   threeDir = undefined,
   env = process.env,
   execFileImpl = undefined,
   probeImpl = undefined,
   extraScanDirs = [],
 } = {}) {
+  const resolvedExportRoot =
+    exportRoot || env?.CAIRN_3D_EXPORT_ROOT?.trim() || process.cwd();
   let preview = null;
 
   function previewState() {
@@ -438,8 +630,8 @@ export function createStudioMcpHandler({
         };
       }
       case "studio_export_model": {
-        fs.mkdirSync(exportRoot, { recursive: true });
-        const safePath = resolveSafeExportPath(exportRoot, args.path);
+        fs.mkdirSync(resolvedExportRoot, { recursive: true });
+        const safePath = resolveSafeExportPath(resolvedExportRoot, args.path);
         const ext = path.extname(safePath).slice(1).toLowerCase();
         const format = (args.format ?? ext).toLowerCase();
         if (format !== ext) {
@@ -471,7 +663,10 @@ export function createStudioMcpHandler({
         return {
           ok: true,
           path: safePath,
-          relativePath: path.relative(fs.realpathSync(exportRoot), safePath),
+          relativePath: path.relative(
+            fs.realpathSync(resolvedExportRoot),
+            safePath,
+          ),
           format,
           bytes: payload.byteLength,
         };
@@ -522,13 +717,23 @@ export function createStudioMcpHandler({
           probeImpl,
         });
       }
+      case "h3_doctor": {
+        return probeH3Engine({ env, execFileImpl });
+      }
+      case "h3_render_storyboard": {
+        return renderH3Storyboard(args, {
+          exportRoot: resolvedExportRoot,
+          env,
+          execFileImpl,
+        });
+      }
       default: {
         const blenderAction = BLENDER_TOOL_ACTION_MAP[name];
         if (blenderAction) {
           return runBlenderAction({
             action: blenderAction,
             params: args,
-            exportRoot,
+            exportRoot: resolvedExportRoot,
             env,
             execFileImpl,
             probeImpl,
@@ -566,13 +771,20 @@ export function startMcpStdioServer({
   stdout = process.stdout,
   stderr = process.stderr,
   scene = new StudioScene(),
-  exportRoot = process.cwd(),
+  exportRoot = undefined,
   threeDir = undefined,
   env = process.env,
+  execFileImpl = undefined,
   registerSignals = true,
   onShutdown = undefined,
 } = {}) {
-  const handler = createStudioMcpHandler({ scene, exportRoot, threeDir, env });
+  const handler = createStudioMcpHandler({
+    scene,
+    exportRoot,
+    threeDir,
+    env,
+    execFileImpl,
+  });
   let buffer = "";
   let queue = Promise.resolve();
   let closing = false;

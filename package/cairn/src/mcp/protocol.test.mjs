@@ -104,6 +104,14 @@ test("threejs_devtools schema validates actions, numeric bounds, and closed obje
     }),
     null,
   );
+  assert.equal(
+    validateSchema(tool.inputSchema, {
+      action: "studio_action",
+      studioOp: "set_hud",
+      visible: false,
+    }),
+    null,
+  );
   assert.match(
     validateSchema(tool.inputSchema, { action: "invalid_action" }),
     /must be one of/,

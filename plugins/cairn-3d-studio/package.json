@@ -20,6 +20,7 @@
     "./path-guard": "./src/path-guard.mjs",
     "./external-cli": "./src/external-cli.mjs",
     "./blender-bridge": "./src/blender-bridge.mjs",
+    "./h3-cinema": "./src/h3-cinema.mjs",
     "./preview-server": "./src/preview-server.mjs",
     "./mcp-server": "./src/mcp-server.mjs"
   },
