@@ -91,10 +91,7 @@
         "hyperframes@0.10.25 (npm install -g hyperframes@0.10.25)",
         "sfumato tela 0.5.16 + 10GB GPU (for local MiniMax-H3 FL2VA GPU renders)"
       ],
-      "skills": [
-        "cairn-video-studio",
-        "cairn-fight-director"
-      ],
+      "skills": ["cairn-video-studio", "cairn-fight-director"],
       "mcpTools": [
         "video_doctor",
         "video_inspect",

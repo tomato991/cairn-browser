@@ -227,7 +227,8 @@ export async function probeHyperframes({
   }
 
   const hasRequiredEntries = Object.keys(parsedInfo.requiredChecks).length > 0;
-  const ok = !parsedInfo.hasRequiredFailure && (!exitFailed || hasRequiredEntries);
+  const ok =
+    !parsedInfo.hasRequiredFailure && (!exitFailed || hasRequiredEntries);
 
   return {
     available: true,
@@ -244,7 +245,9 @@ export async function probeHyperframes({
 
 function buildTemplateFiles(template, opts = {}) {
   const title = escapeHtml(opts.title ?? "Cairn Video Studio");
-  const subtitle = escapeHtml(opts.subtitle ?? "Deterministic Broadcast Overlay");
+  const subtitle = escapeHtml(
+    opts.subtitle ?? "Deterministic Broadcast Overlay",
+  );
   const badge = escapeHtml(opts.badge ?? "CAIRN LIVE");
   const durationSec =
     typeof opts.durationSec === "number" &&
@@ -509,7 +512,10 @@ export async function scaffoldHyperframesComposition(
 
   const safeDir = resolveSafeDirPath(realRoot, args.compositionDir);
   const template = args.template ?? "title-card";
-  if (typeof template !== "string" || !HYPERFRAMES_TEMPLATES.includes(template)) {
+  if (
+    typeof template !== "string" ||
+    !HYPERFRAMES_TEMPLATES.includes(template)
+  ) {
     throw createHfError(
       "CAIRN_HYPERFRAMES_INVALID_ARGS",
       `template must be one of: ${HYPERFRAMES_TEMPLATES.join(", ")}`,
@@ -700,7 +706,12 @@ export async function renderHyperframesComposition(
   }
 
   const fps = args.fps === undefined ? 30 : args.fps;
-  if (typeof fps !== "number" || !Number.isFinite(fps) || fps < 1 || fps > 120) {
+  if (
+    typeof fps !== "number" ||
+    !Number.isFinite(fps) ||
+    fps < 1 ||
+    fps > 120
+  ) {
     throw createHfError(
       "CAIRN_HYPERFRAMES_INVALID_ARGS",
       "fps must be a finite number in [1, 120]",
@@ -798,7 +809,8 @@ export async function renderHyperframesComposition(
 
   if (isSeq) {
     fs.mkdirSync(safeOutputPath, { recursive: true });
-    if (safeFramesCacheDir) fs.mkdirSync(safeFramesCacheDir, { recursive: true });
+    if (safeFramesCacheDir)
+      fs.mkdirSync(safeFramesCacheDir, { recursive: true });
     const startedAt = performance.now();
     await runExternalCli("hyperframes", buildArgv(safeOutputPath), {
       cwd: compDir,

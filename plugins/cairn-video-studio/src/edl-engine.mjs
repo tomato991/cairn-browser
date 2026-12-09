@@ -226,9 +226,7 @@ export function parsePhaseEvents(
     }
     const mute = ev.mute === undefined ? undefined : Boolean(ev.mute);
     const label =
-      typeof ev.label === "string" && ev.label.trim()
-        ? ev.label.trim()
-        : name;
+      typeof ev.label === "string" && ev.label.trim() ? ev.label.trim() : name;
     return { name, label, sec, endSec, speed, mute };
   });
 
@@ -407,7 +405,9 @@ export function generateHudAss(segments, hud = {}) {
   const showMultiplier = opts.showMultiplier ?? true;
   const showLabel = opts.showLabel ?? true;
   const requestedInterval =
-    opts.intervalSec === undefined ? DEFAULT_HUD_INTERVAL_SEC : opts.intervalSec;
+    opts.intervalSec === undefined
+      ? DEFAULT_HUD_INTERVAL_SEC
+      : opts.intervalSec;
   assertFiniteNumber(requestedInterval, "hud.intervalSec");
   if (requestedInterval <= 0) {
     throw createEdlError(
@@ -427,10 +427,7 @@ export function generateHudAss(segments, hud = {}) {
     (sum, s) => sum + s.outputDurationSec,
     0,
   );
-  const stepSec = Math.max(
-    requestedInterval,
-    totalOutputSec / MAX_HUD_EVENTS,
-  );
+  const stepSec = Math.max(requestedInterval, totalOutputSec / MAX_HUD_EVENTS);
 
   const lines = [
     "[Script Info]",
@@ -660,15 +657,22 @@ function validateAudioConfig(audio, realRoot) {
   let externalAudioPath = null;
   let externalAudioOffsetSec = 0;
   if (mode === "replace" || mode === "align-external") {
-    if (typeof audio.externalAudioPath !== "string" || !audio.externalAudioPath.trim()) {
+    if (
+      typeof audio.externalAudioPath !== "string" ||
+      !audio.externalAudioPath.trim()
+    ) {
       throw createEdlError(
         "CAIRN_EDL_INVALID_ARGS",
         `audio.externalAudioPath is required when audio.mode is '${mode}'`,
       );
     }
-    externalAudioPath = resolveSafeExportPath(realRoot, audio.externalAudioPath, {
-      allowedExtensions: AUDIO_EXTENSIONS,
-    });
+    externalAudioPath = resolveSafeExportPath(
+      realRoot,
+      audio.externalAudioPath,
+      {
+        allowedExtensions: AUDIO_EXTENSIONS,
+      },
+    );
     if (
       !fs.existsSync(externalAudioPath) ||
       !fs.statSync(externalAudioPath).isFile()
@@ -765,7 +769,9 @@ function buildFfmpegCompilation({
     }
     ops.push(`setpts=PTS-STARTPTS+${formatNumber(ov.startSec)}/TB`);
     if (ov.alpha < 1) {
-      ops.push(`format=yuva420p,colorchannelmixer=aa=${formatNumber(ov.alpha)}`);
+      ops.push(
+        `format=yuva420p,colorchannelmixer=aa=${formatNumber(ov.alpha)}`,
+      );
     }
     const ovLabel = `ov${i}`;
     filterParts.push(`${ovChain[0]}${ops.join(",")}[${ovLabel}]`);
@@ -875,11 +881,7 @@ function buildFfmpegCompilation({
  */
 export async function renderEdl(
   args,
-  {
-    exportRoot = undefined,
-    env = process.env,
-    execFileImpl = undefined,
-  } = {},
+  { exportRoot = undefined, env = process.env, execFileImpl = undefined } = {},
 ) {
   if (!isPlainObject(args)) {
     throw createEdlError(
@@ -982,7 +984,8 @@ export async function renderEdl(
   const segments = normalizeEdlSegments(rawSegments);
   const assContent = generateHudAss(segments, args.hud);
 
-  const fps = args.fps === undefined ? undefined : assertFiniteNumber(args.fps, "fps");
+  const fps =
+    args.fps === undefined ? undefined : assertFiniteNumber(args.fps, "fps");
   if (fps !== undefined && (fps <= 0 || fps > 120)) {
     throw createEdlError("CAIRN_EDL_INVALID_ARGS", "fps must be in (0, 120]");
   }
@@ -996,8 +999,7 @@ export async function renderEdl(
       `Unsupported videoCodec: ${videoCodec}`,
     );
   }
-  const crf =
-    args.crf === undefined ? 18 : assertFiniteNumber(args.crf, "crf");
+  const crf = args.crf === undefined ? 18 : assertFiniteNumber(args.crf, "crf");
   if (!Number.isInteger(crf) || crf < 0 || crf > 51) {
     throw createEdlError(
       "CAIRN_EDL_INVALID_ARGS",

@@ -13,7 +13,7 @@ const repoRoot = dirname(
 const skillBuildDeb = join(
   repoRoot,
   "skills",
-  "ego-browser",
+  "cairn-browser",
   "scripts",
   "build-deb.sh",
 );
@@ -22,7 +22,7 @@ const pluginBuildDeb = join(
   "plugins",
   "cairn",
   "skills",
-  "ego-browser",
+  "cairn-browser",
   "scripts",
   "build-deb.sh",
 );

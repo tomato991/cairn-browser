@@ -270,7 +270,11 @@ function normalizeShot(shot, index, realRoot) {
 
   const firstFrame =
     shot.firstFrame !== undefined && shot.firstFrame !== null
-      ? validateKeyframe(realRoot, shot.firstFrame, `shots[${index}].firstFrame`)
+      ? validateKeyframe(
+          realRoot,
+          shot.firstFrame,
+          `shots[${index}].firstFrame`,
+        )
       : undefined;
   const lastFrame =
     shot.lastFrame !== undefined && shot.lastFrame !== null
@@ -309,7 +313,11 @@ function validateRenderArgs(args, env, exportRoot) {
 
   const rawRoot =
     exportRoot || env?.CAIRN_3D_EXPORT_ROOT?.trim() || process.cwd();
-  if (typeof rawRoot !== "string" || !rawRoot.trim() || rawRoot.includes("\0")) {
+  if (
+    typeof rawRoot !== "string" ||
+    !rawRoot.trim() ||
+    rawRoot.includes("\0")
+  ) {
     throw createH3Error(
       "CAIRN_H3_INVALID_ARGS",
       "exportRoot must be a non-empty directory path without null bytes",

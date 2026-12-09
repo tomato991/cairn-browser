@@ -65,7 +65,10 @@ export function buildMinimalEnv(env = process.env) {
   return safe;
 }
 
-export function truncateBoundedOutput(text, maxChars = MAX_BOUNDED_OUTPUT_CHARS) {
+export function truncateBoundedOutput(
+  text,
+  maxChars = MAX_BOUNDED_OUTPUT_CHARS,
+) {
   const str = String(text ?? "");
   if (str.length <= maxChars) return str;
   const omitted = str.length - maxChars;
@@ -193,7 +196,11 @@ export function resolveToolBinary(
     allowVirtualMock &&
     (!env || !Object.hasOwn(env, "PATH") || env.PATH === process.env.PATH)
   ) {
-    return { available: true, path: spec.defaultNames[0], source: "mock-default" };
+    return {
+      available: true,
+      path: spec.defaultNames[0],
+      source: "mock-default",
+    };
   }
 
   return {

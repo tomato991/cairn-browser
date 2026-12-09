@@ -317,7 +317,9 @@ export function createVideoMcpHandler({
     switch (name) {
       case "video_doctor": {
         const verifyVersion =
-          args?.verifyVersion === undefined ? true : Boolean(args.verifyVersion);
+          args?.verifyVersion === undefined
+            ? true
+            : Boolean(args.verifyVersion);
         const [ffmpeg, ffprobe, hyperframes] = await Promise.all([
           probeFfmpegBinary("ffmpeg", { env, execFileImpl, verifyVersion }),
           probeFfmpegBinary("ffprobe", { env, execFileImpl, verifyVersion }),

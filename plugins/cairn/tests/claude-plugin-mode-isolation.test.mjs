@@ -127,7 +127,10 @@ test("Claude plugin publishes under the cairn install and slash namespace", () =
   assert.match(pluginReadme, /claude --plugin-dir/);
   assert.match(pluginReadme, /cairn@cairn-agent-skills/);
   assert.match(pluginReadme, /\/cairn:cairn-browser/);
-  assert.doesNotMatch(pluginReadme, /\bego[- ](?:lite|browser|skills)|browser-skills/);
+  assert.doesNotMatch(
+    pluginReadme,
+    /\bego[- ](?:lite|browser|skills)|browser-skills/,
+  );
 });
 
 test("standalone Skill defers usage to the versioned guide", () => {
