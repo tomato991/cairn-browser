@@ -35,7 +35,9 @@ function normalizeAllowedExtensions(options) {
     return options.allowedExtensions instanceof Set
       ? options.allowedExtensions
       : new Set(
-          [...options.allowedExtensions].map((ext) => String(ext).toLowerCase()),
+          [...options.allowedExtensions].map((ext) =>
+            String(ext).toLowerCase(),
+          ),
         );
   }
   return ALLOWED_MEDIA_EXTENSIONS;
@@ -189,7 +191,9 @@ export function resolveSafeDirPath(
 
   if (candidate === realRoot) {
     if (!allowRoot) {
-      throw new Error(`Directory path must name a subdirectory inside exportRoot: ${relPath}`);
+      throw new Error(
+        `Directory path must name a subdirectory inside exportRoot: ${relPath}`,
+      );
     }
     return realRoot;
   }

@@ -404,7 +404,9 @@ test("portable plugin ships the repository license", () => {
 });
 
 test("portable Skill includes Codex UI metadata", () => {
-  const metadata = read(`${pluginRoot}/skills/cairn-browser/agents/openai.yaml`);
+  const metadata = read(
+    `${pluginRoot}/skills/cairn-browser/agents/openai.yaml`,
+  );
 
   assert.match(metadata, /display_name: ["']cairn-browser["']/);
   assert.match(metadata, /short_description:/);

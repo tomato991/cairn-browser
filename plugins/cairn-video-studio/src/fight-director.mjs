@@ -34,7 +34,9 @@ function hasUnnegatedForbiddenTerm(lowerText, term) {
   let idx = lowerText.indexOf(term);
   while (idx !== -1) {
     const prefix = lowerText.slice(Math.max(0, idx - 140), idx);
-    const negMatch = /\b(?:zero|no|without|avoid|ban|never)\b([^.!;]*)$/.exec(prefix);
+    const negMatch = /\b(?:zero|no|without|avoid|ban|never)\b([^.!;]*)$/.exec(
+      prefix,
+    );
     const negated =
       negMatch !== null &&
       !/,\s*(?:while|but|although|whereas|yet|however)\b/.test(negMatch[1]);
@@ -83,7 +85,12 @@ export const FIGHT_DIRECTOR_CONTRACT = Object.freeze({
     denseQaFramesPerShot: 5,
     minPassScore: 9.5,
     maxRerollRounds: 2,
-    fourBeatLoop: Object.freeze(["Setup", "Impact", "Environmental Reaction", "Recovery"]),
+    fourBeatLoop: Object.freeze([
+      "Setup",
+      "Impact",
+      "Environmental Reaction",
+      "Recovery",
+    ]),
     threeDetailAudit: Object.freeze([
       "Environmental Pressure",
       "Physical Micro-Action",
@@ -111,12 +118,19 @@ export function getFightDirectorPlaybook() {
 
 export function validateFightManifest(input = {}) {
   const manifest =
-    input && typeof input === "object" && input.manifest && typeof input.manifest === "object"
+    input &&
+    typeof input === "object" &&
+    input.manifest &&
+    typeof input.manifest === "object"
       ? input.manifest
       : input;
 
-  const stills = Array.isArray(manifest?.imax_stills) ? manifest.imax_stills : [];
-  const shots = Array.isArray(manifest?.fl2va_shots) ? manifest.fl2va_shots : [];
+  const stills = Array.isArray(manifest?.imax_stills)
+    ? manifest.imax_stills
+    : [];
+  const shots = Array.isArray(manifest?.fl2va_shots)
+    ? manifest.fl2va_shots
+    : [];
   const violations = [];
   const warnings = [];
 
@@ -139,14 +153,20 @@ export function validateFightManifest(input = {}) {
     stillIds.add(id);
 
     if (!prompt.includes("<Picture 1>")) {
-      violations.push(`imax_stills[${id}]: missing required <Picture 1> geometry anchor`);
+      violations.push(
+        `imax_stills[${id}]: missing required <Picture 1> geometry anchor`,
+      );
     }
     if (prompt.trim().split(/\s+/).length < 25) {
-      warnings.push(`imax_stills[${id}]: prompt is unusually short (<25 words)`);
+      warnings.push(
+        `imax_stills[${id}]: prompt is unusually short (<25 words)`,
+      );
     }
     for (const term of FORBIDDEN_TEXT_TERMS) {
       if (hasUnnegatedForbiddenTerm(lower, term)) {
-        violations.push(`imax_stills[${id}]: forbidden text/signage artifact term '${term}'`);
+        violations.push(
+          `imax_stills[${id}]: forbidden text/signage artifact term '${term}'`,
+        );
       }
     }
   }
@@ -156,29 +176,41 @@ export function validateFightManifest(input = {}) {
     const prompt = String(sh?.prompt ?? "");
     const lower = prompt.toLowerCase();
 
-    const firstImax = typeof sh?.first_imax === "string" ? sh.first_imax.trim() : "";
-    const lastImax = typeof sh?.last_imax === "string" ? sh.last_imax.trim() : "";
+    const firstImax =
+      typeof sh?.first_imax === "string" ? sh.first_imax.trim() : "";
+    const lastImax =
+      typeof sh?.last_imax === "string" ? sh.last_imax.trim() : "";
     if (!firstImax) {
       violations.push(`fl2va_shots[${id}]: missing required first_imax anchor`);
     } else if (!stillIds.has(firstImax)) {
-      violations.push(`fl2va_shots[${id}]: first_imax '${firstImax}' not found in imax_stills`);
+      violations.push(
+        `fl2va_shots[${id}]: first_imax '${firstImax}' not found in imax_stills`,
+      );
     }
     if (!lastImax) {
       violations.push(`fl2va_shots[${id}]: missing required last_imax anchor`);
     } else if (!stillIds.has(lastImax)) {
-      violations.push(`fl2va_shots[${id}]: last_imax '${lastImax}' not found in imax_stills`);
+      violations.push(
+        `fl2va_shots[${id}]: last_imax '${lastImax}' not found in imax_stills`,
+      );
     }
     if (firstImax && lastImax && firstImax === lastImax) {
-      violations.push(`fl2va_shots[${id}]: first_imax and last_imax must be distinct anchors ('${firstImax}')`);
+      violations.push(
+        `fl2va_shots[${id}]: first_imax and last_imax must be distinct anchors ('${firstImax}')`,
+      );
     }
     for (const leak of FORBIDDEN_FL2VA_LEAKS) {
       if (lower.includes(leak)) {
-        violations.push(`fl2va_shots[${id}]: forbidden clay/anchor leak '${leak}' in FL2VA motion prompt`);
+        violations.push(
+          `fl2va_shots[${id}]: forbidden clay/anchor leak '${leak}' in FL2VA motion prompt`,
+        );
       }
     }
     for (const term of FORBIDDEN_TEXT_TERMS) {
       if (hasUnnegatedForbiddenTerm(lower, term)) {
-        violations.push(`fl2va_shots[${id}]: forbidden text/signage artifact term '${term}'`);
+        violations.push(
+          `fl2va_shots[${id}]: forbidden text/signage artifact term '${term}'`,
+        );
       }
     }
     if (!TIMECODE_RE.test(prompt)) {
@@ -188,11 +220,14 @@ export function validateFightManifest(input = {}) {
     }
 
     const frames =
-      typeof sh?.frames === "number" && Number.isFinite(sh.frames) ? sh.frames : null;
+      typeof sh?.frames === "number" && Number.isFinite(sh.frames)
+        ? sh.frames
+        : null;
     const durationSec =
       typeof sh?.durationSec === "number" && Number.isFinite(sh.durationSec)
         ? sh.durationSec
-        : typeof sh?.duration_sec === "number" && Number.isFinite(sh.duration_sec)
+        : typeof sh?.duration_sec === "number" &&
+            Number.isFinite(sh.duration_sec)
           ? sh.duration_sec
           : null;
 
@@ -227,14 +262,17 @@ export function validateFightManifest(input = {}) {
 
     const hasPins =
       sh?.useMidPins === true ||
-      (Array.isArray(sh?.pins) && sh.pins.some((p) => String(p ?? "").trim().length > 0)) ||
+      (Array.isArray(sh?.pins) &&
+        sh.pins.some((p) => String(p ?? "").trim().length > 0)) ||
       (typeof sh?.pins === "string" && sh.pins.trim().length > 0) ||
       (sh?.pins !== null &&
         typeof sh?.pins === "object" &&
         !Array.isArray(sh?.pins) &&
         Object.values(sh.pins).some((v) => String(v ?? "").trim().length > 0));
-    const cfg = typeof sh?.cfg === "number" && Number.isFinite(sh.cfg) ? sh.cfg : null;
-    const sampler = typeof sh?.sampler === "string" ? sh.sampler.trim().toLowerCase() : "";
+    const cfg =
+      typeof sh?.cfg === "number" && Number.isFinite(sh.cfg) ? sh.cfg : null;
+    const sampler =
+      typeof sh?.sampler === "string" ? sh.sampler.trim().toLowerCase() : "";
     const isEuler = sampler === "euler" || sampler.startsWith("euler_");
     if (hasPins && cfg !== null && cfg > 1.5) {
       warnings.push(
