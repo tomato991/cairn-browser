@@ -1,25 +1,33 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import {
   GOOGLE_SIGNIN_FALLBACK_URL,
   TRUSTED_CHROME_NO_BROWSER_HINT,
+  classifyTrustedChromeSpawnError,
   detectAuthHandoffRequirement,
   findSystemBrowser,
   findUninstrumentedSystemBrowser,
+  hasTrustedChromeSingleton,
+  isSafeExternalHttpUrl,
   isTrustedGoogleRouteUrl,
   launchSystemBrowser,
   launchTrustedChromeSpace,
   launchUninstrumentedSystemBrowser,
+  resolveDefaultTrustedChromeProfileDir,
   resolveExternalAuthUrl,
   sanitizeExternalBrowserEnv,
 } from "../../dist/lib/auth-handoff.mjs";
 import { ShellPersistence } from "../../dist/lib/persistence.mjs";
 import { resolveAcceptLanguages } from "../../dist/lib/types.mjs";
+
+const execFileAsync = promisify(execFile);
 
 const testDir = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = dirname(dirname(testDir));
@@ -843,11 +851,14 @@ test("TabViewManager pre-navigation router intercepts top-level allowlisted Goog
   assert.equal(prevented, true);
   assert.equal(launchedUrls[1], "https://mail.google.com/mail/u/0/");
 
-  // window.open / target="_blank" to allowlisted Drive denies new window and routes cleanly
+  // window.open / target="_blank" to allowlisted Drive denies new window, routes cleanly, and does NOT forceSyncOmnibox on opener tab
   const openRes = wc.windowOpenHandler({ url: "https://drive.google.com/drive/my-drive", disposition: "foreground-tab", features: "" });
   assert.deepEqual(openRes, { action: "deny" });
   assert.equal(launchedUrls[2], "https://drive.google.com/drive/my-drive");
   assert.equal(tm.getTabsSummary().length, 1);
+  assert.equal(tm.getTabsSummary()[0].url, "https://www.google.com/search?q=cairn");
+  assert.equal(tm.getTabsSummary()[0].authHandoff?.mode, "routed");
+  assert.equal(tm.getTabsSummary()[0].authHandoff?.forceSyncOmnibox, false);
 
   // Direct omnibox navigate() when opted-in routes without overwriting WebContentsView
   const loadsBefore = wc.loadedUrls.length;
@@ -862,4 +873,478 @@ test("TabViewManager pre-navigation router intercepts top-level allowlisted Goog
   assert.equal(tm.getTabsSummary()[0].authHandoff?.installHint, TRUSTED_CHROME_NO_BROWSER_HINT);
 
   await persistence.flush();
+});
+
+test("TabViewManager preserves routed/no_browser across did-navigate-in-page, auto-routes openTab, and ignores isSameDocument", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-handoff-lifecycle-"));
+  tempDirs.push(dir);
+  const esbuild = await loadEsbuild();
+  const stubFile = join(dir, "electron-stub.mjs");
+  await writeFile(
+    stubFile,
+    `
+      import { EventEmitter } from "node:events";
+      let nextWcId = 1;
+      let nextWinId = 1;
+      export class WebContentsView {
+        constructor() {
+          const emitter = new EventEmitter();
+          this.webContents = Object.assign(emitter, {
+            id: nextWcId++,
+            currentUrl: "",
+            loadedUrls: [],
+            mainFrame: { id: "main-frame" },
+            destroyed: false,
+            isDestroyed() { return this.destroyed; },
+            loadURL(u) { this.currentUrl = u; this.loadedUrls.push(u); return Promise.resolve(); },
+            focus() {},
+            setAudioMuted() {},
+            setZoomFactor() {},
+            getURL() { return this.currentUrl; },
+            getTitle() { return "Test"; },
+            getZoomFactor() { return 1; },
+            navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+            setWindowOpenHandler() {},
+            close() { this.destroyed = true; this.emit("destroyed"); },
+          });
+        }
+        setBackgroundColor() {}
+        setBounds() {}
+      }
+      export class BaseWindow extends EventEmitter {
+        constructor() {
+          super();
+          this.id = nextWinId++;
+          this.bounds = { x: 0, y: 0, width: 1280, height: 800 };
+          this.contentView = { addChildView() {}, removeChildView() {} };
+        }
+        getBounds() { return { ...this.bounds }; }
+        getContentSize() { return [1280, 800]; }
+        isDestroyed() { return false; }
+        isMaximized() { return false; }
+        isFullScreen() { return false; }
+        setFullScreen() {}
+        setBackgroundColor() {}
+        minimize() {} maximize() {} unmaximize() {}
+        close() {} show() {} restore() {} focus() {} isMinimized() { return false; }
+      }
+      export const nativeImage = { createFromPath: () => ({ isEmpty: () => true }) };
+      export const session = {
+        fromPartition: () => ({
+          setUserAgent() {},
+          on() {},
+          clearStorageData: () => Promise.resolve(),
+          clearCache: () => Promise.resolve(),
+        }),
+      };
+      export const Menu = { buildFromTemplate: () => ({ popup() {} }) };
+      export const clipboard = { writeText() {} };
+    `,
+    "utf8",
+  );
+  const stubUrl = pathToFileURL(stubFile).href;
+  const stubPlugin = {
+    name: "stub-electron-lifecycle",
+    setup(build) {
+      build.onResolve({ filter: /^electron$/ }, () => ({ path: stubUrl, external: true }));
+    },
+  };
+  const wmOut = join(dir, "wm.mjs");
+  const tvOut = join(dir, "tv.mjs");
+  await Promise.all([
+    esbuild.build({ entryPoints: [join(pkgRoot, "src", "main", "window-manager.ts")], outfile: wmOut, bundle: true, platform: "node", format: "esm", plugins: [stubPlugin], logLevel: "silent" }),
+    esbuild.build({ entryPoints: [join(pkgRoot, "src", "main", "tab-views.ts")], outfile: tvOut, bundle: true, platform: "node", format: "esm", plugins: [stubPlugin], logLevel: "silent" }),
+  ]);
+  const [{ WindowManager }, { TabViewManager }] = await Promise.all([
+    import(pathToFileURL(wmOut).href),
+    import(pathToFileURL(tvOut).href),
+  ]);
+
+  const persistence = new ShellPersistence(join(dir, "state"));
+  const events = [];
+  const launchedCalls = [];
+  let launchMode = "routed";
+  let tm;
+  const wm = new WindowManager({
+    preloadPath: join(dir, "preload.cjs"),
+    appPath: dir,
+    getInitialTheme: () => "dark",
+    getState: () => ({
+      version: "2.5.0", chromeVersion: "156.0.0.0", electronVersion: "45.0.0",
+      theme: "dark", resolvedTheme: "dark", activeSpaceId: "default",
+      activeTabId: tm?.getActiveTabId() ?? null, activeOverlay: "none",
+      windowMaximized: false, fullscreen: false, canReopenClosedTab: false,
+      trustedGoogleAutoRoute: persistence.getTrustedGoogleAutoRoute(),
+      spaces: tm?.getSpacesSummary() ?? [], tabs: tm?.getTabsSummary() ?? [],
+      downloads: [], bookmarks: [], findState: { active: false, text: "", activeMatchOrdinal: 0, matches: 0 },
+    }),
+    onWindowClosed() {},
+    onWindowStateChanged() {},
+  });
+  tm = new TabViewManager({
+    windowManager: wm,
+    persistence,
+    downloads: { attachToSession() {}, list: () => [] },
+    getHomeUrl: () => "file:///opt/cairn/home.html",
+    getUserAgent: () => "Mozilla/5.0 Chrome/156.0.0.0 Safari/537.36",
+    emitState() {},
+    emitEvent(event, data) { events.push({ event, data }); },
+    sessionPersistenceEnabled: false,
+    launchTrustedChrome(url, opts) {
+      launchedCalls.push({ url, opts });
+      if (launchMode === "no_browser") {
+        return { launched: false, url, reason: "no_system_browser", installHint: TRUSTED_CHROME_NO_BROWSER_HINT };
+      }
+      return { launched: true, binary: "/usr/bin/google-chrome", browserKind: "chrome", browserName: "Google Chrome", url };
+    },
+  });
+
+  // 1. did-navigate-in-page must NOT overwrite routed/no_browser back to rejected
+  const tab = tm.openTab("https://accounts.google.com/v3/signin/rejected?continue=https%3A%2F%2Fgemini.google.com%2Fapp");
+  const rejectedUrl = "https://accounts.google.com/v3/signin/rejected?continue=https%3A%2F%2Fgemini.google.com%2Fapp";
+  tab.view.webContents.currentUrl = rejectedUrl;
+  tab.view.webContents.emit("did-navigate", {}, rejectedUrl);
+  const eventsAfterReject = events.length;
+
+  tm.setAuthHandoffOutcomeForTab(tab.tabId, "https://gemini.google.com/app", {
+    launched: true,
+    binary: "/usr/bin/google-chrome",
+    browserName: "Google Chrome",
+    url: "https://gemini.google.com/app",
+  });
+  assert.equal(tm.getTabsSummary().find((t) => t.tabId === tab.tabId)?.authHandoff?.mode, "routed");
+  const eventsAfterRouted = events.length;
+
+  const strippedUrl = "https://accounts.google.com/v3/signin/rejected";
+  tab.view.webContents.currentUrl = strippedUrl;
+  tab.view.webContents.emit("did-navigate-in-page", {}, strippedUrl);
+  assert.equal(tm.getTabsSummary().find((t) => t.tabId === tab.tabId)?.authHandoff?.mode, "routed");
+  assert.equal(events.length, eventsAfterRouted);
+
+  tm.setAuthHandoffOutcomeForTab(tab.tabId, "https://gemini.google.com/app", {
+    launched: false,
+    reason: "no_system_browser",
+    installHint: TRUSTED_CHROME_NO_BROWSER_HINT,
+    url: "https://gemini.google.com/app",
+  });
+  tab.view.webContents.emit("did-navigate-in-page", {}, strippedUrl);
+  assert.equal(tm.getTabsSummary().find((t) => t.tabId === tab.tabId)?.authHandoff?.mode, "no_browser");
+  assert.equal(events.length, eventsAfterRouted);
+
+  // 2. openTab auto-routes when opted in without calling loadURL(googleUrl), and preserves initial home did-navigate
+  await persistence.setTrustedGoogleAutoRoute(true);
+  launchedCalls.length = 0;
+  const directTab = tm.openTab("https://gemini.google.com/app");
+  assert.deepEqual(launchedCalls.map((c) => c.url), ["https://gemini.google.com/app"]);
+  assert.deepEqual(directTab.view.webContents.loadedUrls, ["file:///opt/cairn/home.html"]);
+  assert.equal(tm.getTabsSummary().find((t) => t.tabId === directTab.tabId)?.authHandoff?.mode, "routed");
+
+  // Initial home.html did-navigate from loadURL must keep the routed confirmation bar
+  directTab.view.webContents.emit("did-navigate", {}, "file:///opt/cairn/home.html");
+  assert.equal(tm.getTabsSummary().find((t) => t.tabId === directTab.tabId)?.authHandoff?.mode, "routed");
+
+  // Async child.on("error") with EACCES targets directTab even after another tab becomes active
+  const otherTab = tm.openTab("https://example.com");
+  assert.equal(tm.getActiveTabId(), otherTab.tabId);
+  launchedCalls[0].opts.onError(Object.assign(new Error("EACCES"), { code: "EACCES" }));
+  assert.equal(tm.getTabsSummary().find((t) => t.tabId === directTab.tabId)?.authHandoff?.mode, "rejected");
+  assert.equal(tm.getTabsSummary().find((t) => t.tabId === directTab.tabId)?.authHandoff?.reason, "spawn_failed");
+  assert.equal(tm.getTabsSummary().find((t) => t.tabId === otherTab.tabId)?.authHandoff ?? null, null);
+
+  // 3. Same-document will-navigate must NOT re-trigger auto-route
+  const countBeforeSameDoc = launchedCalls.length;
+  let sameDocPrevented = false;
+  otherTab.view.webContents.emit(
+    "will-navigate",
+    { preventDefault() { sameDocPrevented = true; }, isSameDocument: true, isMainFrame: true },
+    "https://gemini.google.com/app#frag",
+    false,
+    true,
+  );
+  assert.equal(sameDocPrevented, false);
+  assert.equal(launchedCalls.length, countBeforeSameDoc);
+
+  // 4. navigate() & openHome() immediately clear stale authHandoff before loadURL settles
+  tm.setAuthHandoffOutcomeForTab(directTab.tabId, "https://gemini.google.com/app", {
+    launched: true,
+    binary: "/usr/bin/google-chrome",
+    browserName: "Google Chrome",
+    url: "https://gemini.google.com/app",
+  });
+  tm.activateTab({ tabId: directTab.tabId }, true);
+  tm.navigate("https://example.org", directTab.windowId);
+  assert.equal(tm.getTabsSummary().find((t) => t.tabId === directTab.tabId)?.authHandoff ?? null, null);
+
+  tm.setAuthHandoffOutcomeForTab(directTab.tabId, "https://gemini.google.com/app", {
+    launched: true,
+    binary: "/usr/bin/google-chrome",
+    browserName: "Google Chrome",
+    url: "https://gemini.google.com/app",
+  });
+  tm.openHome(undefined, directTab.windowId);
+  assert.equal(tm.getTabsSummary().find((t) => t.tabId === directTab.tabId)?.authHandoff ?? null, null);
+
+  await persistence.flush();
+});
+
+test("isSafeExternalHttpUrl normalization, Snap/ESR browser paths, hasTrustedChromeSingleton, and profile dir helper", async () => {
+  assert.equal(isSafeExternalHttpUrl(" https://gemini.google.com "), "https://gemini.google.com/");
+  assert.equal(isSafeExternalHttpUrl("https://example.com/a b"), "https://example.com/a%20b");
+  assert.equal(isSafeExternalHttpUrl("https://example.com/\tbad"), null);
+  assert.equal(isSafeExternalHttpUrl("https://example.com/\x00bad"), null);
+  assert.equal(isSafeExternalHttpUrl("https://example.com/\x7fbad"), null);
+  assert.equal(isSafeExternalHttpUrl("-flag-injection"), null);
+  assert.equal(isSafeExternalHttpUrl("javascript:alert(1)"), null);
+
+  assert.deepEqual(
+    findSystemBrowser({ env: { PATH: "" }, isExecutable: (p) => p === "/snap/bin/chromium", realpath: (p) => p }),
+    { binary: "/snap/bin/chromium", kind: "chromium", displayName: "Chromium" },
+  );
+  assert.deepEqual(
+    findSystemBrowser({ env: { PATH: "" }, isExecutable: (p) => p === "/usr/bin/firefox-esr", realpath: (p) => p }),
+    { binary: "/usr/bin/firefox-esr", kind: "firefox", displayName: "Firefox" },
+  );
+  assert.deepEqual(
+    findSystemBrowser({ env: { PATH: "" }, isExecutable: (p) => p === "/snap/bin/firefox", realpath: (p) => p }),
+    { binary: "/snap/bin/firefox", kind: "firefox", displayName: "Firefox" },
+  );
+
+  assert.equal(
+    resolveDefaultTrustedChromeProfileDir("/home/alice"),
+    join("/home/alice", ".local", "share", "cairn", "trusted-chrome"),
+  );
+
+  const dir = await mkdtemp(join(tmpdir(), "cairn-singleton-"));
+  tempDirs.push(dir);
+  assert.equal(hasTrustedChromeSingleton(dir), false);
+
+  await writeFile(join(dir, "SingletonSocket"), "", "utf8");
+  await symlink(`testhost-${process.pid}`, join(dir, "SingletonLock"));
+  assert.equal(hasTrustedChromeSingleton(dir), true);
+
+  await rm(join(dir, "SingletonLock"));
+  await symlink("testhost-99999999", join(dir, "SingletonLock"));
+  assert.equal(hasTrustedChromeSingleton(dir), false);
+
+  // Live SingletonLock symlink without SingletonSocket must still return false
+  await rm(join(dir, "SingletonLock"));
+  await symlink(`testhost-${process.pid}`, join(dir, "SingletonLock"));
+  await rm(join(dir, "SingletonSocket"));
+  assert.equal(hasTrustedChromeSingleton(dir), false);
+
+  assert.equal(
+    classifyTrustedChromeSpawnError("https://gemini.google.com/app", Object.assign(new Error("ENOENT"), { code: "ENOENT" })).reason,
+    "no_system_browser",
+  );
+  assert.equal(
+    classifyTrustedChromeSpawnError("https://gemini.google.com/app", Object.assign(new Error("EACCES"), { code: "EACCES" })).reason,
+    "spawn_failed",
+  );
+  assert.equal(
+    classifyTrustedChromeSpawnError("https://gemini.google.com/app", Object.assign(new Error("ENOEXEC"), { code: "ENOEXEC" })).reason,
+    "spawn_failed",
+  );
+});
+
+test("shell-app cairn:openInSystemChrome routes gemini.google.com to Trusted Chrome and isolates async child errors by tabId", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-shell-handoff-ipc-"));
+  tempDirs.push(dir);
+  const esbuild = await loadEsbuild();
+  const fakeChromeBin = join(dir, "google-chrome");
+  await writeFile(fakeChromeBin, "#!/bin/sh\nexit 0\n", "utf8");
+  await chmod(fakeChromeBin, 0o755);
+
+  const electronStub = join(dir, "electron-stub.mjs");
+  const childStub = join(dir, "child-stub.mjs");
+  const outFile = join(dir, "shell-app-bundle.mjs");
+
+  await writeFile(
+    electronStub,
+    `
+      import { EventEmitter } from "node:events";
+      let nextWcId = 1;
+      let nextWinId = 1;
+      const log = globalThis.__shellHandoffTestLog;
+      export const app = {
+        userAgentFallback: "Mozilla/5.0 Cairn/2.5.0 Electron/45.0.0 Chrome/156.0.0.0 Safari/537.36",
+        commandLine: { appendSwitch() {} },
+        setName() {},
+        getLocale: () => "en-US",
+        whenReady: () => Promise.resolve(),
+        getAppPath: () => ${JSON.stringify(dir)},
+        on() {},
+        quit() {},
+        exit() {},
+      };
+      export const protocol = { registerSchemesAsPrivileged() {} };
+      export const nativeTheme = { shouldUseDarkColors: true, on() {} };
+      export const ipcMain = { handle(ch, fn) { log.ipcHandlers.set(ch, fn); } };
+      export const shell = { openPath: async () => "", showItemInFolder() {} };
+      export const Menu = { buildFromTemplate: () => ({ popup() {} }) };
+      export const clipboard = { writeText() {} };
+      export const nativeImage = { createFromPath: () => ({ isEmpty: () => true }) };
+      export const screen = {
+        getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }),
+        getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }),
+      };
+      const uiSession = {
+        protocol: { handle() {} },
+        setUserAgent() {},
+        on() {},
+      };
+      export const session = {
+        defaultSession: { setUserAgent() {}, on() {} },
+        fromPartition: () => uiSession,
+      };
+      export class WebContentsView {
+        constructor() {
+          const emitter = new EventEmitter();
+          this.webContents = Object.assign(emitter, {
+            id: nextWcId++,
+            currentUrl: "",
+            mainFrame: { url: "cairn-ui://shell/topbar.html" },
+            destroyed: false,
+            isDestroyed() { return this.destroyed; },
+            loadURL(u) { this.currentUrl = u; return Promise.resolve(); },
+            focus() {},
+            setAudioMuted() {},
+            setZoomFactor() {},
+            getURL() { return this.currentUrl; },
+            getTitle() { return "Tab"; },
+            getZoomFactor() { return 1; },
+            navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+            setWindowOpenHandler() {},
+            send() {},
+            close() { this.destroyed = true; this.emit("destroyed"); },
+          });
+        }
+        setBackgroundColor() {}
+        setBounds() {}
+      }
+      export class BaseWindow extends EventEmitter {
+        constructor() {
+          super();
+          this.id = nextWinId++;
+          this.contentView = { addChildView() {}, removeChildView() {} };
+        }
+        getBounds() { return { x: 0, y: 0, width: 1440, height: 900 }; }
+        getNormalBounds() { return { x: 0, y: 0, width: 1440, height: 900 }; }
+        getContentSize() { return [1440, 900]; }
+        isDestroyed() { return false; }
+        isMaximized() { return false; }
+        isFullScreen() { return false; }
+        setFullScreen() {}
+        setBackgroundColor() {}
+        minimize() {} maximize() {} unmaximize() {}
+        close() {} show() {} restore() {} focus() {} isMinimized() { return false; }
+      }
+    `,
+    "utf8",
+  );
+
+  await writeFile(
+    childStub,
+    `
+      import { EventEmitter } from "node:events";
+      export function execFile() {}
+      export function spawn(bin, args, opts) {
+        const child = new EventEmitter();
+        child.unref = () => {};
+        globalThis.__shellHandoffTestLog.spawns.push({ bin, args, opts, child });
+        return child;
+      }
+    `,
+    "utf8",
+  );
+
+  await esbuild.build({
+    entryPoints: [join(pkgRoot, "src", "main", "shell-app.ts")],
+    outfile: outFile,
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    plugins: [
+      {
+        name: "stub-shell-handoff-ipc",
+        setup(build) {
+          build.onResolve({ filter: /^electron$/ }, () => ({ path: electronStub }));
+          build.onResolve({ filter: /^node:child_process$/ }, () => ({ path: childStub }));
+        },
+      },
+    ],
+    logLevel: "silent",
+  });
+
+  const runnerPath = join(dir, "runner.mjs");
+  await writeFile(
+    runnerPath,
+    `
+      import assert from "node:assert/strict";
+      let resolveReady;
+      const ready = new Promise((r) => { resolveReady = r; });
+      const log = globalThis.__shellHandoffTestLog = {
+        ipcHandlers: new Map(),
+        spawns: [],
+      };
+      const origSet = log.ipcHandlers.set.bind(log.ipcHandlers);
+      log.ipcHandlers.set = (k, v) => {
+        const res = origSet(k, v);
+        if (k === "cairn:cockpitQuery") resolveReady();
+        return res;
+      };
+      await import(${JSON.stringify(pathToFileURL(outFile).href)});
+      await ready;
+
+      const mainFrame = { url: "cairn-ui://shell/topbar.html" };
+      const ipcEvent = { senderFrame: mainFrame, sender: { mainFrame } };
+      const getState = log.ipcHandlers.get("cairn:getState");
+      const openInSystemChrome = log.ipcHandlers.get("cairn:openInSystemChrome");
+      const newTab = log.ipcHandlers.get("cairn:newTab");
+
+      const initialState = await getState(ipcEvent, {});
+      const tab1Id = initialState.activeTabId;
+      assert.ok(tab1Id);
+
+      // Calling openInSystemChrome("https://gemini.google.com/app") without matching activeTab URL or explicit tabId
+      // must use Trusted Chrome Space AND must NOT mutate the unrelated active tab's banner
+      const launched = await openInSystemChrome(ipcEvent, { url: "https://gemini.google.com/app" });
+      assert.equal(launched, true);
+      assert.equal(log.spawns.length, 1);
+      assert.equal(log.spawns[0].bin, ${JSON.stringify(fakeChromeBin)});
+      assert.equal(log.spawns[0].args.includes("--class=CairnTrusted"), true);
+      assert.equal(log.spawns[0].args.includes("https://gemini.google.com/app"), true);
+      assert.equal(log.spawns[0].args.includes("--engine=chrome"), false);
+      const afterUnmatched = await getState(ipcEvent, {});
+      assert.equal(afterUnmatched.tabs.find((t) => t.tabId === tab1Id)?.authHandoff ?? null, null);
+
+      // Explicit tabId (or matching activeTab URL) targets tab1Id and isolates async child EACCES after tab switch
+      const targetedLaunch = await openInSystemChrome(ipcEvent, { url: "https://gemini.google.com/app", tabId: tab1Id });
+      assert.equal(targetedLaunch, true);
+      assert.equal(log.spawns.length, 2);
+
+      // Switch to a second tab before child #1 emits EACCES: tab1 must get spawn_failed, tab2 must stay untouched
+      const { tabId: tab2Id } = await newTab(ipcEvent, { url: "https://example.com" });
+      assert.notEqual(tab2Id, tab1Id);
+      log.spawns[1].child.emit("error", Object.assign(new Error("EACCES"), { code: "EACCES" }));
+
+      const afterEacces = await getState(ipcEvent, {});
+      const t1 = afterEacces.tabs.find((t) => t.tabId === tab1Id);
+      const t2 = afterEacces.tabs.find((t) => t.tabId === tab2Id);
+      assert.equal(t1?.authHandoff?.mode, "rejected");
+      assert.equal(t1?.authHandoff?.reason, "spawn_failed");
+      assert.equal(t2?.authHandoff ?? null, null);
+    `,
+    "utf8",
+  );
+
+  await execFileAsync(process.execPath, [runnerPath], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      CAIRN_STATE_DIR: join(dir, "state"),
+      CAIRN_HOME_URL: "about:blank",
+      CAIRN_SESSION_RESTORE: "0",
+      CAIRN_SYSTEM_BROWSER_BIN: fakeChromeBin,
+    },
+  });
 });

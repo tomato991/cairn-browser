@@ -472,3 +472,92 @@ test("PersistedState trustedGoogleAutoRoute defaults to false, persists atomical
   const corruptStore = new ShellPersistence(stateDir);
   assert.equal(corruptStore.getTrustedGoogleAutoRoute(), false);
 });
+
+test("setTrustedGoogleAutoRoute drains newer queued write after transient rename error", async () => {
+  const dir = await makeTempStateDir();
+  let esbuildPath = "";
+  for (const p of [
+    resolve(pkgRoot, "..", "cairn", "node_modules", "esbuild", "lib", "main.js"),
+    resolve(pkgRoot, "node_modules", "esbuild", "lib", "main.js"),
+  ]) {
+    if (existsSync(p)) {
+      esbuildPath = p;
+      break;
+    }
+  }
+  const esbuild = esbuildPath ? await import(pathToFileURL(esbuildPath).href) : await import("esbuild");
+  const outFile = join(dir, "persistence-pref-stubbed.mjs");
+  await esbuild.build({
+    entryPoints: [join(pkgRoot, "src", "main", "persistence.ts")],
+    outfile: outFile,
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    plugins: [
+      {
+        name: "stub-fs-promises-pref",
+        setup(build) {
+          build.onResolve({ filter: /^node:fs\/promises$/ }, (args) =>
+            args.namespace === "file" ? { path: "stub-fsp-pref", namespace: "stub" } : undefined,
+          );
+          build.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
+            contents: `
+              import * as real from "node:fs/promises";
+              export const { appendFile, mkdir, open, unlink } = real;
+              export async function rename(src, dst) {
+                if (typeof globalThis.__onPrefRename === "function") {
+                  await globalThis.__onPrefRename(src, dst, real.rename);
+                  return;
+                }
+                return real.rename(src, dst);
+              }
+            `,
+            loader: "js",
+          }));
+        },
+      },
+    ],
+    logLevel: "silent",
+  });
+
+  const { ShellPersistence: StubbedPersistence } = await import(pathToFileURL(outFile).href);
+  const stateDir2 = await makeTempStateDir();
+  const store2 = new StubbedPersistence(stateDir2);
+
+  let renameAttempts = 0;
+  globalThis.__onPrefRename = async (src, dst, realRename) => {
+    renameAttempts += 1;
+    if (renameAttempts === 1) {
+      // Queue second preference update while write #1 is in-flight, then fail write #1.
+      void store2.setTrustedGoogleAutoRoute(false);
+      throw Object.assign(new Error("transient EIO"), { code: "EIO" });
+    }
+    return realRename(src, dst);
+  };
+  let resolvedVal;
+  try {
+    resolvedVal = await store2.setTrustedGoogleAutoRoute(true);
+  } finally {
+    delete globalThis.__onPrefRename;
+  }
+
+  assert.equal(resolvedVal, false);
+  assert.equal(renameAttempts, 2);
+  assert.equal(store2.getTrustedGoogleAutoRoute(), false);
+  const reloaded = new StubbedPersistence(stateDir2);
+  assert.equal(reloaded.getTrustedGoogleAutoRoute(), false);
+
+  // If the final queued write fails, setTrustedGoogleAutoRoute still rejects and resets flush state.
+  globalThis.__onPrefRename = async () => {
+    throw Object.assign(new Error("persistent EIO"), { code: "EIO" });
+  };
+  try {
+    await assert.rejects(() => store2.setTrustedGoogleAutoRoute(true), /persistent EIO/);
+  } finally {
+    delete globalThis.__onPrefRename;
+  }
+
+  // Subsequent write recovers cleanly because preferencesDirty/preferencesFlush were reset.
+  await store2.setTrustedGoogleAutoRoute(true);
+  assert.equal(new StubbedPersistence(stateDir2).getTrustedGoogleAutoRoute(), true);
+});

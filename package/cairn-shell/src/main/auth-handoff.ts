@@ -122,14 +122,22 @@ const SYSTEM_BROWSER_FAMILIES: readonly BrowserFamilySpec[] = [
   {
     kind: "chromium",
     displayName: "Chromium",
-    fixedPaths: ["/usr/bin/chromium", "/usr/bin/chromium-browser"],
+    fixedPaths: [
+      "/usr/bin/chromium",
+      "/usr/bin/chromium-browser",
+      "/snap/bin/chromium",
+    ],
     pathNames: ["chromium", "chromium-browser"],
   },
   {
     kind: "firefox",
     displayName: "Firefox",
-    fixedPaths: ["/usr/bin/firefox"],
-    pathNames: ["firefox"],
+    fixedPaths: [
+      "/usr/bin/firefox",
+      "/usr/bin/firefox-esr",
+      "/snap/bin/firefox",
+    ],
+    pathNames: ["firefox", "firefox-esr"],
   },
 ];
 
@@ -202,7 +210,7 @@ function isGoogleSigninRejectedParsed(parsed: URL): boolean {
 
 function isSafeContinueTarget(rawCandidate: string): string | null {
   const candidate = rawCandidate.trim();
-  if (!candidate || /[\r\n\0]/.test(candidate) || candidate.startsWith("-"))
+  if (!candidate || /[\u0000-\u001f\u007f]/.test(candidate) || candidate.startsWith("-"))
     return null;
   let parsed: URL;
   try {
@@ -221,9 +229,10 @@ function isSafeContinueTarget(rawCandidate: string): string | null {
   return null;
 }
 
-function isSafeExternalHttpUrl(rawUrl: string): string | null {
+export function isSafeExternalHttpUrl(rawUrl: string): string | null {
+  if (typeof rawUrl !== "string") return null;
   const trimmed = rawUrl.trim();
-  if (!trimmed || /[\r\n\0]/.test(trimmed) || trimmed.startsWith("-"))
+  if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed) || trimmed.startsWith("-"))
     return null;
   let parsed: URL;
   try {
@@ -232,7 +241,7 @@ function isSafeExternalHttpUrl(rawUrl: string): string | null {
     return null;
   }
   if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-    return trimmed;
+    return parsed.href;
   }
   return null;
 }
@@ -263,7 +272,7 @@ export function isTrustedGoogleRouteUrl(rawUrl: string): boolean {
 export function resolveExternalAuthUrl(rawUrl: string): string {
   if (typeof rawUrl !== "string") return GOOGLE_SIGNIN_FALLBACK_URL;
   const trimmed = rawUrl.trim();
-  if (!trimmed || /[\r\n\0]/.test(trimmed)) return GOOGLE_SIGNIN_FALLBACK_URL;
+  if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) return GOOGLE_SIGNIN_FALLBACK_URL;
 
   let parsed: URL;
   try {
@@ -477,7 +486,8 @@ export function prepareTrustedChromeProfile(profileDir: string): void {
 export function hasTrustedChromeSingleton(profileDir: string): boolean {
   const socketPath = join(profileDir, "SingletonSocket");
   const lockPath = join(profileDir, "SingletonLock");
-  if (!existsSync(socketPath) || !existsSync(lockPath)) return false;
+  // SingletonLock is a dangling symlink (`<host>-<pid>`), so check via readlinkSync rather than existsSync.
+  if (!existsSync(socketPath)) return false;
   try {
     const linkTarget = readlinkSync(lockPath);
     const pidMatch = /-(\d+)$/.exec(linkTarget);
@@ -610,6 +620,34 @@ export function launchTrustedChromeSpace(
   } catch {
     return { launched: false, url: safeUrl, reason: "spawn_failed" };
   }
+}
+
+/**
+ * Classify async child_process spawn errors without misclassifying EACCES/ENOEXEC
+ * as a missing browser installation.
+ */
+export function classifyTrustedChromeSpawnError(
+  url: string,
+  err: unknown,
+): LaunchSystemBrowserResult {
+  const code = (err as NodeJS.ErrnoException | undefined)?.code;
+  const targetUrl = resolveExternalAuthUrl(url);
+  if (code === "ENOENT") {
+    return {
+      launched: false,
+      url: targetUrl,
+      reason: "no_system_browser",
+      installHint: TRUSTED_CHROME_NO_BROWSER_HINT,
+    };
+  }
+  return {
+    launched: false,
+    url: targetUrl,
+    reason: "spawn_failed",
+    installHint: code
+      ? `Failed to launch external system browser (${code}).`
+      : "Failed to launch external system browser.",
+  };
 }
 
 export const launchSystemBrowser = launchTrustedChromeSpace;

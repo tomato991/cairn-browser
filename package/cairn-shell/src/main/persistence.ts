@@ -276,14 +276,28 @@ export class ShellPersistence {
     if (!this.preferencesFlush) {
       this.preferencesFlush = (async () => {
         await Promise.resolve();
+        let hasError = false;
+        let lastErr: unknown;
         while (this.preferencesDirty) {
           this.preferencesDirty = false;
-          await atomicWriteFile(this.preferencesPath, `${JSON.stringify(this.persistedState, null, 2)}\n`, 0o600);
+          try {
+            await atomicWriteFile(
+              this.preferencesPath,
+              `${JSON.stringify(this.persistedState, null, 2)}\n`,
+              0o600,
+            );
+            hasError = false;
+            lastErr = undefined;
+          } catch (err) {
+            hasError = true;
+            lastErr = err;
+          }
         }
+        if (hasError) throw lastErr;
       })().finally(() => { this.preferencesFlush = null; });
     }
     await this.preferencesFlush;
-    return next;
+    return this.persistedState.trustedGoogleAutoRoute;
   }
 
   loadSessionSync(): SessionSnapshot | null {
