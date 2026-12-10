@@ -9,8 +9,15 @@ export type CdpCall = (
   timeoutMs?: number,
 ) => Promise<any>;
 
-/** Browser-level CDP over pipes owned by the launcher; no listening TCP port. */
-export class LinuxBridge {
+export interface CdpTransport {
+  call: CdpCall;
+  onEvent: (event: any) => void;
+  onClose?: (error?: Error) => void;
+  close(error?: Error): void;
+}
+
+/** Browser-level CDP over pipes or streams owned by the launcher; no listening TCP port. */
+export class LinuxBridge implements CdpTransport {
   private nextId = 0;
   private pending = new Map<
     number,
@@ -29,12 +36,13 @@ export class LinuxBridge {
     private input: Writable,
     output: Readable,
     private timeoutMs = 15_000,
+    private delimiter: "\0" | "\n" = "\0",
   ) {
     output.setEncoding("utf8");
     output.on("data", (chunk: string) => {
       this.buffer += chunk;
       let end: number;
-      while ((end = this.buffer.indexOf("\0")) >= 0) {
+      while ((end = this.buffer.indexOf(this.delimiter)) >= 0) {
         const line = this.buffer.slice(0, end);
         this.buffer = this.buffer.slice(end + 1);
         if (!line) continue;
@@ -52,8 +60,11 @@ export class LinuxBridge {
           clearTimeout(request.timer);
           if (message.error)
             request.reject(
-              Object.assign(new Error(message.error.message), {
+              Object.assign(new Error(message.error.message ?? "CDP error"), {
                 code: message.error.code,
+                ...(message.error.data !== undefined
+                  ? { data: message.error.data }
+                  : {}),
               }),
             );
           else request.resolve(message.result ?? {});
@@ -64,7 +75,8 @@ export class LinuxBridge {
     });
     output.on("end", () => this.close());
     output.on("error", (error) => this.close(error));
-    input.on("error", (error) => this.close(error));
+    if (!Object.is(input, output))
+      input.on("error", (error) => this.close(error));
   }
 
   call: CdpCall = (
@@ -81,17 +93,21 @@ export class LinuxBridge {
         reject(new Error(`CDP ${method} timed out after ${timeoutMs}ms`));
       }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
-      this.input.write(
-        JSON.stringify({
-          id,
-          method,
-          params,
-          ...(sessionId ? { sessionId } : {}),
-        }) + "\0",
-        (error) => {
-          if (error) this.close(error);
-        },
-      );
+      try {
+        this.input.write(
+          JSON.stringify({
+            id,
+            method,
+            params,
+            ...(sessionId ? { sessionId } : {}),
+          }) + this.delimiter,
+          (error) => {
+            if (error) this.close(error);
+          },
+        );
+      } catch (error) {
+        this.close(error instanceof Error ? error : new Error(String(error)));
+      }
     });
   };
 

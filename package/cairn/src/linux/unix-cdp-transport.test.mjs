@@ -1,0 +1,518 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, describe, test } from "node:test";
+import { PassThrough } from "node:stream";
+import { LinuxBridge } from "../../dist/src/linux/bridge.js";
+import { connectUnixCdpTransport } from "../../dist/src/linux/unix-cdp-transport.js";
+import {
+  chromeArguments,
+  findCairnChromium,
+  launchChrome,
+  resolveCdpBackend,
+  resolveCdpSocketPath,
+} from "../../dist/src/linux/launcher.js";
+
+const tempDirs = [];
+
+async function makeTempDir(prefix = "cairn-cdp-test-") {
+  const dir = await mkdtemp(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+async function makeExecutable(filePath, script = "#!/bin/sh\nexit 0\n") {
+  await mkdir(dirname(filePath), { recursive: true });
+  await writeFile(filePath, script);
+  await chmod(filePath, 0o755);
+  return filePath;
+}
+
+function startMockCdpServer(socketPath, onRequest) {
+  const sockets = new Set();
+  const server = createServer((conn) => {
+    sockets.add(conn);
+    conn.on("close", () => sockets.delete(conn));
+    let buffer = "";
+    conn.setEncoding("utf8");
+    conn.on("data", (chunk) => {
+      buffer += chunk;
+      let idx;
+      while ((idx = buffer.indexOf("\0")) >= 0) {
+        const frame = buffer.slice(0, idx);
+        buffer = buffer.slice(idx + 1);
+        if (!frame) continue;
+        onRequest(JSON.parse(frame), conn);
+      }
+    });
+  });
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(socketPath, () => {
+      resolve({
+        server,
+        sockets,
+        close: () =>
+          new Promise((done) => {
+            for (const s of sockets) s.destroy();
+            server.close(() => done());
+          }),
+      });
+    });
+  });
+}
+
+afterEach(async () => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+describe("UnixCdpTransport", () => {
+  test("Target.getTargets round-trip over null-delimited Unix socket", async () => {
+    const dir = await makeTempDir();
+    const sockPath = join(dir, "cdp.sock");
+    const mock = await startMockCdpServer(sockPath, (req, conn) => {
+      if (req.method === "Target.getTargets") {
+        const payload = JSON.stringify({
+          id: req.id,
+          result: {
+            targetInfos: [
+              { targetId: "T1", type: "page", url: "https://example.com" },
+            ],
+          },
+        });
+        conn.write(payload.slice(0, 20));
+        conn.write(payload.slice(20) + "\0");
+      }
+    });
+    const transport = await connectUnixCdpTransport(sockPath);
+    try {
+      const res = await transport.call("Target.getTargets", {});
+      assert.equal(res.targetInfos[0].targetId, "T1");
+      assert.equal(res.targetInfos[0].url, "https://example.com");
+    } finally {
+      transport.close();
+      await mock.close();
+    }
+  });
+
+  test("Page.navigate preserves sessionId and delivers async events before response", async () => {
+    const dir = await makeTempDir();
+    const sockPath = join(dir, "cdp.sock");
+    const seen = [];
+    const mock = await startMockCdpServer(sockPath, (req, conn) => {
+      seen.push(req);
+      if (req.method === "Page.navigate") {
+        conn.write(
+          JSON.stringify({
+            method: "Page.loadEventFired",
+            sessionId: req.sessionId,
+            params: { timestamp: 123.45 },
+          }) + "\0",
+        );
+        conn.write(
+          JSON.stringify({
+            id: req.id,
+            result: { frameId: "F1", loaderId: "L1" },
+          }) + "\0",
+        );
+      }
+    });
+    const transport = await connectUnixCdpTransport(sockPath);
+    const events = [];
+    transport.onEvent = (event) => events.push(event);
+    try {
+      const res = await transport.call(
+        "Page.navigate",
+        { url: "https://example.com" },
+        "S1",
+      );
+      assert.equal(seen[0].sessionId, "S1");
+      assert.deepEqual(res, { frameId: "F1", loaderId: "L1" });
+      assert.equal(events.length, 1);
+      assert.equal(events[0].method, "Page.loadEventFired");
+      assert.equal(events[0].sessionId, "S1");
+    } finally {
+      transport.close();
+      await mock.close();
+    }
+  });
+
+  test("Runtime.evaluate resolves value and propagates -32000 CAIRN_FIREWALL_DENIED errors", async () => {
+    const dir = await makeTempDir();
+    const sockPath = join(dir, "cdp.sock");
+    const mock = await startMockCdpServer(sockPath, (req, conn) => {
+      if (req.params?.expression === "1+1") {
+        conn.write(
+          JSON.stringify({
+            id: req.id,
+            result: { result: { type: "number", value: 2 } },
+          }) + "\0",
+        );
+        return;
+      }
+      conn.write(
+        JSON.stringify({
+          id: req.id,
+          error: {
+            code: -32000,
+            message: "CAIRN_FIREWALL_DENIED: navigation blocked by policy",
+          },
+        }) + "\0",
+      );
+    });
+    const transport = await connectUnixCdpTransport(sockPath);
+    try {
+      const ok = await transport.call("Runtime.evaluate", {
+        expression: "1+1",
+      });
+      assert.equal(ok.result.value, 2);
+
+      await assert.rejects(
+        transport.call("Runtime.evaluate", { expression: "blocked()" }),
+        (err) =>
+          err.code === -32000 && /CAIRN_FIREWALL_DENIED/.test(err.message),
+      );
+    } finally {
+      transport.close();
+      await mock.close();
+    }
+  });
+
+  test("disconnect rejects inflight calls with EGO_BROWSER_RESTARTED, fires onClose once, and rejects subsequent calls", async () => {
+    const dir = await makeTempDir();
+    const sockPath = join(dir, "cdp.sock");
+    const mock = await startMockCdpServer(sockPath, (_req, conn) => {
+      conn.destroy();
+    });
+    const transport = await connectUnixCdpTransport(sockPath);
+    let closeCalls = 0;
+    transport.onClose = () => {
+      closeCalls += 1;
+    };
+    try {
+      const inflight = transport.call("Browser.getVersion", {});
+      await assert.rejects(
+        inflight,
+        (err) => err.error_code === "EGO_BROWSER_RESTARTED",
+      );
+      assert.equal(closeCalls, 1);
+      await assert.rejects(transport.call("Browser.getVersion", {}), /closed/);
+    } finally {
+      transport.close();
+      await mock.close();
+    }
+  });
+
+  test("unanswered call rejects on per-call timeout and close unlinks socket and lock", async () => {
+    const dir = await makeTempDir();
+    const sockPath = join(dir, "cdp.sock");
+    const lockPath = `${sockPath}.lock`;
+    await writeFile(lockPath, "123");
+    const mock = await startMockCdpServer(sockPath, () => {});
+    const transport = await connectUnixCdpTransport(sockPath, {
+      unlinkOnClose: true,
+    });
+    try {
+      await assert.rejects(
+        transport.call("Target.getTargets", {}, undefined, 50),
+        /CDP Target\.getTargets timed out after 50ms/,
+      );
+      assert.equal(existsSync(sockPath), true);
+      assert.equal(existsSync(lockPath), true);
+
+      transport.close();
+      assert.equal(existsSync(sockPath), false);
+      assert.equal(existsSync(lockPath), false);
+    } finally {
+      await mock.close();
+    }
+  });
+
+  test("connectUnixCdpTransport retries ENOENT until socket server starts listening", async () => {
+    const dir = await makeTempDir();
+    const sockPath = join(dir, "delayed.sock");
+    let mock;
+    const serverReady = new Promise((resolve) => {
+      setTimeout(async () => {
+        mock = await startMockCdpServer(sockPath, (req, conn) => {
+          conn.write(
+            JSON.stringify({ id: req.id, result: { product: "Cairn/3.0" } }) +
+              "\0",
+          );
+        });
+        resolve();
+      }, 45);
+    });
+    const transport = await connectUnixCdpTransport(sockPath, {
+      connectTimeoutMs: 2000,
+    });
+    await serverReady;
+    try {
+      const version = await transport.call("Browser.getVersion", {});
+      assert.equal(version.product, "Cairn/3.0");
+    } finally {
+      transport.close();
+      await mock.close();
+    }
+  });
+
+  test("LinuxBridge.call cleans up and rejects promptly when input.write throws synchronously", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    input.write = () => {
+      throw new Error("sync write failure");
+    };
+    const bridge = new LinuxBridge(input, output, 5_000);
+    await assert.rejects(
+      bridge.call("Browser.getVersion", {}),
+      /sync write failure/,
+    );
+    await assert.rejects(bridge.call("Browser.getVersion", {}), /closed/);
+  });
+});
+
+describe("CAIRN_BACKEND=chromium discovery and launcher gate", () => {
+  test("resolveCdpBackend defaults to electron and selects chromium when requested", () => {
+    assert.equal(resolveCdpBackend({}), "electron");
+    assert.equal(resolveCdpBackend({ CAIRN_BACKEND: "electron" }), "electron");
+    assert.equal(resolveCdpBackend({ CAIRN_BACKEND: "CHROMIUM" }), "chromium");
+    assert.equal(resolveCdpBackend({ CAIRN_BACKEND: "chromium" }), "chromium");
+  });
+
+  test("findCairnChromium follows CAIRN_CHROMIUM_BIN -> ~/.local/share/cairn-chromium/slice0/chrome -> systemPath", async () => {
+    const dir = await makeTempDir();
+    const homeDir = join(dir, "home");
+    const explicitBin = await makeExecutable(join(dir, "explicit-chrome"));
+    const userBin = await makeExecutable(
+      join(homeDir, ".local", "share", "cairn-chromium", "slice0", "chrome"),
+    );
+    const systemBin = await makeExecutable(join(dir, "usr-lib-cairn-chrome"));
+
+    assert.equal(
+      findCairnChromium(
+        { CAIRN_CHROMIUM_BIN: explicitBin },
+        { home: homeDir, systemPath: systemBin },
+      ),
+      explicitBin,
+    );
+    assert.equal(
+      findCairnChromium(
+        { CAIRN_CHROMIUM_BIN: join(dir, "does-not-exist") },
+        { home: homeDir, systemPath: systemBin },
+      ),
+      undefined,
+    );
+    assert.equal(
+      findCairnChromium({}, { home: homeDir, systemPath: systemBin }),
+      userBin,
+    );
+
+    await rm(userBin);
+    assert.equal(
+      findCairnChromium({}, { home: homeDir, systemPath: systemBin }),
+      systemBin,
+    );
+  });
+
+  test("resolveCdpSocketPath prefers XDG_RUNTIME_DIR and falls back to state directory", async () => {
+    const dir = await makeTempDir();
+    const xdgDir = join(dir, "xdg");
+    await mkdir(xdgDir, { recursive: true });
+    const stateDir = join(dir, "state");
+
+    const fromXdg = resolveCdpSocketPath(
+      stateDir,
+      { XDG_RUNTIME_DIR: xdgDir },
+      "work-1",
+    );
+    assert.ok(fromXdg.startsWith(xdgDir + "/cairn-cdp-"));
+    assert.ok(fromXdg.includes(`-${process.pid}-work-1-`));
+    assert.ok(fromXdg.endsWith(".sock"));
+
+    const fallback = resolveCdpSocketPath(stateDir, {
+      XDG_RUNTIME_DIR: join(dir, "missing-xdg"),
+    });
+    assert.ok(fallback.startsWith(stateDir + "/cairn-cdp-"));
+    assert.ok(fallback.endsWith(".sock"));
+
+    const deepDir = join(dir, "a".repeat(120));
+    const capped = resolveCdpSocketPath(deepDir, {});
+    assert.ok(Buffer.byteLength(capped) < 100);
+    assert.ok(capped.startsWith(tmpdir()));
+  });
+
+  test("chromeArguments uses --cairn-cdp-socket and omits automation/pipe/port flags", async () => {
+    const dir = await makeTempDir();
+    const sockPath = join(dir, "cairn.sock");
+    const chromiumArgs = chromeArguments(dir, true, {}, null, {
+      cdpSocketPath: sockPath,
+    });
+    assert.ok(chromiumArgs.includes(`--cairn-cdp-socket=${sockPath}`));
+    assert.equal(
+      chromiumArgs.some((a) => a.startsWith("--remote-debugging-pipe")),
+      false,
+    );
+    assert.equal(
+      chromiumArgs.some((a) => a.startsWith("--remote-debugging-port")),
+      false,
+    );
+    assert.equal(chromiumArgs.includes("--enable-automation"), false);
+
+    const defaultArgs = chromeArguments(dir, true, {}, null);
+    assert.ok(defaultArgs.includes("--remote-debugging-pipe"));
+  });
+
+  test("launchChrome with CAIRN_BACKEND=chromium spawns --cairn-cdp-socket without pipe/automation flags and cleans up on close", async () => {
+    const dir = await makeTempDir();
+    const xdgDir = join(dir, "run");
+    const stateDir = join(dir, "state");
+    await mkdir(xdgDir, { recursive: true });
+    await mkdir(stateDir, { recursive: true });
+
+    const argsLog = join(dir, "argv.json");
+    const mockChrome = await makeExecutable(
+      join(dir, "mock-cairn-chrome"),
+      `#!${process.execPath}
+const fs = require("node:fs");
+const net = require("node:net");
+if (process.argv.includes("--version")) {
+  process.stdout.write("Chromium 141.0.0.0\\n");
+  process.exit(0);
+}
+const sockArg = process.argv.find((a) => a.startsWith("--cairn-cdp-socket="));
+if (!sockArg) process.exit(2);
+const sockPath = sockArg.slice("--cairn-cdp-socket=".length);
+fs.writeFileSync(${JSON.stringify(argsLog)}, JSON.stringify(process.argv.slice(2)));
+fs.writeFileSync(sockPath + ".lock", String(process.pid));
+const server = net.createServer((conn) => {
+  let buf = "";
+  conn.setEncoding("utf8");
+  conn.on("data", (chunk) => {
+    buf += chunk;
+    let idx;
+    while ((idx = buf.indexOf("\\0")) >= 0) {
+      const frame = buf.slice(0, idx);
+      buf = buf.slice(idx + 1);
+      if (!frame) continue;
+      const req = JSON.parse(frame);
+      if (req.method === "Browser.getVersion") {
+        conn.write(JSON.stringify({ id: req.id, result: { product: "CairnChromium/141.0", userAgent: "Cairn/3.0" } }) + "\\0");
+      } else if (req.method === "Runtime.evaluate") {
+        conn.write(JSON.stringify({ id: req.id, error: { code: -32000, message: "CAIRN_FIREWALL_DENIED" } }) + "\\0");
+      } else {
+        conn.write(JSON.stringify({ id: req.id, result: { targetInfos: [] } }) + "\\0");
+      }
+    }
+  });
+});
+server.listen(sockPath);
+process.on("SIGTERM", () => server.close(() => process.exit(0)));
+`,
+    );
+
+    const instance = await launchChrome(stateDir, {
+      PATH: process.env.PATH ?? "",
+      XDG_RUNTIME_DIR: xdgDir,
+      EGO_LINUX_HEADLESS: "1",
+      EGO_CHROME_PROXY: "off",
+      CAIRN_BACKEND: "chromium",
+      CAIRN_CHROMIUM_BIN: mockChrome,
+    });
+    try {
+      assert.equal(instance.shellMode, "chrome");
+      assert.equal(instance.binary, mockChrome);
+      assert.equal(instance.versionInfo?.product, "CairnChromium/141.0");
+      assert.ok(instance.cdpSocketPath?.startsWith(xdgDir));
+      assert.equal(existsSync(instance.cdpSocketPath), true);
+
+      const argv = JSON.parse(await readFile(argsLog, "utf8"));
+      assert.ok(argv.includes(`--cairn-cdp-socket=${instance.cdpSocketPath}`));
+      assert.equal(
+        argv.some((a) => a.startsWith("--remote-debugging-pipe")),
+        false,
+      );
+      assert.equal(
+        argv.some((a) => a.startsWith("--remote-debugging-port")),
+        false,
+      );
+      assert.equal(argv.includes("--enable-automation"), false);
+
+      const targets = await instance.bridge.call("Target.getTargets", {});
+      assert.deepEqual(targets, { targetInfos: [] });
+
+      await assert.rejects(
+        instance.bridge.call("Runtime.evaluate", { expression: "1" }),
+        (err) => err.code === -32000 && err.message === "CAIRN_FIREWALL_DENIED",
+      );
+    } finally {
+      const sock = instance.cdpSocketPath;
+      await instance.close();
+      assert.equal(existsSync(sock), false);
+      assert.equal(existsSync(`${sock}.lock`), false);
+    }
+  });
+
+  test("launchChrome keeps default electron pipe path unchanged when CAIRN_BACKEND is unset", async () => {
+    const dir = await makeTempDir();
+    const stateDir = join(dir, "state");
+    await mkdir(stateDir, { recursive: true });
+    const argsLog = join(dir, "pipe-argv.json");
+    const mockPipeChrome = await makeExecutable(
+      join(dir, "mock-pipe-chrome"),
+      `#!${process.execPath}
+const fs = require("node:fs");
+if (process.argv.includes("--version")) {
+  process.stdout.write("Chromium 141.0.0.0\\n");
+  process.exit(0);
+}
+fs.writeFileSync(${JSON.stringify(argsLog)}, JSON.stringify(process.argv.slice(2)));
+const pipeIn = fs.createReadStream(null, { fd: 3 });
+const pipeOut = fs.createWriteStream(null, { fd: 4 });
+let buf = "";
+pipeIn.on("data", (chunk) => {
+  buf += chunk.toString("utf8");
+  let idx;
+  while ((idx = buf.indexOf("\\0")) >= 0) {
+    const raw = buf.slice(0, idx);
+    buf = buf.slice(idx + 1);
+    if (!raw) continue;
+    const req = JSON.parse(raw);
+    pipeOut.write(JSON.stringify({ id: req.id, result: { product: "Chromium/141.0" } }) + "\\0");
+  }
+});
+process.on("SIGTERM", () => process.exit(0));
+`,
+    );
+
+    const instance = await launchChrome(stateDir, {
+      PATH: process.env.PATH ?? "",
+      EGO_LINUX_HEADLESS: "1",
+      EGO_CHROME_PROXY: "off",
+      CAIRN_CHROME_BIN: mockPipeChrome,
+    });
+    try {
+      assert.equal(instance.cdpSocketPath, undefined);
+      const argv = JSON.parse(await readFile(argsLog, "utf8"));
+      assert.ok(argv.includes("--remote-debugging-pipe"));
+      assert.equal(
+        argv.some((a) => a.startsWith("--cairn-cdp-socket=")),
+        false,
+      );
+    } finally {
+      await instance.close();
+    }
+  });
+});
