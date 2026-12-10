@@ -80,6 +80,23 @@ export const TRUSTED_GOOGLE_ROUTE_HOSTS: ReadonlySet<string> = new Set([
   "sheets.google.com",
   "slides.google.com",
   "calendar.google.com",
+  "console.cloud.google.com",
+  "cloud.google.com",
+  "colab.research.google.com",
+  "notebooklm.google.com",
+  "labs.google",
+  "console.firebase.google.com",
+  "firebase.google.com",
+  "meet.google.com",
+  "photos.google.com",
+  "play.google.com",
+  "admin.google.com",
+  "workspace.google.com",
+  "chat.google.com",
+  "keep.google.com",
+  "contacts.google.com",
+  "developers.google.com",
+  "stitch.google.com",
 ]);
 
 interface BrowserFamilySpec {

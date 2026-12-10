@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -28,6 +29,28 @@ async function makeTempStateDir() {
   const dir = await mkdtemp(join(tmpdir(), "cairn-shell-persist-"));
   tempDirs.push(dir);
   return dir;
+}
+
+async function loadEsbuild() {
+  const candidates = [
+    resolve(pkgRoot, "..", "cairn", "node_modules", "esbuild", "lib", "main.js"),
+    resolve(pkgRoot, "node_modules", "esbuild", "lib", "main.js"),
+  ];
+  try {
+    const gitCommon = execFileSync("git", ["-C", testDir, "rev-parse", "--git-common-dir"], {
+      encoding: "utf8",
+    }).trim();
+    if (gitCommon) {
+      const commonRoot = resolve(testDir, gitCommon, "..");
+      candidates.push(join(commonRoot, "package", "cairn", "node_modules", "esbuild", "lib", "main.js"));
+    }
+  } catch {
+    // Ignore when not in a git repository/worktree.
+  }
+  for (const p of candidates) {
+    if (existsSync(p)) return await import(pathToFileURL(p).href);
+  }
+  return await import("esbuild");
 }
 
 afterEach(async () => {
@@ -352,17 +375,7 @@ test("atomicWriteFile removes temp files on rename error and saveSession drains 
   assert.deepEqual(leftovers, []);
 
   // Deterministic transient-error drain test: stub node:fs/promises rename so call #1 fails after a newer snapshot is queued.
-  let esbuildPath = "";
-  for (const p of [
-    resolve(pkgRoot, "..", "cairn", "node_modules", "esbuild", "lib", "main.js"),
-    resolve(pkgRoot, "node_modules", "esbuild", "lib", "main.js"),
-  ]) {
-    if (existsSync(p)) {
-      esbuildPath = p;
-      break;
-    }
-  }
-  const esbuild = esbuildPath ? await import(pathToFileURL(esbuildPath).href) : await import("esbuild");
+  const esbuild = await loadEsbuild();
   const outFile = join(dir, "persistence-stubbed.mjs");
   await esbuild.build({
     entryPoints: [join(pkgRoot, "src", "main", "persistence.ts")],
@@ -448,44 +461,39 @@ test("atomicWriteFile removes temp files on rename error and saveSession drains 
   }
 });
 
-test("PersistedState trustedGoogleAutoRoute defaults to false, persists atomically with 0600, and fails closed", async () => {
-  assert.deepEqual(DEFAULT_PERSISTED_STATE, { trustedGoogleAutoRoute: false });
-  assert.deepEqual(sanitizePersistedState(null), { trustedGoogleAutoRoute: false });
-  assert.deepEqual(sanitizePersistedState({ trustedGoogleAutoRoute: "yes" }), { trustedGoogleAutoRoute: false });
+test("PersistedState trustedGoogleAutoRoute defaults to true, persists explicit opt-out atomically with 0600, and fails safe to true", async () => {
+  assert.deepEqual(DEFAULT_PERSISTED_STATE, { trustedGoogleAutoRoute: true });
+  assert.deepEqual(sanitizePersistedState(null), { trustedGoogleAutoRoute: true });
+  assert.deepEqual(sanitizePersistedState({}), { trustedGoogleAutoRoute: true });
+  assert.deepEqual(sanitizePersistedState({ trustedGoogleAutoRoute: "yes" }), { trustedGoogleAutoRoute: true });
+  assert.deepEqual(sanitizePersistedState({ trustedGoogleAutoRoute: false }), { trustedGoogleAutoRoute: false });
   assert.deepEqual(sanitizePersistedState({ trustedGoogleAutoRoute: true }), { trustedGoogleAutoRoute: true });
 
   const stateDir = await makeTempStateDir();
   const store = new ShellPersistence(stateDir);
-  assert.equal(store.getTrustedGoogleAutoRoute(), false);
-  assert.deepEqual(store.getState(), { trustedGoogleAutoRoute: false });
-
-  assert.equal(await store.setTrustedGoogleAutoRoute(true), true);
   assert.equal(store.getTrustedGoogleAutoRoute(), true);
+  assert.deepEqual(store.getState(), { trustedGoogleAutoRoute: true });
+
+  assert.equal(await store.setTrustedGoogleAutoRoute(false), false);
+  assert.equal(store.getTrustedGoogleAutoRoute(), false);
   const prefStat = await stat(store.preferencesPath);
   assert.equal(prefStat.mode & 0o777, 0o600);
 
   const reloaded = new ShellPersistence(stateDir);
-  assert.equal(reloaded.getTrustedGoogleAutoRoute(), true);
+  assert.equal(reloaded.getTrustedGoogleAutoRoute(), false);
 
-  // Corrupt JSON fails closed to false
+  assert.equal(await reloaded.setTrustedGoogleAutoRoute(true), true);
+  assert.equal(new ShellPersistence(stateDir).getTrustedGoogleAutoRoute(), true);
+
+  // Corrupt JSON fails safe to default true
   await writeFile(reloaded.preferencesPath, "{broken-json", "utf8");
   const corruptStore = new ShellPersistence(stateDir);
-  assert.equal(corruptStore.getTrustedGoogleAutoRoute(), false);
+  assert.equal(corruptStore.getTrustedGoogleAutoRoute(), true);
 });
 
 test("setTrustedGoogleAutoRoute drains newer queued write after transient rename error", async () => {
   const dir = await makeTempStateDir();
-  let esbuildPath = "";
-  for (const p of [
-    resolve(pkgRoot, "..", "cairn", "node_modules", "esbuild", "lib", "main.js"),
-    resolve(pkgRoot, "node_modules", "esbuild", "lib", "main.js"),
-  ]) {
-    if (existsSync(p)) {
-      esbuildPath = p;
-      break;
-    }
-  }
-  const esbuild = esbuildPath ? await import(pathToFileURL(esbuildPath).href) : await import("esbuild");
+  const esbuild = await loadEsbuild();
   const outFile = join(dir, "persistence-pref-stubbed.mjs");
   await esbuild.build({
     entryPoints: [join(pkgRoot, "src", "main", "persistence.ts")],
