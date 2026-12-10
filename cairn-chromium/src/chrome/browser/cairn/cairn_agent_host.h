@@ -19,6 +19,7 @@
 #include "content/public/browser/devtools_agent_host_observer.h"
 
 namespace base {
+class SequencedTaskRunner;
 class Thread;
 }
 
@@ -69,16 +70,19 @@ class CairnAgentHost : public content::DevToolsAgentHostClient,
   void AttachBrowserTarget();
   void DetachBrowserTarget();
   void SeedExistingTargets();
+  void BeginSocketWorkerOnIoThread();
 
   SEQUENCE_CHECKER(ui_sequence_checker_);
 
   bool started_ = false;
   bool observer_registered_ = false;
   bool is_attached_ = false;
+  bool teardown_pending_ = false;
   uint64_t active_connection_id_ = 0;
 
   CairnAuthFirewall firewall_;
   scoped_refptr<content::DevToolsAgentHost> browser_agent_host_;
+  scoped_refptr<base::SequencedTaskRunner> teardown_runner_;
   std::unique_ptr<base::Thread> io_thread_;
   std::unique_ptr<SocketWorker> socket_worker_;
 

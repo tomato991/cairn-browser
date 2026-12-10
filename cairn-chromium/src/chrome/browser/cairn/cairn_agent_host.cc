@@ -27,6 +27,7 @@
 #include "base/files/file_util.h"
 #include "base/files/scoped_file.h"
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/location.h"
 #include "base/logging.h"
 #include "base/message_loop/message_pump_for_io.h"
@@ -36,6 +37,7 @@
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/single_thread_task_runner.h"
 #include "base/task/thread_pool.h"
+#include "base/task/thread_pool/thread_pool_instance.h"
 #include "base/threading/thread.h"
 #include "content/public/browser/browser_task_traits.h"
 #include "content/public/browser/browser_thread.h"
@@ -80,12 +82,15 @@ class CairnAgentHost::SocketWorker : public base::MessagePumpForIO::FdWatcher {
         ui_task_runner_(std::move(ui_task_runner)),
         host_(std::move(host)) {}
 
-  ~SocketWorker() override {
+  ~SocketWorker() override { StopListeningAndCleanup(); }
+
+  void StopListeningAndCleanup() {
     listen_watcher_.StopWatchingFileDescriptor();
     CloseClient(/*notify_ui=*/false);
     listen_fd_.reset();
     if (owns_socket_) {
       unlink(socket_path_.value().c_str());
+      owns_socket_ = false;
     }
     lock_fd_.reset();
   }
@@ -216,6 +221,7 @@ class CairnAgentHost::SocketWorker : public base::MessagePumpForIO::FdWatcher {
 
   void OnFileCanWriteWithoutBlocking(int fd) override {
     if (fd == client_fd_.get()) {
+      write_watch_armed_ = false;
       FlushWrites();
     }
   }
@@ -349,13 +355,16 @@ class CairnAgentHost::SocketWorker : public base::MessagePumpForIO::FdWatcher {
         continue;
       }
       if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-        if (client_write_watcher_ &&
-            !base::CurrentIOThread::Get()->WatchFileDescriptor(
-                client_fd_.get(), /*persistent=*/false,
-                base::MessagePumpForIO::WATCH_WRITE,
-                client_write_watcher_.get(), this)) {
-          LOG(ERROR) << "Failed to watch Cairn CDP client for write readiness";
-          CloseClient(/*notify_ui=*/true);
+        if (client_write_watcher_ && !write_watch_armed_) {
+          if (!base::CurrentIOThread::Get()->WatchFileDescriptor(
+                  client_fd_.get(), /*persistent=*/false,
+                  base::MessagePumpForIO::WATCH_WRITE,
+                  client_write_watcher_.get(), this)) {
+            LOG(ERROR) << "Failed to watch Cairn CDP client for write readiness";
+            CloseClient(/*notify_ui=*/true);
+          } else {
+            write_watch_armed_ = true;
+          }
         }
         return;
       }
@@ -373,6 +382,7 @@ class CairnAgentHost::SocketWorker : public base::MessagePumpForIO::FdWatcher {
     if (client_write_watcher_) {
       client_write_watcher_.reset();
     }
+    write_watch_armed_ = false;
     bool had_client = client_fd_.is_valid();
     uint64_t closed_id = current_connection_id_;
     client_fd_.reset();
@@ -395,6 +405,7 @@ class CairnAgentHost::SocketWorker : public base::MessagePumpForIO::FdWatcher {
   base::ScopedFD listen_fd_;
   base::ScopedFD client_fd_;
   bool owns_socket_ = false;
+  bool write_watch_armed_ = false;
   uint64_t current_connection_id_ = 0;
 
   base::MessagePumpForIO::FdWatchController listen_watcher_{FROM_HERE};
@@ -451,13 +462,32 @@ bool CairnAgentHost::Start() {
   socket_worker_ = std::make_unique<SocketWorker>(
       std::move(*socket_path), content::GetUIThreadTaskRunner({}),
       weak_factory_.GetWeakPtr());
+  started_ = true;
+
+  if (teardown_pending_ && teardown_runner_ &&
+      base::ThreadPoolInstance::Get() != nullptr) {
+    // Wait for any prior Stop() thread teardown to finish releasing lock_fd_.
+    teardown_runner_->PostTaskAndReply(
+        FROM_HERE, base::DoNothing(),
+        base::BindOnce(&CairnAgentHost::BeginSocketWorkerOnIoThread,
+                       weak_factory_.GetWeakPtr()));
+  } else {
+    BeginSocketWorkerOnIoThread();
+  }
+
+  return true;
+}
+
+void CairnAgentHost::BeginSocketWorkerOnIoThread() {
+  DCHECK_CALLED_ON_VALID_SEQUENCE(ui_sequence_checker_);
+  teardown_pending_ = false;
+  if (!started_ || !io_thread_ || !socket_worker_) {
+    return;
+  }
   io_thread_->task_runner()->PostTask(
       FROM_HERE,
       base::BindOnce(&SocketWorker::StartOnIoThread,
                      base::Unretained(socket_worker_.get())));
-
-  started_ = true;
-  return true;
 }
 
 void CairnAgentHost::Stop() {
@@ -481,12 +511,23 @@ void CairnAgentHost::Stop() {
     if (worker && thread->task_runner()) {
       thread->task_runner()->DeleteSoon(FROM_HERE, std::move(worker));
     }
-    // BLOCK_SHUTDOWN ensures Thread::Stop() joins io_thread_ after
-    // ~SocketWorker() unlinks the socket rather than being dropped at teardown.
-    base::ThreadPool::CreateSequencedTaskRunner(
-        {base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN,
-         base::WithBaseSyncPrimitives(), base::TaskPriority::USER_VISIBLE})
-        ->DeleteSoon(FROM_HERE, std::move(thread));
+    if (base::ThreadPoolInstance::Get() != nullptr) {
+      if (!teardown_runner_) {
+        // BLOCK_SHUTDOWN ensures Thread::Stop() joins io_thread_ after
+        // ~SocketWorker() unlinks the socket rather than being dropped.
+        teardown_runner_ = base::ThreadPool::CreateSequencedTaskRunner(
+            {base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN,
+             base::WithBaseSyncPrimitives(),
+             base::TaskPriority::USER_VISIBLE});
+      }
+      teardown_pending_ = true;
+      teardown_runner_->DeleteSoon(FROM_HERE, std::move(thread));
+    } else {
+      // Late shutdown fallback after ThreadPoolInstance::Shutdown(): signal
+      // the IO thread to quit after DeleteSoon(worker) runs.
+      thread->StopSoon();
+      thread.release();
+    }
   } else {
     socket_worker_.reset();
   }
@@ -526,7 +567,8 @@ void CairnAgentHost::AgentHostClosed(content::DevToolsAgentHost* agent_host) {
 
 bool CairnAgentHost::MayAttachToURL(const GURL& url, bool is_webui) {
   if (is_webui || url.SchemeIs("chrome") ||
-      url.SchemeIs("chrome-untrusted") || url.SchemeIs("devtools")) {
+      url.SchemeIs("chrome-untrusted") || url.SchemeIs("devtools") ||
+      CairnAuthFirewall::IsAuthOriginUrl(url.spec())) {
     return false;
   }
   return true;

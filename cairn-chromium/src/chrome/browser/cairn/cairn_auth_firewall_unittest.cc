@@ -101,6 +101,32 @@ void TestAuthOriginNormalization() {
   ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl(
                  "https://github.com/%2e%2e/sessions/two-factor"),
              "github percent-decoded dot-segment sessions");
+  ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl(
+                 "view-source:https://accounts.google.com/signin"),
+             "view-source wrapper auth origin");
+  ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl("view-source:chrome://settings"),
+             "view-source wrapper chrome://settings");
+  ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl(
+                 "chrome:settings?next=https://example.com"),
+             "non-hierarchical chrome: with :// in query");
+  ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl(
+                 "https:///accounts.google.com/signin"),
+             "triple slash canonicalized");
+  ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl(
+                 "https://%61ccounts.google.com/"),
+             "percent-encoded ASCII host");
+  ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl(
+                 "https://accounts.\tgoogle.com/"),
+             "ASCII tab stripped from host");
+  ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl(
+                 "https://accounts.%00google.com/"),
+             "control/NUL byte in host fails closed");
+  ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl(
+                 "https://github.com/login%5coauth"),
+             "github.com/login%5coauth backslash normalized");
+  ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl(
+                 "https://gist.github.com/login/oauth"),
+             "github.com subdomain /login/oauth");
 
   // Non-auth origins & near-miss suffixes must pass.
   ExpectTrue(!CairnAuthFirewall::IsAuthOriginUrl("https://example.com"),
@@ -334,6 +360,26 @@ void TestNestedParamsAndMalformedJson() {
     ExpectTrue(d.action == Action::kDeny,
                "sendMessageToTarget inner sessionId without matching params.sessionId denied");
   }
+  // Target.sendMessageToTarget must unconditionally deny Target.attachToTarget.
+  {
+    auto d = fw.EvaluateInbound(
+        R"({"id":41,"method":"Target.sendMessageToTarget","params":{"targetId":"t-benign-direct","message":"{\"id\":109,\"method\":\"Target.attachToTarget\",\"params\":{\"targetId\":\"t-auth\"}}"}})");
+    ExpectTrue(d.action == Action::kDeny,
+               "sendMessageToTarget inner Target.attachToTarget denied");
+  }
+  // Target.sendMessageToTarget must enforce target/session allowlist on ALL methods.
+  {
+    auto d = fw.EvaluateInbound(
+        R"({"id":42,"method":"Target.sendMessageToTarget","params":{"sessionId":"s-auth","message":"{\"id\":110,\"method\":\"DOM.getDocument\"}"}})");
+    ExpectTrue(d.action == Action::kDeny,
+               "sendMessageToTarget DOM.getDocument on auth session denied");
+  }
+  {
+    auto d = fw.EvaluateInbound(
+        R"({"id":43,"method":"Target.sendMessageToTarget","params":{"targetId":"t-benign-direct","message":"{\"id\":111,\"method\":\"Page.captureScreenshot\"}"}})");
+    ExpectTrue(d.action == Action::kAllow,
+               "sendMessageToTarget Page.captureScreenshot on benign target allowed");
+  }
   // Non-ASCII \uXXXX and UTF-16 surrogate pairs must decode to UTF-8 cleanly.
   {
     auto d = fw.EvaluateInbound(
@@ -426,6 +472,63 @@ void TestDirectAttachTrackingAndNonClobbering() {
         R"({"id":82,"sessionId":"s-after-reset","method":"Runtime.evaluate","params":{"expression":"1+1"}})");
     ExpectTrue(d.action == Action::kDeny,
                "ResetSessions drops pending attach correlation");
+  }
+
+  // Target.targetInfoChanged and Target.targetCreated with "" or "about:blank"
+  // must not clobber an existing auth URL.
+  fw.ObserveOutbound(
+      R"({"method":"Target.targetInfoChanged","params":{"targetInfo":{"targetId":"t-auth","url":""}}})");
+  fw.ObserveOutbound(
+      R"({"method":"Target.targetCreated","params":{"targetInfo":{"targetId":"t-auth","url":"about:blank"}}})");
+  {
+    auto d = fw.EvaluateInbound(
+        R"({"id":83,"sessionId":"s-direct-auth","method":"Runtime.evaluate","params":{"expression":"1+1"}})");
+    ExpectTrue(d.action == Action::kDeny,
+               "targetInfoChanged/targetCreated blank does not clobber auth URL");
+  }
+
+  // Pipelined duplicate id Target.attachToTarget must preserve FIFO order.
+  {
+    auto d1 = fw.EvaluateInbound(
+        R"({"id":90,"method":"Target.attachToTarget","params":{"targetId":"t-auth","flatten":true}})");
+    auto d2 = fw.EvaluateInbound(
+        R"({"id":90,"method":"Target.attachToTarget","params":{"targetId":"t-benign","flatten":true}})");
+    ExpectTrue(d1.action == Action::kAllow && d2.action == Action::kAllow,
+               "pipelined duplicate id attachToTarget allowed");
+  }
+  fw.ObserveOutbound(R"({"id":90,"result":{"sessionId":"s-pipe-1"}})");
+  fw.ObserveOutbound(R"({"id":90,"result":{"sessionId":"s-pipe-2"}})");
+  {
+    auto d1 = fw.EvaluateInbound(
+        R"({"id":91,"sessionId":"s-pipe-1","method":"Runtime.evaluate","params":{"expression":"1"}})");
+    auto d2 = fw.EvaluateInbound(
+        R"({"id":92,"sessionId":"s-pipe-2","method":"Runtime.evaluate","params":{"expression":"1"}})");
+    ExpectTrue(d1.action == Action::kDeny,
+               "pipelined FIFO first session bound to t-auth");
+    ExpectTrue(d2.action == Action::kAllow,
+               "pipelined FIFO second session bound to t-benign");
+  }
+
+  // Cross-session response with matching id must not steal browser-level pending attach.
+  {
+    auto d = fw.EvaluateInbound(
+        R"({"id":93,"method":"Target.attachToTarget","params":{"targetId":"t-auth","flatten":true}})");
+    ExpectTrue(d.action == Action::kAllow, "browser-level attachToTarget queued");
+  }
+  fw.ObserveOutbound(
+      R"({"id":93,"sessionId":"s-other","result":{"sessionId":"s-spoofed"}})");
+  {
+    auto d = fw.EvaluateInbound(
+        R"({"id":94,"sessionId":"s-spoofed","method":"Runtime.evaluate","params":{"expression":"1"}})");
+    ExpectTrue(d.action == Action::kDeny,
+               "cross-session response does not bind browser-level pending attach");
+  }
+  fw.ObserveOutbound(R"({"id":93,"result":{"sessionId":"s-real-auth"}})");
+  {
+    auto d = fw.EvaluateInbound(
+        R"({"id":95,"sessionId":"s-real-auth","method":"Runtime.evaluate","params":{"expression":"1"}})");
+    ExpectTrue(d.action == Action::kDeny,
+               "browser-level response still binds t-auth after cross-session noise");
   }
 }
 

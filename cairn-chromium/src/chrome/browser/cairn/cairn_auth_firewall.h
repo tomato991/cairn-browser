@@ -50,8 +50,9 @@ class CairnAuthFirewall {
  private:
   std::unordered_map<std::string, std::string> target_urls_;
   std::unordered_map<std::string, std::string> session_to_target_;
-  std::unordered_map<std::string, std::string> pending_attach_targets_;
-  std::deque<std::string> pending_attach_order_;
+  std::unordered_map<std::string, std::deque<std::string>>
+      pending_attach_targets_;
+  size_t pending_attach_count_ = 0;
 };
 
 }  // namespace cairn

@@ -772,7 +772,18 @@ std::optional<uint8_t> ParseHexByte(char hi, char lo) {
 bool IsUnreservedOrSlash(uint8_t b) {
   return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') ||
          (b >= '0' && b <= '9') || b == '-' || b == '.' || b == '_' ||
-         b == '~' || b == '/';
+         b == '~' || b == '/' || b == '\\';
+}
+
+std::string StripAsciiTabCrLf(std::string_view s) {
+  std::string out;
+  out.reserve(s.size());
+  for (char c : s) {
+    if (c != '\t' && c != '\r' && c != '\n') {
+      out.push_back(c);
+    }
+  }
+  return out;
 }
 
 std::string NormalizeHttpPath(std::string_view raw_path) {
@@ -841,11 +852,13 @@ bool IsPrivilegedScheme(std::string_view scheme) {
 }
 
 std::optional<std::string> MakeRequestIdKey(const ParsedEnvelope& env) {
+  std::string sid = env.session_id.value_or(std::string());
+  std::string prefix = std::to_string(sid.size()) + ":" + sid + ":";
   if (env.id_kind == JsonIdKind::kRawNumber && !env.id_raw.empty()) {
-    return "n:" + env.id_raw;
+    return prefix + "n:" + env.id_raw;
   }
   if (env.id_kind == JsonIdKind::kString) {
-    return "s:" + env.id_raw;
+    return prefix + "s:" + env.id_raw;
   }
   return std::nullopt;
 }
@@ -854,7 +867,8 @@ std::optional<std::string> MakeRequestIdKey(const ParsedEnvelope& env) {
 
 // static
 bool CairnAuthFirewall::IsAuthOriginUrl(std::string_view url) {
-  std::string_view rest = TrimAsciiWhitespace(url);
+  std::string cleaned = StripAsciiTabCrLf(url);
+  std::string_view rest = TrimAsciiWhitespace(cleaned);
   if (rest.empty()) {
     return false;
   }
@@ -863,7 +877,8 @@ bool CairnAuthFirewall::IsAuthOriginUrl(std::string_view url) {
   for (int i = 0; i < kMaxWrapperSchemeDepth; ++i) {
     rest = TrimAsciiWhitespace(rest);
     if (StartsWithIgnoreCase(rest, "blob:") ||
-        StartsWithIgnoreCase(rest, "filesystem:")) {
+        StartsWithIgnoreCase(rest, "filesystem:") ||
+        StartsWithIgnoreCase(rest, "view-source:")) {
       size_t colon = rest.find(':');
       rest = TrimAsciiWhitespace(rest.substr(colon + 1));
     } else {
@@ -871,13 +886,16 @@ bool CairnAuthFirewall::IsAuthOriginUrl(std::string_view url) {
     }
   }
   if (StartsWithIgnoreCase(rest, "blob:") ||
-      StartsWithIgnoreCase(rest, "filesystem:")) {
+      StartsWithIgnoreCase(rest, "filesystem:") ||
+      StartsWithIgnoreCase(rest, "view-source:")) {
     // Fail closed if wrapper nesting exceeds bound.
     return true;
   }
 
   size_t scheme_sep = rest.find("://");
-  if (scheme_sep != std::string_view::npos) {
+  size_t first_delim = rest.find_first_of(":/?#");
+  if (scheme_sep != std::string_view::npos &&
+      (first_delim == std::string_view::npos || scheme_sep == first_delim)) {
     std::string scheme;
     scheme.reserve(scheme_sep);
     for (char c : rest.substr(0, scheme_sep)) {
@@ -891,6 +909,9 @@ bool CairnAuthFirewall::IsAuthOriginUrl(std::string_view url) {
       return false;
     }
     rest = rest.substr(scheme_sep + 3);
+    while (!rest.empty() && (rest.front() == '/' || rest.front() == '\\')) {
+      rest.remove_prefix(1);
+    }
   } else {
     // Non-hierarchical schemes like about:blank, data:..., chrome:settings.
     size_t first_slash = rest.find('/');
@@ -935,7 +956,19 @@ bool CairnAuthFirewall::IsAuthOriginUrl(std::string_view url) {
 
   std::string host;
   host.reserve(host_view.size());
-  for (char c : host_view) {
+  for (size_t i = 0; i < host_view.size(); ++i) {
+    char c = host_view[i];
+    if (c == '%' && i + 2 < host_view.size()) {
+      if (auto b = ParseHexByte(host_view[i + 1], host_view[i + 2])) {
+        if (*b < 0x20 || *b == 0x7f) {
+          return true;  // Fail closed on control characters or NUL in host.
+        }
+        if (*b < 0x80) {
+          c = static_cast<char>(*b);
+          i += 2;
+        }
+      }
+    }
     host.push_back(ToLowerAscii(c));
   }
   while (!host.empty() && host.back() == '.') {
@@ -958,7 +991,7 @@ bool CairnAuthFirewall::IsAuthOriginUrl(std::string_view url) {
     }
   }
 
-  if (host == "github.com") {
+  if (MatchesDomainOrSubdomain(host, "github.com")) {
     std::string path = NormalizeHttpPath(path_and_more);
     if (MatchesPathPrefix(path, "/login") ||
         MatchesPathPrefix(path, "/sessions")) {
@@ -990,36 +1023,35 @@ CairnAuthFirewall::Decision CairnAuthFirewall::EvaluateInbound(
       return {Decision::Action::kMalformed, {}};
     }
     if (inner.method == "Target.sendMessageToTarget" ||
+        inner.method == "Target.attachToTarget" ||
         IsUnconditionallyBlockedMethod(inner.method)) {
       return {Decision::Action::kDeny, FormatDenial(env, env.session_id)};
     }
-    if (IsOriginGatedMethod(inner.method)) {
-      auto is_allowed_session = [this](const std::string& sid) {
-        std::optional<std::string> url = GetTargetUrlForSession(sid);
-        return url.has_value() && !IsAuthOriginUrl(*url);
-      };
-      if (env.session_id.has_value() && !is_allowed_session(*env.session_id)) {
+    auto is_allowed_session = [this](const std::string& sid) {
+      std::optional<std::string> url = GetTargetUrlForSession(sid);
+      return url.has_value() && !IsAuthOriginUrl(*url);
+    };
+    if (env.session_id.has_value() && !is_allowed_session(*env.session_id)) {
+      return {Decision::Action::kDeny, FormatDenial(env, env.session_id)};
+    }
+    if (inner.session_id.has_value() &&
+        (!env.params_session_id.has_value() ||
+         *inner.session_id != *env.params_session_id)) {
+      return {Decision::Action::kDeny, FormatDenial(env, env.session_id)};
+    }
+    if (env.params_session_id.has_value() &&
+        !is_allowed_session(*env.params_session_id)) {
+      return {Decision::Action::kDeny, FormatDenial(env, env.session_id)};
+    }
+    if (env.params_target_id.has_value()) {
+      auto it = target_urls_.find(*env.params_target_id);
+      if (it == target_urls_.end() || IsAuthOriginUrl(it->second)) {
         return {Decision::Action::kDeny, FormatDenial(env, env.session_id)};
       }
-      if (inner.session_id.has_value() &&
-          (!env.params_session_id.has_value() ||
-           *inner.session_id != *env.params_session_id)) {
-        return {Decision::Action::kDeny, FormatDenial(env, env.session_id)};
-      }
-      if (env.params_session_id.has_value() &&
-          !is_allowed_session(*env.params_session_id)) {
-        return {Decision::Action::kDeny, FormatDenial(env, env.session_id)};
-      }
-      if (env.params_target_id.has_value()) {
-        auto it = target_urls_.find(*env.params_target_id);
-        if (it == target_urls_.end() || IsAuthOriginUrl(it->second)) {
-          return {Decision::Action::kDeny, FormatDenial(env, env.session_id)};
-        }
-      }
-      if (!env.params_session_id.has_value() &&
-          !env.params_target_id.has_value()) {
-        return {Decision::Action::kDeny, FormatDenial(env, env.session_id)};
-      }
+    }
+    if (!env.params_session_id.has_value() &&
+        !env.params_target_id.has_value()) {
+      return {Decision::Action::kDeny, FormatDenial(env, env.session_id)};
     }
     return {Decision::Action::kAllow, {}};
   }
@@ -1039,31 +1071,11 @@ CairnAuthFirewall::Decision CairnAuthFirewall::EvaluateInbound(
   if (env.method == "Target.attachToTarget" &&
       env.params_target_id.has_value() && !env.params_target_id->empty()) {
     if (auto id_key = MakeRequestIdKey(env)) {
-      auto it = pending_attach_targets_.find(*id_key);
-      if (it != pending_attach_targets_.end()) {
-        it->second = *env.params_target_id;
-      } else {
-        while (!pending_attach_order_.empty() &&
-               (pending_attach_targets_.size() >= kMaxPendingAttachTargets ||
-                pending_attach_targets_.find(pending_attach_order_.front()) ==
-                    pending_attach_targets_.end())) {
-          pending_attach_targets_.erase(pending_attach_order_.front());
-          pending_attach_order_.pop_front();
-        }
-        if (pending_attach_order_.size() >= kMaxPendingAttachTargets * 2) {
-          std::deque<std::string> compacted;
-          for (const auto& k : pending_attach_order_) {
-            if (pending_attach_targets_.find(k) !=
-                pending_attach_targets_.end()) {
-              compacted.push_back(k);
-            }
-          }
-          pending_attach_order_ = std::move(compacted);
-        }
-        pending_attach_order_.push_back(*id_key);
-        pending_attach_targets_.emplace(std::move(*id_key),
-                                        *env.params_target_id);
+      if (pending_attach_count_ >= kMaxPendingAttachTargets) {
+        return {Decision::Action::kDeny, FormatDenial(env, env.session_id)};
       }
+      pending_attach_targets_[*id_key].push_back(*env.params_target_id);
+      ++pending_attach_count_;
     }
   }
 
@@ -1079,29 +1091,38 @@ void CairnAuthFirewall::ObserveOutbound(std::string_view frame_json) {
   if (!env.has_method) {
     if (auto id_key = MakeRequestIdKey(env)) {
       auto it = pending_attach_targets_.find(*id_key);
-      if (it != pending_attach_targets_.end()) {
+      if (it != pending_attach_targets_.end() && !it->second.empty()) {
+        std::string target_id = std::move(it->second.front());
+        it->second.pop_front();
+        --pending_attach_count_;
+        if (it->second.empty()) {
+          pending_attach_targets_.erase(it);
+        }
         if (env.result_session_id.has_value() &&
             !env.result_session_id->empty()) {
-          session_to_target_[*env.result_session_id] = it->second;
+          session_to_target_[*env.result_session_id] = std::move(target_id);
         }
-        pending_attach_targets_.erase(it);
       }
     }
     return;
   }
 
+  auto update_target_url_non_clobbering = [this](const std::string& target_id,
+                                                 const std::string& url) {
+    auto existing = target_urls_.find(target_id);
+    bool has_non_empty_existing =
+        existing != target_urls_.end() && !existing->second.empty();
+    bool incoming_is_empty_or_blank = url.empty() || url == "about:blank";
+    if (!has_non_empty_existing || !incoming_is_empty_or_blank) {
+      target_urls_[target_id] = url;
+    }
+  };
+
   if (env.method == "Target.attachedToTarget") {
     if (env.target_info_id.has_value()) {
       if (env.target_info_url.has_value()) {
-        auto existing = target_urls_.find(*env.target_info_id);
-        bool has_non_empty_existing =
-            existing != target_urls_.end() && !existing->second.empty();
-        bool incoming_is_empty_or_blank =
-            env.target_info_url->empty() ||
-            *env.target_info_url == "about:blank";
-        if (!has_non_empty_existing || !incoming_is_empty_or_blank) {
-          target_urls_[*env.target_info_id] = *env.target_info_url;
-        }
+        update_target_url_non_clobbering(*env.target_info_id,
+                                         *env.target_info_url);
       }
       if (env.params_session_id.has_value()) {
         session_to_target_[*env.params_session_id] = *env.target_info_id;
@@ -1110,7 +1131,8 @@ void CairnAuthFirewall::ObserveOutbound(std::string_view frame_json) {
   } else if (env.method == "Target.targetInfoChanged" ||
              env.method == "Target.targetCreated") {
     if (env.target_info_id.has_value() && env.target_info_url.has_value()) {
-      target_urls_[*env.target_info_id] = *env.target_info_url;
+      update_target_url_non_clobbering(*env.target_info_id,
+                                       *env.target_info_url);
     }
   } else if (env.method == "Target.detachedFromTarget") {
     if (env.params_session_id.has_value()) {
@@ -1145,7 +1167,16 @@ void CairnAuthFirewall::RemoveTarget(std::string_view target_id) {
   }
   for (auto it = pending_attach_targets_.begin();
        it != pending_attach_targets_.end();) {
-    if (it->second == target_id) {
+    auto& queue = it->second;
+    for (auto qit = queue.begin(); qit != queue.end();) {
+      if (*qit == target_id) {
+        qit = queue.erase(qit);
+        --pending_attach_count_;
+      } else {
+        ++qit;
+      }
+    }
+    if (queue.empty()) {
       it = pending_attach_targets_.erase(it);
     } else {
       ++it;
@@ -1156,14 +1187,14 @@ void CairnAuthFirewall::RemoveTarget(std::string_view target_id) {
 void CairnAuthFirewall::ResetSessions() {
   session_to_target_.clear();
   pending_attach_targets_.clear();
-  pending_attach_order_.clear();
+  pending_attach_count_ = 0;
 }
 
 void CairnAuthFirewall::Reset() {
   session_to_target_.clear();
   target_urls_.clear();
   pending_attach_targets_.clear();
-  pending_attach_order_.clear();
+  pending_attach_count_ = 0;
 }
 
 std::optional<std::string> CairnAuthFirewall::GetTargetUrlForSession(
