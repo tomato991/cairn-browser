@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 580" width="1200" height="580" role="img" aria-labelledby="hero-title hero-desc">
-  <title id="hero-title">Cairn v2.1.0 Tri-Tier Adaptive Architecture</title>
-  <desc id="hero-desc">Architecture diagram of Cairn v2.1.0 showing agent callers, HybridEngineRouter across TIER-0 FastHttpDomEngine with HTTP-200 Bot/Anubis-PoW guard, TIER-1 WorkerSpaEngine with CoW fork and empty-DOM escalation, TIER-1b Firefox 136 BiDi with storageKey isolation, TIER-2 full browsers, DiffBaselineStore and frameId:backendNodeId OOPIF isolation, 20-check cairn doctor, and the CausalApiTap plus CausalPlaybookStoreV2 emerald express conduit.</desc>
+  <title id="hero-title">Cairn v2.5.0 Tri-Tier Adaptive Architecture</title>
+  <desc id="hero-desc">Architecture diagram of Cairn v2.5.0 showing agent callers, HybridEngineRouter across TIER-0 FastHttpDomEngine with HTTP-200 Bot/Anubis-PoW guard, TIER-1 WorkerSpaEngine with CoW fork and empty-DOM escalation, TIER-1b Firefox 136 BiDi with storageKey isolation, TIER-2 full browsers, DiffBaselineStore and frameId:backendNodeId OOPIF isolation, 20-check cairn doctor, and the CausalApiTap plus CausalPlaybookStoreV2 emerald express conduit.</desc>
   <defs>
     <radialGradient id="obs-bg" cx="0.30" cy="0.20" r="0.92">
       <stop offset="0%" stop-color="#161D2D" />
@@ -103,7 +103,7 @@
 
       <text x="68" y="25" fill="#F4F6FA" font-size="22" font-weight="700" letter-spacing="0.8">CAIRN</text>
       <rect x="148" y="7" width="66" height="22" rx="6" fill="#0E2235" stroke="#64D2FF" stroke-opacity="0.55" />
-      <text x="181" y="22" text-anchor="middle" fill="#64D2FF" font-size="11.5" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">v2.1.0</text>
+      <text x="181" y="22" text-anchor="middle" fill="#64D2FF" font-size="11.5" font-weight="700" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">v2.5.0</text>
       <text x="68" y="46" fill="#9AA9BE" font-size="12.5" font-weight="500">Tri-Tier Adaptive Agentic Browser Engine &amp; Self-Healing Causal Runtime</text>
 
       <!-- Telemetry pills -->
