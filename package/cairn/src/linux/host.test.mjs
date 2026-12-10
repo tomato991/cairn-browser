@@ -2863,7 +2863,9 @@ test("applyTheme updates theme.json, profile cairn_theme.json, and open home.htm
       resolved: "paper",
       restarted: false,
     });
-    const pref = JSON.parse(await readFile(join(stateDir, "theme.json"), "utf8"));
+    const pref = JSON.parse(
+      await readFile(join(stateDir, "theme.json"), "utf8"),
+    );
     assert.equal(pref.mode, "paper");
     const signal = JSON.parse(
       await readFile(join(profileDir, "cairn_theme.json"), "utf8"),
