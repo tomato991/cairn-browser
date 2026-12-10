@@ -89,6 +89,11 @@
     #omnibox-input::placeholder { color: var(--shell-muted); opacity: 0.82; }
     .zoom-badge { height: 24px; padding: 0 8px; border: 1px solid var(--shell-border); border-radius: 999px; background: var(--shell-elevated); color: var(--shell-text); font: 600 var(--fs-xs)/1 var(--shell-font-mono); cursor: pointer; flex: none; }
     .zoom-badge:hover { background: var(--shell-hover); border-color: var(--shell-accent); }
+    .auth-handoff-chip { display: inline-flex; align-items: center; gap: 3px; height: 24px; padding: 0 3px 0 8px; border: 1px solid color-mix(in srgb, var(--shell-warn) 58%, var(--shell-border)); border-radius: 999px; background: color-mix(in srgb, var(--shell-warn) 18%, var(--shell-elevated)); color: var(--shell-text); flex: none; }
+    .auth-handoff-btn { height: 22px; padding: 0 4px 0 0; border: none; background: transparent; color: inherit; font: 600 var(--fs-xs)/1 var(--shell-font-ui); cursor: pointer; white-space: nowrap; }
+    .auth-handoff-btn:hover { color: var(--shell-warn); }
+    .auth-handoff-dismiss { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: none; border-radius: 50%; background: transparent; color: var(--shell-muted); cursor: pointer; flex: none; }
+    .auth-handoff-dismiss:hover { background: var(--shell-hover); color: var(--shell-text); }
     .bookmark-btn { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: none; border-radius: 50%; background: transparent; color: var(--shell-muted); cursor: pointer; flex: none; transition: color var(--shell-dur) var(--shell-ease), background-color var(--shell-dur) var(--shell-ease); }
     .bookmark-btn:hover { background: var(--shell-elevated); color: var(--shell-text); }
     .bookmark-btn[aria-pressed="true"] { color: var(--shell-warn); }
@@ -170,6 +175,12 @@
             <span id="omnibox-chip-label">Cairn</span>
           </span>
           <input id="omnibox-input" type="text" spellcheck="false" autocomplete="off" aria-label="Search or enter URL" placeholder="Search or enter URL — Cairn Agent-OS">
+          <div id="auth-handoff-chip" class="auth-handoff-chip" role="status" aria-live="polite" hidden>
+            <button id="auth-handoff-btn" class="auth-handoff-btn" type="button" aria-label="Continue in System Browser" title="Sign-In Blocked — Open in System Browser">Continue in System Browser</button>
+            <button id="auth-handoff-dismiss" class="auth-handoff-dismiss" type="button" aria-label="Dismiss sign-in notice" title="Dismiss sign-in notice">
+              <svg viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5"/></svg>
+            </button>
+          </div>
           <button id="zoom-badge" class="zoom-badge" type="button" hidden aria-label="Reset zoom" title="Reset zoom (Ctrl+0)">100%</button>
           <button id="bookmark-btn" class="bookmark-btn" type="button" aria-label="Bookmark this page" aria-pressed="false" title="Bookmark this page">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path id="bookmark-star-path" d="M8 2.1L9.75 5.65L13.65 6.22L10.82 8.97L11.49 12.85L8 11.02L4.51 12.85L5.18 8.97L2.35 6.22L6.25 5.65Z"/></svg>

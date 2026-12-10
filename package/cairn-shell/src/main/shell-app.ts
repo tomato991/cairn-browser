@@ -5,6 +5,11 @@ import { dirname, extname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import * as electron from "electron";
 import { app, ipcMain, nativeTheme, protocol, session, shell } from "electron";
+import {
+  detectAuthHandoffRequirement,
+  launchUninstrumentedSystemBrowser,
+  resolveExternalAuthUrl,
+} from "./auth-handoff.js";
 import { CockpitBridge } from "./cockpit-bridge.js";
 import { ControlRpcError, ControlServer } from "./control-server.js";
 import { DownloadsManager } from "./downloads-bridge.js";
@@ -115,20 +120,28 @@ function registerInternalUiProtocol(uiDir: string): void {
   });
 }
 
-function launchSystemChromeFallback(url: string): void {
+function launchSystemChromeFallback(url: string, allowXdgOpen = true): void {
   const cleanUrl = /^https?:/i.test(url) ? url : "about:blank";
   const cairnBin = existsSync("/usr/bin/cairn") ? "/usr/bin/cairn" : "cairn";
+  const fallbackXdg = () => {
+    if (allowXdgOpen) execFile("xdg-open", [cleanUrl], () => {});
+  };
   try {
     const child = spawn(cairnBin, ["open", "--engine=chrome", cleanUrl], { env: { ...process.env, CAIRN_SHELL: "chrome" }, detached: true, stdio: "ignore" });
-    child.on("error", () => execFile("xdg-open", [cleanUrl], () => {}));
+    child.on("error", fallbackXdg);
     child.unref();
-  } catch { execFile("xdg-open", [cleanUrl], () => {}); }
+  } catch { fallbackXdg(); }
 }
 
 app.setName("Cairn");
 if (shouldEnableProcessPerSite(process.env)) app.commandLine?.appendSwitch?.("process-per-site");
 protocol.registerSchemesAsPrivileged([{ scheme: "cairn-ui", privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: false } }]);
 const cleanUserAgent = T.sanitizeUserAgent(app.userAgentFallback, process.versions.chrome ?? "");
+const resolveCleanAcceptLanguages = (): string => {
+  const appWithLocale = app as { getLocale?: () => string };
+  const locale = typeof appWithLocale.getLocale === "function" ? appWithLocale.getLocale() : "";
+  return T.resolveAcceptLanguages(locale || process.env.LANG);
+};
 app.userAgentFallback = cleanUserAgent;
 
 let controlServer: ControlServer | null = null;
@@ -156,8 +169,9 @@ async function bootstrap(): Promise<void> {
     console.error("[cairn-shell] rejected TLS certificate:", error, sanitizeOriginForLog(url));
     callback(false);
   });
+  const cleanAcceptLanguages = resolveCleanAcceptLanguages();
   if (session.defaultSession) {
-    session.defaultSession.setUserAgent(cleanUserAgent);
+    session.defaultSession.setUserAgent(cleanUserAgent, cleanAcceptLanguages);
     installSessionSecurity(session.defaultSession);
   }
   installSessionSecurity(session.fromPartition(UI_PARTITION), { isInternalUi: true });
@@ -226,7 +240,8 @@ async function bootstrap(): Promise<void> {
     onUiKeyEvent: (input, ev, wc) => tabManager.handleKeyboardShortcut(input, ev, wc),
   });
   tabManager = new TabViewManager({
-    windowManager, persistence: store, downloads, getHomeUrl: () => homeUrl, getStudioUrl: () => studioUrl, getUserAgent: () => cleanUserAgent,
+    windowManager, persistence: store, downloads, getHomeUrl: () => homeUrl, getStudioUrl: () => studioUrl,
+    getUserAgent: () => cleanUserAgent, getAcceptLanguages: () => cleanAcceptLanguages,
     emitState, emitEvent, sessionPersistenceEnabled: sessionRestoreEnabled,
   });
   activeTabManager = tabManager;
@@ -334,10 +349,27 @@ async function bootstrap(): Promise<void> {
     "cairn:stopFindInPage": (_a, winId) => { tabManager.stopFindInPage(winId); return true; },
     "cairn:printPage": (_a, winId) => tabManager.printPage(winId), "cairn:openDevTools": (_a, winId) => tabManager.openDevTools(winId),
     "cairn:toggleHandOff": (_a, winId) => tabManager.toggleHandOffFromUi(winId),
+    "cairn:dismissAuthHandoff": (_a, winId) => tabManager.dismissAuthHandoff(winId),
     "cairn:openInSystemChrome": (a, winId) => {
-      const targetUrl = (typeof a.url === "string" && a.url.trim()) || tabManager.getActiveTab(winId)?.url || homeUrl;
-      emitEvent("openInSystemChrome", { url: targetUrl });
-      if (!controlServer?.hasConnectedClients()) launchSystemChromeFallback(targetUrl);
+      const activeTab = tabManager.getActiveTab(winId);
+      const rawUrl = (typeof a.url === "string" && a.url.trim()) || activeTab?.url || homeUrl;
+      const requestedMode = a.mode === "system-browser" || a.mode === "cairn-chrome" ? a.mode : undefined;
+      const detectedHint = detectAuthHandoffRequirement(rawUrl);
+      const isSystemBrowserHandoff = requestedMode === "system-browser" || detectedHint !== null;
+      if (isSystemBrowserHandoff) {
+        const cleanTarget = resolveExternalAuthUrl(rawUrl);
+        if (activeTab?.authHandoff && !activeTab.authHandoff.dismissed) {
+          tabManager.dismissAuthHandoff(winId);
+        }
+        emitEvent("openInSystemChrome", { url: cleanTarget, mode: "system-browser" });
+        if (!controlServer?.hasConnectedClients()) {
+          const launched = launchUninstrumentedSystemBrowser(cleanTarget);
+          if (!launched.launched) launchSystemChromeFallback(cleanTarget, false);
+        }
+        return true;
+      }
+      emitEvent("openInSystemChrome", { url: rawUrl });
+      if (!controlServer?.hasConnectedClients()) launchSystemChromeFallback(rawUrl);
       return true;
     },
     "cairn:toggleBookmark": async (_a, winId) => {

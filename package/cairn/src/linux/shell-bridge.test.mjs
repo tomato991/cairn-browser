@@ -679,3 +679,128 @@ test("cairn-fast-open handles cairn theme <choice> fast-path and falls back clea
     await rm(work, { recursive: true, force: true });
   }
 });
+
+test("LinuxHost openInSystemChrome launches un-instrumented system browser for auth handoff and preserves default behavior", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-host-auth-handoff-"));
+  const binDir = join(dir, "bin");
+  await mkdir(binDir, { recursive: true });
+  const fakeBrowser = join(binDir, "fake-system-browser");
+  const argsLog = join(dir, "browser-args.log");
+  await writeFile(
+    fakeBrowser,
+    `#!/usr/bin/env bash\nprintf '%s\\n' "$*" > ${JSON.stringify(argsLog)}\n`,
+    { mode: 0o755 },
+  );
+
+  const sockPath = join(dir, "shell-ctl.sock");
+  let activeConn;
+  let resolveConn;
+  const connReady = new Promise((resolve) => {
+    resolveConn = resolve;
+  });
+  const server = createServer((conn) => {
+    activeConn = conn;
+    resolveConn(conn);
+    let buf = "";
+    conn.setEncoding("utf8");
+    conn.on("data", (chunk) => {
+      buf += chunk;
+      let idx;
+      while ((idx = buf.indexOf("\n")) >= 0) {
+        const req = JSON.parse(buf.slice(0, idx));
+        buf = buf.slice(idx + 1);
+        if (req.method === "ping") {
+          conn.write(
+            JSON.stringify({ id: req.id, ok: true, result: { ok: true } }) +
+              "\n",
+          );
+        } else if (req.method === "getState") {
+          conn.write(
+            JSON.stringify({
+              id: req.id,
+              ok: true,
+              result: { spaces: [], tabs: [] },
+            }) + "\n",
+          );
+        } else {
+          conn.write(
+            JSON.stringify({ id: req.id, ok: true, result: { ok: true } }) +
+              "\n",
+          );
+        }
+      }
+    });
+  });
+  await new Promise((resolve) => server.listen(sockPath, resolve));
+
+  const prevOverride = process.env.CAIRN_SYSTEM_BROWSER_BIN;
+  process.env.CAIRN_SYSTEM_BROWSER_BIN = fakeBrowser;
+
+  const chrome = {
+    headless: false,
+    binary: "/opt/cairn/shell/electron",
+    shellMode: "native",
+    shellSockPath: sockPath,
+    bridge: {
+      onEvent: undefined,
+      async call(method) {
+        if (method === "Browser.getVersion") {
+          return { product: "Chrome/156.0.0.0", userAgent: "Mozilla/5.0" };
+        }
+        if (method === "Target.getTargets") {
+          return { targetInfos: [] };
+        }
+        return {};
+      },
+    },
+    process: new EventEmitter(),
+    async close() {},
+  };
+  const host = new LinuxHost(chrome, dir);
+
+  try {
+    await Promise.all([host.bootstrap(), connReady]);
+    assert.ok(activeConn);
+
+    // 1. Default openInSystemChrome without mode and non-rejected URL does NOT hijack to CAIRN_SYSTEM_BROWSER_BIN
+    activeConn.write(
+      JSON.stringify({
+        event: "openInSystemChrome",
+        data: { url: "https://example.com/normal" },
+      }) + "\n",
+    );
+    await new Promise((r) => setTimeout(r, 80));
+    const { readFile } = await import("node:fs/promises");
+    await assert.rejects(readFile(argsLog, "utf8"), /ENOENT/);
+
+    // 2. Auth handoff with mode: "system-browser" resolves continue URL and launches ONLY [cleanUrl]
+    const rejected =
+      "https://accounts.google.com/v3/signin/rejected?continue=https%3A%2F%2Fstitch.google.com%2Floop%2Fwaitlist&flowEntry=ServiceLogin&rhlk=le&rrk=46";
+    activeConn.write(
+      JSON.stringify({
+        event: "openInSystemChrome",
+        data: { url: rejected, mode: "system-browser" },
+      }) + "\n",
+    );
+
+    let recorded = "";
+    for (let i = 0; i < 40; i += 1) {
+      try {
+        recorded = (await readFile(argsLog, "utf8")).trim();
+        if (recorded) break;
+      } catch {}
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    assert.equal(recorded, "https://stitch.google.com/loop/waitlist");
+    assert.equal(recorded.includes("--remote-debugging-pipe"), false);
+    assert.equal(recorded.includes("--test-type"), false);
+    assert.equal(recorded.includes("--user-data-dir"), false);
+  } finally {
+    if (prevOverride === undefined) delete process.env.CAIRN_SYSTEM_BROWSER_BIN;
+    else process.env.CAIRN_SYSTEM_BROWSER_BIN = prevOverride;
+    host.closeShellBridge();
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+    await rm(dir, { recursive: true, force: true });
+  }
+});

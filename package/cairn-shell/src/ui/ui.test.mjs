@@ -519,7 +519,8 @@ describe("cairn-shell UI themes & design hygiene", () => {
     for (const id of [
       "space-pill", "space-dot", "space-name", "space-iso", "tab-strip", "win-max-btn",
       "nav-back-btn", "nav-forward-btn", "nav-reload-btn", "omnibox-chip", "omnibox-chip-label",
-      "omnibox-input", "zoom-badge", "bookmark-btn", "bookmark-star-path", "handoff-pill",
+      "omnibox-input", "auth-handoff-chip", "auth-handoff-btn", "auth-handoff-dismiss",
+      "zoom-badge", "bookmark-btn", "bookmark-star-path", "handoff-pill",
       "handoff-dot", "handoff-label", "cockpit-toggle", "downloads-btn", "dl-progress-ring", "dl-ring-fill",
       "dl-badge", "theme-orb-dot", "theme-orb-btn", "cairn-menu-btn", "home-emblem-btn", "new-tab-btn",
       "win-min-btn", "win-close-btn", "nav-home-btn",
@@ -750,7 +751,8 @@ describe("cairn-shell UI themes & design hygiene", () => {
     for (const id of [
       "space-pill", "space-dot", "space-name", "space-iso", "tab-strip", "win-max-btn",
       "nav-back-btn", "nav-forward-btn", "nav-reload-btn", "omnibox-chip", "omnibox-chip-label",
-      "omnibox-input", "zoom-badge", "bookmark-btn", "bookmark-star-path", "handoff-pill",
+      "omnibox-input", "auth-handoff-chip", "auth-handoff-btn", "auth-handoff-dismiss",
+      "zoom-badge", "bookmark-btn", "bookmark-star-path", "handoff-pill",
       "handoff-dot", "handoff-label", "cockpit-toggle", "downloads-btn", "dl-progress-ring", "dl-ring-fill",
       "dl-badge", "theme-orb-dot", "theme-orb-btn", "cairn-menu-btn", "home-emblem-btn", "new-tab-btn",
       "win-min-btn", "win-close-btn", "nav-home-btn",
@@ -963,7 +965,8 @@ describe("cairn-shell UI themes & design hygiene", () => {
     for (const id of [
       "space-pill", "space-dot", "space-name", "space-iso", "tab-strip", "win-max-btn",
       "nav-back-btn", "nav-forward-btn", "nav-reload-btn", "omnibox-chip", "omnibox-chip-label",
-      "omnibox-input", "zoom-badge", "bookmark-btn", "bookmark-star-path", "handoff-pill",
+      "omnibox-input", "auth-handoff-chip", "auth-handoff-btn", "auth-handoff-dismiss",
+      "zoom-badge", "bookmark-btn", "bookmark-star-path", "handoff-pill",
       "handoff-dot", "handoff-label", "cockpit-toggle", "downloads-btn", "dl-progress-ring", "dl-ring-fill",
       "dl-badge", "theme-orb-dot", "theme-orb-btn", "cairn-menu-btn", "home-emblem-btn", "new-tab-btn",
       "win-min-btn", "win-close-btn", "nav-home-btn",
@@ -1068,5 +1071,159 @@ describe("cairn-shell UI themes & design hygiene", () => {
       await new Promise((r) => setImmediate(r));
     }
     assert.equal(transcript.children.length, 200);
+  });
+
+  it("shows auth-handoff chip on Google sign-in rejection, invokes system-browser open, and dismisses cleanly", async () => {
+    const esbuild = await loadEsbuild();
+    const topbarBundle = await esbuild.build({
+      entryPoints: [path.join(__dirname, "topbar.ts")],
+      bundle: true,
+      write: false,
+      platform: "browser",
+      format: "iife",
+      target: "chrome120",
+    });
+
+    const makeNode = (tag = "div") => ({
+      tagName: tag.toUpperCase(),
+      className: "",
+      _text: "",
+      _hidden: false,
+      value: "",
+      title: "",
+      disabled: false,
+      attrs: {},
+      dataset: {},
+      style: {},
+      children: [],
+      parentNode: null,
+      listeners: {},
+      get childNodes() { return this.children; },
+      get textContent() { return this._text; },
+      set textContent(v) { this._text = String(v); },
+      get hidden() { return this._hidden; },
+      set hidden(v) { this._hidden = Boolean(v); },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      getAttribute(k) { return Object.hasOwn(this.attrs, k) ? this.attrs[k] : null; },
+      addEventListener(type, fn) {
+        if (!this.listeners[type]) this.listeners[type] = [];
+        this.listeners[type].push(fn);
+      },
+      emit(type, ev = {}) {
+        for (const fn of this.listeners[type] ?? []) fn(ev);
+      },
+      focus() {},
+      select() {},
+      blur() {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 32 }),
+      appendChild(item) { return this.insertBefore(item, null); },
+      append(...items) { for (const x of items) this.insertBefore(x, null); },
+      replaceChildren(...items) { this.children = []; this.append(...items); },
+      insertBefore(item, ref) {
+        item.parentNode = this;
+        if (!ref) { this.children.push(item); return item; }
+        const idx = this.children.indexOf(ref);
+        if (idx >= 0) this.children.splice(idx, 0, item);
+        else this.children.push(item);
+        return item;
+      },
+      remove() {},
+    });
+
+    const topbarEls = new Map();
+    for (const id of [
+      "space-pill", "space-dot", "space-name", "space-iso", "tab-strip", "win-max-btn",
+      "nav-back-btn", "nav-forward-btn", "nav-reload-btn", "omnibox-chip", "omnibox-chip-label",
+      "omnibox-input", "auth-handoff-chip", "auth-handoff-btn", "auth-handoff-dismiss",
+      "zoom-badge", "bookmark-btn", "bookmark-star-path", "handoff-pill",
+      "handoff-dot", "handoff-label", "cockpit-toggle", "downloads-btn", "dl-progress-ring", "dl-ring-fill",
+      "dl-badge", "theme-orb-dot", "theme-orb-btn", "cairn-menu-btn", "home-emblem-btn", "new-tab-btn",
+      "win-min-btn", "win-close-btn", "nav-home-btn",
+    ]) {
+      topbarEls.set(id, makeNode());
+    }
+    topbarEls.get("auth-handoff-chip").hidden = true;
+
+    const systemChromeCalls = [];
+    let dismissCalls = 0;
+    const stateListeners = [];
+    const baseState = {
+      version: "2.1.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+      windowId: 1, activeSpaceId: "default", activeTabId: "t1", activeOverlay: "none",
+      windowMaximized: false, fullscreen: false, canReopenClosedTab: false,
+      spaces: [{ spaceId: "default", name: "Default", isolation: "shared", status: "idle", tabCount: 1 }],
+      tabs: [
+        {
+          tabId: "t1", spaceId: "default", windowId: 1, title: "Sign in",
+          url: "https://accounts.google.com/v3/signin/rejected?continue=https%3A%2F%2Fstitch.google.com%2Floop%2Fwaitlist",
+          loading: false, canGoBack: false, canGoForward: false, audible: false, muted: false,
+          active: true, bookmarked: false, zoomFactor: 1,
+          authHandoff: null,
+        },
+      ],
+      downloads: [], bookmarks: [], findState: { active: false, text: "", activeMatchOrdinal: 0, matches: 0 },
+    };
+
+    vm.runInNewContext(topbarBundle.outputFiles[0].text, {
+      document: {
+        documentElement: makeNode("html"),
+        activeElement: null,
+        getElementById: (id) => topbarEls.get(id) ?? null,
+        createElement: (tag) => makeNode(tag),
+        createElementNS: (_ns, tag) => makeNode(tag),
+      },
+      setTimeout,
+      clearTimeout,
+      window: {
+        cairnShell: {
+          getState: async () => baseState,
+          onState: (cb) => { stateListeners.push(cb); },
+          onFocusOmnibox: () => {},
+          openInSystemChrome: (url, opts) => {
+            systemChromeCalls.push(JSON.parse(JSON.stringify({ url, opts })));
+            return Promise.resolve(true);
+          },
+          dismissAuthHandoff: () => { dismissCalls += 1; return Promise.resolve(true); },
+        },
+        addEventListener() {},
+      },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    const chip = topbarEls.get("auth-handoff-chip");
+    const handoffBtn = topbarEls.get("auth-handoff-btn");
+    const dismissBtn = topbarEls.get("auth-handoff-dismiss");
+    assert.equal(chip.hidden, true);
+
+    const rejectedState = {
+      ...baseState,
+      tabs: [
+        {
+          ...baseState.tabs[0],
+          authHandoff: {
+            reason: "google_embedded_signin_rejected",
+            provider: "Google",
+            blockedUrl: baseState.tabs[0].url,
+            handoffUrl: "https://stitch.google.com/loop/waitlist",
+            dismissed: false,
+          },
+        },
+      ],
+    };
+    for (const cb of stateListeners) cb(rejectedState);
+    assert.equal(chip.hidden, false);
+
+    handoffBtn.emit("click");
+    assert.deepEqual(systemChromeCalls, [
+      { url: "https://stitch.google.com/loop/waitlist", opts: { mode: "system-browser" } },
+    ]);
+    assert.equal(dismissCalls, 1);
+    assert.equal(chip.hidden, true);
+
+    for (const cb of stateListeners) cb(rejectedState);
+    assert.equal(chip.hidden, false);
+    dismissBtn.emit("click");
+    assert.equal(dismissCalls, 2);
+    assert.equal(chip.hidden, true);
   });
 });
