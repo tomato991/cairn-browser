@@ -363,8 +363,16 @@ async function bootstrap(): Promise<void> {
         }
         emitEvent("openInSystemChrome", { url: cleanTarget, mode: "system-browser" });
         if (!controlServer?.hasConnectedClients()) {
-          const launched = launchUninstrumentedSystemBrowser(cleanTarget);
-          if (!launched.launched) launchSystemChromeFallback(cleanTarget, false);
+          let fallbackTriggered = false;
+          const runFallback = () => {
+            if (fallbackTriggered) return;
+            fallbackTriggered = true;
+            launchSystemChromeFallback(cleanTarget, false);
+          };
+          const launched = launchUninstrumentedSystemBrowser(cleanTarget, {
+            onError: runFallback,
+          });
+          if (!launched.launched) runFallback();
         }
         return true;
       }

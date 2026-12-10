@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { session, WebContentsView, type WebContents } from "electron";
-import { detectAuthHandoffRequirement } from "./auth-handoff.js";
+import {
+  detectAuthHandoffRequirement,
+  GOOGLE_SIGNIN_FALLBACK_URL,
+} from "./auth-handoff.js";
 import { attachPageContextMenu } from "./context-menu.js";
 import type { DownloadsManager } from "./downloads-bridge.js";
 import {
@@ -626,22 +629,37 @@ export class TabViewManager {
       this.scheduleSessionSave();
       this.opts.emitState();
     };
-    const updateAuthHandoff = (navUrl: string) => {
+    const updateAuthHandoff = (navUrl: string, isInPage: boolean) => {
       const hint = detectAuthHandoffRequirement(navUrl);
       if (hint) {
-        if (record.authHandoff && record.authHandoff.blockedUrl === hint.blockedUrl && record.authHandoff.dismissed) {
+        const prev = record.authHandoff;
+        const isSameReason = prev?.reason === hint.reason;
+        const isStrippedInPage =
+          isInPage &&
+          isSameReason &&
+          hint.handoffUrl === GOOGLE_SIGNIN_FALLBACK_URL &&
+          prev.handoffUrl !== GOOGLE_SIGNIN_FALLBACK_URL;
+        const effectiveHandoffUrl = isStrippedInPage ? prev.handoffUrl : hint.handoffUrl;
+        const effectiveBlockedUrl = isStrippedInPage ? prev.blockedUrl : hint.blockedUrl;
+        const isSameIncident =
+          isSameReason && (prev.blockedUrl === hint.blockedUrl || isStrippedInPage);
+        if (isSameIncident && prev.dismissed) {
           return;
         }
-        const isNew = !record.authHandoff || record.authHandoff.blockedUrl !== hint.blockedUrl;
         record.authHandoff = {
           reason: hint.reason,
           provider: hint.provider,
-          blockedUrl: hint.blockedUrl,
-          handoffUrl: hint.handoffUrl,
+          blockedUrl: effectiveBlockedUrl,
+          handoffUrl: effectiveHandoffUrl,
           dismissed: false,
         };
-        if (isNew) {
-          this.opts.emitEvent("authHandoffRequired", { tabId: record.tabId, windowId: record.windowId, ...hint });
+        if (!isSameIncident) {
+          this.opts.emitEvent("authHandoffRequired", {
+            tabId: record.tabId,
+            windowId: record.windowId,
+            ...hint,
+            handoffUrl: effectiveHandoffUrl,
+          });
         }
       } else if (record.authHandoff) {
         record.authHandoff = null;
@@ -652,8 +670,8 @@ export class TabViewManager {
     on("page-favicon-updated", (_e, favicons) => { if (favicons.length > 0) { record.favicon = favicons[0]; this.opts.emitState(); } });
     on("did-start-loading", () => { record.loading = true; this.opts.emitState(); });
     on("did-stop-loading", () => { record.loading = false; sync(true); });
-    on("did-navigate", (_e, url) => { record.url = url; updateAuthHandoff(url); sync(true); });
-    on("did-navigate-in-page", (_e, url) => { record.url = url; updateAuthHandoff(url); sync(false); });
+    on("did-navigate", (_e, url) => { record.url = url; updateAuthHandoff(url, false); sync(true); });
+    on("did-navigate-in-page", (_e, url) => { record.url = url; updateAuthHandoff(url, true); sync(false); });
     on("audio-state-changed", (e) => { record.audible = e.audible; this.opts.emitState(); });
     on("found-in-page", (_e, res) => {
       const cur = this.findStateByWindow.get(record.windowId) ?? { ...EMPTY_FIND };

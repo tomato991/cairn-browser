@@ -11,6 +11,7 @@ import {
   findUninstrumentedSystemBrowser,
   launchUninstrumentedSystemBrowser,
   resolveExternalAuthUrl,
+  sanitizeExternalBrowserEnv,
 } from "../../dist/lib/auth-handoff.mjs";
 import { ShellPersistence } from "../../dist/lib/persistence.mjs";
 import { resolveAcceptLanguages } from "../../dist/lib/types.mjs";
@@ -406,10 +407,25 @@ test("TabViewManager detects Google sign-in rejection, emits event, dismisses, a
     true,
   );
 
-  // Dismissing keeps it dismissed even if same URL navigates again
+  // Google SPA history.replaceState stripping ?continue=... must preserve richer handoffUrl
+  const strippedUrl = "https://accounts.google.com/v3/signin/rejected";
+  const eventsBeforeSpa = events.length;
+  tab.view.webContents.currentUrl = strippedUrl;
+  tab.view.webContents.emit("did-navigate-in-page", {}, strippedUrl);
+  assert.equal(
+    tm.getTabsSummary()[0].authHandoff?.handoffUrl,
+    "https://stitch.google.com/loop/waitlist",
+  );
+  assert.equal(tm.getTabsSummary()[0].authHandoff?.dismissed, false);
+  assert.equal(events.length, eventsBeforeSpa);
+
+  // Dismissing keeps it dismissed even if same URL or SPA replaceState navigates again
   const emitsBeforeDismiss = stateEmits;
   assert.equal(tm.dismissAuthHandoff(tab.windowId), true);
   assert.ok(stateEmits > emitsBeforeDismiss);
+  assert.equal(tm.getTabsSummary()[0].authHandoff?.dismissed, true);
+
+  tab.view.webContents.emit("did-navigate-in-page", {}, strippedUrl);
   assert.equal(tm.getTabsSummary()[0].authHandoff?.dismissed, true);
 
   tab.view.webContents.emit("did-navigate", {}, rejectedUrl);
@@ -419,4 +435,56 @@ test("TabViewManager detects Google sign-in rejection, emits event, dismisses, a
   tab.view.webContents.currentUrl = "https://github.com";
   tab.view.webContents.emit("did-navigate", {}, "https://github.com");
   assert.equal(tm.getTabsSummary()[0].authHandoff, null);
+});
+
+test("sanitizeExternalBrowserEnv strips Electron/CDP/GOOGLE=no vars and preserves benign env", () => {
+  const cleaned = sanitizeExternalBrowserEnv({
+    PATH: "/usr/bin:/bin",
+    DISPLAY: ":0",
+    ELECTRON_RUN_AS_NODE: "1",
+    NODE_OPTIONS: "--max-old-space-size=4096",
+    CHROME_REMOTE_DEBUGGING_PORT: "9222",
+    CAIRN_SHELL_SOCK: "/tmp/cairn.sock",
+    CAIRN_BOOT_URL: "https://example.com",
+    CAIRN_SHELL: "1",
+    GOOGLE_API_KEY: "no",
+    GOOGLE_DEFAULT_CLIENT_ID: "no",
+    GOOGLE_DEFAULT_CLIENT_SECRET: "real-secret",
+  });
+  assert.equal(cleaned.PATH, "/usr/bin:/bin");
+  assert.equal(cleaned.DISPLAY, ":0");
+  assert.equal(cleaned.ELECTRON_RUN_AS_NODE, undefined);
+  assert.equal(cleaned.NODE_OPTIONS, undefined);
+  assert.equal(cleaned.CHROME_REMOTE_DEBUGGING_PORT, undefined);
+  assert.equal(cleaned.CAIRN_SHELL_SOCK, undefined);
+  assert.equal(cleaned.CAIRN_BOOT_URL, undefined);
+  assert.equal(cleaned.CAIRN_SHELL, undefined);
+  assert.equal(cleaned.GOOGLE_API_KEY, undefined);
+  assert.equal(cleaned.GOOGLE_DEFAULT_CLIENT_ID, undefined);
+  assert.equal(cleaned.GOOGLE_DEFAULT_CLIENT_SECRET, "real-secret");
+});
+
+test("launchUninstrumentedSystemBrowser forwards async child error to onError callback", () => {
+  let errorListener = null;
+  let capturedError = null;
+  const fakeChild = {
+    on(event, listener) {
+      if (event === "error") errorListener = listener;
+    },
+    unref() {},
+  };
+  const result = launchUninstrumentedSystemBrowser("https://stitch.google.com/loop/waitlist", {
+    platform: "linux",
+    env: { PATH: "/usr/bin" },
+    isExecutable: (p) => p === "/usr/bin/google-chrome",
+    spawnFn: () => fakeChild,
+    onError: (err) => {
+      capturedError = err;
+    },
+  });
+  assert.equal(result.launched, true);
+  assert.equal(typeof errorListener, "function");
+  const boom = new Error("ENOENT");
+  errorListener(boom);
+  assert.equal(capturedError, boom);
 });

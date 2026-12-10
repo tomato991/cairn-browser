@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { accessSync, constants, realpathSync } from "node:fs";
+import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 
 export const GOOGLE_SIGNIN_FALLBACK_URL =
@@ -22,6 +22,7 @@ export interface SystemBrowserDiscoveryOptions {
 
 export interface LaunchSystemBrowserOptions extends SystemBrowserDiscoveryOptions {
   spawnFn?: typeof spawn;
+  onError?: (err: Error) => void;
 }
 
 export type LaunchSystemBrowserResult =
@@ -59,11 +60,38 @@ const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
 function defaultIsExecutable(filePath: string): boolean {
   try {
+    if (!statSync(filePath).isFile()) return false;
     accessSync(filePath, constants.X_OK);
     return true;
   } catch {
     return false;
   }
+}
+
+const STRIP_EXTERNAL_BROWSER_ENV_KEYS = [
+  "ELECTRON_RUN_AS_NODE",
+  "NODE_OPTIONS",
+  "CHROME_REMOTE_DEBUGGING_PORT",
+  "CAIRN_SHELL_SOCK",
+  "CAIRN_BOOT_URL",
+  "CAIRN_SHELL",
+] as const;
+
+export function sanitizeExternalBrowserEnv(
+  env: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv {
+  const clean: NodeJS.ProcessEnv = { ...env };
+  for (const key of STRIP_EXTERNAL_BROWSER_ENV_KEYS) {
+    delete clean[key];
+  }
+  for (const key of [
+    "GOOGLE_API_KEY",
+    "GOOGLE_DEFAULT_CLIENT_ID",
+    "GOOGLE_DEFAULT_CLIENT_SECRET",
+  ] as const) {
+    if (clean[key] === "no") delete clean[key];
+  }
+  return clean;
 }
 
 function defaultRealpath(filePath: string): string {
@@ -293,11 +321,13 @@ export function launchUninstrumentedSystemBrowser(
   const spawnImpl = opts.spawnFn ?? spawn;
   try {
     const child = spawnImpl(binary, [safeUrl], {
-      env: opts.env ?? process.env,
+      env: sanitizeExternalBrowserEnv(opts.env ?? process.env),
       detached: true,
       stdio: "ignore",
     });
-    child.on("error", () => {});
+    child.on("error", (err: Error) => {
+      opts.onError?.(err);
+    });
     child.unref();
     return { launched: true, binary, url: safeUrl };
   } catch {

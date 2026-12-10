@@ -480,8 +480,13 @@ export class McpRuntime {
     _context: McpCallContext,
   ): Promise<McpToolCallResult> {
     // Offline skill governance & supply-chain tools run directly on local files without a browser host.
-    if (name === "skills_inspect" || name === "skills_policy") {
+    if (name === "skills_inspect") {
       return handleSkillsMcp(name, args, this.env);
+    }
+    if (name === "skills_policy") {
+      return this.withSupplyChainLock(() =>
+        handleSkillsMcp(name, args, this.env),
+      );
     }
     if (
       name === "supply_chain_audit" ||

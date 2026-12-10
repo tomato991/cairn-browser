@@ -29,6 +29,7 @@ import {
   existsSync,
   readFileSync,
   realpathSync,
+  statSync,
 } from "node:fs";
 import {
   decideAction,
@@ -1399,8 +1400,23 @@ export class LinuxHost {
         );
         if (systemBrowser) {
           try {
+            const cleanEnv: NodeJS.ProcessEnv = { ...process.env };
+            delete cleanEnv.ELECTRON_RUN_AS_NODE;
+            delete cleanEnv.NODE_OPTIONS;
+            delete cleanEnv.CHROME_REMOTE_DEBUGGING_PORT;
+            delete cleanEnv.CAIRN_SHELL_SOCK;
+            delete cleanEnv.CAIRN_BOOT_URL;
+            delete cleanEnv.CAIRN_SHELL;
+            if (cleanEnv.GOOGLE_API_KEY === "no")
+              delete cleanEnv.GOOGLE_API_KEY;
+            if (cleanEnv.GOOGLE_DEFAULT_CLIENT_ID === "no") {
+              delete cleanEnv.GOOGLE_DEFAULT_CLIENT_ID;
+            }
+            if (cleanEnv.GOOGLE_DEFAULT_CLIENT_SECRET === "no") {
+              delete cleanEnv.GOOGLE_DEFAULT_CLIENT_SECRET;
+            }
             const child = spawn(systemBrowser, [targetUrl], {
-              env: process.env,
+              env: cleanEnv,
               detached: true,
               stdio: "ignore",
             });
@@ -8577,6 +8593,7 @@ function resolveExternalAuthUrlForHost(rawUrl: string): string {
 
 function isHostExecutable(filePath: string): boolean {
   try {
+    if (!statSync(filePath).isFile()) return false;
     accessSync(filePath, constants.X_OK);
     return true;
   } catch {
