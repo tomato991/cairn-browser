@@ -35,7 +35,9 @@ contextBridge.exposeInMainWorld(
     printPage: () => inv("cairn:printPage"),
     openDevTools: () => inv("cairn:openDevTools"),
     toggleHandOff: () => inv("cairn:toggleHandOff"),
-    openInSystemChrome: (url?: string) => inv("cairn:openInSystemChrome", { url }),
+    dismissAuthHandoff: () => inv("cairn:dismissAuthHandoff"),
+    openInSystemChrome: (url?: string, opts?: { mode?: "system-browser" | "cairn-chrome" }) =>
+      inv("cairn:openInSystemChrome", opts?.mode ? { url, mode: opts.mode } : { url }),
     toggleBookmark: () => inv("cairn:toggleBookmark"),
     getBookmarks: () => inv("cairn:getBookmarks"),
     removeBookmark: (url: string) => inv("cairn:removeBookmark", { url }),

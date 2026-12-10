@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { session, WebContentsView, type WebContents } from "electron";
+import { detectAuthHandoffRequirement } from "./auth-handoff.js";
 import { attachPageContextMenu } from "./context-menu.js";
 import type { DownloadsManager } from "./downloads-bridge.js";
 import {
@@ -20,6 +21,7 @@ export interface TabRecord {
   tabId: string; correlationId: string; targetId?: string; spaceId: string; windowId: number; partition: string;
   view: WebContentsView | null; discarded: boolean; pendingUrl?: string; title: string; url: string; favicon?: string; loading: boolean;
   canGoBack: boolean; canGoForward: boolean; audible: boolean; muted: boolean; zoomFactor: number;
+  authHandoff?: T.AuthHandoffState | null;
 }
 export interface OpenTabOptions {
   url?: string; spaceId?: string; spaceName?: string; isolation?: T.IsolationMode; profileId?: string;
@@ -27,7 +29,7 @@ export interface OpenTabOptions {
 }
 export interface TabManagerOptions {
   windowManager: WindowManager; persistence: ShellPersistence; downloads: DownloadsManager;
-  getHomeUrl: () => string; getStudioUrl?: () => string; getUserAgent: () => string; emitState: () => void; emitEvent: (event: string, data: unknown) => void;
+  getHomeUrl: () => string; getStudioUrl?: () => string; getUserAgent: () => string; getAcceptLanguages?: () => string; emitState: () => void; emitEvent: (event: string, data: unknown) => void;
   sessionPersistenceEnabled?: boolean;
 }
 
@@ -162,6 +164,7 @@ export class TabViewManager {
         favicon: t.favicon, loading: t.loading, canGoBack: t.canGoBack, canGoForward: t.canGoForward,
         audible: t.audible, muted: t.muted, active: t.tabId === activeForWin,
         bookmarked: this.opts.persistence.isBookmarked(t.url), zoomFactor: t.zoomFactor,
+        authHandoff: t.authHandoff ? { ...t.authHandoff } : null,
       });
     }
     return out;
@@ -202,7 +205,7 @@ export class TabViewManager {
     if (!this.configuredSessions.has(sess)) {
       this.configuredSessions.add(sess);
       installSessionSecurity(sess);
-      sess.setUserAgent(this.opts.getUserAgent());
+      sess.setUserAgent(this.opts.getUserAgent(), this.opts.getAcceptLanguages?.() ?? T.resolveAcceptLanguages());
       this.opts.downloads.attachToSession(sess, (wcId) => {
         const ownerId = this.webContentsToTabId.get(wcId);
         return (ownerId ? this.tabs.get(ownerId)?.spaceId : undefined) ?? this.activeSpaceId ?? "default";
@@ -392,6 +395,16 @@ export class TabViewManager {
     space.status = space.status === "handoff" ? "idle" : "handoff";
     if (space.status === "idle") space.reason = undefined;
     this.opts.emitState();
+  }
+
+  dismissAuthHandoff(windowId?: number): boolean {
+    const tab = this.getActiveTab(windowId);
+    if (!tab?.authHandoff) return false;
+    if (!tab.authHandoff.dismissed) {
+      tab.authHandoff = { ...tab.authHandoff, dismissed: true };
+      this.opts.emitState();
+    }
+    return true;
   }
 
   async closeSpace(params: T.CloseSpaceParams): Promise<T.CloseSpaceResult> {
@@ -613,13 +626,34 @@ export class TabViewManager {
       this.scheduleSessionSave();
       this.opts.emitState();
     };
+    const updateAuthHandoff = (navUrl: string) => {
+      const hint = detectAuthHandoffRequirement(navUrl);
+      if (hint) {
+        if (record.authHandoff && record.authHandoff.blockedUrl === hint.blockedUrl && record.authHandoff.dismissed) {
+          return;
+        }
+        const isNew = !record.authHandoff || record.authHandoff.blockedUrl !== hint.blockedUrl;
+        record.authHandoff = {
+          reason: hint.reason,
+          provider: hint.provider,
+          blockedUrl: hint.blockedUrl,
+          handoffUrl: hint.handoffUrl,
+          dismissed: false,
+        };
+        if (isNew) {
+          this.opts.emitEvent("authHandoffRequired", { tabId: record.tabId, windowId: record.windowId, ...hint });
+        }
+      } else if (record.authHandoff) {
+        record.authHandoff = null;
+      }
+    };
     const on = wc.on.bind(wc);
     on("page-title-updated", (_e, title) => { record.title = title || record.title; this.scheduleSessionSave(); this.opts.emitState(); });
     on("page-favicon-updated", (_e, favicons) => { if (favicons.length > 0) { record.favicon = favicons[0]; this.opts.emitState(); } });
     on("did-start-loading", () => { record.loading = true; this.opts.emitState(); });
     on("did-stop-loading", () => { record.loading = false; sync(true); });
-    on("did-navigate", (_e, url) => { record.url = url; sync(true); });
-    on("did-navigate-in-page", (_e, url) => { record.url = url; sync(false); });
+    on("did-navigate", (_e, url) => { record.url = url; updateAuthHandoff(url); sync(true); });
+    on("did-navigate-in-page", (_e, url) => { record.url = url; updateAuthHandoff(url); sync(false); });
     on("audio-state-changed", (e) => { record.audible = e.audible; this.opts.emitState(); });
     on("found-in-page", (_e, res) => {
       const cur = this.findStateByWindow.get(record.windowId) ?? { ...EMPTY_FIND };
