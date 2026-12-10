@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { session, WebContentsView, type WebContents } from "electron";
 import {
+  classifyTrustedChromeSpawnError,
   detectAuthHandoffRequirement,
   GOOGLE_SIGNIN_FALLBACK_URL,
   isTrustedGoogleRouteUrl,
   launchTrustedChromeSpace,
   TRUSTED_CHROME_NO_BROWSER_HINT,
+  type LaunchSystemBrowserOptions,
   type LaunchSystemBrowserResult,
 } from "./auth-handoff.js";
 import { attachPageContextMenu } from "./context-menu.js";
@@ -29,6 +31,7 @@ export interface TabRecord {
   view: WebContentsView | null; discarded: boolean; pendingUrl?: string; title: string; url: string; favicon?: string; loading: boolean;
   canGoBack: boolean; canGoForward: boolean; audible: boolean; muted: boolean; zoomFactor: number;
   authHandoff?: T.AuthHandoffState | null;
+  preserveHandoffOnInitialUrl?: string;
 }
 export interface OpenTabOptions {
   url?: string; spaceId?: string; spaceName?: string; isolation?: T.IsolationMode; profileId?: string;
@@ -38,7 +41,7 @@ export interface TabManagerOptions {
   windowManager: WindowManager; persistence: ShellPersistence; downloads: DownloadsManager;
   getHomeUrl: () => string; getStudioUrl?: () => string; getUserAgent: () => string; getAcceptLanguages?: () => string; emitState: () => void; emitEvent: (event: string, data: unknown) => void;
   sessionPersistenceEnabled?: boolean;
-  launchTrustedChrome?: (url: string) => LaunchSystemBrowserResult;
+  launchTrustedChrome?: (url: string, opts?: LaunchSystemBrowserOptions) => LaunchSystemBrowserResult;
 }
 
 const OVERLAY_ROUTES: Record<string, T.OverlayKind> = { bookmarks: "bookmarks", history: "history", downloads: "downloads" };
@@ -263,12 +266,18 @@ export class TabViewManager {
     this.ensureConfiguredSession(partition);
 
     const view = new WebContentsView({ webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true } });
-    const startUrl = opts.correlationOnly
+    const rawStartUrl = opts.correlationOnly
       ? `about:blank${T.CORRELATION_HASH_PREFIX}${correlationId}`
       : opts.url ? this.resolveNavigationTarget(opts.url) : this.opts.getHomeUrl();
+    const shouldAutoRoute =
+      !opts.correlationOnly &&
+      this.isAutoRouteEnabled() &&
+      isTrustedGoogleRouteUrl(rawStartUrl);
+    const startUrl = shouldAutoRoute ? (this.opts.getHomeUrl() || "about:blank") : rawStartUrl;
     const record: TabRecord = {
       tabId, correlationId, spaceId: space.spaceId, windowId: managedWin.windowId, partition, view, discarded: false,
-      title: "New Tab", url: startUrl, loading: true, canGoBack: false, canGoForward: false, audible: false, muted: false, zoomFactor: 1,
+      title: "New Tab", url: startUrl, loading: !shouldAutoRoute, canGoBack: false, canGoForward: false, audible: false, muted: false, zoomFactor: 1,
+      preserveHandoffOnInitialUrl: shouldAutoRoute ? startUrl : undefined,
     };
     this.tabs.set(tabId, record);
     this.tabOrder.push(tabId);
@@ -277,6 +286,9 @@ export class TabViewManager {
     if (opts.activate !== false) this.activateTabInternal(tabId, false);
     else this.opts.emitState();
     void view.webContents.loadURL(startUrl).catch(() => {});
+    if (shouldAutoRoute) {
+      this.maybeAutoRouteGoogleUrl(record, rawStartUrl);
+    }
     this.scheduleSessionSave();
     return record;
   }
@@ -456,6 +468,7 @@ export class TabViewManager {
         handoffUrl: res.url,
         dismissed: false,
         mode: "rejected",
+        ...(res.installHint ? { installHint: res.installHint } : {}),
         forceSyncOmnibox: true,
       };
     }
@@ -464,23 +477,36 @@ export class TabViewManager {
   private maybeAutoRouteGoogleUrl(record: TabRecord, targetUrl: string): boolean {
     if (!this.isAutoRouteEnabled() || !isTrustedGoogleRouteUrl(targetUrl)) return false;
     const launcher = this.opts.launchTrustedChrome ?? launchTrustedChromeSpace;
-    const res = launcher(targetUrl);
+    const targetTabId = record.tabId;
+    const res = launcher(targetUrl, {
+      onError: (err: Error) => {
+        this.setAuthHandoffOutcomeForTab(
+          targetTabId,
+          targetUrl,
+          classifyTrustedChromeSpawnError(targetUrl, err),
+        );
+      },
+    });
     this.applyTrustedChromeOutcome(record, targetUrl, res);
     record.loading = false;
     this.opts.emitState();
     return true;
   }
 
-  setAuthHandoffOutcome(windowId: number | undefined, targetUrl: string, res: LaunchSystemBrowserResult): boolean {
-    const tab = this.getActiveTab(windowId);
+  setAuthHandoffOutcomeForTab(tabId: string | undefined, targetUrl: string, res: LaunchSystemBrowserResult): boolean {
+    const tab = tabId ? this.tabs.get(tabId) : undefined;
     if (!tab) return false;
     this.applyTrustedChromeOutcome(tab, targetUrl, res);
     this.opts.emitState();
     return true;
   }
 
-  markAuthHandoffRoutedByHost(windowId: number | undefined, targetUrl: string): boolean {
-    const tab = this.getActiveTab(windowId);
+  setAuthHandoffOutcome(windowId: number | undefined, targetUrl: string, res: LaunchSystemBrowserResult): boolean {
+    return this.setAuthHandoffOutcomeForTab(this.getActiveTab(windowId)?.tabId, targetUrl, res);
+  }
+
+  markAuthHandoffRoutedByHostForTab(tabId: string | undefined, targetUrl: string): boolean {
+    const tab = tabId ? this.tabs.get(tabId) : undefined;
     if (!tab) return false;
     this.applyTrustedChromeOutcome(tab, targetUrl, {
       launched: true,
@@ -490,6 +516,10 @@ export class TabViewManager {
     });
     this.opts.emitState();
     return true;
+  }
+
+  markAuthHandoffRoutedByHost(windowId: number | undefined, targetUrl: string): boolean {
+    return this.markAuthHandoffRoutedByHostForTab(this.getActiveTab(windowId)?.tabId, targetUrl);
   }
 
   async closeSpace(params: T.CloseSpaceParams): Promise<T.CloseSpaceResult> {
@@ -534,11 +564,6 @@ export class TabViewManager {
     const url = this.resolveNavigationTarget(trimmed);
     const tab = this.getActiveTab(windowId);
     if (!tab) {
-      if (this.isAutoRouteEnabled() && isTrustedGoogleRouteUrl(url)) {
-        const homeTab = this.newTabFromUi(this.opts.getHomeUrl(), this.getActiveSpaceId(windowId), windowId);
-        this.maybeAutoRouteGoogleUrl(homeTab, url);
-        return;
-      }
       this.newTabFromUi(url, this.getActiveSpaceId(windowId), windowId);
       return;
     }
@@ -722,9 +747,12 @@ export class TabViewManager {
       this.opts.emitState();
     };
     const updateAuthHandoff = (navUrl: string, isInPage: boolean) => {
+      const prev = record.authHandoff;
+      if (isInPage && (prev?.mode === "routed" || prev?.mode === "no_browser")) {
+        return;
+      }
       const hint = detectAuthHandoffRequirement(navUrl);
       if (hint) {
-        const prev = record.authHandoff;
         const isSameReason = prev?.reason === hint.reason;
         const isStrippedInPage =
           isInPage &&
@@ -769,11 +797,12 @@ export class TabViewManager {
       return true;
     };
     const handlePreNavigation = (
-      ev: { preventDefault?: () => void; url?: string },
+      ev: { preventDefault?: () => void; url?: string; isSameDocument?: boolean },
       urlArg?: string,
-      _isInPlace?: boolean,
+      isInPlace?: boolean,
       isMainFrame?: boolean,
     ) => {
+      if (ev?.isSameDocument || isInPlace === true) return;
       if (!isTopLevelFrame(ev, isMainFrame)) return;
       const targetUrl = typeof urlArg === "string" ? urlArg : (ev?.url ?? "");
       if (targetUrl && this.maybeAutoRouteGoogleUrl(record, targetUrl)) {
@@ -786,7 +815,19 @@ export class TabViewManager {
     on("page-favicon-updated", (_e, favicons) => { if (favicons.length > 0) { record.favicon = favicons[0]; this.opts.emitState(); } });
     on("did-start-loading", () => { record.loading = true; this.opts.emitState(); });
     on("did-stop-loading", () => { record.loading = false; sync(true); });
-    on("did-navigate", (_e, url) => { record.url = url; updateAuthHandoff(url, false); sync(true); });
+    on("did-navigate", (_e, url) => {
+      record.url = url;
+      if (record.preserveHandoffOnInitialUrl !== undefined) {
+        const expectedInitial = record.preserveHandoffOnInitialUrl;
+        record.preserveHandoffOnInitialUrl = undefined;
+        if (url === expectedInitial) {
+          sync(true);
+          return;
+        }
+      }
+      updateAuthHandoff(url, false);
+      sync(true);
+    });
     on("did-navigate-in-page", (_e, url) => { record.url = url; updateAuthHandoff(url, true); sync(false); });
     on("audio-state-changed", (e) => { record.audible = e.audible; this.opts.emitState(); });
     on("found-in-page", (_e, res) => {
