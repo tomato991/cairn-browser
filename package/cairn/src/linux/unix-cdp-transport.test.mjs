@@ -285,45 +285,191 @@ describe("UnixCdpTransport", () => {
 });
 
 describe("CAIRN_BACKEND=chromium discovery and launcher gate", () => {
-  test("resolveCdpBackend defaults to electron and selects chromium when requested", () => {
-    assert.equal(resolveCdpBackend({}), "electron");
-    assert.equal(resolveCdpBackend({ CAIRN_BACKEND: "electron" }), "electron");
+  test("resolveCdpBackend defaults to chromium when installed and preserves electron escape hatch and legacy bin fallback", async () => {
+    const dir = await makeTempDir();
+    const emptyHome = join(dir, "empty-home");
+    const missingInstalled = join(dir, "missing-opt-chrome");
+    const missingSystem = join(dir, "missing-sys-chrome");
+    const installedBin = await makeExecutable(join(dir, "opt-cairn-chrome"));
+
+    // No chromium binary present and no env overrides -> electron fallback
+    assert.equal(
+      resolveCdpBackend(
+        {},
+        {
+          home: emptyHome,
+          installedPath: missingInstalled,
+          systemPath: missingSystem,
+        },
+      ),
+      "electron",
+    );
+
+    // Chromium binary discovered -> defaults to chromium
+    assert.equal(
+      resolveCdpBackend(
+        {},
+        {
+          home: emptyHome,
+          installedPath: installedBin,
+          systemPath: missingSystem,
+        },
+      ),
+      "chromium",
+    );
+
+    // CAIRN_BACKEND=electron escape hatch overrides discovered binary
+    assert.equal(
+      resolveCdpBackend(
+        { CAIRN_BACKEND: "electron" },
+        {
+          home: emptyHome,
+          installedPath: installedBin,
+          systemPath: missingSystem,
+        },
+      ),
+      "electron",
+    );
+
+    // Explicit CAIRN_BACKEND=chromium
     assert.equal(resolveCdpBackend({ CAIRN_BACKEND: "CHROMIUM" }), "chromium");
     assert.equal(resolveCdpBackend({ CAIRN_BACKEND: "chromium" }), "chromium");
+
+    // Explicit CAIRN_CHROMIUM_BIN selects chromium even when unset
+    assert.equal(
+      resolveCdpBackend(
+        { CAIRN_CHROMIUM_BIN: installedBin },
+        {
+          home: emptyHome,
+          installedPath: missingInstalled,
+          systemPath: missingSystem,
+        },
+      ),
+      "chromium",
+    );
+
+    // Legacy EGO_CHROME_BIN / CAIRN_CHROME_BIN fallback to electron when CAIRN_BACKEND is unset
+    assert.equal(
+      resolveCdpBackend(
+        { EGO_CHROME_BIN: "/usr/bin/google-chrome" },
+        {
+          home: emptyHome,
+          installedPath: installedBin,
+          systemPath: missingSystem,
+        },
+      ),
+      "electron",
+    );
+    assert.equal(
+      resolveCdpBackend(
+        { CAIRN_CHROME_BIN: "/usr/bin/google-chrome" },
+        {
+          home: emptyHome,
+          installedPath: installedBin,
+          systemPath: missingSystem,
+        },
+      ),
+      "electron",
+    );
   });
 
-  test("findCairnChromium follows CAIRN_CHROMIUM_BIN -> ~/.local/share/cairn-chromium/slice0/chrome -> systemPath", async () => {
+  test("findCairnChromium follows CAIRN_CHROMIUM_BIN -> installedPath -> systemPath -> release/chrome -> slice0/chrome", async () => {
     const dir = await makeTempDir();
     const homeDir = join(dir, "home");
     const explicitBin = await makeExecutable(join(dir, "explicit-chrome"));
-    const userBin = await makeExecutable(
+    const installedBin = await makeExecutable(join(dir, "opt-cairn-chrome"));
+    const systemBin = await makeExecutable(join(dir, "usr-lib-cairn-chrome"));
+    const releaseBin = await makeExecutable(
+      join(homeDir, ".local", "share", "cairn-chromium", "release", "chrome"),
+    );
+    const slice0Bin = await makeExecutable(
       join(homeDir, ".local", "share", "cairn-chromium", "slice0", "chrome"),
     );
-    const systemBin = await makeExecutable(join(dir, "usr-lib-cairn-chrome"));
 
     assert.equal(
       findCairnChromium(
         { CAIRN_CHROMIUM_BIN: explicitBin },
-        { home: homeDir, systemPath: systemBin },
+        {
+          home: homeDir,
+          installedPath: installedBin,
+          systemPath: systemBin,
+        },
       ),
       explicitBin,
     );
     assert.equal(
       findCairnChromium(
         { CAIRN_CHROMIUM_BIN: join(dir, "does-not-exist") },
-        { home: homeDir, systemPath: systemBin },
+        {
+          home: homeDir,
+          installedPath: installedBin,
+          systemPath: systemBin,
+        },
       ),
       undefined,
     );
     assert.equal(
-      findCairnChromium({}, { home: homeDir, systemPath: systemBin }),
-      userBin,
+      findCairnChromium(
+        {},
+        {
+          home: homeDir,
+          installedPath: installedBin,
+          systemPath: systemBin,
+        },
+      ),
+      installedBin,
     );
 
-    await rm(userBin);
+    await rm(installedBin);
     assert.equal(
-      findCairnChromium({}, { home: homeDir, systemPath: systemBin }),
+      findCairnChromium(
+        {},
+        {
+          home: homeDir,
+          installedPath: installedBin,
+          systemPath: systemBin,
+        },
+      ),
       systemBin,
+    );
+
+    await rm(systemBin);
+    assert.equal(
+      findCairnChromium(
+        {},
+        {
+          home: homeDir,
+          installedPath: installedBin,
+          systemPath: systemBin,
+        },
+      ),
+      releaseBin,
+    );
+
+    await rm(releaseBin);
+    assert.equal(
+      findCairnChromium(
+        {},
+        {
+          home: homeDir,
+          installedPath: installedBin,
+          systemPath: systemBin,
+        },
+      ),
+      slice0Bin,
+    );
+
+    await rm(slice0Bin);
+    assert.equal(
+      findCairnChromium(
+        {},
+        {
+          home: homeDir,
+          installedPath: installedBin,
+          systemPath: systemBin,
+        },
+      ),
+      undefined,
     );
   });
 

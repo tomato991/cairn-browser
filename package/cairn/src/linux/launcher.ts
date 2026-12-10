@@ -293,30 +293,50 @@ export function classifyChromeBinary(
 export type ShellEngine = "native" | "chrome";
 export type CdpBackend = "electron" | "chromium";
 
+export interface ChromiumDiscoveryOptions {
+  home?: string;
+  installedPath?: string;
+  systemPath?: string;
+}
+
 export function resolveCdpBackend(
   env: NodeJS.ProcessEnv = process.env,
+  options: ChromiumDiscoveryOptions = {},
 ): CdpBackend {
-  return env.CAIRN_BACKEND?.trim().toLowerCase() === "chromium"
-    ? "chromium"
-    : "electron";
+  const requested = env.CAIRN_BACKEND?.trim().toLowerCase();
+  if (requested === "electron") return "electron";
+  if (requested === "chromium") return "chromium";
+  if (env.CAIRN_CHROMIUM_BIN?.trim()) return "chromium";
+  if (
+    !env.EGO_CHROME_BIN?.trim() &&
+    !env.CAIRN_CHROME_BIN?.trim() &&
+    Boolean(findCairnChromium(env, options))
+  ) {
+    return "chromium";
+  }
+  return "electron";
 }
 
 /**
  * Locate Cairn's native C++ Chromium binary in strict precedence order:
  * 1. Explicit `CAIRN_CHROMIUM_BIN` (fails closed when set to a non-executable path).
- * 2. `~/.local/share/cairn-chromium/slice0/chrome`
+ * 2. `/opt/cairn/chrome/chrome` (zero-Electron `.deb` default install path).
  * 3. `/usr/lib/cairn-browser/cairn-chrome`
+ * 4. `~/.local/share/cairn-chromium/release/chrome`
+ * 5. `~/.local/share/cairn-chromium/slice0/chrome`
  */
 export function findCairnChromium(
   env: NodeJS.ProcessEnv = process.env,
-  options: { home?: string; systemPath?: string } = {},
+  options: ChromiumDiscoveryOptions = {},
 ): string | undefined {
   const explicit = env.CAIRN_CHROMIUM_BIN?.trim();
   if (explicit) return resolveExecutable(explicit, env);
   const home = options.home ?? homedir();
   const candidates = [
-    join(home, ".local", "share", "cairn-chromium", "slice0", "chrome"),
+    options.installedPath ?? "/opt/cairn/chrome/chrome",
     options.systemPath ?? "/usr/lib/cairn-browser/cairn-chrome",
+    join(home, ".local", "share", "cairn-chromium", "release", "chrome"),
+    join(home, ".local", "share", "cairn-chromium", "slice0", "chrome"),
   ];
   for (const candidate of candidates) {
     if (isExecutable(candidate)) return candidate;
@@ -1535,9 +1555,14 @@ export async function launchChrome(
 ): Promise<ChromeInstance> {
   const headless = resolveHeadless(env);
   const cdpBackend = resolveCdpBackend(env);
-  const useChromiumBackend =
-    cdpBackend === "chromium" &&
-    options.engine?.trim().toLowerCase() !== "native";
+  const explicitChromium =
+    env.CAIRN_BACKEND?.trim().toLowerCase() === "chromium";
+  const explicitNativeShell =
+    options.engine?.trim().toLowerCase() === "native" ||
+    (!explicitChromium &&
+      (env.CAIRN_SHELL?.trim().toLowerCase() === "native" ||
+        Boolean(env.CAIRN_SHELL_BIN?.trim())));
+  const useChromiumBackend = cdpBackend === "chromium" && !explicitNativeShell;
   const shellMode = useChromiumBackend
     ? "chrome"
     : resolveShellEngine(env, {

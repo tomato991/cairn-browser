@@ -222,6 +222,30 @@ async function runChromiumAcceptanceRoundtrip(
   );
   assert.equal(typeof nav?.frameId, "string");
 
+  const deadline = Date.now() + 2_000;
+  while (Date.now() < deadline) {
+    try {
+      await transport.call(
+        "Runtime.evaluate",
+        { expression: "document.title", returnByValue: true },
+        attached.sessionId,
+      );
+      await new Promise((r) => setTimeout(r, 100));
+    } catch (err) {
+      if (err?.code === -32000 && err?.message === "CAIRN_FIREWALL_DENIED") {
+        break;
+      }
+      throw err;
+    }
+  }
+  await assertFirewallDenied(() =>
+    transport.call(
+      "Runtime.evaluate",
+      { expression: "document.title", returnByValue: true },
+      attached.sessionId,
+    ),
+  );
+
   await assertFirewallDenied(() =>
     transport.call("Network.getAllCookies", {}, attached.sessionId),
   );
@@ -390,7 +414,9 @@ process.on("SIGTERM", () => server.close(() => process.exit(0)));
           ...process.env,
           XDG_RUNTIME_DIR: xdgDir,
           EGO_LINUX_HEADLESS: process.env.CAIRN_E2E_HEADLESS ?? "1",
-          EGO_CHROME_PROXY: "off",
+          ...(process.env.CAIRN_E2E_PROXY
+            ? { EGO_CHROME_PROXY: process.env.CAIRN_E2E_PROXY }
+            : {}),
           CAIRN_BACKEND: "chromium",
           CAIRN_CHROMIUM_BIN: chromiumBin,
         },
