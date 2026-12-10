@@ -2,6 +2,11 @@
   "catalogVersion": "1.0.0",
   "name": "cairn-featured-marketplace",
   "featuredCollection": "cairn-cinema-studio-trio",
+  "backendsRegistry": "./plugins/backends.json",
+  "securityPolicy": {
+    "defaultUpdateTier": "audit-only",
+    "copyleftIsolationRequired": true
+  },
   "description": "Official Cairn Browser featured plugin marketplace catalog pairing the default pre-installed core browser plugin with opt-in 3D and video studio MCP plugins.",
   "plugins": [
     {
@@ -48,11 +53,12 @@
       "distribution": "marketplace_featured",
       "bundledInDeb": false,
       "recommended": true,
-      "description": "Hardened headless Blender MIT bridge, zero-dependency Manifold/BSP CSG CAD, GLB/glTF/STL/OBJ exporter, offline WebGL2 preview studio, and H3 storyboard MCP.",
+      "description": "Hardened headless Blender MIT bridge, zero-dependency Manifold/BSP CSG CAD with optional Sculta (formerly Forma) CLI fallback, GLB/glTF/STL/OBJ exporter, offline WebGL2 preview studio, and H3 storyboard MCP.",
       "installCommand": "node plugins/cairn-3d-studio/bin/cairn-3d-studio.mjs mcp --export-root ./exports",
       "prerequisites": [
         "Node.js >=20 (Node.js >=22 recommended for @cairn/3d-studio engine)",
         "Blender >=3.0 (required for headless Blender bridge tools)",
+        "Sculta (formerly Forma) CLI >=0.1.0 (optional, process-isolated external CSG backend)",
         "sfumato tela 0.5.16 + 10GB GPU (optional, for local H3 storyboard rendering)"
       ],
       "mcpTools": [

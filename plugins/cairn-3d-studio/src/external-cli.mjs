@@ -3,9 +3,21 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
+
+export const DEFAULT_BACKENDS_REGISTRY_PATH = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../backends.json",
+);
+const COPYLEFT_SPDX_RE =
+  /\b(?:GPL|AGPL|LGPL|SSPL|CC-BY-SA)(?:-[A-Za-z0-9.+-]+)?\b/i;
+const SAFE_COPYLEFT_ISOLATION_MODES = new Set([
+  "process-isolated-cli",
+  "mcp-stdio",
+]);
 
 export const DEFAULT_CLI_TIMEOUT_MS = 30_000;
 export const DEFAULT_MAX_BUFFER = 2 * 1024 * 1024;
@@ -114,29 +126,108 @@ function findOnPath(binName, pathEnv) {
   return null;
 }
 
-function resolveBinary(envVarName, fallbackNames, env) {
-  const configured = env?.[envVarName];
-  if (typeof configured === "string" && configured.trim()) {
-    const trimmed = configured.trim();
-    if (path.isAbsolute(trimmed) || trimmed.includes(path.sep)) {
-      return isExecutableFile(trimmed)
-        ? { available: true, path: trimmed, source: envVarName }
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+/** Return true if the SPDX expression references a copyleft license family. */
+export function isCopyleftLicense(license) {
+  if (typeof license !== "string") return false;
+  return COPYLEFT_SPDX_RE.test(license.trim());
+}
+
+/**
+ * Validate a declarative backend registry and enforce fail-closed copyleft isolation.
+ * Throws `CAIRN_LICENSE_ISOLATION_VIOLATION` if any copyleft backend is not isolated.
+ */
+export function validateBackendRegistry(registry) {
+  if (!isPlainObject(registry) || registry.schemaVersion !== 1 || !isPlainObject(registry.backends)) {
+    const err = new Error("Invalid backends registry: expected schemaVersion 1 and backends object");
+    err.code = "CAIRN_BACKEND_REGISTRY_INVALID";
+    throw err;
+  }
+
+  for (const [id, spec] of Object.entries(registry.backends)) {
+    if (!isPlainObject(spec)) {
+      const err = new Error(`Invalid backend entry '${id}': expected object`);
+      err.code = "CAIRN_BACKEND_REGISTRY_INVALID";
+      throw err;
+    }
+    if (typeof spec.license !== "string" || !spec.license.trim()) {
+      const err = new Error(`Backend '${id}' missing SPDX license`);
+      err.code = "CAIRN_BACKEND_REGISTRY_INVALID";
+      throw err;
+    }
+    if (typeof spec.isolationMode !== "string" || !spec.isolationMode.trim()) {
+      const err = new Error(`Backend '${id}' missing isolationMode`);
+      err.code = "CAIRN_BACKEND_REGISTRY_INVALID";
+      throw err;
+    }
+    if (
+      isCopyleftLicense(spec.license) &&
+      !SAFE_COPYLEFT_ISOLATION_MODES.has(spec.isolationMode)
+    ) {
+      const err = new Error(
+        `Copyleft backend '${id}' (${spec.license}) violates isolation invariant with mode '${spec.isolationMode}'`,
+      );
+      err.code = "CAIRN_LICENSE_ISOLATION_VIOLATION";
+      throw err;
+    }
+    for (const arrayField of ["aliases", "legacyEnvVars", "versionArgs", "iocDenylist"]) {
+      if (
+        spec[arrayField] !== undefined &&
+        (!Array.isArray(spec[arrayField]) ||
+          !spec[arrayField].every((v) => typeof v === "string"))
+      ) {
+        const err = new Error(`Backend '${id}' field '${arrayField}' must be a string array`);
+        err.code = "CAIRN_BACKEND_REGISTRY_INVALID";
+        throw err;
+      }
+    }
+    if (spec.envVar !== undefined && typeof spec.envVar !== "string") {
+      const err = new Error(`Backend '${id}' field 'envVar' must be a string`);
+      err.code = "CAIRN_BACKEND_REGISTRY_INVALID";
+      throw err;
+    }
+  }
+
+  return registry;
+}
+
+/** Load and validate the declarative backends registry JSON synchronously. */
+export function loadBackendRegistry(registryPath = DEFAULT_BACKENDS_REGISTRY_PATH) {
+  const raw = fs.readFileSync(registryPath, "utf8");
+  const parsed = JSON.parse(raw);
+  return validateBackendRegistry(parsed);
+}
+
+function resolveBinary(envVars, fallbackNames, env) {
+  const vars = Array.isArray(envVars) ? envVars : [envVars];
+  for (const envVarName of vars) {
+    if (!envVarName) continue;
+    const configured = env?.[envVarName];
+    if (typeof configured === "string" && configured.trim()) {
+      const trimmed = configured.trim();
+      if (path.isAbsolute(trimmed) || trimmed.includes(path.sep)) {
+        return isExecutableFile(trimmed)
+          ? { available: true, path: trimmed, source: envVarName }
+          : {
+              available: false,
+              path: null,
+              source: envVarName,
+              reason: "configured binary not executable",
+            };
+      }
+      const found = findOnPath(trimmed, env?.PATH);
+      return found
+        ? { available: true, path: found, source: envVarName }
         : {
             available: false,
             path: null,
             source: envVarName,
-            reason: "configured binary not executable",
+            reason: "configured binary not found on PATH",
           };
     }
-    const found = findOnPath(trimmed, env.PATH);
-    return found
-      ? { available: true, path: found, source: envVarName }
-      : {
-          available: false,
-          path: null,
-          source: envVarName,
-          reason: "configured binary not found on PATH",
-        };
   }
   for (const name of fallbackNames) {
     const found = findOnPath(name, env?.PATH);
@@ -146,27 +237,51 @@ function resolveBinary(envVarName, fallbackNames, env) {
 }
 
 /**
- * Probe optional Forma / Blender binaries without invoking a shell.
+ * Probe optional external backend CLIs declared in `plugins/backends.json` without invoking a shell.
  */
 export async function probeBackends({
   env = process.env,
   verifyVersion = false,
+  registryPath = DEFAULT_BACKENDS_REGISTRY_PATH,
 } = {}) {
-  const forma = resolveBinary(
-    "CAIRN_3D_FORMA_BIN",
-    ["forma", "forma-cli"],
-    env,
-  );
-  const blender = resolveBinary("CAIRN_3D_BLENDER_BIN", ["blender"], env);
+  const registry = loadBackendRegistry(registryPath);
+  const backends = {
+    "builtin-csg": {
+      available: true,
+      kind: "builtin",
+      engine: "pure-js-bsp-v1",
+    },
+  };
+
+  for (const [id, spec] of Object.entries(registry.backends)) {
+    const envVars = [spec.envVar, ...(spec.legacyEnvVars ?? [])].filter(Boolean);
+    const aliases =
+      Array.isArray(spec.aliases) && spec.aliases.length > 0
+        ? spec.aliases
+        : [id];
+    const resolved = resolveBinary(envVars, aliases, env);
+    backends[id] = {
+      ...resolved,
+      license: spec.license,
+      isolationMode: spec.isolationMode,
+      managementScope: spec.managementScope ?? "user-managed",
+    };
+  }
 
   if (verifyVersion) {
     const minimalEnv = buildMinimalEnv(env);
-    for (const entry of [forma, blender]) {
-      if (!entry.available || !entry.path) continue;
+    for (const [id, spec] of Object.entries(registry.backends)) {
+      const entry = backends[id];
+      if (!entry?.available || !entry.path) continue;
+      const versionArgs =
+        Array.isArray(spec.versionArgs) && spec.versionArgs.length > 0
+          ? spec.versionArgs
+          : ["--version"];
+      const probeEnv = id === "tela" ? buildTelaMinimalEnv(env) : minimalEnv;
       try {
-        const { stdout } = await execFileAsync(entry.path, ["--version"], {
+        const { stdout } = await execFileAsync(entry.path, versionArgs, {
           shell: false,
-          env: minimalEnv,
+          env: probeEnv,
           timeout: 5_000,
           maxBuffer: 64 * 1024,
         });
@@ -181,24 +296,23 @@ export async function probeBackends({
     }
   }
 
+  if (backends.sculta) {
+    backends.forma = {
+      ...backends.sculta,
+      aliasOf: "sculta",
+    };
+  }
+
   return {
     activeDefault: "builtin-csg",
-    backends: {
-      "builtin-csg": {
-        available: true,
-        kind: "builtin",
-        engine: "pure-js-bsp-v1",
-      },
-      forma,
-      blender,
-    },
+    backends,
   };
 }
 
 /**
- * Run an optional external backend (`forma` or `blender`) via `execFile` (`shell: false`),
- * automatically falling back to `builtin-csg` when unavailable or on execution failure
- * unless `failClosed` is enabled or a blocked Blender arbitrary-script flag is supplied.
+ * Run an optional external backend (`sculta`, legacy `forma` alias, `blender`, `tela`, `hyperframes`, `ffmpeg`)
+ * via `execFile` (`shell: false`), automatically falling back to `builtin-csg` when unavailable or on
+ * execution failure unless `failClosed` is enabled or a blocked Blender arbitrary-script flag is supplied.
  */
 export async function runExternalBackend({
   backend = "builtin-csg",
@@ -210,21 +324,27 @@ export async function runExternalBackend({
   failClosed = false,
   internalBridgeToken = undefined,
   execFileImpl = undefined,
+  registryPath = DEFAULT_BACKENDS_REGISTRY_PATH,
 } = {}) {
-  const runFallback = async (reason) => {
+  const runFallback = async (reason, extra = {}) => {
     const value = typeof fallback === "function" ? await fallback() : undefined;
     return {
       backendUsed: "builtin-csg",
       fallback: backend !== "builtin-csg",
       reason,
       result: value,
+      ...extra,
     };
   };
 
   if (backend === "builtin-csg") {
     return runFallback("builtin requested");
   }
-  if (backend !== "forma" && backend !== "blender") {
+
+  const registry = loadBackendRegistry(registryPath);
+  const resolvedBackend = backend === "forma" ? "sculta" : backend;
+
+  if (!Object.hasOwn(registry.backends, resolvedBackend)) {
     if (failClosed) {
       const err = new RangeError(`Unsupported backend: ${backend}`);
       err.code = "CAIRN_EXTERNAL_BACKEND_UNSUPPORTED";
@@ -237,7 +357,7 @@ export async function runExternalBackend({
   }
 
   if (
-    backend === "blender" &&
+    resolvedBackend === "blender" &&
     isArbitraryScriptDisabled(env) &&
     internalBridgeToken !== INTERNAL_BLENDER_BRIDGE_TOKEN
   ) {
@@ -252,39 +372,46 @@ export async function runExternalBackend({
     }
   }
 
-  const probe = await probeBackends({ env });
-  const target = probe.backends[backend];
+  const probe = await probeBackends({ env, registryPath });
+  const target = probe.backends[resolvedBackend];
   if (!target?.available || !target.path) {
-    const reason = target?.reason ?? `${backend} binary unavailable`;
+    const reason = target?.reason ?? `${resolvedBackend} binary unavailable`;
     if (failClosed) {
       const err = new Error(reason);
       err.code = "CAIRN_EXTERNAL_BACKEND_UNAVAILABLE";
       throw err;
     }
-    return runFallback(reason);
+    return runFallback(reason, { resolvedBackend });
   }
 
   const runExec = execFileImpl ?? execFileAsync;
+  const childEnv =
+    resolvedBackend === "tela" ? buildTelaMinimalEnv(env) : buildMinimalEnv(env);
   try {
     const { stdout, stderr } = await runExec(target.path, args, {
       shell: false,
-      env: buildMinimalEnv(env),
+      env: childEnv,
       timeout: timeoutMs,
       maxBuffer,
     });
     return {
       backendUsed: backend,
+      resolvedBackend,
       fallback: false,
       stdout,
       stderr,
     };
   } catch (err) {
     if (failClosed) {
-      const wrapped = new Error(err?.message ?? `${backend} execution failed`);
+      const wrapped = new Error(
+        err?.message ?? `${resolvedBackend} execution failed`,
+      );
       wrapped.code = "CAIRN_EXTERNAL_BACKEND_FAILED";
       wrapped.cause = err;
       throw wrapped;
     }
-    return runFallback(err?.message ?? `${backend} execution failed`);
+    return runFallback(err?.message ?? `${resolvedBackend} execution failed`, {
+      resolvedBackend,
+    });
   }
 }
