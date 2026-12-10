@@ -7,6 +7,23 @@ Cairn releases follow SemVer (`1.0.0+`; previously `0.N.M`). The harness API and
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
+## [2.5.0] - 2026-12-10
+
+Cumulative runtime, desktop shell, skill-governance, supply-chain, and 3D toolchain release spanning v2.2.0 through v2.5.0 (`docs/rfc-v2.2-3d-repro-toolchain-recorder.md` through `docs/rfc-v2.5-trusted-chrome-space.md`; runtime `dependencies` remain strictly `1`: `acorn` in `package/cairn`, `0` in `package/cairn-shell`, `0` in `plugins/cairn-3d-studio`).
+
+- **Trusted Chrome Space, Official `DevToolsActivePort` Bridge & Dual-Lock Firewall (`v2.5.0`, `docs/rfc-v2.5-trusted-chrome-space.md`)**:
+  - Added `TrustedChromeBridge` (`package/cairn/src/linux/`) reading `DevToolsActivePort` over `ws://127.0.0.1` for official Google Chrome sessions and cleaned `launcher.ts` defaults so system Chrome launches without login-polluting flags or disabled sign-in preferences.
+  - Added the Trusted Chrome Handoff Bar, omnibox focus/sync fix, opt-in Google auth router, and Dual-Lock Firewall controls in `package/cairn-shell`.
+- **Autonomous Supply-Chain Governor & RFC 8252 Auth Handoff (`v2.4.0`, `docs/rfc-v2.4-autonomous-supply-chain-governor.md`)**:
+  - Added `package/cairn/src/supply-chain/` fail-closed security auditor, SHA-256 lockfile verification, staged quarantine-before-swap auto-updater, CLI subcommands, and offline MCP tools.
+  - Added declarative external backend registry (`plugins/backends.json`) with Sculta/Forma alias discovery and license isolation in `plugins/cairn-3d-studio`, plus RFC 8252 un-instrumented system-browser auth handoff with SPA/env isolation in `cairn-shell`.
+- **Unified 5-Layer Skill Governor & Camera Craft (`v2.3.0`, `docs/rfc-v2.3-skill-governor-and-camera-craft.md`)**:
+  - Added `package/cairn/src/skill-governor/` with 5-layer skill registry, conflict auditor, progressive disclosure compiler, CLI, and MCP integration.
+  - Bundled `cairn-camera-craft` skill and added `camera_craft_get_playbook` / `camera_craft_validate_plan` MCP tools (`6 -> 8` tools) in `plugins/cairn-video-studio`.
+- **3D Repro Toolchain & Fight Director v2 (`v2.2.0`, `docs/rfc-v2.2-3d-repro-toolchain-recorder.md`)**:
+  - Added declarative `blender_build_assembly` (`14 -> 15` tools in `plugins/cairn-3d-studio`), upgraded `cairn://3d` with 50/50 split arena, binary GLB 2.0 rig loader, `qaAudit`, and `studioRecorder`, expanded `threejs_devtools` CDP MCP with `qa_audit` / `studio_action` / `record_video`, and upgraded `cairn-fight-director` to v2.0.0 with featured cinema marketplace catalog.
+- **Full-Stack `2.5.0` Lockstep**: Synchronized `package/cairn`, `package/cairn/src/version.ts`, `package/cairn/assets/home.html`, `docs/assets/*.svg`, `docs/rfc-v2.5-trusted-chrome-space.md`, and multilingual `README*.md` (`0` emojis).
+
 ## [2.1.0] - 2026-12-08
 
 Deterministic 3D and browser productivity toolchain release (`docs/rfc-v2.1-threejs-cdp-mcp-blender-bridge.md`): native CDP `threejs_devtools` MCP inspection and live editing (`17 -> 18` tools), offline zero-CDN `cairn://3d` WebGL2 PBR 3D Studio tab + AI Cockpit launcher, 13 curated Three.js r186 skills + `cairn-3d-toolchain`, clean-room MIT process-isolated Blender bridge (`7 -> 14` tools) with 8-IOC StealC v2 supply-chain guard, and `CausalPlaybookStoreV2` blind-audit hardening (runtime `dependencies` remain strictly `1`: `acorn` in `package/cairn`, `0` in `package/cairn-shell`, `0` in `plugins/cairn-3d-studio`).

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/cairn-hero-architecture.svg" alt="Cairn v2.1.0 Architecture" width="100%" />
+<img src="docs/assets/cairn-hero-architecture.svg" alt="Cairn v2.5.0 Architecture" width="100%" />
 
 # Cairn
 
@@ -8,7 +8,7 @@
 
 Cairn объединяет движки без Chrome (`FastHttpDomEngine`) и изолированные SPA-ядра (`WorkerSpaEngine`: `process` / опциональный `thread`) с нативной оболочкой `cairn-shell` на базе Castlabs Electron, постоянным Chrome/CDP, `RemoteCdp`, `FirefoxBiDi` и внешними процессами `ExternalProc` — предоставляя эластичную изоляцию `Profile × Space`, инкрементальные `diff`-снимки, спекулятивный CoW `fork()` с `HostWriteBarrier`, самовосстанавливающиеся причинные плейбуки (`CausalPlaybookStoreV2`), контур автоматизации (`record`/`schedule`/`teleport`/`archive`/`export`), офлайн-студию `cairn://3d` и MCP-сервер с 18 инструментами включая `threejs_devtools` при строго **1 runtime-зависимости (`acorn`)**.
 
-[![Version v2.1.0](https://img.shields.io/badge/version-v2.1.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
+[![Version v2.5.0](https://img.shields.io/badge/version-v2.5.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
 [![Matrix 5/5 4B | 6/6 Covert](https://img.shields.io/badge/matrix_bench-5%2F5_4B_%7C_6%2F6_Covert-34D399?style=flat-square&labelColor=0B0F19)](#подтверждённые-бенчмарки-и-e2e-аудит-внешних-клиентов-cli)
 [![MCP 18 Tools](https://img.shields.io/badge/MCP-18_Tools-38BDF8?style=flat-square&labelColor=0B0F19)](docs/mcp.md)
 [![Runtime Deps: 1 (acorn)](https://img.shields.io/badge/runtime_deps-1_(acorn)-2DD4BF?style=flat-square&labelColor=0B0F19)](package/cairn/package.json)
@@ -27,7 +27,7 @@ Cairn объединяет движки без Chrome (`FastHttpDomEngine`) и �
   <b>Русский</b>
 </p>
 
-[Почему Cairn](#почему-нативный-cdpdom--agent-os-быстрее-computer-use) · [Архитектура и новинки `v2.1.0`](#4-уровневая-гибридная-архитектура-и-ключевые-улучшения-v210) · [Бенчмарки и Table 5](#подтверждённые-бенчмарки-и-e2e-аудит-внешних-клиентов-cli) · [Установка и запуск](#установка-и-использование-в-linux) · [Безопасность](#безопасность-ноль-телеметрии-и-совместимость)
+[Почему Cairn](#почему-нативный-cdpdom--agent-os-быстрее-computer-use) · [Архитектура и новинки `v2.5.0`](#4-уровневая-гибридная-архитектура-и-ключевые-улучшения-v250) · [Бенчмарки и Table 5](#подтверждённые-бенчмарки-и-e2e-аудит-внешних-клиентов-cli) · [Установка и запуск](#установка-и-использование-в-linux) · [Безопасность](#безопасность-ноль-телеметрии-и-совместимость)
 
 </div>
 
@@ -50,7 +50,7 @@ Cairn объединяет движки без Chrome (`FastHttpDomEngine`) и �
 
 ---
 
-## 4-уровневая гибридная архитектура и ключевые улучшения `v2.1.0`
+## 4-уровневая гибридная архитектура и ключевые улучшения `v2.5.0`
 
 `HybridEngineRouter` направляет каждый переход к самому лёгкому движку и при необходимости повышает уровень с сохранением состояния через `PortableSessionBundle` (`HttpOnly`-куки, `localStorage`/`sessionStorage`, DOM-черновик и манифест `TaintBit`):
 
@@ -61,12 +61,21 @@ Cairn объединяет движки без Chrome (`FastHttpDomEngine`) и �
 | **Уровень 2 Нативный** (`cairn-shell` / `ChromeCdpEngine` / `RemoteCdpEngine` / `FirefoxBiDiEngine`) | `cairn-shell`, `chrome-cdp`, `remote-cdp`, `firefox-bidi` | Нативная оболочка **`cairn-shell`** на базе Castlabs Electron, постоянный Linux Chrome через `--remote-debugging-pipe` (без TCP-порта), беззависимый RFC 6455 WebSocket (`remote-cdp`) и `FirefoxBiDiEngine` (Firefox `136+`) с изоляцией `storageKey`. | WebGL, сложные редакторы, OOPIF, скриншоты, авторизация или эскалация после `empty_dom`. |
 | **Уровень 2 IPC** (`ExternalProcEngine`) | `external-proc` | Внешний протокол NDJSON `cairn-ext-v1` через `stdio` или Unix-сокет с очищенным окружением и watchdog. | Изоляция сторонних движков и лицензионный барьер. |
 
-### Ключевые новинки `v2.1.0`
+### Ключевые новинки `v2.5.0` (`v2.2.0`–`v2.5.0`)
+
+- **Trusted Chrome Space, мост `DevToolsActivePort` и Dual-Lock Firewall (`v2.5.0`)**: `TrustedChromeBridge` через `ws://127.0.0.1`, чистый запуск системного Chrome без флагов и настроек, блокирующих вход, Trusted Chrome Handoff Bar, исправление синхронизации омнибокса и опциональный Google-маршрутизатор в `cairn-shell`.
+- **Автономный Supply-Chain Governor (`v2.4.0`) и 5-уровневый Skill Governor (`v2.3.0`)**: аудит fail-closed (`src/supply-chain/`), lockfile SHA-256, поэтапное автообновление с карантином, декларативный реестр `plugins/backends.json`, `src/skill-governor/`, `cairn-camera-craft` (`plugins/cairn-video-studio` `6 -> 8` инструментов) и неинструментированный handoff RFC 8252.
+- **Воспроизводимый 3D-инструментарий и Fight Director v2 (`v2.2.0`)**: декларативный `blender_build_assembly` (`14 -> 15` инструментов), разделённая арена 50/50 в `cairn://3d` с бинарным загрузчиком GLB 2.0 и `studioRecorder`, действия `qa_audit` / `studio_action` / `record_video` в `threejs_devtools`, и `cairn-fight-director` v2.0.0 (`1` зависимость времени выполнения: `acorn`).
+
+<details>
+<summary><strong>Предыдущий релиз <code>v2.1.0</code> (<code>threejs_devtools</code>, офлайн-студия <code>cairn://3d</code>, навыки Three.js и мост Blender)</strong></summary>
 
 - **Нативный CDP MCP-инструмент `threejs_devtools` (17 -> 18 инструментов)**: 7 структурированных действий (`detect`, `inspect`, `material_patch`, `light_tune`, `camera_pose`, `perf_stats`, `capture_frame`) для инспекции и настройки сцен Three.js, React Three Fiber, WebGL и WebGPU по CDP (лимит JSON `128 KB`, fail-closed блокировка `EGO_POLICY_DENIED` для мутаций при `CAIRN_MCP_READONLY=1`).
 - **Офлайн-вкладка 3D-студии WebGL2 PBR `cairn://3d` без CDN**: изолированная вкладка в `cairn-shell` без привилегий `preload-ui.cjs` и `UI_IPC`, с контрактом `window.__cairnThreeDevTools` v1, рендерингом по требованию (`idleDrawDelta === 0`), экспортом `GLB`/`OBJ`/`STL` и кнопкой быстрого запуска в AI Cockpit.
 - **13 отобранных навыков Three.js r186 + `cairn-3d-toolchain`**: полное покрытие WebGL и WebGPU/TSL (`threejs-animation` .. `threejs-textures`) и единый рабочий процесс `cairn-3d-toolchain`, поставляемые во всех хостах плагинов.
 - **Clean-room MIT мост Blender с изоляцией процессов (`plugins/cairn-3d-studio`, `7 -> 14` типизированных инструментов)**: добавляет 7 типизированных инструментов (`blender_probe`, `blender_scene_info`, `blender_create_primitive`, `blender_transform`, `blender_assign_pbr`, `blender_export_glb`, `blender_render_preview`), предохранитель `CAIRN_BLENDER_DISABLE_ARBITRARY_SCRIPT=1` (fail-closed по умолчанию) и защиту цепочки поставок от 8 IOC StealC v2 (`CAIRN_BLENDER_IOC_BLOCKED`).
+
+</details>
 
 <details>
 <summary><strong>Консолидированная база <code>v1.3.0</code>–<code>v2.0.0</code></strong></summary>
@@ -117,18 +126,18 @@ Cairn объединяет движки без Chrome (`FastHttpDomEngine`) и �
 - **Node.js**: **`>= 22`** для сборки из исходников и тестов (`.deb`-пакет включает встроенный runtime Node 22 и нативную оболочку `cairn-shell` на Castlabs Electron).
 - **Браузер**: Chrome или Chromium **`140–170`** (опционально `CAIRN_CHROME_BIN`); опционально Firefox `136+` для `FirefoxBiDiEngine`.
 
-### 1. Установка из релиза `v2.1.0` (`.deb` / `.zip` в `tomato991/cairn-browser`) или из исходников
+### 1. Установка из релиза `v2.5.0` (`.deb` / `.zip` в `tomato991/cairn-browser`) или из исходников
 
-Скачайте `cairn_2.1.0_amd64.deb`, автономный архив `cairn-v2.1.0.zip` или опциональный `cairn-ego-compat_2.1.0_amd64.deb` со страницы релиза `v2.1.0` репозитория `tomato991/cairn-browser`, проверьте `SHA256SUMS` и установите:
+Скачайте `cairn_2.5.0_amd64.deb`, автономный архив `cairn-v2.5.0.zip` или опциональный `cairn-ego-compat_2.5.0_amd64.deb` со страницы релиза `v2.5.0` репозитория `tomato991/cairn-browser`, проверьте `SHA256SUMS` и установите:
 
 ```bash
-curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.1.0/cairn_2.1.0_amd64.deb
-curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.1.0/SHA256SUMS
+curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.5.0/cairn_2.5.0_amd64.deb
+curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.5.0/SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
-sudo dpkg -i cairn_2.1.0_amd64.deb
-sudo dpkg -i cairn-ego-compat_2.1.0_amd64.deb   # опциональный shim для ego-browser
+sudo dpkg -i cairn_2.5.0_amd64.deb
+sudo dpkg -i cairn-ego-compat_2.5.0_amd64.deb   # опциональный shim для ego-browser
 # Или скачайте переносимый архив:
-# curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.1.0/cairn-v2.1.0.zip
+# curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.5.0/cairn-v2.5.0.zip
 cairn doctor --json
 ```
 
@@ -136,7 +145,7 @@ cairn doctor --json
 
 ```bash
 sh skills/ego-browser/scripts/install-linux.sh
-CAIRN_DEB_VERSION=2.1.0 sh skills/ego-browser/scripts/build-deb.sh
+CAIRN_DEB_VERSION=2.5.0 sh skills/ego-browser/scripts/build-deb.sh
 cairn doctor
 ```
 

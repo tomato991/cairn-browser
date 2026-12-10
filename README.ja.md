@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/cairn-hero-architecture.svg" alt="Cairn v2.1.0 Architecture" width="100%" />
+<img src="docs/assets/cairn-hero-architecture.svg" alt="Cairn v2.5.0 Architecture" width="100%" />
 
 # Cairn
 
@@ -8,7 +8,7 @@
 
 Cairn は、Chrome 不要の HTTP/DOM カーネル（`FastHttpDomEngine`）と隔離された Worker-SPA カーネル（`WorkerSpaEngine`: `process` / オプトイン `thread`）を、Castlabs Electron ベースのネイティブ `cairn-shell`、永続 Chrome/CDP、`RemoteCdp`、`FirefoxBiDi`、外部プロセス `ExternalProc` と統合します。`Profile × Space` 弾性分離、増分 `diff` スナップショット、`HostWriteBarrier` 付き CoW `fork()` 投機実行、自己修復型因果プレイブック（`CausalPlaybookStoreV2`）、ワークフロー基盤（`record`/`schedule`/`teleport`/`archive`/`export`）、オフライン `cairn://3d` スタジオ、および `threejs_devtools` を含む 18 ツールの MCP サーバーを、厳密に **1 つの実行時依存関係（`acorn`）** で提供します。
 
-[![Version v2.1.0](https://img.shields.io/badge/version-v2.1.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
+[![Version v2.5.0](https://img.shields.io/badge/version-v2.5.0-64D2FF?style=flat-square&labelColor=0B0F19)](CHANGELOG.md)
 [![Matrix 5/5 4B | 6/6 Covert](https://img.shields.io/badge/matrix_bench-5%2F5_4B_%7C_6%2F6_Covert-34D399?style=flat-square&labelColor=0B0F19)](#検証済みベンチマークと外部エージェント-cli-e2e-監査)
 [![MCP 18 Tools](https://img.shields.io/badge/MCP-18_Tools-38BDF8?style=flat-square&labelColor=0B0F19)](docs/mcp.md)
 [![Runtime Deps: 1 (acorn)](https://img.shields.io/badge/runtime_deps-1_(acorn)-2DD4BF?style=flat-square&labelColor=0B0F19)](package/cairn/package.json)
@@ -27,7 +27,7 @@ Cairn は、Chrome 不要の HTTP/DOM カーネル（`FastHttpDomEngine`）と�
   <a href="README.ru.md">Русский</a>
 </p>
 
-[なぜ Cairn か](#なぜネイティブ-cdpdom--agent-os-がスクリーンショット型-computer-use-に勝るのか) · [ハイブリッド構造と v2.1.0 新機能](#4-層ハイブリッドアーキテクチャと-v210-の主な新機能) · [ベンチマーク ＆ Table 5](#検証済みベンチマークと外部エージェント-cli-e2e-監査) · [導入と使い方](#linux-へのインストールと使い方) · [セキュリティ](#セキュリティゼロテレメトリと互換性)
+[なぜ Cairn か](#なぜネイティブ-cdpdom--agent-os-がスクリーンショット型-computer-use-に勝るのか) · [ハイブリッド構造と v2.5.0 新機能](#4-層ハイブリッドアーキテクチャと-v250-の主な新機能) · [ベンチマーク ＆ Table 5](#検証済みベンチマークと外部エージェント-cli-e2e-監査) · [導入と使い方](#linux-へのインストールと使い方) · [セキュリティ](#セキュリティゼロテレメトリと互換性)
 
 </div>
 
@@ -50,7 +50,7 @@ Cairn は、Chrome 不要の HTTP/DOM カーネル（`FastHttpDomEngine`）と�
 
 ---
 
-## 4 層ハイブリッドアーキテクチャと `v2.1.0` の主な新機能
+## 4 層ハイブリッドアーキテクチャと `v2.5.0` の主な新機能
 
 `HybridEngineRouter` は各ナビゲーションに最適な軽量カーネルを選び、必要に応じて `PortableSessionBundle`（`HttpOnly` Cookie、`localStorage`/`sessionStorage`、DOM 下書き、`TaintBit` マニフェスト）で状態を保ったまま上位エンジンへ昇格します。
 
@@ -61,12 +61,21 @@ Cairn は、Chrome 不要の HTTP/DOM カーネル（`FastHttpDomEngine`）と�
 | **Tier-2 ネイティブ** (`cairn-shell` / `ChromeCdpEngine` / `RemoteCdpEngine` / `FirefoxBiDiEngine`) | `cairn-shell`, `chrome-cdp`, `remote-cdp`, `firefox-bidi` | Castlabs Electron ネイティブ **`cairn-shell`**、および `--remote-debugging-pipe` による永続 Linux Chrome（TCP ポート不要）、依存ゼロの RFC 6455 WebSocket クライアント（`remote-cdp`）、`storageKey` 分離を備えた `FirefoxBiDiEngine`（Firefox `136+`）。 | WebGL、リッチエディタ、OOPIF、認証フロー、空 DOM 昇格時。 |
 | **Tier-2 IPC** (`ExternalProcEngine`) | `external-proc` | `stdio` または Unix ドメインソケット上の外部プロセス `cairn-ext-v1` NDJSON プロトコル（サニタイズ済み環境と watchdog 付き）。 | 外部エンジンの分離とライセンス境界の維持。 |
 
-### `v2.1.0` の主な新機能
+### `v2.5.0` の主な新機能（`v2.2.0`–`v2.5.0`）
+
+- **Trusted Chrome Space、公式 `DevToolsActivePort` ブリッジ ＆ Dual-Lock ファイアウォール（`v2.5.0`）**: `ws://127.0.0.1` 上の `TrustedChromeBridge`、サインインを阻害するフラグや設定を排除したクリーンなシステム Chrome 起動、`cairn-shell` の Trusted Chrome Handoff Bar・オムニボックス同期修正・オプトイン Google 認証ルーターを追加しました。
+- **自律型サプライチェーンガバナー（`v2.4.0`）＆ 5 層スキルガバナー（`v2.3.0`）**: フェイルクローズ型セキュリティ監査（`src/supply-chain/`）、SHA-256 ロックファイル、段階的自動更新、宣言的バックエンド登録 `plugins/backends.json`、`src/skill-governor/`、`cairn-camera-craft`（`plugins/cairn-video-studio` `6 -> 8` ツール）、および非計測 RFC 8252 認証ハンドオフを実装しました。
+- **再現可能 3D ツールチェーン ＆ Fight Director v2（`v2.2.0`）**: 宣言的 `blender_build_assembly`（`14 -> 15` ツール）、`cairn://3d` 50/50 スプリットアリーナ・バイナリ GLB 2.0 ローダー・`studioRecorder`、`threejs_devtools`（`qa_audit` / `studio_action` / `record_video`）、および `cairn-fight-director` v2.0.0 を追加しました（ランタイム依存は `acorn` のみ `1` 個を維持）。
+
+<details>
+<summary><strong>前マイルストーン <code>v2.1.0</code>（CDP <code>threejs_devtools</code>、オフライン <code>cairn://3d</code> スタジオ、Three.js スキル ＆ Blender ブリッジ）</strong></summary>
 
 - **ネイティブ CDP `threejs_devtools` MCP ツール（17 -> 18 ツール）**: `detect`、`inspect`、`material_patch`、`light_tune`、`camera_pose`、`perf_stats`、`capture_frame` の 7 構造化アクションで Three.js / R3F / WebGL / WebGPU シーンを CDP 経由で直接検査・編集します（JSON 上限 `128 KB`、`CAIRN_MCP_READONLY=1` 時は変更系アクションを `EGO_POLICY_DENIED` でフェイルクローズ遮断）。
 - **オフライン・ゼロ CDN `cairn://3d` WebGL2 PBR 3D スタジオタブ**: `cairn-shell` 内でサンドボックス化されたタブとして動作し、`window.__cairnThreeDevTools` v1 契約、需要駆動描画（`idleDrawDelta === 0`）、GLB / OBJ / STL エクスポート、および AI Cockpit からのワンクリック起動ボタンを提供します（`preload-ui.cjs` / `UI_IPC` 特権ゼロ）。
 - **13 種の精選 Three.js r186 スキル + `cairn-3d-toolchain`**: WebGL と WebGPU/TSL を網羅する 13 個の `threejs-*` スキルおよび統合ワークフロー `cairn-3d-toolchain` を全プラグインホストへ同梱配布します。
 - **クリーンルーム MIT プロセス分離 Blender ブリッジ（`plugins/cairn-3d-studio`、`7 -> 14` 型付きツール）**: `blender_probe`、`blender_scene_info`、`blender_create_primitive`、`blender_transform`、`blender_assign_pbr`、`blender_export_glb`、`blender_render_preview` を追加。`CAIRN_BLENDER_DISABLE_ARBITRARY_SCRIPT=1` のデフォルト・フェイルクローズキルスイッチ、最小環境分離サブプロセス、および 8-IOC StealC v2 サプライチェーン防御（`CAIRN_BLENDER_IOC_BLOCKED`）で保護されます。
+
+</details>
 
 <details>
 <summary><strong>前バージョン <code>v2.0.0</code>・<code>v1.9.0</code> の主な変更点（AI Cockpit、<code>@cairn/3d-studio</code>、ホットパス高速化）</strong></summary>
@@ -120,15 +129,15 @@ Cairn は、Chrome 不要の HTTP/DOM カーネル（`FastHttpDomEngine`）と�
 
 ### 1. `.deb` / `.zip` リリース（`tomato991/cairn-browser`）またはソースから導入
 
-`tomato991/cairn-browser` の Releases（`v2.1.0`）から `cairn_2.1.0_amd64.deb`（任意で `cairn-ego-compat_2.1.0_amd64.deb`）または `cairn-v2.1.0.zip` を取得し、`SHA256SUMS` で検証後にインストールします（`@cairn/3d-studio` は `plugins/cairn-3d-studio` の独立プラグインであり、`.deb` には含まれません）：
+`tomato991/cairn-browser` の Releases（`v2.5.0`）から `cairn_2.5.0_amd64.deb`（任意で `cairn-ego-compat_2.5.0_amd64.deb`）または `cairn-v2.5.0.zip` を取得し、`SHA256SUMS` で検証後にインストールします（`@cairn/3d-studio` は `plugins/cairn-3d-studio` の独立プラグインであり、`.deb` には含まれません）：
 
 ```bash
-curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.1.0/cairn_2.1.0_amd64.deb
-curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.1.0/cairn-v2.1.0.zip
-curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.1.0/SHA256SUMS
+curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.5.0/cairn_2.5.0_amd64.deb
+curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.5.0/cairn-v2.5.0.zip
+curl -fsSLO https://github.com/tomato991/cairn-browser/releases/download/v2.5.0/SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
-sudo dpkg -i cairn_2.1.0_amd64.deb
-sudo dpkg -i cairn-ego-compat_2.1.0_amd64.deb   # ego-browser 互換エイリアス（任意）
+sudo dpkg -i cairn_2.5.0_amd64.deb
+sudo dpkg -i cairn-ego-compat_2.5.0_amd64.deb   # ego-browser 互換エイリアス（任意）
 cairn doctor --json
 ```
 
@@ -136,7 +145,7 @@ cairn doctor --json
 
 ```bash
 sh skills/ego-browser/scripts/install-linux.sh
-CAIRN_DEB_VERSION=2.1.0 sh skills/ego-browser/scripts/build-deb.sh
+CAIRN_DEB_VERSION=2.5.0 sh skills/ego-browser/scripts/build-deb.sh
 cairn doctor
 ```
 
