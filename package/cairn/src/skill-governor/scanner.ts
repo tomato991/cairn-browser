@@ -4,6 +4,11 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 
+import { auditSkillDirectory } from "../supply-chain/auditor.js";
+import type {
+  SecurityFinding,
+  SupplyChainVerdict,
+} from "../supply-chain/types.js";
 import {
   estimateTokens,
   parseSkillDocument,
@@ -297,6 +302,9 @@ function buildGovernanceMeta(
   const composesWith = asStringList(pick("composes_with", "composesWith"));
   const exclusiveGroup = asString(pick("exclusive_group", "exclusiveGroup"));
   const license = asString(pick("license"));
+  const requiresBackends = asStringList(
+    pick("requires_backends", "requiresBackends") ?? pick("requires-backends"),
+  );
 
   return {
     version,
@@ -311,6 +319,7 @@ function buildGovernanceMeta(
     composesWith,
     ...(exclusiveGroup ? { exclusiveGroup } : {}),
     ...(license ? { license } : {}),
+    ...(requiresBackends.length > 0 ? { requiresBackends } : {}),
   };
 }
 
@@ -413,6 +422,28 @@ export async function scanSkills(
       const estTokens = estimateTokens(rawText);
       const id = `${name}@${sha256.slice(0, 12)}#${recordIdx++}`;
 
+      let securityVerdict: SupplyChainVerdict;
+      let securityFindings: SecurityFinding[];
+      try {
+        const secReport = await auditSkillDirectory(dirPath, name);
+        securityVerdict = secReport.verdict;
+        securityFindings = secReport.findings;
+      } catch (error: unknown) {
+        securityVerdict = "BLOCK";
+        securityFindings = [
+          {
+            code: "SECURITY_AUDIT_ERROR",
+            verdict: "BLOCK",
+            targetKind: "skill",
+            targetId: name,
+            filePath: dirPath,
+            message: error instanceof Error ? error.message : String(error),
+          },
+        ];
+      }
+      const securityBlocked =
+        securityVerdict === "BLOCK" || securityVerdict === "QUARANTINE";
+
       records.push({
         id,
         name,
@@ -429,6 +460,12 @@ export async function scanSkills(
         estTokens,
         parseErrors,
         brokenReferences,
+        ...(meta.requiresBackends
+          ? { requiresBackends: meta.requiresBackends }
+          : {}),
+        securityVerdict,
+        securityFindings,
+        securityBlocked,
       });
     }
   }

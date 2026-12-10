@@ -85,12 +85,12 @@ test("tools are gated until notifications/initialized", async () => {
   assert.deepEqual(frames.at(-1).result, {});
 });
 
-test("tools/list exposes 20 annotated tools", async () => {
+test("tools/list exposes 24 annotated tools", async () => {
   const { frames, send, initialize } = harness();
   await initialize();
   await send({ jsonrpc: "2.0", id: 4, method: "tools/list" });
   const tools = frames.find((frame) => frame.id === 4).result.tools;
-  assert.equal(tools.length, 20);
+  assert.equal(tools.length, 24);
   assert.deepEqual(
     tools.map((tool) => tool.name),
     [
@@ -114,6 +114,10 @@ test("tools/list exposes 20 annotated tools", async () => {
       "threejs_devtools",
       "skills_inspect",
       "skills_policy",
+      "supply_chain_audit",
+      "supply_chain_check_updates",
+      "supply_chain_apply_update",
+      "supply_chain_doctor",
     ],
   );
   for (const tool of tools) {
@@ -125,7 +129,7 @@ test("tools/list exposes 20 annotated tools", async () => {
 });
 
 test("tool schemas stay closed and auth_state is fully specified", () => {
-  assert.equal(TOOLS.length, 20);
+  assert.equal(TOOLS.length, 24);
   for (const tool of TOOLS)
     assert.equal(
       tool.inputSchema.additionalProperties,
@@ -174,6 +178,9 @@ test("read-only and allow-list filters only tighten the surface", () => {
     "diagnose",
     "threejs_devtools",
     "skills_inspect",
+    "supply_chain_audit",
+    "supply_chain_check_updates",
+    "supply_chain_doctor",
   ]);
   const allow = selectTools({ EGO_MCP_TOOLS: "snapshot,act" }).map(
     (tool) => tool.name,

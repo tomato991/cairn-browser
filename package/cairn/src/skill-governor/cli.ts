@@ -193,6 +193,10 @@ export async function runSkillsCli(
         sha256: r.sha256,
         estTokens: r.estTokens,
         dirPath: r.dirPath,
+        securityVerdict: r.securityVerdict ?? "PASS",
+        securityBlocked: Boolean(r.securityBlocked),
+        securityFindingsCount: r.securityFindings?.length ?? 0,
+        ...(r.requiresBackends ? { requiresBackends: r.requiresBackends } : {}),
       }));
 
     if (booleans.has("--json")) {
@@ -212,9 +216,12 @@ export async function runSkillsCli(
       );
     } else {
       for (const item of items) {
+        const secLabel = item.securityBlocked
+          ? `, security=${item.securityVerdict}`
+          : "";
         write(
           stdout,
-          `${item.name} [${item.layer}] v${item.version} (${item.origin}, ${item.status}, ~${item.estTokens} tok)\n`,
+          `${item.name} [${item.layer}] v${item.version} (${item.origin}, ${item.status}${secLabel}, ~${item.estTokens} tok)\n`,
         );
       }
       if (items.length === 0) {
@@ -275,6 +282,7 @@ export async function runSkillsCli(
     const { report } = await auditSkills(records, policy, {
       scannedRoots,
       overlapThreshold,
+      env,
     });
 
     if (booleans.has("--json")) {
@@ -384,8 +392,9 @@ export async function runSkillsCli(
         skills: splitMulti(multi.get("--skill")),
         maxTokens,
         maxTier,
+        env,
       },
-      { overlapThreshold },
+      { overlapThreshold, env },
     );
 
     if (booleans.has("--json")) {
@@ -395,6 +404,18 @@ export async function runSkillsCli(
         stdout,
         `Resolved ${bundle.selected.length} skills (${bundle.budget.usedTokens}/${bundle.budget.maxTokens} tokens, sha=${bundle.bundleSha256.slice(0, 12)})\n`,
       );
+      for (const blocked of bundle.blockedBySecurity) {
+        write(
+          stderr,
+          `[SECURITY GATE] Blocked "${blocked.name}" (${blocked.reason}): ${blocked.findingsSummary.join("; ")}\n`,
+        );
+      }
+      for (const warn of bundle.missingBackends) {
+        write(
+          stderr,
+          `[BACKEND WARNING] Skill "${warn.skill}" requires "${warn.requested}" -> "${warn.resolvedBackend}" (unavailable)\n`,
+        );
+      }
       for (const item of bundle.selected) {
         write(
           stdout,

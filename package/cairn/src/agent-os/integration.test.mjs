@@ -794,7 +794,7 @@ test("Page and TaskSpace wire all 11 Agent-OS methods end-to-end", async () => {
   }
 });
 
-test("McpServer + McpRuntime expose and execute all 20 tools including Agent-OS, threejs_devtools, skills governance, and read-only policy", async () => {
+test("McpServer + McpRuntime expose and execute all 24 tools including Agent-OS, threejs_devtools, skills governance, supply-chain governor, and read-only policy", async () => {
   const rootDir = mkdtempSync(join(tmpdir(), "cairn-mcp-agent-os-"));
   try {
     const calls = [];
@@ -906,7 +906,7 @@ test("McpServer + McpRuntime expose and execute all 20 tools including Agent-OS,
     );
 
     const listRes = await rpc(2, "tools/list", {});
-    assert.equal(listRes.result.tools.length, 20);
+    assert.equal(listRes.result.tools.length, 24);
     assert.equal(
       listRes.result.tools.some((tool) => tool.name === "threejs_devtools"),
       true,

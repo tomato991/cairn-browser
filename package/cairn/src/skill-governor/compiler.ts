@@ -2,12 +2,16 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { auditSkills } from "./detector.js";
+import { checkRequiredBackends } from "./backends.js";
+import { auditSkills, resolveRecordSecurity } from "./detector.js";
 import { estimateTokens, parseSkillDocument } from "./frontmatter.js";
 import { compareRecordsByPrecedence, LAYER_RANK } from "./taxonomy.js";
 import type {
   AuditFinding,
+  BlockedBySecurityItem,
   DisclosureTier,
+  DroppedSkillItem,
+  MissingBackendWarning,
   OmittedSkillItem,
   ResolveBundle,
   ResolveRequest,
@@ -166,6 +170,8 @@ function buildT1Content(record: SkillRecord): string {
 
 export interface CompileResolveOptions {
   overlapThreshold?: number;
+  backendsPath?: string;
+  env?: NodeJS.ProcessEnv;
 }
 
 export async function compileSkillBundle(
@@ -182,12 +188,20 @@ export async function compileSkillBundle(
     request.maxTier && request.maxTier in TIER_ORDER
       ? request.maxTier
       : "T2_full";
+  const backendsPath = options.backendsPath ?? request.backendsPath;
+  const env = options.env ?? request.env ?? process.env;
 
   const { report, precedence } = await auditSkills(records, policy, {
     overlapThreshold: options.overlapThreshold,
+    backendsPath,
+    env,
   });
 
   const omitted: OmittedSkillItem[] = [];
+  const blockedBySecurity: BlockedBySecurityItem[] = [];
+  const dropped: DroppedSkillItem[] = [];
+  const missingBackends: MissingBackendWarning[] = [];
+
   for (const item of precedence.disabled) {
     omitted.push({
       name: item.record.name,
@@ -223,8 +237,41 @@ export async function compileSkillBundle(
     conflictExcluded.add(loser);
   }
 
+  // Pre-injection security gate: NEVER inject BLOCK/QUARANTINE skills, even when explicitly requested.
   const remainingActive: SkillRecord[] = [];
   for (const rec of activeOrdered) {
+    const sec = await resolveRecordSecurity(rec);
+    if (sec.blocked) {
+      const reason = `security-gate:${sec.verdict}`;
+      const findingsSummary = sec.findings.map(
+        (f) => `${f.code}: ${f.message}`,
+      );
+      omitted.push({
+        name: rec.name,
+        layer: rec.meta.layer,
+        reason:
+          sec.verdict === "QUARANTINE"
+            ? "supply_chain_quarantined"
+            : "supply_chain_blocked",
+        detail: reason,
+        findingsSummary,
+      });
+      blockedBySecurity.push({
+        name: rec.name,
+        layer: rec.meta.layer,
+        verdict: sec.verdict,
+        reason,
+        findingsSummary,
+        findings: sec.findings,
+      });
+      dropped.push({
+        name: rec.name,
+        layer: rec.meta.layer,
+        reason,
+        findingsSummary,
+      });
+      continue;
+    }
     if (conflictExcluded.has(rec.name)) {
       omitted.push({
         name: rec.name,
@@ -237,7 +284,9 @@ export async function compileSkillBundle(
   }
 
   const explicitSkills = new Set(
-    (request.skills ?? []).map((s) => s.trim()).filter(Boolean),
+    [...(request.skills ?? []), ...(request.includeSkills ?? [])]
+      .map((s) => s.trim())
+      .filter(Boolean),
   );
   const requestedDomains = (request.domains ?? [])
     .map((d) => d.trim())
@@ -373,17 +422,49 @@ export async function compileSkillBundle(
     }
   }
 
-  const selected: ResolvedSkillItem[] = slots.map((slot) => ({
-    name: slot.record.name,
-    layer: slot.record.meta.layer,
-    version: slot.record.meta.version,
-    sha256: slot.record.sha256,
-    tier: slot.tier,
-    score: Number(slot.score.toFixed(2)),
-    estTokens: slot.estTokens,
-    includedReferences: slot.includedReferences,
-    content: slot.content,
-  }));
+  const selected: ResolvedSkillItem[] = slots.map((slot) => {
+    const reqBackends =
+      slot.record.requiresBackends ?? slot.record.meta.requiresBackends ?? [];
+    const statuses =
+      reqBackends.length > 0
+        ? checkRequiredBackends(reqBackends, { backendsPath, env })
+        : [];
+    const resolvedBackends = statuses.map((s) => s.resolvedBackend);
+    const missingForSkill = statuses
+      .filter((s) => !s.available)
+      .map((s) => s.resolvedBackend);
+    for (const st of statuses) {
+      if (!st.available) {
+        missingBackends.push({
+          skill: slot.record.name,
+          requested: st.requested,
+          resolvedBackend: st.resolvedBackend,
+          available: false,
+          ...(st.reason ? { reason: st.reason } : {}),
+        });
+      }
+    }
+    return {
+      name: slot.record.name,
+      layer: slot.record.meta.layer,
+      version: slot.record.meta.version,
+      sha256: slot.record.sha256,
+      tier: slot.tier,
+      score: Number(slot.score.toFixed(2)),
+      estTokens: slot.estTokens,
+      includedReferences: slot.includedReferences,
+      content: slot.content,
+      ...(slot.record.securityVerdict
+        ? { securityVerdict: slot.record.securityVerdict }
+        : {}),
+      ...(reqBackends.length > 0
+        ? { requiresBackends: reqBackends, resolvedBackends }
+        : {}),
+      ...(missingForSkill.length > 0
+        ? { missingBackends: missingForSkill }
+        : {}),
+    };
+  });
 
   const selectedNames = new Set(selected.map((s) => s.name));
   const activeConflicts: AuditFinding[] = report.findings.filter(
@@ -433,6 +514,9 @@ export async function compileSkillBundle(
     },
     selected,
     omitted,
+    blockedBySecurity,
+    dropped,
+    missingBackends,
     activeConflicts,
     bundleSha256,
   };

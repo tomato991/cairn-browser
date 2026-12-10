@@ -37,6 +37,7 @@ import {
 } from "../engine/index.js";
 import type { McpCallContext, McpToolCallResult } from "./server.js";
 import { handleSkillsMcp } from "../skill-governor/mcp.js";
+import { handleSupplyChainMcp } from "../supply-chain/mcp.js";
 import { handleThreejsDevtools } from "./threejs-devtools.js";
 
 const APPROVAL_TIMEOUT_MS = 120_000;
@@ -476,9 +477,17 @@ export class McpRuntime {
     args: Record<string, unknown>,
     _context: McpCallContext,
   ): Promise<McpToolCallResult> {
-    // Offline skill governance runs directly on local files without a browser host.
+    // Offline skill governance & supply-chain tools run directly on local files without a browser host.
     if (name === "skills_inspect" || name === "skills_policy") {
       return handleSkillsMcp(name, args, this.env);
+    }
+    if (
+      name === "supply_chain_audit" ||
+      name === "supply_chain_check_updates" ||
+      name === "supply_chain_apply_update" ||
+      name === "supply_chain_doctor"
+    ) {
+      return handleSupplyChainMcp(name, args, this.env);
     }
     await this.ensureReady();
     if (name === "browser") return this.browser(args);
