@@ -1064,6 +1064,26 @@ test("TabViewManager preserves routed/no_browser across did-navigate-in-page, au
   assert.equal(sameDocPrevented, false);
   assert.equal(launchedCalls.length, countBeforeSameDoc);
 
+  // 4. navigate() & openHome() immediately clear stale authHandoff before loadURL settles
+  tm.setAuthHandoffOutcomeForTab(directTab.tabId, "https://gemini.google.com/app", {
+    launched: true,
+    binary: "/usr/bin/google-chrome",
+    browserName: "Google Chrome",
+    url: "https://gemini.google.com/app",
+  });
+  tm.activateTab({ tabId: directTab.tabId }, true);
+  tm.navigate("https://example.org", directTab.windowId);
+  assert.equal(tm.getTabsSummary().find((t) => t.tabId === directTab.tabId)?.authHandoff ?? null, null);
+
+  tm.setAuthHandoffOutcomeForTab(directTab.tabId, "https://gemini.google.com/app", {
+    launched: true,
+    binary: "/usr/bin/google-chrome",
+    browserName: "Google Chrome",
+    url: "https://gemini.google.com/app",
+  });
+  tm.openHome(undefined, directTab.windowId);
+  assert.equal(tm.getTabsSummary().find((t) => t.tabId === directTab.tabId)?.authHandoff ?? null, null);
+
   await persistence.flush();
 });
 
@@ -1285,7 +1305,8 @@ test("shell-app cairn:openInSystemChrome routes gemini.google.com to Trusted Chr
       const tab1Id = initialState.activeTabId;
       assert.ok(tab1Id);
 
-      // Calling openInSystemChrome("https://gemini.google.com/app") without mode must use Trusted Chrome Space (NOT cairn --engine=chrome)
+      // Calling openInSystemChrome("https://gemini.google.com/app") without matching activeTab URL or explicit tabId
+      // must use Trusted Chrome Space AND must NOT mutate the unrelated active tab's banner
       const launched = await openInSystemChrome(ipcEvent, { url: "https://gemini.google.com/app" });
       assert.equal(launched, true);
       assert.equal(log.spawns.length, 1);
@@ -1293,11 +1314,18 @@ test("shell-app cairn:openInSystemChrome routes gemini.google.com to Trusted Chr
       assert.equal(log.spawns[0].args.includes("--class=CairnTrusted"), true);
       assert.equal(log.spawns[0].args.includes("https://gemini.google.com/app"), true);
       assert.equal(log.spawns[0].args.includes("--engine=chrome"), false);
+      const afterUnmatched = await getState(ipcEvent, {});
+      assert.equal(afterUnmatched.tabs.find((t) => t.tabId === tab1Id)?.authHandoff ?? null, null);
 
-      // Switch to a second tab before child #0 emits EACCES: tab1 must get spawn_failed, tab2 must stay untouched
+      // Explicit tabId (or matching activeTab URL) targets tab1Id and isolates async child EACCES after tab switch
+      const targetedLaunch = await openInSystemChrome(ipcEvent, { url: "https://gemini.google.com/app", tabId: tab1Id });
+      assert.equal(targetedLaunch, true);
+      assert.equal(log.spawns.length, 2);
+
+      // Switch to a second tab before child #1 emits EACCES: tab1 must get spawn_failed, tab2 must stay untouched
       const { tabId: tab2Id } = await newTab(ipcEvent, { url: "https://example.com" });
       assert.notEqual(tab2Id, tab1Id);
-      log.spawns[0].child.emit("error", Object.assign(new Error("EACCES"), { code: "EACCES" }));
+      log.spawns[1].child.emit("error", Object.assign(new Error("EACCES"), { code: "EACCES" }));
 
       const afterEacces = await getState(ipcEvent, {});
       const t1 = afterEacces.tabs.find((t) => t.tabId === tab1Id);

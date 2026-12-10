@@ -321,7 +321,6 @@ async function bootstrap(): Promise<void> {
   };
 
   const performTrustedChromeHandoff = (
-    winId: number | undefined,
     rawTargetUrl: string,
     tabId: string | undefined,
   ): LaunchSystemBrowserResult => {
@@ -329,18 +328,20 @@ async function bootstrap(): Promise<void> {
     emitEvent("openInSystemChrome", { url: cleanTarget, mode: "system-browser" });
     if (controlServer?.hasConnectedClients()) {
       if (tabId) tabManager.markAuthHandoffRoutedByHostForTab(tabId, cleanTarget);
-      else tabManager.markAuthHandoffRoutedByHost(winId, cleanTarget);
       return { launched: true, binary: "", url: cleanTarget, browserName: "Trusted Chrome" };
     }
     const res = launchTrustedChromeSpace(cleanTarget, {
       onError: (err) => {
-        const outcome = classifyTrustedChromeSpawnError(cleanTarget, err);
-        if (tabId) tabManager.setAuthHandoffOutcomeForTab(tabId, cleanTarget, outcome);
-        else tabManager.setAuthHandoffOutcome(winId, cleanTarget, outcome);
+        if (tabId) {
+          tabManager.setAuthHandoffOutcomeForTab(
+            tabId,
+            cleanTarget,
+            classifyTrustedChromeSpawnError(cleanTarget, err),
+          );
+        }
       },
     });
     if (tabId) tabManager.setAuthHandoffOutcomeForTab(tabId, cleanTarget, res);
-    else tabManager.setAuthHandoffOutcome(winId, cleanTarget, res);
     return res;
   };
 
@@ -392,7 +393,7 @@ async function bootstrap(): Promise<void> {
         || activeTab?.authHandoff?.handoffUrl
         || activeTab?.url
         || homeUrl;
-      return performTrustedChromeHandoff(winId, rawUrl, activeTab?.tabId);
+      return performTrustedChromeHandoff(rawUrl, activeTab?.tabId);
     },
     "cairn:openInSystemChrome": (a, winId) => {
       const activeTab = tabManager.getActiveTab(winId);
@@ -404,7 +405,15 @@ async function bootstrap(): Promise<void> {
         detectedHint !== null ||
         isTrustedGoogleRouteUrl(rawUrl.trim());
       if (isSystemBrowserHandoff) {
-        return performTrustedChromeHandoff(winId, rawUrl, activeTab?.tabId).launched;
+        const explicitTabId = typeof a.tabId === "string" && a.tabId.trim() ? a.tabId.trim() : undefined;
+        const matchesActiveTab = Boolean(
+          activeTab &&
+            (rawUrl === activeTab.url ||
+              rawUrl === activeTab.authHandoff?.blockedUrl ||
+              rawUrl === activeTab.authHandoff?.handoffUrl),
+        );
+        const targetTabId = explicitTabId ?? (matchesActiveTab ? activeTab?.tabId : undefined);
+        return performTrustedChromeHandoff(rawUrl, targetTabId).launched;
       }
       emitEvent("openInSystemChrome", { url: rawUrl });
       if (!controlServer?.hasConnectedClients()) launchSystemChromeFallback(rawUrl);

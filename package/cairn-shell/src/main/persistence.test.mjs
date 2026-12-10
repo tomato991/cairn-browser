@@ -534,12 +534,14 @@ test("setTrustedGoogleAutoRoute drains newer queued write after transient rename
     }
     return realRename(src, dst);
   };
+  let resolvedVal;
   try {
-    await store2.setTrustedGoogleAutoRoute(true);
+    resolvedVal = await store2.setTrustedGoogleAutoRoute(true);
   } finally {
     delete globalThis.__onPrefRename;
   }
 
+  assert.equal(resolvedVal, false);
   assert.equal(renameAttempts, 2);
   assert.equal(store2.getTrustedGoogleAutoRoute(), false);
   const reloaded = new StubbedPersistence(stateDir2);

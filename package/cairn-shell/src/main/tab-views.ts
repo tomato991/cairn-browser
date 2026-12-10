@@ -584,6 +584,8 @@ export class TabViewManager {
       return;
     }
     if (this.maybeAutoRouteGoogleUrl(tab, url)) return;
+    tab.authHandoff = null;
+    tab.preserveHandoffOnInitialUrl = undefined;
     tab.url = url; this.opts.emitState();
     this.ensureTabView(tab, url);
     this.scheduleSessionSave();
@@ -595,7 +597,14 @@ export class TabViewManager {
     const targetUrl = view ? `${home}#${encodeURIComponent(view)}` : home;
     const tab = this.getActiveTab(windowId);
     if (!tab) this.newTabFromUi(targetUrl, this.getActiveSpaceId(windowId), windowId);
-    else { this.ensureTabView(tab, targetUrl); this.scheduleSessionSave(); }
+    else {
+      tab.authHandoff = null;
+      tab.preserveHandoffOnInitialUrl = undefined;
+      tab.url = targetUrl;
+      this.opts.emitState();
+      this.ensureTabView(tab, targetUrl);
+      this.scheduleSessionSave();
+    }
   }
 
   private getWc(windowId?: number): WebContents | undefined {

@@ -297,7 +297,7 @@ export class ShellPersistence {
       })().finally(() => { this.preferencesFlush = null; });
     }
     await this.preferencesFlush;
-    return next;
+    return this.persistedState.trustedGoogleAutoRoute;
   }
 
   loadSessionSync(): SessionSnapshot | null {
