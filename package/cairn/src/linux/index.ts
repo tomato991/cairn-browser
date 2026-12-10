@@ -578,3 +578,28 @@ export async function linuxHostStatus(): Promise<{
     client?.close();
   }
 }
+
+export {
+  TrustedChromeBridge,
+  probeDevToolsActivePort,
+  resolveTrustedChromeProfileDir,
+  type DevToolsActivePortInfo,
+  type ProbeDevToolsOptions,
+  type ProcIdentity,
+  type TrustedChromeBridgeOptions,
+  type TrustedChromeMode,
+  type TrustedChromiumKind,
+  type WebSocketConstructor,
+  type WebSocketLike,
+} from "./trusted-bridge.js";
+export {
+  discoverTrustedSystemBrowser,
+  launchTrustedChrome,
+  prepareTrustedChromeProfile,
+  trustedChromeArguments,
+  trustedChromeSpawnEnv,
+  type LaunchTrustedChromeOptions,
+  type LaunchTrustedChromeResult,
+  type TrustedBrowserInfo,
+  type TrustedBrowserKind,
+} from "./launcher.js";
