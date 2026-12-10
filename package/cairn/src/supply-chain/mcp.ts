@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { isMcpReadOnly } from "../mcp/tools.js";
 import { probeRegistryBackends } from "../skill-governor/backends.js";
 import { auditSupplyChain } from "./auditor.js";
 import {
@@ -62,10 +63,6 @@ function asStringArray(value: unknown): string[] | undefined {
   return value.map((item) => String(item).trim()).filter(Boolean);
 }
 
-function isReadonlyMode(env: NodeJS.ProcessEnv): boolean {
-  return env.EGO_MCP_READONLY === "1" || env.CAIRN_MCP_READONLY === "1";
-}
-
 export async function handleSupplyChainMcp(
   toolName: SupplyChainMcpToolName,
   args: Record<string, unknown>,
@@ -73,7 +70,7 @@ export async function handleSupplyChainMcp(
   hooks: SupplyChainMcpHooks = {},
 ): Promise<SupplyChainMcpResult> {
   const cwd = process.cwd();
-  const readonly = isReadonlyMode(env);
+  const readonly = isMcpReadOnly(env);
 
   if (toolName === "supply_chain_audit") {
     const pluginsDirs = asStringArray(args.pluginsDirs);
@@ -218,13 +215,13 @@ export async function handleSupplyChainMcp(
       : defaultRollbackRoot(env);
 
   if (action === "rollback") {
-    const id = typeof args.id === "string" ? args.id.trim() : "";
-    if (!id) {
+    if (typeof args.id !== "string" || !args.id.trim()) {
       return errResult(
         "EGO_INVALID_ARGUMENT",
         "supply_chain_apply_update action=rollback requires a non-empty id",
       );
     }
+    const id = args.id.trim();
     try {
       const lockfile = await loadLockfile(lockfilePath, env);
       const entry = lockfile.entries[id];
@@ -248,6 +245,15 @@ export async function handleSupplyChainMcp(
   }
 
   // action === "update"
+  if (
+    args.id !== undefined &&
+    (typeof args.id !== "string" || !args.id.trim())
+  ) {
+    return errResult(
+      "EGO_INVALID_ARGUMENT",
+      "supply_chain_apply_update action=update requires a non-empty string id when id is provided",
+    );
+  }
   const id = typeof args.id === "string" ? args.id.trim() : undefined;
   const updateAll = args.all === true;
   if (!id && !updateAll) {

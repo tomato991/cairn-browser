@@ -438,12 +438,16 @@ function sleepMs(ms: number): Promise<void> {
 export async function withLockfileMutex<T>(
   lockfilePath: string,
   fn: () => Promise<T>,
+  options: { staleLockMs?: number; retryTimeoutMs?: number } = {},
 ): Promise<T> {
   const targetPath = resolve(lockfilePath);
   const dir = dirname(targetPath);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const mutexPath = `${targetPath}.lock`;
-  const deadline = Date.now() + LOCK_RETRY_MAX_MS;
+  const reclaimPath = `${mutexPath}.reclaim`;
+  const staleLockMs = options.staleLockMs ?? STALE_LOCK_MS;
+  const retryTimeoutMs = options.retryTimeoutMs ?? LOCK_RETRY_MAX_MS;
+  const deadline = Date.now() + retryTimeoutMs;
 
   let handle: Awaited<ReturnType<typeof open>> | null = null;
   while (!handle) {
@@ -455,8 +459,32 @@ export async function withLockfileMutex<T>(
       }
       try {
         const st = await stat(mutexPath);
-        if (Date.now() - st.mtimeMs > STALE_LOCK_MS) {
-          await rm(mutexPath, { force: true }).catch(() => {});
+        if (Date.now() - st.mtimeMs > staleLockMs) {
+          let reclaimHandle: Awaited<ReturnType<typeof open>> | null = null;
+          try {
+            reclaimHandle = await open(reclaimPath, "wx", 0o600);
+            const st2 = await stat(mutexPath).catch(() => null);
+            if (
+              st2 &&
+              st2.ino === st.ino &&
+              Date.now() - st2.mtimeMs > staleLockMs
+            ) {
+              const reclaimedTemp = `${mutexPath}.stale.${process.pid}.${randomBytes(4).toString("hex")}`;
+              await rename(mutexPath, reclaimedTemp).catch(() => {});
+              await rm(reclaimedTemp, { force: true }).catch(() => {});
+            }
+          } catch {
+            // Another contender holds reclaimPath, or reclaimPath itself is stale.
+            const reclaimSt = await stat(reclaimPath).catch(() => null);
+            if (reclaimSt && Date.now() - reclaimSt.mtimeMs > staleLockMs) {
+              await rm(reclaimPath, { force: true }).catch(() => {});
+            }
+          } finally {
+            if (reclaimHandle) {
+              await reclaimHandle.close().catch(() => {});
+              await rm(reclaimPath, { force: true }).catch(() => {});
+            }
+          }
           continue;
         }
       } catch {

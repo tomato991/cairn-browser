@@ -1118,6 +1118,10 @@ export const TOOLS: McpTool[] = [
           type: "string",
           description: "Optional path to skills-policy.json lockfile.",
         },
+        backendsPath: {
+          type: "string",
+          description: "Optional path to plugins/backends.json registry.",
+        },
         layer: {
           type: "string",
           enum: [
@@ -1215,6 +1219,10 @@ export const TOOLS: McpTool[] = [
         policyPath: {
           type: "string",
           description: "Optional path to skills-policy.json lockfile.",
+        },
+        backendsPath: {
+          type: "string",
+          description: "Optional path to plugins/backends.json registry.",
         },
       },
       required: ["action", "name"],
@@ -1419,14 +1427,17 @@ export function assertSafeToolSurface(tools: McpTool[] = TOOLS): void {
     throw new Error(`unsafe MCP tool surface:\n${errors.join("\n")}`);
 }
 
+export function isMcpReadOnly(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.EGO_MCP_READONLY === "1" || env.CAIRN_MCP_READONLY === "1";
+}
+
 export function selectTools(env: NodeJS.ProcessEnv = process.env): McpTool[] {
   assertSafeToolSurface();
   const allow = String(env.EGO_MCP_TOOLS ?? env.CAIRN_MCP_TOOLS ?? "")
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);
-  const readonly =
-    env.EGO_MCP_READONLY === "1" || env.CAIRN_MCP_READONLY === "1";
+  const readonly = isMcpReadOnly(env);
   return TOOLS.filter((tool) => {
     if (allow.length && !allow.includes(tool.name)) return false;
     if (readonly && !tool.annotations.readOnlyHint) return false;

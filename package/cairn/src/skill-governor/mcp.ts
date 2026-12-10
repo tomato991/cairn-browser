@@ -1,3 +1,4 @@
+import { isMcpReadOnly } from "../mcp/tools.js";
 import { compileSkillBundle } from "./compiler.js";
 import { auditSkills } from "./detector.js";
 import { VALID_SKILL_LAYERS } from "./frontmatter.js";
@@ -101,11 +102,14 @@ export async function handleSkillsMcp(
       Number.isFinite(args.overlapThreshold)
         ? args.overlapThreshold
         : undefined;
+    const backendsPath =
+      typeof args.backendsPath === "string" ? args.backendsPath : undefined;
 
     if (action === "audit") {
       const { report } = await auditSkills(records, policy, {
         scannedRoots,
         overlapThreshold,
+        backendsPath,
         env,
       });
       return okJson(report);
@@ -130,9 +134,10 @@ export async function handleSkillsMcp(
           includeSkills: asStringArray(args.includeSkills),
           maxTokens,
           maxTier,
+          backendsPath,
           env,
         },
-        { overlapThreshold, env },
+        { overlapThreshold, backendsPath, env },
       );
       return okJson(bundle);
     }
@@ -143,7 +148,7 @@ export async function handleSkillsMcp(
     );
   }
 
-  if (env.EGO_MCP_READONLY === "1" || env.CAIRN_MCP_READONLY === "1") {
+  if (isMcpReadOnly(env)) {
     return errResult(
       "EGO_POLICY_DENIED",
       "skills_policy is unavailable when readonly mode is active (CAIRN_MCP_READONLY=1 / EGO_MCP_READONLY=1)",

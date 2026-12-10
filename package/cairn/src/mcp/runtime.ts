@@ -39,6 +39,7 @@ import type { McpCallContext, McpToolCallResult } from "./server.js";
 import { handleSkillsMcp } from "../skill-governor/mcp.js";
 import { handleSupplyChainMcp } from "../supply-chain/mcp.js";
 import { handleThreejsDevtools } from "./threejs-devtools.js";
+import { isMcpReadOnly } from "./tools.js";
 
 const APPROVAL_TIMEOUT_MS = 120_000;
 const INLINE_SCREENSHOT_LIMIT = 1024 * 1024;
@@ -251,6 +252,7 @@ export class McpRuntime {
   private lastOrigin?: string;
   private forkSeq = 0;
   private readonly queues = new Map<string, Promise<unknown>>();
+  private supplyChainQueue: Promise<unknown> = Promise.resolve();
   private readonly forkedPages = new Map<string, ForkedPageEntry>();
   private readonly spaceEnginePreferences = new Map<
     string | number,
@@ -484,10 +486,14 @@ export class McpRuntime {
     if (
       name === "supply_chain_audit" ||
       name === "supply_chain_check_updates" ||
-      name === "supply_chain_apply_update" ||
       name === "supply_chain_doctor"
     ) {
       return handleSupplyChainMcp(name, args, this.env);
+    }
+    if (name === "supply_chain_apply_update") {
+      return this.withSupplyChainLock(() =>
+        handleSupplyChainMcp(name, args, this.env),
+      );
     }
     await this.ensureReady();
     if (name === "browser") return this.browser(args);
@@ -501,6 +507,15 @@ export class McpRuntime {
       return this.withSpace(this.queueKey(args), () => this.media(name, args));
     const key = this.queueKey(args);
     return this.withSpace(key, () => this.pageTool(name, args));
+  }
+
+  private withSupplyChainLock<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.supplyChainQueue.then(fn, fn);
+    this.supplyChainQueue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
   }
 
   private queueKey(args: Record<string, unknown>): string {
@@ -955,7 +970,7 @@ export class McpRuntime {
         {
           page,
           pageLabel: this.pageLabel,
-          readOnly: this.env.EGO_MCP_READONLY === "1",
+          readOnly: isMcpReadOnly(this.env),
           untrusted,
           failure,
           pngSize,
@@ -1339,11 +1354,11 @@ export class McpRuntime {
   private async sense(page: any, args: Record<string, unknown>) {
     if (typeof page.sense !== "function")
       return failure("EGO_UNSUPPORTED", "this Page does not support sense");
-    const readOnly = this.env.EGO_MCP_READONLY === "1";
+    const readOnly = isMcpReadOnly(this.env);
     if (readOnly && args.autoDismiss === true)
       return failure(
         "EGO_POLICY_DENIED",
-        "autoDismiss is unavailable when EGO_MCP_READONLY=1",
+        "autoDismiss is unavailable when readonly mode is active",
       );
     const result = await page.sense({
       ...(args.profile ? { profile: args.profile } : {}),
@@ -1367,7 +1382,7 @@ export class McpRuntime {
   private async extract(page: any, args: Record<string, unknown>) {
     if (typeof page.extract !== "function")
       return failure("EGO_UNSUPPORTED", "this Page does not support extract");
-    const readOnly = this.env.EGO_MCP_READONLY === "1";
+    const readOnly = isMcpReadOnly(this.env);
     const paginate =
       args.paginate && typeof args.paginate === "object"
         ? (args.paginate as Record<string, unknown>)
@@ -1381,7 +1396,7 @@ export class McpRuntime {
     )
       return failure(
         "EGO_POLICY_DENIED",
-        "multi-page pagination is unavailable when EGO_MCP_READONLY=1",
+        "multi-page pagination is unavailable when readonly mode is active",
       );
     const result = await page.extract({
       ...(args.mode ? { mode: args.mode } : {}),
@@ -1409,10 +1424,10 @@ export class McpRuntime {
   private async diagnose(page: any, args: Record<string, unknown>) {
     const action = String(args.action ?? "inspect");
     if (action === "clear_obstacles") {
-      if (this.env.EGO_MCP_READONLY === "1")
+      if (isMcpReadOnly(this.env))
         return failure(
           "EGO_POLICY_DENIED",
-          "clear_obstacles is unavailable when EGO_MCP_READONLY=1",
+          "clear_obstacles is unavailable when readonly mode is active",
         );
       if (typeof page.dismissObstacles !== "function")
         return failure(

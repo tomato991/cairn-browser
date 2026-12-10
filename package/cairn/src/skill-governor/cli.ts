@@ -34,8 +34,8 @@ const VALID_TIERS = new Set<DisclosureTier>([
 
 export const SKILLS_USAGE = `Usage:
   cairn skills list [--root <dir>]... [--policy <path>] [--layer <L0_runtime|L1_platform|L2_orchestration|L3_domain|L4_project>] [--include-inactive] [--json]
-  cairn skills audit [--root <dir>]... [--policy <path>] [--overlap-threshold <0.1..1.0>] [--fail-on-warn] [--json]
-  cairn skills resolve [--root <dir>]... [--policy <path>] [--query <text>] [--domain <d>]... [--skill <name>]... [--max-tokens <n>] [--max-tier <T0_index|T1_contract|T2_full>] [--json]
+  cairn skills audit [--root <dir>]... [--policy <path>] [--backends <path>] [--overlap-threshold <0.1..1.0>] [--fail-on-warn] [--json]
+  cairn skills resolve [--root <dir>]... [--policy <path>] [--backends <path>] [--query <text>] [--domain <d>]... [--skill <name>]... [--max-tokens <n>] [--max-tier <T0_index|T1_contract|T2_full>] [--json]
   cairn skills pin <name> [--version <v>] [--sha256 <hash>] [--source <originOrPath>] [--reason <text>] [--policy <path>] [--json]
   cairn skills unpin <name> [--policy <path>] [--json]
   cairn skills disable <name> [--reason <text>] [--policy <path>] [--json]
@@ -234,7 +234,13 @@ export async function runSkillsCli(
   if (sub === "audit") {
     const res = parseFlags(
       rest,
-      new Set(["--policy", "--policy-path", "--overlap-threshold"]),
+      new Set([
+        "--policy",
+        "--policy-path",
+        "--backends",
+        "--backends-path",
+        "--overlap-threshold",
+      ]),
       new Set(["--root"]),
       new Set(["--fail-on-warn", "--json", "--help"]),
     );
@@ -276,12 +282,15 @@ export async function runSkillsCli(
     }
 
     const policyPath = single.get("--policy") ?? single.get("--policy-path");
+    const backendsPath =
+      single.get("--backends") ?? single.get("--backends-path");
     const roots = multi.get("--root");
     const { scannedRoots, records } = await scanSkills({ roots, cwd, env });
     const { policy } = await loadPolicy(policyPath, env);
     const { report } = await auditSkills(records, policy, {
       scannedRoots,
       overlapThreshold,
+      backendsPath,
       env,
     });
 
@@ -313,6 +322,8 @@ export async function runSkillsCli(
       new Set([
         "--policy",
         "--policy-path",
+        "--backends",
+        "--backends-path",
         "--query",
         "--max-tokens",
         "--max-tier",
@@ -380,6 +391,8 @@ export async function runSkillsCli(
     }
 
     const policyPath = single.get("--policy") ?? single.get("--policy-path");
+    const backendsPath =
+      single.get("--backends") ?? single.get("--backends-path");
     const roots = multi.get("--root");
     const { records } = await scanSkills({ roots, cwd, env });
     const { policy } = await loadPolicy(policyPath, env);
@@ -392,9 +405,10 @@ export async function runSkillsCli(
         skills: splitMulti(multi.get("--skill")),
         maxTokens,
         maxTier,
+        backendsPath,
         env,
       },
-      { overlapThreshold, env },
+      { overlapThreshold, backendsPath, env },
     );
 
     if (booleans.has("--json")) {

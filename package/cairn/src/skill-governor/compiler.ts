@@ -217,28 +217,10 @@ export async function compileSkillBundle(
     });
   }
 
-  // Exclude lower-precedence member of hard conflict pairs (DECLARED_CONFLICT or EXCLUSIVE_GROUP_COLLISION).
+  // Pre-injection security gate: evaluate security BEFORE computing hardConflicts so a poisoned
+  // skill can NEVER evict a clean skill via conflicts_with / exclusive_group ordering.
   const activeOrdered = [...precedence.active].sort(compareRecordsByPrecedence);
-  const rankIndex = new Map<string, number>();
-  activeOrdered.forEach((rec, idx) => rankIndex.set(rec.name, idx));
-
-  const conflictExcluded = new Set<string>();
-  const hardConflicts = report.findings.filter(
-    (f) =>
-      f.code === "DECLARED_CONFLICT" || f.code === "EXCLUSIVE_GROUP_COLLISION",
-  );
-  for (const finding of hardConflicts) {
-    if (finding.skills.length < 2) continue;
-    const [s1, s2] = finding.skills;
-    if (conflictExcluded.has(s1) || conflictExcluded.has(s2)) continue;
-    const r1 = rankIndex.get(s1) ?? Number.MAX_SAFE_INTEGER;
-    const r2 = rankIndex.get(s2) ?? Number.MAX_SAFE_INTEGER;
-    const loser = r1 <= r2 ? s2 : s1;
-    conflictExcluded.add(loser);
-  }
-
-  // Pre-injection security gate: NEVER inject BLOCK/QUARANTINE skills, even when explicitly requested.
-  const remainingActive: SkillRecord[] = [];
+  const securityCleanActive: SkillRecord[] = [];
   for (const rec of activeOrdered) {
     const sec = await resolveRecordSecurity(rec);
     if (sec.blocked) {
@@ -272,6 +254,33 @@ export async function compileSkillBundle(
       });
       continue;
     }
+    securityCleanActive.push(rec);
+  }
+
+  // Exclude lower-precedence member of hard conflict pairs ONLY among security-clean skills.
+  const cleanNames = new Set(securityCleanActive.map((rec) => rec.name));
+  const rankIndex = new Map<string, number>();
+  securityCleanActive.forEach((rec, idx) => rankIndex.set(rec.name, idx));
+
+  const conflictExcluded = new Set<string>();
+  const hardConflicts = report.findings.filter(
+    (f) =>
+      (f.code === "DECLARED_CONFLICT" ||
+        f.code === "EXCLUSIVE_GROUP_COLLISION") &&
+      f.skills.length >= 2 &&
+      f.skills.every((skillName) => cleanNames.has(skillName)),
+  );
+  for (const finding of hardConflicts) {
+    const [s1, s2] = finding.skills;
+    if (conflictExcluded.has(s1) || conflictExcluded.has(s2)) continue;
+    const r1 = rankIndex.get(s1) ?? Number.MAX_SAFE_INTEGER;
+    const r2 = rankIndex.get(s2) ?? Number.MAX_SAFE_INTEGER;
+    const loser = r1 <= r2 ? s2 : s1;
+    conflictExcluded.add(loser);
+  }
+
+  const remainingActive: SkillRecord[] = [];
+  for (const rec of securityCleanActive) {
     if (conflictExcluded.has(rec.name)) {
       omitted.push({
         name: rec.name,
@@ -494,6 +503,18 @@ export async function compileSkillBundle(
       includedReferences: s.includedReferences,
     })),
     omitted,
+    blockedBySecurity: blockedBySecurity.map((b) => ({
+      name: b.name,
+      layer: b.layer,
+      verdict: b.verdict,
+      reason: b.reason,
+    })),
+    missingBackends: missingBackends.map((m) => ({
+      skill: m.skill,
+      requested: m.requested,
+      resolvedBackend: m.resolvedBackend,
+      available: m.available,
+    })),
     activeConflicts: activeConflicts.map((c) => ({
       code: c.code,
       severity: c.severity,
