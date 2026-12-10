@@ -27,6 +27,7 @@ import {
   detectChromeMajorVersion,
   detectGtkFlag,
   detectLocalProxy,
+  discoverTrustedSystemBrowser,
   ensureCompatibleProfileDir,
   findBundledChrome,
   findChrome,
@@ -34,10 +35,12 @@ import {
   forceBundledChrome,
   isBundledChromeBinary,
   launchChrome,
+  launchTrustedChrome,
   loadThemeViaCdp,
   needsProxyDetection,
   openChromeAppWindow,
   preferCft,
+  prepareTrustedChromeProfile,
   proxyCandidates,
   resolveBootUrl,
   resolveHeadless,
@@ -46,6 +49,8 @@ import {
   sanitizeNativeShellA11yEnv,
   seedChromePreferences,
   shouldLoadThemeViaCdp,
+  trustedChromeArguments,
+  trustedChromeSpawnEnv,
   useBundledChrome,
 } from "../../dist/src/linux/launcher.js";
 
@@ -1646,6 +1651,256 @@ process.on("SIGTERM", () => process.exit(0));
     } finally {
       await inst.close();
     }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("Three-Zero clean launch contract: env, profile prefs, arguments, and discovery", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-trusted-launch-"));
+  try {
+    const cleanEnv = trustedChromeSpawnEnv({
+      PATH: "/usr/bin",
+      DISPLAY: ":0",
+      GOOGLE_API_KEY: "no",
+      GOOGLE_DEFAULT_CLIENT_ID: "no",
+      GOOGLE_DEFAULT_CLIENT_SECRET: "no",
+      CHROME_REMOTE_DEBUGGING_PORT: "9222",
+      ELECTRON_RUN_AS_NODE: "1",
+      NODE_OPTIONS: "--require=/tmp/bad.js",
+      CAIRN_SHELL_SOCK: "/tmp/shell.sock",
+      CAIRN_BOOT_URL: "https://example.com",
+      CAIRN_SHELL: "native",
+    });
+    assert.equal(cleanEnv.PATH, "/usr/bin");
+    assert.equal(cleanEnv.DISPLAY, ":0");
+    for (const key of [
+      "GOOGLE_API_KEY",
+      "GOOGLE_DEFAULT_CLIENT_ID",
+      "GOOGLE_DEFAULT_CLIENT_SECRET",
+      "CHROME_REMOTE_DEBUGGING_PORT",
+      "ELECTRON_RUN_AS_NODE",
+      "NODE_OPTIONS",
+      "CAIRN_SHELL_SOCK",
+      "CAIRN_BOOT_URL",
+      "CAIRN_SHELL",
+    ]) {
+      assert.equal(key in cleanEnv, false, `expected ${key} stripped`);
+    }
+
+    // Real user-provided GOOGLE_API_KEY (not "no") is preserved.
+    assert.equal(
+      trustedChromeSpawnEnv({ GOOGLE_API_KEY: "AIza-real" }).GOOGLE_API_KEY,
+      "AIza-real",
+    );
+
+    // prepareTrustedChromeProfile creates First Run + minimal Preferences without signin lockout.
+    const profileDir = join(dir, "trusted-profile");
+    await prepareTrustedChromeProfile(profileDir);
+    const firstRunStat = await stat(join(profileDir, "First Run"));
+    assert.equal(firstRunStat.size, 0);
+    const prefs = JSON.parse(
+      await readFile(join(profileDir, "Default", "Preferences"), "utf8"),
+    );
+    assert.deepEqual(prefs, { browser: { has_seen_welcome_page: true } });
+    assert.equal(prefs.signin, undefined);
+
+    // Existing Preferences are never clobbered.
+    await writeFile(
+      join(profileDir, "Default", "Preferences"),
+      JSON.stringify({ custom: true }),
+    );
+    await prepareTrustedChromeProfile(profileDir);
+    assert.deepEqual(
+      JSON.parse(
+        await readFile(join(profileDir, "Default", "Preferences"), "utf8"),
+      ),
+      { custom: true },
+    );
+
+    // trustedChromeArguments enforces Three-Zero flags for Chromium and URL-only for Firefox.
+    const chromeArgs = trustedChromeArguments(
+      profileDir,
+      "https://gemini.google.com/app",
+      "chrome",
+    );
+    assert.deepEqual(chromeArgs, [
+      `--user-data-dir=${profileDir}`,
+      "--class=CairnTrusted",
+      "https://gemini.google.com/app",
+    ]);
+    for (const forbidden of [
+      "--remote-debugging-pipe",
+      "--test-type",
+      "--disable-blink-features=AutomationControlled",
+      "--load-extension",
+    ]) {
+      assert.equal(
+        chromeArgs.some((arg) => arg.includes(forbidden)),
+        false,
+      );
+    }
+    assert.deepEqual(
+      trustedChromeArguments(
+        profileDir,
+        "https://accounts.google.com",
+        "firefox",
+      ),
+      ["https://accounts.google.com"],
+    );
+    assert.throws(
+      () => trustedChromeArguments(profileDir, "javascript:alert(1)", "chrome"),
+      (err) => err.code === "E_INVALID_URL",
+    );
+    assert.throws(
+      () => trustedChromeArguments(profileDir, "file:///etc/passwd", "chrome"),
+      (err) => err.code === "E_INVALID_URL",
+    );
+
+    // discoverTrustedSystemBrowser skips Cairn-managed binaries and follows priority order.
+    const binDir = join(dir, "bin");
+    const optCairnChrome = await makeExecutable(dir, "opt/cairn/chrome/chrome");
+    const cairnShellLink = join(binDir, "google-chrome-stable");
+    await mkdir(binDir, { recursive: true });
+    await symlink(optCairnChrome, cairnShellLink);
+    const braveBin = await makeExecutable(binDir, "brave-browser");
+    const firefoxBin = await makeExecutable(binDir, "firefox");
+    assert.deepEqual(
+      discoverTrustedSystemBrowser({
+        env: { PATH: binDir },
+        resolveExec: (name) => {
+          if (name === "/opt/google/chrome/chrome") return undefined;
+          if (name === "google-chrome-stable") return cairnShellLink;
+          if (name === "brave-browser") return braveBin;
+          if (name === "firefox") return firefoxBin;
+          return undefined;
+        },
+      }),
+      {
+        binary: braveBin,
+        kind: "brave",
+      },
+    );
+    assert.deepEqual(
+      discoverTrustedSystemBrowser({
+        env: { PATH: binDir },
+        resolveExec: (name) => (name === "firefox" ? firefoxBin : undefined),
+      }),
+      { binary: firefoxBin, kind: "firefox" },
+    );
+    assert.equal(
+      discoverTrustedSystemBrowser({
+        env: { PATH: "" },
+        resolveExec: () => undefined,
+      }),
+      null,
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("launchTrustedChrome reuses SingletonSocket cleanly and falls back to detached spawn", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-trusted-exec-"));
+  try {
+    const profileDir = join(dir, "profile");
+    const sockPath = join(dir, "singleton.sock");
+    let receivedPayload = "";
+    const unixServer = createServer((conn) => {
+      conn.on("data", (chunk) => {
+        receivedPayload += chunk.toString("utf8");
+        conn.end("ACK\0");
+      });
+    });
+    await new Promise((resolve) => unixServer.listen(sockPath, resolve));
+    try {
+      await mkdir(profileDir, { recursive: true });
+      await symlink(sockPath, join(profileDir, "SingletonSocket"));
+
+      const reused = await launchTrustedChrome(
+        "https://gemini.google.com/app",
+        {
+          profileDir,
+          browser: { binary: "/usr/bin/google-chrome-stable", kind: "chrome" },
+          socketReuseTimeoutMs: 500,
+        },
+      );
+      assert.equal(reused.launched, true);
+      assert.equal(reused.reusedSocket, true);
+      assert.equal(reused.kind, "chrome");
+      const parts = receivedPayload.split("\0");
+      assert.equal(parts[0], "START");
+      assert.equal(parts[2], "/usr/bin/google-chrome-stable");
+      assert.equal(parts[3], `--user-data-dir=${profileDir}`);
+      assert.equal(parts[4], "--class=CairnTrusted");
+      assert.equal(parts[5], "https://gemini.google.com/app");
+    } finally {
+      await new Promise((resolve) => unixServer.close(resolve));
+    }
+
+    // Without active socket, spawns detached cleanly with clean env/args.
+    const argsOut = join(dir, "spawn-args.json");
+    const envOut = join(dir, "spawn-env.json");
+    const mockChrome = join(dir, "mock-chrome");
+    await writeFile(
+      mockChrome,
+      `#!${process.execPath}
+import fs from "node:fs";
+fs.writeFileSync(${JSON.stringify(argsOut)}, JSON.stringify(process.argv.slice(2)));
+fs.writeFileSync(${JSON.stringify(envOut)}, JSON.stringify({
+  GOOGLE_API_KEY: process.env.GOOGLE_API_KEY ?? null,
+  CHROME_REMOTE_DEBUGGING_PORT: process.env.CHROME_REMOTE_DEBUGGING_PORT ?? null,
+  CAIRN_SHELL: process.env.CAIRN_SHELL ?? null,
+}));
+`,
+    );
+    await chmod(mockChrome, 0o755);
+
+    const freshProfile = join(dir, "fresh-profile");
+    const spawned = await launchTrustedChrome(
+      "https://accounts.google.com/ServiceLogin",
+      {
+        profileDir: freshProfile,
+        browser: { binary: mockChrome, kind: "chrome" },
+        env: {
+          PATH: process.env.PATH ?? "",
+          GOOGLE_API_KEY: "no",
+          CHROME_REMOTE_DEBUGGING_PORT: "9222",
+          CAIRN_SHELL: "native",
+        },
+      },
+    );
+    assert.equal(spawned.launched, true);
+    assert.equal(spawned.reusedSocket, false);
+
+    // Wait briefly for detached mock process to flush JSON files.
+    for (let i = 0; i < 40; i++) {
+      try {
+        await stat(envOut);
+        break;
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+    }
+    assert.deepEqual(JSON.parse(await readFile(argsOut, "utf8")), [
+      `--user-data-dir=${freshProfile}`,
+      "--class=CairnTrusted",
+      "https://accounts.google.com/ServiceLogin",
+    ]);
+    assert.deepEqual(JSON.parse(await readFile(envOut, "utf8")), {
+      GOOGLE_API_KEY: null,
+      CHROME_REMOTE_DEBUGGING_PORT: null,
+      CAIRN_SHELL: null,
+    });
+
+    const missing = await launchTrustedChrome("https://example.com", {
+      browser: null,
+    });
+    assert.deepEqual(missing, {
+      launched: false,
+      url: "https://example.com",
+      reason: "no_system_browser",
+    });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

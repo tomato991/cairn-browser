@@ -8,6 +8,7 @@ import {
   existsSync,
   readdirSync,
   readFileSync,
+  realpathSync,
 } from "node:fs";
 import {
   access,
@@ -26,6 +27,10 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Readable, Writable } from "node:stream";
 import { LinuxBridge } from "./bridge.js";
+import {
+  resolveTrustedChromeProfileDir,
+  type TrustedChromiumKind,
+} from "./trusted-bridge.js";
 import { homeUrl, themeArguments, themeDirectory } from "./assets.js";
 import {
   preferredThemeMode,
@@ -765,6 +770,7 @@ export async function openChromeAppSocket(
   binary: string,
   url: string,
   timeoutMs = 500,
+  options: { className?: string; appMode?: boolean } = {},
 ): Promise<boolean> {
   if (!profileDir || !binary || !isSafeWindowUrl(url)) return false;
   let socketTarget: string;
@@ -777,13 +783,15 @@ export async function openChromeAppSocket(
   const socketPath = isAbsolute(socketTarget)
     ? socketTarget
     : join(profileDir, socketTarget);
+  const className = options.className ?? "Cairn";
+  const targetArg = options.appMode === false ? url : `--app=${url}`;
   const payload = [
     "START",
     process.cwd(),
     binary,
     `--user-data-dir=${profileDir}`,
-    "--class=Cairn",
-    `--app=${url}`,
+    `--class=${className}`,
+    targetArg,
   ].join("\0");
 
   return new Promise((resolve) => {
@@ -1536,5 +1544,271 @@ export async function launchChrome(
     profileDir: profile,
     shellMode: "chrome",
     close,
+  };
+}
+
+export type TrustedBrowserKind = TrustedChromiumKind | "firefox";
+
+export interface TrustedBrowserInfo {
+  binary: string;
+  kind: TrustedBrowserKind;
+}
+
+export interface LaunchTrustedChromeOptions {
+  profileDir?: string;
+  homeDir?: string;
+  env?: NodeJS.ProcessEnv;
+  browser?: TrustedBrowserInfo | null;
+  spawnFn?: typeof spawn;
+  socketReuseTimeoutMs?: number;
+}
+
+export type LaunchTrustedChromeResult =
+  | {
+      launched: true;
+      url: string;
+      binary: string;
+      kind: TrustedBrowserKind;
+      profileDir?: string;
+      reusedSocket: boolean;
+      pid?: number;
+    }
+  | {
+      launched: false;
+      url: string;
+      reason: "no_system_browser";
+    };
+
+const TRUSTED_BROWSER_CANDIDATES: ReadonlyArray<{
+  kind: TrustedBrowserKind;
+  names: readonly string[];
+}> = [
+  {
+    kind: "chrome",
+    names: [
+      "google-chrome-stable",
+      "/opt/google/chrome/chrome",
+      "google-chrome",
+    ],
+  },
+  { kind: "brave", names: ["brave-browser"] },
+  {
+    kind: "edge",
+    names: ["microsoft-edge", "microsoft-edge-stable"],
+  },
+  { kind: "chromium", names: ["chromium", "chromium-browser"] },
+  { kind: "firefox", names: ["firefox"] },
+];
+
+const TRUSTED_STRIP_ENV_KEYS = [
+  "CHROME_REMOTE_DEBUGGING_PORT",
+  "ELECTRON_RUN_AS_NODE",
+  "NODE_OPTIONS",
+  "CAIRN_SHELL_SOCK",
+  "CAIRN_BOOT_URL",
+  "CAIRN_SHELL",
+] as const;
+
+function assertSafeHttpUrl(url: unknown): string {
+  if (typeof url !== "string" || !url || url.startsWith("-")) {
+    throw Object.assign(
+      new Error("Invalid trusted Chrome URL; expected http:// or https://"),
+      { code: "E_INVALID_URL" },
+    );
+  }
+  if (/[\r\n\0]/.test(url)) {
+    throw Object.assign(
+      new Error("Invalid trusted Chrome URL; control characters disallowed"),
+      { code: "E_INVALID_URL" },
+    );
+  }
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return url;
+    }
+  } catch {
+    // Fall through to unified E_INVALID_URL rejection.
+  }
+  throw Object.assign(
+    new Error("Invalid trusted Chrome URL; expected http:// or https://"),
+    { code: "E_INVALID_URL" },
+  );
+}
+
+function isCairnManagedBrowserBinary(binary: string): boolean {
+  if (isBundledChromeBinary(binary)) return true;
+  let resolved = binary;
+  try {
+    resolved = realpathSync(binary);
+  } catch {
+    // Unresolvable symlink target falls back to checking the literal path.
+  }
+  for (const candidate of [binary, resolved]) {
+    if (isBundledChromeBinary(candidate)) return true;
+    if (candidate === "/opt/cairn" || candidate.startsWith("/opt/cairn/")) {
+      return true;
+    }
+    if (/(?:^|\/)cairn-shell\/(?:dist|app)\//i.test(candidate)) {
+      return true;
+    }
+    if (
+      /^(?:cairn|cairn-shell|electron)(?:\.exe)?$/i.test(basename(candidate))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Strip Cairn declutter placeholders and runtime injection vars before
+ * spawning a user-facing Trusted Chrome instance.
+ */
+export function trustedChromeSpawnEnv(
+  env: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
+  const next: NodeJS.ProcessEnv = { ...env };
+  if (next.GOOGLE_API_KEY === "no") delete next.GOOGLE_API_KEY;
+  if (next.GOOGLE_DEFAULT_CLIENT_ID === "no")
+    delete next.GOOGLE_DEFAULT_CLIENT_ID;
+  if (next.GOOGLE_DEFAULT_CLIENT_SECRET === "no")
+    delete next.GOOGLE_DEFAULT_CLIENT_SECRET;
+  for (const key of TRUSTED_STRIP_ENV_KEYS) {
+    delete next[key];
+  }
+  return next;
+}
+
+/**
+ * Initialize a clean Mode 1 Trusted Chrome profile directory without writing
+ * sign-in lockout prefs (`signin.allowed: false`).
+ */
+export async function prepareTrustedChromeProfile(
+  profileDir: string,
+): Promise<void> {
+  const defaultDir = join(profileDir, "Default");
+  await mkdir(defaultDir, { recursive: true, mode: 0o700 });
+  const firstRunPath = join(profileDir, "First Run");
+  try {
+    await writeFile(firstRunPath, "", { flag: "wx", mode: 0o600 });
+  } catch (error: any) {
+    if (error?.code !== "EEXIST") throw error;
+  }
+  const prefsPath = join(defaultDir, "Preferences");
+  try {
+    await writeFile(
+      prefsPath,
+      JSON.stringify({ browser: { has_seen_welcome_page: true } }, null, 2) +
+        "\n",
+      { flag: "wx", mode: 0o600 },
+    );
+  } catch (error: any) {
+    if (error?.code !== "EEXIST") throw error;
+  }
+}
+
+/**
+ * Build minimal Three-Zero CLI arguments for a Trusted Chrome or Firefox launch.
+ */
+export function trustedChromeArguments(
+  profileDir: string,
+  url: string,
+  browserKind: TrustedBrowserKind = "chrome",
+): string[] {
+  const safeUrl = assertSafeHttpUrl(url);
+  if (browserKind === "firefox") {
+    return [safeUrl];
+  }
+  return [`--user-data-dir=${profileDir}`, "--class=CairnTrusted", safeUrl];
+}
+
+/**
+ * Discover an installed system browser for Trusted Chrome Space while skipping
+ * Cairn-managed binaries to prevent self-launch loops.
+ */
+export function discoverTrustedSystemBrowser(
+  options: {
+    env?: NodeJS.ProcessEnv;
+    resolveExec?: (value: string, env: NodeJS.ProcessEnv) => string | undefined;
+    isManaged?: (binary: string) => boolean;
+  } = {},
+): TrustedBrowserInfo | null {
+  const env = options.env ?? process.env;
+  const resolveFn = options.resolveExec ?? resolveExecutable;
+  const isManaged = options.isManaged ?? isCairnManagedBrowserBinary;
+  for (const candidate of TRUSTED_BROWSER_CANDIDATES) {
+    for (const name of candidate.names) {
+      const resolved = resolveFn(name, env);
+      if (!resolved || isManaged(resolved)) continue;
+      return { binary: resolved, kind: candidate.kind };
+    }
+  }
+  return null;
+}
+
+/**
+ * Launch a URL in a clean Trusted Chrome Space (or Firefox fallback), reusing
+ * an active Chromium `SingletonSocket` when available.
+ */
+export async function launchTrustedChrome(
+  url: string,
+  options: LaunchTrustedChromeOptions = {},
+): Promise<LaunchTrustedChromeResult> {
+  const safeUrl = assertSafeHttpUrl(url);
+  const env = options.env ?? process.env;
+  const browser =
+    options.browser !== undefined
+      ? options.browser
+      : discoverTrustedSystemBrowser({ env });
+  if (!browser) {
+    return { launched: false, url: safeUrl, reason: "no_system_browser" };
+  }
+
+  let profileDir: string | undefined;
+  if (browser.kind !== "firefox") {
+    profileDir =
+      options.profileDir ??
+      resolveTrustedChromeProfileDir("dedicated", undefined, options.homeDir);
+    await prepareTrustedChromeProfile(profileDir);
+    const reused = await openChromeAppSocket(
+      profileDir,
+      browser.binary,
+      safeUrl,
+      options.socketReuseTimeoutMs ?? 500,
+      { className: "CairnTrusted", appMode: false },
+    );
+    if (reused) {
+      return {
+        launched: true,
+        url: safeUrl,
+        binary: browser.binary,
+        kind: browser.kind,
+        profileDir,
+        reusedSocket: true,
+      };
+    }
+  }
+
+  const args = trustedChromeArguments(profileDir ?? "", safeUrl, browser.kind);
+  const spawnEnv = trustedChromeSpawnEnv(env);
+  const spawnFn = options.spawnFn ?? spawn;
+  const child = spawnFn(browser.binary, args, {
+    detached: true,
+    stdio: "ignore",
+    env: spawnEnv,
+    windowsHide: true,
+  });
+  child.on("error", () => {});
+  child.unref();
+
+  return {
+    launched: true,
+    url: safeUrl,
+    binary: browser.binary,
+    kind: browser.kind,
+    ...(profileDir ? { profileDir } : {}),
+    reusedSocket: false,
+    pid: child.pid,
   };
 }

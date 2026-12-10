@@ -112,6 +112,21 @@
     .dl-badge { padding: 2px 6px; border-radius: 999px; background: var(--shell-accent-soft); color: var(--shell-text-accent); font: 700 var(--fs-xs)/1.1 var(--shell-font-mono); }
     .theme-orb-btn .orb-dot { width: 22px; height: 22px; }
     #cairn-menu-btn { width: 34px; height: 34px; }
+
+    .shell-topbar[data-handoff="true"] .row-tabs { height: 28px; }
+    .shell-topbar[data-handoff="true"] .tab-strip-wrap,
+    .shell-topbar[data-handoff="true"] .tab-strip { height: 28px; }
+    .shell-topbar[data-handoff="true"] .tab-pill { height: 22px; font-size: 12.5px; }
+    .shell-topbar[data-handoff="true"] .emblem-btn { width: 24px; height: 24px; border-radius: 7px; }
+    .shell-topbar[data-handoff="true"] .space-pill { height: 24px; }
+    .shell-topbar[data-handoff="true"] .win-btn { width: 30px; height: 24px; }
+    .shell-topbar[data-handoff="true"] .row-nav { height: 28px; }
+    .shell-topbar[data-handoff="true"] .omnibox-capsule { height: 24px; }
+    .shell-topbar[data-handoff="true"] .omnibox-chip { height: 20px; }
+    .shell-topbar[data-handoff="true"] #omnibox-input { font-size: 13px; }
+    .shell-topbar[data-handoff="true"] .icon-btn,
+    .shell-topbar[data-handoff="true"] .bookmark-btn { width: 24px; height: 24px; }
+    .shell-topbar[data-handoff="true"] .handoff-pill { height: 24px; }
   </style>
 </head>
 <body>
@@ -175,12 +190,6 @@
             <span id="omnibox-chip-label">Cairn</span>
           </span>
           <input id="omnibox-input" type="text" spellcheck="false" autocomplete="off" aria-label="Search or enter URL" placeholder="Search or enter URL — Cairn Agent-OS">
-          <div id="auth-handoff-chip" class="auth-handoff-chip" role="status" aria-live="polite" hidden>
-            <button id="auth-handoff-btn" class="auth-handoff-btn" type="button" aria-label="Continue in System Browser" title="Sign-In Blocked — Open in System Browser">Continue in System Browser</button>
-            <button id="auth-handoff-dismiss" class="auth-handoff-dismiss" type="button" aria-label="Dismiss sign-in notice" title="Dismiss sign-in notice">
-              <svg viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5"/></svg>
-            </button>
-          </div>
           <button id="zoom-badge" class="zoom-badge" type="button" hidden aria-label="Reset zoom" title="Reset zoom (Ctrl+0)">100%</button>
           <button id="bookmark-btn" class="bookmark-btn" type="button" aria-label="Bookmark this page" aria-pressed="false" title="Bookmark this page">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path id="bookmark-star-path" d="M8 2.1L9.75 5.65L13.65 6.22L10.82 8.97L11.49 12.85L8 11.02L4.51 12.85L5.18 8.97L2.35 6.22L6.25 5.65Z"/></svg>
@@ -213,6 +222,18 @@
           <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="3.25" r="1.45"/><circle cx="8" cy="8" r="1.45"/><circle cx="8" cy="12.75" r="1.45"/></svg>
         </button>
       </div>
+    </div>
+    <div id="auth-handoff-bar" class="auth-handoff-bar" data-mode="rejected" role="region" aria-label="Trusted Chrome Sign-In Handoff" hidden>
+      <span class="auth-handoff-icon" aria-hidden="true">
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.25L13 4.25V7.75C13 10.9 10.85 13.3 8 14.25C5.15 13.3 3 10.9 3 7.75V4.25L8 2.25Z"/><path d="M8 5.5V8.5"/><circle cx="8" cy="10.75" r="0.55" fill="currentColor"/></svg>
+      </span>
+      <span id="auth-handoff-message" class="auth-handoff-message truncate">Google blocks sign-in in embedded views. Open in Trusted Chrome to sign in safely.</span>
+      <label class="auth-handoff-optin" for="auth-handoff-auto-route">
+        <input id="auth-handoff-auto-route" type="checkbox">
+        <span>Always open Google apps in Trusted Chrome</span>
+      </label>
+      <button id="auth-handoff-btn" class="auth-handoff-cta" type="button">Open in Trusted Chrome</button>
+      <button id="auth-handoff-dismiss" class="auth-handoff-stay" type="button">Stay here</button>
     </div>
   </header>
   <script defer src="./topbar.js"></script>

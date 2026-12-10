@@ -598,7 +598,7 @@ Installed-Size: $INSTALLED_SIZE
 Section: utils
 Priority: optional
 Depends: $GUI_DEPENDS
-Recommends: google-chrome-stable | chromium
+Suggests: google-chrome-stable | brave-browser | firefox
 Homepage: https://github.com/tomato991/cairn-browser
 Description: Cairn, a Linux-native AI agent browser runtime and native desktop shell
  cairn provides a Linux-native desktop browser shell and drives Chrome over
@@ -640,7 +640,7 @@ Installed-Size: $INSTALLED_SIZE
 Section: utils
 Priority: optional
 Depends: libc6 (>= 2.31), ca-certificates
-Recommends: google-chrome-stable | chromium
+Suggests: google-chrome-stable | brave-browser | firefox
 Homepage: https://github.com/tomato991/cairn-browser
 Description: Cairn, a Linux-native AI agent browser runtime and Chrome/CDP host
  cairn drives Chrome over the Chrome DevTools Protocol for AI agents,

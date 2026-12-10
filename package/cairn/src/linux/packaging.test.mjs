@@ -103,3 +103,16 @@ test("ci.yml tests cairn-shell, pins Castlabs Electron SHA-256, and uses cairn r
   assert.doesNotMatch(ci, /ego-browser-release-payload/);
   assert.doesNotMatch(ci, /ego-browser-\$\{?release_tag\}?\.zip/);
 });
+
+test("build-deb.sh declares Suggests for system browsers and does not bundle Chrome by default", async () => {
+  const script = await readFile(skillBuildDeb, "utf8");
+  const suggestsMatches = script.match(
+    /^Suggests: google-chrome-stable \| brave-browser \| firefox$/gm,
+  );
+  assert.equal(suggestsMatches?.length, 2);
+  assert.match(
+    script,
+    /if \[ "\$BUNDLE_SHELL" = "1" \]; then\s*\n\s*BUNDLE_CHROME=\$\{CAIRN_BUNDLE_CHROME:-\$\{EGO_BUNDLE_CHROME:-0\}\}/,
+  );
+  assert.doesNotMatch(script, /dl\.google\.com\/linux\/direct\/google-chrome/);
+});

@@ -35,6 +35,14 @@ export interface SessionSnapshot {
 }
 
 export interface ClosedTabRecord { url: string; title: string; spaceId: string; isolation: IsolationMode; profileId?: string; closedAt: number; }
+export interface PersistedState { trustedGoogleAutoRoute: boolean; }
+export const DEFAULT_PERSISTED_STATE: PersistedState = { trustedGoogleAutoRoute: false };
+
+export function sanitizePersistedState(raw: unknown): PersistedState {
+  if (!raw || typeof raw !== "object") return { ...DEFAULT_PERSISTED_STATE };
+  const obj = raw as Record<string, unknown>;
+  return { trustedGoogleAutoRoute: obj.trustedGoogleAutoRoute === true };
+}
 
 export const resolveStateDir = (env: NodeJS.ProcessEnv = process.env): string => {
   const explicit = env.CAIRN_STATE_DIR?.trim();
@@ -162,12 +170,15 @@ export async function writeStoredThemeChoice(stateDir: string, mode: ThemeChoice
 }
 
 export class ShellPersistence {
-  readonly stateDir: string; readonly shellDir: string; readonly bookmarksPath: string; readonly historyPath: string; readonly sessionPath: string;
+  readonly stateDir: string; readonly shellDir: string; readonly bookmarksPath: string; readonly historyPath: string; readonly sessionPath: string; readonly preferencesPath: string;
   private bookmarks: BookmarkItem[] = [];
   private bookmarkUrls = new Set<string>();
   private bookmarksSnapshot: BookmarkItem[] | null = null;
   private bookmarkDirty = false;
   private bookmarkFlush: Promise<void> | null = null;
+  private persistedState: PersistedState = { ...DEFAULT_PERSISTED_STATE };
+  private preferencesDirty = false;
+  private preferencesFlush: Promise<void> | null = null;
   private pendingSession: SessionSnapshot | null = null;
   private sessionFlush: Promise<void> | null = null;
   private history: HistoryItem[] = [];
@@ -183,10 +194,15 @@ export class ShellPersistence {
     this.bookmarksPath = join(this.shellDir, "bookmarks.json");
     this.historyPath = join(this.shellDir, "history.jsonl");
     this.sessionPath = join(this.shellDir, "session.json");
+    this.preferencesPath = join(this.shellDir, "preferences.json");
     this.loadSync();
   }
 
   private loadSync(): void {
+    try {
+      const parsedPrefs = existsSync(this.preferencesPath) ? JSON.parse(readFileSync(this.preferencesPath, "utf8")) : null;
+      this.persistedState = sanitizePersistedState(parsedPrefs);
+    } catch { this.persistedState = { ...DEFAULT_PERSISTED_STATE }; }
     try {
       const parsed = existsSync(this.bookmarksPath) ? JSON.parse(readFileSync(this.bookmarksPath, "utf8")) : null;
       if (Array.isArray(parsed)) {
@@ -237,7 +253,37 @@ export class ShellPersistence {
   }
 
   async flush(): Promise<void> {
-    await Promise.all([this.bookmarkFlush ?? Promise.resolve(), this.sessionFlush ?? Promise.resolve(), this.historyQueue]);
+    await Promise.all([
+      this.bookmarkFlush ?? Promise.resolve(),
+      this.preferencesFlush ?? Promise.resolve(),
+      this.sessionFlush ?? Promise.resolve(),
+      this.historyQueue,
+    ]);
+  }
+
+  getState(): PersistedState {
+    return { ...this.persistedState };
+  }
+
+  getTrustedGoogleAutoRoute(): boolean {
+    return this.persistedState.trustedGoogleAutoRoute;
+  }
+
+  async setTrustedGoogleAutoRoute(enabled: boolean): Promise<boolean> {
+    const next = Boolean(enabled);
+    this.persistedState = { ...this.persistedState, trustedGoogleAutoRoute: next };
+    this.preferencesDirty = true;
+    if (!this.preferencesFlush) {
+      this.preferencesFlush = (async () => {
+        await Promise.resolve();
+        while (this.preferencesDirty) {
+          this.preferencesDirty = false;
+          await atomicWriteFile(this.preferencesPath, `${JSON.stringify(this.persistedState, null, 2)}\n`, 0o600);
+        }
+      })().finally(() => { this.preferencesFlush = null; });
+    }
+    await this.preferencesFlush;
+    return next;
   }
 
   loadSessionSync(): SessionSnapshot | null {
