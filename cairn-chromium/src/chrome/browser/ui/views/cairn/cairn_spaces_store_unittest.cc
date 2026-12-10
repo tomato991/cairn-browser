@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -59,6 +60,21 @@ struct ScopedTempDir {
     std::filesystem::remove_all(path, ec);
   }
 };
+
+int CountTempFiles(const std::filesystem::path& dir) {
+  int count = 0;
+  std::error_code ec;
+  for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+    if (ec) {
+      break;
+    }
+    const std::string name = entry.path().filename().string();
+    if (name.size() >= 4 && name.compare(name.size() - 4, 4, ".tmp") == 0) {
+      ++count;
+    }
+  }
+  return count;
+}
 
 void TestCrudAndActivation() {
   CairnSpacesStore store;
@@ -139,8 +155,8 @@ void TestAtomicSaveLoadAndCorruptRecovery() {
   writer.CreateSpace("Beta", 5, "T2");
   writer.ActivateSpace(s1.id, 2);
   ExpectTrue(writer.Save(), "atomic save succeeds");
-  ExpectTrue(!std::filesystem::exists(file_path.string() + ".tmp"),
-             "no leftover tmp file");
+  ExpectIntEq(CountTempFiles(file_path.parent_path()), 0,
+              "no leftover unique tmp file after save");
 
   CairnSpacesStore reader(file_path);
   ExpectTrue(reader.Load(), "load saved file");
@@ -202,6 +218,101 @@ void TestSyncWithLiveGroupsAndSessionRestoreFallback() {
               "active relative index captured");
 }
 
+void TestMaxCreatedOrderNoSignedOverflow() {
+  const std::string max_order_json = R"({
+    "version": 1,
+    "active_space_id": "s-max",
+    "import_dismissed": false,
+    "spaces": [
+      {
+        "id": "s-max",
+        "name": "MaxOrder",
+        "color_id": 1,
+        "tab_group_token": "tok-max",
+        "last_active_index": 0,
+        "created_order": 2147483647
+      }
+    ]
+  })";
+
+  CairnSpacesStore store;
+  ExpectTrue(store.DeserializeFromJson(max_order_json),
+             "deserialize INT_MAX created_order");
+  ExpectIntEq(store.spaces()[0].created_order, std::numeric_limits<int>::max(),
+              "INT_MAX created_order preserved");
+
+  const SpaceRecord created = store.CreateSpace("AfterMax", 2, "tok-after");
+  ExpectIntEq(created.created_order, std::numeric_limits<int>::max(),
+              "next created_order clamped at INT_MAX without signed overflow");
+
+  std::vector<LiveTabGroupInfo> live = {
+      {"tok-max", "MaxOrder", 1, false, 0},
+      {"tok-after", "AfterMax", 2, false, 0},
+      {"tok-sync", "SyncedAfterMax", 3, true, 0},
+  };
+  store.SyncWithLiveGroups(live);
+  ExpectIntEq(static_cast<int>(store.spaces().size()), 3,
+              "sync at INT_MAX succeeds without overflow");
+  ExpectIntEq(store.spaces()[2].created_order, std::numeric_limits<int>::max(),
+              "synced created_order clamped at INT_MAX");
+}
+
+void TestUniqueTempFileCleanupOnFailure() {
+  ScopedTempDir dir("tmp_cleanup");
+  const auto dir_collision_path = dir.path / "target_is_directory";
+  std::error_code ec;
+  std::filesystem::create_directories(dir_collision_path, ec);
+
+  CairnSpacesStore writer(dir_collision_path);
+  writer.CreateSpace("Blocked", 0, "tok-blocked");
+  ExpectTrue(!writer.Save(), "save fails when target path is a directory");
+  ExpectIntEq(CountTempFiles(dir.path), 0,
+              "unique temp file removed after failed rename");
+}
+
+void TestPreserveOnEmptyAndSessionRestore() {
+  ScopedTempDir dir("preserve_empty");
+  const auto file_path = dir.path / "cairn_spaces.json";
+
+  CairnSpacesStore initial(file_path);
+  const SpaceRecord docs = initial.CreateSpace("Docs", 2, "old-tok-docs");
+  initial.CreateSpace("Work", 3, "old-tok-work");
+  initial.ActivateSpace(docs.id, 4);
+  ExpectTrue(initial.Save(), "save initial spaces");
+
+  CairnSpacesStore restored(file_path);
+  ExpectTrue(restored.Load(), "load persisted spaces");
+
+  // Simulate OnStoreLoaded before async SessionRestore populates TabGroupModel.
+  restored.SyncWithLiveGroups({}, /*preserve_on_empty=*/true);
+  ExpectIntEq(static_cast<int>(restored.spaces().size()), 2,
+              "preserve_on_empty keeps persisted spaces before session restore");
+  ExpectEq(restored.spaces()[0].id, docs.id,
+           "preserved Space id before session restore");
+  ExpectIntEq(restored.spaces()[0].last_active_index, 4,
+              "preserved last_active_index before session restore");
+
+  // SessionRestore delivers re-minted tokens matching (name, color_id).
+  std::vector<LiveTabGroupInfo> live_after_restore = {
+      {"new-tok-docs", "Docs", 2, false, 0},
+      {"new-tok-work", "Work", 3, true, 1},
+  };
+  restored.SyncWithLiveGroups(live_after_restore, /*preserve_on_empty=*/false);
+  ExpectIntEq(static_cast<int>(restored.spaces().size()), 2,
+              "restored groups reconciled");
+  ExpectEq(restored.spaces()[0].id, docs.id,
+           "Docs id preserved across delayed session restore");
+  ExpectIntEq(restored.spaces()[0].last_active_index, 4,
+              "Docs last_active_index preserved across delayed session restore");
+  ExpectEq(restored.spaces()[0].tab_group_token, "new-tok-docs",
+           "Docs token updated after delayed session restore");
+
+  // Explicit closure of all groups clears spaces when preserve_on_empty=false.
+  restored.SyncWithLiveGroups({}, /*preserve_on_empty=*/false);
+  ExpectIntEq(static_cast<int>(restored.spaces().size()), 0,
+              "explicit empty sync clears spaces when preserve_on_empty=false");
+}
+
 }  // namespace
 
 int main() {
@@ -209,6 +320,9 @@ int main() {
   TestJsonRoundtripAndUtf8Escaping();
   TestAtomicSaveLoadAndCorruptRecovery();
   TestSyncWithLiveGroupsAndSessionRestoreFallback();
+  TestMaxCreatedOrderNoSignedOverflow();
+  TestUniqueTempFileCleanupOnFailure();
+  TestPreserveOnEmptyAndSessionRestore();
 
   if (g_failures != 0) {
     std::cerr << g_failures << " test failure(s)\n";

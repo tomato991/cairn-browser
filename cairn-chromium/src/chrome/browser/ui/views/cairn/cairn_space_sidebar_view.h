@@ -5,6 +5,9 @@
 #ifndef CHROME_BROWSER_UI_VIEWS_CAIRN_CAIRN_SPACE_SIDEBAR_VIEW_H_
 #define CHROME_BROWSER_UI_VIEWS_CAIRN_CAIRN_SPACE_SIDEBAR_VIEW_H_
 
+#include <optional>
+#include <string>
+
 #include "base/files/file_path.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/scoped_refptr.h"
@@ -16,6 +19,7 @@
 #include "ui/views/view.h"
 
 class BrowserWindowInterface;
+class TabGroupModel;
 class TabStripModel;
 
 namespace base {
@@ -53,12 +57,24 @@ class CairnSpaceSidebarView : public views::View, public TabStripModelObserver {
       TabStripModel* tab_strip_model,
       const TabStripModelChange& change,
       const TabStripSelectionChange& selection) override;
+  void TabGroupedStateChanged(
+      TabStripModel* tab_strip_model,
+      std::optional<tab_groups::TabGroupId> old_group,
+      std::optional<tab_groups::TabGroupId> new_group,
+      tabs::TabInterface* tab,
+      int index) override;
   void OnTabGroupChanged(const TabGroupChange& change) override;
+  void OnTabStripModelDestroyed(TabStripModel* tab_strip_model) override;
 
  private:
   void OnStoreLoaded(cairn::CairnSpacesStore loaded_store);
   void SyncFromTabGroupModel(bool persist);
+  void ScheduleRebuildSpaceButtons();
+  void RunScheduledRebuild();
   void RebuildSpaceButtons();
+  std::u16string BuildNextUnusedSpaceTitle(
+      const TabGroupModel* group_model,
+      const tab_groups::TabGroupId& exclude_group_id) const;
   void ScheduleSave();
   void ApplyThemeColors();
 
@@ -67,6 +83,7 @@ class CairnSpaceSidebarView : public views::View, public TabStripModelObserver {
   void OnImportPressed();
 
   raw_ptr<BrowserWindowInterface> browser_;
+  const bool persist_enabled_;
   base::ScopedObservation<TabStripModel, TabStripModelObserver>
       tab_strip_observation_{this};
 
@@ -74,7 +91,10 @@ class CairnSpaceSidebarView : public views::View, public TabStripModelObserver {
   cairn::CairnSpacesStore store_;
   scoped_refptr<base::SequencedTaskRunner> io_task_runner_;
   bool store_loaded_ = false;
+  bool dirty_before_load_ = false;
+  bool had_live_groups_ = false;
   bool is_syncing_ = false;
+  bool rebuild_pending_ = false;
 
   raw_ptr<views::ScrollView> scroll_view_ = nullptr;
   raw_ptr<views::View> spaces_container_ = nullptr;

@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -45,7 +46,7 @@
 namespace {
 
 cairn::CairnSpacesStore LoadStoreOnBackground(base::FilePath path) {
-  cairn::CairnSpacesStore store(std::filesystem::path(path.AsUTF8Unsafe()));
+  cairn::CairnSpacesStore store(std::filesystem::path(path.value()));
   store.LoadWithStatus();
   return store;
 }
@@ -56,8 +57,31 @@ void SaveStoreOnBackground(cairn::CairnSpacesStore snapshot) {
 
 std::u16string BuildPillBadgeText(const std::u16string& title,
                                   size_t fallback_index) {
-  if (!title.empty()) {
-    return title.substr(0, std::min<size_t>(2, title.size()));
+  std::u16string badge;
+  size_t i = 0;
+  int code_points = 0;
+  while (i < title.size() && code_points < 2) {
+    const char16_t ch = title[i];
+    if (ch >= 0xD800 && ch <= 0xDBFF) {
+      if (i + 1 < title.size() && title[i + 1] >= 0xDC00 &&
+          title[i + 1] <= 0xDFFF) {
+        badge.push_back(ch);
+        badge.push_back(title[i + 1]);
+        i += 2;
+        ++code_points;
+      } else {
+        ++i;
+      }
+    } else if (ch >= 0xDC00 && ch <= 0xDFFF) {
+      ++i;
+    } else {
+      badge.push_back(ch);
+      ++i;
+      ++code_points;
+    }
+  }
+  if (!badge.empty()) {
+    return badge;
   }
   return u"S" + base::NumberToString16(fallback_index + 1);
 }
@@ -66,6 +90,8 @@ std::u16string BuildPillBadgeText(const std::u16string& title,
 
 CairnSpaceSidebarView::CairnSpaceSidebarView(BrowserWindowInterface* browser)
     : browser_(browser),
+      persist_enabled_(browser && browser->GetProfile() &&
+                       !browser->GetProfile()->IsOffTheRecord()),
       io_task_runner_(base::ThreadPool::CreateSequencedTaskRunner(
           {base::MayBlock(), base::TaskPriority::BEST_EFFORT,
            base::TaskShutdownBehavior::BLOCK_SHUTDOWN})) {
@@ -89,7 +115,7 @@ CairnSpaceSidebarView::CairnSpaceSidebarView(BrowserWindowInterface* browser)
 
   new_space_button_ = AddChildView(std::make_unique<views::MdTextButton>(
       base::BindRepeating(&CairnSpaceSidebarView::OnNewSpacePressed,
-                          base::Unretained(this)),
+                          weak_factory_.GetWeakPtr()),
       u"+"));
   new_space_button_->SetTooltipText(u"New Space");
   new_space_button_->SetAccessibleName(u"New Space");
@@ -98,7 +124,7 @@ CairnSpaceSidebarView::CairnSpaceSidebarView(BrowserWindowInterface* browser)
 
   import_button_ = AddChildView(std::make_unique<views::MdTextButton>(
       base::BindRepeating(&CairnSpaceSidebarView::OnImportPressed,
-                          base::Unretained(this)),
+                          weak_factory_.GetWeakPtr()),
       u"Imp"));
   import_button_->SetTooltipText(u"Import from Chrome");
   import_button_->SetAccessibleName(u"Import from Chrome");
@@ -108,13 +134,17 @@ CairnSpaceSidebarView::CairnSpaceSidebarView(BrowserWindowInterface* browser)
   ApplyThemeColors();
 
   if (browser_) {
-    if (Profile* profile = browser_->GetProfile()) {
-      store_path_ = profile->GetPath().AppendASCII("cairn_spaces.json");
-      store_.set_storage_path(std::filesystem::path(store_path_.AsUTF8Unsafe()));
-      io_task_runner_->PostTaskAndReplyWithResult(
-          FROM_HERE, base::BindOnce(&LoadStoreOnBackground, store_path_),
-          base::BindOnce(&CairnSpaceSidebarView::OnStoreLoaded,
-                         weak_factory_.GetWeakPtr()));
+    if (persist_enabled_) {
+      if (Profile* profile = browser_->GetProfile()) {
+        store_path_ = profile->GetPath().AppendASCII("cairn_spaces.json");
+        store_.set_storage_path(std::filesystem::path(store_path_.value()));
+        io_task_runner_->PostTaskAndReplyWithResult(
+            FROM_HERE, base::BindOnce(&LoadStoreOnBackground, store_path_),
+            base::BindOnce(&CairnSpaceSidebarView::OnStoreLoaded,
+                           weak_factory_.GetWeakPtr()));
+      }
+    } else {
+      store_loaded_ = true;
     }
     if (TabStripModel* tab_strip_model = browser_->GetTabStripModel()) {
       tab_strip_observation_.Observe(tab_strip_model);
@@ -133,7 +163,7 @@ gfx::Size CairnSpaceSidebarView::CalculatePreferredSize(
 void CairnSpaceSidebarView::OnThemeChanged() {
   views::View::OnThemeChanged();
   ApplyThemeColors();
-  RebuildSpaceButtons();
+  ScheduleRebuildSpaceButtons();
 }
 
 void CairnSpaceSidebarView::OnTabStripModelChanged(
@@ -149,6 +179,18 @@ void CairnSpaceSidebarView::OnTabStripModelChanged(
   }
 }
 
+void CairnSpaceSidebarView::TabGroupedStateChanged(
+    TabStripModel* tab_strip_model,
+    std::optional<tab_groups::TabGroupId> old_group,
+    std::optional<tab_groups::TabGroupId> new_group,
+    tabs::TabInterface* tab,
+    int index) {
+  if (is_syncing_) {
+    return;
+  }
+  SyncFromTabGroupModel(/*persist=*/true);
+}
+
 void CairnSpaceSidebarView::OnTabGroupChanged(const TabGroupChange& change) {
   if (is_syncing_) {
     return;
@@ -156,12 +198,23 @@ void CairnSpaceSidebarView::OnTabGroupChanged(const TabGroupChange& change) {
   SyncFromTabGroupModel(/*persist=*/true);
 }
 
+void CairnSpaceSidebarView::OnTabStripModelDestroyed(
+    TabStripModel* tab_strip_model) {
+  tab_strip_observation_.Reset();
+  browser_ = nullptr;
+}
+
 void CairnSpaceSidebarView::OnStoreLoaded(
     cairn::CairnSpacesStore loaded_store) {
+  if (!persist_enabled_) {
+    return;
+  }
   store_ = std::move(loaded_store);
-  store_.set_storage_path(std::filesystem::path(store_path_.AsUTF8Unsafe()));
+  store_.set_storage_path(std::filesystem::path(store_path_.value()));
   store_loaded_ = true;
-  SyncFromTabGroupModel(/*persist=*/false);
+  const bool should_persist = dirty_before_load_;
+  dirty_before_load_ = false;
+  SyncFromTabGroupModel(should_persist);
 }
 
 void CairnSpaceSidebarView::SyncFromTabGroupModel(bool persist) {
@@ -210,13 +263,38 @@ void CairnSpaceSidebarView::SyncFromTabGroupModel(bool persist) {
     live_groups.push_back(std::move(info));
   }
 
-  store_.SyncWithLiveGroups(live_groups);
+  const bool preserve_on_empty = !had_live_groups_;
+  if (!live_groups.empty()) {
+    had_live_groups_ = true;
+  }
+  store_.SyncWithLiveGroups(live_groups, preserve_on_empty);
   is_syncing_ = false;
 
-  RebuildSpaceButtons();
-  if (persist && store_loaded_) {
-    ScheduleSave();
+  // INVARIANT: Defer RemoveAllChildViews() until after synchronous click and
+  // observer stacks unwind to avoid use-after-free on pressed pill buttons.
+  ScheduleRebuildSpaceButtons();
+  if (persist && (!live_groups.empty() || had_live_groups_)) {
+    if (!store_loaded_) {
+      dirty_before_load_ = true;
+    } else {
+      ScheduleSave();
+    }
   }
+}
+
+void CairnSpaceSidebarView::ScheduleRebuildSpaceButtons() {
+  if (rebuild_pending_) {
+    return;
+  }
+  rebuild_pending_ = true;
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(&CairnSpaceSidebarView::RunScheduledRebuild,
+                                weak_factory_.GetWeakPtr()));
+}
+
+void CairnSpaceSidebarView::RunScheduledRebuild() {
+  rebuild_pending_ = false;
+  RebuildSpaceButtons();
 }
 
 void CairnSpaceSidebarView::RebuildSpaceButtons() {
@@ -249,13 +327,13 @@ void CairnSpaceSidebarView::RebuildSpaceButtons() {
     const tab_groups::TabGroupVisualData* visuals = group->visual_data();
     const tab_groups::TabGroupColorId color_id =
         visuals ? visuals->color() : tab_groups::TabGroupColorId::kGrey;
-    const std::u16string title =
-        visuals && !visuals->title().empty()
-            ? visuals->title()
-            : base::UTF8ToUTF16(
-                  store_.FindByTabGroupToken(group_id.ToString())
-                      ? store_.FindByTabGroupToken(group_id.ToString())->name
-                      : std::string());
+    std::u16string title;
+    if (visuals && !visuals->title().empty()) {
+      title = visuals->title();
+    } else if (const cairn::SpaceRecord* record =
+                   store_.FindByTabGroupToken(group_id.ToString())) {
+      title = base::UTF8ToUTF16(record->name);
+    }
 
     const bool is_active = active_group.has_value() && *active_group == group_id;
     const ui::ColorId group_color =
@@ -263,7 +341,7 @@ void CairnSpaceSidebarView::RebuildSpaceButtons() {
 
     auto button = std::make_unique<views::MdTextButton>(
         base::BindRepeating(&CairnSpaceSidebarView::OnSpacePressed,
-                            base::Unretained(this), group_id),
+                            weak_factory_.GetWeakPtr(), group_id),
         BuildPillBadgeText(title, i));
     const std::u16string accessible_label =
         title.empty() ? (u"Space " + base::NumberToString16(i + 1)) : title;
@@ -289,8 +367,39 @@ void CairnSpaceSidebarView::RebuildSpaceButtons() {
   InvalidateLayout();
 }
 
+std::u16string CairnSpaceSidebarView::BuildNextUnusedSpaceTitle(
+    const TabGroupModel* group_model,
+    const tab_groups::TabGroupId& exclude_group_id) const {
+  std::unordered_set<std::string> used_names;
+  const std::string exclude_token = exclude_group_id.ToString();
+
+  if (group_model) {
+    for (const tab_groups::TabGroupId& id : group_model->ListTabGroups()) {
+      if (id == exclude_group_id || !group_model->ContainsTabGroup(id)) {
+        continue;
+      }
+      if (const auto* visuals = group_model->GetTabGroup(id)->visual_data();
+          visuals && !visuals->title().empty()) {
+        used_names.insert(base::UTF16ToUTF8(visuals->title()));
+      }
+    }
+  }
+  for (const auto& record : store_.spaces()) {
+    if (record.tab_group_token != exclude_token && !record.name.empty()) {
+      used_names.insert(record.name);
+    }
+  }
+
+  for (size_t n = 1;; ++n) {
+    std::string candidate = "Space " + base::NumberToString(n);
+    if (!used_names.contains(candidate)) {
+      return base::UTF8ToUTF16(candidate);
+    }
+  }
+}
+
 void CairnSpaceSidebarView::ScheduleSave() {
-  if (store_path_.empty()) {
+  if (!persist_enabled_ || store_path_.empty()) {
     return;
   }
   io_task_runner_->PostTask(FROM_HERE,
@@ -376,12 +485,12 @@ void CairnSpaceSidebarView::OnNewSpacePressed() {
     const TabGroup* group = group_model->GetTabGroup(group_id);
     if (const auto* visuals = group->visual_data();
         visuals && visuals->title().empty()) {
-      const size_t space_number = group_model->ListTabGroups().size();
+      const std::u16string title =
+          BuildNextUnusedSpaceTitle(group_model, group_id);
       tab_strip_model->ChangeTabGroupVisuals(
           group_id,
-          tab_groups::TabGroupVisualData(
-              u"Space " + base::NumberToString16(space_number),
-              visuals->color(), /*is_collapsed=*/false));
+          tab_groups::TabGroupVisualData(title, visuals->color(),
+                                         /*is_collapsed=*/false));
     }
   }
 }

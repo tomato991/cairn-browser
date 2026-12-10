@@ -69,7 +69,10 @@ class CairnSpacesStore {
                      std::optional<int> last_active_index = std::nullopt);
 
   // Reconciles persisted Spaces 1:1 with live TabGroupModel entries.
-  void SyncWithLiveGroups(const std::vector<LiveTabGroupInfo>& live_groups);
+  // When |preserve_on_empty| is true and |live_groups| is empty, existing
+  // records are kept in memory (e.g. before async session restore finishes).
+  void SyncWithLiveGroups(const std::vector<LiveTabGroupInfo>& live_groups,
+                          bool preserve_on_empty = false);
 
   std::string SerializeToJson() const;
   bool DeserializeFromJson(std::string_view json);
