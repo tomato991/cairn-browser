@@ -128,6 +128,7 @@ class CairnTrailingToolbarControls : public views::View,
   void OnHandOffPressed();
   void OnSidebarTogglePressed();
   void OnStudioQuickPressed();
+  void OnExtensionsPressed();
   void OnThemeOrbPressed();
   void OnAppMenuPressed();
   void ApplySelectedTheme(std::string_view theme_id);
@@ -145,6 +146,7 @@ class CairnTrailingToolbarControls : public views::View,
   raw_ptr<cairn::CairnHandOffPillButton> handoff_button_ = nullptr;
   raw_ptr<cairn::CairnIconButton> sidebar_button_ = nullptr;
   raw_ptr<cairn::CairnIconButton> studio_button_ = nullptr;
+  raw_ptr<cairn::CairnIconButton> extensions_button_ = nullptr;
   raw_ptr<cairn::CairnThemeOrbButton> theme_orb_button_ = nullptr;
   raw_ptr<cairn::CairnIconButton> app_menu_button_ = nullptr;
 

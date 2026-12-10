@@ -59,7 +59,7 @@
    if (!features::IsWebUIBackForwardButtonEnabled()) {
      back_ = AddChildView(std::make_unique<BackForwardButton>(
          BackForwardButton::Direction::kBack,
-@@ -612,6 +619,14 @@ void ToolbarView::Init() {
+@@ -612,15 +619,24 @@ void ToolbarView::Init() {
      overflow_button_->SetVisible(false);
    }
  
@@ -74,6 +74,16 @@
    // WebUI app menu button handles these internally, so no need to set these
    // properties here, and the control is added as part of the WebUI toolbar.
    if (!features::IsWebUIAppMenuButtonEnabled()) {
+     auto app_menu_button = std::make_unique<BrowserAppMenuButton>(this);
+     app_menu_button->SetFlipCanvasOnPaintForRTLUI(true);
+     app_menu_button->GetViewAccessibility().SetName(
+         l10n_util::GetStringUTF16(IDS_ACCNAME_APP));
+     app_menu_button->SetTooltipText(
+         l10n_util::GetStringUTF16(IDS_APPMENU_TOOLTIP));
+     app_menu_button->SetID(VIEW_ID_APP_MENU);
++    app_menu_button->SetVisible(false);
+     app_menu_button_ = AddChildView(std::move(app_menu_button));
+   }
 @@ -2087,6 +2102,15 @@ gfx::Size ToolbarView::GetBackForwardButtonSize(bool minimum_size) const {
    return gfx::Size(size, size);
  }

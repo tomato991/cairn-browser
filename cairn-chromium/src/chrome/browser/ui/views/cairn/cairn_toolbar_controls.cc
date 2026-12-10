@@ -329,6 +329,7 @@ class CairnIconButton : public views::Button {
     kWaystone,
     kSidebar,
     kStudio,
+    kExtensions,
     kAppMenu,
   };
 
@@ -430,6 +431,16 @@ class CairnIconButton : public views::Button {
         canvas->DrawLine(mid, bot, stroke);
         break;
       }
+      case Kind::kExtensions: {
+        // Minimal plugin/puzzle glyph: rounded square + top & right nubs.
+        const float cx = bounds.CenterPoint().x();
+        const float cy = bounds.CenterPoint().y();
+        const gfx::RectF piece(cx - 5.5f, cy - 4.0f, 10.0f, 10.0f);
+        canvas->DrawRoundRect(piece, 2.0f, stroke);
+        canvas->DrawCircle(gfx::PointF(cx - 0.5f, cy - 5.5f), 2.0f, stroke);
+        canvas->DrawCircle(gfx::PointF(cx + 6.0f, cy + 1.0f), 2.0f, stroke);
+        break;
+      }
       case Kind::kAppMenu: {
         cc::PaintFlags dot;
         dot.setAntiAlias(true);
@@ -477,7 +488,7 @@ class CairnSpacePillButton : public views::Button {
     const int title_w = std::clamp(
         gfx::Canvas::GetStringWidth(title_, font), 28, 120);
     // Padding + dot + gap + title + gap + SHARED badge + gap + chevron + pad.
-    return gfx::Size(10 + 8 + 6 + title_w + 6 + 44 + 6 + 8 + 10, 26);
+    return gfx::Size(10 + 8 + 6 + title_w + 8 + 44 + 10 + 8 + 10, 26);
   }
 
   void PaintButtonContents(gfx::Canvas* canvas) override {
@@ -508,10 +519,10 @@ class CairnSpacePillButton : public views::Button {
     // Space title.
     const gfx::FontList font;
     const int text_x = 23;
-    const int shared_w = 42;
-    const int chevron_w = 14;
+    const int shared_w = 44;
+    const int chevron_w = 22;
     const int title_w =
-        std::max(10, width() - text_x - shared_w - chevron_w - 8);
+        std::max(10, width() - text_x - shared_w - chevron_w - 10);
     canvas->DrawStringRectWithFlags(
         title_, font, static_cast<SkColor>(palette_.text),
         gfx::Rect(text_x, 0, title_w, height()),
@@ -535,7 +546,7 @@ class CairnSpacePillButton : public views::Button {
     chev.setStyle(cc::PaintFlags::kStroke_Style);
     chev.setStrokeWidth(1.3f);
     chev.setColor(static_cast<SkColor>(palette_.muted));
-    const float cx = width() - 12.0f;
+    const float cx = width() - 13.0f;
     canvas->DrawLine(gfx::PointF(cx - 3.0f, cy - 1.5f),
                      gfx::PointF(cx, cy + 2.0f), chev);
     canvas->DrawLine(gfx::PointF(cx, cy + 2.0f),
@@ -940,6 +951,13 @@ CairnTrailingToolbarControls::CairnTrailingToolbarControls(
   studio_button_->SetTooltipText(u"Open Cairn 3D Studio");
   studio_button_->SetAccessibleName(u"Cairn 3D Studio");
 
+  extensions_button_ = AddChildView(std::make_unique<cairn::CairnIconButton>(
+      base::BindRepeating(&CairnTrailingToolbarControls::OnExtensionsPressed,
+                          base::Unretained(this)),
+      cairn::CairnIconButton::Kind::kExtensions));
+  extensions_button_->SetTooltipText(u"Extensions & Plugins");
+  extensions_button_->SetAccessibleName(u"Extensions & Plugins");
+
   theme_orb_button_ = AddChildView(std::make_unique<cairn::CairnThemeOrbButton>(
       base::BindRepeating(&CairnTrailingToolbarControls::OnThemeOrbPressed,
                           base::Unretained(this))));
@@ -976,6 +994,9 @@ void CairnTrailingToolbarControls::RefreshTheme() {
   }
   if (studio_button_) {
     studio_button_->SetPalette(palette);
+  }
+  if (extensions_button_) {
+    extensions_button_->SetPalette(palette);
   }
   if (theme_orb_button_) {
     theme_orb_button_->SetPalette(palette);
@@ -1016,6 +1037,12 @@ void CairnTrailingToolbarControls::OnStudioQuickPressed() {
       ResolveActivePalette(browser_, &active_theme_id_);
   OpenOrNavigateUrl(browser_, ResolveCairnStudioUrl(palette.id),
                     /*new_tab=*/true);
+}
+
+void CairnTrailingToolbarControls::OnExtensionsPressed() {
+  if (browser_) {
+    chrome::ShowExtensions(browser_, "");
+  }
 }
 
 void CairnTrailingToolbarControls::OnThemeOrbPressed() {
