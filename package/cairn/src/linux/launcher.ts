@@ -1,6 +1,7 @@
 // Vendored from citrolabs/ego-lite PR #291 (MIT). See NOTICE.
 // Modified for the Linux port in this fork; see NOTICE.
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { createConnection } from "node:net";
 import {
   accessSync,
@@ -22,16 +23,22 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Readable, Writable } from "node:stream";
-import { LinuxBridge } from "./bridge.js";
+import { type CdpTransport, LinuxBridge } from "./bridge.js";
+import { connectUnixCdpTransport } from "./unix-cdp-transport.js";
 import {
   resolveTrustedChromeProfileDir,
   type TrustedChromiumKind,
 } from "./trusted-bridge.js";
-import { homeUrl, themeArguments, themeDirectory } from "./assets.js";
+import {
+  assetsDirectory,
+  homeUrl,
+  themeArguments,
+  themeDirectory,
+} from "./assets.js";
 import {
   preferredThemeMode,
   resolveTheme,
@@ -289,6 +296,77 @@ export function classifyChromeBinary(
 }
 
 export type ShellEngine = "native" | "chrome";
+export type CdpBackend = "electron" | "chromium";
+
+export interface ChromiumDiscoveryOptions {
+  home?: string;
+  installedPath?: string;
+  systemPath?: string;
+}
+
+export function resolveCdpBackend(
+  env: NodeJS.ProcessEnv = process.env,
+  options: ChromiumDiscoveryOptions = {},
+): CdpBackend {
+  const requested = env.CAIRN_BACKEND?.trim().toLowerCase();
+  if (requested === "electron") return "electron";
+  if (requested === "chromium") return "chromium";
+  if (env.CAIRN_CHROMIUM_BIN?.trim()) return "chromium";
+  if (
+    !env.EGO_CHROME_BIN?.trim() &&
+    !env.CAIRN_CHROME_BIN?.trim() &&
+    Boolean(findCairnChromium(env, options))
+  ) {
+    return "chromium";
+  }
+  return "electron";
+}
+
+/**
+ * Locate Cairn's native C++ Chromium binary in strict precedence order:
+ * 1. Explicit `CAIRN_CHROMIUM_BIN` (fails closed when set to a non-executable path).
+ * 2. `/opt/cairn/chrome/chrome` (zero-Electron `.deb` default install path).
+ * 3. `/usr/lib/cairn-browser/cairn-chrome`
+ * 4. `~/.local/share/cairn-chromium/release/chrome`
+ * 5. `~/.local/share/cairn-chromium/slice0/chrome`
+ */
+export function findCairnChromium(
+  env: NodeJS.ProcessEnv = process.env,
+  options: ChromiumDiscoveryOptions = {},
+): string | undefined {
+  const explicit = env.CAIRN_CHROMIUM_BIN?.trim();
+  if (explicit) return resolveExecutable(explicit, env);
+  const home = options.home ?? homedir();
+  const candidates = [
+    options.installedPath ?? "/opt/cairn/chrome/chrome",
+    options.systemPath ?? "/usr/lib/cairn-browser/cairn-chrome",
+    join(home, ".local", "share", "cairn-chromium", "release", "chrome"),
+    join(home, ".local", "share", "cairn-chromium", "slice0", "chrome"),
+  ];
+  for (const candidate of candidates) {
+    if (isExecutable(candidate)) return candidate;
+  }
+  return undefined;
+}
+
+export function resolveCdpSocketPath(
+  directory: string,
+  env: NodeJS.ProcessEnv = process.env,
+  instanceTag?: string,
+): string {
+  const xdgDir = env.XDG_RUNTIME_DIR?.trim();
+  const baseDir = xdgDir && existsSync(xdgDir) ? xdgDir : directory;
+  const rand = randomBytes(4).toString("hex");
+  const safeTag = instanceTag?.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 12);
+  const filename = safeTag
+    ? `cairn-cdp-${process.pid}-${safeTag}-${rand}.sock`
+    : `cairn-cdp-${process.pid}-${rand}.sock`;
+  const candidate = join(baseDir, filename);
+  if (Buffer.byteLength(candidate) < 100) return candidate;
+  const fallback = join(tmpdir(), filename);
+  if (Buffer.byteLength(fallback) < 100) return fallback;
+  return join("/tmp", `cairn-cdp-${process.pid}-${rand}.sock`);
+}
 
 export interface NativeShellPaths {
   binary: string;
@@ -415,7 +493,7 @@ export function detectGtkFlag(
 
 export interface ChromeInstance {
   process: ChildProcess;
-  bridge: LinuxBridge;
+  bridge: CdpTransport;
   headless: boolean;
   /** Absolute path of the executable that was actually launched. */
   binary: string;
@@ -423,6 +501,7 @@ export interface ChromeInstance {
   profileDir?: string;
   shellMode?: ShellEngine;
   shellSockPath?: string;
+  cdpSocketPath?: string;
   versionInfo?: { product?: string; userAgent?: string };
   close(): Promise<void>;
 }
@@ -1203,7 +1282,7 @@ export function shouldLoadThemeViaCdp(
 
 /** Load an unpacked extension directory over the CDP pipe without failing launch on error. */
 export async function loadThemeViaCdp(
-  bridge: Pick<LinuxBridge, "call">,
+  bridge: Pick<CdpTransport, "call">,
   directory: string,
 ): Promise<boolean> {
   try {
@@ -1219,7 +1298,11 @@ export function chromeArguments(
   headless: boolean,
   env = process.env,
   detected?: string | null,
-  options: { theme?: boolean; themeMode?: ResolvedTheme } = {},
+  options: {
+    theme?: boolean;
+    themeMode?: ResolvedTheme;
+    cdpSocketPath?: string;
+  } = {},
 ): string[] {
   const antiDetect = env.EGO_CHROME_ANTI_DETECT !== "0";
   const allowWebRtcRaw =
@@ -1229,11 +1312,20 @@ export function chromeArguments(
   const theme =
     options.theme === false
       ? []
-      : themeArguments(env, undefined, options.themeMode);
+      : themeArguments(
+          env,
+          undefined,
+          options.themeMode,
+          options.cdpSocketPath
+            ? { allowThirdPartyExtensions: true }
+            : undefined,
+        );
   return [
-    "--remote-debugging-pipe",
+    options.cdpSocketPath
+      ? `--cairn-cdp-socket=${options.cdpSocketPath}`
+      : "--remote-debugging-pipe",
     `--user-data-dir=${profile}`,
-    "--class=Cairn",
+    options.cdpSocketPath ? "--class=cairn-chrome" : "--class=Cairn",
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-background-networking",
@@ -1311,6 +1403,36 @@ export async function clearStaleSingleton(profile: string): Promise<boolean> {
   return true;
 }
 
+async function prepareChromeProfile(
+  directory: string,
+  executable: string,
+  headless: boolean,
+  ephemeral: boolean,
+  versionText: string | null,
+  explicitProfileDir: string | undefined,
+  env: NodeJS.ProcessEnv,
+): Promise<string> {
+  let profile: string;
+  if (explicitProfileDir) {
+    profile = explicitProfileDir;
+    await mkdir(profile, { recursive: true, mode: 0o700 });
+    await clearStaleSingleton(profile);
+  } else if (ephemeral) {
+    profile = await mkdtemp(join(directory, "profile-"));
+  } else {
+    profile = join(
+      directory,
+      defaultProfileDirName(headless, executable, versionText, "chrome"),
+    );
+    await ensureCompatibleProfileDir(profile, executable);
+    await clearStaleSingleton(profile);
+  }
+  if (declutterEnabled(env)) {
+    await seedChromePreferences(profile, env);
+  }
+  return profile;
+}
+
 async function spawnBridgeProcess(opts: {
   executable: string;
   args: string[];
@@ -1318,28 +1440,45 @@ async function spawnBridgeProcess(opts: {
   profile: string;
   ephemeral: boolean;
   label: string;
+  cdpSocketPath?: string;
 }): Promise<{
   child: ChildProcess;
-  bridge: LinuxBridge;
+  bridge: CdpTransport;
   versionInfo?: { product?: string; userAgent?: string };
   close: () => Promise<void>;
 }> {
+  const useUnixSocket = Boolean(opts.cdpSocketPath);
   const child = spawn(opts.executable, opts.args, {
-    stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
+    stdio: useUnixSocket
+      ? ["ignore", "ignore", "pipe"]
+      : ["ignore", "ignore", "pipe", "pipe", "pipe"],
     env: opts.env,
   });
   let stderr = "";
-  child.stderr.on("data", (chunk) => {
+  child.stderr?.on("data", (chunk) => {
     stderr = (stderr + chunk).slice(-2000);
   });
-  const bridge = new LinuxBridge(
-    child.stdio[3] as Writable,
-    child.stdio[4] as Readable,
-  );
+
+  let bridge: CdpTransport | undefined;
+  let earlyFailure: Error | undefined;
+  const connectAbort = useUnixSocket ? new AbortController() : undefined;
+
+  const recordFailure = (error: Error) => {
+    if (!earlyFailure) earlyFailure = error;
+    connectAbort?.abort(error);
+    bridge?.close(error);
+  };
+  const onEarlyExit = () =>
+    recordFailure(new Error(`${opts.label} exited. ${stderr}`));
+
+  child.once("error", recordFailure);
+  child.once("exit", onEarlyExit);
+
   let closing: Promise<void> | undefined;
   const close = () =>
     (closing ??= (async () => {
-      bridge.close();
+      connectAbort?.abort();
+      bridge?.close();
       if (child.pid && child.exitCode === null && child.signalCode === null) {
         await new Promise<void>((resolve) => {
           child.once("exit", () => {
@@ -1350,6 +1489,10 @@ async function spawnBridgeProcess(opts: {
           child.kill("SIGTERM");
         });
       }
+      if (opts.cdpSocketPath) {
+        await unlink(opts.cdpSocketPath).catch(() => {});
+        await unlink(`${opts.cdpSocketPath}.lock`).catch(() => {});
+      }
       if (opts.ephemeral)
         await rm(opts.profile, {
           recursive: true,
@@ -1358,19 +1501,38 @@ async function spawnBridgeProcess(opts: {
           retryDelay: 100,
         });
     })());
-  child.once("error", (error) => bridge.close(error));
-  child.once("exit", () =>
-    bridge.close(new Error(`${opts.label} exited. ${stderr}`)),
-  );
+
   let versionInfo: { product?: string; userAgent?: string } | undefined;
   try {
+    if (opts.cdpSocketPath) {
+      bridge = await connectUnixCdpTransport(opts.cdpSocketPath, {
+        unlinkOnClose: true,
+        signal: connectAbort?.signal,
+      });
+    } else {
+      bridge = new LinuxBridge(
+        child.stdio[3] as Writable,
+        child.stdio[4] as Readable,
+      );
+    }
+    if (earlyFailure) {
+      bridge.close(earlyFailure);
+      throw earlyFailure;
+    }
     versionInfo = await bridge.call("Browser.getVersion");
   } catch (error: any) {
     await close();
     throw new Error(
       `Could not start ${opts.label}: ${error.message}. ${stderr}`,
     );
+  } finally {
+    child.off("error", recordFailure);
+    child.off("exit", onEarlyExit);
   }
+  child.once("error", (error) => bridge?.close(error));
+  child.once("exit", () =>
+    bridge?.close(new Error(`${opts.label} exited. ${stderr}`)),
+  );
   return { child, bridge, versionInfo, close };
 }
 
@@ -1404,10 +1566,21 @@ export async function launchChrome(
   } = {},
 ): Promise<ChromeInstance> {
   const headless = resolveHeadless(env);
-  const shellMode = resolveShellEngine(env, {
-    headless,
-    engine: options.engine,
-  });
+  const cdpBackend = resolveCdpBackend(env);
+  const explicitChromium =
+    env.CAIRN_BACKEND?.trim().toLowerCase() === "chromium";
+  const explicitNativeShell =
+    options.engine?.trim().toLowerCase() === "native" ||
+    (!explicitChromium &&
+      (env.CAIRN_SHELL?.trim().toLowerCase() === "native" ||
+        Boolean(env.CAIRN_SHELL_BIN?.trim())));
+  const useChromiumBackend = cdpBackend === "chromium" && !explicitNativeShell;
+  const shellMode = useChromiumBackend
+    ? "chrome"
+    : resolveShellEngine(env, {
+        headless,
+        engine: options.engine,
+      });
   const ephemeral = !options.profileDir && env.EGO_CHROME_EPHEMERAL === "1";
   const proxyPromise = detectLocalProxy(env, { cacheDir: directory });
 
@@ -1492,6 +1665,67 @@ export async function launchChrome(
 
   const detected = await proxyPromise;
 
+  if (useChromiumBackend) {
+    const executable = findCairnChromium(env);
+    if (!executable) {
+      throw new Error(
+        "Cairn Chromium not found; set CAIRN_CHROMIUM_BIN or install cairn-chrome",
+      );
+    }
+    const versionText = detectChromeVersionText(executable);
+    const profile = await prepareChromeProfile(
+      directory,
+      executable,
+      headless,
+      ephemeral,
+      versionText,
+      options.profileDir,
+      env,
+    );
+    const cdpSocketPath = resolveCdpSocketPath(directory, env, options.id);
+    await unlink(cdpSocketPath).catch(() => {});
+    await unlink(`${cdpSocketPath}.lock`).catch(() => {});
+    const chromeEnv = chromeSpawnEnv(env);
+    delete chromeEnv.CAIRN_BOOT_URL;
+    chromeEnv.CAIRN_CDP_SOCKET = cdpSocketPath;
+    const resolvedAssetsDir = assetsDirectory();
+    if (resolvedAssetsDir && !chromeEnv.CAIRN_ASSETS_DIR) {
+      chromeEnv.CAIRN_ASSETS_DIR = resolvedAssetsDir;
+    }
+    chromeEnv.CAIRN_THEME =
+      options.themeMode ?? resolveTheme(preferredThemeMode(env), env);
+    const resolvedHomeUrl = homeUrl(env);
+    if (resolvedHomeUrl && !chromeEnv.CAIRN_HOME_URL) {
+      chromeEnv.CAIRN_HOME_URL = resolvedHomeUrl;
+    }
+    if (!chromeEnv.CAIRN_VERSION) {
+      chromeEnv.CAIRN_VERSION = CAIRN_VERSION;
+    }
+    const { child, bridge, versionInfo, close } = await spawnBridgeProcess({
+      executable,
+      args: chromeArguments(profile, headless, env, detected, {
+        themeMode: options.themeMode,
+        cdpSocketPath,
+      }),
+      env: chromeEnv,
+      profile,
+      ephemeral,
+      label: "Cairn Chromium",
+      cdpSocketPath,
+    });
+    return {
+      process: child,
+      bridge,
+      headless,
+      binary: executable,
+      profileDir: profile,
+      shellMode: "chrome",
+      cdpSocketPath,
+      versionInfo,
+      close,
+    };
+  }
+
   const executable = findChrome(env);
   if (!executable)
     throw new Error(
@@ -1501,24 +1735,15 @@ export async function launchChrome(
   const versionText = detectChromeVersionText(executable);
   const channel = classifyChromeBinary(executable, versionText);
   const useCdpTheme = shouldLoadThemeViaCdp(headless, channel, major);
-  let profile: string;
-  if (options.profileDir) {
-    profile = options.profileDir;
-    await mkdir(profile, { recursive: true, mode: 0o700 });
-    await clearStaleSingleton(profile);
-  } else if (ephemeral) {
-    profile = await mkdtemp(join(directory, "profile-"));
-  } else {
-    profile = join(
-      directory,
-      defaultProfileDirName(headless, executable, versionText, "chrome"),
-    );
-    await ensureCompatibleProfileDir(profile, executable);
-    await clearStaleSingleton(profile);
-  }
-  if (declutterEnabled(env)) {
-    await seedChromePreferences(profile, env);
-  }
+  const profile = await prepareChromeProfile(
+    directory,
+    executable,
+    headless,
+    ephemeral,
+    versionText,
+    options.profileDir,
+    env,
+  );
   const chromeEnv = chromeSpawnEnv(env);
   delete chromeEnv.CAIRN_BOOT_URL;
   const { child, bridge, close } = await spawnBridgeProcess({

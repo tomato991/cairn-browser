@@ -7,6 +7,17 @@ Cairn releases follow SemVer (`1.0.0+`; previously `0.N.M`). The harness API and
 the upstream `2.2.1` version so they keep matching the ego-browser contract
 Cairn implements; older `2.2.1-linux.N` packages came before the rename.
 
+## [3.0.0] - 2026-12-10
+
+Major native C++ Chromium migration release (`docs/rfc-v3.0-native-chromium-cpp.md`, `cairn-chromium/` overlay on Chromium `159.0.8154.58`).
+
+- **Native C++ `cairn-chrome` & `CairnAgentHost` Unix Socket CDP**:
+  - Replaced `--remote-debugging-pipe` with an in-process C++ `cairn::CairnAgentHost` over `$XDG_RUNTIME_DIR/cairn-cdp-*.sock` (`0600`, `flock` stale-socket cleanup), eliminating `AutomationControlled` (`navigator.webdriver === false`) so `accounts.google.com` sign-in succeeds natively.
+- **Kernel-Level `CairnAuthFirewall` & Infobar Suppression**:
+  - Enforced C++ CDP firewall inside `CairnAgentHost::DispatchProtocolMessage` denying `Network.getAllCookies`, `Network.getCookies`, `Storage.getCookies`, `Page.addScriptToEvaluateOnNewDocument`, and `Runtime.evaluate` on `accounts.google.com` (`-32000 CAIRN_FIREWALL_DENIED`), and suppressed the missing Google API keys infobar.
+- **Native `CairnSpaceSidebarView` & Zero-Electron `.deb` Cutover**:
+  - Added native Views `CairnSpaceSidebarView` synced with `TabGroupModel` and `cairn_spaces.json` persistence, flipped `resolveCdpBackend` default to `"chromium"` when `cairn-chrome` is installed (preserving `CAIRN_BACKEND=electron` as a 1-release escape hatch), and locked SemVer `3.0.0` across `package/cairn`, `package/cairn-shell`, `home.html`, `docs/assets/*.svg`, and `README*.md`.
+
 ## [2.5.0] - 2026-12-10
 
 Cumulative runtime, desktop shell, skill-governance, supply-chain, and 3D toolchain release spanning v2.2.0 through v2.5.0 (`docs/rfc-v2.2-3d-repro-toolchain-recorder.md` through `docs/rfc-v2.5-trusted-chrome-space.md`; runtime `dependencies` remain strictly `1`: `acorn` in `package/cairn`, `0` in `package/cairn-shell`, `0` in `plugins/cairn-3d-studio`).

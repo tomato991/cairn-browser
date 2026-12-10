@@ -25,7 +25,9 @@
 #   CAIRN_BUNDLE_SHELL_STRIP=1|0       strip unneeded symbols from staged electron (1)
 #   CAIRN_BUNDLE_SHELL_TRIM_LOCALES=1|0  keep en-US/en-GB/zh-CN/zh-TW/ja/ko (1)
 #
-# Chromium bundling options (env):
+# Chromium bundling options (env / CLI):
+#   --chromium-bundle <dir>            sets CAIRN_BUNDLE_SHELL=0 and stages only
+#                                      the allowlisted cairn-chrome runtime
 #   CAIRN_BUNDLE_CHROME=1|0|<dir>      defaults to 0 when CAIRN_BUNDLE_SHELL=1,
 #                                      or 1 when CAIRN_BUNDLE_SHELL=0; 1/auto
 #                                      bundles r1194; 0 skips Chromium; <dir>
@@ -55,6 +57,41 @@ if [ "$BUNDLE_SHELL" = "1" ]; then
 	BUNDLE_CHROME=${CAIRN_BUNDLE_CHROME:-${EGO_BUNDLE_CHROME:-0}}
 else
 	BUNDLE_CHROME=${CAIRN_BUNDLE_CHROME:-${EGO_BUNDLE_CHROME:-1}}
+fi
+CLI_CHROMIUM_BUNDLE=
+CHROMIUM_ALLOWLIST_ONLY=${CAIRN_CHROMIUM_ALLOWLIST_ONLY:-0}
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+	--chromium-bundle)
+		[ "$#" -ge 2 ] || {
+			printf '%s\n' "error: --chromium-bundle requires <dir>" >&2
+			exit 1
+		}
+		CLI_CHROMIUM_BUNDLE=$2
+		shift 2
+		;;
+	--chromium-bundle=*)
+		CLI_CHROMIUM_BUNDLE=${1#--chromium-bundle=}
+		[ -n "$CLI_CHROMIUM_BUNDLE" ] || {
+			printf '%s\n' "error: --chromium-bundle requires <dir>" >&2
+			exit 1
+		}
+		shift
+		;;
+	-h | --help)
+		printf '%s\n' "Usage: build-deb.sh [--chromium-bundle <dir>]"
+		exit 0
+		;;
+	*)
+		printf '%s\n' "error: unknown argument: $1" >&2
+		exit 1
+		;;
+	esac
+done
+if [ -n "$CLI_CHROMIUM_BUNDLE" ]; then
+	BUNDLE_SHELL=0
+	BUNDLE_CHROME=$CLI_CHROMIUM_BUNDLE
+	CHROMIUM_ALLOWLIST_ONLY=1
 fi
 CHROMIUM_REV=${CAIRN_CHROMIUM_REV:-1194}
 CHROMIUM_VERSION=${CAIRN_CHROMIUM_VERSION:-141.0.7390.37}
@@ -225,8 +262,27 @@ case "$BUNDLE_CHROME" in
 		die "CAIRN_BUNDLE_CHROME directory does not contain executable chrome: $BUNDLE_CHROME/chrome"
 	CHROME_SRC=$(CDPATH= cd -- "$BUNDLE_CHROME" && pwd)
 	CHROME_REV_LABEL="custom"
+	if [ "$BUNDLE_SHELL" = "0" ]; then
+		CHROMIUM_ALLOWLIST_ONLY=1
+	fi
 	;;
 esac
+
+if [ "$CHROMIUM_ALLOWLIST_ONLY" = "1" ] && [ -n "$CHROME_SRC" ]; then
+	for req_file in chrome chrome_crashpad_handler icudtl.dat libEGL.so libGLESv2.so libvk_swiftshader.so vk_swiftshader_icd.json v8_context_snapshot.bin locales/en-US.pak; do
+		[ -e "$CHROME_SRC/$req_file" ] ||
+			die "Chromium bundle missing required runtime file: $CHROME_SRC/$req_file"
+	done
+	has_pak=0
+	for pak_file in "$CHROME_SRC"/*.pak; do
+		if [ -f "$pak_file" ]; then
+			has_pak=1
+			break
+		fi
+	done
+	[ "$has_pak" = "1" ] ||
+		die "Chromium bundle missing top-level *.pak resource files in: $CHROME_SRC"
+fi
 
 DEFAULT_VERSION=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$PACKAGE_JSON")
 VERSION=${CAIRN_DEB_VERSION:-${EGO_DEB_VERSION:-$DEFAULT_VERSION}}
@@ -242,7 +298,7 @@ log "Building Cairn ($("$NODE_BIN" --version)) ..."
 [ -x "$PKG_DIR/dist/out/bin/cairn-fast-open" ] ||
 	die "dist/out/bin/cairn-fast-open is missing (a C compiler is required to compile package/cairn/src/linux/native/cairn-fast-open.c)"
 
-if [ "$BUNDLE_SHELL" = "1" ]; then
+if [ "$BUNDLE_SHELL" = "1" ] || [ -f "$SHELL_DIR/scripts/build.mjs" ]; then
 	log "Building Cairn Native Shell ($("$NODE_BIN" --version)) ..."
 	(cd "$SHELL_DIR" && PATH="$(dirname "$NODE_BIN"):$PATH" "$NODE_BIN" scripts/build.mjs >/dev/null) ||
 		die "package/cairn-shell build failed"
@@ -287,6 +343,15 @@ fi
 "$PKG/opt/cairn/node/bin/node" -e "process.exit(0)" ||
 	die "staged Node.js binary failed smoke check: $PKG/opt/cairn/node/bin/node"
 cp -a "$PKG_DIR/dist/out" "$PKG/opt/cairn/lib/out"
+if [ -f "$SHELL_DIR/dist/studio/3d-studio.html" ]; then
+	mkdir -p "$PKG/opt/cairn/lib/out/assets/studio"
+	for studio_file in 3d-studio.html 3d-studio.js 3d-studio.css; do
+		[ -f "$SHELL_DIR/dist/studio/$studio_file" ] ||
+			die "package/cairn-shell/dist/studio/$studio_file is missing"
+		cp "$SHELL_DIR/dist/studio/$studio_file" \
+			"$PKG/opt/cairn/lib/out/assets/studio/$studio_file"
+	done
+fi
 # Chrome writes 0600 Cached Theme.pak files into loaded theme directories at runtime;
 # strip them from the staged package and enforce world-readable asset permissions.
 if [ -d "$PKG/opt/cairn/lib/out/assets" ]; then
@@ -376,7 +441,32 @@ fi
 BUNDLED_VER=
 if [ -n "$CHROME_SRC" ]; then
 	log "Staging Chromium ($CHROME_SRC) ..."
-	cp -a "$CHROME_SRC" "$PKG/opt/cairn/chrome"
+	if [ "$CHROMIUM_ALLOWLIST_ONLY" = "1" ]; then
+		mkdir -p "$PKG/opt/cairn/chrome/locales"
+		for req_exe in chrome chrome_crashpad_handler libEGL.so libGLESv2.so libvk_swiftshader.so; do
+			cp -a "$CHROME_SRC/$req_exe" "$PKG/opt/cairn/chrome/$req_exe"
+			chmod 0755 "$PKG/opt/cairn/chrome/$req_exe"
+		done
+		for req_data in icudtl.dat vk_swiftshader_icd.json v8_context_snapshot.bin; do
+			cp -a "$CHROME_SRC/$req_data" "$PKG/opt/cairn/chrome/$req_data"
+			chmod 0644 "$PKG/opt/cairn/chrome/$req_data"
+		done
+		for pak_file in "$CHROME_SRC"/*.pak; do
+			[ -f "$pak_file" ] || continue
+			cp -a "$pak_file" "$PKG/opt/cairn/chrome/"
+			chmod 0644 "$PKG/opt/cairn/chrome/$(basename "$pak_file")"
+		done
+		cp -a "$CHROME_SRC/locales/en-US.pak" "$PKG/opt/cairn/chrome/locales/en-US.pak"
+		chmod 0644 "$PKG/opt/cairn/chrome/locales/en-US.pak"
+		for extra_loc in zh-CN.pak zh-TW.pak; do
+			if [ -f "$CHROME_SRC/locales/$extra_loc" ]; then
+				cp -a "$CHROME_SRC/locales/$extra_loc" "$PKG/opt/cairn/chrome/locales/$extra_loc"
+				chmod 0644 "$PKG/opt/cairn/chrome/locales/$extra_loc"
+			fi
+		done
+	else
+		cp -a "$CHROME_SRC" "$PKG/opt/cairn/chrome"
+	fi
 	[ -x "$PKG/opt/cairn/chrome/chrome" ] ||
 		die "staged Chromium binary is missing or not executable: $PKG/opt/cairn/chrome/chrome"
 	BUNDLED_VER=$("$PKG/opt/cairn/chrome/chrome" --version 2>/dev/null || true)
@@ -385,19 +475,29 @@ if [ -n "$CHROME_SRC" ]; then
 		printf '%s' "$BUNDLED_VER" | grep -qi 'Chrome for Testing'; then
 		die "refusing to bundle Chrome for Testing ($BUNDLED_VER) because it displays a non-dismissible testing infobar; use open-source Chromium or set CAIRN_ALLOW_BUNDLED_CFT=1"
 	fi
-	if [ "$CHROMIUM_TRIM_LOCALES" = "1" ]; then
+	if [ "$CHROMIUM_ALLOWLIST_ONLY" != "1" ] && [ "$CHROMIUM_TRIM_LOCALES" = "1" ]; then
 		trim_locales_dir "$PKG/opt/cairn/chrome/locales"
 	fi
 	CHROME_STRIPPED=0
 	if [ "$CHROMIUM_STRIP" = "1" ] && [ -f "$PKG/opt/cairn/chrome/chrome" ]; then
 		if command -v strip >/dev/null 2>&1; then
 			before_size=$(du -sh "$PKG/opt/cairn/chrome/chrome" | cut -f1)
-			chmod u+w "$PKG/opt/cairn/chrome/chrome"
-			strip --strip-unneeded "$PKG/opt/cairn/chrome/chrome"
-			chmod 0755 "$PKG/opt/cairn/chrome/chrome"
+			for bin_target in chrome chrome_crashpad_handler libEGL.so libGLESv2.so libvk_swiftshader.so; do
+				target_path="$PKG/opt/cairn/chrome/$bin_target"
+				if [ -f "$target_path" ]; then
+					magic=$(dd if="$target_path" bs=1 count=4 2>/dev/null | od -An -tx1 | tr -d ' \n')
+					if [ "$magic" = "7f454c46" ]; then
+						chmod u+w "$target_path"
+						strip --strip-unneeded "$target_path"
+						chmod 0755 "$target_path"
+						CHROME_STRIPPED=1
+					fi
+				fi
+			done
 			after_size=$(du -sh "$PKG/opt/cairn/chrome/chrome" | cut -f1)
-			log "Stripped staged Chromium binary ($before_size -> $after_size)"
-			CHROME_STRIPPED=1
+			if [ "$CHROME_STRIPPED" = "1" ]; then
+				log "Stripped staged Chromium binary ($before_size -> $after_size)"
+			fi
 		else
 			log "notice: strip command not found; leaving staged Chromium binary unstripped"
 		fi
@@ -411,9 +511,21 @@ revision=$CHROME_REV_LABEL
 detected_version=$BUNDLED_VER
 trimmed_locales=$CHROMIUM_TRIM_LOCALES
 stripped=$CHROME_STRIPPED
+allowlist_only=$CHROMIUM_ALLOWLIST_ONLY
 BUILD_INFO
 	chmod -R u+rwX,go+rX,go-w "$PKG/opt/cairn/chrome"
 	chmod 0755 "$PKG/opt/cairn/chrome/chrome"
+	cat >"$PKG/opt/cairn/chrome/apparmor-cairn" <<'APPARMOR_CHROME'
+abi <abi/4.0>,
+include <tunables/global>
+
+profile cairn-chrome /opt/cairn/chrome/chrome flags=(unconfined) {
+  userns,
+
+  include if exists <local/cairn-chrome>
+}
+APPARMOR_CHROME
+	chmod 0644 "$PKG/opt/cairn/chrome/apparmor-cairn"
 fi
 cp "$ICON_SVG" "$PKG/usr/share/icons/hicolor/scalable/apps/cairn.svg"
 for icon_size in 128 256 512; do
@@ -432,6 +544,16 @@ CLI="$HOME_DIR/lib/out/index.js"
 if [ ! -x "$NODE_BIN" ] || [ ! -f "$CLI" ]; then
 	printf '%s\n' "cairn: installation is incomplete ($CLI missing); reinstall cairn" >&2
 	exit 1
+fi
+
+export CAIRN_ASSETS_DIR="${CAIRN_ASSETS_DIR:-$HOME_DIR/lib/out/assets}"
+
+if [ -x "$HOME_DIR/chrome/chrome" ]; then
+	export CAIRN_CHROME_BIN="${CAIRN_CHROME_BIN:-$HOME_DIR/chrome/chrome}"
+	export CAIRN_CHROMIUM_BIN="${CAIRN_CHROMIUM_BIN:-$HOME_DIR/chrome/chrome}"
+	if [ ! -x "$HOME_DIR/shell/electron" ]; then
+		export CAIRN_BACKEND="${CAIRN_BACKEND:-chromium}"
+	fi
 fi
 
 # The harness CLI reads a script from stdin; `nodejs` is accepted for script
@@ -493,6 +615,14 @@ chmod 0644 "$PKG/usr/share/applications/cairn.desktop" \
 	"$PKG/usr/share/icons/hicolor/128x128/apps/cairn.png" \
 	"$PKG/usr/share/icons/hicolor/256x256/apps/cairn.png" \
 	"$PKG/usr/share/icons/hicolor/512x512/apps/cairn.png"
+if [ "$BUNDLE_SHELL" = "0" ] && [ -n "$CHROME_SRC" ]; then
+	sed 's/^StartupWMClass=cairn-shell$/StartupWMClass=cairn-chrome/' \
+		"$PKG/usr/share/applications/cairn.desktop" \
+		>"$PKG/usr/share/applications/cairn.desktop.tmp"
+	mv "$PKG/usr/share/applications/cairn.desktop.tmp" \
+		"$PKG/usr/share/applications/cairn.desktop"
+	chmod 0644 "$PKG/usr/share/applications/cairn.desktop"
+fi
 
 cat >"$PKG/usr/share/doc/cairn/copyright" <<'COPYRIGHT'
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
@@ -688,6 +818,14 @@ if [ -f /opt/cairn/shell/apparmor-cairn ] && [ -f /etc/apparmor.d/abi/4.0 ]; the
 		apparmor_parser -r -T -W /etc/apparmor.d/cairn >/dev/null 2>&1 || true
 	fi
 fi
+if [ -f /opt/cairn/chrome/apparmor-cairn ] && [ -f /etc/apparmor.d/abi/4.0 ]; then
+	mkdir -p /etc/apparmor.d
+	cp /opt/cairn/chrome/apparmor-cairn /etc/apparmor.d/cairn-chrome
+	chmod 0644 /etc/apparmor.d/cairn-chrome
+	if command -v apparmor_parser >/dev/null 2>&1; then
+		apparmor_parser -r -T -W /etc/apparmor.d/cairn-chrome >/dev/null 2>&1 || true
+	fi
+fi
 
 if command -v update-desktop-database >/dev/null 2>&1; then
 	update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
@@ -696,7 +834,7 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 	gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
 fi
 
-/usr/bin/cairn --help || true
+(cd / && /usr/bin/cairn --help) >/dev/null 2>&1 || true
 
 exit 0
 POSTINST
@@ -723,6 +861,12 @@ remove | purge)
 		fi
 		rm -f /etc/apparmor.d/cairn
 	fi
+	if [ -f /etc/apparmor.d/cairn-chrome ]; then
+		if command -v apparmor_parser >/dev/null 2>&1; then
+			apparmor_parser -R /etc/apparmor.d/cairn-chrome >/dev/null 2>&1 || true
+		fi
+		rm -f /etc/apparmor.d/cairn-chrome
+	fi
 	;;
 esac
 
@@ -735,6 +879,14 @@ if [ -f /opt/cairn/shell/apparmor-cairn ] && [ -f /etc/apparmor.d/abi/4.0 ]; the
 	chmod 0644 /etc/apparmor.d/cairn
 	if command -v apparmor_parser >/dev/null 2>&1; then
 		apparmor_parser -r -T -W /etc/apparmor.d/cairn >/dev/null 2>&1 || true
+	fi
+fi
+if [ -f /opt/cairn/chrome/apparmor-cairn ] && [ -f /etc/apparmor.d/abi/4.0 ]; then
+	mkdir -p /etc/apparmor.d
+	cp /opt/cairn/chrome/apparmor-cairn /etc/apparmor.d/cairn-chrome
+	chmod 0644 /etc/apparmor.d/cairn-chrome
+	if command -v apparmor_parser >/dev/null 2>&1; then
+		apparmor_parser -r -T -W /etc/apparmor.d/cairn-chrome >/dev/null 2>&1 || true
 	fi
 fi
 

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 842" width="1200" height="842" role="img" aria-labelledby="matrix-title matrix-desc">
-  <title id="matrix-title">Cairn v2.5.0 · Live Cross-Competitor &amp; Cross-Paradigm Matrix (v1.8.0 Baseline)</title>
-  <desc id="matrix-desc">Bento grid visualization of Cairn v2.5.0 (v1.8.0 matrix-harness-latest.json baseline, schemaVersion 2.1) covering extraction latency, 2-turn token cost, covert injection gate defense, local Qwen3.5-4B 5-task closed-loop pass rate, 5 runtime engine warm navigation latency, control-plane security gates, and Tabbit 1.0 cross-paradigm comparison (N/A in headless Linux harness).</desc>
+  <title id="matrix-title">Cairn v3.0.0 · Live Cross-Competitor &amp; Cross-Paradigm Matrix (v1.8.0 Baseline)</title>
+  <desc id="matrix-desc">Bento grid visualization of Cairn v3.0.0 (v1.8.0 matrix-harness-latest.json baseline, schemaVersion 2.1) covering extraction latency, 2-turn token cost, covert injection gate defense, local Qwen3.5-4B 5-task closed-loop pass rate, 5 runtime engine warm navigation latency, control-plane security gates, and Tabbit 1.0 cross-paradigm comparison (N/A in headless Linux harness).</desc>
   <defs>
     <radialGradient id="obs-bg" cx="0.26" cy="0.16" r="0.96">
       <stop offset="0%" stop-color="#161D2D" />
@@ -61,7 +61,7 @@
         <polygon points="256,104 310,162 304,184 256,177" fill="#94A3B8" />
         <polygon points="256,59 261,70 272,75 261,80 256,91 251,80 240,75 251,70" fill="#E0F7FF" />
       </g>
-      <text x="48" y="19" fill="#F4F6FA" font-size="18" font-weight="700">Cairn v2.5.0 · Cross-Competitor &amp; Cross-Paradigm Matrix (v1.8.0 Baseline)</text>
+      <text x="48" y="19" fill="#F4F6FA" font-size="18" font-weight="700">Cairn v3.0.0 · Cross-Competitor &amp; Cross-Paradigm Matrix (v1.8.0 Baseline)</text>
       <text x="48" y="37" fill="#9AA9BE" font-size="11.5">Linux loopback baseline · matrix-harness-latest.json (schemaVersion 2.1) + Tabbit 1.0 cross-paradigm strip</text>
 
       <rect x="818" y="6" width="326" height="28" rx="14" fill="#111827" stroke="#34D399" stroke-opacity="0.52" />
