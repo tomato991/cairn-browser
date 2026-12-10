@@ -72,6 +72,35 @@ void TestAuthOriginNormalization() {
   ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl(
                  "FileSystem:https://login.microsoftonline.com/x"),
              "mixed-case FileSystem wrapper auth origin");
+  ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl(
+                 R"(https://accounts.google.com\signin)"),
+             "backslash authority separator accounts.google.com");
+  ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl(
+                 R"(https://github.com\login)"),
+             "backslash authority separator github.com/login");
+  ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl(
+                 "  BLOB:  filesystem:https://accounts.google.com/1234"),
+             "nested blob+filesystem wrapper with whitespace");
+  ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl(
+                 "blob:blob:blob:blob:blob:https://example.com/"),
+             "excessively nested wrapper fails closed");
+  ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl("chrome://settings"),
+             "chrome://settings blocked");
+  ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl("chrome-untrusted://terminal"),
+             "chrome-untrusted:// blocked");
+  ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl(
+                 "devtools://devtools/bundled/inspector.html"),
+             "devtools:// blocked");
+  ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl("chrome:settings"),
+             "non-hierarchical chrome:settings blocked");
+  ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl("https://github.com//LOGIN"),
+             "github //LOGIN normalized");
+  ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl(
+                 "https://github.com/x/../%6c%6f%67%69%6e"),
+             "github dot-segment + percent-decoded login");
+  ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl(
+                 "https://github.com/%2e%2e/sessions/two-factor"),
+             "github percent-decoded dot-segment sessions");
 
   // Non-auth origins & near-miss suffixes must pass.
   ExpectTrue(!CairnAuthFirewall::IsAuthOriginUrl("https://example.com"),
@@ -86,6 +115,9 @@ void TestAuthOriginNormalization() {
              "github repo");
   ExpectTrue(!CairnAuthFirewall::IsAuthOriginUrl("https://github.com/login-faq"),
              "github login-faq");
+  ExpectTrue(!CairnAuthFirewall::IsAuthOriginUrl(
+                 "https://github.com/%6c%6f%67%69%6e-faq"),
+             "github percent-decoded login-faq allowed");
   ExpectTrue(!CairnAuthFirewall::IsAuthOriginUrl("about:blank"), "about:blank");
 }
 
@@ -145,7 +177,7 @@ void TestCookieMethodsBlockedBrowserAndSession() {
 void TestSessionTrackingAndOriginGatedMethods() {
   CairnAuthFirewall fw;
 
-  // Unmapped sessionId must fail closed for Runtime/Page.addScriptToEvaluateOnNewDocument.
+  // Unmapped sessionId, omitted sessionId, and null sessionId must fail closed.
   {
     auto d = fw.EvaluateInbound(
         R"({"id":10,"sessionId":"s-unknown","method":"Runtime.evaluate","params":{"expression":"1+1"}})");
@@ -154,6 +186,15 @@ void TestSessionTrackingAndOriginGatedMethods() {
         d.denial_response,
         R"({"id":10,"sessionId":"s-unknown","error":{"code":-32000,"message":"CAIRN_FIREWALL_DENIED"}})",
         "unmapped session denial payload");
+  }
+  for (std::string_view frame : {
+           R"({"id":101,"method":"Runtime.evaluate","params":{"expression":"1+1"}})",
+           R"({"id":102,"sessionId":null,"method":"Runtime.evaluate","params":{"expression":"1+1"}})",
+           R"({"id":103,"method":"Runtime.callFunctionOn","params":{"functionDeclaration":"() => 1"}})",
+           R"({"id":104,"sessionId":null,"method":"Page.addScriptToEvaluateOnNewDocument","params":{"source":"window.x=1"}})",
+       }) {
+    auto d = fw.EvaluateInbound(frame);
+    ExpectTrue(d.action == Action::kDeny, frame);
   }
 
   // Attach to benign origin.
@@ -265,6 +306,34 @@ void TestNestedParamsAndMalformedJson() {
     ExpectTrue(d.action == Action::kAllow,
                "sendMessageToTarget benign targetId allowed");
   }
+  // Outer sessionId bound to auth/unknown target must fail closed even with benign params.targetId.
+  {
+    auto d = fw.EvaluateInbound(
+        R"({"id":37,"sessionId":"s-auth","method":"Target.sendMessageToTarget","params":{"targetId":"t-benign-direct","message":"{\"id\":105,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"1\"}}"}})");
+    ExpectTrue(d.action == Action::kDeny,
+               "sendMessageToTarget outer auth sessionId denied");
+  }
+  {
+    auto d = fw.EvaluateInbound(
+        R"({"id":38,"sessionId":"s-unknown","method":"Target.sendMessageToTarget","params":{"targetId":"t-benign-direct","message":"{\"id\":106,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"1\"}}"}})");
+    ExpectTrue(d.action == Action::kDeny,
+               "sendMessageToTarget outer unknown sessionId denied");
+  }
+  // Outer auth params.sessionId + inner benign sessionId must fail closed (no inner precedence bypass).
+  fw.ObserveOutbound(
+      R"({"method":"Target.attachedToTarget","params":{"sessionId":"s-benign","targetInfo":{"targetId":"t-benign-direct","url":"https://example.com/ok"}}})");
+  {
+    auto d = fw.EvaluateInbound(
+        R"({"id":39,"method":"Target.sendMessageToTarget","params":{"sessionId":"s-auth","message":"{\"id\":107,\"sessionId\":\"s-benign\",\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"1\"}}"}})");
+    ExpectTrue(d.action == Action::kDeny,
+               "sendMessageToTarget outer auth params.sessionId vs inner benign denied");
+  }
+  {
+    auto d = fw.EvaluateInbound(
+        R"({"id":40,"method":"Target.sendMessageToTarget","params":{"targetId":"t-benign-direct","message":"{\"id\":108,\"sessionId\":\"s-benign\",\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"1\"}}"}})");
+    ExpectTrue(d.action == Action::kDeny,
+               "sendMessageToTarget inner sessionId without matching params.sessionId denied");
+  }
   // Non-ASCII \uXXXX and UTF-16 surrogate pairs must decode to UTF-8 cleanly.
   {
     auto d = fw.EvaluateInbound(
@@ -276,7 +345,7 @@ void TestNestedParamsAndMalformedJson() {
         "unicode utf8 id/sessionId preserved");
   }
 
-  // Malformed JSON inputs must return kMalformed.
+  // Malformed JSON, duplicate critical keys, and interior NULs must return kMalformed.
   for (std::string_view bad : {
            "",
            "not-json",
@@ -286,9 +355,77 @@ void TestNestedParamsAndMalformedJson() {
            R"({"id":1,"method":"Runtime.evaluate")",
            R"({"id":1,"method":"Runtime.evaluate"} trailing)",
            R"({"id":{},"method":"Runtime.evaluate"})",
+           R"({"id":1,"sessionId":"s-benign","sessionId":null,"method":"Runtime.evaluate"})",
+           R"({"id":1,"method":"Accessibility.getFullAXTree","method":"Runtime.evaluate"})",
+           R"({"id":1,"id":2,"method":"Accessibility.getFullAXTree"})",
+           R"({"id":1,"method":"Target.sendMessageToTarget","params":{"targetId":"t-benign-direct","targetId":"t-auth","message":"{}"}})",
+           R"({"id":1,"method":"Target.sendMessageToTarget","params":{"message":"{}","message":"{\"id\":2,\"method\":\"Runtime.evaluate\"}"}})",
+           R"({"id":1,"method":"Runtime.evaluate\u0000","sessionId":"s-benign"})",
+           R"({"id":1,"method":"Runtime.evaluate","sessionId":"s-benign\u0000"})",
+           R"({"id":1,"method":"Target.sendMessageToTarget","params":{"targetId":"t-benign\u0000","message":"{}"}})",
        }) {
     auto d = fw.EvaluateInbound(bad);
     ExpectTrue(d.action == Action::kMalformed, bad);
+  }
+}
+
+void TestDirectAttachTrackingAndNonClobbering() {
+  CairnAuthFirewall fw;
+  fw.UpdateTargetUrl("t-auth", "https://accounts.google.com/signin");
+  fw.UpdateTargetUrl("t-benign", "https://example.com/app");
+
+  // Direct Target.attachToTarget response must populate session_to_target_.
+  {
+    auto d = fw.EvaluateInbound(
+        R"({"id":77,"method":"Target.attachToTarget","params":{"targetId":"t-auth","flatten":true}})");
+    ExpectTrue(d.action == Action::kAllow, "direct attachToTarget auth allowed");
+  }
+  fw.ObserveOutbound(R"({"id":77,"result":{"sessionId":"s-direct-auth"}})");
+  {
+    auto d = fw.EvaluateInbound(
+        R"({"id":78,"sessionId":"s-direct-auth","method":"Runtime.evaluate","params":{"expression":"document.cookie"}})");
+    ExpectTrue(d.action == Action::kDeny,
+               "direct attach response sessionId enforces auth origin");
+  }
+
+  {
+    auto d = fw.EvaluateInbound(
+        R"({"id":"attach-2","method":"Target.attachToTarget","params":{"targetId":"t-benign","flatten":true}})");
+    ExpectTrue(d.action == Action::kAllow,
+               "direct attachToTarget benign allowed");
+  }
+  fw.ObserveOutbound(
+      R"({"id":"attach-2","result":{"sessionId":"s-direct-benign"}})");
+  {
+    auto d = fw.EvaluateInbound(
+        R"({"id":79,"sessionId":"s-direct-benign","method":"Runtime.evaluate","params":{"expression":"1+1"}})");
+    ExpectTrue(d.action == Action::kAllow,
+               "direct attach response sessionId allows benign origin");
+  }
+
+  // Stale about:blank or empty url in Target.attachedToTarget must not clobber auth URL.
+  fw.ObserveOutbound(
+      R"({"method":"Target.attachedToTarget","params":{"sessionId":"s-stale-blank","targetInfo":{"targetId":"t-auth","url":"about:blank"}}})");
+  {
+    auto d = fw.EvaluateInbound(
+        R"({"id":80,"sessionId":"s-stale-blank","method":"Runtime.evaluate","params":{"expression":"1+1"}})");
+    ExpectTrue(d.action == Action::kDeny,
+               "stale about:blank attachedToTarget does not clobber auth URL");
+  }
+
+  // ResetSessions clears pending attach tracking.
+  {
+    auto d = fw.EvaluateInbound(
+        R"({"id":81,"method":"Target.attachToTarget","params":{"targetId":"t-benign","flatten":true}})");
+    ExpectTrue(d.action == Action::kAllow, "pending attach before reset");
+  }
+  fw.ResetSessions();
+  fw.ObserveOutbound(R"({"id":81,"result":{"sessionId":"s-after-reset"}})");
+  {
+    auto d = fw.EvaluateInbound(
+        R"({"id":82,"sessionId":"s-after-reset","method":"Runtime.evaluate","params":{"expression":"1+1"}})");
+    ExpectTrue(d.action == Action::kDeny,
+               "ResetSessions drops pending attach correlation");
   }
 }
 
@@ -299,6 +436,7 @@ int main() {
   TestCookieMethodsBlockedBrowserAndSession();
   TestSessionTrackingAndOriginGatedMethods();
   TestNestedParamsAndMalformedJson();
+  TestDirectAttachTrackingAndNonClobbering();
 
   if (g_failures != 0) {
     std::cerr << g_failures << " firewall test(s) failed\n";

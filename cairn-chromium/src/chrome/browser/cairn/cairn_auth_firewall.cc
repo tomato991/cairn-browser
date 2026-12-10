@@ -14,6 +14,8 @@ namespace cairn {
 namespace {
 
 constexpr size_t kMaxJsonDepth = 64;
+constexpr size_t kMaxPendingAttachTargets = 1024;
+constexpr int kMaxWrapperSchemeDepth = 4;
 
 enum class JsonIdKind {
   kNone,
@@ -32,6 +34,7 @@ struct ParsedEnvelope {
   std::optional<std::string> params_session_id;
   std::optional<std::string> params_target_id;
   std::optional<std::string> params_message;
+  std::optional<std::string> result_session_id;
   std::optional<std::string> target_info_id;
   std::optional<std::string> target_info_url;
 };
@@ -157,7 +160,7 @@ class JsonScanner {
     while (true) {
       SkipWs();
       std::string key;
-      if (!ParseString(key)) {
+      if (!ParseCriticalString(key)) {
         return false;
       }
       SkipWs();
@@ -195,6 +198,29 @@ class JsonScanner {
       return true;
     }
     return false;
+  }
+
+  // Reject embedded NUL bytes in keys and routing/security-critical fields.
+  bool ParseCriticalString(std::string& out) {
+    return ParseString(out) && out.find('\0') == std::string::npos;
+  }
+
+  bool ParseOptionalCriticalStringField(bool& seen,
+                                        std::optional<std::string>& out,
+                                        size_t depth) {
+    if (seen) {
+      return false;
+    }
+    seen = true;
+    if (pos_ < input_.size() && input_[pos_] == '"') {
+      std::string val;
+      if (!ParseCriticalString(val)) {
+        return false;
+      }
+      out = std::move(val);
+      return true;
+    }
+    return SkipValue(depth + 1);
   }
 
   // Decodes basic escapes and validates JSON string syntax.
@@ -413,10 +439,12 @@ class JsonScanner {
     if (Consume('}')) {
       return true;
     }
+    bool seen_target_id = false;
+    bool seen_url = false;
     while (true) {
       SkipWs();
       std::string key;
-      if (!ParseString(key)) {
+      if (!ParseCriticalString(key)) {
         return false;
       }
       SkipWs();
@@ -424,18 +452,52 @@ class JsonScanner {
         return false;
       }
       SkipWs();
-      if (key == "targetId" && pos_ < input_.size() && input_[pos_] == '"') {
-        std::string val;
-        if (!ParseString(val)) {
+      if (key == "targetId") {
+        if (!ParseOptionalCriticalStringField(seen_target_id,
+                                              out.target_info_id, depth)) {
           return false;
         }
-        out.target_info_id = std::move(val);
-      } else if (key == "url" && pos_ < input_.size() && input_[pos_] == '"') {
-        std::string val;
-        if (!ParseString(val)) {
+      } else if (key == "url") {
+        if (!ParseOptionalCriticalStringField(seen_url, out.target_info_url,
+                                              depth)) {
           return false;
         }
-        out.target_info_url = std::move(val);
+      } else if (!SkipValue(depth + 1)) {
+        return false;
+      }
+      SkipWs();
+      if (Consume(',')) {
+        continue;
+      }
+      return Consume('}');
+    }
+  }
+
+  bool ParseResultObject(ParsedEnvelope& out, size_t depth) {
+    if (depth > kMaxJsonDepth || !Consume('{')) {
+      return false;
+    }
+    SkipWs();
+    if (Consume('}')) {
+      return true;
+    }
+    bool seen_session_id = false;
+    while (true) {
+      SkipWs();
+      std::string key;
+      if (!ParseCriticalString(key)) {
+        return false;
+      }
+      SkipWs();
+      if (!Consume(':')) {
+        return false;
+      }
+      SkipWs();
+      if (key == "sessionId") {
+        if (!ParseOptionalCriticalStringField(seen_session_id,
+                                              out.result_session_id, depth)) {
+          return false;
+        }
       } else if (!SkipValue(depth + 1)) {
         return false;
       }
@@ -455,10 +517,14 @@ class JsonScanner {
     if (Consume('}')) {
       return true;
     }
+    bool seen_session_id = false;
+    bool seen_target_id = false;
+    bool seen_message = false;
+    bool seen_target_info = false;
     while (true) {
       SkipWs();
       std::string key;
-      if (!ParseString(key)) {
+      if (!ParseCriticalString(key)) {
         return false;
       }
       SkipWs();
@@ -466,29 +532,40 @@ class JsonScanner {
         return false;
       }
       SkipWs();
-      if (key == "sessionId" && pos_ < input_.size() && input_[pos_] == '"') {
-        std::string val;
-        if (!ParseString(val)) {
+      if (key == "sessionId") {
+        if (!ParseOptionalCriticalStringField(seen_session_id,
+                                              out.params_session_id, depth)) {
           return false;
         }
-        out.params_session_id = std::move(val);
-      } else if (key == "targetId" && pos_ < input_.size() &&
-                 input_[pos_] == '"') {
-        std::string val;
-        if (!ParseString(val)) {
+      } else if (key == "targetId") {
+        if (!ParseOptionalCriticalStringField(seen_target_id,
+                                              out.params_target_id, depth)) {
           return false;
         }
-        out.params_target_id = std::move(val);
-      } else if (key == "message" && pos_ < input_.size() &&
-                 input_[pos_] == '"') {
-        std::string val;
-        if (!ParseString(val)) {
+      } else if (key == "message") {
+        if (seen_message) {
           return false;
         }
-        out.params_message = std::move(val);
-      } else if (key == "targetInfo" && pos_ < input_.size() &&
-                 input_[pos_] == '{') {
-        if (!ParseTargetInfoObject(out, depth + 1)) {
+        seen_message = true;
+        if (pos_ < input_.size() && input_[pos_] == '"') {
+          std::string val;
+          if (!ParseString(val)) {
+            return false;
+          }
+          out.params_message = std::move(val);
+        } else if (!SkipValue(depth + 1)) {
+          return false;
+        }
+      } else if (key == "targetInfo") {
+        if (seen_target_info) {
+          return false;
+        }
+        seen_target_info = true;
+        if (pos_ < input_.size() && input_[pos_] == '{') {
+          if (!ParseTargetInfoObject(out, depth + 1)) {
+            return false;
+          }
+        } else if (!SkipValue(depth + 1)) {
           return false;
         }
       } else if (!SkipValue(depth + 1)) {
@@ -507,10 +584,14 @@ class JsonScanner {
       return false;
     }
     if (key == "id") {
+      if (seen_id_) {
+        return false;
+      }
+      seen_id_ = true;
       char c = input_[pos_];
       if (c == '"') {
         std::string decoded;
-        if (!ParseString(decoded)) {
+        if (!ParseCriticalString(decoded)) {
           return false;
         }
         out.id_kind = JsonIdKind::kString;
@@ -535,17 +616,22 @@ class JsonScanner {
     }
 
     if (key == "method") {
-      if (input_[pos_] != '"') {
+      if (seen_method_ || input_[pos_] != '"') {
         return false;
       }
+      seen_method_ = true;
       out.has_method = true;
-      return ParseString(out.method);
+      return ParseCriticalString(out.method);
     }
 
     if (key == "sessionId") {
+      if (seen_session_id_) {
+        return false;
+      }
+      seen_session_id_ = true;
       if (input_[pos_] == '"') {
         std::string val;
-        if (!ParseString(val)) {
+        if (!ParseCriticalString(val)) {
           return false;
         }
         out.session_id = std::move(val);
@@ -558,8 +644,26 @@ class JsonScanner {
       return false;
     }
 
-    if (key == "params" && input_[pos_] == '{') {
-      return ParseParamsObject(out, 1);
+    if (key == "params") {
+      if (seen_params_) {
+        return false;
+      }
+      seen_params_ = true;
+      if (input_[pos_] == '{') {
+        return ParseParamsObject(out, 1);
+      }
+      return SkipValue(1);
+    }
+
+    if (key == "result") {
+      if (seen_result_) {
+        return false;
+      }
+      seen_result_ = true;
+      if (input_[pos_] == '{') {
+        return ParseResultObject(out, 1);
+      }
+      return SkipValue(1);
     }
 
     return SkipValue(1);
@@ -567,6 +671,11 @@ class JsonScanner {
 
   std::string_view input_;
   size_t pos_ = 0;
+  bool seen_id_ = false;
+  bool seen_method_ = false;
+  bool seen_session_id_ = false;
+  bool seen_params_ = false;
+  bool seen_result_ = false;
 };
 
 ParsedEnvelope ParseEnvelope(std::string_view json) {
@@ -639,6 +748,108 @@ std::string_view TrimAsciiWhitespace(std::string_view s) {
   return s;
 }
 
+std::optional<uint8_t> ParseHexByte(char hi, char lo) {
+  auto hex_val = [](char c) -> int {
+    if (c >= '0' && c <= '9') {
+      return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+      return c - 'a' + 10;
+    }
+    if (c >= 'A' && c <= 'F') {
+      return c - 'A' + 10;
+    }
+    return -1;
+  };
+  int h = hex_val(hi);
+  int l = hex_val(lo);
+  if (h < 0 || l < 0) {
+    return std::nullopt;
+  }
+  return static_cast<uint8_t>((h << 4) | l);
+}
+
+bool IsUnreservedOrSlash(uint8_t b) {
+  return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') ||
+         (b >= '0' && b <= '9') || b == '-' || b == '.' || b == '_' ||
+         b == '~' || b == '/';
+}
+
+std::string NormalizeHttpPath(std::string_view raw_path) {
+  size_t q_or_f = raw_path.find_first_of("?#");
+  std::string_view path = (q_or_f == std::string_view::npos)
+                              ? raw_path
+                              : raw_path.substr(0, q_or_f);
+  std::string decoded;
+  decoded.reserve(path.size());
+  for (size_t i = 0; i < path.size(); ++i) {
+    char c = path[i];
+    if (c == '%' && i + 2 < path.size()) {
+      if (auto b = ParseHexByte(path[i + 1], path[i + 2])) {
+        if (IsUnreservedOrSlash(*b)) {
+          c = static_cast<char>(*b);
+          i += 2;
+        }
+      }
+    }
+    if (c == '\\') {
+      c = '/';
+    }
+    decoded.push_back(ToLowerAscii(c));
+  }
+
+  std::vector<std::string_view> segments;
+  size_t pos = 0;
+  while (pos < decoded.size()) {
+    while (pos < decoded.size() && decoded[pos] == '/') {
+      ++pos;
+    }
+    if (pos >= decoded.size()) {
+      break;
+    }
+    size_t end = decoded.find('/', pos);
+    if (end == std::string::npos) {
+      end = decoded.size();
+    }
+    std::string_view seg(decoded.data() + pos, end - pos);
+    if (seg == ".") {
+      // Skip current-directory segment.
+    } else if (seg == "..") {
+      if (!segments.empty()) {
+        segments.pop_back();
+      }
+    } else {
+      segments.push_back(seg);
+    }
+    pos = end;
+  }
+
+  if (segments.empty()) {
+    return "/";
+  }
+  std::string out;
+  for (std::string_view seg : segments) {
+    out.push_back('/');
+    out.append(seg);
+  }
+  return out;
+}
+
+bool IsPrivilegedScheme(std::string_view scheme) {
+  return scheme == "chrome" || scheme == "chrome-untrusted" ||
+         scheme == "devtools";
+}
+
+std::optional<std::string> MakeRequestIdKey(const ParsedEnvelope& env) {
+  if (env.id_kind == JsonIdKind::kRawNumber && !env.id_raw.empty()) {
+    return "n:" + env.id_raw;
+  }
+  if (env.id_kind == JsonIdKind::kString) {
+    return "s:" + env.id_raw;
+  }
+  return std::nullopt;
+}
+
 }  // namespace
 
 // static
@@ -648,11 +859,21 @@ bool CairnAuthFirewall::IsAuthOriginUrl(std::string_view url) {
     return false;
   }
 
-  // Unwrap nested wrapper schemes (e.g. blob:https://accounts.google.com/...).
+  // Unwrap nested wrapper schemes (e.g. blob:filesystem:https://...) up to 4 levels.
+  for (int i = 0; i < kMaxWrapperSchemeDepth; ++i) {
+    rest = TrimAsciiWhitespace(rest);
+    if (StartsWithIgnoreCase(rest, "blob:") ||
+        StartsWithIgnoreCase(rest, "filesystem:")) {
+      size_t colon = rest.find(':');
+      rest = TrimAsciiWhitespace(rest.substr(colon + 1));
+    } else {
+      break;
+    }
+  }
   if (StartsWithIgnoreCase(rest, "blob:") ||
       StartsWithIgnoreCase(rest, "filesystem:")) {
-    size_t colon = rest.find(':');
-    rest = rest.substr(colon + 1);
+    // Fail closed if wrapper nesting exceeds bound.
+    return true;
   }
 
   size_t scheme_sep = rest.find("://");
@@ -662,22 +883,30 @@ bool CairnAuthFirewall::IsAuthOriginUrl(std::string_view url) {
     for (char c : rest.substr(0, scheme_sep)) {
       scheme.push_back(ToLowerAscii(c));
     }
+    if (IsPrivilegedScheme(scheme)) {
+      return true;
+    }
     if (scheme != "http" && scheme != "https" && scheme != "ws" &&
         scheme != "wss") {
       return false;
     }
     rest = rest.substr(scheme_sep + 3);
   } else {
-    // Non-hierarchical schemes like about:blank, data:..., chrome:...
+    // Non-hierarchical schemes like about:blank, data:..., chrome:settings.
     size_t first_slash = rest.find('/');
     size_t first_colon = rest.find(':');
     if (first_colon != std::string_view::npos &&
         (first_slash == std::string_view::npos || first_colon < first_slash)) {
-      return false;
+      std::string scheme;
+      scheme.reserve(first_colon);
+      for (char c : rest.substr(0, first_colon)) {
+        scheme.push_back(ToLowerAscii(c));
+      }
+      return IsPrivilegedScheme(scheme);
     }
   }
 
-  size_t path_pos = rest.find_first_of("/?#");
+  size_t path_pos = rest.find_first_of("/?#\\");
   std::string_view authority =
       (path_pos == std::string_view::npos) ? rest : rest.substr(0, path_pos);
   std::string_view path_and_more =
@@ -730,10 +959,7 @@ bool CairnAuthFirewall::IsAuthOriginUrl(std::string_view url) {
   }
 
   if (host == "github.com") {
-    size_t q_or_f = path_and_more.find_first_of("?#");
-    std::string_view path = (q_or_f == std::string_view::npos)
-                                ? path_and_more
-                                : path_and_more.substr(0, q_or_f);
+    std::string path = NormalizeHttpPath(path_and_more);
     if (MatchesPathPrefix(path, "/login") ||
         MatchesPathPrefix(path, "/sessions")) {
       return true;
@@ -744,7 +970,7 @@ bool CairnAuthFirewall::IsAuthOriginUrl(std::string_view url) {
 }
 
 CairnAuthFirewall::Decision CairnAuthFirewall::EvaluateInbound(
-    std::string_view frame_json) const {
+    std::string_view frame_json) {
   ParsedEnvelope env = ParseEnvelope(frame_json);
   if (!env.valid || !env.has_method || env.method.empty()) {
     return {Decision::Action::kMalformed, {}};
@@ -768,26 +994,40 @@ CairnAuthFirewall::Decision CairnAuthFirewall::EvaluateInbound(
       return {Decision::Action::kDeny, FormatDenial(env, env.session_id)};
     }
     if (IsOriginGatedMethod(inner.method)) {
-      const std::optional<std::string>& sid =
-          inner.session_id.has_value() ? inner.session_id
-                                       : env.params_session_id;
-      std::optional<std::string> target_url;
-      if (sid.has_value()) {
-        target_url = GetTargetUrlForSession(*sid);
-      } else if (env.params_target_id.has_value()) {
+      auto is_allowed_session = [this](const std::string& sid) {
+        std::optional<std::string> url = GetTargetUrlForSession(sid);
+        return url.has_value() && !IsAuthOriginUrl(*url);
+      };
+      if (env.session_id.has_value() && !is_allowed_session(*env.session_id)) {
+        return {Decision::Action::kDeny, FormatDenial(env, env.session_id)};
+      }
+      if (inner.session_id.has_value() &&
+          (!env.params_session_id.has_value() ||
+           *inner.session_id != *env.params_session_id)) {
+        return {Decision::Action::kDeny, FormatDenial(env, env.session_id)};
+      }
+      if (env.params_session_id.has_value() &&
+          !is_allowed_session(*env.params_session_id)) {
+        return {Decision::Action::kDeny, FormatDenial(env, env.session_id)};
+      }
+      if (env.params_target_id.has_value()) {
         auto it = target_urls_.find(*env.params_target_id);
-        if (it != target_urls_.end()) {
-          target_url = it->second;
+        if (it == target_urls_.end() || IsAuthOriginUrl(it->second)) {
+          return {Decision::Action::kDeny, FormatDenial(env, env.session_id)};
         }
       }
-      if (!target_url.has_value() || IsAuthOriginUrl(*target_url)) {
+      if (!env.params_session_id.has_value() &&
+          !env.params_target_id.has_value()) {
         return {Decision::Action::kDeny, FormatDenial(env, env.session_id)};
       }
     }
     return {Decision::Action::kAllow, {}};
   }
 
-  if (IsOriginGatedMethod(env.method) && env.session_id.has_value()) {
+  if (IsOriginGatedMethod(env.method)) {
+    if (!env.session_id.has_value()) {
+      return {Decision::Action::kDeny, FormatDenial(env, env.session_id)};
+    }
     std::optional<std::string> target_url =
         GetTargetUrlForSession(*env.session_id);
     // Fail closed if sessionId is unknown or points to a sensitive auth origin.
@@ -796,19 +1036,72 @@ CairnAuthFirewall::Decision CairnAuthFirewall::EvaluateInbound(
     }
   }
 
+  if (env.method == "Target.attachToTarget" &&
+      env.params_target_id.has_value() && !env.params_target_id->empty()) {
+    if (auto id_key = MakeRequestIdKey(env)) {
+      auto it = pending_attach_targets_.find(*id_key);
+      if (it != pending_attach_targets_.end()) {
+        it->second = *env.params_target_id;
+      } else {
+        while (!pending_attach_order_.empty() &&
+               (pending_attach_targets_.size() >= kMaxPendingAttachTargets ||
+                pending_attach_targets_.find(pending_attach_order_.front()) ==
+                    pending_attach_targets_.end())) {
+          pending_attach_targets_.erase(pending_attach_order_.front());
+          pending_attach_order_.pop_front();
+        }
+        if (pending_attach_order_.size() >= kMaxPendingAttachTargets * 2) {
+          std::deque<std::string> compacted;
+          for (const auto& k : pending_attach_order_) {
+            if (pending_attach_targets_.find(k) !=
+                pending_attach_targets_.end()) {
+              compacted.push_back(k);
+            }
+          }
+          pending_attach_order_ = std::move(compacted);
+        }
+        pending_attach_order_.push_back(*id_key);
+        pending_attach_targets_.emplace(std::move(*id_key),
+                                        *env.params_target_id);
+      }
+    }
+  }
+
   return {Decision::Action::kAllow, {}};
 }
 
 void CairnAuthFirewall::ObserveOutbound(std::string_view frame_json) {
   ParsedEnvelope env = ParseEnvelope(frame_json);
-  if (!env.valid || !env.has_method) {
+  if (!env.valid) {
+    return;
+  }
+
+  if (!env.has_method) {
+    if (auto id_key = MakeRequestIdKey(env)) {
+      auto it = pending_attach_targets_.find(*id_key);
+      if (it != pending_attach_targets_.end()) {
+        if (env.result_session_id.has_value() &&
+            !env.result_session_id->empty()) {
+          session_to_target_[*env.result_session_id] = it->second;
+        }
+        pending_attach_targets_.erase(it);
+      }
+    }
     return;
   }
 
   if (env.method == "Target.attachedToTarget") {
     if (env.target_info_id.has_value()) {
       if (env.target_info_url.has_value()) {
-        target_urls_[*env.target_info_id] = *env.target_info_url;
+        auto existing = target_urls_.find(*env.target_info_id);
+        bool has_non_empty_existing =
+            existing != target_urls_.end() && !existing->second.empty();
+        bool incoming_is_empty_or_blank =
+            env.target_info_url->empty() ||
+            *env.target_info_url == "about:blank";
+        if (!has_non_empty_existing || !incoming_is_empty_or_blank) {
+          target_urls_[*env.target_info_id] = *env.target_info_url;
+        }
       }
       if (env.params_session_id.has_value()) {
         session_to_target_[*env.params_session_id] = *env.target_info_id;
@@ -850,15 +1143,27 @@ void CairnAuthFirewall::RemoveTarget(std::string_view target_id) {
       ++it;
     }
   }
+  for (auto it = pending_attach_targets_.begin();
+       it != pending_attach_targets_.end();) {
+    if (it->second == target_id) {
+      it = pending_attach_targets_.erase(it);
+    } else {
+      ++it;
+    }
+  }
 }
 
 void CairnAuthFirewall::ResetSessions() {
   session_to_target_.clear();
+  pending_attach_targets_.clear();
+  pending_attach_order_.clear();
 }
 
 void CairnAuthFirewall::Reset() {
   session_to_target_.clear();
   target_urls_.clear();
+  pending_attach_targets_.clear();
+  pending_attach_order_.clear();
 }
 
 std::optional<std::string> CairnAuthFirewall::GetTargetUrlForSession(

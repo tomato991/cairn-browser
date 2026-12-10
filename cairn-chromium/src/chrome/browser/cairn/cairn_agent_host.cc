@@ -46,6 +46,7 @@ namespace {
 
 constexpr char kCdpSocketSwitch[] = "cairn-cdp-socket";
 constexpr size_t kMaxFrameBytes = 100 * 1024 * 1024;
+constexpr size_t kMaxOutboundQueueBytes = 64 * 1024 * 1024;
 constexpr size_t kReadChunkBytes = 65536;
 
 std::optional<base::FilePath> ResolveSocketPath() {
@@ -97,6 +98,7 @@ class CairnAgentHost::SocketWorker : public base::MessagePumpForIO::FdWatcher {
     if (raw_path.empty() || raw_path.size() >= sizeof(sockaddr_un::sun_path)) {
       LOG(ERROR) << "Cairn CDP socket path invalid or exceeds sun_path limit: "
                  << raw_path;
+      NotifyStartFailed();
       return;
     }
 
@@ -112,12 +114,14 @@ class CairnAgentHost::SocketWorker : public base::MessagePumpForIO::FdWatcher {
         open(lock_path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600)));
     if (!lock_fd_.is_valid()) {
       PLOG(WARNING) << "Failed to open Cairn CDP lockfile " << lock_path;
+      NotifyStartFailed();
       return;
     }
     if (HANDLE_EINTR(flock(lock_fd_.get(), LOCK_EX | LOCK_NB)) != 0) {
       PLOG(WARNING) << "Cairn CDP socket lock held by another process: "
                     << lock_path;
       lock_fd_.reset();
+      NotifyStartFailed();
       return;
     }
 
@@ -130,6 +134,7 @@ class CairnAgentHost::SocketWorker : public base::MessagePumpForIO::FdWatcher {
     if (!fd.is_valid()) {
       PLOG(ERROR) << "Failed to create AF_UNIX socket";
       lock_fd_.reset();
+      NotifyStartFailed();
       return;
     }
 
@@ -140,6 +145,7 @@ class CairnAgentHost::SocketWorker : public base::MessagePumpForIO::FdWatcher {
              sizeof(addr)) != 0) {
       PLOG(ERROR) << "Failed to bind Cairn CDP socket " << raw_path;
       lock_fd_.reset();
+      NotifyStartFailed();
       return;
     }
 
@@ -152,6 +158,7 @@ class CairnAgentHost::SocketWorker : public base::MessagePumpForIO::FdWatcher {
       unlink(raw_path.c_str());
       owns_socket_ = false;
       lock_fd_.reset();
+      NotifyStartFailed();
       return;
     }
 
@@ -164,6 +171,7 @@ class CairnAgentHost::SocketWorker : public base::MessagePumpForIO::FdWatcher {
       unlink(raw_path.c_str());
       owns_socket_ = false;
       lock_fd_.reset();
+      NotifyStartFailed();
     }
   }
 
@@ -172,6 +180,14 @@ class CairnAgentHost::SocketWorker : public base::MessagePumpForIO::FdWatcher {
       return;
     }
     payload.push_back('\0');
+    if (payload.size() > kMaxOutboundQueueBytes ||
+        tx_queued_bytes_ > kMaxOutboundQueueBytes - payload.size()) {
+      LOG(ERROR) << "Cairn CDP outbound queue exceeded "
+                 << kMaxOutboundQueueBytes << " bytes; disconnecting client";
+      CloseClient(/*notify_ui=*/true);
+      return;
+    }
+    tx_queued_bytes_ += payload.size();
     tx_queue_.push_back({std::move(payload), 0});
     FlushWrites();
   }
@@ -232,11 +248,17 @@ class CairnAgentHost::SocketWorker : public base::MessagePumpForIO::FdWatcher {
     }
   }
 
+  void NotifyStartFailed() {
+    ui_task_runner_->PostTask(FROM_HERE,
+                              base::BindOnce(&CairnAgentHost::Stop, host_));
+  }
+
   void AdoptClient(base::ScopedFD fd) {
     client_fd_ = std::move(fd);
     ++current_connection_id_;
     rx_buffer_.clear();
     tx_queue_.clear();
+    tx_queued_bytes_ = 0;
 
     client_read_watcher_ =
         std::make_unique<base::MessagePumpForIO::FdWatchController>(FROM_HERE);
@@ -296,6 +318,7 @@ class CairnAgentHost::SocketWorker : public base::MessagePumpForIO::FdWatcher {
         break;
       }
       std::string frame = rx_buffer_.substr(frame_start, nul_pos - frame_start);
+      // Ignore empty NUL-delimited frames to stay consistent with LinuxBridge.
       if (!frame.empty()) {
         ui_task_runner_->PostTask(
             FROM_HERE,
@@ -318,6 +341,7 @@ class CairnAgentHost::SocketWorker : public base::MessagePumpForIO::FdWatcher {
       size_t remaining = front.data.size() - front.offset;
       ssize_t written = HANDLE_EINTR(write(client_fd_.get(), ptr, remaining));
       if (written > 0) {
+        tx_queued_bytes_ -= static_cast<size_t>(written);
         front.offset += static_cast<size_t>(written);
         if (front.offset == front.data.size()) {
           tx_queue_.pop_front();
@@ -354,6 +378,7 @@ class CairnAgentHost::SocketWorker : public base::MessagePumpForIO::FdWatcher {
     client_fd_.reset();
     rx_buffer_.clear();
     tx_queue_.clear();
+    tx_queued_bytes_ = 0;
     if (had_client && notify_ui) {
       ui_task_runner_->PostTask(
           FROM_HERE,
@@ -380,6 +405,7 @@ class CairnAgentHost::SocketWorker : public base::MessagePumpForIO::FdWatcher {
 
   std::string rx_buffer_;
   std::deque<PendingWrite> tx_queue_;
+  size_t tx_queued_bytes_ = 0;
 };
 
 CairnAgentHost::CairnAgentHost() = default;
@@ -398,6 +424,12 @@ bool CairnAgentHost::Start() {
   if (!socket_path.has_value()) {
     LOG(WARNING) << "Cairn CDP socket path unavailable (neither --"
                  << kCdpSocketSwitch << " nor XDG_RUNTIME_DIR is set)";
+    return false;
+  }
+  const std::string& raw_path = socket_path->value();
+  if (raw_path.empty() || raw_path.size() >= sizeof(sockaddr_un::sun_path)) {
+    LOG(ERROR) << "Cairn CDP socket path invalid or exceeds sun_path limit: "
+               << raw_path;
     return false;
   }
 
@@ -449,9 +481,11 @@ void CairnAgentHost::Stop() {
     if (worker && thread->task_runner()) {
       thread->task_runner()->DeleteSoon(FROM_HERE, std::move(worker));
     }
+    // BLOCK_SHUTDOWN ensures Thread::Stop() joins io_thread_ after
+    // ~SocketWorker() unlinks the socket rather than being dropped at teardown.
     base::ThreadPool::CreateSequencedTaskRunner(
-        {base::MayBlock(), base::TaskShutdownBehavior::CONTINUE_ON_SHUTDOWN,
-         base::WithBaseSyncPrimitives(), base::TaskPriority::BEST_EFFORT})
+        {base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN,
+         base::WithBaseSyncPrimitives(), base::TaskPriority::USER_VISIBLE})
         ->DeleteSoon(FROM_HERE, std::move(thread));
   } else {
     socket_worker_.reset();
@@ -491,6 +525,10 @@ void CairnAgentHost::AgentHostClosed(content::DevToolsAgentHost* agent_host) {
 }
 
 bool CairnAgentHost::MayAttachToURL(const GURL& url, bool is_webui) {
+  if (is_webui || url.SchemeIs("chrome") ||
+      url.SchemeIs("chrome-untrusted") || url.SchemeIs("devtools")) {
+    return false;
+  }
   return true;
 }
 
