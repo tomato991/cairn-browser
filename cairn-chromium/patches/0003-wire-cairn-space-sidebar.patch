@@ -1,0 +1,91 @@
+diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
+index 70eb3d5..cab874e 100644
+--- a/chrome/browser/ui/views/frame/BUILD.gn
++++ b/chrome/browser/ui/views/frame/BUILD.gn
+@@ -878,6 +878,7 @@ source_set("browser_view") {
+     "//chrome/browser/ui/views/accessibility",
+     "//chrome/browser/ui/views/autofill:autofill_bubble_handler_impl",
+     "//chrome/browser/ui/views/bookmarks",
++    "//chrome/browser/ui/views/cairn",
+     "//chrome/browser/ui/views/download",
+     "//chrome/browser/ui/views/exclusive_access",
+     "//chrome/browser/ui/views/extensions:extensions_toolbar_desktop",
+diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
+index 0dabb77..9bb7051 100644
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -153,6 +153,7 @@
+ #include "chrome/browser/ui/views/bookmarks/bookmark_bubble_view.h"
+ #include "chrome/browser/ui/views/bookmarks/bookmark_page_action_controller.h"
+ #include "chrome/browser/ui/views/bubble_anchor_util_views.h"
++#include "chrome/browser/ui/views/cairn/cairn_space_sidebar_view.h"
+ #include "chrome/browser/ui/views/color_provider_browser_helper.h"
+ #include "chrome/browser/ui/views/download/download_in_progress_dialog_view.h"
+ #include "chrome/browser/ui/views/exclusive_access/exclusive_access_bubble_views.h"
+@@ -5186,12 +5187,19 @@ void BrowserView::AddedToWidget() {
+   UpdateWindowControlsOverlayEnabled();
+   UpdateUnframedModeEnabled();
+ 
++  views::View* cairn_space_sidebar = nullptr;
++  if (GetIsNormalType() && browser_->GetTabStripModel()->SupportsTabGroups()) {
++    cairn_space_sidebar =
++        AddChildView(std::make_unique<CairnSpaceSidebarView>(browser_.get()));
++  }
++
+   // TODO(crbug.com/40664862): Remove BrowserViewLayout dependence on
+   // Widget and move to the constructor.
+   BrowserViewLayoutViews layout_views;
+ 
+   // LINT.IfChange(BrowserViewLayoutViews)
+   layout_views.browser_view = this;
++  layout_views.cairn_space_sidebar = cairn_space_sidebar;
+   layout_views.window_scrim = window_scrim_view_;
+   layout_views.side_panel_content_transition_scrim =
+       side_panel_content_transition_scrim_view_;
+diff --git a/chrome/browser/ui/views/frame/layout/browser_view_layout.h b/chrome/browser/ui/views/frame/layout/browser_view_layout.h
+index c84c47a..0038eef 100644
+--- a/chrome/browser/ui/views/frame/layout/browser_view_layout.h
++++ b/chrome/browser/ui/views/frame/layout/browser_view_layout.h
+@@ -56,6 +56,7 @@ struct BrowserViewLayoutViews {
+ 
+   // The Browser View, but only as a view.
+   raw_ptr<views::View> browser_view = nullptr;
++  raw_ptr<views::View> cairn_space_sidebar = nullptr;
+ 
+   // Child views that the layout manager manages.
+   // NOTE: If you add a view, try to add it as a views::View, which makes
+diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
+index 87b2cca..64f99fe 100644
+--- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
++++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
+@@ -844,6 +844,30 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+   bool needs_exclusion = true;
+   const HorizontalLayout& horizontal_layout = layout_data_->horizontal_layout;
+ 
++  if (IsParentedToAndVisible(views().cairn_space_sidebar,
++                             views().browser_view)) {
++    const int rail_width =
++        views().cairn_space_sidebar->GetPreferredSize().width();
++    const bool show_sidebar =
++        rail_width > 0 &&
++        params.visual_client_area.width() - rail_width >=
++            kMainBrowserContentsMinimumWidth;
++    gfx::Rect sidebar_bounds;
++    if (show_sidebar) {
++      const int top_offset =
++          params.leading_exclusion.IsEmpty()
++              ? 0
++              : base::ClampCeil(
++                    params.leading_exclusion.ContentWithPadding().height());
++      sidebar_bounds = gfx::Rect(
++          params.visual_client_area.x(),
++          params.visual_client_area.y() + top_offset, rail_width,
++          std::max(0, params.visual_client_area.height() - top_offset));
++      params.InsetHorizontal(rail_width, /*leading=*/true);
++    }
++    layout.AddChild(views().cairn_space_sidebar, sidebar_bounds, show_sidebar);
++  }
++
+   const int target_organizer_width =
+       layout_data_->tab_strip_type == TabStripType::kHorizontal
+           ? organizer_panel::kOrganizerPanelDefaultWidth
