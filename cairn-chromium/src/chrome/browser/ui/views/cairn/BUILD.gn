@@ -30,7 +30,7 @@ source_set("cairn") {
     "//components/tab_groups",
     "//components/tabs:public",
     "//content/public/browser",
-    "//third_party/skia",
+    "//skia",
     "//ui/base",
     "//ui/base/metadata",
     "//ui/base/mojom",
