@@ -147,10 +147,11 @@ void TestAtomicSaveLoadAndCorruptRecovery() {
   ExpectIntEq(static_cast<int>(reader.spaces().size()), 2, "loaded 2 spaces");
   ExpectEq(reader.spaces()[0].name, "Alpha", "loaded Alpha");
 
-  // Corrupt JSON cases: truncated, wrong type, trailing garbage.
+  // Corrupt JSON cases: truncated, wrong type, int overflow, trailing garbage.
   for (std::string_view bad : {
            std::string_view("{\"version\": 1, \"spaces\": ["),
            std::string_view("{\"version\": \"bad\", \"spaces\": []}"),
+           std::string_view("{\"version\": 9999999999999999, \"spaces\": []}"),
            std::string_view("{\"version\": 1, \"spaces\": []} trailing"),
            std::string_view(""),
        }) {

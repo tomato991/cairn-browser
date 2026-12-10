@@ -58,12 +58,11 @@ diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_imp
 index 87b2cca..64f99fe 100644
 --- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 +++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
-@@ -844,6 +844,30 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -844,6 +844,29 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
    bool needs_exclusion = true;
    const HorizontalLayout& horizontal_layout = layout_data_->horizontal_layout;
  
-+  if (IsParentedToAndVisible(views().cairn_space_sidebar,
-+                             views().browser_view)) {
++  if (IsParentedTo(views().cairn_space_sidebar, views().browser_view)) {
 +    const int rail_width =
 +        views().cairn_space_sidebar->GetPreferredSize().width();
 +    const bool show_sidebar =

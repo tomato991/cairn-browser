@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cstdint>
 #include <fstream>
 #include <sstream>
@@ -181,13 +182,14 @@ class JsonParser {
         (input_[pos_] == '.' || input_[pos_] == 'e' || input_[pos_] == 'E')) {
       return false;
     }
-    long long parsed = 0;
-    try {
-      parsed = std::stoll(std::string(input_.substr(start, pos_ - start)));
-    } catch (...) {
+    int parsed = 0;
+    const char* const begin = input_.data() + start;
+    const char* const end = input_.data() + pos_;
+    const auto [ptr, ec] = std::from_chars(begin, end, parsed);
+    if (ec != std::errc() || ptr != end) {
       return false;
     }
-    out = static_cast<int>(parsed);
+    out = parsed;
     return true;
   }
 
