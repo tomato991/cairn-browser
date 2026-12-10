@@ -23,7 +23,7 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Readable, Writable } from "node:stream";
@@ -336,7 +336,11 @@ export function resolveCdpSocketPath(
   const filename = safeTag
     ? `cairn-cdp-${process.pid}-${safeTag}-${rand}.sock`
     : `cairn-cdp-${process.pid}-${rand}.sock`;
-  return join(baseDir, filename);
+  const candidate = join(baseDir, filename);
+  if (Buffer.byteLength(candidate) < 100) return candidate;
+  const fallback = join(tmpdir(), filename);
+  if (Buffer.byteLength(fallback) < 100) return fallback;
+  return join("/tmp", `cairn-cdp-${process.pid}-${rand}.sock`);
 }
 
 export interface NativeShellPaths {
@@ -1432,11 +1436,11 @@ async function spawnBridgeProcess(opts: {
     connectAbort?.abort(error);
     bridge?.close(error);
   };
+  const onEarlyExit = () =>
+    recordFailure(new Error(`${opts.label} exited. ${stderr}`));
 
   child.once("error", recordFailure);
-  child.once("exit", () =>
-    recordFailure(new Error(`${opts.label} exited. ${stderr}`)),
-  );
+  child.once("exit", onEarlyExit);
 
   let closing: Promise<void> | undefined;
   const close = () =>
@@ -1489,7 +1493,14 @@ async function spawnBridgeProcess(opts: {
     throw new Error(
       `Could not start ${opts.label}: ${error.message}. ${stderr}`,
     );
+  } finally {
+    child.off("error", recordFailure);
+    child.off("exit", onEarlyExit);
   }
+  child.once("error", (error) => bridge?.close(error));
+  child.once("exit", () =>
+    bridge?.close(new Error(`${opts.label} exited. ${stderr}`)),
+  );
   return { child, bridge, versionInfo, close };
 }
 

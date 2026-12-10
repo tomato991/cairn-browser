@@ -12,6 +12,8 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, test } from "node:test";
+import { PassThrough } from "node:stream";
+import { LinuxBridge } from "../../dist/src/linux/bridge.js";
 import { connectUnixCdpTransport } from "../../dist/src/linux/unix-cdp-transport.js";
 import {
   chromeArguments,
@@ -266,6 +268,20 @@ describe("UnixCdpTransport", () => {
       await mock.close();
     }
   });
+
+  test("LinuxBridge.call cleans up and rejects promptly when input.write throws synchronously", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    input.write = () => {
+      throw new Error("sync write failure");
+    };
+    const bridge = new LinuxBridge(input, output, 5_000);
+    await assert.rejects(
+      bridge.call("Browser.getVersion", {}),
+      /sync write failure/,
+    );
+    await assert.rejects(bridge.call("Browser.getVersion", {}), /closed/);
+  });
 });
 
 describe("CAIRN_BACKEND=chromium discovery and launcher gate", () => {
@@ -331,6 +347,11 @@ describe("CAIRN_BACKEND=chromium discovery and launcher gate", () => {
     });
     assert.ok(fallback.startsWith(stateDir + "/cairn-cdp-"));
     assert.ok(fallback.endsWith(".sock"));
+
+    const deepDir = join(dir, "a".repeat(120));
+    const capped = resolveCdpSocketPath(deepDir, {});
+    assert.ok(Buffer.byteLength(capped) < 100);
+    assert.ok(capped.startsWith(tmpdir()));
   });
 
   test("chromeArguments uses --cairn-cdp-socket and omits automation/pipe/port flags", async () => {

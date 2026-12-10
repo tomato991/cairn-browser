@@ -93,17 +93,21 @@ export class LinuxBridge implements CdpTransport {
         reject(new Error(`CDP ${method} timed out after ${timeoutMs}ms`));
       }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
-      this.input.write(
-        JSON.stringify({
-          id,
-          method,
-          params,
-          ...(sessionId ? { sessionId } : {}),
-        }) + this.delimiter,
-        (error) => {
-          if (error) this.close(error);
-        },
-      );
+      try {
+        this.input.write(
+          JSON.stringify({
+            id,
+            method,
+            params,
+            ...(sessionId ? { sessionId } : {}),
+          }) + this.delimiter,
+          (error) => {
+            if (error) this.close(error);
+          },
+        );
+      } catch (error) {
+        this.close(error instanceof Error ? error : new Error(String(error)));
+      }
     });
   };
 
