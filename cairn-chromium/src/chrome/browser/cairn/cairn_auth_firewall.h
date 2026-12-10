@@ -5,6 +5,7 @@
 #ifndef CHROME_BROWSER_CAIRN_CAIRN_AUTH_FIREWALL_H_
 #define CHROME_BROWSER_CAIRN_CAIRN_AUTH_FIREWALL_H_
 
+#include <deque>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -33,7 +34,7 @@ class CairnAuthFirewall {
   CairnAuthFirewall(const CairnAuthFirewall&) = delete;
   CairnAuthFirewall& operator=(const CairnAuthFirewall&) = delete;
 
-  Decision EvaluateInbound(std::string_view frame_json) const;
+  Decision EvaluateInbound(std::string_view frame_json);
   void ObserveOutbound(std::string_view frame_json);
 
   void UpdateTargetUrl(std::string_view target_id, std::string_view url);
@@ -49,6 +50,8 @@ class CairnAuthFirewall {
  private:
   std::unordered_map<std::string, std::string> target_urls_;
   std::unordered_map<std::string, std::string> session_to_target_;
+  std::unordered_map<std::string, std::string> pending_attach_targets_;
+  std::deque<std::string> pending_attach_order_;
 };
 
 }  // namespace cairn
