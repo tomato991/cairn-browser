@@ -12,7 +12,6 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
-#include "base/scoped_observation.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "chrome/browser/ui/views/cairn/cairn_spaces_store.h"
 #include "ui/base/metadata/metadata_header_macros.h"
@@ -84,8 +83,7 @@ class CairnSpaceSidebarView : public views::View, public TabStripModelObserver {
 
   raw_ptr<BrowserWindowInterface> browser_;
   const bool persist_enabled_;
-  base::ScopedObservation<TabStripModel, TabStripModelObserver>
-      tab_strip_observation_{this};
+  raw_ptr<TabStripModel> observed_tab_strip_model_ = nullptr;
 
   base::FilePath store_path_;
   cairn::CairnSpacesStore store_;

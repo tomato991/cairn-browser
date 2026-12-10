@@ -147,13 +147,19 @@ CairnSpaceSidebarView::CairnSpaceSidebarView(BrowserWindowInterface* browser)
       store_loaded_ = true;
     }
     if (TabStripModel* tab_strip_model = browser_->GetTabStripModel()) {
-      tab_strip_observation_.Observe(tab_strip_model);
+      observed_tab_strip_model_ = tab_strip_model;
+      observed_tab_strip_model_->AddObserver(this);
       SyncFromTabGroupModel(/*persist=*/false);
     }
   }
 }
 
-CairnSpaceSidebarView::~CairnSpaceSidebarView() = default;
+CairnSpaceSidebarView::~CairnSpaceSidebarView() {
+  if (observed_tab_strip_model_) {
+    observed_tab_strip_model_->RemoveObserver(this);
+    observed_tab_strip_model_ = nullptr;
+  }
+}
 
 gfx::Size CairnSpaceSidebarView::CalculatePreferredSize(
     const views::SizeBounds& available_size) const {
@@ -200,7 +206,10 @@ void CairnSpaceSidebarView::OnTabGroupChanged(const TabGroupChange& change) {
 
 void CairnSpaceSidebarView::OnTabStripModelDestroyed(
     TabStripModel* tab_strip_model) {
-  tab_strip_observation_.Reset();
+  if (observed_tab_strip_model_ == tab_strip_model) {
+    observed_tab_strip_model_->RemoveObserver(this);
+    observed_tab_strip_model_ = nullptr;
+  }
   browser_ = nullptr;
 }
 
