@@ -3,13 +3,17 @@
 - **SemVer Target**: `3.0.0` (migrating off Electron `2.5.0` baseline `3a3d749`)
 - **Date**: `2026-12-10`
 - **Branch**: `feat/v3.0-native-chromium-cpp`
-- **Status**: `VERIFIED` (Slices 0–5 verified; final `.deb` size pending packaging until Coordinator builds the `.deb`)
+- **Status**: `VERIFIED` (Slices 0–6 verified; zero-Electron `cairn-browser-v3.0.0-verified.deb` built & verified)
 - **Methodology**: Poteto-Mode (`Plan -> Stack -> Verify`, Riskiest-Unknown-First `<=3`-file Micro-PR slicing)
 
 ### Verification Evidence Summary (2026-12-10)
 - **Slice 0 (Live Google Sign-In Gate)**: `PASSED` — `navigator.webdriver === false`, live interactive `accounts.google.com` sign-in succeeded on `159.0.8154.58`.
 - **Slices 1–4 (C++ Overlay & Runtime)**: `PASSED` — ASan+UBSan C++ unit tests passed, headed Xvfb zero-crash pass (`CairnSpaceSidebarView`, `CairnAgentHost`, `CairnAuthFirewall`), live Chromium `159.0.8154.58` E2E passed (`cairn-chromium-e2e.test.mjs`).
-- **Slice 5 (Default Cutover & SemVer Lockstep)**: `VERIFIED` — `resolveCdpBackend` defaults to `"chromium"` when `cairn-chrome` is present while preserving `CAIRN_BACKEND=electron` 1-release escape hatch; SemVer `3.0.0` locked across stack; final `.deb` size pending packaging by Coordinator.
+- **Slice 5 (Default Cutover & SemVer Lockstep)**: `VERIFIED` — `resolveCdpBackend` defaults to `"chromium"` when `cairn-chrome` is present while preserving `CAIRN_BACKEND=electron` 1-release escape hatch; SemVer `3.0.0` locked across stack.
+- **Slice 6 (1:1 Visual & Functional Parity — `SOP-LINT-01`)**: `VERIFIED` — Native C++ `ToolbarView` controls (`CairnLeadingToolbarControls`: Waystone Home + `● Default SHARED ▾` Space Pill; `CairnTrailingToolbarControls`: `● HandOff` Pill + Space Sidebar Toggle + 3D Studio + Extensions/Plugins Puzzle + live radial-gradient Theme Orb + single crisp Cairn `⋮` App Menu with redundant native `⋮` hidden), collapsible `CairnSpaceSidebarView` (`expanded_ = false` default), 6-Theme Cinema palette with `<profile>/cairn_theme.json` + open `home.html` sync, `ThemeInstalledInfoBarDelegate` suppression for Cairn themes, third-party Chrome Web Store / unpacked MV3 extensions unblocked (`--disable-extensions-except` removed for `cairn-chrome`), and offline 3D Studio (`studio/3d-studio.{html,js,css}`) bundled into zero-Electron `.deb`.
+  - **C++ & Node Tests**: 3 standalone ASan+UBSan C++ suites PASS (`cairn_theme_palette_unittest`, `cairn_spaces_store_unittest`, `cairn_auth_firewall_unittest`); live Chromium `159.0.8154.58` E2E `24/24 PASS (0 skipped)`; full 7-file Linux suite `130/130 PASS`; simultaneous load of third-party MV3 extension alongside `chrome-theme-paper` confirmed in `Default/Preferences`.
+  - **Visual QA**: Blind screenshot audit on `probe_final_s6_paper.png` (`Sandstone`) and `probe_final_s6_dark.png` (`Obsidian`) returned `PASS` (balanced `SHARED ▾` spacing, single crisp `⋮` menu, Extensions puzzle icon aligned, zero infobars, flush left rail, `v3.0.0` + `159.0.8154.58`).
+  - **Verified `.deb` Artifact**: `cairn-browser-v3.0.0-verified.deb` — `201 MiB` (`210,372,432` bytes), `Installed-Size: 639380` KiB (`~624.4 MiB`, self-contained Chromium `159.0.8154.58` `466M` + Node.js `103M`), `ELECTRON_ENTRIES=0`, `CHROME_BINARY=1`, `STUDIO_ASSETS=3`, `THEME_DIRS=6`, `HOME_HTML=1`, `ICONS=4`, `StartupWMClass=cairn-chrome`, isolated `cwd=/` smoke check `cairn 3.0.0` / `Chromium 159.0.8154.58` PASS.
 
 ---
 
@@ -42,6 +46,7 @@ Bundling Google Chrome binaries inside Cairn installers is legally prohibited by
 | **Slice 3** | `package/cairn/src/linux/{unix-cdp-transport,launcher,bridge}.ts` | `1593/1593` `package/cairn` tests pass; `CAIRN_BACKEND=chromium` passes E2E `open`/`snapshot`/`click` | Unset `CAIRN_BACKEND` |
 | **Slice 4** | `cairn_space_sidebar_view.{h,cc}`, `browser_view.cc` | Spaces persist in `cairn_spaces.json`, sync with `TabGroupModel`, preserve X11 focus & `_NET_WM_ICON` | `quilt pop` |
 | **Slice 5** | `launcher.ts`, `cairn-chromium-e2e.test.mjs`, `.deb` packaging | Default `cairn-chrome`, zero Electron binaries in `.deb`, `cwd=/` zero-arg launch passes, SemVer `3.0.0` lockstep, `unslop_scan.py` clean | `CAIRN_BACKEND=electron` |
+| **Slice 6** | `cairn_theme_palette.{h,cc}`, `cairn_toolbar_controls.{h,cc}`, `0002..0004` patches, `launcher.ts`/`host.ts`/`build-deb.sh` | 6-Theme Cinema live switching + zero infobars, native C++ Header + single Cairn `⋮` menu + collapsible Space rail, third-party MV3 extensions unblocked + offline 3D Studio bundled (`ELECTRON_ENTRIES=0`) | Revert `0004` & `launcher.ts` |
 
 ## 4. Timeout & Safety Circuit Breakers
 
