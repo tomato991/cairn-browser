@@ -50,6 +50,14 @@ index 0dabb77..9bb7051 100644
  #include "chrome/browser/ui/views/color_provider_browser_helper.h"
  #include "chrome/browser/ui/views/download/download_in_progress_dialog_view.h"
  #include "chrome/browser/ui/views/exclusive_access/exclusive_access_bubble_views.h"
+@@ -1158,6 +1159,7 @@ BrowserView::~BrowserView() {
+   horizontal_tab_strip_region_view_ = nullptr;
+ 
+   toolbar_ = nullptr;
++  cairn_space_sidebar_ = nullptr;
+   top_container_separator_ = nullptr;
+   find_bar_host_view_ = nullptr;
+   infobar_container_ = nullptr;
 @@ -5186,12 +5187,18 @@ void BrowserView::AddedToWidget() {
    UpdateWindowControlsOverlayEnabled();
    UpdateUnframedModeEnabled();

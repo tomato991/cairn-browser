@@ -166,7 +166,9 @@ CairnSpaceSidebarView::~CairnSpaceSidebarView() {
 }
 
 void CairnSpaceSidebarView::ToggleVisible() {
-  SetVisible(!GetVisible());
+  expanded_ = !expanded_;
+  SetVisible(expanded_);
+  PreferredSizeChanged();
   InvalidateLayout();
 }
 
@@ -178,7 +180,7 @@ void CairnSpaceSidebarView::RefreshTheme() {
 
 gfx::Size CairnSpaceSidebarView::CalculatePreferredSize(
     const views::SizeBounds& available_size) const {
-  return gfx::Size(kSidebarWidth, 0);
+  return gfx::Size(expanded_ ? kSidebarWidth : 0, 0);
 }
 
 void CairnSpaceSidebarView::OnThemeChanged() {
@@ -438,7 +440,7 @@ void CairnSpaceSidebarView::ApplyThemeColors() {
   const bool system_dark =
       ui::NativeTheme::GetInstanceForNativeUi()->preferred_color_scheme() ==
       ui::NativeTheme::PreferredColorScheme::kDark;
-  const std::string theme_id = cairn::ResolveInitialThemeId(profile_dir);
+  const std::string theme_id = cairn::GetActiveThemeId(profile_dir);
   const cairn::CairnThemePalette& palette =
       cairn::GetThemePalette(theme_id, system_dark);
 

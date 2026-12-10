@@ -9,8 +9,10 @@
 #include <cctype>
 #include <cstdlib>
 #include <fstream>
+#include <mutex>
 #include <sstream>
 #include <system_error>
+#include <unordered_map>
 
 #if defined(_WIN32)
 #include <process.h>
@@ -298,6 +300,56 @@ std::string ResolveInitialThemeIdForTesting(
     return *saved;
   }
   return std::string(kDefaultThemeId);
+}
+
+namespace {
+
+std::mutex& GetThemeCacheMutex() {
+  static std::mutex* const kMutex = new std::mutex();
+  return *kMutex;
+}
+
+std::unordered_map<std::string, std::string>& GetThemeCacheMap() {
+  static auto* const kMap = new std::unordered_map<std::string, std::string>();
+  return *kMap;
+}
+
+std::string NormalizeProfileKey(const std::filesystem::path& profile_dir) {
+  if (profile_dir.empty()) {
+    return std::string();
+  }
+  return profile_dir.lexically_normal().string();
+}
+
+}  // namespace
+
+std::string GetActiveThemeId(const std::filesystem::path& profile_dir) {
+  const std::string key = NormalizeProfileKey(profile_dir);
+  std::lock_guard<std::mutex> lock(GetThemeCacheMutex());
+  auto& cache = GetThemeCacheMap();
+  if (auto it = cache.find(key); it != cache.end()) {
+    return it->second;
+  }
+  std::string initial = ResolveInitialThemeId(profile_dir);
+  cache.emplace(key, initial);
+  return initial;
+}
+
+bool SetActiveThemeId(const std::filesystem::path& profile_dir,
+                      std::string_view theme_id) {
+  std::optional<std::string> normalized = NormalizeThemeId(theme_id);
+  if (!normalized.has_value()) {
+    return false;
+  }
+  const std::string key = NormalizeProfileKey(profile_dir);
+  std::lock_guard<std::mutex> lock(GetThemeCacheMutex());
+  GetThemeCacheMap()[key] = *normalized;
+  return true;
+}
+
+void ResetActiveThemeCacheForTesting() {
+  std::lock_guard<std::mutex> lock(GetThemeCacheMutex());
+  GetThemeCacheMap().clear();
 }
 
 }  // namespace cairn

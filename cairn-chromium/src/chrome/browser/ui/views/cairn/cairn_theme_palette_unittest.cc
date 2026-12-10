@@ -13,12 +13,15 @@
 namespace {
 
 using cairn::CairnThemePalette;
+using cairn::GetActiveThemeId;
 using cairn::GetAllThemePalettes;
 using cairn::GetThemePalette;
 using cairn::IsValidCinemaThemeId;
 using cairn::LoadThemePreference;
+using cairn::ResetActiveThemeCacheForTesting;
 using cairn::ResolveInitialThemeIdForTesting;
 using cairn::SaveThemePreference;
+using cairn::SetActiveThemeId;
 
 int g_failures = 0;
 
@@ -173,12 +176,34 @@ void TestEnvInitializationPrecedence() {
            "invalid CAIRN_THEME falls back to saved preference");
 }
 
+void TestInMemoryThemeCacheOverridesEnv() {
+  ResetActiveThemeCacheForTesting();
+  ScopedTempDir dir("cache");
+
+  // Seed CAIRN_THEME env to "paper", verify first lookup seeds from env,
+  // then SetActiveThemeId("aurora") overrides it even while CAIRN_THEME stays set.
+  setenv("CAIRN_THEME", "paper", 1);
+  ExpectEq(GetActiveThemeId(dir.path), "paper",
+           "initial GetActiveThemeId seeds from CAIRN_THEME");
+  ExpectTrue(SetActiveThemeId(dir.path, "AURORA"),
+             "SetActiveThemeId accepts valid theme");
+  ExpectEq(GetActiveThemeId(dir.path), "aurora",
+           "GetActiveThemeId returns updated theme despite CAIRN_THEME=paper");
+  ExpectTrue(!SetActiveThemeId(dir.path, "invalid-theme"),
+             "SetActiveThemeId rejects invalid theme");
+  ExpectEq(GetActiveThemeId(dir.path), "aurora",
+           "invalid SetActiveThemeId preserves previous cached theme");
+  unsetenv("CAIRN_THEME");
+  ResetActiveThemeCacheForTesting();
+}
+
 }  // namespace
 
 int main() {
   TestAllSixPalettesMatchThemesCss();
   TestPersistenceAndOtrGuard();
   TestEnvInitializationPrecedence();
+  TestInMemoryThemeCacheOverridesEnv();
   if (g_failures == 0) {
     std::cout << "ALL cairn_theme_palette_unittest PASSED\n";
     return 0;

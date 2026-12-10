@@ -78,6 +78,19 @@ std::string ResolveInitialThemeIdForTesting(
     const std::filesystem::path& profile_dir,
     std::optional<std::string_view> env_override);
 
+// Thread-safe in-memory profile-keyed active theme state.
+// On first lookup for |profile_dir|, seeds from ResolveInitialThemeId().
+// Subsequent calls return the cached value without reading env or disk.
+std::string GetActiveThemeId(const std::filesystem::path& profile_dir);
+
+// Immediately updates the in-memory active theme ID for |profile_dir|.
+// Returns false if |theme_id| is invalid.
+bool SetActiveThemeId(const std::filesystem::path& profile_dir,
+                      std::string_view theme_id);
+
+// Clears the in-memory active theme cache (for unit tests).
+void ResetActiveThemeCacheForTesting();
+
 }  // namespace cairn
 
 #endif  // CHROME_BROWSER_UI_VIEWS_CAIRN_CAIRN_THEME_PALETTE_H_

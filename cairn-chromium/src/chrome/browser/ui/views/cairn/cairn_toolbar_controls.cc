@@ -102,7 +102,7 @@ std::filesystem::path ProfileDirFromBrowser(BrowserWindowInterface* browser) {
 }
 
 std::string ResolveActiveThemeId(BrowserWindowInterface* browser) {
-  return cairn::ResolveInitialThemeId(ProfileDirFromBrowser(browser));
+  return cairn::GetActiveThemeId(ProfileDirFromBrowser(browser));
 }
 
 const cairn::CairnThemePalette& ResolveActivePalette(
@@ -1160,6 +1160,8 @@ void CairnTrailingToolbarControls::ApplySelectedTheme(
     return;
   }
   active_theme_id_ = std::string(theme_id);
+  const std::filesystem::path profile_dir = ProfileDirFromBrowser(browser_);
+  cairn::SetActiveThemeId(profile_dir, active_theme_id_);
   const cairn::CairnThemePalette& palette =
       cairn::GetThemePalette(theme_id, IsSystemDarkMode());
 
@@ -1170,7 +1172,7 @@ void CairnTrailingToolbarControls::ApplySelectedTheme(
             [](std::filesystem::path dir, std::string id) {
               cairn::SaveThemePreference(dir, id, /*is_off_the_record=*/false);
             },
-            std::filesystem::path(profile_dir_.value()), active_theme_id_));
+            profile_dir, active_theme_id_));
   }
 
   if (Profile* profile = browser_->GetProfile()) {

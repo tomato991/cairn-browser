@@ -96,6 +96,7 @@ class CairnSpaceSidebarView : public views::View, public TabStripModelObserver {
   bool had_live_groups_ = false;
   bool is_syncing_ = false;
   bool rebuild_pending_ = false;
+  bool expanded_ = false;
 
   raw_ptr<views::ScrollView> scroll_view_ = nullptr;
   raw_ptr<views::View> spaces_container_ = nullptr;
