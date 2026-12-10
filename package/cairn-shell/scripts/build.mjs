@@ -153,7 +153,7 @@ export async function buildShell() {
   const shellPkg = JSON.parse(await readFile(join(pkgRoot, "package.json"), "utf8"));
   const distPkg = {
     name: "cairn-shell",
-    version: typeof shellPkg?.version === "string" && shellPkg.version.trim() ? shellPkg.version.trim() : "2.5.0",
+    version: typeof shellPkg?.version === "string" && shellPkg.version.trim() ? shellPkg.version.trim() : "3.0.0",
     main: "main.cjs",
   };
   await writeFile(join(distDir, "package.json"), `${JSON.stringify(distPkg, null, 2)}\n`, "utf8");

@@ -3,8 +3,13 @@
 - **SemVer Target**: `3.0.0` (migrating off Electron `2.5.0` baseline `3a3d749`)
 - **Date**: `2026-12-10`
 - **Branch**: `feat/v3.0-native-chromium-cpp`
-- **Status**: `DESIGN_READY / UNVERIFIED` (Slice 0 in progress)
+- **Status**: `VERIFIED` (Slices 0–5 verified; final `.deb` size pending packaging until Coordinator builds the `.deb`)
 - **Methodology**: Poteto-Mode (`Plan -> Stack -> Verify`, Riskiest-Unknown-First `<=3`-file Micro-PR slicing)
+
+### Verification Evidence Summary (2026-12-10)
+- **Slice 0 (Live Google Sign-In Gate)**: `PASSED` — `navigator.webdriver === false`, live interactive `accounts.google.com` sign-in succeeded on `159.0.8154.58`.
+- **Slices 1–4 (C++ Overlay & Runtime)**: `PASSED` — ASan+UBSan C++ unit tests passed, headed Xvfb zero-crash pass (`CairnSpaceSidebarView`, `CairnAgentHost`, `CairnAuthFirewall`), live Chromium `159.0.8154.58` E2E passed (`cairn-chromium-e2e.test.mjs`).
+- **Slice 5 (Default Cutover & SemVer Lockstep)**: `VERIFIED` — `resolveCdpBackend` defaults to `"chromium"` when `cairn-chrome` is present while preserving `CAIRN_BACKEND=electron` 1-release escape hatch; SemVer `3.0.0` locked across stack; final `.deb` size pending packaging by Coordinator.
 
 ---
 

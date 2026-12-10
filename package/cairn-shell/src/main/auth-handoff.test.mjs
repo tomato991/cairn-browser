@@ -1004,7 +1004,7 @@ test("TabViewManager preserves routed/no_browser across did-navigate-in-page, au
     appPath: dir,
     getInitialTheme: () => "dark",
     getState: () => ({
-      version: "2.5.0", chromeVersion: "156.0.0.0", electronVersion: "45.0.0",
+      version: "3.0.0", chromeVersion: "156.0.0.0", electronVersion: "45.0.0",
       theme: "dark", resolvedTheme: "dark", activeSpaceId: "default",
       activeTabId: tm?.getActiveTabId() ?? null, activeOverlay: "none",
       windowMaximized: false, fullscreen: false, canReopenClosedTab: false,
@@ -1260,7 +1260,7 @@ test("shell-app cairn:openInSystemChrome routes gemini.google.com to Trusted Chr
       let nextWinId = 1;
       const log = globalThis.__shellHandoffTestLog;
       export const app = {
-        userAgentFallback: "Mozilla/5.0 Cairn/2.5.0 Electron/45.0.0 Chrome/156.0.0.0 Safari/537.36",
+        userAgentFallback: "Mozilla/5.0 Cairn/3.0.0 Electron/45.0.0 Chrome/156.0.0.0 Safari/537.36",
         commandLine: { appendSwitch() {} },
         setName() {},
         getLocale: () => "en-US",
@@ -1498,7 +1498,7 @@ test("shell-app performTrustedChromeHandoff launches Trusted Chrome directly eve
       let nextWinId = 1;
       const log = globalThis.__shellSockTestLog;
       export const app = {
-        userAgentFallback: "Mozilla/5.0 Cairn/2.5.0 Electron/45.0.0 Chrome/156.0.0.0 Safari/537.36",
+        userAgentFallback: "Mozilla/5.0 Cairn/3.0.0 Electron/45.0.0 Chrome/156.0.0.0 Safari/537.36",
         commandLine: { appendSwitch() {} },
         setName() {},
         getLocale: () => "en-US",
