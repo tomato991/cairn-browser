@@ -219,6 +219,11 @@ describe("cairn-shell UI themes & design hygiene", () => {
       "id=\"win-min-btn\"",
       "id=\"win-max-btn\"",
       "id=\"win-close-btn\"",
+      "id=\"auth-handoff-bar\"",
+      "id=\"auth-handoff-message\"",
+      "id=\"auth-handoff-auto-route\"",
+      "id=\"auth-handoff-btn\"",
+      "id=\"auth-handoff-dismiss\"",
     ]) {
       assert.ok(topbarHtml.includes(requiredId), `topbar.html missing ${requiredId}`);
     }
@@ -1073,7 +1078,7 @@ describe("cairn-shell UI themes & design hygiene", () => {
     assert.equal(transcript.children.length, 200);
   });
 
-  it("shows auth-handoff chip on Google sign-in rejection, invokes system-browser open, and dismisses cleanly", async () => {
+  it("shows Trusted Chrome Handoff Bar, syncs focused stale omnibox URL, toggles opt-in, and handles no_browser", async () => {
     const esbuild = await loadEsbuild();
     const topbarBundle = await esbuild.build({
       entryPoints: [path.join(__dirname, "topbar.ts")],
@@ -1089,6 +1094,7 @@ describe("cairn-shell UI themes & design hygiene", () => {
       className: "",
       _text: "",
       _hidden: false,
+      checked: false,
       value: "",
       title: "",
       disabled: false,
@@ -1112,9 +1118,9 @@ describe("cairn-shell UI themes & design hygiene", () => {
       emit(type, ev = {}) {
         for (const fn of this.listeners[type] ?? []) fn(ev);
       },
-      focus() {},
+      focus() { if (this._doc) this._doc.activeElement = this; },
       select() {},
-      blur() {},
+      blur() { if (this._doc && this._doc.activeElement === this) this._doc.activeElement = null; },
       getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 32 }),
       appendChild(item) { return this.insertBefore(item, null); },
       append(...items) { for (const x of items) this.insertBefore(x, null); },
@@ -1131,31 +1137,43 @@ describe("cairn-shell UI themes & design hygiene", () => {
     });
 
     const topbarEls = new Map();
+    const topbarDoc = {
+      documentElement: makeNode("html"),
+      activeElement: null,
+      getElementById: (id) => topbarEls.get(id) ?? null,
+      createElement: (tag) => makeNode(tag),
+      createElementNS: (_ns, tag) => makeNode(tag),
+    };
     for (const id of [
-      "space-pill", "space-dot", "space-name", "space-iso", "tab-strip", "win-max-btn",
+      "shell-topbar", "space-pill", "space-dot", "space-name", "space-iso", "tab-strip", "win-max-btn",
       "nav-back-btn", "nav-forward-btn", "nav-reload-btn", "omnibox-chip", "omnibox-chip-label",
-      "omnibox-input", "auth-handoff-chip", "auth-handoff-btn", "auth-handoff-dismiss",
+      "omnibox-input", "auth-handoff-bar", "auth-handoff-message", "auth-handoff-auto-route",
+      "auth-handoff-btn", "auth-handoff-dismiss",
       "zoom-badge", "bookmark-btn", "bookmark-star-path", "handoff-pill",
       "handoff-dot", "handoff-label", "cockpit-toggle", "downloads-btn", "dl-progress-ring", "dl-ring-fill",
       "dl-badge", "theme-orb-dot", "theme-orb-btn", "cairn-menu-btn", "home-emblem-btn", "new-tab-btn",
       "win-min-btn", "win-close-btn", "nav-home-btn",
     ]) {
-      topbarEls.set(id, makeNode());
+      const n = makeNode();
+      n._doc = topbarDoc;
+      topbarEls.set(id, n);
     }
-    topbarEls.get("auth-handoff-chip").hidden = true;
+    topbarEls.get("auth-handoff-bar").hidden = true;
 
-    const systemChromeCalls = [];
+    const handoffOpenCalls = [];
+    const autoRouteCalls = [];
     let dismissCalls = 0;
     const stateListeners = [];
     const baseState = {
       version: "2.1.0", chromeVersion: "156", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
       windowId: 1, activeSpaceId: "default", activeTabId: "t1", activeOverlay: "none",
       windowMaximized: false, fullscreen: false, canReopenClosedTab: false,
+      trustedGoogleAutoRoute: false,
       spaces: [{ spaceId: "default", name: "Default", isolation: "shared", status: "idle", tabCount: 1 }],
       tabs: [
         {
-          tabId: "t1", spaceId: "default", windowId: 1, title: "Sign in",
-          url: "https://accounts.google.com/v3/signin/rejected?continue=https%3A%2F%2Fstitch.google.com%2Floop%2Fwaitlist",
+          tabId: "t1", spaceId: "default", windowId: 1, title: "Gemini",
+          url: "https://gemini.google.com/app",
           loading: false, canGoBack: false, canGoForward: false, audible: false, muted: false,
           active: true, bookmarked: false, zoomFactor: 1,
           authHandoff: null,
@@ -1165,13 +1183,7 @@ describe("cairn-shell UI themes & design hygiene", () => {
     };
 
     vm.runInNewContext(topbarBundle.outputFiles[0].text, {
-      document: {
-        documentElement: makeNode("html"),
-        activeElement: null,
-        getElementById: (id) => topbarEls.get(id) ?? null,
-        createElement: (tag) => makeNode(tag),
-        createElementNS: (_ns, tag) => makeNode(tag),
-      },
+      document: topbarDoc,
       setTimeout,
       clearTimeout,
       window: {
@@ -1179,9 +1191,13 @@ describe("cairn-shell UI themes & design hygiene", () => {
           getState: async () => baseState,
           onState: (cb) => { stateListeners.push(cb); },
           onFocusOmnibox: () => {},
-          openInSystemChrome: (url, opts) => {
-            systemChromeCalls.push(JSON.parse(JSON.stringify({ url, opts })));
-            return Promise.resolve(true);
+          openAuthHandoff: (url) => {
+            handoffOpenCalls.push(url);
+            return Promise.resolve({ launched: true, url });
+          },
+          setTrustedGoogleAutoRoute: (enabled) => {
+            autoRouteCalls.push(enabled);
+            return Promise.resolve({ trustedGoogleAutoRoute: enabled });
           },
           dismissAuthHandoff: () => { dismissCalls += 1; return Promise.resolve(true); },
         },
@@ -1190,40 +1206,115 @@ describe("cairn-shell UI themes & design hygiene", () => {
     });
     await new Promise((r) => setImmediate(r));
 
-    const chip = topbarEls.get("auth-handoff-chip");
+    const headerEl = topbarEls.get("shell-topbar");
+    const omniboxInput = topbarEls.get("omnibox-input");
+    const bar = topbarEls.get("auth-handoff-bar");
+    const msgEl = topbarEls.get("auth-handoff-message");
+    const autoRouteBox = topbarEls.get("auth-handoff-auto-route");
     const handoffBtn = topbarEls.get("auth-handoff-btn");
     const dismissBtn = topbarEls.get("auth-handoff-dismiss");
-    assert.equal(chip.hidden, true);
+    assert.equal(bar.hidden, true);
+    assert.equal(omniboxInput.value, "https://gemini.google.com/app");
 
+    // Simulate user still holding focus in omnibox when Google redirects to /v3/signin/rejected
+    omniboxInput.focus();
+    omniboxInput.emit("focus");
+    assert.equal(topbarDoc.activeElement, omniboxInput);
+
+    const rejectedUrl = "https://accounts.google.com/v3/signin/rejected?continue=https%3A%2F%2Fgemini.google.com%2Fapp";
     const rejectedState = {
       ...baseState,
       tabs: [
         {
           ...baseState.tabs[0],
+          url: rejectedUrl,
           authHandoff: {
             reason: "google_embedded_signin_rejected",
             provider: "Google",
-            blockedUrl: baseState.tabs[0].url,
-            handoffUrl: "https://stitch.google.com/loop/waitlist",
+            blockedUrl: rejectedUrl,
+            handoffUrl: "https://gemini.google.com/app",
             dismissed: false,
+            mode: "rejected",
+            forceSyncOmnibox: true,
           },
         },
       ],
     };
     for (const cb of stateListeners) cb(rejectedState);
-    assert.equal(chip.hidden, false);
 
+    assert.equal(omniboxInput.value, rejectedUrl, "Focused stale omnibox URL must be overwritten on /signin/rejected");
+    assert.equal(topbarDoc.activeElement, null, "Focused omnibox must blur on forced auth rejection sync");
+    assert.equal(bar.hidden, false);
+    assert.equal(headerEl.dataset.handoff, "true");
+    assert.equal(bar.dataset.mode, "rejected");
+    assert.match(msgEl.textContent, /Google blocks sign-in in embedded views/);
+    assert.equal(handoffBtn.hidden, false);
+    assert.equal(handoffBtn.textContent, "Open in Trusted Chrome");
+
+    // Clicking primary CTA invokes openAuthHandoff
     handoffBtn.emit("click");
-    assert.deepEqual(systemChromeCalls, [
-      { url: "https://stitch.google.com/loop/waitlist", opts: { mode: "system-browser" } },
-    ]);
-    assert.equal(dismissCalls, 1);
-    assert.equal(chip.hidden, true);
+    assert.deepEqual(handoffOpenCalls, ["https://gemini.google.com/app"]);
 
-    for (const cb of stateListeners) cb(rejectedState);
-    assert.equal(chip.hidden, false);
+    // Routed confirmation state
+    const routedState = {
+      ...baseState,
+      trustedGoogleAutoRoute: true,
+      tabs: [
+        {
+          ...baseState.tabs[0],
+          authHandoff: {
+            reason: "trusted_chrome_routed",
+            provider: "Google",
+            blockedUrl: "https://gemini.google.com/app",
+            handoffUrl: "https://gemini.google.com/app",
+            dismissed: false,
+            mode: "routed",
+            browserName: "Chrome",
+            forceSyncOmnibox: true,
+          },
+        },
+      ],
+    };
+    for (const cb of stateListeners) cb(routedState);
+    assert.equal(bar.hidden, false);
+    assert.equal(bar.dataset.mode, "routed");
+    assert.equal(msgEl.textContent, "Opened in Trusted Chrome.");
+    assert.equal(autoRouteBox.checked, true);
+
+    // Toggling opt-in checkbox persists via setTrustedGoogleAutoRoute
+    autoRouteBox.checked = false;
+    autoRouteBox.emit("change");
+    assert.deepEqual(autoRouteCalls, [false]);
+
+    // Missing browser guidance hides CTA and shows install hint
+    const noBrowserState = {
+      ...baseState,
+      tabs: [
+        {
+          ...baseState.tabs[0],
+          authHandoff: {
+            reason: "no_system_browser",
+            provider: "Google",
+            blockedUrl: "https://gemini.google.com/app",
+            handoffUrl: "https://gemini.google.com/app",
+            dismissed: false,
+            mode: "no_browser",
+            installHint: "Install Chrome, Brave, or Firefox to sign in with Google.",
+            forceSyncOmnibox: true,
+          },
+        },
+      ],
+    };
+    for (const cb of stateListeners) cb(noBrowserState);
+    assert.equal(bar.dataset.mode, "no_browser");
+    assert.equal(handoffBtn.hidden, true);
+    assert.equal(handoffBtn.disabled, true);
+    assert.match(msgEl.textContent, /Install Chrome, Brave, or Firefox/);
+
+    // Dismissing ("Stay here") hides bar and clears data-handoff
     dismissBtn.emit("click");
-    assert.equal(dismissCalls, 2);
-    assert.equal(chip.hidden, true);
+    assert.equal(dismissCalls, 1);
+    assert.equal(bar.hidden, true);
+    assert.equal(headerEl.dataset.handoff, undefined);
   });
 });

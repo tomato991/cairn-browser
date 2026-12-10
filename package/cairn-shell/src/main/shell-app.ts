@@ -7,8 +7,9 @@ import * as electron from "electron";
 import { app, ipcMain, nativeTheme, protocol, session, shell } from "electron";
 import {
   detectAuthHandoffRequirement,
-  launchUninstrumentedSystemBrowser,
+  launchTrustedChromeSpace,
   resolveExternalAuthUrl,
+  TRUSTED_CHROME_NO_BROWSER_HINT,
 } from "./auth-handoff.js";
 import { CockpitBridge } from "./cockpit-bridge.js";
 import { ControlRpcError, ControlServer } from "./control-server.js";
@@ -200,7 +201,9 @@ async function bootstrap(): Promise<void> {
       activeOverlay: tabManager.getActiveOverlay(winId), overlayAnchor: tabManager.getOverlayAnchor(winId),
       windowMaximized: windowManager.isWindowMaximized(winId), fullscreen: windowManager.isWindowFullscreen(winId),
       cockpitOpen: windowManager.isCockpitOpen(winId),
-      canReopenClosedTab: store.canReopenClosedTab(), spaces: tabManager.getSpacesSummary(), tabs: tabManager.getTabsSummary(winId),
+      canReopenClosedTab: store.canReopenClosedTab(),
+      trustedGoogleAutoRoute: Boolean(store.getTrustedGoogleAutoRoute?.()),
+      spaces: tabManager.getSpacesSummary(), tabs: tabManager.getTabsSummary(winId),
       downloads: downloads.list(), bookmarks: store.getBookmarks(), findState: tabManager.getFindState(winId),
     };
   };
@@ -350,6 +353,38 @@ async function bootstrap(): Promise<void> {
     "cairn:printPage": (_a, winId) => tabManager.printPage(winId), "cairn:openDevTools": (_a, winId) => tabManager.openDevTools(winId),
     "cairn:toggleHandOff": (_a, winId) => tabManager.toggleHandOffFromUi(winId),
     "cairn:dismissAuthHandoff": (_a, winId) => tabManager.dismissAuthHandoff(winId),
+    "cairn:set-trusted-google-auto-route": async (a) => {
+      const current = Boolean(store.getTrustedGoogleAutoRoute?.());
+      const next = typeof a.enabled === "boolean" ? a.enabled : !current;
+      await store.setTrustedGoogleAutoRoute?.(next);
+      emitState();
+      return { trustedGoogleAutoRoute: next };
+    },
+    "cairn:auth-handoff-open": (a, winId) => {
+      const activeTab = tabManager.getActiveTab(winId);
+      const rawUrl = (typeof a.url === "string" && a.url.trim())
+        || activeTab?.authHandoff?.handoffUrl
+        || activeTab?.url
+        || homeUrl;
+      const cleanTarget = resolveExternalAuthUrl(rawUrl);
+      emitEvent("openInSystemChrome", { url: cleanTarget, mode: "system-browser" });
+      if (controlServer?.hasConnectedClients()) {
+        tabManager.markAuthHandoffRoutedByHost(winId, cleanTarget);
+        return { launched: true, url: cleanTarget, browserName: "Trusted Chrome" };
+      }
+      const res = launchTrustedChromeSpace(cleanTarget, {
+        onError: () => {
+          tabManager.setAuthHandoffOutcome(winId, cleanTarget, {
+            launched: false,
+            url: cleanTarget,
+            reason: "no_system_browser",
+            installHint: TRUSTED_CHROME_NO_BROWSER_HINT,
+          });
+        },
+      });
+      tabManager.setAuthHandoffOutcome(winId, cleanTarget, res);
+      return res;
+    },
     "cairn:openInSystemChrome": (a, winId) => {
       const activeTab = tabManager.getActiveTab(winId);
       const rawUrl = (typeof a.url === "string" && a.url.trim()) || activeTab?.url || homeUrl;
@@ -358,23 +393,23 @@ async function bootstrap(): Promise<void> {
       const isSystemBrowserHandoff = requestedMode === "system-browser" || detectedHint !== null;
       if (isSystemBrowserHandoff) {
         const cleanTarget = resolveExternalAuthUrl(rawUrl);
-        if (activeTab?.authHandoff && !activeTab.authHandoff.dismissed) {
-          tabManager.dismissAuthHandoff(winId);
-        }
         emitEvent("openInSystemChrome", { url: cleanTarget, mode: "system-browser" });
-        if (!controlServer?.hasConnectedClients()) {
-          let fallbackTriggered = false;
-          const runFallback = () => {
-            if (fallbackTriggered) return;
-            fallbackTriggered = true;
-            launchSystemChromeFallback(cleanTarget, false);
-          };
-          const launched = launchUninstrumentedSystemBrowser(cleanTarget, {
-            onError: runFallback,
-          });
-          if (!launched.launched) runFallback();
+        if (controlServer?.hasConnectedClients()) {
+          tabManager.markAuthHandoffRoutedByHost(winId, cleanTarget);
+          return true;
         }
-        return true;
+        const launched = launchTrustedChromeSpace(cleanTarget, {
+          onError: () => {
+            tabManager.setAuthHandoffOutcome(winId, cleanTarget, {
+              launched: false,
+              url: cleanTarget,
+              reason: "no_system_browser",
+              installHint: TRUSTED_CHROME_NO_BROWSER_HINT,
+            });
+          },
+        });
+        tabManager.setAuthHandoffOutcome(winId, cleanTarget, launched);
+        return launched.launched;
       }
       emitEvent("openInSystemChrome", { url: rawUrl });
       if (!controlServer?.hasConnectedClients()) launchSystemChromeFallback(rawUrl);

@@ -7,11 +7,13 @@ import { afterEach, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   CLOSED_TAB_MAX_ENTRIES,
+  DEFAULT_PERSISTED_STATE,
   HISTORY_MAX_ENTRIES,
   ShellPersistence,
   atomicWriteFile,
   readStoredThemeChoice,
   resolveStateDir,
+  sanitizePersistedState,
   sanitizeSessionSnapshot,
   shouldRecordHistory,
   writeStoredThemeChoice,
@@ -444,4 +446,29 @@ test("atomicWriteFile removes temp files on rename error and saveSession drains 
   } finally {
     delete globalThis.__onRename;
   }
+});
+
+test("PersistedState trustedGoogleAutoRoute defaults to false, persists atomically with 0600, and fails closed", async () => {
+  assert.deepEqual(DEFAULT_PERSISTED_STATE, { trustedGoogleAutoRoute: false });
+  assert.deepEqual(sanitizePersistedState(null), { trustedGoogleAutoRoute: false });
+  assert.deepEqual(sanitizePersistedState({ trustedGoogleAutoRoute: "yes" }), { trustedGoogleAutoRoute: false });
+  assert.deepEqual(sanitizePersistedState({ trustedGoogleAutoRoute: true }), { trustedGoogleAutoRoute: true });
+
+  const stateDir = await makeTempStateDir();
+  const store = new ShellPersistence(stateDir);
+  assert.equal(store.getTrustedGoogleAutoRoute(), false);
+  assert.deepEqual(store.getState(), { trustedGoogleAutoRoute: false });
+
+  assert.equal(await store.setTrustedGoogleAutoRoute(true), true);
+  assert.equal(store.getTrustedGoogleAutoRoute(), true);
+  const prefStat = await stat(store.preferencesPath);
+  assert.equal(prefStat.mode & 0o777, 0o600);
+
+  const reloaded = new ShellPersistence(stateDir);
+  assert.equal(reloaded.getTrustedGoogleAutoRoute(), true);
+
+  // Corrupt JSON fails closed to false
+  await writeFile(reloaded.preferencesPath, "{broken-json", "utf8");
+  const corruptStore = new ShellPersistence(stateDir);
+  assert.equal(corruptStore.getTrustedGoogleAutoRoute(), false);
 });
