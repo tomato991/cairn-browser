@@ -141,8 +141,14 @@ export function isCopyleftLicense(license) {
  * Throws `CAIRN_LICENSE_ISOLATION_VIOLATION` if any copyleft backend is not isolated.
  */
 export function validateBackendRegistry(registry) {
-  if (!isPlainObject(registry) || registry.schemaVersion !== 1 || !isPlainObject(registry.backends)) {
-    const err = new Error("Invalid backends registry: expected schemaVersion 1 and backends object");
+  if (
+    !isPlainObject(registry) ||
+    registry.schemaVersion !== 1 ||
+    !isPlainObject(registry.backends)
+  ) {
+    const err = new Error(
+      "Invalid backends registry: expected schemaVersion 1 and backends object",
+    );
     err.code = "CAIRN_BACKEND_REGISTRY_INVALID";
     throw err;
   }
@@ -173,13 +179,20 @@ export function validateBackendRegistry(registry) {
       err.code = "CAIRN_LICENSE_ISOLATION_VIOLATION";
       throw err;
     }
-    for (const arrayField of ["aliases", "legacyEnvVars", "versionArgs", "iocDenylist"]) {
+    for (const arrayField of [
+      "aliases",
+      "legacyEnvVars",
+      "versionArgs",
+      "iocDenylist",
+    ]) {
       if (
         spec[arrayField] !== undefined &&
         (!Array.isArray(spec[arrayField]) ||
           !spec[arrayField].every((v) => typeof v === "string"))
       ) {
-        const err = new Error(`Backend '${id}' field '${arrayField}' must be a string array`);
+        const err = new Error(
+          `Backend '${id}' field '${arrayField}' must be a string array`,
+        );
         err.code = "CAIRN_BACKEND_REGISTRY_INVALID";
         throw err;
       }
@@ -195,7 +208,9 @@ export function validateBackendRegistry(registry) {
 }
 
 /** Load and validate the declarative backends registry JSON synchronously. */
-export function loadBackendRegistry(registryPath = DEFAULT_BACKENDS_REGISTRY_PATH) {
+export function loadBackendRegistry(
+  registryPath = DEFAULT_BACKENDS_REGISTRY_PATH,
+) {
   const raw = fs.readFileSync(registryPath, "utf8");
   const parsed = JSON.parse(raw);
   return validateBackendRegistry(parsed);
@@ -254,7 +269,9 @@ export async function probeBackends({
   };
 
   for (const [id, spec] of Object.entries(registry.backends)) {
-    const envVars = [spec.envVar, ...(spec.legacyEnvVars ?? [])].filter(Boolean);
+    const envVars = [spec.envVar, ...(spec.legacyEnvVars ?? [])].filter(
+      Boolean,
+    );
     const aliases =
       Array.isArray(spec.aliases) && spec.aliases.length > 0
         ? spec.aliases
@@ -386,7 +403,9 @@ export async function runExternalBackend({
 
   const runExec = execFileImpl ?? execFileAsync;
   const childEnv =
-    resolvedBackend === "tela" ? buildTelaMinimalEnv(env) : buildMinimalEnv(env);
+    resolvedBackend === "tela"
+      ? buildTelaMinimalEnv(env)
+      : buildMinimalEnv(env);
   try {
     const { stdout, stderr } = await runExec(target.path, args, {
       shell: false,

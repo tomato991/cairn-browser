@@ -40,10 +40,13 @@ echo "BIN=${name} ARGS=$*"
 test("loadBackendRegistry loads plugins/backends.json with all 5 canonical backends", () => {
   const registry = loadBackendRegistry();
   assert.equal(registry.schemaVersion, 1);
-  assert.deepEqual(
-    Object.keys(registry.backends).sort(),
-    ["blender", "ffmpeg", "hyperframes", "sculta", "tela"],
-  );
+  assert.deepEqual(Object.keys(registry.backends).sort(), [
+    "blender",
+    "ffmpeg",
+    "hyperframes",
+    "sculta",
+    "tela",
+  ]);
   assert.equal("forma" in registry.backends, false);
   assert.equal(registry.backends.sculta.upstreamRepo, "wrong-nebula/sculta");
   assert.deepEqual(registry.backends.sculta.previousRepos, [
