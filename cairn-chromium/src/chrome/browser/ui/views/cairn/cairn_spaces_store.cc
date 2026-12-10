@@ -389,6 +389,11 @@ CairnSpacesStore::CairnSpacesStore(std::filesystem::path storage_path)
 
 CairnSpacesStore::~CairnSpacesStore() = default;
 
+CairnSpacesStore::CairnSpacesStore(const CairnSpacesStore&) = default;
+CairnSpacesStore& CairnSpacesStore::operator=(const CairnSpacesStore&) = default;
+CairnSpacesStore::CairnSpacesStore(CairnSpacesStore&&) noexcept = default;
+CairnSpacesStore& CairnSpacesStore::operator=(CairnSpacesStore&&) noexcept = default;
+
 const SpaceRecord* CairnSpacesStore::FindById(std::string_view id) const {
   for (const auto& space : spaces_) {
     if (space.id == id) {

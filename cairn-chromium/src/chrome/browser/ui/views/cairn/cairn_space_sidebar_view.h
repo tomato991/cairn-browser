@@ -39,12 +39,15 @@ class CairnSpaceSidebarView : public views::View, public TabStripModelObserver {
   METADATA_HEADER(CairnSpaceSidebarView, views::View)
 
  public:
-  static constexpr int kSidebarWidth = 52;
+  static constexpr int kSidebarWidth = 56;
 
   explicit CairnSpaceSidebarView(BrowserWindowInterface* browser);
   CairnSpaceSidebarView(const CairnSpaceSidebarView&) = delete;
   CairnSpaceSidebarView& operator=(const CairnSpaceSidebarView&) = delete;
   ~CairnSpaceSidebarView() override;
+
+  void ToggleVisible();
+  void RefreshTheme();
 
   // views::View:
   gfx::Size CalculatePreferredSize(

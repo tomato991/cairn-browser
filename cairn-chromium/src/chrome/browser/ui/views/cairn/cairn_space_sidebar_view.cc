@@ -27,6 +27,7 @@
 #include "chrome/browser/ui/tabs/tab_group_model.h"
 #include "chrome/browser/ui/tabs/tab_group_theme.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/browser/ui/views/cairn/cairn_theme_palette.h"
 #include "chrome/common/webui_url_constants.h"
 #include "components/tab_groups/tab_group_color.h"
 #include "components/tab_groups/tab_group_id.h"
@@ -36,6 +37,7 @@
 #include "ui/gfx/geometry/insets.h"
 #include "ui/gfx/geometry/size.h"
 #include "ui/gfx/range/range.h"
+#include "ui/native_theme/native_theme.h"
 #include "ui/views/background.h"
 #include "ui/views/border.h"
 #include "ui/views/controls/button/md_text_button.h"
@@ -95,8 +97,10 @@ CairnSpaceSidebarView::CairnSpaceSidebarView(BrowserWindowInterface* browser)
       io_task_runner_(base::ThreadPool::CreateSequencedTaskRunner(
           {base::MayBlock(), base::TaskPriority::BEST_EFFORT,
            base::TaskShutdownBehavior::BLOCK_SHUTDOWN})) {
+  SetVisible(false);
+
   auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
-      views::BoxLayout::Orientation::kVertical, gfx::Insets::VH(8, 6), 6));
+      views::BoxLayout::Orientation::kVertical, gfx::Insets::VH(10, 7), 8));
   layout->set_cross_axis_alignment(
       views::BoxLayout::CrossAxisAlignment::kStretch);
 
@@ -159,6 +163,17 @@ CairnSpaceSidebarView::~CairnSpaceSidebarView() {
     observed_tab_strip_model_->RemoveObserver(this);
     observed_tab_strip_model_ = nullptr;
   }
+}
+
+void CairnSpaceSidebarView::ToggleVisible() {
+  SetVisible(!GetVisible());
+  InvalidateLayout();
+}
+
+void CairnSpaceSidebarView::RefreshTheme() {
+  ApplyThemeColors();
+  ScheduleRebuildSpaceButtons();
+  SchedulePaint();
 }
 
 gfx::Size CairnSpaceSidebarView::CalculatePreferredSize(
@@ -416,17 +431,33 @@ void CairnSpaceSidebarView::ScheduleSave() {
 }
 
 void CairnSpaceSidebarView::ApplyThemeColors() {
-  SetBackground(views::CreateSolidBackground(kColorToolbar));
+  std::filesystem::path profile_dir;
+  if (browser_ && browser_->GetProfile()) {
+    profile_dir = std::filesystem::path(browser_->GetProfile()->GetPath().value());
+  }
+  const bool system_dark =
+      ui::NativeTheme::GetInstanceForNativeUi()->preferred_color_scheme() ==
+      ui::NativeTheme::PreferredColorScheme::kDark;
+  const std::string theme_id = cairn::ResolveInitialThemeId(profile_dir);
+  const cairn::CairnThemePalette& palette =
+      cairn::GetThemePalette(theme_id, system_dark);
+
+  SetBackground(
+      views::CreateSolidBackground(static_cast<SkColor>(palette.surface)));
   SetBorder(views::CreateSolidSidedBorder(
-      gfx::Insets::TLBR(0, 0, 0, 1), kColorToolbarContentAreaSeparator));
+      gfx::Insets::TLBR(0, 0, 0, 1), static_cast<SkColor>(palette.border)));
   if (new_space_button_) {
     new_space_button_->SetBgColorOverride(
-        kColorToolbarBackgroundSubtleEmphasis);
-    new_space_button_->SetEnabledTextColors(kColorToolbarButtonText);
+        static_cast<SkColor>(palette.pill_bg));
+    new_space_button_->SetStrokeColorOverride(
+        static_cast<SkColor>(palette.border));
+    new_space_button_->SetEnabledTextColors(static_cast<SkColor>(palette.text));
   }
   if (import_button_) {
-    import_button_->SetBgColorOverride(kColorToolbarBackgroundSubtleEmphasis);
-    import_button_->SetEnabledTextColors(kColorToolbarButtonText);
+    import_button_->SetBgColorOverride(static_cast<SkColor>(palette.pill_bg));
+    import_button_->SetStrokeColorOverride(
+        static_cast<SkColor>(palette.border));
+    import_button_->SetEnabledTextColors(static_cast<SkColor>(palette.muted));
   }
 }
 

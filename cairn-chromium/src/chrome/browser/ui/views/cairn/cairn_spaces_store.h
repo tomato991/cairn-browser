@@ -42,10 +42,10 @@ class CairnSpacesStore {
   explicit CairnSpacesStore(std::filesystem::path storage_path = {});
   ~CairnSpacesStore();
 
-  CairnSpacesStore(const CairnSpacesStore&) = default;
-  CairnSpacesStore& operator=(const CairnSpacesStore&) = default;
-  CairnSpacesStore(CairnSpacesStore&&) noexcept = default;
-  CairnSpacesStore& operator=(CairnSpacesStore&&) noexcept = default;
+  CairnSpacesStore(const CairnSpacesStore&);
+  CairnSpacesStore& operator=(const CairnSpacesStore&);
+  CairnSpacesStore(CairnSpacesStore&&) noexcept;
+  CairnSpacesStore& operator=(CairnSpacesStore&&) noexcept;
 
   const std::filesystem::path& storage_path() const { return storage_path_; }
   void set_storage_path(std::filesystem::path path) {

@@ -10,6 +10,34 @@ index 70eb3d5..cab874e 100644
      "//chrome/browser/ui/views/download",
      "//chrome/browser/ui/views/exclusive_access",
      "//chrome/browser/ui/views/extensions:extensions_toolbar_desktop",
+diff --git a/chrome/browser/ui/views/frame/browser_view.h b/chrome/browser/ui/views/frame/browser_view.h
+--- a/chrome/browser/ui/views/frame/browser_view.h
++++ b/chrome/browser/ui/views/frame/browser_view.h
+@@ -86,6 +86,7 @@ struct DropData;
+ class ExclusiveAccessBubbleViews;
+ class ExclusiveAccessBubbleViewsContext;
+ class GlobalErrorService;
+ class InfoBarContainerView;
++class CairnSpaceSidebarView;
+ class LocationBarView;
+ class MultiContentsView;
+@@ -295,6 +296,8 @@ class BrowserView : public BrowserWindow,
+   // Accessor for the Toolbar.
+   const ToolbarView* toolbar() const { return toolbar_; }
+   ToolbarView* toolbar() { return toolbar_; }
++  void ToggleCairnSpaceSidebar();
++  void NotifyCairnThemeChanged();
+ 
+   // Bookmark bar may be null, for example for pop-ups.
+   BookmarkBarView* bookmark_bar() { return bookmark_bar_view_; }
+@@ -1182,6 +1185,7 @@ class BrowserView : public BrowserWindow,
+   std::optional<size_t> horizontal_tab_strip_region_insertion_index_;
+   // The Toolbar containing the navigation buttons, menus and the address bar.
+   raw_ptr<ToolbarView> toolbar_ = nullptr;
++  raw_ptr<CairnSpaceSidebarView> cairn_space_sidebar_ = nullptr;
+ 
+   // The OverlayView for the widget, which is used to host `top_container_`
+   // during immersive reveal.
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
 index 0dabb77..9bb7051 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
@@ -22,13 +50,12 @@ index 0dabb77..9bb7051 100644
  #include "chrome/browser/ui/views/color_provider_browser_helper.h"
  #include "chrome/browser/ui/views/download/download_in_progress_dialog_view.h"
  #include "chrome/browser/ui/views/exclusive_access/exclusive_access_bubble_views.h"
-@@ -5186,12 +5187,19 @@ void BrowserView::AddedToWidget() {
+@@ -5186,12 +5187,18 @@ void BrowserView::AddedToWidget() {
    UpdateWindowControlsOverlayEnabled();
    UpdateUnframedModeEnabled();
  
-+  views::View* cairn_space_sidebar = nullptr;
 +  if (GetIsNormalType() && browser_->GetTabStripModel()->SupportsTabGroups()) {
-+    cairn_space_sidebar =
++    cairn_space_sidebar_ =
 +        AddChildView(std::make_unique<CairnSpaceSidebarView>(browser_.get()));
 +  }
 +
@@ -38,10 +65,33 @@ index 0dabb77..9bb7051 100644
  
    // LINT.IfChange(BrowserViewLayoutViews)
    layout_views.browser_view = this;
-+  layout_views.cairn_space_sidebar = cairn_space_sidebar;
++  layout_views.cairn_space_sidebar = cairn_space_sidebar_;
    layout_views.window_scrim = window_scrim_view_;
    layout_views.side_panel_content_transition_scrim =
        side_panel_content_transition_scrim_view_;
+@@ -6284,6 +6291,22 @@ void BrowserView::OnFirstPresentation(
+   }
+ }
+ 
++void BrowserView::ToggleCairnSpaceSidebar() {
++  if (cairn_space_sidebar_) {
++    cairn_space_sidebar_->ToggleVisible();
++    InvalidateLayout();
++  }
++}
++
++void BrowserView::NotifyCairnThemeChanged() {
++  if (cairn_space_sidebar_) {
++    cairn_space_sidebar_->RefreshTheme();
++  }
++  if (toolbar_) {
++    toolbar_->RefreshCairnTheme();
++  }
++}
++
+ #if BUILDFLAG(ENTERPRISE_SCREENSHOT_PROTECTION)
+ void BrowserView::ApplyScreenshotSettings(bool allow) {
+ #if BUILDFLAG(IS_WIN)
 diff --git a/chrome/browser/ui/views/frame/layout/browser_view_layout.h b/chrome/browser/ui/views/frame/layout/browser_view_layout.h
 index c84c47a..0038eef 100644
 --- a/chrome/browser/ui/views/frame/layout/browser_view_layout.h
@@ -58,7 +108,7 @@ diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_imp
 index 87b2cca..64f99fe 100644
 --- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 +++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
-@@ -844,6 +844,29 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -844,6 +844,30 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
    bool needs_exclusion = true;
    const HorizontalLayout& horizontal_layout = layout_data_->horizontal_layout;
  
@@ -66,6 +116,7 @@ index 87b2cca..64f99fe 100644
 +    const int rail_width =
 +        views().cairn_space_sidebar->GetPreferredSize().width();
 +    const bool show_sidebar =
++        views().cairn_space_sidebar->GetVisible() &&
 +        rail_width > 0 &&
 +        params.visual_client_area.width() - rail_width >=
 +            kMainBrowserContentsMinimumWidth;
