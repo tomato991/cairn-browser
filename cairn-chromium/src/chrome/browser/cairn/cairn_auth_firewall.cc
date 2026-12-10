@@ -865,6 +865,60 @@ std::optional<std::string> MakeRequestIdKey(const ParsedEnvelope& env) {
 
 }  // namespace
 
+CairnAuthFirewall::CairnAuthFirewall() = default;
+CairnAuthFirewall::~CairnAuthFirewall() = default;
+
+// static
+bool CairnAuthFirewall::IsPrivilegedUrl(std::string_view url) {
+  std::string cleaned = StripAsciiTabCrLf(url);
+  std::string_view rest = TrimAsciiWhitespace(cleaned);
+  if (rest.empty()) {
+    return false;
+  }
+
+  for (int i = 0; i < kMaxWrapperSchemeDepth; ++i) {
+    rest = TrimAsciiWhitespace(rest);
+    if (StartsWithIgnoreCase(rest, "blob:") ||
+        StartsWithIgnoreCase(rest, "filesystem:") ||
+        StartsWithIgnoreCase(rest, "view-source:")) {
+      size_t colon = rest.find(':');
+      rest = TrimAsciiWhitespace(rest.substr(colon + 1));
+    } else {
+      break;
+    }
+  }
+  if (StartsWithIgnoreCase(rest, "blob:") ||
+      StartsWithIgnoreCase(rest, "filesystem:") ||
+      StartsWithIgnoreCase(rest, "view-source:")) {
+    return true;
+  }
+
+  size_t scheme_sep = rest.find("://");
+  size_t first_delim = rest.find_first_of(":/?#");
+  if (scheme_sep != std::string_view::npos &&
+      (first_delim == std::string_view::npos || scheme_sep == first_delim)) {
+    std::string scheme;
+    scheme.reserve(scheme_sep);
+    for (char c : rest.substr(0, scheme_sep)) {
+      scheme.push_back(ToLowerAscii(c));
+    }
+    return IsPrivilegedScheme(scheme);
+  }
+
+  size_t first_slash = rest.find('/');
+  size_t first_colon = rest.find(':');
+  if (first_colon != std::string_view::npos &&
+      (first_slash == std::string_view::npos || first_colon < first_slash)) {
+    std::string scheme;
+    scheme.reserve(first_colon);
+    for (char c : rest.substr(0, first_colon)) {
+      scheme.push_back(ToLowerAscii(c));
+    }
+    return IsPrivilegedScheme(scheme);
+  }
+  return false;
+}
+
 // static
 bool CairnAuthFirewall::IsAuthOriginUrl(std::string_view url) {
   std::string cleaned = StripAsciiTabCrLf(url);

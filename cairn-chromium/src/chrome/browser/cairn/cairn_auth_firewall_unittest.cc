@@ -532,10 +532,35 @@ void TestDirectAttachTrackingAndNonClobbering() {
   }
 }
 
+void TestPrivilegedUrlHelper() {
+  ExpectTrue(CairnAuthFirewall::IsPrivilegedUrl("chrome://settings"),
+             "chrome://settings is privileged");
+  ExpectTrue(CairnAuthFirewall::IsPrivilegedUrl("view-source:chrome://settings"),
+             "view-source:chrome://settings is privileged");
+  ExpectTrue(
+      CairnAuthFirewall::IsPrivilegedUrl(
+          "chrome:settings?next=https://example.com"),
+      "non-hierarchical chrome: with query :// is privileged");
+  ExpectTrue(
+      CairnAuthFirewall::IsPrivilegedUrl("blob:devtools://devtools/bundled"),
+      "blob-wrapped devtools:// is privileged");
+  ExpectTrue(
+      CairnAuthFirewall::IsPrivilegedUrl(
+          "view-source:view-source:view-source:view-source:view-source:https://example.com"),
+      "wrapper overflow fails closed as privileged");
+  ExpectTrue(
+      !CairnAuthFirewall::IsPrivilegedUrl("https://accounts.google.com/"),
+      "auth https origin is not a privileged browser scheme (Page.navigate allowed; CDP firewall gates methods)");
+  ExpectTrue(
+      !CairnAuthFirewall::IsPrivilegedUrl("data:text/html,<title>ok</title>"),
+      "data URL is not privileged");
+}
+
 }  // namespace
 
 int main() {
   TestAuthOriginNormalization();
+  TestPrivilegedUrlHelper();
   TestCookieMethodsBlockedBrowserAndSession();
   TestSessionTrackingAndOriginGatedMethods();
   TestNestedParamsAndMalformedJson();

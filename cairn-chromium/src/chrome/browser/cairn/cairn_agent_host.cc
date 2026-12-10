@@ -568,7 +568,7 @@ void CairnAgentHost::AgentHostClosed(content::DevToolsAgentHost* agent_host) {
 bool CairnAgentHost::MayAttachToURL(const GURL& url, bool is_webui) {
   if (is_webui || url.SchemeIs("chrome") ||
       url.SchemeIs("chrome-untrusted") || url.SchemeIs("devtools") ||
-      CairnAuthFirewall::IsAuthOriginUrl(url.spec())) {
+      CairnAuthFirewall::IsPrivilegedUrl(url.spec())) {
     return false;
   }
   return true;

@@ -28,8 +28,8 @@ class CairnAuthFirewall {
     std::string denial_response;
   };
 
-  CairnAuthFirewall() = default;
-  ~CairnAuthFirewall() = default;
+  CairnAuthFirewall();
+  ~CairnAuthFirewall();
 
   CairnAuthFirewall(const CairnAuthFirewall&) = delete;
   CairnAuthFirewall& operator=(const CairnAuthFirewall&) = delete;
@@ -45,6 +45,7 @@ class CairnAuthFirewall {
   std::optional<std::string> GetTargetUrlForSession(
       std::string_view session_id) const;
 
+  static bool IsPrivilegedUrl(std::string_view url);
   static bool IsAuthOriginUrl(std::string_view url);
 
  private:
