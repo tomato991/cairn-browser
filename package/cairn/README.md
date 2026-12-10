@@ -1,4 +1,4 @@
-# Cairn (`v2.1.0` Cognitive Runtime & Node Helper SDK)
+# Cairn (`v2.5.0` Cognitive Runtime & Node Helper SDK)
 
 Cairn is a Linux-native, multi-kernel cognitive browser OS and persistent
 Chrome/CDP host. It pairs zero-Chrome and process-isolated execution kernels
@@ -76,7 +76,7 @@ document/frame.
 10. `profile-isolation` (`CAIRN_PROFILE_ISOLATION`)
 11. `mcp` (stdio MCP bundle availability)
 12. `disk` (free disk space thresholds)
-13. `cairn-version` (Cairn CLI version `2.1.0` and host protocol alignment)
+13. `cairn-version` (Cairn CLI version `2.5.0` and host protocol alignment)
 14. `worker-spa-bundle` (`dist/out/worker-spa-runtime.js` readability and non-zero size)
 15. `remote-cdp` (`CAIRN_REMOTE_CDP_URL` / `CAIRN_REMOTE_CDP_ENDPOINT`)
 16. `firefox-bidi` (`CAIRN_BIDI_ENDPOINT` / `CAIRN_FIREFOX_BIN` or passive `PATH` version probe)
@@ -148,6 +148,12 @@ JS
 ```
 
 Use `-h` or `--help` to print the local CLI usage.
+
+## `v2.5.0` Trusted Chrome Space, Supply-Chain & Skill Governors, and 3D Repro Toolchain
+
+- **Trusted Chrome Space & Dual-Lock Firewall (`v2.5.0`, `docs/rfc-v2.5-trusted-chrome-space.md`)**: Added `TrustedChromeBridge` over `DevToolsActivePort` (`ws://127.0.0.1`), clean system Chrome launching without login-polluting prefs/env flags, and the Trusted Chrome Handoff Bar + omnibox sync fix + opt-in Google router in `cairn-shell`.
+- **Autonomous Supply-Chain Governor & Unified 5-Layer Skill Governor (`v2.3.0`–`v2.4.0`)**: Added `src/skill-governor/` (5-layer registry, conflict auditor, progressive disclosure compiler), `src/supply-chain/` (fail-closed security auditor, SHA-256 lockfile, staged auto-updater), `plugins/backends.json` declarative backend registry, `cairn-camera-craft`, and RFC 8252 un-instrumented auth handoff.
+- **3D Repro Toolchain (`v2.2.0`)**: Added `blender_build_assembly` (`14 -> 15` tools), `cairn://3d` 50/50 split arena + binary GLB 2.0 rig loader + `studioRecorder`, `threejs_devtools` (`qa_audit`, `studio_action`, `record_video`), and `cairn-fight-director` v2.0.0 (`dependencies` locked at `1`: `acorn`).
 
 ## `v2.1.0` Deterministic 3D & Browser Productivity Toolchain
 
@@ -320,7 +326,7 @@ different spaces so failures and receipts stay unambiguous.
 ```text
 src/
   index.ts                 CLI entry & command router (cairn, mcp, doctor, theme, open, status, stop, skill, teleport, router, record, schedule, archive, export)
-  version.ts               CAIRN_VERSION (2.1.0)
+  version.ts               CAIRN_VERSION (2.5.0)
   record-playbook.ts       zero-plaintext demonstration-to-playbook compiler (cairn record)
   scheduler.ts             Space-isolated bitmask Cron scheduler & circuit breaker (cairn schedule)
   teleport.ts              AES-256-GCM session teleport & PSL-guarded --domain slicing (cairn teleport)

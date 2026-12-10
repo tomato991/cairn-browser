@@ -1316,5 +1316,35 @@ describe("cairn-shell UI themes & design hygiene", () => {
     assert.equal(dismissCalls, 1);
     assert.equal(bar.hidden, true);
     assert.equal(headerEl.dataset.handoff, undefined);
+
+    // Popup/window.open handoff with forceSyncOmnibox: false must NOT clobber/blur focused omnibox draft on opener tab
+    omniboxInput.focus();
+    omniboxInput.emit("focus");
+    omniboxInput.value = "draft-search";
+    omniboxInput.emit("input");
+    const popupRoutedState = {
+      ...baseState,
+      tabs: [
+        {
+          ...baseState.tabs[0],
+          url: "https://example.com",
+          authHandoff: {
+            reason: "trusted_chrome_routed",
+            provider: "Google",
+            blockedUrl: "https://gemini.google.com/app",
+            handoffUrl: "https://gemini.google.com/app",
+            dismissed: false,
+            mode: "routed",
+            browserName: "Chrome",
+            forceSyncOmnibox: false,
+          },
+        },
+      ],
+    };
+    for (const cb of stateListeners) cb(popupRoutedState);
+    assert.equal(bar.hidden, false);
+    assert.equal(bar.dataset.mode, "routed");
+    assert.equal(topbarDoc.activeElement, omniboxInput);
+    assert.equal(omniboxInput.value, "draft-search");
   });
 });

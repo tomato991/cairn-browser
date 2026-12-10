@@ -1,7 +1,7 @@
 # RFC v2.5: Trusted Chrome Space & Official `DevToolsActivePort` Bridge (Linux)
 
 - **Status**: `VERIFIED`
-- **SemVer**: `v2.5.0` (Cairn Package `2.1.0` runtime upgrade)
+- **SemVer**: `v2.5.0` (Cairn Package `2.5.0` runtime upgrade)
 - **Date**: `2026-12-10`
 - **Branch**: `feat/v2.5-trusted-chrome-space`
 - **Author**: Cairn Core Architecture (Converged via 2-Round Red-Blue Review with `agy-gemini-bridge` `4 Neon XHigh`)

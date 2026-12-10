@@ -478,7 +478,9 @@ function render(state: ShellState): void {
           : "Opened in Trusted Chrome.")
         : handoffMode === "no_browser"
           ? (handoff.installHint || "No supported system browser found. Install Chrome, Brave, or Firefox to sign in with Google.")
-          : "Google blocks sign-in in embedded views. Open in Trusted Chrome to sign in safely.";
+          : (handoff.reason === "spawn_failed" && handoff.installHint)
+            ? handoff.installHint
+            : "Google blocks sign-in in embedded views. Open in Trusted Chrome to sign in safely.";
       if (authHandoffMessage) {
         authHandoffMessage.textContent = msg;
         authHandoffMessage.title = msg;

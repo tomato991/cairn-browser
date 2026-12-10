@@ -36,12 +36,17 @@ export interface SessionSnapshot {
 
 export interface ClosedTabRecord { url: string; title: string; spaceId: string; isolation: IsolationMode; profileId?: string; closedAt: number; }
 export interface PersistedState { trustedGoogleAutoRoute: boolean; }
-export const DEFAULT_PERSISTED_STATE: PersistedState = { trustedGoogleAutoRoute: false };
+export const DEFAULT_PERSISTED_STATE: PersistedState = { trustedGoogleAutoRoute: true };
 
 export function sanitizePersistedState(raw: unknown): PersistedState {
   if (!raw || typeof raw !== "object") return { ...DEFAULT_PERSISTED_STATE };
   const obj = raw as Record<string, unknown>;
-  return { trustedGoogleAutoRoute: obj.trustedGoogleAutoRoute === true };
+  return {
+    trustedGoogleAutoRoute:
+      typeof obj.trustedGoogleAutoRoute === "boolean"
+        ? obj.trustedGoogleAutoRoute
+        : DEFAULT_PERSISTED_STATE.trustedGoogleAutoRoute,
+  };
 }
 
 export const resolveStateDir = (env: NodeJS.ProcessEnv = process.env): string => {
@@ -276,14 +281,28 @@ export class ShellPersistence {
     if (!this.preferencesFlush) {
       this.preferencesFlush = (async () => {
         await Promise.resolve();
+        let hasError = false;
+        let lastErr: unknown;
         while (this.preferencesDirty) {
           this.preferencesDirty = false;
-          await atomicWriteFile(this.preferencesPath, `${JSON.stringify(this.persistedState, null, 2)}\n`, 0o600);
+          try {
+            await atomicWriteFile(
+              this.preferencesPath,
+              `${JSON.stringify(this.persistedState, null, 2)}\n`,
+              0o600,
+            );
+            hasError = false;
+            lastErr = undefined;
+          } catch (err) {
+            hasError = true;
+            lastErr = err;
+          }
         }
+        if (hasError) throw lastErr;
       })().finally(() => { this.preferencesFlush = null; });
     }
     await this.preferencesFlush;
-    return next;
+    return this.persistedState.trustedGoogleAutoRoute;
   }
 
   loadSessionSync(): SessionSnapshot | null {
