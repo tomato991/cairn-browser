@@ -1,0 +1,33 @@
+# Copyright 2026 The Cairn Authors
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+source_set("cairn") {
+  sources = [
+    "cairn_space_sidebar_view.cc",
+    "cairn_space_sidebar_view.h",
+    "cairn_spaces_store.cc",
+    "cairn_spaces_store.h",
+  ]
+
+  deps = [
+    "//base",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/ui:browser_tabstrip",
+    "//chrome/browser/ui:chrome_pages",
+    "//chrome/browser/ui/browser_window",
+    "//chrome/browser/ui/color:color_headers",
+    "//chrome/browser/ui/tabs:tab_group",
+    "//chrome/browser/ui/tabs:tab_strip",
+    "//chrome/browser/ui/tabs:tab_strip_model_observer",
+    "//chrome/common:constants",
+    "//components/tab_groups",
+    "//components/tabs:public",
+    "//ui/base",
+    "//ui/base/metadata",
+    "//ui/gfx",
+    "//ui/gfx/geometry",
+    "//ui/views",
+    "//url",
+  ]
+}
