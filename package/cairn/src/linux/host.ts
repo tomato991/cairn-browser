@@ -9,6 +9,7 @@ import {
   rename,
   stat,
   unlink,
+  writeFile,
 } from "node:fs/promises";
 import {
   basename,
@@ -1079,6 +1080,15 @@ export class LinuxHost {
       void this.refreshOpenHomeTabs(resolved);
       return { mode, resolved, restarted: false };
     }
+    if (this.chrome.shellMode === "chrome" && this.chrome.cdpSocketPath) {
+      await this.persistShellThemePreference(mode);
+      const resolved = resolveTheme(mode);
+      this.stageHomeTheme(resolved);
+      await this.writeProfileThemeSignal(mode, resolved);
+      this.appliedTheme = resolved;
+      void this.refreshOpenHomeTabs(resolved);
+      return { mode, resolved, restarted: false };
+    }
     if (!this.themeHandler)
       throw egoError(
         "EGO_OPERATION_FAILED",
@@ -1113,6 +1123,23 @@ export class LinuxHost {
         "Access to internal Cairn shell UI target is denied",
       );
     }
+  }
+
+  private async writeProfileThemeSignal(
+    mode: ThemeMode,
+    resolved: ResolvedTheme,
+  ): Promise<void> {
+    const profileDir = this.chrome.profileDir;
+    if (!profileDir) return;
+    await mkdir(profileDir, { recursive: true, mode: 0o700 });
+    const target = join(profileDir, "cairn_theme.json");
+    const temporary = `${target}.${process.pid}.${Date.now()}.tmp`;
+    await writeFile(
+      temporary,
+      `${JSON.stringify({ mode, theme: resolved, resolved })}\n`,
+      { encoding: "utf8", mode: 0o600 },
+    );
+    await rename(temporary, target);
   }
 
   private async persistShellThemePreference(mode: ThemeMode): Promise<void> {
@@ -8401,7 +8428,10 @@ export async function runLinuxHost(directory: string) {
    * breaker.
    */
   const applyTheme = async (mode: ThemeMode): Promise<ThemeApplyResult> => {
-    if (chrome?.shellMode === "native" && host) {
+    if (
+      (chrome?.shellMode === "native" || Boolean(chrome?.cdpSocketPath)) &&
+      host
+    ) {
       const result = await host.applyTheme(mode);
       currentShell = result.resolved;
       return result;

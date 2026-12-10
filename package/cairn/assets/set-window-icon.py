@@ -49,21 +49,26 @@ def window_title(window) -> str:
     return name or ""
 
 
-def matches(window, wm_class: str) -> bool:
+def parse_classes(raw: str) -> list[str]:
+    return [item.strip() for item in raw.split(",") if item.strip()] or ["Cairn"]
+
+
+def matches(window, wm_classes: list[str]) -> bool:
     try:
         geometry = window.get_geometry()
         # Chrome creates 10x10 helper windows next to the real one.
         if geometry.width <= 10 and geometry.height <= 10:
             return False
         wm = window.get_wm_class()
-        if wm and (wm[1] == wm_class or wm[0] == wm_class):
+        if wm and (wm[1] in wm_classes or wm[0] in wm_classes):
             return True
-        return f"{wm_class} - Google Chrome" in window_title(window)
+        title = window_title(window)
+        return any(f"{wm_class} - Google Chrome" in title for wm_class in wm_classes)
     except Exception:
         return False
 
 
-def find_window(root, wm_class: str, depth: int = 2):
+def find_window(root, wm_classes: list[str], depth: int = 2):
     try:
         children = list(root.query_tree().children)
     except Exception:
@@ -71,7 +76,7 @@ def find_window(root, wm_class: str, depth: int = 2):
     stack = [(child, depth) for child in children]
     while stack:
         window, remaining = stack.pop()
-        if matches(window, wm_class):
+        if matches(window, wm_classes):
             return window
         if remaining > 1:
             try:
@@ -110,10 +115,11 @@ def main() -> int:
         except Exception:
             return 0
 
+        wm_classes = parse_classes(args.wm_class)
         deadline = time.monotonic() + max(0.0, args.timeout)
         window = None
         while window is None and time.monotonic() < deadline:
-            window = find_window(root, args.wm_class)
+            window = find_window(root, wm_classes)
             if window is None:
                 time.sleep(0.05)
         if window is None:

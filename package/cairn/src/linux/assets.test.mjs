@@ -509,3 +509,27 @@ test("docs/assets SVGs stay version-locked with zero stale telemetry, CDNs, or e
     }
   }
 });
+
+test("themeArguments omits --disable-extensions-except when allowThirdPartyExtensions is true", () => {
+  const defaultArgs = themeArguments({ CAIRN_THEME: "dark" }, packageAssets);
+  assert.deepEqual(defaultArgs, [
+    `--load-extension=${join(packageAssets, "chrome-theme")}`,
+    `--disable-extensions-except=${join(packageAssets, "chrome-theme")}`,
+  ]);
+
+  const thirdPartyAllowed = themeArguments(
+    { CAIRN_THEME: "paper" },
+    packageAssets,
+    undefined,
+    { allowThirdPartyExtensions: true },
+  );
+  assert.deepEqual(thirdPartyAllowed, [
+    `--load-extension=${join(packageAssets, "chrome-theme-paper")}`,
+  ]);
+  assert.equal(
+    thirdPartyAllowed.some((arg) =>
+      arg.startsWith("--disable-extensions-except="),
+    ),
+    false,
+  );
+});

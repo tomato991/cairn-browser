@@ -298,7 +298,7 @@ log "Building Cairn ($("$NODE_BIN" --version)) ..."
 [ -x "$PKG_DIR/dist/out/bin/cairn-fast-open" ] ||
 	die "dist/out/bin/cairn-fast-open is missing (a C compiler is required to compile package/cairn/src/linux/native/cairn-fast-open.c)"
 
-if [ "$BUNDLE_SHELL" = "1" ]; then
+if [ "$BUNDLE_SHELL" = "1" ] || [ -f "$SHELL_DIR/scripts/build.mjs" ]; then
 	log "Building Cairn Native Shell ($("$NODE_BIN" --version)) ..."
 	(cd "$SHELL_DIR" && PATH="$(dirname "$NODE_BIN"):$PATH" "$NODE_BIN" scripts/build.mjs >/dev/null) ||
 		die "package/cairn-shell build failed"
@@ -343,6 +343,15 @@ fi
 "$PKG/opt/cairn/node/bin/node" -e "process.exit(0)" ||
 	die "staged Node.js binary failed smoke check: $PKG/opt/cairn/node/bin/node"
 cp -a "$PKG_DIR/dist/out" "$PKG/opt/cairn/lib/out"
+if [ -f "$SHELL_DIR/dist/studio/3d-studio.html" ]; then
+	mkdir -p "$PKG/opt/cairn/lib/out/assets/studio"
+	for studio_file in 3d-studio.html 3d-studio.js 3d-studio.css; do
+		[ -f "$SHELL_DIR/dist/studio/$studio_file" ] ||
+			die "package/cairn-shell/dist/studio/$studio_file is missing"
+		cp "$SHELL_DIR/dist/studio/$studio_file" \
+			"$PKG/opt/cairn/lib/out/assets/studio/$studio_file"
+	done
+fi
 # Chrome writes 0600 Cached Theme.pak files into loaded theme directories at runtime;
 # strip them from the staged package and enforce world-readable asset permissions.
 if [ -d "$PKG/opt/cairn/lib/out/assets" ]; then
@@ -536,6 +545,8 @@ if [ ! -x "$NODE_BIN" ] || [ ! -f "$CLI" ]; then
 	printf '%s\n' "cairn: installation is incomplete ($CLI missing); reinstall cairn" >&2
 	exit 1
 fi
+
+export CAIRN_ASSETS_DIR="${CAIRN_ASSETS_DIR:-$HOME_DIR/lib/out/assets}"
 
 if [ -x "$HOME_DIR/chrome/chrome" ]; then
 	export CAIRN_CHROME_BIN="${CAIRN_CHROME_BIN:-$HOME_DIR/chrome/chrome}"

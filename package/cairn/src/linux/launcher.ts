@@ -33,7 +33,12 @@ import {
   resolveTrustedChromeProfileDir,
   type TrustedChromiumKind,
 } from "./trusted-bridge.js";
-import { homeUrl, themeArguments, themeDirectory } from "./assets.js";
+import {
+  assetsDirectory,
+  homeUrl,
+  themeArguments,
+  themeDirectory,
+} from "./assets.js";
 import {
   preferredThemeMode,
   resolveTheme,
@@ -1307,13 +1312,20 @@ export function chromeArguments(
   const theme =
     options.theme === false
       ? []
-      : themeArguments(env, undefined, options.themeMode);
+      : themeArguments(
+          env,
+          undefined,
+          options.themeMode,
+          options.cdpSocketPath
+            ? { allowThirdPartyExtensions: true }
+            : undefined,
+        );
   return [
     options.cdpSocketPath
       ? `--cairn-cdp-socket=${options.cdpSocketPath}`
       : "--remote-debugging-pipe",
     `--user-data-dir=${profile}`,
-    "--class=Cairn",
+    options.cdpSocketPath ? "--class=cairn-chrome" : "--class=Cairn",
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-background-networking",
@@ -1676,6 +1688,19 @@ export async function launchChrome(
     const chromeEnv = chromeSpawnEnv(env);
     delete chromeEnv.CAIRN_BOOT_URL;
     chromeEnv.CAIRN_CDP_SOCKET = cdpSocketPath;
+    const resolvedAssetsDir = assetsDirectory();
+    if (resolvedAssetsDir && !chromeEnv.CAIRN_ASSETS_DIR) {
+      chromeEnv.CAIRN_ASSETS_DIR = resolvedAssetsDir;
+    }
+    chromeEnv.CAIRN_THEME =
+      options.themeMode ?? resolveTheme(preferredThemeMode(env), env);
+    const resolvedHomeUrl = homeUrl(env);
+    if (resolvedHomeUrl && !chromeEnv.CAIRN_HOME_URL) {
+      chromeEnv.CAIRN_HOME_URL = resolvedHomeUrl;
+    }
+    if (!chromeEnv.CAIRN_VERSION) {
+      chromeEnv.CAIRN_VERSION = CAIRN_VERSION;
+    }
     const { child, bridge, versionInfo, close } = await spawnBridgeProcess({
       executable,
       args: chromeArguments(profile, headless, env, detected, {

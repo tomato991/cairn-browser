@@ -507,6 +507,11 @@ describe("CAIRN_BACKEND=chromium discovery and launcher gate", () => {
       cdpSocketPath: sockPath,
     });
     assert.ok(chromiumArgs.includes(`--cairn-cdp-socket=${sockPath}`));
+    assert.ok(chromiumArgs.includes("--class=cairn-chrome"));
+    assert.equal(
+      chromiumArgs.some((a) => a.startsWith("--disable-extensions-except=")),
+      false,
+    );
     assert.equal(
       chromiumArgs.some((a) => a.startsWith("--remote-debugging-pipe")),
       false,
@@ -529,6 +534,7 @@ describe("CAIRN_BACKEND=chromium discovery and launcher gate", () => {
     await mkdir(stateDir, { recursive: true });
 
     const argsLog = join(dir, "argv.json");
+    const envLog = join(dir, "env.json");
     const mockChrome = await makeExecutable(
       join(dir, "mock-cairn-chrome"),
       `#!${process.execPath}
@@ -542,6 +548,12 @@ const sockArg = process.argv.find((a) => a.startsWith("--cairn-cdp-socket="));
 if (!sockArg) process.exit(2);
 const sockPath = sockArg.slice("--cairn-cdp-socket=".length);
 fs.writeFileSync(${JSON.stringify(argsLog)}, JSON.stringify(process.argv.slice(2)));
+fs.writeFileSync(${JSON.stringify(envLog)}, JSON.stringify({
+  CAIRN_ASSETS_DIR: process.env.CAIRN_ASSETS_DIR,
+  CAIRN_THEME: process.env.CAIRN_THEME,
+  CAIRN_HOME_URL: process.env.CAIRN_HOME_URL,
+  CAIRN_VERSION: process.env.CAIRN_VERSION,
+}));
 fs.writeFileSync(sockPath + ".lock", String(process.pid));
 const server = net.createServer((conn) => {
   let buf = "";
@@ -586,6 +598,16 @@ process.on("SIGTERM", () => server.close(() => process.exit(0)));
 
       const argv = JSON.parse(await readFile(argsLog, "utf8"));
       assert.ok(argv.includes(`--cairn-cdp-socket=${instance.cdpSocketPath}`));
+      assert.ok(argv.includes("--class=cairn-chrome"));
+      assert.equal(
+        argv.some((a) => a.startsWith("--disable-extensions-except=")),
+        false,
+      );
+      const childEnv = JSON.parse(await readFile(envLog, "utf8"));
+      assert.ok(childEnv.CAIRN_ASSETS_DIR?.endsWith("assets"));
+      assert.ok(childEnv.CAIRN_THEME);
+      assert.ok(childEnv.CAIRN_HOME_URL?.startsWith("file://"));
+      assert.equal(childEnv.CAIRN_VERSION, "3.0.0");
       assert.equal(
         argv.some((a) => a.startsWith("--remote-debugging-pipe")),
         false,
