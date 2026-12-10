@@ -1,4 +1,5 @@
 export * from "./types.js";
+export * from "./backends.js";
 export * from "./frontmatter.js";
 export * from "./policy.js";
 export * from "./scanner.js";

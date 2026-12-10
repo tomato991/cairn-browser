@@ -1,5 +1,11 @@
 import { readFile } from "node:fs/promises";
 
+import { auditSkillDirectory } from "../supply-chain/auditor.js";
+import type {
+  SecurityFinding,
+  SupplyChainVerdict,
+} from "../supply-chain/types.js";
+import { checkRequiredBackends } from "./backends.js";
 import { parseSkillDocument } from "./frontmatter.js";
 import { resolvePrecedence } from "./taxonomy.js";
 import type {
@@ -223,6 +229,50 @@ function directiveTargetMatches(
 export interface AuditOptions {
   scannedRoots?: string[];
   overlapThreshold?: number;
+  backendsPath?: string;
+  env?: NodeJS.ProcessEnv;
+}
+
+export async function resolveRecordSecurity(rec: SkillRecord): Promise<{
+  verdict: SupplyChainVerdict;
+  findings: SecurityFinding[];
+  blocked: boolean;
+}> {
+  if (rec.securityVerdict) {
+    const blocked = Boolean(
+      rec.securityBlocked ||
+      rec.securityVerdict === "BLOCK" ||
+      rec.securityVerdict === "QUARANTINE",
+    );
+    return {
+      verdict: rec.securityVerdict,
+      findings: rec.securityFindings ?? [],
+      blocked,
+    };
+  }
+  try {
+    const res = await auditSkillDirectory(rec.dirPath, rec.name);
+    const blocked = res.verdict === "BLOCK" || res.verdict === "QUARANTINE";
+    rec.securityVerdict = res.verdict;
+    rec.securityFindings = res.findings;
+    rec.securityBlocked = blocked;
+    return { verdict: res.verdict, findings: res.findings, blocked };
+  } catch (error: unknown) {
+    const findings: SecurityFinding[] = [
+      {
+        code: "SECURITY_AUDIT_ERROR",
+        verdict: "BLOCK",
+        targetKind: "skill",
+        targetId: rec.name,
+        filePath: rec.dirPath,
+        message: error instanceof Error ? error.message : String(error),
+      },
+    ];
+    rec.securityVerdict = "BLOCK";
+    rec.securityFindings = findings;
+    rec.securityBlocked = true;
+    return { verdict: "BLOCK", findings, blocked: true };
+  }
 }
 
 export async function auditSkills(
@@ -234,8 +284,52 @@ export async function auditSkills(
   const precedence = resolvePrecedence(records, policy);
   const findings: AuditFinding[] = [];
 
-  // 1. Schema and broken reference checks across all discovered skills.
+  // 1. Schema, broken reference, supply-chain security, and backend requirement checks.
   for (const rec of records) {
+    const sec = await resolveRecordSecurity(rec);
+    if (sec.verdict === "BLOCK" || sec.verdict === "QUARANTINE") {
+      findings.push({
+        code:
+          sec.verdict === "QUARANTINE"
+            ? "SUPPLY_CHAIN_QUARANTINED"
+            : "SUPPLY_CHAIN_BLOCKED",
+        severity: "error",
+        skills: [rec.name],
+        message: `Skill "${rec.name}" blocked by supply-chain security gate (${sec.verdict}): ${sec.findings.map((f) => f.code).join(", ") || sec.verdict}`,
+        evidence: {
+          skillFilePath: rec.skillFilePath,
+          verdict: sec.verdict,
+          findings: sec.findings,
+        },
+        recommendation:
+          "Remediate or remove the flagged security issue before enabling or injecting this skill.",
+      });
+    }
+
+    const reqBackends = rec.requiresBackends ?? rec.meta.requiresBackends ?? [];
+    if (reqBackends.length > 0) {
+      const statuses = checkRequiredBackends(reqBackends, {
+        backendsPath: options.backendsPath,
+        env: options.env,
+      });
+      for (const st of statuses) {
+        if (!st.available) {
+          findings.push({
+            code: "MISSING_REQUIRED_BACKEND",
+            severity: "warn",
+            skills: [rec.name],
+            message: `Skill "${rec.name}" requires backend "${st.requested}" (resolved "${st.resolvedBackend}"), which is currently unavailable.`,
+            evidence: {
+              requested: st.requested,
+              resolvedBackend: st.resolvedBackend,
+              reason: st.reason ?? "binary not found",
+            },
+            recommendation: `Install or configure "${st.resolvedBackend}" (or set its binary env var) to use this skill's external backend capabilities.`,
+          });
+        }
+      }
+    }
+
     if (rec.parseErrors.length > 0) {
       findings.push({
         code: "SCHEMA_INVALID",

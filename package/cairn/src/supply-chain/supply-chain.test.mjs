@@ -8,6 +8,7 @@ import {
   rm,
   stat,
   symlink,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -815,9 +816,13 @@ test("auto-patch-safe applies patch bump only, audit-only stops before swap unle
       /v1\.0\.1/,
     );
 
-    // Stale staging dir cleaned by doctor + overall PASS
+    // Stale staging dir (>10m) cleaned by doctor while fresh active staging dir is preserved
     const staleStaging = join(skillsRoot, ".my-skill.staging.deadbeef");
+    const activeStaging = join(skillsRoot, ".my-skill.staging.active");
     await mkdir(staleStaging, { recursive: true });
+    await mkdir(activeStaging, { recursive: true });
+    const oldTime = new Date(Date.now() - 15 * 60_000);
+    await utimes(staleStaging, oldTime, oldTime);
     const doctor = await runSupplyChainDoctor({
       lockfilePath: lockPath,
       rollbackRoot,
@@ -826,6 +831,7 @@ test("auto-patch-safe applies patch bump only, audit-only stops before swap unle
     assert.equal(doctor.ok, true);
     assert.equal(doctor.verdict, "PASS");
     assert.equal(existsSync(staleStaging), false);
+    assert.equal(existsSync(activeStaging), true);
     assert.ok(doctor.cleanedStagingDirs.includes(staleStaging));
 
     // Also test auditSupplyChain aggregation and env path resolution

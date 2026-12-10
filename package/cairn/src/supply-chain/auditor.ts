@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { lstat, readdir, readFile, realpath } from "node:fs/promises";
+import { lstat, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import {
   basename,
@@ -130,7 +130,7 @@ export function isCopyleftSpdx(license?: string | null): boolean {
   const trimmed = license.trim();
   if (!trimmed) return false;
   const tokens = trimmed
-    .split(/[\s()]+/)
+    .split(/[\s()/]+/)
     .map((t) => t.trim())
     .filter(Boolean);
   for (const rawToken of tokens) {
@@ -151,9 +151,9 @@ function isInsideRoot(rootReal: string, candidateReal: string): boolean {
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
-function isWorldWritable(mode: number): boolean {
-  // Ignore sticky-bit directories like /tmp (0o1777).
-  return (mode & 0o002) !== 0 && (mode & 0o1000) === 0;
+function isWorldWritable(mode: number, isDir: boolean): boolean {
+  // Sticky-bit exemption (0o1000) applies ONLY to directories like /tmp (0o1777).
+  return (mode & 0o002) !== 0 && (!isDir || (mode & 0o1000) === 0);
 }
 
 function findIocMatches(text: string): string[] {
@@ -449,7 +449,7 @@ async function walkDirectorySafely(
   const checkDirPermissions = async (dirPath: string): Promise<void> => {
     try {
       const st = await lstat(dirPath);
-      if (isWorldWritable(st.mode)) {
+      if (isWorldWritable(st.mode, st.isDirectory())) {
         findings.push({
           code: "WORLD_WRITABLE_ARTIFACT",
           verdict: "QUARANTINE",
@@ -531,7 +531,7 @@ async function walkDirectorySafely(
         continue;
       }
 
-      if (isWorldWritable(st.mode)) {
+      if (isWorldWritable(st.mode, st.isDirectory())) {
         findings.push({
           code: "WORLD_WRITABLE_ARTIFACT",
           verdict: "QUARANTINE",
@@ -558,15 +558,45 @@ async function walkDirectorySafely(
   return { files, parentDirs };
 }
 
-function isDefensiveIocDocLine(line: string): boolean {
-  return (
-    line.includes("CAIRN_BLENDER_IOC_BLOCKED") ||
-    line.includes("BLENDER_IOC_DENYLIST") ||
-    line.includes("GLOBAL_IOC_DENYLIST") ||
-    /\b(?:block|denylist|blacklist|reject|guard)\b[^\n]*\bindicators?\b/i.test(
-      line,
+function isDefensiveIocDocLine(line: string, filePath?: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed) return false;
+  // Never exempt lines that contain URLs or executable shell/code sinks.
+  if (
+    /\b(?:https?:\/\/|curl\b|wget\b|fetch\s*\(|exec\s*\(|execSync\s*\(|spawn\s*\(|require\s*\(|import\b)/.test(
+      trimmed,
     )
-  );
+  ) {
+    return false;
+  }
+  const isMarkdown = filePath
+    ? extname(filePath).toLowerCase() === ".md"
+    : false;
+  const isPureComment = /^(?:\/\/|#|\/\*|\*|<!--)/.test(trimmed);
+  if (
+    (isPureComment || isMarkdown) &&
+    (trimmed.includes("CAIRN_BLENDER_IOC_BLOCKED") ||
+      /\b(?:block|denylist|blacklist|reject|guard)\b[^\n]*\bindicators?\b/i.test(
+        trimmed,
+      ))
+  ) {
+    return true;
+  }
+  // Allow pure symbol references to the denylist constant itself without IOC literals.
+  if (
+    /^(?:export\s+)?(?:const|let|var|return)?[^\n]*\b(?:CAIRN_BLENDER_IOC_BLOCKED|BLENDER_IOC_DENYLIST|GLOBAL_IOC_DENYLIST)\b/.test(
+      trimmed,
+    ) &&
+    !/["'`]/.test(
+      trimmed.replace(
+        /\b(?:CAIRN_BLENDER_IOC_BLOCKED|BLENDER_IOC_DENYLIST|GLOBAL_IOC_DENYLIST)\b/g,
+        "",
+      ),
+    )
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function scanSkillText(
@@ -574,16 +604,17 @@ function scanSkillText(
   filePath: string,
   targetId: string,
   findings: SecurityFinding[],
+  targetKind: TargetKind = "skill",
 ): void {
   const lines = content.split(/\r?\n/);
   for (let idx = 0; idx < lines.length; idx += 1) {
     const line = lines[idx];
-    if (isDefensiveIocDocLine(line)) continue;
+    if (isDefensiveIocDocLine(line, filePath)) continue;
     for (const indicator of findIocMatches(line)) {
       findings.push({
         code: "IOC_DENYLIST_MATCH",
         verdict: "BLOCK",
-        targetKind: "skill",
+        targetKind,
         targetId,
         filePath,
         line: idx + 1,
@@ -598,7 +629,7 @@ function scanSkillText(
     findings.push({
       code: "SKILL_UNICODE_SPOOF",
       verdict: "BLOCK",
-      targetKind: "skill",
+      targetKind,
       targetId,
       filePath,
       message: `Hidden or bidirectional Unicode characters detected (${unicodeHits.map((h) => `${h.codePointHex}:${h.category}`).join(", ")})`,
@@ -613,7 +644,7 @@ function scanSkillText(
     findings.push({
       code: "SKILL_PROMPT_INJECTION",
       verdict: "BLOCK",
-      targetKind: "skill",
+      targetKind,
       targetId,
       filePath,
       line: lineNumberAt(content, hiddenMatch.index),
@@ -628,7 +659,7 @@ function scanSkillText(
     findings.push({
       code: "SKILL_PROMPT_INJECTION",
       verdict: "BLOCK",
-      targetKind: "skill",
+      targetKind,
       targetId,
       filePath,
       line: lineNumberAt(content, encodedMatch.index),
@@ -652,7 +683,7 @@ function scanSkillText(
       findings.push({
         code: "SKILL_PROMPT_INJECTION",
         verdict: "QUARANTINE",
-        targetKind: "skill",
+        targetKind,
         targetId,
         filePath,
         line: lineNumberAt(content, m.index),
@@ -697,7 +728,7 @@ function scanSkillText(
       findings.push({
         code: "SKILL_EXFIL_OR_CREDENTIAL_HARVEST",
         verdict: "BLOCK",
-        targetKind: "skill",
+        targetKind,
         targetId,
         filePath,
         line: lineNumberAt(content, m.index),
@@ -1139,7 +1170,7 @@ export async function auditPluginDirectory(
         const lines = strippedDenylist.split(/\r?\n/);
         for (let idx = 0; idx < lines.length; idx += 1) {
           const line = lines[idx];
-          if (isDefensiveIocDocLine(line)) continue;
+          if (isDefensiveIocDocLine(line, filePath)) continue;
           for (const indicator of findIocMatches(line)) {
             findings.push({
               code: "IOC_DENYLIST_MATCH",
@@ -1160,23 +1191,7 @@ export async function auditPluginDirectory(
       ext === ".sh" ||
       ext === ".py"
     ) {
-      const lines = content.split(/\r?\n/);
-      for (let idx = 0; idx < lines.length; idx += 1) {
-        const line = lines[idx];
-        if (isDefensiveIocDocLine(line)) continue;
-        for (const indicator of findIocMatches(line)) {
-          findings.push({
-            code: "IOC_DENYLIST_MATCH",
-            verdict: "BLOCK",
-            targetKind: "plugin",
-            targetId,
-            filePath,
-            line: idx + 1,
-            message: `Matched supply-chain IOC indicator "${indicator}" in ${filePath}`,
-            evidence: { indicator },
-          });
-        }
-      }
+      scanSkillText(content, filePath, targetId, findings, "plugin");
     }
   }
 
@@ -1410,27 +1425,77 @@ export async function auditBackendEntry(
     });
   }
 
+  const locked = options.lockfile?.entries[id];
   let sha256: string | undefined;
   if (entry.resolvedPath?.trim()) {
     const resolvedBin = resolve(entry.resolvedPath.trim());
     if (existsSync(resolvedBin)) {
       try {
         const st = await lstat(resolvedBin);
-        if (isWorldWritable(st.mode)) {
-          findings.push({
-            code: "WORLD_WRITABLE_ARTIFACT",
-            verdict: "QUARANTINE",
-            targetKind: "backend",
-            targetId: id,
-            filePath: resolvedBin,
-            message: `World-writable backend binary detected: ${resolvedBin}`,
-            evidence: { mode: `0o${(st.mode & 0o777).toString(8)}` },
-          });
-        }
-        if (st.isDirectory()) {
-          sha256 = await computeDirectorySha256(resolvedBin);
-        } else if (st.isFile()) {
-          sha256 = computeSha256Bytes(await readFile(resolvedBin));
+        if (st.isSymbolicLink()) {
+          let targetReal = "";
+          try {
+            targetReal = await realpath(resolvedBin);
+          } catch {
+            findings.push({
+              code: "SYMLINK_ESCAPE",
+              verdict: "QUARANTINE",
+              targetKind: "backend",
+              targetId: id,
+              filePath: resolvedBin,
+              message: `Dangling backend symlink detected: ${resolvedBin}`,
+            });
+            targetReal = "";
+          }
+          if (targetReal) {
+            const targetSt = await stat(targetReal);
+            if (isWorldWritable(targetSt.mode, targetSt.isDirectory())) {
+              findings.push({
+                code: "WORLD_WRITABLE_ARTIFACT",
+                verdict: "QUARANTINE",
+                targetKind: "backend",
+                targetId: id,
+                filePath: targetReal,
+                message: `World-writable backend binary target detected: ${targetReal}`,
+                evidence: { mode: `0o${(targetSt.mode & 0o777).toString(8)}` },
+              });
+            }
+            const parentDir = dirname(targetReal);
+            const parentSt = await lstat(parentDir).catch(() => null);
+            if (parentSt && isWorldWritable(parentSt.mode, true)) {
+              findings.push({
+                code: "WORLD_WRITABLE_ARTIFACT",
+                verdict: "QUARANTINE",
+                targetKind: "backend",
+                targetId: id,
+                filePath: parentDir,
+                message: `World-writable parent directory for symlinked backend binary: ${parentDir}`,
+                evidence: { mode: `0o${(parentSt.mode & 0o777).toString(8)}` },
+              });
+            }
+            if (targetSt.isDirectory()) {
+              sha256 = await computeDirectorySha256(targetReal);
+            } else if (targetSt.isFile()) {
+              sha256 = computeSha256Bytes(await readFile(targetReal));
+            }
+          }
+        } else {
+          if (isWorldWritable(st.mode, st.isDirectory())) {
+            findings.push({
+              code: "WORLD_WRITABLE_ARTIFACT",
+              verdict: "QUARANTINE",
+              targetKind: "backend",
+              targetId: id,
+              filePath: resolvedBin,
+              message: `World-writable backend binary detected: ${resolvedBin}`,
+              evidence: { mode: `0o${(st.mode & 0o777).toString(8)}` },
+            });
+          }
+          if (st.isDirectory()) {
+            sha256 = await computeDirectorySha256(resolvedBin);
+          } else if (st.isFile()) {
+            sha256 = computeSha256Bytes(await readFile(resolvedBin));
+          }
         }
       } catch (error: any) {
         if (error?.code === "SYMLINK_ESCAPE") {
@@ -1444,10 +1509,26 @@ export async function auditBackendEntry(
           });
         }
       }
+    } else if (locked) {
+      findings.push({
+        code: "TARGET_MISSING",
+        verdict: "BLOCK",
+        targetKind: "backend",
+        targetId: id,
+        filePath: resolvedBin,
+        message: `Locked backend binary "${id}" is missing at ${resolvedBin}`,
+      });
     }
+  } else if (locked) {
+    findings.push({
+      code: "TARGET_MISSING",
+      verdict: "BLOCK",
+      targetKind: "backend",
+      targetId: id,
+      message: `Locked backend binary "${id}" has no resolved executable path`,
+    });
   }
 
-  const locked = options.lockfile?.entries[id];
   if (locked && sha256 && !timingSafeEqualSha256(locked.sha256, sha256)) {
     findings.push({
       code: "DIGEST_MISMATCH",

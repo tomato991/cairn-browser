@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import {
   chmod,
   cp,
@@ -59,6 +59,8 @@ const SYSTEM_ROOT_PREFIXES = [
   "/sys",
   "/proc",
   "/dev",
+  "/opt",
+  "/System",
 ];
 
 const REDIRECT_STATUSES = new Set([301, 302, 307, 308]);
@@ -143,6 +145,7 @@ export interface RunSupplyChainDoctorOptions {
   skillRoots?: string[];
   pluginDirs?: string[];
   rollbackRoot?: string;
+  staleStagingAgeMs?: number;
   env?: NodeJS.ProcessEnv;
   now?: string;
 }
@@ -171,14 +174,42 @@ export function normalizeOwnerId(value: unknown): string | undefined {
   return undefined;
 }
 
-export function isSystemProtectedPath(targetPath: string): boolean {
+function resolveRealOrNearestParent(targetPath: string): string {
   const resolved = resolve(targetPath);
+  let cursor = resolved;
+  const tail: string[] = [];
+  while (cursor && !existsSync(cursor)) {
+    const parent = dirname(cursor);
+    if (parent === cursor) break;
+    tail.unshift(basename(cursor));
+    cursor = parent;
+  }
+  try {
+    const realBase = existsSync(cursor) ? realpathSync(cursor) : cursor;
+    return tail.length > 0 ? join(realBase, ...tail) : realBase;
+  } catch {
+    return resolved;
+  }
+}
+
+function matchesSystemRoot(candidate: string): boolean {
+  if (candidate === "/") return true;
+  if (/^[A-Za-z]:[\\/]Windows(?:[\\/]|$)/i.test(candidate)) return true;
   for (const prefix of SYSTEM_ROOT_PREFIXES) {
-    if (resolved === prefix || resolved.startsWith(`${prefix}/`)) {
+    if (candidate === prefix || candidate.startsWith(`${prefix}/`)) {
       return true;
     }
   }
   return false;
+}
+
+export function isSystemProtectedPath(targetPath: string): boolean {
+  const trimmed = targetPath.trim();
+  if (matchesSystemRoot(trimmed)) return true;
+  const resolved = resolve(trimmed);
+  if (matchesSystemRoot(resolved)) return true;
+  const realResolved = resolveRealOrNearestParent(resolved);
+  return matchesSystemRoot(realResolved);
 }
 
 function sanitizePathSegment(id: string): string {
@@ -508,10 +539,11 @@ export async function checkUpstreamUpdates(
         Boolean(observedRepo) &&
         observedRepo!.toLowerCase() !== target.upstreamRepo.toLowerCase();
 
-      const ownerIdMatch =
-        Boolean(pinnedOwnerId) &&
-        Boolean(observedOwnerId) &&
-        pinnedOwnerId === observedOwnerId;
+      const ownerIdMatch = pinnedOwnerId
+        ? Boolean(observedOwnerId) && pinnedOwnerId === observedOwnerId
+        : observedOwnerId
+          ? true
+          : undefined;
 
       if (isRenamed) {
         items.push({
@@ -526,7 +558,7 @@ export async function checkUpstreamUpdates(
           expectedSha256,
           ownerId: pinnedOwnerId,
           observedOwnerId,
-          ownerIdMatch,
+          ownerIdMatch: ownerIdMatch ?? false,
           license: resolvedLicense,
           isolationMode: resolvedIsolation,
           managementScope: target.managementScope ?? "user-managed",
@@ -557,12 +589,18 @@ export async function checkUpstreamUpdates(
         expectedSha256,
         ownerId: pinnedOwnerId,
         observedOwnerId,
-        ownerIdMatch:
-          pinnedOwnerId && observedOwnerId ? ownerIdMatch : undefined,
+        ...(ownerIdMatch !== undefined ? { ownerIdMatch } : {}),
         license: resolvedLicense,
         isolationMode: resolvedIsolation,
         managementScope: target.managementScope ?? "user-managed",
         artifactUrl,
+        ...(ownerIdMatch === false
+          ? {
+              message: observedOwnerId
+                ? `Upstream ownerId mismatch (expected ${pinnedOwnerId}, observed ${observedOwnerId})`
+                : `Pinned ownerId ${pinnedOwnerId} missing in upstream metadata`,
+            }
+          : {}),
       });
     } catch (error: any) {
       items.push({
@@ -692,6 +730,36 @@ export async function applyStagedUpdate(
   const prevVersion = item.currentVersion ?? lockEntry?.version ?? "0.0.0";
   const nextVersion = item.latestVersion ?? prevVersion;
 
+  // Fail-closed ownerId verification even when repository slug is unchanged (prevents repo-jacking).
+  const pinnedOwnerId = normalizeOwnerId(item.ownerId ?? lockEntry?.ownerId);
+  const observedOwnerId = normalizeOwnerId(item.observedOwnerId);
+  const descriptorOwnerMismatch =
+    Boolean(lockEntry?.ownerId) &&
+    Boolean(item.ownerId) &&
+    normalizeOwnerId(lockEntry?.ownerId) !== normalizeOwnerId(item.ownerId);
+  const observedOwnerMismatch =
+    Boolean(pinnedOwnerId) &&
+    Boolean(observedOwnerId) &&
+    pinnedOwnerId !== observedOwnerId;
+  if (
+    item.ownerIdMatch === false ||
+    descriptorOwnerMismatch ||
+    observedOwnerMismatch
+  ) {
+    return {
+      ok: false,
+      id: item.id,
+      kind: targetKind,
+      status: "PENDING_RENAME_APPROVAL",
+      policyTier: effectivePolicyTier,
+      previousVersion: prevVersion,
+      nextVersion,
+      targetDir: resolvedTargetDir,
+      lockfilePath: effectiveLockfilePath,
+      message: `Owner verification failed for "${item.id}" (pinned=${pinnedOwnerId ?? "<none>"}, observed=${observedOwnerId ?? "<missing>"}); update blocked.`,
+    };
+  }
+
   if (effectivePolicyTier === "manual") {
     return {
       ok: true,
@@ -770,8 +838,7 @@ export async function applyStagedUpdate(
     const verifiedOwnerMatch =
       Boolean(pinnedOwnerId) &&
       Boolean(observedOwnerId) &&
-      pinnedOwnerId === observedOwnerId &&
-      item.ownerIdMatch !== false;
+      pinnedOwnerId === observedOwnerId;
     if (!verifiedOwnerMatch) {
       return {
         ok: false,
@@ -1161,6 +1228,19 @@ export async function rollbackUpdate(
 
     await swapDirectoriesAtomically(stagingDir, resolvedTargetDir);
 
+    // Retire the consumed snapshot so sequential rollbacks walk backward to earlier snapshots.
+    await rm(latest.snapshotDir, { recursive: true, force: true }).catch(
+      () => {},
+    );
+    await rm(`${latest.snapshotDir}.meta.json`, { force: true }).catch(
+      () => {},
+    );
+
+    const remainingSnapshot = await resolveLatestSnapshot(
+      options.id,
+      effectiveRollbackRoot,
+    );
+
     const restoredVersion =
       latest.meta?.version ??
       basename(latest.snapshotDir).split("-")[0] ??
@@ -1191,6 +1271,9 @@ export async function rollbackUpdate(
           "user-managed",
         lastAuditedAt: now,
         verdict: "PASS",
+        ...(remainingSnapshot
+          ? { snapshotDir: remainingSnapshot.snapshotDir }
+          : {}),
       };
       return {
         ...current,
@@ -1225,9 +1308,15 @@ export async function rollback(
   return rollbackUpdate({ ...options, id: entryId });
 }
 
-async function cleanStaleStagingDirs(searchRoots: string[]): Promise<string[]> {
+const DEFAULT_STALE_STAGING_AGE_MS = 10 * 60_000;
+
+async function cleanStaleStagingDirs(
+  searchRoots: string[],
+  staleAgeMs: number = DEFAULT_STALE_STAGING_AGE_MS,
+): Promise<string[]> {
   const cleaned: string[] = [];
   const seen = new Set<string>();
+  const nowMs = Date.now();
   for (const rawRoot of searchRoots) {
     if (!rawRoot?.trim()) continue;
     const root = resolve(rawRoot);
@@ -1244,7 +1333,7 @@ async function cleanStaleStagingDirs(searchRoots: string[]): Promise<string[]> {
       const full = join(root, name);
       try {
         const st = await lstat(full);
-        if (st.isDirectory()) {
+        if (st.isDirectory() && nowMs - st.mtimeMs >= staleAgeMs) {
           await rm(full, { recursive: true, force: true });
           cleaned.push(full);
         }
@@ -1274,7 +1363,10 @@ export async function runSupplyChainDoctor(
     effectiveRollbackRoot,
     dirname(effectiveLockfilePath),
   ];
-  const cleanedStagingDirs = await cleanStaleStagingDirs(stagingParents);
+  const cleanedStagingDirs = await cleanStaleStagingDirs(
+    stagingParents,
+    options.staleStagingAgeMs ?? DEFAULT_STALE_STAGING_AGE_MS,
+  );
 
   const lockfileExists = existsSync(effectiveLockfilePath);
   let lockfile: SupplyChainLockfile | undefined;
@@ -1321,11 +1413,13 @@ export async function runSupplyChainDoctor(
         targetRoots[target.targetId] = target.targetPath;
       }
     }
-    lockVerification = await verifyLockfile(lockfile, targetRoots);
+    lockVerification = await verifyLockfile(lockfile, targetRoots, {
+      requireAllEntries: true,
+    });
     if (!lockVerification.ok) {
       verdict = maxVerdict(verdict, "BLOCK");
       issues.push(
-        `Lockfile verification failed for: ${lockVerification.mismatches.map((m) => m.id).join(", ")}`,
+        `Lockfile verification failed for: ${lockVerification.mismatches.map((m) => `${m.id} (${m.reason})`).join(", ")}`,
       );
     }
   }

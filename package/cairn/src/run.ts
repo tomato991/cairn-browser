@@ -27,6 +27,7 @@ import { runRecordCli } from "./record-playbook.js";
 import { runRouterCli } from "./router.js";
 import { runScheduleCli } from "./scheduler.js";
 import { runSkillsCli } from "./skill-governor/cli.js";
+import { runSupplyChainCli } from "./supply-chain/cli.js";
 import { runTeleportCli } from "./teleport.js";
 
 import { formatCliLogValue } from "./format.js";
@@ -107,6 +108,8 @@ Commands:
                    sanitized CSV/HTML/JSON/Markdown artifact export with CSP & formula guard
   cairn skills <list|audit|resolve|pin|unpin|disable|enable> [options]
                    5-layer skill registry, conflict audit, token-budget resolver & policy lockfile
+  cairn supply-chain <audit|check-updates|update|rollback|doctor|lock> [options]
+                   supply-chain security audit, lockfile, staged updates, rollback & backend doctor
 `;
 
 export const USAGE = `Usage:
@@ -130,6 +133,7 @@ export const USAGE = `Usage:
   cairn archive <add|list|get|delete|search|context> [options]
   cairn export --format <html|csv|json|md> [options]
   cairn skills <list|audit|resolve|pin|unpin|disable|enable> [options]
+  cairn supply-chain <audit|check-updates|update|rollback|doctor|lock> [options]
 `;
 
 export async function runMain(options: RunMainOptions = {}) {
@@ -365,6 +369,14 @@ export async function runMain(options: RunMainOptions = {}) {
   }
   if (argv[0] === "skills") {
     return runSkillsCli({
+      argv: argv.slice(1),
+      stdout,
+      stderr,
+      env: process.env,
+    });
+  }
+  if (argv[0] === "supply-chain") {
+    return runSupplyChainCli({
       argv: argv.slice(1),
       stdout,
       stderr,
