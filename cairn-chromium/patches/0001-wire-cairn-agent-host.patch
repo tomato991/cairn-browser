@@ -1,0 +1,48 @@
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -79,6 +79,9 @@
+ #include "chrome/browser/btm/stateful_bounce_counter.h"
+ #include "chrome/browser/child_process_host_flags.h"
+ #include "chrome/browser/chrome_browser_main.h"
++#if BUILDFLAG(IS_LINUX)
++#include "chrome/browser/chrome_browser_main_extra_parts_cairn.h"
++#endif
+ #include "chrome/browser/chrome_content_browser_client_binder_policies.h"
+ #include "chrome/browser/chrome_content_browser_client_navigation_throttles.h"
+ #include "chrome/browser/chrome_content_browser_client_parts.h"
+@@ -1787,10 +1790,15 @@
+ 
+ std::unique_ptr<content::BrowserMainParts>
+ ChromeContentBrowserClient::CreateBrowserMainParts(bool is_integration_test) {
+-  return ChromeBrowserMainParts::Create(
++  auto main_parts = ChromeBrowserMainParts::Create(
+       is_integration_test, &startup_data_,
+       base::BindOnce(&ChromeContentBrowserClient::InitOnUIThread,
+                      weak_factory_.GetWeakPtr()));
++#if BUILDFLAG(IS_LINUX)
++  static_cast<ChromeBrowserMainParts*>(main_parts.get())
++      ->AddParts(std::make_unique<ChromeBrowserMainExtraPartsCairn>());
++#endif
++  return main_parts;
+ }
+ 
+ void ChromeContentBrowserClient::PostAfterStartupTask(
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1901,6 +1901,8 @@
+ 
+   if (is_linux) {
+     sources += [
++      "chrome_browser_main_extra_parts_cairn.cc",
++      "chrome_browser_main_extra_parts_cairn.h",
+       "chrome_browser_main_extra_parts_linux.cc",
+       "chrome_browser_main_extra_parts_linux.h",
+       "chrome_browser_main_linux.h",
+@@ -1911,6 +1913,7 @@
+     deps += [
+       ":fullscreen",
+       ":shell_integration_linux",
++      "//chrome/browser/cairn",
+       "//chrome/browser/lifetime",
+       "//components/os_crypt/browser:posix_key_provider",
+       "//third_party/libxml:xml_writer",
