@@ -5,18 +5,34 @@
 #include "chrome/browser/ui/views/cairn/cairn_spaces_store.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <charconv>
 #include <cstdint>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <system_error>
 #include <utility>
+
+#if defined(_WIN32)
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace cairn {
 namespace {
 
 constexpr int kSchemaVersion = 1;
+
+unsigned long long CurrentProcessId() {
+#if defined(_WIN32)
+  return static_cast<unsigned long long>(_getpid());
+#else
+  return static_cast<unsigned long long>(getpid());
+#endif
+}
 
 void AppendUtf8CodePoint(uint32_t cp, std::string& out) {
   if (cp <= 0x7F) {
@@ -457,7 +473,11 @@ bool CairnSpacesStore::ActivateSpace(std::string_view id,
 }
 
 void CairnSpacesStore::SyncWithLiveGroups(
-    const std::vector<LiveTabGroupInfo>& live_groups) {
+    const std::vector<LiveTabGroupInfo>& live_groups,
+    bool preserve_on_empty) {
+  if (live_groups.empty() && preserve_on_empty) {
+    return;
+  }
   std::vector<SpaceRecord> reconciled;
   reconciled.reserve(live_groups.size());
   std::vector<bool> used_existing(spaces_.size(), false);
@@ -704,7 +724,9 @@ bool CairnSpacesStore::DeserializeFromJson(std::string_view json) {
   for (const auto& s : spaces_) {
     max_order = std::max(max_order, s.created_order);
   }
-  next_order_counter_ = max_order + 1;
+  next_order_counter_ = max_order < std::numeric_limits<int>::max()
+                            ? max_order + 1
+                            : std::numeric_limits<int>::max();
   next_id_counter_ = static_cast<int>(spaces_.size()) + 1;
   return true;
 }
@@ -753,12 +775,16 @@ bool CairnSpacesStore::Save() const {
     }
   }
 
+  static std::atomic<uint64_t> temp_seq{0};
+  const uint64_t seq = temp_seq.fetch_add(1, std::memory_order_relaxed);
   std::filesystem::path tmp_path = storage_path_;
-  tmp_path += ".tmp";
+  tmp_path += "." + std::to_string(CurrentProcessId()) + "." +
+              std::to_string(seq) + ".tmp";
 
   {
     std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
     if (!out.is_open()) {
+      std::filesystem::remove(tmp_path, ec);
       return false;
     }
     const std::string payload = SerializeToJson();
@@ -797,7 +823,11 @@ std::string CairnSpacesStore::NextGeneratedId() {
 }
 
 int CairnSpacesStore::NextCreatedOrder() {
-  return next_order_counter_++;
+  const int current = next_order_counter_;
+  if (next_order_counter_ < std::numeric_limits<int>::max()) {
+    ++next_order_counter_;
+  }
+  return current;
 }
 
 }  // namespace cairn
