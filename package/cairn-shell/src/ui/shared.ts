@@ -6,16 +6,22 @@ export interface AnchorRect { x: number; y: number; width: number; height: numbe
 export interface BookmarkItem { url: string; title: string; createdAt: number; }
 export interface HistoryItem { url: string; title: string; visitedAt: number; }
 
+export type AuthHandoffMode = "rejected" | "routed" | "no_browser";
+
 export interface AuthHandoffState {
   reason: string;
   provider: string;
   blockedUrl: string;
   handoffUrl: string;
   dismissed: boolean;
+  mode?: AuthHandoffMode;
+  browserName?: string;
+  installHint?: string;
+  forceSyncOmnibox?: boolean;
 }
 
 export interface TabSummary {
-  tabId: string; targetId?: string; spaceId: string; title: string; url: string; favicon?: string;
+  tabId: string; targetId?: string; spaceId: string; windowId?: number; title: string; url: string; favicon?: string;
   loading: boolean; canGoBack: boolean; canGoForward: boolean; audible: boolean; muted: boolean;
   active: boolean; bookmarked: boolean; zoomFactor: number;
   authHandoff?: AuthHandoffState | null;
@@ -31,9 +37,10 @@ export interface DownloadSummary {
 }
 export interface ShellState {
   version: string; chromeVersion: string; electronVersion: string;
-  theme: ThemeChoice; resolvedTheme: ResolvedTheme;
+  theme: ThemeChoice; resolvedTheme: ResolvedTheme; windowId?: number;
   activeSpaceId: string; activeTabId: string | null; activeOverlay: OverlayKind; overlayAnchor?: AnchorRect;
   windowMaximized: boolean; fullscreen: boolean; canReopenClosedTab: boolean;
+  trustedGoogleAutoRoute?: boolean;
   spaces: SpaceSummary[]; tabs: TabSummary[]; downloads: DownloadSummary[]; bookmarks: BookmarkItem[];
   findState: { active: boolean; text: string; activeMatchOrdinal: number; matches: number };
 }
@@ -66,6 +73,8 @@ export interface CairnShellAPI {
   openDevTools(): Promise<unknown>;
   toggleHandOff(): Promise<unknown>;
   dismissAuthHandoff?(): Promise<unknown>;
+  openAuthHandoff?(url?: string): Promise<unknown>;
+  setTrustedGoogleAutoRoute?(enabled: boolean): Promise<unknown>;
   openInSystemChrome(url?: string, opts?: { mode?: "system-browser" | "cairn-chrome" }): Promise<unknown>;
   toggleBookmark(): Promise<unknown>;
   getBookmarks(): Promise<BookmarkItem[]>;

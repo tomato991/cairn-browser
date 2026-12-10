@@ -56,6 +56,10 @@ function classifyUrl(rawUrl: string): { mode: "cairn" | "https" | "http" | "loca
 const isSafeFaviconUrl = (url: string | undefined): url is string =>
   Boolean(url && (url.startsWith("https://") || url.startsWith("http://") || url.startsWith("data:image/")));
 
+const isGoogleSigninRejectedUrl = (rawUrl: string): boolean =>
+  /^https?:\/\/accounts\.google\.com\/(?:v\d+\/)?signin\/rejected(?:[/?#]|$)/i.test(rawUrl.trim());
+
+const shellTopbar = document.getElementById("shell-topbar") as HTMLElement | null;
 const spacePill = byId<HTMLButtonElement>("space-pill");
 const spaceDot = byId<HTMLSpanElement>("space-dot");
 const spaceNameEl = byId<HTMLSpanElement>("space-name");
@@ -68,7 +72,9 @@ const navReloadBtn = byId<HTMLButtonElement>("nav-reload-btn");
 const omniboxChip = byId<HTMLSpanElement>("omnibox-chip");
 const omniboxChipLabel = byId<HTMLSpanElement>("omnibox-chip-label");
 const omniboxInput = byId<HTMLInputElement>("omnibox-input");
-const authHandoffChip = document.getElementById("auth-handoff-chip") as HTMLDivElement | null;
+const authHandoffBar = (document.getElementById("auth-handoff-bar") ?? document.getElementById("auth-handoff-chip")) as HTMLDivElement | null;
+const authHandoffMessage = document.getElementById("auth-handoff-message") as HTMLSpanElement | null;
+const authHandoffAutoRoute = document.getElementById("auth-handoff-auto-route") as HTMLInputElement | null;
 const authHandoffBtn = document.getElementById("auth-handoff-btn") as HTMLButtonElement | null;
 const authHandoffDismiss = document.getElementById("auth-handoff-dismiss") as HTMLButtonElement | null;
 const zoomBadge = byId<HTMLButtonElement>("zoom-badge");
@@ -87,6 +93,9 @@ const cairnMenuBtn = byId<HTMLButtonElement>("cairn-menu-btn");
 
 let latestState: ShellState | null = null;
 let lastRenderedActiveUrl = "";
+let lastSyncedTabId = "";
+let lastSyncedTabUrl = "";
+let lastSyncedHandoffKey = "";
 let omniboxEditing = false;
 let omniboxOpen = false;
 let omniboxQuery = "";
@@ -419,20 +428,71 @@ function render(state: ShellState): void {
     omniboxChip.replaceChildren(svg(ICONS[urlInfo.mode], 14), omniboxChipLabel);
   }
   lastRenderedActiveUrl = urlInfo.displayUrl;
-  if (!omniboxEditing && document.activeElement !== omniboxInput && omniboxInput.value !== urlInfo.displayUrl) {
+  const activeUrl = activeTab?.url || "";
+  const activeTabKey = activeTab?.tabId ?? "";
+  const handoff = activeTab?.authHandoff && !activeTab.authHandoff.dismissed ? activeTab.authHandoff : null;
+  const handoffSyncKey = handoff
+    ? `${handoff.mode ?? "rejected"}|${handoff.blockedUrl}|${handoff.handoffUrl}`
+    : "";
+  const urlTransitioned = activeTabKey !== lastSyncedTabId || activeUrl !== lastSyncedTabUrl;
+  const handoffTransitioned = handoffSyncKey !== lastSyncedHandoffKey;
+  const forceOmniboxSync =
+    (urlTransitioned || handoffTransitioned) &&
+    (Boolean(activeTab?.authHandoff?.forceSyncOmnibox) || isGoogleSigninRejectedUrl(activeUrl));
+
+  lastSyncedTabId = activeTabKey;
+  lastSyncedTabUrl = activeUrl;
+  lastSyncedHandoffKey = handoffSyncKey;
+
+  if (forceOmniboxSync) {
+    omniboxEditing = false;
+    if (omniboxOpen) closeOmniboxDropdown(true);
+    if (omniboxInput.value !== urlInfo.displayUrl) omniboxInput.value = urlInfo.displayUrl;
+    if (document.activeElement === omniboxInput) omniboxInput.blur();
+  } else if (!omniboxEditing && document.activeElement !== omniboxInput && omniboxInput.value !== urlInfo.displayUrl) {
     omniboxInput.value = urlInfo.displayUrl;
   }
 
   const zoomPct = Math.round((activeTab?.zoomFactor ?? 1) * 100);
   if (prev.zoomPct !== zoomPct) { prev.zoomPct = zoomPct; zoomBadge.hidden = zoomPct === 100; if (zoomPct !== 100) zoomBadge.textContent = `${zoomPct}%`; }
 
-  const handoff = activeTab?.authHandoff && !activeTab.authHandoff.dismissed ? activeTab.authHandoff : null;
-  const authHandoffKey = handoff ? `${handoff.provider}|${handoff.handoffUrl}` : "";
+  const autoRoute = Boolean(state.trustedGoogleAutoRoute);
+  const handoffMode = handoff?.mode ?? (handoff ? "rejected" : "");
+  const authHandoffKey = handoff
+    ? `${handoffMode}|${handoff.provider}|${handoff.handoffUrl}|${handoff.browserName ?? ""}|${handoff.installHint ?? ""}|${autoRoute ? 1 : 0}`
+    : "";
   if (prev.authHandoffKey !== authHandoffKey) {
     prev.authHandoffKey = authHandoffKey;
-    if (authHandoffChip) authHandoffChip.hidden = !handoff;
-    if (handoff && authHandoffBtn) {
-      authHandoffBtn.title = `Sign-In Blocked (${handoff.provider}) — Open in System Browser`;
+    if (shellTopbar) {
+      if (handoff) shellTopbar.dataset.handoff = "true";
+      else delete shellTopbar.dataset.handoff;
+    }
+    if (authHandoffBar) {
+      authHandoffBar.hidden = !handoff;
+      if (handoff) authHandoffBar.dataset.mode = handoffMode;
+    }
+    if (handoff) {
+      const msg = handoffMode === "routed"
+        ? (handoff.browserName && !handoff.browserName.toLowerCase().includes("chrome")
+          ? `Opened in ${handoff.browserName}.`
+          : "Opened in Trusted Chrome.")
+        : handoffMode === "no_browser"
+          ? (handoff.installHint || "No supported system browser found. Install Chrome, Brave, or Firefox to sign in with Google.")
+          : "Google blocks sign-in in embedded views. Open in Trusted Chrome to sign in safely.";
+      if (authHandoffMessage) {
+        authHandoffMessage.textContent = msg;
+        authHandoffMessage.title = msg;
+      }
+      if (authHandoffBtn) {
+        const noBrowser = handoffMode === "no_browser";
+        authHandoffBtn.hidden = noBrowser;
+        authHandoffBtn.disabled = noBrowser;
+        authHandoffBtn.textContent = "Open in Trusted Chrome";
+        authHandoffBtn.title = `Sign-In Blocked (${handoff.provider}) — Open in Trusted Chrome`;
+      }
+      if (authHandoffAutoRoute) {
+        authHandoffAutoRoute.checked = autoRoute;
+      }
     }
   }
 
@@ -494,15 +554,25 @@ authHandoffBtn?.addEventListener("click", () => {
   const activeTab = latestState ? findActiveTab(latestState) : undefined;
   const handoff = activeTab?.authHandoff;
   if (!handoff) return;
-  if (authHandoffChip) authHandoffChip.hidden = true;
-  prev.authHandoffKey = "";
   const api = shellApi();
+  if (api?.openAuthHandoff) {
+    void api.openAuthHandoff(handoff.handoffUrl);
+    return;
+  }
+  if (shellTopbar) delete shellTopbar.dataset.handoff;
+  if (authHandoffBar) authHandoffBar.hidden = true;
+  prev.authHandoffKey = "";
   void api?.openInSystemChrome(handoff.handoffUrl, { mode: "system-browser" });
   void api?.dismissAuthHandoff?.();
 });
 
+authHandoffAutoRoute?.addEventListener("change", () => {
+  void shellApi()?.setTrustedGoogleAutoRoute?.(authHandoffAutoRoute.checked);
+});
+
 authHandoffDismiss?.addEventListener("click", () => {
-  if (authHandoffChip) authHandoffChip.hidden = true;
+  if (shellTopbar) delete shellTopbar.dataset.handoff;
+  if (authHandoffBar) authHandoffBar.hidden = true;
   prev.authHandoffKey = "";
   void shellApi()?.dismissAuthHandoff?.();
 });

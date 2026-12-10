@@ -3,6 +3,10 @@ import { session, WebContentsView, type WebContents } from "electron";
 import {
   detectAuthHandoffRequirement,
   GOOGLE_SIGNIN_FALLBACK_URL,
+  isTrustedGoogleRouteUrl,
+  launchTrustedChromeSpace,
+  TRUSTED_CHROME_NO_BROWSER_HINT,
+  type LaunchSystemBrowserResult,
 } from "./auth-handoff.js";
 import { attachPageContextMenu } from "./context-menu.js";
 import type { DownloadsManager } from "./downloads-bridge.js";
@@ -34,6 +38,7 @@ export interface TabManagerOptions {
   windowManager: WindowManager; persistence: ShellPersistence; downloads: DownloadsManager;
   getHomeUrl: () => string; getStudioUrl?: () => string; getUserAgent: () => string; getAcceptLanguages?: () => string; emitState: () => void; emitEvent: (event: string, data: unknown) => void;
   sessionPersistenceEnabled?: boolean;
+  launchTrustedChrome?: (url: string) => LaunchSystemBrowserResult;
 }
 
 const OVERLAY_ROUTES: Record<string, T.OverlayKind> = { bookmarks: "bookmarks", history: "history", downloads: "downloads" };
@@ -410,6 +415,83 @@ export class TabViewManager {
     return true;
   }
 
+  private isAutoRouteEnabled(): boolean {
+    return Boolean(this.opts.persistence.getTrustedGoogleAutoRoute?.());
+  }
+
+  private applyTrustedChromeOutcome(record: TabRecord, targetUrl: string, res: LaunchSystemBrowserResult): void {
+    if (res.launched) {
+      record.authHandoff = {
+        reason: "trusted_chrome_routed",
+        provider: "Google",
+        blockedUrl: targetUrl,
+        handoffUrl: res.url,
+        dismissed: false,
+        mode: "routed",
+        browserName: res.browserName,
+        forceSyncOmnibox: true,
+      };
+      this.opts.emitEvent("authHandoffRouted", {
+        tabId: record.tabId,
+        windowId: record.windowId,
+        url: res.url,
+        browserName: res.browserName,
+      });
+    } else if (res.reason === "no_system_browser") {
+      record.authHandoff = {
+        reason: "no_system_browser",
+        provider: "Google",
+        blockedUrl: targetUrl,
+        handoffUrl: res.url,
+        dismissed: false,
+        mode: "no_browser",
+        installHint: res.installHint ?? TRUSTED_CHROME_NO_BROWSER_HINT,
+        forceSyncOmnibox: true,
+      };
+    } else {
+      record.authHandoff = {
+        reason: res.reason,
+        provider: "Google",
+        blockedUrl: targetUrl,
+        handoffUrl: res.url,
+        dismissed: false,
+        mode: "rejected",
+        forceSyncOmnibox: true,
+      };
+    }
+  }
+
+  private maybeAutoRouteGoogleUrl(record: TabRecord, targetUrl: string): boolean {
+    if (!this.isAutoRouteEnabled() || !isTrustedGoogleRouteUrl(targetUrl)) return false;
+    const launcher = this.opts.launchTrustedChrome ?? launchTrustedChromeSpace;
+    const res = launcher(targetUrl);
+    this.applyTrustedChromeOutcome(record, targetUrl, res);
+    record.loading = false;
+    this.opts.emitState();
+    return true;
+  }
+
+  setAuthHandoffOutcome(windowId: number | undefined, targetUrl: string, res: LaunchSystemBrowserResult): boolean {
+    const tab = this.getActiveTab(windowId);
+    if (!tab) return false;
+    this.applyTrustedChromeOutcome(tab, targetUrl, res);
+    this.opts.emitState();
+    return true;
+  }
+
+  markAuthHandoffRoutedByHost(windowId: number | undefined, targetUrl: string): boolean {
+    const tab = this.getActiveTab(windowId);
+    if (!tab) return false;
+    this.applyTrustedChromeOutcome(tab, targetUrl, {
+      launched: true,
+      binary: "",
+      url: targetUrl,
+      browserName: "Trusted Chrome",
+    });
+    this.opts.emitState();
+    return true;
+  }
+
   async closeSpace(params: T.CloseSpaceParams): Promise<T.CloseSpaceResult> {
     const space = this.spaces.get(params.spaceId);
     let closedTabs = 0;
@@ -451,7 +533,16 @@ export class TabViewManager {
     if (route && Object.hasOwn(OVERLAY_ROUTES, route)) { this.openOverlay(OVERLAY_ROUTES[route], undefined, windowId); return; }
     const url = this.resolveNavigationTarget(trimmed);
     const tab = this.getActiveTab(windowId);
-    if (!tab) { this.newTabFromUi(url, this.getActiveSpaceId(windowId), windowId); return; }
+    if (!tab) {
+      if (this.isAutoRouteEnabled() && isTrustedGoogleRouteUrl(url)) {
+        const homeTab = this.newTabFromUi(this.opts.getHomeUrl(), this.getActiveSpaceId(windowId), windowId);
+        this.maybeAutoRouteGoogleUrl(homeTab, url);
+        return;
+      }
+      this.newTabFromUi(url, this.getActiveSpaceId(windowId), windowId);
+      return;
+    }
+    if (this.maybeAutoRouteGoogleUrl(tab, url)) return;
     tab.url = url; this.opts.emitState();
     this.ensureTabView(tab, url);
     this.scheduleSessionSave();
@@ -599,6 +690,7 @@ export class TabViewManager {
     wc.setWindowOpenHandler(({ url, disposition, features }) => {
       const trimmed = url.trim();
       if (!trimmed || /^(cairn-ui|javascript):/i.test(trimmed)) return { action: "deny" };
+      if (this.maybeAutoRouteGoogleUrl(record, trimmed)) return { action: "deny" };
       const wantsNewWindow = disposition === "new-window" || /(?:^|,)\s*(?:popup|width|height)\b/i.test(features ?? "");
       if (wantsNewWindow) {
         const homeBase = urlBase(this.opts.getHomeUrl());
@@ -652,6 +744,8 @@ export class TabViewManager {
           blockedUrl: effectiveBlockedUrl,
           handoffUrl: effectiveHandoffUrl,
           dismissed: false,
+          mode: "rejected",
+          forceSyncOmnibox: true,
         };
         if (!isSameIncident) {
           this.opts.emitEvent("authHandoffRequired", {
@@ -666,6 +760,28 @@ export class TabViewManager {
       }
     };
     const on = wc.on.bind(wc);
+    const isTopLevelFrame = (ev: unknown, isMainFrameArg?: boolean): boolean => {
+      if (typeof isMainFrameArg === "boolean") return isMainFrameArg;
+      const evObj = ev as { isMainFrame?: unknown; frame?: unknown } | null | undefined;
+      if (typeof evObj?.isMainFrame === "boolean") return evObj.isMainFrame;
+      const mainFrame = (wc as unknown as { mainFrame?: unknown }).mainFrame;
+      if (evObj?.frame && mainFrame) return evObj.frame === mainFrame;
+      return true;
+    };
+    const handlePreNavigation = (
+      ev: { preventDefault?: () => void; url?: string },
+      urlArg?: string,
+      _isInPlace?: boolean,
+      isMainFrame?: boolean,
+    ) => {
+      if (!isTopLevelFrame(ev, isMainFrame)) return;
+      const targetUrl = typeof urlArg === "string" ? urlArg : (ev?.url ?? "");
+      if (targetUrl && this.maybeAutoRouteGoogleUrl(record, targetUrl)) {
+        ev.preventDefault?.();
+      }
+    };
+    on("will-navigate", handlePreNavigation);
+    on("will-redirect", handlePreNavigation);
     on("page-title-updated", (_e, title) => { record.title = title || record.title; this.scheduleSessionSave(); this.opts.emitState(); });
     on("page-favicon-updated", (_e, favicons) => { if (favicons.length > 0) { record.favicon = favicons[0]; this.opts.emitState(); } });
     on("did-start-loading", () => { record.loading = true; this.opts.emitState(); });

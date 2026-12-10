@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   GOOGLE_SIGNIN_FALLBACK_URL,
+  TRUSTED_CHROME_NO_BROWSER_HINT,
   detectAuthHandoffRequirement,
+  findSystemBrowser,
   findUninstrumentedSystemBrowser,
+  isTrustedGoogleRouteUrl,
+  launchSystemBrowser,
+  launchTrustedChromeSpace,
   launchUninstrumentedSystemBrowser,
   resolveExternalAuthUrl,
   sanitizeExternalBrowserEnv,
@@ -435,6 +440,7 @@ test("TabViewManager detects Google sign-in rejection, emits event, dismisses, a
   tab.view.webContents.currentUrl = "https://github.com";
   tab.view.webContents.emit("did-navigate", {}, "https://github.com");
   assert.equal(tm.getTabsSummary()[0].authHandoff, null);
+  await persistence.flush();
 });
 
 test("sanitizeExternalBrowserEnv strips Electron/CDP/GOOGLE=no vars and preserves benign env", () => {
@@ -487,4 +493,373 @@ test("launchUninstrumentedSystemBrowser forwards async child error to onError ca
   const boom = new Error("ENOENT");
   errorListener(boom);
   assert.equal(capturedError, boom);
+});
+
+test("findSystemBrowser prioritizes Chrome > Brave > Edge > Chromium > Firefox with browser kind", () => {
+  const allExec = new Set([
+    "/usr/bin/firefox",
+    "/usr/bin/chromium",
+    "/usr/bin/microsoft-edge-stable",
+    "/usr/bin/brave-browser",
+    "/usr/bin/google-chrome-stable",
+  ]);
+  assert.deepEqual(
+    findSystemBrowser({ env: { PATH: "" }, isExecutable: (p) => allExec.has(p), realpath: (p) => p }),
+    { binary: "/usr/bin/google-chrome-stable", kind: "chrome", displayName: "Google Chrome" },
+  );
+
+  allExec.delete("/usr/bin/google-chrome-stable");
+  assert.deepEqual(
+    findSystemBrowser({ env: { PATH: "" }, isExecutable: (p) => allExec.has(p), realpath: (p) => p }),
+    { binary: "/usr/bin/brave-browser", kind: "brave", displayName: "Brave" },
+  );
+
+  allExec.delete("/usr/bin/brave-browser");
+  assert.deepEqual(
+    findSystemBrowser({ env: { PATH: "" }, isExecutable: (p) => allExec.has(p), realpath: (p) => p }),
+    { binary: "/usr/bin/microsoft-edge-stable", kind: "edge", displayName: "Microsoft Edge" },
+  );
+
+  allExec.delete("/usr/bin/microsoft-edge-stable");
+  assert.deepEqual(
+    findSystemBrowser({ env: { PATH: "" }, isExecutable: (p) => allExec.has(p), realpath: (p) => p }),
+    { binary: "/usr/bin/chromium", kind: "chromium", displayName: "Chromium" },
+  );
+
+  allExec.delete("/usr/bin/chromium");
+  assert.deepEqual(
+    findSystemBrowser({ env: { PATH: "" }, isExecutable: (p) => allExec.has(p), realpath: (p) => p }),
+    { binary: "/usr/bin/firefox", kind: "firefox", displayName: "Firefox" },
+  );
+});
+
+test("launchTrustedChromeSpace enforces Three-Zero Clean contract for Chrome, Firefox fallback, and no_system_browser", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-trusted-chrome-"));
+  tempDirs.push(dir);
+  const profileDir = join(dir, "trusted-chrome");
+  const spawns = [];
+  const fakeSpawn = (bin, args, opts) => {
+    spawns.push({ bin, args, opts });
+    return { on() {}, unref() {} };
+  };
+
+  const chromeRes = launchTrustedChromeSpace("https://gemini.google.com/app", {
+    profileDir,
+    env: {
+      PATH: "/usr/bin",
+      DISPLAY: ":0",
+      GOOGLE_API_KEY: "no",
+      GOOGLE_DEFAULT_CLIENT_ID: "no",
+      GOOGLE_DEFAULT_CLIENT_SECRET: "no",
+      CHROME_REMOTE_DEBUGGING_PORT: "9222",
+      ELECTRON_RUN_AS_NODE: "1",
+    },
+    isExecutable: (p) => p === "/usr/bin/google-chrome",
+    realpath: (p) => p,
+    spawnFn: fakeSpawn,
+  });
+
+  assert.equal(chromeRes.launched, true);
+  assert.equal(chromeRes.browserKind, "chrome");
+  assert.equal(chromeRes.browserName, "Google Chrome");
+  assert.deepEqual(spawns[0].args, [
+    `--user-data-dir=${profileDir}`,
+    "--class=CairnTrusted",
+    "https://gemini.google.com/app",
+  ]);
+  const joinedArgs = spawns[0].args.join(" ");
+  for (const forbidden of [
+    "--remote-debugging-pipe",
+    "--remote-debugging-port",
+    "--test-type",
+    "--load-extension",
+    "--disable-blink-features=AutomationControlled",
+  ]) {
+    assert.equal(joinedArgs.includes(forbidden), false, `Must not pass ${forbidden}`);
+  }
+  assert.equal(spawns[0].opts.env.GOOGLE_API_KEY, undefined);
+  assert.equal(spawns[0].opts.env.GOOGLE_DEFAULT_CLIENT_ID, undefined);
+  assert.equal(spawns[0].opts.env.GOOGLE_DEFAULT_CLIENT_SECRET, undefined);
+  assert.equal(spawns[0].opts.env.CHROME_REMOTE_DEBUGGING_PORT, undefined);
+  assert.equal(spawns[0].opts.env.ELECTRON_RUN_AS_NODE, undefined);
+  assert.equal(spawns[0].opts.env.DISPLAY, ":0");
+
+  assert.equal(existsSync(join(profileDir, "First Run")), true);
+  const prefsRaw = await readFile(join(profileDir, "Default", "Preferences"), "utf8");
+  const prefs = JSON.parse(prefsRaw);
+  assert.deepEqual(prefs, { browser: { has_seen_welcome_page: true } });
+  assert.equal(prefsRaw.includes("signin"), false);
+  assert.equal(prefsRaw.includes("allowed_on_next_startup"), false);
+
+  // Existing Preferences file must NEVER be overwritten
+  await writeFile(join(profileDir, "Default", "Preferences"), '{"custom":true}\n', "utf8");
+  const aliasRes = launchSystemBrowser("https://mail.google.com/mail/u/0/", {
+    profileDir,
+    isExecutable: (p) => p === "/usr/bin/google-chrome",
+    realpath: (p) => p,
+    spawnFn: fakeSpawn,
+  });
+  assert.equal(aliasRes.launched, true);
+  assert.equal(await readFile(join(profileDir, "Default", "Preferences"), "utf8"), '{"custom":true}\n');
+
+  // Firefox fallback must NEVER receive Chromium --user-data-dir or --class flags
+  const ffRes = launchTrustedChromeSpace("https://accounts.google.com/ServiceLogin", {
+    profileDir,
+    env: { PATH: "/usr/bin" },
+    isExecutable: (p) => p === "/usr/bin/firefox",
+    realpath: (p) => p,
+    spawnFn: fakeSpawn,
+  });
+  assert.equal(ffRes.launched, true);
+  assert.equal(ffRes.browserKind, "firefox");
+  assert.deepEqual(spawns[2].args, ["https://accounts.google.com/ServiceLogin"]);
+
+  // Missing system browser returns structured installHint
+  const missingRes = launchTrustedChromeSpace("https://gemini.google.com/app", {
+    env: { PATH: "" },
+    isExecutable: () => false,
+    realpath: (p) => p,
+  });
+  assert.deepEqual(missingRes, {
+    launched: false,
+    url: "https://gemini.google.com/app",
+    reason: "no_system_browser",
+    installHint: TRUSTED_CHROME_NO_BROWSER_HINT,
+  });
+
+  // Non-HTTP(S) URLs fail closed
+  const badRes = launchTrustedChromeSpace("javascript:alert(1)", {
+    env: { PATH: "/usr/bin" },
+    isExecutable: (p) => p === "/usr/bin/google-chrome",
+  });
+  assert.equal(badRes.launched, false);
+  assert.equal(badRes.reason, "invalid_url");
+});
+
+test("isTrustedGoogleRouteUrl enforces exact allowlisted HTTPS hosts with zero false positives", () => {
+  for (const allowed of [
+    "https://accounts.google.com/ServiceLogin",
+    "https://myaccount.google.com/security",
+    "https://GEMINI.GOOGLE.com/app",
+    "https://aistudio.google.com/prompts/new_chat",
+    "https://mail.google.com/mail/u/0/",
+    "https://drive.google.com/drive/my-drive",
+    "https://docs.google.com/document/d/123",
+    "https://sheets.google.com/",
+    "https://slides.google.com/",
+    "https://calendar.google.com/calendar/r",
+  ]) {
+    assert.equal(isTrustedGoogleRouteUrl(allowed), true, `Expected allow: ${allowed}`);
+  }
+
+  for (const denied of [
+    "https://www.google.com/search?q=cairn",
+    "https://google.com/",
+    "https://fonts.googleapis.com/css2?family=Inter",
+    "https://youtube.com/watch?v=123",
+    "https://www.youtube.com/embed/123",
+    "https://evil-gemini.google.com.attacker.com/app",
+    "http://gemini.google.com/app",
+    "https://gemini.google.com:8443/app",
+    "https://user:pass@gemini.google.com/app",
+    "javascript:alert(1)",
+    "file:///etc/passwd",
+    "data:text/html,<script>alert(1)</script>",
+    "https://gemini.google.com/app\n",
+    " https://gemini.google.com/app",
+    "",
+  ]) {
+    assert.equal(isTrustedGoogleRouteUrl(denied), false, `Expected deny: ${denied}`);
+  }
+});
+
+test("TabViewManager pre-navigation router intercepts top-level allowlisted Google URLs only when opted in", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-pre-router-"));
+  tempDirs.push(dir);
+  const esbuild = await loadEsbuild();
+  const stubFile = join(dir, "electron-stub.mjs");
+  await writeFile(
+    stubFile,
+    `
+      import { EventEmitter } from "node:events";
+      let nextWcId = 1;
+      let nextWinId = 1;
+      export class WebContentsView {
+        constructor() {
+          const emitter = new EventEmitter();
+          this.webContents = Object.assign(emitter, {
+            id: nextWcId++,
+            currentUrl: "",
+            loadedUrls: [],
+            mainFrame: { id: "main-frame" },
+            destroyed: false,
+            windowOpenHandler: null,
+            isDestroyed() { return this.destroyed; },
+            loadURL(u) { this.currentUrl = u; this.loadedUrls.push(u); return Promise.resolve(); },
+            focus() {},
+            setAudioMuted() {},
+            setZoomFactor() {},
+            getURL() { return this.currentUrl; },
+            getTitle() { return "Test"; },
+            getZoomFactor() { return 1; },
+            navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+            setWindowOpenHandler(fn) { this.windowOpenHandler = fn; },
+            close() { this.destroyed = true; this.emit("destroyed"); },
+          });
+        }
+        setBackgroundColor() {}
+        setBounds() {}
+      }
+      export class BaseWindow extends EventEmitter {
+        constructor() {
+          super();
+          this.id = nextWinId++;
+          this.bounds = { x: 0, y: 0, width: 1280, height: 800 };
+          this.contentView = { addChildView() {}, removeChildView() {} };
+        }
+        getBounds() { return { ...this.bounds }; }
+        getContentSize() { return [1280, 800]; }
+        isDestroyed() { return false; }
+        isMaximized() { return false; }
+        isFullScreen() { return false; }
+        setFullScreen() {}
+        setBackgroundColor() {}
+        minimize() {} maximize() {} unmaximize() {}
+        close() {} show() {} restore() {} focus() {} isMinimized() { return false; }
+      }
+      export const nativeImage = { createFromPath: () => ({ isEmpty: () => true }) };
+      export const session = {
+        fromPartition: () => ({
+          setUserAgent() {},
+          on() {},
+          clearStorageData: () => Promise.resolve(),
+          clearCache: () => Promise.resolve(),
+        }),
+      };
+      export const Menu = { buildFromTemplate: () => ({ popup() {} }) };
+      export const clipboard = { writeText() {} };
+    `,
+    "utf8",
+  );
+  const stubUrl = pathToFileURL(stubFile).href;
+  const stubPlugin = {
+    name: "stub-electron-prerouter",
+    setup(build) {
+      build.onResolve({ filter: /^electron$/ }, () => ({ path: stubUrl, external: true }));
+    },
+  };
+  const wmOut = join(dir, "wm.mjs");
+  const tvOut = join(dir, "tv.mjs");
+  await Promise.all([
+    esbuild.build({ entryPoints: [join(pkgRoot, "src", "main", "window-manager.ts")], outfile: wmOut, bundle: true, platform: "node", format: "esm", plugins: [stubPlugin], logLevel: "silent" }),
+    esbuild.build({ entryPoints: [join(pkgRoot, "src", "main", "tab-views.ts")], outfile: tvOut, bundle: true, platform: "node", format: "esm", plugins: [stubPlugin], logLevel: "silent" }),
+  ]);
+  const [{ WindowManager }, { TabViewManager }] = await Promise.all([
+    import(pathToFileURL(wmOut).href),
+    import(pathToFileURL(tvOut).href),
+  ]);
+
+  const persistence = new ShellPersistence(join(dir, "state"));
+  const downloads = { attachToSession() {}, list: () => [] };
+  const launchedUrls = [];
+  let launchMode = "ok";
+  let tm;
+  const wm = new WindowManager({
+    preloadPath: join(dir, "preload.cjs"),
+    appPath: dir,
+    getInitialTheme: () => "dark",
+    getState: () => ({
+      version: "2.1.0", chromeVersion: "156.0.0.0", electronVersion: "45.0.0",
+      theme: "dark", resolvedTheme: "dark", activeSpaceId: "default",
+      activeTabId: tm?.getActiveTabId() ?? null, activeOverlay: "none",
+      windowMaximized: false, fullscreen: false, canReopenClosedTab: false,
+      trustedGoogleAutoRoute: persistence.getTrustedGoogleAutoRoute(),
+      spaces: tm?.getSpacesSummary() ?? [], tabs: tm?.getTabsSummary() ?? [],
+      downloads: [], bookmarks: [], findState: { active: false, text: "", activeMatchOrdinal: 0, matches: 0 },
+    }),
+    onWindowClosed() {},
+    onWindowStateChanged() {},
+  });
+  tm = new TabViewManager({
+    windowManager: wm,
+    persistence,
+    downloads,
+    getHomeUrl: () => "about:blank",
+    getUserAgent: () => "Mozilla/5.0 Chrome/156.0.0.0 Safari/537.36",
+    emitState() {},
+    emitEvent() {},
+    sessionPersistenceEnabled: false,
+    launchTrustedChrome: (url) => {
+      launchedUrls.push(url);
+      if (launchMode === "no_browser") {
+        return { launched: false, url, reason: "no_system_browser", installHint: TRUSTED_CHROME_NO_BROWSER_HINT };
+      }
+      return { launched: true, binary: "/usr/bin/google-chrome", browserKind: "chrome", browserName: "Google Chrome", url };
+    },
+  });
+
+  const tab = tm.openTab("https://www.google.com/search?q=cairn");
+  const wc = tab.view.webContents;
+
+  // Opt-in disabled by default: top-level will-navigate is NOT prevented
+  let prevented = false;
+  wc.emit("will-navigate", { preventDefault() { prevented = true; }, isMainFrame: true }, "https://gemini.google.com/app", false, true);
+  assert.equal(prevented, false);
+  assert.equal(launchedUrls.length, 0);
+
+  // Enable opt-in
+  await persistence.setTrustedGoogleAutoRoute(true);
+
+  // Subframe will-navigate & will-redirect must NEVER be intercepted
+  prevented = false;
+  wc.emit("will-navigate", { preventDefault() { prevented = true; }, isMainFrame: false }, "https://accounts.google.com/ServiceLogin", false, false);
+  wc.emit("will-redirect", { preventDefault() { prevented = true; }, frame: { id: "subframe" } }, "https://accounts.google.com/ServiceLogin");
+  assert.equal(prevented, false);
+  assert.equal(launchedUrls.length, 0);
+
+  // Non-allowlisted Google Search / Fonts / YouTube must NEVER be intercepted
+  for (const nonAppUrl of [
+    "https://www.google.com/search?q=test",
+    "https://fonts.googleapis.com/css2",
+    "https://www.youtube.com/watch?v=1",
+  ]) {
+    prevented = false;
+    wc.emit("will-navigate", { preventDefault() { prevented = true; }, isMainFrame: true }, nonAppUrl, false, true);
+    assert.equal(prevented, false);
+  }
+  assert.equal(launchedUrls.length, 0);
+
+  // Top-level will-navigate to allowlisted Gemini launches Trusted Chrome and sets mode: "routed"
+  prevented = false;
+  wc.emit("will-navigate", { preventDefault() { prevented = true; }, isMainFrame: true }, "https://gemini.google.com/app", false, true);
+  assert.equal(prevented, true);
+  assert.deepEqual(launchedUrls, ["https://gemini.google.com/app"]);
+  assert.equal(tm.getTabsSummary()[0].authHandoff?.mode, "routed");
+  assert.equal(tm.getTabsSummary()[0].authHandoff?.forceSyncOmnibox, true);
+
+  // Top-level will-redirect to allowlisted Mail routes cleanly
+  prevented = false;
+  wc.emit("will-redirect", { preventDefault() { prevented = true; }, isMainFrame: true }, "https://mail.google.com/mail/u/0/", false, true);
+  assert.equal(prevented, true);
+  assert.equal(launchedUrls[1], "https://mail.google.com/mail/u/0/");
+
+  // window.open / target="_blank" to allowlisted Drive denies new window and routes cleanly
+  const openRes = wc.windowOpenHandler({ url: "https://drive.google.com/drive/my-drive", disposition: "foreground-tab", features: "" });
+  assert.deepEqual(openRes, { action: "deny" });
+  assert.equal(launchedUrls[2], "https://drive.google.com/drive/my-drive");
+  assert.equal(tm.getTabsSummary().length, 1);
+
+  // Direct omnibox navigate() when opted-in routes without overwriting WebContentsView
+  const loadsBefore = wc.loadedUrls.length;
+  tm.navigate("https://docs.google.com/document/d/1", tab.windowId);
+  assert.equal(wc.loadedUrls.length, loadsBefore);
+  assert.equal(launchedUrls[3], "https://docs.google.com/document/d/1");
+
+  // Missing system browser sets mode: "no_browser" with installHint
+  launchMode = "no_browser";
+  tm.navigate("https://aistudio.google.com/", tab.windowId);
+  assert.equal(tm.getTabsSummary()[0].authHandoff?.mode, "no_browser");
+  assert.equal(tm.getTabsSummary()[0].authHandoff?.installHint, TRUSTED_CHROME_NO_BROWSER_HINT);
+
+  await persistence.flush();
 });

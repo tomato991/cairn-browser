@@ -12,12 +12,18 @@ export interface FindState { active: boolean; text: string; activeMatchOrdinal: 
 export interface BookmarkItem { url: string; title: string; createdAt: number; }
 export interface HistoryItem { url: string; title: string; visitedAt: number; }
 
+export type AuthHandoffMode = "rejected" | "routed" | "no_browser";
+
 export interface AuthHandoffState {
   reason: string;
   provider: string;
   blockedUrl: string;
   handoffUrl: string;
   dismissed: boolean;
+  mode?: AuthHandoffMode;
+  browserName?: string;
+  installHint?: string;
+  forceSyncOmnibox?: boolean;
 }
 
 export interface TabSummary {
@@ -37,6 +43,7 @@ export interface ShellState {
   version: string; chromeVersion: string; electronVersion: string; theme: ThemeChoice; resolvedTheme: ResolvedTheme;
   windowId?: number; activeSpaceId: string; activeTabId: string | null; activeOverlay: OverlayKind; overlayAnchor?: OverlayAnchor;
   windowMaximized: boolean; fullscreen: boolean; cockpitOpen?: boolean; canReopenClosedTab: boolean;
+  trustedGoogleAutoRoute?: boolean;
   spaces: SpaceSummary[]; tabs: TabSummary[]; downloads: DownloadSummary[]; bookmarks: BookmarkItem[]; findState: FindState;
 }
 

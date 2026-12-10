@@ -1,9 +1,35 @@
 import { spawn } from "node:child_process";
-import { accessSync, constants, realpathSync, statSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 
 export const GOOGLE_SIGNIN_FALLBACK_URL =
   "https://accounts.google.com/ServiceLogin";
+
+export const TRUSTED_CHROME_NO_BROWSER_HINT =
+  "Install Google Chrome, Brave, or Firefox to sign in with Google.";
+
+export type SystemBrowserKind =
+  | "chrome"
+  | "brave"
+  | "edge"
+  | "chromium"
+  | "firefox";
+
+export interface SystemBrowserInfo {
+  binary: string;
+  kind: SystemBrowserKind;
+  displayName: string;
+}
 
 export interface AuthHandoffHint {
   reason: "google_embedded_signin_rejected";
@@ -23,40 +49,104 @@ export interface SystemBrowserDiscoveryOptions {
 export interface LaunchSystemBrowserOptions extends SystemBrowserDiscoveryOptions {
   spawnFn?: typeof spawn;
   onError?: (err: Error) => void;
+  profileDir?: string;
+  skipProfileInit?: boolean;
 }
 
 export type LaunchSystemBrowserResult =
-  | { launched: true; binary: string; url: string }
+  | {
+      launched: true;
+      binary: string;
+      url: string;
+      browserKind?: SystemBrowserKind;
+      browserName?: string;
+      profileDir?: string;
+    }
   | {
       launched: false;
       url: string;
       reason: "no_system_browser" | "invalid_url" | "spawn_failed";
+      installHint?: string;
     };
 
-const FIXED_SYSTEM_BROWSER_CANDIDATES: readonly string[] = [
-  "/opt/google/chrome/chrome",
-  "/usr/bin/google-chrome-stable",
-  "/usr/bin/google-chrome",
-  "/usr/bin/chromium",
-  "/usr/bin/chromium-browser",
-  "/usr/bin/brave-browser",
-  "/usr/bin/firefox",
+export const TRUSTED_GOOGLE_ROUTE_HOSTS: ReadonlySet<string> = new Set([
+  "accounts.google.com",
+  "myaccount.google.com",
+  "gemini.google.com",
+  "aistudio.google.com",
+  "mail.google.com",
+  "drive.google.com",
+  "docs.google.com",
+  "sheets.google.com",
+  "slides.google.com",
+  "calendar.google.com",
+]);
+
+interface BrowserFamilySpec {
+  kind: SystemBrowserKind;
+  displayName: string;
+  fixedPaths: readonly string[];
+  pathNames: readonly string[];
+}
+
+const SYSTEM_BROWSER_FAMILIES: readonly BrowserFamilySpec[] = [
+  {
+    kind: "chrome",
+    displayName: "Google Chrome",
+    fixedPaths: [
+      "/opt/google/chrome/chrome",
+      "/usr/bin/google-chrome-stable",
+      "/usr/bin/google-chrome",
+    ],
+    pathNames: ["google-chrome-stable", "google-chrome"],
+  },
+  {
+    kind: "brave",
+    displayName: "Brave",
+    fixedPaths: [
+      "/usr/bin/brave-browser",
+      "/opt/brave.com/brave/brave-browser",
+    ],
+    pathNames: ["brave-browser"],
+  },
+  {
+    kind: "edge",
+    displayName: "Microsoft Edge",
+    fixedPaths: [
+      "/usr/bin/microsoft-edge-stable",
+      "/usr/bin/microsoft-edge",
+      "/opt/microsoft/msedge/microsoft-edge",
+    ],
+    pathNames: ["microsoft-edge-stable", "microsoft-edge"],
+  },
+  {
+    kind: "chromium",
+    displayName: "Chromium",
+    fixedPaths: ["/usr/bin/chromium", "/usr/bin/chromium-browser"],
+    pathNames: ["chromium", "chromium-browser"],
+  },
+  {
+    kind: "firefox",
+    displayName: "Firefox",
+    fixedPaths: ["/usr/bin/firefox"],
+    pathNames: ["firefox"],
+  },
 ];
 
-const PATH_SYSTEM_BROWSER_NAMES: readonly string[] = [
-  "google-chrome-stable",
-  "google-chrome",
-  "chromium",
-  "chromium-browser",
-  "brave-browser",
-  "firefox",
-];
+const DISPLAY_NAMES: Record<SystemBrowserKind, string> = {
+  chrome: "Google Chrome",
+  brave: "Brave",
+  edge: "Microsoft Edge",
+  chromium: "Chromium",
+  firefox: "Firefox",
+};
 
 const GOOGLE_SIGNIN_REJECTED_PATH_RE =
   /^\/(?:v\d+\/)?signin\/rejected(?:\/|$)/i;
 const CAIRN_MANAGED_BASENAME_RE = /^(?:cairn(?:-.*)?|electron)$/i;
 const CAIRN_MANAGED_DIR_RE = /(?:^|\/)opt\/cairn(?:\/|$)/i;
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+const CONTROL_OR_WHITESPACE_RE = /[\s\u0000-\u001f\u007f]/;
 
 function defaultIsExecutable(filePath: string): boolean {
   try {
@@ -72,6 +162,7 @@ const STRIP_EXTERNAL_BROWSER_ENV_KEYS = [
   "ELECTRON_RUN_AS_NODE",
   "NODE_OPTIONS",
   "CHROME_REMOTE_DEBUGGING_PORT",
+  "CHROME_REMOTE_DEBUGGING_PIPE",
   "CAIRN_SHELL_SOCK",
   "CAIRN_BOOT_URL",
   "CAIRN_SHELL",
@@ -144,6 +235,25 @@ function isSafeExternalHttpUrl(rawUrl: string): string | null {
     return trimmed;
   }
   return null;
+}
+
+/**
+ * Exact-host pre-router predicate for opt-in Trusted Chrome routing.
+ * Enforces HTTPS, default port, zero whitespace/control chars, and an explicit allowlist.
+ */
+export function isTrustedGoogleRouteUrl(rawUrl: string): boolean {
+  if (typeof rawUrl !== "string" || !rawUrl) return false;
+  if (CONTROL_OR_WHITESPACE_RE.test(rawUrl)) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:") return false;
+  if (parsed.port !== "") return false;
+  if (parsed.username || parsed.password) return false;
+  return TRUSTED_GOOGLE_ROUTE_HOSTS.has(parsed.hostname.toLowerCase());
 }
 
 /**
@@ -232,6 +342,18 @@ export function isCairnManagedBrowserPath(
   return check(resolved);
 }
 
+function classifyBrowserKind(
+  candidatePath: string,
+  realpathFn: (filePath: string) => string,
+): SystemBrowserKind {
+  const hint = `${basename(candidatePath)} ${basename(realpathFn(candidatePath))}`.toLowerCase();
+  if (hint.includes("firefox")) return "firefox";
+  if (hint.includes("brave")) return "brave";
+  if (hint.includes("edge") || hint.includes("msedge")) return "edge";
+  if (hint.includes("chromium")) return "chromium";
+  return "chrome";
+}
+
 function resolveCandidateExecutable(
   candidate: string,
   env: NodeJS.ProcessEnv,
@@ -257,12 +379,12 @@ function resolveCandidateExecutable(
 }
 
 /**
- * Discover an external, un-instrumented Linux system browser binary.
- * Never resolves to Cairn itself or Cairn's `/opt/cairn/**` installation.
+ * Discover an external system browser with runtime kind metadata.
+ * Priority: Google Chrome -> Brave -> Microsoft Edge -> Chromium -> Firefox.
  */
-export function findUninstrumentedSystemBrowser(
+export function findSystemBrowser(
   opts: SystemBrowserDiscoveryOptions = {},
-): string | undefined {
+): SystemBrowserInfo | undefined {
   const env = opts.env ?? process.env;
   const isExecutable = opts.isExecutable ?? defaultIsExecutable;
   const realpathFn = opts.realpath ?? defaultRealpath;
@@ -275,24 +397,98 @@ export function findUninstrumentedSystemBrowser(
       isExecutable,
       realpathFn,
     );
-    if (hit) return hit;
-  }
-
-  for (const fixedPath of FIXED_SYSTEM_BROWSER_CANDIDATES) {
-    if (
-      isExecutable(fixedPath) &&
-      !isCairnManagedBrowserPath(fixedPath, realpathFn)
-    ) {
-      return fixedPath;
+    if (hit) {
+      const kind = classifyBrowserKind(hit, realpathFn);
+      return { binary: hit, kind, displayName: DISPLAY_NAMES[kind] };
     }
   }
 
-  for (const name of PATH_SYSTEM_BROWSER_NAMES) {
-    const hit = resolveCandidateExecutable(name, env, isExecutable, realpathFn);
-    if (hit) return hit;
+  for (const family of SYSTEM_BROWSER_FAMILIES) {
+    for (const fixedPath of family.fixedPaths) {
+      if (
+        isExecutable(fixedPath) &&
+        !isCairnManagedBrowserPath(fixedPath, realpathFn)
+      ) {
+        return {
+          binary: fixedPath,
+          kind: family.kind,
+          displayName: family.displayName,
+        };
+      }
+    }
+    for (const name of family.pathNames) {
+      const hit = resolveCandidateExecutable(name, env, isExecutable, realpathFn);
+      if (hit) {
+        return {
+          binary: hit,
+          kind: family.kind,
+          displayName: family.displayName,
+        };
+      }
+    }
   }
 
   return undefined;
+}
+
+/**
+ * Discover an external, un-instrumented Linux system browser binary path.
+ * Never resolves to Cairn itself or Cairn's `/opt/cairn/**` installation.
+ */
+export function findUninstrumentedSystemBrowser(
+  opts: SystemBrowserDiscoveryOptions = {},
+): string | undefined {
+  return findSystemBrowser(opts)?.binary;
+}
+
+export function resolveDefaultTrustedChromeProfileDir(
+  homeDir: string = homedir(),
+): string {
+  return join(homeDir, ".local", "share", "cairn", "trusted-chrome");
+}
+
+/**
+ * Prepare a clean Mode 1 Trusted Chrome profile directory without disabling sign-in.
+ * Preserves existing Preferences files untouched.
+ */
+export function prepareTrustedChromeProfile(profileDir: string): void {
+  const defaultDir = join(profileDir, "Default");
+  mkdirSync(defaultDir, { recursive: true, mode: 0o700 });
+
+  const firstRunPath = join(profileDir, "First Run");
+  if (!existsSync(firstRunPath)) {
+    writeFileSync(firstRunPath, "", { mode: 0o600 });
+  }
+
+  const prefsPath = join(defaultDir, "Preferences");
+  if (!existsSync(prefsPath)) {
+    // INVARIANT: Never write signin.allowed: false or allowed_on_next_startup: false.
+    const initialPrefs = { browser: { has_seen_welcome_page: true } };
+    writeFileSync(prefsPath, `${JSON.stringify(initialPrefs, null, 2)}\n`, {
+      mode: 0o600,
+    });
+  }
+}
+
+/**
+ * Check whether an existing Chromium instance holds the SingletonLock/SingletonSocket
+ * for this Trusted Chrome profile directory.
+ */
+export function hasTrustedChromeSingleton(profileDir: string): boolean {
+  const socketPath = join(profileDir, "SingletonSocket");
+  const lockPath = join(profileDir, "SingletonLock");
+  if (!existsSync(socketPath) || !existsSync(lockPath)) return false;
+  try {
+    const linkTarget = readlinkSync(lockPath);
+    const pidMatch = /-(\d+)$/.exec(linkTarget);
+    if (!pidMatch) return false;
+    const pid = Number(pidMatch[1]);
+    if (!Number.isInteger(pid) || pid <= 0) return false;
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -313,14 +509,19 @@ export function launchUninstrumentedSystemBrowser(
     };
   }
 
-  const binary = findUninstrumentedSystemBrowser(opts);
-  if (!binary) {
-    return { launched: false, url: safeUrl, reason: "no_system_browser" };
+  const browser = findSystemBrowser(opts);
+  if (!browser) {
+    return {
+      launched: false,
+      url: safeUrl,
+      reason: "no_system_browser",
+      installHint: TRUSTED_CHROME_NO_BROWSER_HINT,
+    };
   }
 
   const spawnImpl = opts.spawnFn ?? spawn;
   try {
-    const child = spawnImpl(binary, [safeUrl], {
+    const child = spawnImpl(browser.binary, [safeUrl], {
       env: sanitizeExternalBrowserEnv(opts.env ?? process.env),
       detached: true,
       stdio: "ignore",
@@ -329,8 +530,86 @@ export function launchUninstrumentedSystemBrowser(
       opts.onError?.(err);
     });
     child.unref();
-    return { launched: true, binary, url: safeUrl };
+    return {
+      launched: true,
+      binary: browser.binary,
+      browserKind: browser.kind,
+      browserName: browser.displayName,
+      url: safeUrl,
+    };
   } catch {
     return { launched: false, url: safeUrl, reason: "spawn_failed" };
   }
 }
+
+/**
+ * Launch Three-Zero Clean Trusted Chrome Space:
+ * - Zero env pollution (GOOGLE_*="no", ELECTRON_RUN_AS_NODE, CHROME_REMOTE_DEBUGGING_PORT stripped)
+ * - Zero sign-in lockout prefs (only First Run + browser.has_seen_welcome_page: true)
+ * - Zero automation CLI flags (ONLY --user-data-dir, --class=CairnTrusted, safeUrl; or [safeUrl] for Firefox)
+ * Note: Chromium natively handles SingletonSocket tab handoff when invoked with --user-data-dir.
+ */
+export function launchTrustedChromeSpace(
+  rawUrl: string,
+  opts: LaunchSystemBrowserOptions = {},
+): LaunchSystemBrowserResult {
+  if (typeof rawUrl !== "string" || !isSafeExternalHttpUrl(rawUrl)) {
+    return {
+      launched: false,
+      url: GOOGLE_SIGNIN_FALLBACK_URL,
+      reason: "invalid_url",
+    };
+  }
+  const safeUrl = resolveExternalAuthUrl(rawUrl);
+  const browser = findSystemBrowser(opts);
+  if (!browser) {
+    return {
+      launched: false,
+      url: safeUrl,
+      reason: "no_system_browser",
+      installHint: TRUSTED_CHROME_NO_BROWSER_HINT,
+    };
+  }
+
+  const isFirefox = browser.kind === "firefox";
+  const profileDir = isFirefox
+    ? undefined
+    : opts.profileDir?.trim() || resolveDefaultTrustedChromeProfileDir();
+
+  if (profileDir && !opts.skipProfileInit) {
+    try {
+      prepareTrustedChromeProfile(profileDir);
+    } catch {
+      return { launched: false, url: safeUrl, reason: "spawn_failed" };
+    }
+  }
+
+  const launchArgs = isFirefox
+    ? [safeUrl]
+    : [`--user-data-dir=${profileDir}`, "--class=CairnTrusted", safeUrl];
+
+  const spawnImpl = opts.spawnFn ?? spawn;
+  try {
+    const child = spawnImpl(browser.binary, launchArgs, {
+      env: sanitizeExternalBrowserEnv(opts.env ?? process.env),
+      detached: true,
+      stdio: "ignore",
+    });
+    child.on("error", (err: Error) => {
+      opts.onError?.(err);
+    });
+    child.unref();
+    return {
+      launched: true,
+      binary: browser.binary,
+      browserKind: browser.kind,
+      browserName: browser.displayName,
+      ...(profileDir ? { profileDir } : {}),
+      url: safeUrl,
+    };
+  } catch {
+    return { launched: false, url: safeUrl, reason: "spawn_failed" };
+  }
+}
+
+export const launchSystemBrowser = launchTrustedChromeSpace;
