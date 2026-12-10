@@ -2806,3 +2806,86 @@ test("openWindow forwards activateTab windowId to focusWindow and clears tab/tar
   assert.equal(calls.filter((c) => c.method === "createTab").length, 0);
   await host.shutdownCleanup(true);
 });
+
+test("applyTheme updates theme.json, profile cairn_theme.json, and open home.html tabs without restarting cairn-chrome", async () => {
+  const stateDir = await mkdtemp(join(tmpdir(), "cairn-theme-state-"));
+  const profileDir = await mkdtemp(join(tmpdir(), "cairn-theme-profile-"));
+  const prevState = process.env.CAIRN_LINUX_STATE_DIR;
+  process.env.CAIRN_LINUX_STATE_DIR = stateDir;
+  const home = homeUrl();
+  const evalExpressions = [];
+  const chrome = {
+    headless: false,
+    shellMode: "chrome",
+    profileDir,
+    cdpSocketPath: join(stateDir, "cairn-cdp.sock"),
+    bridge: {
+      async call(method, params) {
+        if (method === "Target.getTargets") {
+          return {
+            targetInfos: [
+              {
+                targetId: "home-tab-1",
+                type: "page",
+                url: `${home}?theme=dark`,
+              },
+            ],
+          };
+        }
+        if (method === "Target.attachToTarget") {
+          return { sessionId: "session-home-1" };
+        }
+        if (method === "Runtime.evaluate") {
+          evalExpressions.push(params?.expression ?? "");
+          return { result: { value: true } };
+        }
+        return {};
+      },
+    },
+    async close() {},
+  };
+  const host = new LinuxHost(chrome, stateDir);
+  try {
+    await host.bootstrap(undefined);
+    chrome.bridge.onEvent({
+      method: "Target.targetCreated",
+      params: {
+        targetInfo: {
+          targetId: "home-tab-1",
+          type: "page",
+          url: `${home}?theme=dark`,
+        },
+      },
+    });
+    const result = await host.applyTheme("paper");
+    assert.deepEqual(result, {
+      mode: "paper",
+      resolved: "paper",
+      restarted: false,
+    });
+    const pref = JSON.parse(
+      await readFile(join(stateDir, "theme.json"), "utf8"),
+    );
+    assert.equal(pref.mode, "paper");
+    const signal = JSON.parse(
+      await readFile(join(profileDir, "cairn_theme.json"), "utf8"),
+    );
+    assert.equal(signal.mode, "paper");
+    assert.equal(signal.theme, "paper");
+    assert.equal(signal.resolved, "paper");
+    // Allow void refreshOpenHomeTabs microtask to settle.
+    await new Promise((r) => setTimeout(r, 20));
+    assert.ok(
+      evalExpressions.some(
+        (expr) =>
+          expr.includes("history.replaceState") && expr.includes("theme=paper"),
+      ),
+    );
+  } finally {
+    await host.shutdownCleanup(true);
+    if (prevState === undefined) delete process.env.CAIRN_LINUX_STATE_DIR;
+    else process.env.CAIRN_LINUX_STATE_DIR = prevState;
+    await rm(stateDir, { recursive: true, force: true });
+    await rm(profileDir, { recursive: true, force: true });
+  }
+});

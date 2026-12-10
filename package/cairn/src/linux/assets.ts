@@ -82,19 +82,21 @@ export function themeAssetDirectories(
   ) as Record<ResolvedTheme, string | undefined>;
 }
 
-/** Chrome flags that load only the bundled theme extension. */
+/** Chrome flags that load the bundled theme extension (and optionally allow third-party extensions). */
 export function themeArguments(
   env: NodeJS.ProcessEnv = process.env,
   assets = assetsDirectory(),
   themeMode?: ResolvedTheme,
+  options?: { allowThirdPartyExtensions?: boolean },
 ): string[] {
   const directory = themeDirectory(env, assets, themeMode);
-  return directory
-    ? [
+  if (!directory) return [];
+  return options?.allowThirdPartyExtensions
+    ? [`--load-extension=${directory}`]
+    : [
         `--load-extension=${directory}`,
         `--disable-extensions-except=${directory}`,
-      ]
-    : [];
+      ];
 }
 
 /** file:// URL of the branded home page, or undefined when disabled/missing. */

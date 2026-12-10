@@ -138,7 +138,7 @@ function setWindowIcon(
         "--png",
         iconPath,
         "--class",
-        "Cairn",
+        "Cairn,cairn-chrome",
       ],
       { detached: true, stdio: "ignore", windowsHide: true },
     );

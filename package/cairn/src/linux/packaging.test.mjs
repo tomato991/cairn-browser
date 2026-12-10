@@ -149,6 +149,18 @@ test("build-deb.sh supports --chromium-bundle zero-Electron allowlisted staging 
   );
   assert.match(script, /\(cd \/ && \/usr\/bin\/cairn --help\)/);
   assert.match(script, /StartupWMClass=cairn-chrome/);
+  assert.match(
+    script,
+    /export CAIRN_ASSETS_DIR="\$\{CAIRN_ASSETS_DIR:-\$HOME_DIR\/lib\/out\/assets\}"/,
+  );
+  assert.match(
+    script,
+    /if \[ "\$BUNDLE_SHELL" = "1" \] \|\| \[ -f "\$SHELL_DIR\/scripts\/build\.mjs" \]; then/,
+  );
+  assert.match(
+    script,
+    /for studio_file in 3d-studio\.html 3d-studio\.js 3d-studio\.css; do[\s\S]*?\$PKG\/opt\/cairn\/lib\/out\/assets\/studio\/\$studio_file/,
+  );
 });
 
 test("extract_runtime_bundle.sh passes bash -n and stages only allowlisted runtime files", async () => {

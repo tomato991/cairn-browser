@@ -670,6 +670,33 @@ test("chrome arguments honor an explicit theme mode over the env", () => {
   assert.ok(load.endsWith(join("assets", "chrome-theme-light")));
 });
 
+test("chromeArguments with cdpSocketPath uses --class=cairn-chrome and allows third-party extensions", () => {
+  const args = chromeArguments(
+    "/tmp/p",
+    false,
+    { DISPLAY: ":1", CAIRN_THEME: "paper" },
+    undefined,
+    { cdpSocketPath: "/tmp/cairn-cdp.sock" },
+  );
+  assert.ok(args.includes("--class=cairn-chrome"));
+  assert.equal(args.includes("--class=Cairn"), false);
+  const load = args.find((arg) => arg.startsWith("--load-extension="));
+  assert.ok(load?.endsWith(join("assets", "chrome-theme-paper")));
+  assert.equal(
+    args.some((arg) => arg.startsWith("--disable-extensions-except=")),
+    false,
+  );
+
+  const legacyArgs = chromeArguments("/tmp/p", false, {
+    DISPLAY: ":1",
+    CAIRN_THEME: "paper",
+  });
+  assert.ok(legacyArgs.includes("--class=Cairn"));
+  assert.ok(
+    legacyArgs.some((arg) => arg.startsWith("--disable-extensions-except=")),
+  );
+});
+
 test("binary classification distinguishes CfT, Chromium, bundled Chromium and official Chrome", () => {
   assert.equal(classifyChromeBinary(undefined), "none");
   assert.equal(isBundledChromeBinary(undefined), false);
