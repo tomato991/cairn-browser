@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "backends": {
+    "sculta": {
+      "displayName": "Sculta (formerly Forma)",
+      "upstreamRepo": "wrong-nebula/sculta",
+      "previousRepos": ["wrong-nebula/forma"],
+      "aliases": ["sculta", "sculta-cli", "forma", "forma-cli"],
+      "envVar": "CAIRN_3D_SCULTA_BIN",
+      "legacyEnvVars": ["CAIRN_3D_FORMA_BIN"],
+      "license": "GPL-3.0-or-later",
+      "isolationMode": "process-isolated-cli",
+      "managementScope": "user-managed",
+      "minVersion": "0.1.0",
+      "versionArgs": ["--version"],
+      "capabilities": ["3d-csg", "mesh-boolean", "glb-export", "stl-export"],
+      "iocDenylist": []
+    },
+    "blender": {
+      "displayName": "Blender",
+      "upstreamRepo": "blender/blender",
+      "previousRepos": [],
+      "aliases": ["blender"],
+      "envVar": "CAIRN_3D_BLENDER_BIN",
+      "legacyEnvVars": [],
+      "license": "GPL-3.0-or-later",
+      "isolationMode": "process-isolated-cli",
+      "managementScope": "externally-managed",
+      "minVersion": "3.0.0",
+      "versionArgs": ["--version"],
+      "capabilities": [
+        "3d-scene",
+        "mesh-edit",
+        "pbr-material",
+        "glb-export",
+        "headless-render"
+      ],
+      "iocDenylist": [
+        "okimesem1983/blender-ai-mcp-addon",
+        "LiCinCan/blender-ai-mcp-addon",
+        "anujasid",
+        "mcp-for-blender-pro",
+        "blen.blend",
+        "mod-stealc.py",
+        "80.87.206.55",
+        "145.63.142.222"
+      ]
+    },
+    "tela": {
+      "displayName": "Sfumato Tela",
+      "upstreamRepo": "sfumato-ai/tela",
+      "previousRepos": [],
+      "aliases": ["tela"],
+      "envVar": "CAIRN_H3_TELA_BIN",
+      "legacyEnvVars": [],
+      "license": "Apache-2.0",
+      "isolationMode": "process-isolated-cli",
+      "managementScope": "user-managed",
+      "minVersion": "0.5.16",
+      "versionArgs": ["--version"],
+      "capabilities": ["neural-cinema", "fl2va-render", "storyboard-render"],
+      "iocDenylist": []
+    },
+    "hyperframes": {
+      "displayName": "HyperFrames",
+      "upstreamRepo": "heygen-com/hyperframes",
+      "previousRepos": [],
+      "aliases": ["hyperframes"],
+      "envVar": "CAIRN_VIDEO_HYPERFRAMES_BIN",
+      "legacyEnvVars": [],
+      "license": "MIT",
+      "isolationMode": "process-isolated-cli",
+      "managementScope": "user-managed",
+      "minVersion": "0.10.25",
+      "versionArgs": ["--version"],
+      "capabilities": ["html-video-composition", "deterministic-render"],
+      "iocDenylist": []
+    },
+    "ffmpeg": {
+      "displayName": "FFmpeg",
+      "upstreamRepo": "FFmpeg/FFmpeg",
+      "previousRepos": [],
+      "aliases": ["ffmpeg"],
+      "envVar": "CAIRN_VIDEO_FFMPEG_BIN",
+      "legacyEnvVars": [],
+      "license": "LGPL-2.1-or-later",
+      "isolationMode": "process-isolated-cli",
+      "managementScope": "externally-managed",
+      "minVersion": "5.0.0",
+      "versionArgs": ["-version"],
+      "capabilities": ["video-encode", "audio-mastering", "edl-assembly"],
+      "iocDenylist": []
+    }
+  }
+}

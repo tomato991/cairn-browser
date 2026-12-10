@@ -39,7 +39,7 @@ Exposed MCP tools (17):
 4. `studio_inspect_scene` — Inspect nodes, triangle counts, AABB, signed volume, manifold stats, and preview state (supports `loadDemo: true`).
 5. `studio_export_model` — Export `.glb`, `.stl`, or `.obj` inside the canonical `exportRoot`.
 6. `studio_preview_control` — `start`, `stop`, `status`, or `load_demo` on the loopback preview server.
-7. `studio_probe_backends` — Probe optional Forma / Blender CLIs with automatic `builtin-csg` fallback.
+7. `studio_probe_backends` — Probe optional external backends from [`plugins/backends.json`](../backends.json) (Sculta/Forma, Blender, Tela, HyperFrames, FFmpeg) with automatic `builtin-csg` fallback.
 8. `blender_probe` — Probe local Blender availability, `CAIRN_BLENDER_DISABLE_ARBITRARY_SCRIPT` kill switch status, and local 8-IOC addon scan.
 9. `blender_scene_info` — Inspect objects, materials, cameras, lights, and render engine in an isolated `.blend` file.
 10. `blender_create_primitive` — Create a parametric primitive in a `.blend` file (creating it if absent) inside `exportRoot`.
@@ -53,7 +53,8 @@ Exposed MCP tools (17):
 
 ### 3. Optional External Backends & Local Three.js
 
-- `CAIRN_3D_FORMA_BIN` / `CAIRN_3D_BLENDER_BIN`: Optional external CLI paths invoked strictly via `execFile` (`shell: false`), minimal allowlisted env (`PATH`, `HOME`, `TMPDIR`), `30s` timeout, and automatic fallback to `builtin-csg`.
+- **Declarative Backend Registry ([`plugins/backends.json`](../backends.json)):** Single source of truth for external CLIs (`sculta`, `blender`, `tela`, `hyperframes`, `ffmpeg`) with SPDX license metadata and fail-closed copyleft isolation (`CAIRN_LICENSE_ISOLATION_VIOLATION` if a copyleft backend specifies `builtin-mit`).
+- `CAIRN_3D_SCULTA_BIN` (with legacy `CAIRN_3D_FORMA_BIN` alias) / `CAIRN_3D_BLENDER_BIN`: Optional external CLI paths invoked strictly via `execFile` (`shell: false`), minimal allowlisted env (`PATH`, `HOME`, `TMPDIR`), `30s` timeout, and automatic fallback to `builtin-csg`. Calling `probeBackends()` or `runExternalBackend({ backend: "forma" })` transparently resolves to `sculta` (`resolvedBackend: "sculta"`).
 - `CAIRN_BLENDER_DISABLE_ARBITRARY_SCRIPT`: Defaults to `"1"` (fail-closed). Blocks raw `--python-expr`, `-P`, and `--python` flags in `runExternalBackend` unless explicitly opted into `"0"` or authorized via `INTERNAL_BLENDER_BRIDGE_TOKEN`.
 - **Hardened MIT Blender Bridge (`src/blender-bridge.mjs` + `src/blender-worker.py`):** Clean-room MIT process-isolated worker invoked with `--background --factory-startup --disable-autoexec --python-exit-code 1` and `0o600` JSON payload files, plus a bounded non-symlink-following 8-IOC supply-chain guard (`CAIRN_BLENDER_IOC_BLOCKED`).
 - `CAIRN_3D_THREE_DIR` / `--three-dir`: Optional local directory serving `/vendor/three.module.js` with strict canonical containment (zero external CDN).
