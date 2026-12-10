@@ -66,6 +66,12 @@ void TestAuthOriginNormalization() {
   ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl(
                  "blob:https://accounts.google.com/1234-5678"),
              "blob wrapper auth origin");
+  ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl(
+                 "BLOB:https://accounts.google.com/1234-5678"),
+             "uppercase BLOB wrapper auth origin");
+  ExpectTrue(CairnAuthFirewall::IsAuthOriginUrl(
+                 "FileSystem:https://login.microsoftonline.com/x"),
+             "mixed-case FileSystem wrapper auth origin");
 
   // Non-auth origins & near-miss suffixes must pass.
   ExpectTrue(!CairnAuthFirewall::IsAuthOriginUrl("https://example.com"),
@@ -223,6 +229,51 @@ void TestNestedParamsAndMalformedJson() {
     auto d = fw.EvaluateInbound(
         R"({"id":31,"method":"Target.sendMessageToTarget","params":{"sessionId":"s-auth","message":"{\"id\":99,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"1\"}}"}})");
     ExpectTrue(d.action == Action::kDeny, "sendMessageToTarget smuggling denied");
+  }
+  // Target.sendMessageToTarget using params.targetId to auth target must fail closed.
+  {
+    auto d = fw.EvaluateInbound(
+        R"({"id":32,"method":"Target.sendMessageToTarget","params":{"targetId":"t-auth","message":"{\"id\":100,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"1\"}}"}})");
+    ExpectTrue(d.action == Action::kDeny,
+               "sendMessageToTarget targetId auth denied");
+  }
+  // Target.sendMessageToTarget with neither sessionId nor targetId (or unknown targetId) must fail closed.
+  {
+    auto d = fw.EvaluateInbound(
+        R"({"id":33,"method":"Target.sendMessageToTarget","params":{"targetId":"t-missing","message":"{\"id\":101,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"1\"}}"}})");
+    ExpectTrue(d.action == Action::kDeny,
+               "sendMessageToTarget unknown targetId fails closed");
+  }
+  {
+    auto d = fw.EvaluateInbound(
+        R"({"id":34,"method":"Target.sendMessageToTarget","params":{"message":"{\"id\":102,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"1\"}}"}})");
+    ExpectTrue(d.action == Action::kDeny,
+               "sendMessageToTarget missing routing id fails closed");
+  }
+  // Nested Target.sendMessageToTarget must be rejected unconditionally.
+  {
+    auto d = fw.EvaluateInbound(
+        R"({"id":35,"method":"Target.sendMessageToTarget","params":{"sessionId":"s-auth","message":"{\"id\":103,\"method\":\"Target.sendMessageToTarget\",\"params\":{\"message\":\"{}\"}}"}})");
+    ExpectTrue(d.action == Action::kDeny,
+               "nested sendMessageToTarget denied");
+  }
+  // Target.sendMessageToTarget targeting known benign targetId is allowed.
+  fw.UpdateTargetUrl("t-benign-direct", "https://example.com/ok");
+  {
+    auto d = fw.EvaluateInbound(
+        R"({"id":36,"method":"Target.sendMessageToTarget","params":{"targetId":"t-benign-direct","message":"{\"id\":104,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"1\"}}"}})");
+    ExpectTrue(d.action == Action::kAllow,
+               "sendMessageToTarget benign targetId allowed");
+  }
+  // Non-ASCII \uXXXX and UTF-16 surrogate pairs must decode to UTF-8 cleanly.
+  {
+    auto d = fw.EvaluateInbound(
+        R"({"id":"\u4e2d\u6587-\uD834\uDD1E","sessionId":"s-\u4e2d\u6587","method":"Network.getAllCookies"})");
+    ExpectTrue(d.action == Action::kDeny, "unicode id/sessionId deny");
+    ExpectEq(
+        d.denial_response,
+        "{\"id\":\"中文-\xF0\x9D\x84\x9E\",\"sessionId\":\"s-中文\",\"error\":{\"code\":-32000,\"message\":\"CAIRN_FIREWALL_DENIED\"}}",
+        "unicode utf8 id/sessionId preserved");
   }
 
   // Malformed JSON inputs must return kMalformed.

@@ -44,6 +44,61 @@ char ToLowerAscii(char c) {
   return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 }
 
+bool ParseHex4At(std::string_view input, size_t& pos, uint32_t& out) {
+  if (pos + 4 > input.size()) {
+    return false;
+  }
+  uint32_t code = 0;
+  for (size_t i = 0; i < 4; ++i) {
+    char h = input[pos + i];
+    code <<= 4;
+    if (h >= '0' && h <= '9') {
+      code |= static_cast<uint32_t>(h - '0');
+    } else if (h >= 'a' && h <= 'f') {
+      code |= static_cast<uint32_t>(h - 'a' + 10);
+    } else if (h >= 'A' && h <= 'F') {
+      code |= static_cast<uint32_t>(h - 'A' + 10);
+    } else {
+      return false;
+    }
+  }
+  pos += 4;
+  out = code;
+  return true;
+}
+
+void AppendUtf8(uint32_t cp, std::string& out) {
+  if (cp <= 0x7F) {
+    out.push_back(static_cast<char>(cp));
+  } else if (cp <= 0x7FF) {
+    out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+    out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+  } else if (cp <= 0xFFFF) {
+    out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+    out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+    out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+  } else if (cp <= 0x10FFFF) {
+    out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+    out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+    out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+    out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+  } else {
+    AppendUtf8(0xFFFD, out);
+  }
+}
+
+bool StartsWithIgnoreCase(std::string_view s, std::string_view prefix) {
+  if (s.size() < prefix.size()) {
+    return false;
+  }
+  for (size_t i = 0; i < prefix.size(); ++i) {
+    if (ToLowerAscii(s[i]) != ToLowerAscii(prefix[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
 void AppendJsonEscapedString(std::string_view input, std::string& out) {
   out.push_back('"');
   for (unsigned char uc : input) {
@@ -142,19 +197,6 @@ class JsonScanner {
     return false;
   }
 
-  bool ParseHex4() {
-    if (pos_ + 4 > input_.size()) {
-      return false;
-    }
-    for (size_t i = 0; i < 4; ++i) {
-      if (!std::isxdigit(static_cast<unsigned char>(input_[pos_ + i]))) {
-        return false;
-      }
-    }
-    pos_ += 4;
-    return true;
-  }
-
   // Decodes basic escapes and validates JSON string syntax.
   bool ParseString(std::string& out) {
     if (!Consume('"')) {
@@ -199,26 +241,31 @@ class JsonScanner {
           out.push_back('\t');
           break;
         case 'u': {
-          if (!ParseHex4()) {
+          uint32_t code = 0;
+          if (!ParseHex4At(input_, pos_, code)) {
             return false;
           }
-          // Preserve ASCII-range \u00XX escapes cleanly; keep others as placeholder.
-          unsigned int code = 0;
-          for (size_t i = 0; i < 4; ++i) {
-            char h = input_[pos_ - 4 + i];
-            code <<= 4;
-            if (h >= '0' && h <= '9') {
-              code |= static_cast<unsigned int>(h - '0');
-            } else if (h >= 'a' && h <= 'f') {
-              code |= static_cast<unsigned int>(h - 'a' + 10);
+          if (code >= 0xD800 && code <= 0xDBFF) {
+            if (pos_ + 2 <= input_.size() && input_[pos_] == '\\' &&
+                input_[pos_ + 1] == 'u') {
+              size_t next_pos = pos_ + 2;
+              uint32_t low = 0;
+              if (ParseHex4At(input_, next_pos, low) && low >= 0xDC00 &&
+                  low <= 0xDFFF) {
+                pos_ = next_pos;
+                uint32_t cp =
+                    0x10000 + (((code - 0xD800) << 10) | (low - 0xDC00));
+                AppendUtf8(cp, out);
+              } else {
+                AppendUtf8(0xFFFD, out);
+              }
             } else {
-              code |= static_cast<unsigned int>(h - 'A' + 10);
+              AppendUtf8(0xFFFD, out);
             }
-          }
-          if (code < 0x80) {
-            out.push_back(static_cast<char>(code));
+          } else if (code >= 0xDC00 && code <= 0xDFFF) {
+            AppendUtf8(0xFFFD, out);
           } else {
-            out.push_back('?');
+            AppendUtf8(code, out);
           }
           break;
         }
@@ -602,7 +649,8 @@ bool CairnAuthFirewall::IsAuthOriginUrl(std::string_view url) {
   }
 
   // Unwrap nested wrapper schemes (e.g. blob:https://accounts.google.com/...).
-  if (rest.starts_with("blob:") || rest.starts_with("filesystem:")) {
+  if (StartsWithIgnoreCase(rest, "blob:") ||
+      StartsWithIgnoreCase(rest, "filesystem:")) {
     size_t colon = rest.find(':');
     rest = rest.substr(colon + 1);
   }
@@ -715,18 +763,25 @@ CairnAuthFirewall::Decision CairnAuthFirewall::EvaluateInbound(
     if (!inner.valid || !inner.has_method || inner.method.empty()) {
       return {Decision::Action::kMalformed, {}};
     }
-    if (IsUnconditionallyBlockedMethod(inner.method)) {
+    if (inner.method == "Target.sendMessageToTarget" ||
+        IsUnconditionallyBlockedMethod(inner.method)) {
       return {Decision::Action::kDeny, FormatDenial(env, env.session_id)};
     }
     if (IsOriginGatedMethod(inner.method)) {
       const std::optional<std::string>& sid =
           inner.session_id.has_value() ? inner.session_id
                                        : env.params_session_id;
+      std::optional<std::string> target_url;
       if (sid.has_value()) {
-        auto url = GetTargetUrlForSession(*sid);
-        if (!url.has_value() || IsAuthOriginUrl(*url)) {
-          return {Decision::Action::kDeny, FormatDenial(env, env.session_id)};
+        target_url = GetTargetUrlForSession(*sid);
+      } else if (env.params_target_id.has_value()) {
+        auto it = target_urls_.find(*env.params_target_id);
+        if (it != target_urls_.end()) {
+          target_url = it->second;
         }
+      }
+      if (!target_url.has_value() || IsAuthOriginUrl(*target_url)) {
+        return {Decision::Action::kDeny, FormatDenial(env, env.session_id)};
       }
     }
     return {Decision::Action::kAllow, {}};
