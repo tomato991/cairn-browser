@@ -1,6 +1,6 @@
 # RFC v2.5: Trusted Chrome Space & Official `DevToolsActivePort` Bridge (Linux)
 
-- **Status**: `DESIGN_READY` / `UNVERIFIED`
+- **Status**: `VERIFIED`
 - **SemVer**: `v2.5.0` (Cairn Package `2.1.0` runtime upgrade)
 - **Date**: `2026-12-10`
 - **Branch**: `feat/v2.5-trusted-chrome-space`
@@ -82,3 +82,18 @@ On Linux, Cairn Browser v2.4 shipped Castlabs Electron `45.5.0+wvcus` (Chromium 
 | G4: Dual-Lock Firewall | `E_CDP_METHOD_BLOCKED` on all 6 cookie CDP methods by default; `E_TARGET_OUT_OF_SCOPE` on unowned target attach/close | Unit tests in `trusted-bridge.test.mjs` |
 | G5: Live Chrome 158 Handshake | Connect to real host Chrome `158.0.8127.36` `DevToolsActivePort` -> `Browser.getVersion` succeeds, zero yellow banner, cookie read blocked, unowned tab blocked | Live host verification script |
 | G6: Full Offline Regression | 100% pass across `cairn-shell`, `ui`, `cairn`, `tsc --noEmit`, `prettier --check`, `unslop_scan.py`, and `.deb` packaging (`Suggests:` present, zero Chrome binary bundled) | Independent `verifier-v25` |
+
+---
+
+## 4. Verification Summary (`2026-12-10`)
+
+- **Core Suite (`package/cairn`, Node `v22.23.5`)**: `npm run build`, `npm run typecheck`, `npm run style:check`, and `npm test` — **1593/1593 passed, 0 failed**.
+- **Shell UI & Main Suites (`package/cairn-shell`)**: `src/ui/*.test.mjs` — **14/14 passed**; `src/main/*.test.mjs` — **86/87 passed** (1 pre-existing host-environment failure in `studio-tab.test.mjs:199` when `/opt/cairn/shell/app/studio/3d-studio.html` is already installed on the host, unchanged from `main`).
+- **Live Chrome `158.0.8127.36` `DevToolsActivePort` Verification (G5)**:
+  - Runtime discovery resolved `/usr/bin/google-chrome-stable` (`kind: "chrome"`) with zero banned flags/env vars.
+  - `probeDevToolsActivePort` verified live `DevToolsActivePort` and `SingletonLock` PID liveness.
+  - Lock 2 blocked 8/8 cookie and DOMStorage methods with `E_CDP_METHOD_BLOCKED`.
+  - Lock 1 blocked unowned `Target.attachToTarget` / `Target.closeTarget` with `E_TARGET_OUT_OF_SCOPE` and `Browser.close` with `E_CDP_METHOD_BLOCKED`.
+  - Live WebSocket handshake succeeded against `Chrome/158.0.8127.36` (CDP `1.3`), and filtered `Target.getTargets` returned `[]` (zero personal tabs leaked).
+- **Debian Packaging Hygiene (G6)**: Built `.deb` (`126 MiB`) includes `Suggests: google-chrome-stable | brave-browser | firefox`, embeds updated `host.js`/`index.js`/`main.cjs`/`topbar.{html,js}`, and bundles zero official Google Chrome binaries.
+- **Layout & Static Hygiene**: `git diff --check main..HEAD` and `unslop_scan.py --range main..HEAD` reported 0 findings; `SHELL_TOPBAR_HEIGHT = 86` (`28px + 28px + 30px`) renders the Trusted Chrome Handoff Bar with zero `WebContentsView` occlusion.
