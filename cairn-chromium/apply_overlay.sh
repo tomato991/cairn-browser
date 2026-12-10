@@ -75,18 +75,29 @@ can_apply_patch() {
 }
 
 if [[ "$MODE" == "revert" ]]; then
+  declare -a TO_REVERT=()
   for (( idx=${#PATCHES[@]}-1; idx>=0; idx-- )); do
     patch_file="${PATCHES[$idx]}"
     if is_patch_applied "$patch_file"; then
-      if [[ "$DRY_RUN" -eq 1 ]]; then
-        echo "[dry-run] would revert $(basename "$patch_file")"
-        patch -d "$TARGET_SRC" -p1 -R --dry-run --batch < "$patch_file"
-      else
-        echo "Reverting $(basename "$patch_file")"
-        patch -d "$TARGET_SRC" -p1 -R --force < "$patch_file"
-      fi
-    else
+      TO_REVERT+=("$patch_file")
+    elif can_apply_patch "$patch_file"; then
       echo "Patch already reverted: $(basename "$patch_file")"
+    else
+      echo "Refusing --revert: $(basename "$patch_file") is neither cleanly applied nor cleanly unapplied in $TARGET_SRC; keeping overlay sources intact." >&2
+      exit 1
+    fi
+  done
+
+  for patch_file in "${TO_REVERT[@]}"; do
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+      echo "[dry-run] would revert $(basename "$patch_file")"
+      patch -d "$TARGET_SRC" -p1 -R --force --dry-run < "$patch_file"
+    else
+      echo "Reverting $(basename "$patch_file")"
+      if ! patch -d "$TARGET_SRC" -p1 -R --force < "$patch_file"; then
+        echo "Failed to revert $(basename "$patch_file"); keeping overlay sources intact." >&2
+        exit 1
+      fi
     fi
   done
 

@@ -401,12 +401,6 @@ bool CairnAgentHost::Start() {
     return false;
   }
 
-  if (!observer_registered_) {
-    content::DevToolsAgentHost::AddObserver(this);
-    observer_registered_ = true;
-    SeedExistingTargets();
-  }
-
   io_thread_ = std::make_unique<base::Thread>("CairnCdpSocketIO");
   base::Thread::Options options;
   options.message_pump_type = base::MessagePumpType::IO;
@@ -414,6 +408,12 @@ bool CairnAgentHost::Start() {
     LOG(ERROR) << "Failed to start CairnCdpSocketIO thread";
     io_thread_.reset();
     return false;
+  }
+
+  if (!observer_registered_) {
+    content::DevToolsAgentHost::AddObserver(this);
+    observer_registered_ = true;
+    SeedExistingTargets();
   }
 
   socket_worker_ = std::make_unique<SocketWorker>(
@@ -465,6 +465,9 @@ void CairnAgentHost::DispatchProtocolMessage(
     content::DevToolsAgentHost* agent_host,
     base::span<const uint8_t> message) {
   DCHECK_CALLED_ON_VALID_SEQUENCE(ui_sequence_checker_);
+  if (agent_host != browser_agent_host_.get()) {
+    return;
+  }
   std::string_view payload(reinterpret_cast<const char*>(message.data()),
                            message.size());
   firewall_.ObserveOutbound(payload);
