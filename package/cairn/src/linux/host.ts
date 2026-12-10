@@ -11,6 +11,7 @@ import {
   unlink,
 } from "node:fs/promises";
 import {
+  basename,
   dirname,
   isAbsolute,
   join as joinPath,
@@ -22,7 +23,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import {
   decideAction,
   escalateForTaint,
@@ -1376,7 +1384,53 @@ export class LinuxHost {
         rawUrl && !rawUrl.startsWith("-") && isSafeWindowUrl(rawUrl)
           ? rawUrl
           : undefined;
-      const args = ["open", "--engine=chrome", ...(safeUrl ? [safeUrl] : [])];
+      const requestedMode =
+        data?.mode === "system-browser" || data?.mode === "cairn-chrome"
+          ? data.mode
+          : undefined;
+      const isAuthHandoff =
+        requestedMode === "system-browser" ||
+        (safeUrl !== undefined && isGoogleAuthRejectionUrl(safeUrl));
+      const targetUrl = isAuthHandoff
+        ? resolveExternalAuthUrlForHost(rawUrl)
+        : safeUrl;
+      if (isAuthHandoff && targetUrl) {
+        const systemBrowser = findUninstrumentedSystemBrowserForHost(
+          process.env,
+        );
+        if (systemBrowser) {
+          try {
+            const cleanEnv: NodeJS.ProcessEnv = { ...process.env };
+            delete cleanEnv.ELECTRON_RUN_AS_NODE;
+            delete cleanEnv.NODE_OPTIONS;
+            delete cleanEnv.CHROME_REMOTE_DEBUGGING_PORT;
+            delete cleanEnv.CAIRN_SHELL_SOCK;
+            delete cleanEnv.CAIRN_BOOT_URL;
+            delete cleanEnv.CAIRN_SHELL;
+            if (cleanEnv.GOOGLE_API_KEY === "no")
+              delete cleanEnv.GOOGLE_API_KEY;
+            if (cleanEnv.GOOGLE_DEFAULT_CLIENT_ID === "no") {
+              delete cleanEnv.GOOGLE_DEFAULT_CLIENT_ID;
+            }
+            if (cleanEnv.GOOGLE_DEFAULT_CLIENT_SECRET === "no") {
+              delete cleanEnv.GOOGLE_DEFAULT_CLIENT_SECRET;
+            }
+            const child = spawn(systemBrowser, [targetUrl], {
+              env: cleanEnv,
+              detached: true,
+              stdio: "ignore",
+            });
+            child.on("error", () => {});
+            child.unref();
+            return;
+          } catch {}
+        }
+      }
+      const args = [
+        "open",
+        "--engine=chrome",
+        ...(targetUrl ? [targetUrl] : []),
+      ];
       const spawnOpts = {
         env: { ...process.env, CAIRN_SHELL: "chrome" },
         detached: true,
@@ -8455,6 +8509,152 @@ export async function runLinuxHost(directory: string) {
     throw error;
   }
   void store.flush().catch(() => {});
+}
+
+const GOOGLE_SIGNIN_FALLBACK_URL = "https://accounts.google.com/ServiceLogin";
+const GOOGLE_REJECTED_PATH_RE = /^\/(?:v\d+\/)?signin\/rejected(?:\/|$)/i;
+const CAIRN_MANAGED_BIN_RE = /^(?:cairn(?:-.*)?|electron)$/i;
+const CAIRN_MANAGED_PATH_RE = /(?:^|\/)opt\/cairn(?:\/|$)/i;
+const LOOPBACK_AUTH_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+const HOST_SYSTEM_BROWSER_PATHS = [
+  "/opt/google/chrome/chrome",
+  "/usr/bin/google-chrome-stable",
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+  "/usr/bin/brave-browser",
+  "/usr/bin/firefox",
+];
+const HOST_SYSTEM_BROWSER_NAMES = [
+  "google-chrome-stable",
+  "google-chrome",
+  "chromium",
+  "chromium-browser",
+  "brave-browser",
+  "firefox",
+];
+
+function isGoogleAuthRejectionUrl(rawUrl: string): boolean {
+  if (!rawUrl || /[\r\n\0]/.test(rawUrl)) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return false;
+    }
+    if (parsed.hostname !== "accounts.google.com") return false;
+    return (
+      GOOGLE_REJECTED_PATH_RE.test(parsed.pathname) ||
+      parsed.searchParams.get("error") === "disallowed_useragent"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function resolveExternalAuthUrlForHost(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || /[\r\n\0]/.test(trimmed) || trimmed.startsWith("-")) {
+    return GOOGLE_SIGNIN_FALLBACK_URL;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return GOOGLE_SIGNIN_FALLBACK_URL;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return GOOGLE_SIGNIN_FALLBACK_URL;
+  }
+  if (
+    parsed.hostname === "accounts.google.com" &&
+    GOOGLE_REJECTED_PATH_RE.test(parsed.pathname)
+  ) {
+    const cont = parsed.searchParams.get("continue")?.trim() ?? "";
+    if (cont && !/[\r\n\0]/.test(cont) && !cont.startsWith("-")) {
+      try {
+        const contUrl = new URL(cont);
+        const isRejected =
+          contUrl.hostname === "accounts.google.com" &&
+          GOOGLE_REJECTED_PATH_RE.test(contUrl.pathname);
+        if (
+          !isRejected &&
+          (contUrl.protocol === "https:" ||
+            (contUrl.protocol === "http:" &&
+              LOOPBACK_AUTH_HOSTS.has(contUrl.hostname.toLowerCase())))
+        ) {
+          return contUrl.href;
+        }
+      } catch {}
+    }
+    return GOOGLE_SIGNIN_FALLBACK_URL;
+  }
+  return trimmed;
+}
+
+function isHostExecutable(filePath: string): boolean {
+  try {
+    if (!statSync(filePath).isFile()) return false;
+    accessSync(filePath, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isCairnManagedPathForHost(filePath: string): boolean {
+  const check = (value: string): boolean => {
+    const normalized = value.replace(/\\/g, "/");
+    return (
+      CAIRN_MANAGED_BIN_RE.test(basename(normalized)) ||
+      CAIRN_MANAGED_PATH_RE.test(normalized)
+    );
+  };
+  if (check(filePath)) return true;
+  try {
+    return check(realpathSync(filePath));
+  } catch {
+    return false;
+  }
+}
+
+function resolveHostBrowserCandidate(
+  candidate: string,
+  env: NodeJS.ProcessEnv,
+): string | undefined {
+  const trimmed = candidate.trim();
+  if (!trimmed) return undefined;
+  if (isAbsolute(trimmed) || trimmed.includes("/")) {
+    return isHostExecutable(trimmed) && !isCairnManagedPathForHost(trimmed)
+      ? trimmed
+      : undefined;
+  }
+  for (const dir of (env.PATH ?? "").split(":").filter(Boolean)) {
+    const full = joinPath(dir, trimmed);
+    if (isHostExecutable(full) && !isCairnManagedPathForHost(full)) {
+      return full;
+    }
+  }
+  return undefined;
+}
+
+function findUninstrumentedSystemBrowserForHost(
+  env: NodeJS.ProcessEnv,
+): string | undefined {
+  const override = env.CAIRN_SYSTEM_BROWSER_BIN?.trim();
+  if (override) {
+    const hit = resolveHostBrowserCandidate(override, env);
+    if (hit) return hit;
+  }
+  for (const fixedPath of HOST_SYSTEM_BROWSER_PATHS) {
+    if (isHostExecutable(fixedPath) && !isCairnManagedPathForHost(fixedPath)) {
+      return fixedPath;
+    }
+  }
+  for (const name of HOST_SYSTEM_BROWSER_NAMES) {
+    const hit = resolveHostBrowserCandidate(name, env);
+    if (hit) return hit;
+  }
+  return undefined;
 }
 
 if (

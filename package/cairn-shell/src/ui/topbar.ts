@@ -68,6 +68,9 @@ const navReloadBtn = byId<HTMLButtonElement>("nav-reload-btn");
 const omniboxChip = byId<HTMLSpanElement>("omnibox-chip");
 const omniboxChipLabel = byId<HTMLSpanElement>("omnibox-chip-label");
 const omniboxInput = byId<HTMLInputElement>("omnibox-input");
+const authHandoffChip = document.getElementById("auth-handoff-chip") as HTMLDivElement | null;
+const authHandoffBtn = document.getElementById("auth-handoff-btn") as HTMLButtonElement | null;
+const authHandoffDismiss = document.getElementById("auth-handoff-dismiss") as HTMLButtonElement | null;
 const zoomBadge = byId<HTMLButtonElement>("zoom-badge");
 const bookmarkBtn = byId<HTMLButtonElement>("bookmark-btn");
 const bookmarkStarPath = document.getElementById("bookmark-star-path");
@@ -197,7 +200,7 @@ omniboxChannel?.addEventListener("message", (ev) => {
 // Dirty-state cache prevents redundant DOM/SVG swaps on high-frequency state pushes.
 const prev = {
   theme: "", maximized: null as boolean | null, loading: null as boolean | null,
-  spaceKey: "", handoffKey: "", orbTheme: "", overlay: "", zoomPct: 100, bookmarked: null as boolean | null,
+  spaceKey: "", handoffKey: "", authHandoffKey: "", orbTheme: "", overlay: "", zoomPct: 100, bookmarked: null as boolean | null,
   cockpitOpen: null as boolean | null,
 };
 
@@ -423,6 +426,16 @@ function render(state: ShellState): void {
   const zoomPct = Math.round((activeTab?.zoomFactor ?? 1) * 100);
   if (prev.zoomPct !== zoomPct) { prev.zoomPct = zoomPct; zoomBadge.hidden = zoomPct === 100; if (zoomPct !== 100) zoomBadge.textContent = `${zoomPct}%`; }
 
+  const handoff = activeTab?.authHandoff && !activeTab.authHandoff.dismissed ? activeTab.authHandoff : null;
+  const authHandoffKey = handoff ? `${handoff.provider}|${handoff.handoffUrl}` : "";
+  if (prev.authHandoffKey !== authHandoffKey) {
+    prev.authHandoffKey = authHandoffKey;
+    if (authHandoffChip) authHandoffChip.hidden = !handoff;
+    if (handoff && authHandoffBtn) {
+      authHandoffBtn.title = `Sign-In Blocked (${handoff.provider}) — Open in System Browser`;
+    }
+  }
+
   const bookmarked = Boolean(activeTab?.bookmarked);
   if (prev.bookmarked !== bookmarked) {
     prev.bookmarked = bookmarked;
@@ -476,6 +489,23 @@ const CLICK_MAP: Record<string, (ev: MouseEvent) => void> = {
   "cairn-menu-btn": () => toggleOverlay("menu", cairnMenuBtn),
 };
 for (const [id, handler] of Object.entries(CLICK_MAP)) byId(id).addEventListener("click", handler);
+
+authHandoffBtn?.addEventListener("click", () => {
+  const activeTab = latestState ? findActiveTab(latestState) : undefined;
+  const handoff = activeTab?.authHandoff;
+  if (!handoff) return;
+  if (authHandoffChip) authHandoffChip.hidden = true;
+  prev.authHandoffKey = "";
+  const api = shellApi();
+  void api?.openInSystemChrome(handoff.handoffUrl, { mode: "system-browser" });
+  void api?.dismissAuthHandoff?.();
+});
+
+authHandoffDismiss?.addEventListener("click", () => {
+  if (authHandoffChip) authHandoffChip.hidden = true;
+  prev.authHandoffKey = "";
+  void shellApi()?.dismissAuthHandoff?.();
+});
 
 function scheduleOmniboxSuggestions(): void {
   omniboxEditing = true;

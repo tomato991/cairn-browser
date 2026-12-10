@@ -54,7 +54,17 @@ const MENU_SECTIONS: ReadonlyArray<ReadonlyArray<MenuEntry>> = [
   [
     { id: "menu-command-deck", label: "Agent-OS Command Deck", icon: "deck", onClick: () => closeAndRun(() => shellApi()?.openHome("overview")) },
     { id: "menu-devtools", label: "Developer Tools", shortcut: "F12", icon: "devtools", onClick: () => closeAndRun(() => shellApi()?.openDevTools()) },
-    { id: "menu-system-chrome", label: "Open in System Chrome", icon: "chrome", onClick: (s) => closeAndRun(() => shellApi()?.openInSystemChrome(activeTabOf(s)?.url)) },
+    {
+      id: "menu-system-chrome",
+      label: "Open in System Chrome",
+      icon: "chrome",
+      onClick: (s) => closeAndRun(() => {
+        const tab = activeTabOf(s);
+        return tab?.authHandoff
+          ? shellApi()?.openInSystemChrome(tab.authHandoff.handoffUrl, { mode: "system-browser" })
+          : shellApi()?.openInSystemChrome(tab?.url);
+      }),
+    },
     { id: "menu-about", label: "About Cairn", icon: "about", onClick: () => void shellApi()?.openOverlay("about") },
   ],
 ];

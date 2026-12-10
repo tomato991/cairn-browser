@@ -1118,6 +1118,10 @@ export const TOOLS: McpTool[] = [
           type: "string",
           description: "Optional path to skills-policy.json lockfile.",
         },
+        backendsPath: {
+          type: "string",
+          description: "Optional path to plugins/backends.json registry.",
+        },
         layer: {
           type: "string",
           enum: [
@@ -1146,6 +1150,12 @@ export const TOOLS: McpTool[] = [
           type: "array",
           items: { type: "string" },
           description: "Explicit skill names to include for resolve.",
+        },
+        includeSkills: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Alias of skills for explicit skill inclusion during resolve.",
         },
         maxTokens: {
           type: "integer",
@@ -1210,11 +1220,168 @@ export const TOOLS: McpTool[] = [
           type: "string",
           description: "Optional path to skills-policy.json lockfile.",
         },
+        backendsPath: {
+          type: "string",
+          description: "Optional path to plugins/backends.json registry.",
+        },
       },
       required: ["action", "name"],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: "supply_chain_audit",
+    description:
+      "Run fail-closed static security, license-isolation, and lockfile integrity audits across Cairn plugins, skills, and external backends offline.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        pluginsDirs: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional plugin directories to audit.",
+        },
+        skillsDirs: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional skill root directories to audit.",
+        },
+        backendsPath: {
+          type: "string",
+          description: "Optional path to plugins/backends.json registry.",
+        },
+        lockfilePath: {
+          type: "string",
+          description: "Optional path to cairn-supply-chain.lock.json.",
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+  },
+  {
+    name: "supply_chain_check_updates",
+    description:
+      "Check lockfile and backend registry targets for upstream updates, upstream repository renames, and externally-managed upgrade hints.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        lockfilePath: {
+          type: "string",
+          description: "Optional path to cairn-supply-chain.lock.json.",
+        },
+        backendsPath: {
+          type: "string",
+          description: "Optional path to plugins/backends.json registry.",
+        },
+        offline: {
+          type: "boolean",
+          description: "Skip network requests and evaluate local state only.",
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+  },
+  {
+    name: "supply_chain_apply_update",
+    description:
+      "Apply a staged verified update or roll back a managed Cairn plugin, skill, or user-scoped backend using atomic XDG overlays.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: ["update", "rollback"],
+          description: "Supply-chain mutation action.",
+        },
+        id: {
+          type: "string",
+          minLength: 1,
+          description: "Target plugin, skill, or backend identifier.",
+        },
+        all: {
+          type: "boolean",
+          description: "Apply to all targets when action is update.",
+        },
+        policy: {
+          type: "string",
+          enum: [
+            "manual",
+            "audit-only",
+            "auto-patch-safe",
+            "auto-all-verified",
+          ],
+          description: "Override update policy tier for this run.",
+        },
+        approveRename: {
+          type: "boolean",
+          description: "Approve verified upstream repository renames.",
+        },
+        dryRun: {
+          type: "boolean",
+          description: "Preview update plan without modifying disk state.",
+        },
+        targetDir: {
+          type: "string",
+          description: "Optional XDG overlay target directory.",
+        },
+        lockfilePath: {
+          type: "string",
+          description: "Optional path to cairn-supply-chain.lock.json.",
+        },
+        backendsPath: {
+          type: "string",
+          description: "Optional path to plugins/backends.json registry.",
+        },
+        rollbackRoot: {
+          type: "string",
+          description: "Optional rollback snapshot directory root.",
+        },
+        offline: {
+          type: "boolean",
+          description: "Skip network requests during update check.",
+        },
+      },
+      required: ["action"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: "supply_chain_doctor",
+    description:
+      "Run unified supply-chain diagnostics across lockfile integrity, plugins, skills, and external backends (including sculta and forma alias) offline.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        pluginsDirs: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional plugin directories to inspect.",
+        },
+        skillsDirs: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional skill root directories to inspect.",
+        },
+        backendsPath: {
+          type: "string",
+          description: "Optional path to plugins/backends.json registry.",
+        },
+        lockfilePath: {
+          type: "string",
+          description: "Optional path to cairn-supply-chain.lock.json.",
+        },
+        rollbackRoot: {
+          type: "string",
+          description: "Optional rollback snapshot directory root.",
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
   },
 ];
 
@@ -1260,16 +1427,20 @@ export function assertSafeToolSurface(tools: McpTool[] = TOOLS): void {
     throw new Error(`unsafe MCP tool surface:\n${errors.join("\n")}`);
 }
 
+export function isMcpReadOnly(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.EGO_MCP_READONLY === "1" || env.CAIRN_MCP_READONLY === "1";
+}
+
 export function selectTools(env: NodeJS.ProcessEnv = process.env): McpTool[] {
   assertSafeToolSurface();
-  const allow = String(env.EGO_MCP_TOOLS ?? "")
+  const allow = String(env.EGO_MCP_TOOLS ?? env.CAIRN_MCP_TOOLS ?? "")
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);
+  const readonly = isMcpReadOnly(env);
   return TOOLS.filter((tool) => {
     if (allow.length && !allow.includes(tool.name)) return false;
-    if (env.EGO_MCP_READONLY === "1" && !tool.annotations.readOnlyHint)
-      return false;
+    if (readonly && !tool.annotations.readOnlyHint) return false;
     return true;
   });
 }

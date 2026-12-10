@@ -724,17 +724,24 @@ metadata:
   }
 });
 
-test("MCP tool surface includes 20 tools (10 read-only), closed schemas, and passes FORBIDDEN_SURFACE", () => {
-  assert.equal(TOOLS.length, 20);
+test("MCP tool surface includes 24 tools (13 read-only), closed schemas, and passes FORBIDDEN_SURFACE", () => {
+  assert.equal(TOOLS.length, 24);
   assert.doesNotThrow(() => assertSafeToolSurface());
   for (const tool of TOOLS) {
     assert.equal(tool.inputSchema.additionalProperties, false, tool.name);
   }
   const readonly = selectTools({ EGO_MCP_READONLY: "1" });
-  assert.equal(readonly.length, 10);
+  assert.equal(readonly.length, 13);
   assert.ok(readonly.some((t) => t.name === "skills_inspect"));
+  assert.ok(readonly.some((t) => t.name === "supply_chain_audit"));
+  assert.ok(readonly.some((t) => t.name === "supply_chain_check_updates"));
+  assert.ok(readonly.some((t) => t.name === "supply_chain_doctor"));
   assert.equal(
     readonly.some((t) => t.name === "skills_policy"),
+    false,
+  );
+  assert.equal(
+    readonly.some((t) => t.name === "supply_chain_apply_update"),
     false,
   );
 });

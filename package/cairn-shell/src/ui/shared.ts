@@ -6,10 +6,19 @@ export interface AnchorRect { x: number; y: number; width: number; height: numbe
 export interface BookmarkItem { url: string; title: string; createdAt: number; }
 export interface HistoryItem { url: string; title: string; visitedAt: number; }
 
+export interface AuthHandoffState {
+  reason: string;
+  provider: string;
+  blockedUrl: string;
+  handoffUrl: string;
+  dismissed: boolean;
+}
+
 export interface TabSummary {
   tabId: string; targetId?: string; spaceId: string; title: string; url: string; favicon?: string;
   loading: boolean; canGoBack: boolean; canGoForward: boolean; audible: boolean; muted: boolean;
   active: boolean; bookmarked: boolean; zoomFactor: number;
+  authHandoff?: AuthHandoffState | null;
 }
 export interface SpaceSummary {
   spaceId: string; name: string; isolation: "shared" | "ephemeral" | "profile";
@@ -56,7 +65,8 @@ export interface CairnShellAPI {
   printPage(): Promise<unknown>;
   openDevTools(): Promise<unknown>;
   toggleHandOff(): Promise<unknown>;
-  openInSystemChrome(url?: string): Promise<unknown>;
+  dismissAuthHandoff?(): Promise<unknown>;
+  openInSystemChrome(url?: string, opts?: { mode?: "system-browser" | "cairn-chrome" }): Promise<unknown>;
   toggleBookmark(): Promise<unknown>;
   getBookmarks(): Promise<BookmarkItem[]>;
   removeBookmark(url: string): Promise<unknown>;

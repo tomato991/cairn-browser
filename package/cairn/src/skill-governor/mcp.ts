@@ -1,3 +1,4 @@
+import { isMcpReadOnly } from "../mcp/tools.js";
 import { compileSkillBundle } from "./compiler.js";
 import { auditSkills } from "./detector.js";
 import { VALID_SKILL_LAYERS } from "./frontmatter.js";
@@ -80,6 +81,12 @@ export async function handleSkillsMcp(
           sha256: r.sha256,
           estTokens: r.estTokens,
           dirPath: r.dirPath,
+          securityVerdict: r.securityVerdict ?? "PASS",
+          securityBlocked: Boolean(r.securityBlocked),
+          securityFindingsCount: r.securityFindings?.length ?? 0,
+          ...(r.requiresBackends
+            ? { requiresBackends: r.requiresBackends }
+            : {}),
         }));
       return okJson({
         schemaVersion: 1,
@@ -95,11 +102,15 @@ export async function handleSkillsMcp(
       Number.isFinite(args.overlapThreshold)
         ? args.overlapThreshold
         : undefined;
+    const backendsPath =
+      typeof args.backendsPath === "string" ? args.backendsPath : undefined;
 
     if (action === "audit") {
       const { report } = await auditSkills(records, policy, {
         scannedRoots,
         overlapThreshold,
+        backendsPath,
+        env,
       });
       return okJson(report);
     }
@@ -120,10 +131,13 @@ export async function handleSkillsMcp(
           query: typeof args.query === "string" ? args.query : undefined,
           domains: asStringArray(args.domains),
           skills: asStringArray(args.skills),
+          includeSkills: asStringArray(args.includeSkills),
           maxTokens,
           maxTier,
+          backendsPath,
+          env,
         },
-        { overlapThreshold },
+        { overlapThreshold, backendsPath, env },
       );
       return okJson(bundle);
     }
@@ -134,10 +148,10 @@ export async function handleSkillsMcp(
     );
   }
 
-  if (env.EGO_MCP_READONLY === "1") {
+  if (isMcpReadOnly(env)) {
     return errResult(
       "EGO_POLICY_DENIED",
-      "skills_policy is unavailable when EGO_MCP_READONLY=1",
+      "skills_policy is unavailable when readonly mode is active (CAIRN_MCP_READONLY=1 / EGO_MCP_READONLY=1)",
     );
   }
 

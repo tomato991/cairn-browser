@@ -12,10 +12,19 @@ export interface FindState { active: boolean; text: string; activeMatchOrdinal: 
 export interface BookmarkItem { url: string; title: string; createdAt: number; }
 export interface HistoryItem { url: string; title: string; visitedAt: number; }
 
+export interface AuthHandoffState {
+  reason: string;
+  provider: string;
+  blockedUrl: string;
+  handoffUrl: string;
+  dismissed: boolean;
+}
+
 export interface TabSummary {
   tabId: string; targetId?: string; spaceId: string; windowId: number; title: string; url: string; favicon?: string;
   loading: boolean; canGoBack: boolean; canGoForward: boolean; audible: boolean; muted: boolean;
   active: boolean; bookmarked: boolean; zoomFactor: number;
+  authHandoff?: AuthHandoffState | null;
 }
 export interface SpaceSummary {
   spaceId: string; name: string; isolation: IsolationMode; status: SpaceStatus; reason?: string; tabCount: number;
@@ -111,6 +120,23 @@ export function sanitizeUserAgent(userAgent: string, chromeVersion: string): str
   if (/\bChrome\/\S+/i.test(stripped)) return stripped.replace(/\bChrome\/\S+/i, `Chrome/${cleanChrome}`);
   if (/\bSafari\/\S+/i.test(stripped)) return stripped.replace(/(\bSafari\/\S+)/i, `Chrome/${cleanChrome} $1`);
   return `${stripped} Chrome/${cleanChrome} Safari/537.36`;
+}
+
+/** Build a standard Accept-Language header value preserving the user's locale. */
+export function resolveAcceptLanguages(locale?: string): string {
+  const raw = (locale ?? "").trim().split(".", 1)[0].replace(/_/g, "-");
+  if (!raw || /^(?:c|posix)$/i.test(raw)) return "en-US,en;q=0.9";
+  if (!/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(raw)) return "en-US,en;q=0.9";
+  const parts = raw.split("-");
+  const lang = parts[0].toLowerCase();
+  const normalized = parts.length > 1
+    ? `${lang}-${parts.slice(1).map((p) => (p.length === 2 ? p.toUpperCase() : p)).join("-")}`
+    : lang;
+  if (normalized === "en-US" || normalized === "en") return "en-US,en;q=0.9";
+  if (parts.length > 1) {
+    return lang === "en" ? `${normalized},en;q=0.9` : `${normalized},${lang};q=0.9,en-US;q=0.8,en;q=0.7`;
+  }
+  return `${normalized},en-US;q=0.9,en;q=0.8`;
 }
 
 export const sanitizePartitionSegment = (value: string): string =>

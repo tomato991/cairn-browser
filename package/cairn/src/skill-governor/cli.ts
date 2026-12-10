@@ -34,8 +34,8 @@ const VALID_TIERS = new Set<DisclosureTier>([
 
 export const SKILLS_USAGE = `Usage:
   cairn skills list [--root <dir>]... [--policy <path>] [--layer <L0_runtime|L1_platform|L2_orchestration|L3_domain|L4_project>] [--include-inactive] [--json]
-  cairn skills audit [--root <dir>]... [--policy <path>] [--overlap-threshold <0.1..1.0>] [--fail-on-warn] [--json]
-  cairn skills resolve [--root <dir>]... [--policy <path>] [--query <text>] [--domain <d>]... [--skill <name>]... [--max-tokens <n>] [--max-tier <T0_index|T1_contract|T2_full>] [--json]
+  cairn skills audit [--root <dir>]... [--policy <path>] [--backends <path>] [--overlap-threshold <0.1..1.0>] [--fail-on-warn] [--json]
+  cairn skills resolve [--root <dir>]... [--policy <path>] [--backends <path>] [--query <text>] [--domain <d>]... [--skill <name>]... [--max-tokens <n>] [--max-tier <T0_index|T1_contract|T2_full>] [--json]
   cairn skills pin <name> [--version <v>] [--sha256 <hash>] [--source <originOrPath>] [--reason <text>] [--policy <path>] [--json]
   cairn skills unpin <name> [--policy <path>] [--json]
   cairn skills disable <name> [--reason <text>] [--policy <path>] [--json]
@@ -193,6 +193,10 @@ export async function runSkillsCli(
         sha256: r.sha256,
         estTokens: r.estTokens,
         dirPath: r.dirPath,
+        securityVerdict: r.securityVerdict ?? "PASS",
+        securityBlocked: Boolean(r.securityBlocked),
+        securityFindingsCount: r.securityFindings?.length ?? 0,
+        ...(r.requiresBackends ? { requiresBackends: r.requiresBackends } : {}),
       }));
 
     if (booleans.has("--json")) {
@@ -212,9 +216,12 @@ export async function runSkillsCli(
       );
     } else {
       for (const item of items) {
+        const secLabel = item.securityBlocked
+          ? `, security=${item.securityVerdict}`
+          : "";
         write(
           stdout,
-          `${item.name} [${item.layer}] v${item.version} (${item.origin}, ${item.status}, ~${item.estTokens} tok)\n`,
+          `${item.name} [${item.layer}] v${item.version} (${item.origin}, ${item.status}${secLabel}, ~${item.estTokens} tok)\n`,
         );
       }
       if (items.length === 0) {
@@ -227,7 +234,13 @@ export async function runSkillsCli(
   if (sub === "audit") {
     const res = parseFlags(
       rest,
-      new Set(["--policy", "--policy-path", "--overlap-threshold"]),
+      new Set([
+        "--policy",
+        "--policy-path",
+        "--backends",
+        "--backends-path",
+        "--overlap-threshold",
+      ]),
       new Set(["--root"]),
       new Set(["--fail-on-warn", "--json", "--help"]),
     );
@@ -269,12 +282,16 @@ export async function runSkillsCli(
     }
 
     const policyPath = single.get("--policy") ?? single.get("--policy-path");
+    const backendsPath =
+      single.get("--backends") ?? single.get("--backends-path");
     const roots = multi.get("--root");
     const { scannedRoots, records } = await scanSkills({ roots, cwd, env });
     const { policy } = await loadPolicy(policyPath, env);
     const { report } = await auditSkills(records, policy, {
       scannedRoots,
       overlapThreshold,
+      backendsPath,
+      env,
     });
 
     if (booleans.has("--json")) {
@@ -305,6 +322,8 @@ export async function runSkillsCli(
       new Set([
         "--policy",
         "--policy-path",
+        "--backends",
+        "--backends-path",
         "--query",
         "--max-tokens",
         "--max-tier",
@@ -372,6 +391,8 @@ export async function runSkillsCli(
     }
 
     const policyPath = single.get("--policy") ?? single.get("--policy-path");
+    const backendsPath =
+      single.get("--backends") ?? single.get("--backends-path");
     const roots = multi.get("--root");
     const { records } = await scanSkills({ roots, cwd, env });
     const { policy } = await loadPolicy(policyPath, env);
@@ -384,8 +405,10 @@ export async function runSkillsCli(
         skills: splitMulti(multi.get("--skill")),
         maxTokens,
         maxTier,
+        backendsPath,
+        env,
       },
-      { overlapThreshold },
+      { overlapThreshold, backendsPath, env },
     );
 
     if (booleans.has("--json")) {
@@ -395,6 +418,18 @@ export async function runSkillsCli(
         stdout,
         `Resolved ${bundle.selected.length} skills (${bundle.budget.usedTokens}/${bundle.budget.maxTokens} tokens, sha=${bundle.bundleSha256.slice(0, 12)})\n`,
       );
+      for (const blocked of bundle.blockedBySecurity) {
+        write(
+          stderr,
+          `[SECURITY GATE] Blocked "${blocked.name}" (${blocked.reason}): ${blocked.findingsSummary.join("; ")}\n`,
+        );
+      }
+      for (const warn of bundle.missingBackends) {
+        write(
+          stderr,
+          `[BACKEND WARNING] Skill "${warn.skill}" requires "${warn.requested}" -> "${warn.resolvedBackend}" (unavailable)\n`,
+        );
+      }
       for (const item of bundle.selected) {
         write(
           stdout,

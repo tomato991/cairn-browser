@@ -1,3 +1,8 @@
+import type {
+  SecurityFinding,
+  SupplyChainVerdict,
+} from "../supply-chain/types.js";
+
 export type SkillLayer =
   | "L0_runtime"
   | "L1_platform"
@@ -22,6 +27,7 @@ export interface SkillGovernanceMeta {
   composesWith: string[];
   exclusiveGroup?: string;
   license?: string;
+  requiresBackends?: string[];
 }
 
 export interface SkillReferenceEntry {
@@ -46,6 +52,10 @@ export interface SkillRecord {
   estTokens: number;
   parseErrors: string[];
   brokenReferences: string[];
+  requiresBackends?: string[];
+  securityVerdict?: SupplyChainVerdict;
+  securityFindings?: SecurityFinding[];
+  securityBlocked?: boolean;
 }
 
 export interface PolicyPinEntry {
@@ -78,7 +88,10 @@ export type AuditCode =
   | "PIN_DRIFT"
   | "ORPHAN_POLICY_ENTRY"
   | "SCHEMA_INVALID"
-  | "BROKEN_REFERENCE";
+  | "BROKEN_REFERENCE"
+  | "SUPPLY_CHAIN_BLOCKED"
+  | "SUPPLY_CHAIN_QUARANTINED"
+  | "MISSING_REQUIRED_BACKEND";
 
 export type AuditSeverity = "error" | "warn" | "info";
 
@@ -111,8 +124,11 @@ export interface ResolveRequest {
   query?: string;
   domains?: string[];
   skills?: string[];
+  includeSkills?: string[];
   maxTokens?: number;
   maxTier?: DisclosureTier;
+  backendsPath?: string;
+  env?: NodeJS.ProcessEnv;
 }
 
 export interface ResolvedSkillItem {
@@ -125,6 +141,10 @@ export interface ResolvedSkillItem {
   estTokens: number;
   includedReferences: string[];
   content: string;
+  securityVerdict?: SupplyChainVerdict;
+  requiresBackends?: string[];
+  resolvedBackends?: string[];
+  missingBackends?: string[];
 }
 
 export type OmittedReason =
@@ -132,12 +152,41 @@ export type OmittedReason =
   | "disabled"
   | "superseded"
   | "conflict_excluded"
-  | "unmatched";
+  | "unmatched"
+  | "supply_chain_blocked"
+  | "supply_chain_quarantined"
+  | "backend_unavailable";
 
 export interface OmittedSkillItem {
   name: string;
   layer: SkillLayer;
   reason: OmittedReason;
+  detail?: string;
+  findingsSummary?: string[];
+}
+
+export interface BlockedBySecurityItem {
+  name: string;
+  layer: SkillLayer;
+  verdict: SupplyChainVerdict;
+  reason: string;
+  findingsSummary: string[];
+  findings: SecurityFinding[];
+}
+
+export interface DroppedSkillItem {
+  name: string;
+  layer: SkillLayer;
+  reason: string;
+  findingsSummary?: string[];
+}
+
+export interface MissingBackendWarning {
+  skill: string;
+  requested: string;
+  resolvedBackend: string;
+  available: boolean;
+  reason?: string;
 }
 
 export interface ResolveBundle {
@@ -150,6 +199,9 @@ export interface ResolveBundle {
   };
   selected: ResolvedSkillItem[];
   omitted: OmittedSkillItem[];
+  blockedBySecurity: BlockedBySecurityItem[];
+  dropped: DroppedSkillItem[];
+  missingBackends: MissingBackendWarning[];
   activeConflicts: AuditFinding[];
   bundleSha256: string;
 }

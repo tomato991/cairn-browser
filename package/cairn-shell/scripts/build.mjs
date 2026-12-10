@@ -79,7 +79,7 @@ export async function buildShell() {
     }),
   ]);
 
-  const pureModules = ["types.ts", "persistence.ts", "downloads-bridge.ts", "control-server.ts", "tray.ts", "cockpit-bridge.ts", "security.ts"];
+  const pureModules = ["types.ts", "persistence.ts", "downloads-bridge.ts", "control-server.ts", "tray.ts", "cockpit-bridge.ts", "security.ts", "auth-handoff.ts"];
   const distLibDir = join(distDir, "lib");
   await mkdir(distLibDir, { recursive: true });
   await Promise.all(
