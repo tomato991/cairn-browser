@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -34,7 +34,7 @@ const pkgRoot = dirname(dirname(testDir));
 const tempDirs = [];
 
 async function loadEsbuild() {
-  for (const p of [
+  const candidates = [
     resolve(
       pkgRoot,
       "..",
@@ -45,7 +45,19 @@ async function loadEsbuild() {
       "main.js",
     ),
     resolve(pkgRoot, "node_modules", "esbuild", "lib", "main.js"),
-  ]) {
+  ];
+  try {
+    const gitCommon = execFileSync("git", ["-C", testDir, "rev-parse", "--git-common-dir"], {
+      encoding: "utf8",
+    }).trim();
+    if (gitCommon) {
+      const commonRoot = resolve(testDir, gitCommon, "..");
+      candidates.push(join(commonRoot, "package", "cairn", "node_modules", "esbuild", "lib", "main.js"));
+    }
+  } catch {
+    // Ignore when not in a git repository/worktree.
+  }
+  for (const p of candidates) {
     if (existsSync(p)) return await import(pathToFileURL(p).href);
   }
   return await import("esbuild");
@@ -350,6 +362,7 @@ test("TabViewManager detects Google sign-in rejection, emits event, dismisses, a
     ]);
 
   const persistence = new ShellPersistence(join(dir, "state"));
+  await persistence.setTrustedGoogleAutoRoute(false);
   const downloads = { attachToSession() {}, list: () => [] };
   const events = [];
   let stateEmits = 0;
@@ -656,6 +669,23 @@ test("isTrustedGoogleRouteUrl enforces exact allowlisted HTTPS hosts with zero f
     "https://sheets.google.com/",
     "https://slides.google.com/",
     "https://calendar.google.com/calendar/r",
+    "https://console.cloud.google.com/apis/credentials",
+    "https://cloud.google.com/",
+    "https://colab.research.google.com/drive/123",
+    "https://notebooklm.google.com/",
+    "https://labs.google/",
+    "https://console.firebase.google.com/",
+    "https://firebase.google.com/",
+    "https://meet.google.com/",
+    "https://photos.google.com/",
+    "https://play.google.com/",
+    "https://admin.google.com/",
+    "https://workspace.google.com/",
+    "https://chat.google.com/",
+    "https://keep.google.com/",
+    "https://contacts.google.com/",
+    "https://developers.google.com/",
+    "https://stitch.google.com/loop/waitlist",
   ]) {
     assert.equal(isTrustedGoogleRouteUrl(allowed), true, `Expected allow: ${allowed}`);
   }
@@ -809,13 +839,15 @@ test("TabViewManager pre-navigation router intercepts top-level allowlisted Goog
   const tab = tm.openTab("https://www.google.com/search?q=cairn");
   const wc = tab.view.webContents;
 
-  // Opt-in disabled by default: top-level will-navigate is NOT prevented
+  // Enabled by default out-of-the-box; explicit opt-out disables pre-navigation interception
+  assert.equal(persistence.getTrustedGoogleAutoRoute(), true);
+  await persistence.setTrustedGoogleAutoRoute(false);
   let prevented = false;
   wc.emit("will-navigate", { preventDefault() { prevented = true; }, isMainFrame: true }, "https://gemini.google.com/app", false, true);
   assert.equal(prevented, false);
   assert.equal(launchedUrls.length, 0);
 
-  // Enable opt-in
+  // Re-enable opt-in
   await persistence.setTrustedGoogleAutoRoute(true);
 
   // Subframe will-navigate & will-redirect must NEVER be intercepted
@@ -895,8 +927,10 @@ test("TabViewManager preserves routed/no_browser across did-navigate-in-page, au
             loadedUrls: [],
             mainFrame: { id: "main-frame" },
             destroyed: false,
+            reloadCalls: 0,
             isDestroyed() { return this.destroyed; },
             loadURL(u) { this.currentUrl = u; this.loadedUrls.push(u); return Promise.resolve(); },
+            reload() { this.reloadCalls += 1; },
             focus() {},
             setAudioMuted() {},
             setZoomFactor() {},
@@ -999,7 +1033,8 @@ test("TabViewManager preserves routed/no_browser across did-navigate-in-page, au
     },
   });
 
-  // 1. did-navigate-in-page must NOT overwrite routed/no_browser back to rejected
+  // 1. did-navigate-in-page must NOT overwrite routed/no_browser back to rejected (manual opt-out mode)
+  await persistence.setTrustedGoogleAutoRoute(false);
   const tab = tm.openTab("https://accounts.google.com/v3/signin/rejected?continue=https%3A%2F%2Fgemini.google.com%2Fapp");
   const rejectedUrl = "https://accounts.google.com/v3/signin/rejected?continue=https%3A%2F%2Fgemini.google.com%2Fapp";
   tab.view.webContents.currentUrl = rejectedUrl;
@@ -1083,6 +1118,65 @@ test("TabViewManager preserves routed/no_browser across did-navigate-in-page, au
   });
   tm.openHome(undefined, directTab.windowId);
   assert.equal(tm.getTabsSummary().find((t) => t.tabId === directTab.tabId)?.authHandoff ?? null, null);
+
+  // 5. did-navigate / did-navigate-in-page to /v3/signin/rejected auto-routes once (deduped), and reload() force-routes instead of reloading Electron
+  const navTab = tm.openTab("https://example.com");
+  launchedCalls.length = 0;
+  const rejectedCloudUrl = "https://accounts.google.com/v3/signin/rejected?continue=https%3A%2F%2Fconsole.cloud.google.com%2Fapis%2Fcredentials";
+  navTab.view.webContents.currentUrl = rejectedCloudUrl;
+  navTab.view.webContents.emit("did-navigate", {}, rejectedCloudUrl);
+  assert.deepEqual(launchedCalls.map((c) => c.url), ["https://console.cloud.google.com/apis/credentials"]);
+  assert.equal(tm.getTabsSummary().find((t) => t.tabId === navTab.tabId)?.authHandoff?.mode, "routed");
+
+  // Repeated did-navigate & SPA did-navigate-in-page must deduplicate without launching a second window
+  navTab.view.webContents.emit("did-navigate", {}, rejectedCloudUrl);
+  const strippedCloudUrl = "https://accounts.google.com/v3/signin/rejected";
+  navTab.view.webContents.currentUrl = strippedCloudUrl;
+  navTab.view.webContents.emit("did-navigate-in-page", {}, strippedCloudUrl);
+  assert.equal(launchedCalls.length, 1);
+
+  // User pressing Reload on the rejected tab force-launches Trusted Chrome (preserving continue target) and skips wc.reload()
+  const reloadsBefore = navTab.view.webContents.reloadCalls;
+  tm.reload(navTab.windowId);
+  assert.equal(navTab.view.webContents.reloadCalls, reloadsBefore);
+  assert.deepEqual(launchedCalls.map((c) => c.url), [
+    "https://console.cloud.google.com/apis/credentials",
+    "https://console.cloud.google.com/apis/credentials",
+  ]);
+
+  // Reloading a tab that was auto-routed via openTab/navigate (url is home.html, forceSyncOmnibox: true) relaunches Trusted Chrome instead of reloading home.html
+  launchedCalls.length = 0;
+  const autoRoutedHomeTab = tm.openTab("https://gemini.google.com/app");
+  assert.equal(autoRoutedHomeTab.url, "file:///opt/cairn/home.html");
+  assert.equal(launchedCalls.length, 1);
+  tm.reload(autoRoutedHomeTab.windowId);
+  assert.equal(autoRoutedHomeTab.view.webContents.reloadCalls, 0);
+  assert.deepEqual(launchedCalls.map((c) => c.url), [
+    "https://gemini.google.com/app",
+    "https://gemini.google.com/app",
+  ]);
+
+  // Reloading a non-Google tab still calls wc.reload() normally
+  const plainTab = tm.openTab("https://example.org");
+  tm.reload(plainTab.windowId);
+  assert.equal(plainTab.view.webContents.reloadCalls, 1);
+
+  // In-page SPA navigation to /v3/signin/rejected when starting from a passive state immediately auto-routes
+  const spaTab = tm.openTab("https://example.org/login");
+  launchedCalls.length = 0;
+  spaTab.view.webContents.currentUrl = rejectedCloudUrl;
+  spaTab.view.webContents.emit("did-navigate-in-page", {}, rejectedCloudUrl);
+  assert.deepEqual(launchedCalls.map((c) => c.url), ["https://console.cloud.google.com/apis/credentials"]);
+  assert.equal(tm.getTabsSummary().find((t) => t.tabId === spaTab.tabId)?.authHandoff?.mode, "routed");
+
+  // SPA replaceState after async spawn_failed (EACCES) must NOT double-spawn or clobber handoffUrl
+  launchedCalls[0].opts.onError(Object.assign(new Error("EACCES"), { code: "EACCES" }));
+  assert.equal(tm.getTabsSummary().find((t) => t.tabId === spaTab.tabId)?.authHandoff?.reason, "spawn_failed");
+  spaTab.view.webContents.currentUrl = strippedCloudUrl;
+  spaTab.view.webContents.emit("did-navigate-in-page", {}, strippedCloudUrl);
+  assert.equal(launchedCalls.length, 1);
+  assert.equal(tm.getTabsSummary().find((t) => t.tabId === spaTab.tabId)?.authHandoff?.handoffUrl, "https://console.cloud.google.com/apis/credentials");
+  assert.equal(tm.getTabsSummary().find((t) => t.tabId === spaTab.tabId)?.authHandoff?.reason, "spawn_failed");
 
   await persistence.flush();
 });
@@ -1333,6 +1427,40 @@ test("shell-app cairn:openInSystemChrome routes gemini.google.com to Trusted Chr
       assert.equal(t1?.authHandoff?.mode, "rejected");
       assert.equal(t1?.authHandoff?.reason, "spawn_failed");
       assert.equal(t2?.authHandoff ?? null, null);
+
+      // Default trustedGoogleAutoRoute is true; toggling false -> true on a rejected active tab immediately launches Trusted Chrome
+      assert.equal(afterEacces.trustedGoogleAutoRoute, true);
+      const setAutoRoute = log.ipcHandlers.get("cairn:set-trusted-google-auto-route");
+      assert.deepEqual(await setAutoRoute(ipcEvent, { enabled: false }), { trustedGoogleAutoRoute: false });
+      const { tabId: rejectedTabId } = await newTab(ipcEvent, {
+        url: "https://accounts.google.com/v3/signin/rejected?continue=https%3A%2F%2Fconsole.cloud.google.com%2Fapis%2Fcredentials",
+      });
+      const spawnsBeforeEnable = log.spawns.length;
+      assert.deepEqual(await setAutoRoute(ipcEvent, { enabled: true }), { trustedGoogleAutoRoute: true });
+      assert.equal(log.spawns.length, spawnsBeforeEnable + 1);
+      const latestSpawn = log.spawns[log.spawns.length - 1];
+      assert.equal(latestSpawn.bin, ${JSON.stringify(fakeChromeBin)});
+      assert.equal(latestSpawn.args.includes("--class=CairnTrusted"), true);
+      assert.equal(latestSpawn.args.includes("https://console.cloud.google.com/apis/credentials"), true);
+      const afterEnable = await getState(ipcEvent, {});
+      assert.equal(afterEnable.tabs.find((t) => t.tabId === rejectedTabId)?.authHandoff?.mode, "routed");
+
+      // Idempotent setTrustedGoogleAutoRoute(true) when already routed must NOT spawn a duplicate Chrome window
+      await setAutoRoute(ipcEvent, { enabled: true });
+      assert.equal(log.spawns.length, spawnsBeforeEnable + 1);
+
+      // Concurrent toggle-off while enabling must NOT spawn after store settles to false
+      await setAutoRoute(ipcEvent, { enabled: false });
+      const { tabId: raceTabId } = await newTab(ipcEvent, {
+        url: "https://accounts.google.com/v3/signin/rejected?continue=https%3A%2F%2Fcolab.research.google.com%2F",
+      });
+      assert.ok(raceTabId);
+      const spawnsBeforeRace = log.spawns.length;
+      await Promise.all([
+        setAutoRoute(ipcEvent, { enabled: true }),
+        setAutoRoute(ipcEvent, { enabled: false }),
+      ]);
+      assert.equal(log.spawns.length, spawnsBeforeRace);
     `,
     "utf8",
   );
@@ -1342,6 +1470,214 @@ test("shell-app cairn:openInSystemChrome routes gemini.google.com to Trusted Chr
       ...process.env,
       HOME: dir,
       CAIRN_STATE_DIR: join(dir, "state"),
+      CAIRN_HOME_URL: "about:blank",
+      CAIRN_SESSION_RESTORE: "0",
+      CAIRN_SYSTEM_BROWSER_BIN: fakeChromeBin,
+    },
+  });
+});
+
+test("shell-app performTrustedChromeHandoff launches Trusted Chrome directly even with connected controlServer and never emits openInSystemChrome", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-shell-handoff-sock-"));
+  tempDirs.push(dir);
+  const esbuild = await loadEsbuild();
+  const fakeChromeBin = join(dir, "google-chrome");
+  await writeFile(fakeChromeBin, "#!/bin/sh\nexit 0\n", "utf8");
+  await chmod(fakeChromeBin, 0o755);
+
+  const electronStub = join(dir, "electron-stub.mjs");
+  const childStub = join(dir, "child-stub.mjs");
+  const outFile = join(dir, "shell-app-bundle.mjs");
+  const sockPath = join(dir, "cairn.sock");
+
+  await writeFile(
+    electronStub,
+    `
+      import { EventEmitter } from "node:events";
+      let nextWcId = 1;
+      let nextWinId = 1;
+      const log = globalThis.__shellSockTestLog;
+      export const app = {
+        userAgentFallback: "Mozilla/5.0 Cairn/2.5.0 Electron/45.0.0 Chrome/156.0.0.0 Safari/537.36",
+        commandLine: { appendSwitch() {} },
+        setName() {},
+        getLocale: () => "en-US",
+        whenReady: () => Promise.resolve(),
+        getAppPath: () => ${JSON.stringify(dir)},
+        on() {},
+        quit() {},
+        exit() {},
+      };
+      export const protocol = { registerSchemesAsPrivileged() {} };
+      export const nativeTheme = { shouldUseDarkColors: true, on() {} };
+      export const ipcMain = { handle(ch, fn) { log.ipcHandlers.set(ch, fn); } };
+      export const shell = { openPath: async () => "", showItemInFolder() {} };
+      export const Menu = { buildFromTemplate: () => ({ popup() {} }) };
+      export const clipboard = { writeText() {} };
+      export const nativeImage = { createFromPath: () => ({ isEmpty: () => true }) };
+      export const screen = {
+        getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }),
+        getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }),
+      };
+      const uiSession = { protocol: { handle() {} }, setUserAgent() {}, on() {} };
+      export const session = { defaultSession: { setUserAgent() {}, on() {} }, fromPartition: () => uiSession };
+      export class WebContentsView {
+        constructor() {
+          const emitter = new EventEmitter();
+          this.webContents = Object.assign(emitter, {
+            id: nextWcId++,
+            currentUrl: "",
+            mainFrame: { url: "cairn-ui://shell/topbar.html" },
+            destroyed: false,
+            isDestroyed() { return this.destroyed; },
+            loadURL(u) { this.currentUrl = u; return Promise.resolve(); },
+            focus() {},
+            setAudioMuted() {},
+            setZoomFactor() {},
+            getURL() { return this.currentUrl; },
+            getTitle() { return "Tab"; },
+            getZoomFactor() { return 1; },
+            navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+            setWindowOpenHandler() {},
+            send() {},
+            close() { this.destroyed = true; this.emit("destroyed"); },
+          });
+        }
+        setBackgroundColor() {}
+        setBounds() {}
+      }
+      export class BaseWindow extends EventEmitter {
+        constructor() {
+          super();
+          this.id = nextWinId++;
+          this.contentView = { addChildView() {}, removeChildView() {} };
+        }
+        getBounds() { return { x: 0, y: 0, width: 1440, height: 900 }; }
+        getNormalBounds() { return { x: 0, y: 0, width: 1440, height: 900 }; }
+        getContentSize() { return [1440, 900]; }
+        isDestroyed() { return false; }
+        isMaximized() { return false; }
+        isFullScreen() { return false; }
+        setFullScreen() {}
+        setBackgroundColor() {}
+        minimize() {} maximize() {} unmaximize() {}
+        close() {} show() {} restore() {} focus() {} isMinimized() { return false; }
+      }
+    `,
+    "utf8",
+  );
+
+  await writeFile(
+    childStub,
+    `
+      import { EventEmitter } from "node:events";
+      export function execFile() {}
+      export function spawn(bin, args, opts) {
+        const child = new EventEmitter();
+        child.unref = () => {};
+        globalThis.__shellSockTestLog.spawns.push({ bin, args, opts, child });
+        return child;
+      }
+    `,
+    "utf8",
+  );
+
+  await esbuild.build({
+    entryPoints: [join(pkgRoot, "src", "main", "shell-app.ts")],
+    outfile: outFile,
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    plugins: [
+      {
+        name: "stub-shell-sock",
+        setup(build) {
+          build.onResolve({ filter: /^electron$/ }, () => ({ path: electronStub }));
+          build.onResolve({ filter: /^node:child_process$/ }, () => ({ path: childStub }));
+        },
+      },
+    ],
+    logLevel: "silent",
+  });
+
+  const runnerPath = join(dir, "runner.mjs");
+  await writeFile(
+    runnerPath,
+    `
+      import assert from "node:assert/strict";
+      import net from "node:net";
+      let resolveReady;
+      const ready = new Promise((r) => { resolveReady = r; });
+      const log = globalThis.__shellSockTestLog = { ipcHandlers: new Map(), spawns: [] };
+      const origSet = log.ipcHandlers.set.bind(log.ipcHandlers);
+      log.ipcHandlers.set = (k, v) => {
+        const res = origSet(k, v);
+        if (k === "cairn:cockpitQuery") resolveReady();
+        return res;
+      };
+      await import(${JSON.stringify(pathToFileURL(outFile).href)});
+      await ready;
+
+      // Connect a control-server client to prove performTrustedChromeHandoff does NOT delegate to host
+      const { existsSync } = await import("node:fs");
+      for (let i = 0; i < 50 && !existsSync(${JSON.stringify(sockPath)}); i += 1) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      const sock = net.createConnection(${JSON.stringify(sockPath)});
+      await new Promise((r, reject) => {
+        sock.once("connect", r);
+        sock.once("error", reject);
+      });
+      const events = [];
+      let buf = "";
+      sock.on("data", (chunk) => {
+        buf += chunk.toString("utf8");
+        const lines = buf.split("\\n");
+        buf = lines.pop() ?? "";
+        for (const line of lines) {
+          if (line.trim()) events.push(JSON.parse(line));
+        }
+      });
+
+      const mainFrame = { url: "cairn-ui://shell/topbar.html" };
+      const ipcEvent = { senderFrame: mainFrame, sender: { mainFrame } };
+      const authHandoffOpen = log.ipcHandlers.get("cairn:auth-handoff-open");
+      const openInSystemChrome = log.ipcHandlers.get("cairn:openInSystemChrome");
+      const createTabRes = await log.ipcHandlers.get("cairn:newTab")(ipcEvent, { url: "https://example.com" });
+      assert.ok(createTabRes.tabId);
+
+      // Trusted Chrome handoff must spawn genuine Chrome with --class=CairnTrusted and emit authHandoffRouted (NOT openInSystemChrome)
+      const handoffRes = await authHandoffOpen(ipcEvent, {
+        url: "https://accounts.google.com/v3/signin/rejected?continue=https%3A%2F%2Fconsole.cloud.google.com%2Fapis%2Fcredentials",
+      });
+      assert.equal(handoffRes.launched, true);
+      assert.equal(log.spawns.length, 1);
+      assert.equal(log.spawns[0].bin, ${JSON.stringify(fakeChromeBin)});
+      assert.equal(log.spawns[0].args.includes("--class=CairnTrusted"), true);
+      assert.equal(log.spawns[0].args.includes("https://console.cloud.google.com/apis/credentials"), true);
+
+      // Non-handoff cairn-chrome request must still emit openInSystemChrome for --engine=chrome path
+      await openInSystemChrome(ipcEvent, { url: "https://example.com", mode: "cairn-chrome" });
+      await new Promise((r) => setTimeout(r, 30));
+
+      const eventNames = events.map((e) => e.event);
+      assert.equal(eventNames.includes("authHandoffRouted"), true);
+      const openChromeEvents = events.filter((e) => e.event === "openInSystemChrome");
+      assert.equal(openChromeEvents.length, 1);
+      assert.equal(openChromeEvents[0].data.url, "https://example.com");
+
+      sock.destroy();
+      process.exit(0);
+    `,
+    "utf8",
+  );
+
+  await execFileAsync(process.execPath, [runnerPath], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      CAIRN_STATE_DIR: join(dir, "state"),
+      CAIRN_SHELL_SOCK: sockPath,
       CAIRN_HOME_URL: "about:blank",
       CAIRN_SESSION_RESTORE: "0",
       CAIRN_SYSTEM_BROWSER_BIN: fakeChromeBin,

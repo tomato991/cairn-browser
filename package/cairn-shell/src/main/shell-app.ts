@@ -8,6 +8,7 @@ import { app, ipcMain, nativeTheme, protocol, session, shell } from "electron";
 import {
   classifyTrustedChromeSpawnError,
   detectAuthHandoffRequirement,
+  GOOGLE_SIGNIN_FALLBACK_URL,
   isTrustedGoogleRouteUrl,
   launchTrustedChromeSpace,
   resolveExternalAuthUrl,
@@ -325,11 +326,6 @@ async function bootstrap(): Promise<void> {
     tabId: string | undefined,
   ): LaunchSystemBrowserResult => {
     const cleanTarget = resolveExternalAuthUrl(rawTargetUrl);
-    emitEvent("openInSystemChrome", { url: cleanTarget, mode: "system-browser" });
-    if (controlServer?.hasConnectedClients()) {
-      if (tabId) tabManager.markAuthHandoffRoutedByHostForTab(tabId, cleanTarget);
-      return { launched: true, binary: "", url: cleanTarget, browserName: "Trusted Chrome" };
-    }
     const res = launchTrustedChromeSpace(cleanTarget, {
       onError: (err) => {
         if (tabId) {
@@ -380,10 +376,27 @@ async function bootstrap(): Promise<void> {
     "cairn:printPage": (_a, winId) => tabManager.printPage(winId), "cairn:openDevTools": (_a, winId) => tabManager.openDevTools(winId),
     "cairn:toggleHandOff": (_a, winId) => tabManager.toggleHandOffFromUi(winId),
     "cairn:dismissAuthHandoff": (_a, winId) => tabManager.dismissAuthHandoff(winId),
-    "cairn:set-trusted-google-auto-route": async (a) => {
+    "cairn:set-trusted-google-auto-route": async (a, winId) => {
       const current = Boolean(store.getTrustedGoogleAutoRoute?.());
       const next = typeof a.enabled === "boolean" ? a.enabled : !current;
       await store.setTrustedGoogleAutoRoute?.(next);
+      if (next && store.getTrustedGoogleAutoRoute?.()) {
+        const activeTab = tabManager.getActiveTab(winId);
+        if (
+          activeTab?.url &&
+          activeTab.authHandoff?.mode !== "routed" &&
+          (detectAuthHandoffRequirement(activeTab.url) !== null ||
+            isTrustedGoogleRouteUrl(activeTab.url))
+        ) {
+          const targetUrl =
+            activeTab.authHandoff?.handoffUrl &&
+            activeTab.authHandoff.handoffUrl !== GOOGLE_SIGNIN_FALLBACK_URL &&
+            detectAuthHandoffRequirement(activeTab.url) !== null
+              ? activeTab.authHandoff.handoffUrl
+              : activeTab.url;
+          performTrustedChromeHandoff(targetUrl, activeTab.tabId);
+        }
+      }
       emitState();
       return { trustedGoogleAutoRoute: next };
     },

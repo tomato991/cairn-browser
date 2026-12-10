@@ -6,6 +6,7 @@ import {
   GOOGLE_SIGNIN_FALLBACK_URL,
   isTrustedGoogleRouteUrl,
   launchTrustedChromeSpace,
+  resolveExternalAuthUrl,
   TRUSTED_CHROME_NO_BROWSER_HINT,
   type LaunchSystemBrowserOptions,
   type LaunchSystemBrowserResult,
@@ -272,7 +273,7 @@ export class TabViewManager {
     const shouldAutoRoute =
       !opts.correlationOnly &&
       this.isAutoRouteEnabled() &&
-      isTrustedGoogleRouteUrl(rawStartUrl);
+      (isTrustedGoogleRouteUrl(rawStartUrl) || detectAuthHandoffRequirement(rawStartUrl) !== null);
     const startUrl = shouldAutoRoute ? (this.opts.getHomeUrl() || "about:blank") : rawStartUrl;
     const record: TabRecord = {
       tabId, correlationId, spaceId: space.spaceId, windowId: managedWin.windowId, partition, view, discarded: false,
@@ -482,23 +483,40 @@ export class TabViewManager {
   private maybeAutoRouteGoogleUrl(
     record: TabRecord,
     targetUrl: string,
-    opts?: { forceSyncOmnibox?: boolean },
+    opts?: { forceSyncOmnibox?: boolean; force?: boolean; fallbackHandoffUrl?: string },
   ): boolean {
-    if (!this.isAutoRouteEnabled() || !isTrustedGoogleRouteUrl(targetUrl)) return false;
+    if (
+      !this.isAutoRouteEnabled() ||
+      (!isTrustedGoogleRouteUrl(targetUrl) && detectAuthHandoffRequirement(targetUrl) === null)
+    ) {
+      return false;
+    }
+    const rawClean = resolveExternalAuthUrl(targetUrl);
+    const cleanTarget =
+      rawClean === GOOGLE_SIGNIN_FALLBACK_URL && opts?.fallbackHandoffUrl
+        ? resolveExternalAuthUrl(opts.fallbackHandoffUrl)
+        : rawClean;
+    if (
+      !opts?.force &&
+      record.authHandoff?.mode === "routed" &&
+      record.authHandoff.handoffUrl === cleanTarget
+    ) {
+      return true;
+    }
     const launcher = this.opts.launchTrustedChrome ?? launchTrustedChromeSpace;
     const targetTabId = record.tabId;
     const forceSyncOmnibox = opts?.forceSyncOmnibox ?? true;
-    const res = launcher(targetUrl, {
+    const res = launcher(cleanTarget, {
       onError: (err: Error) => {
         this.setAuthHandoffOutcomeForTab(
           targetTabId,
-          targetUrl,
-          classifyTrustedChromeSpawnError(targetUrl, err),
+          cleanTarget,
+          classifyTrustedChromeSpawnError(cleanTarget, err),
           forceSyncOmnibox,
         );
       },
     });
-    this.applyTrustedChromeOutcome(record, targetUrl, res, forceSyncOmnibox);
+    this.applyTrustedChromeOutcome(record, cleanTarget, res, forceSyncOmnibox);
     if (forceSyncOmnibox) record.loading = false;
     this.opts.emitState();
     return true;
@@ -613,7 +631,34 @@ export class TabViewManager {
   }
   goBack(windowId?: number): void { const nh = this.getWc(windowId)?.navigationHistory; if (nh?.canGoBack?.()) nh.goBack(); }
   goForward(windowId?: number): void { const nh = this.getWc(windowId)?.navigationHistory; if (nh?.canGoForward?.()) nh.goForward(); }
-  reload(windowId?: number): void { this.getWc(windowId)?.reload(); }
+  reload(windowId?: number): void {
+    const tab = this.getActiveTab(windowId);
+    const syncedHandoffUrl =
+      tab?.authHandoff?.forceSyncOmnibox &&
+      tab.authHandoff.handoffUrl !== GOOGLE_SIGNIN_FALLBACK_URL
+        ? tab.authHandoff.handoffUrl
+        : undefined;
+    const routeCandidate = syncedHandoffUrl ?? tab?.url ?? "";
+    if (
+      tab &&
+      this.isAutoRouteEnabled() &&
+      (isTrustedGoogleRouteUrl(routeCandidate) ||
+        detectAuthHandoffRequirement(routeCandidate) !== null ||
+        detectAuthHandoffRequirement(tab.url) !== null)
+    ) {
+      const targetUrl =
+        isTrustedGoogleRouteUrl(routeCandidate) ||
+        detectAuthHandoffRequirement(routeCandidate) !== null
+          ? routeCandidate
+          : tab.url;
+      this.maybeAutoRouteGoogleUrl(tab, targetUrl, {
+        force: true,
+        fallbackHandoffUrl: syncedHandoffUrl,
+      });
+      return;
+    }
+    this.getWc(windowId)?.reload();
+  }
   stop(windowId?: number): void { this.getWc(windowId)?.stop(); }
   printPage(windowId?: number): void { this.getWc(windowId)?.print(); }
   openDevTools(windowId?: number): void { this.getWc(windowId)?.openDevTools({ mode: "detach" }); }
@@ -773,7 +818,10 @@ export class TabViewManager {
     };
     const updateAuthHandoff = (navUrl: string, isInPage: boolean) => {
       const prev = record.authHandoff;
-      if (isInPage && (prev?.mode === "routed" || prev?.mode === "no_browser")) {
+      if (
+        isInPage &&
+        (prev?.mode === "routed" || prev?.mode === "no_browser" || prev?.reason === "spawn_failed")
+      ) {
         return;
       }
       const hint = detectAuthHandoffRequirement(navUrl);
@@ -786,6 +834,12 @@ export class TabViewManager {
           prev.handoffUrl !== GOOGLE_SIGNIN_FALLBACK_URL;
         const effectiveHandoffUrl = isStrippedInPage ? prev.handoffUrl : hint.handoffUrl;
         const effectiveBlockedUrl = isStrippedInPage ? prev.blockedUrl : hint.blockedUrl;
+        if (this.isAutoRouteEnabled()) {
+          this.maybeAutoRouteGoogleUrl(record, navUrl, {
+            fallbackHandoffUrl: isStrippedInPage ? effectiveHandoffUrl : undefined,
+          });
+          return;
+        }
         const isSameIncident =
           isSameReason && (prev.blockedUrl === hint.blockedUrl || isStrippedInPage);
         if (isSameIncident && prev.dismissed) {

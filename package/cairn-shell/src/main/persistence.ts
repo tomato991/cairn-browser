@@ -36,12 +36,17 @@ export interface SessionSnapshot {
 
 export interface ClosedTabRecord { url: string; title: string; spaceId: string; isolation: IsolationMode; profileId?: string; closedAt: number; }
 export interface PersistedState { trustedGoogleAutoRoute: boolean; }
-export const DEFAULT_PERSISTED_STATE: PersistedState = { trustedGoogleAutoRoute: false };
+export const DEFAULT_PERSISTED_STATE: PersistedState = { trustedGoogleAutoRoute: true };
 
 export function sanitizePersistedState(raw: unknown): PersistedState {
   if (!raw || typeof raw !== "object") return { ...DEFAULT_PERSISTED_STATE };
   const obj = raw as Record<string, unknown>;
-  return { trustedGoogleAutoRoute: obj.trustedGoogleAutoRoute === true };
+  return {
+    trustedGoogleAutoRoute:
+      typeof obj.trustedGoogleAutoRoute === "boolean"
+        ? obj.trustedGoogleAutoRoute
+        : DEFAULT_PERSISTED_STATE.trustedGoogleAutoRoute,
+  };
 }
 
 export const resolveStateDir = (env: NodeJS.ProcessEnv = process.env): string => {
