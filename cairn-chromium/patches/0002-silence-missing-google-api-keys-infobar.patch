@@ -12,3 +12,15 @@
  }
  
  GoogleApiKeysInfoBarDelegate::GoogleApiKeysInfoBarDelegate() = default;
+--- a/chrome/browser/themes/theme_service.cc
++++ b/chrome/browser/themes/theme_service.cc
+@@ -1303,7 +1303,8 @@
+   }
+ 
+   // Offer to revert to the old theme.
+-  if (can_revert_theme && !suppress_infobar && extension->is_theme()) {
++  if (can_revert_theme && !suppress_infobar && extension->is_theme() &&
++      !extension->name().starts_with("Cairn")) {
+     if (infobars::IsInfoBarMigrated(
+             infobars::InfoBarDelegate::THEME_INSTALLED_INFOBAR_DELEGATE)) {
+       ShowThemeInstalledInfoBar(profile_, extension->name(), extension->id(),
