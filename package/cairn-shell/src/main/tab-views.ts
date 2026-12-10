@@ -431,7 +431,12 @@ export class TabViewManager {
     return Boolean(this.opts.persistence.getTrustedGoogleAutoRoute?.());
   }
 
-  private applyTrustedChromeOutcome(record: TabRecord, targetUrl: string, res: LaunchSystemBrowserResult): void {
+  private applyTrustedChromeOutcome(
+    record: TabRecord,
+    targetUrl: string,
+    res: LaunchSystemBrowserResult,
+    forceSyncOmnibox = true,
+  ): void {
     if (res.launched) {
       record.authHandoff = {
         reason: "trusted_chrome_routed",
@@ -441,7 +446,7 @@ export class TabViewManager {
         dismissed: false,
         mode: "routed",
         browserName: res.browserName,
-        forceSyncOmnibox: true,
+        forceSyncOmnibox,
       };
       this.opts.emitEvent("authHandoffRouted", {
         tabId: record.tabId,
@@ -458,7 +463,7 @@ export class TabViewManager {
         dismissed: false,
         mode: "no_browser",
         installHint: res.installHint ?? TRUSTED_CHROME_NO_BROWSER_HINT,
-        forceSyncOmnibox: true,
+        forceSyncOmnibox,
       };
     } else {
       record.authHandoff = {
@@ -469,34 +474,45 @@ export class TabViewManager {
         dismissed: false,
         mode: "rejected",
         ...(res.installHint ? { installHint: res.installHint } : {}),
-        forceSyncOmnibox: true,
+        forceSyncOmnibox,
       };
     }
   }
 
-  private maybeAutoRouteGoogleUrl(record: TabRecord, targetUrl: string): boolean {
+  private maybeAutoRouteGoogleUrl(
+    record: TabRecord,
+    targetUrl: string,
+    opts?: { forceSyncOmnibox?: boolean },
+  ): boolean {
     if (!this.isAutoRouteEnabled() || !isTrustedGoogleRouteUrl(targetUrl)) return false;
     const launcher = this.opts.launchTrustedChrome ?? launchTrustedChromeSpace;
     const targetTabId = record.tabId;
+    const forceSyncOmnibox = opts?.forceSyncOmnibox ?? true;
     const res = launcher(targetUrl, {
       onError: (err: Error) => {
         this.setAuthHandoffOutcomeForTab(
           targetTabId,
           targetUrl,
           classifyTrustedChromeSpawnError(targetUrl, err),
+          forceSyncOmnibox,
         );
       },
     });
-    this.applyTrustedChromeOutcome(record, targetUrl, res);
-    record.loading = false;
+    this.applyTrustedChromeOutcome(record, targetUrl, res, forceSyncOmnibox);
+    if (forceSyncOmnibox) record.loading = false;
     this.opts.emitState();
     return true;
   }
 
-  setAuthHandoffOutcomeForTab(tabId: string | undefined, targetUrl: string, res: LaunchSystemBrowserResult): boolean {
+  setAuthHandoffOutcomeForTab(
+    tabId: string | undefined,
+    targetUrl: string,
+    res: LaunchSystemBrowserResult,
+    forceSyncOmnibox = true,
+  ): boolean {
     const tab = tabId ? this.tabs.get(tabId) : undefined;
     if (!tab) return false;
-    this.applyTrustedChromeOutcome(tab, targetUrl, res);
+    this.applyTrustedChromeOutcome(tab, targetUrl, res, forceSyncOmnibox);
     this.opts.emitState();
     return true;
   }
@@ -715,7 +731,7 @@ export class TabViewManager {
     wc.setWindowOpenHandler(({ url, disposition, features }) => {
       const trimmed = url.trim();
       if (!trimmed || /^(cairn-ui|javascript):/i.test(trimmed)) return { action: "deny" };
-      if (this.maybeAutoRouteGoogleUrl(record, trimmed)) return { action: "deny" };
+      if (this.maybeAutoRouteGoogleUrl(record, trimmed, { forceSyncOmnibox: false })) return { action: "deny" };
       const wantsNewWindow = disposition === "new-window" || /(?:^|,)\s*(?:popup|width|height)\b/i.test(features ?? "");
       if (wantsNewWindow) {
         const homeBase = urlBase(this.opts.getHomeUrl());

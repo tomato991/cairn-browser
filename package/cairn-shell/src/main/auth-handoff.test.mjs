@@ -851,11 +851,14 @@ test("TabViewManager pre-navigation router intercepts top-level allowlisted Goog
   assert.equal(prevented, true);
   assert.equal(launchedUrls[1], "https://mail.google.com/mail/u/0/");
 
-  // window.open / target="_blank" to allowlisted Drive denies new window and routes cleanly
+  // window.open / target="_blank" to allowlisted Drive denies new window, routes cleanly, and does NOT forceSyncOmnibox on opener tab
   const openRes = wc.windowOpenHandler({ url: "https://drive.google.com/drive/my-drive", disposition: "foreground-tab", features: "" });
   assert.deepEqual(openRes, { action: "deny" });
   assert.equal(launchedUrls[2], "https://drive.google.com/drive/my-drive");
   assert.equal(tm.getTabsSummary().length, 1);
+  assert.equal(tm.getTabsSummary()[0].url, "https://www.google.com/search?q=cairn");
+  assert.equal(tm.getTabsSummary()[0].authHandoff?.mode, "routed");
+  assert.equal(tm.getTabsSummary()[0].authHandoff?.forceSyncOmnibox, false);
 
   // Direct omnibox navigate() when opted-in routes without overwriting WebContentsView
   const loadsBefore = wc.loadedUrls.length;
@@ -1101,6 +1104,12 @@ test("isSafeExternalHttpUrl normalization, Snap/ESR browser paths, hasTrustedChr
 
   await rm(join(dir, "SingletonLock"));
   await symlink("testhost-99999999", join(dir, "SingletonLock"));
+  assert.equal(hasTrustedChromeSingleton(dir), false);
+
+  // Live SingletonLock symlink without SingletonSocket must still return false
+  await rm(join(dir, "SingletonLock"));
+  await symlink(`testhost-${process.pid}`, join(dir, "SingletonLock"));
+  await rm(join(dir, "SingletonSocket"));
   assert.equal(hasTrustedChromeSingleton(dir), false);
 
   assert.equal(
