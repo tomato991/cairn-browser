@@ -87,6 +87,7 @@ import {
   type SpacePriority,
   type SpaceRequestKind,
 } from "./space-policy.js";
+import { SpaceWaitQueue } from "./space-wait-queue.js";
 import { WorkspaceLocks } from "./workspace-lock.js";
 import { InstanceSupervisor } from "./instance-supervisor.js";
 import {
@@ -276,7 +277,7 @@ type SpaceWaiter = {
 type SpaceLaneState = {
   activeReaders: number;
   activeWriter: boolean;
-  queue: SpaceWaiter[];
+  queue: SpaceWaitQueue<SpaceWaiter>;
 };
 
 export interface SpaceSchedulerOptions {
@@ -338,7 +339,13 @@ export class SpaceScheduler {
   ): Promise<T> {
     let lane = this.lanes.get(laneKey);
     if (!lane) {
-      lane = { activeReaders: 0, activeWriter: false, queue: [] };
+      lane = {
+        activeReaders: 0,
+        activeWriter: false,
+        queue: new SpaceWaitQueue<SpaceWaiter>((waiter, nowMs) =>
+          this.effectivePriority(waiter, nowMs),
+        ),
+      };
       this.lanes.set(laneKey, lane);
     }
     const waiter: SpaceWaiter = {
@@ -359,9 +366,7 @@ export class SpaceScheduler {
       waiter.cancelled = true;
       const currentLane = this.lanes.get(laneKey);
       if (!currentLane) return;
-      const idx = currentLane.queue.indexOf(waiter);
-      if (idx >= 0) {
-        currentLane.queue.splice(idx, 1);
+      if (currentLane.queue.cancel(waiter)) {
         waiter.reject(
           error ??
             Object.assign(new Error("request cancelled while queued"), {
@@ -371,7 +376,7 @@ export class SpaceScheduler {
         this.pump(laneKey);
       }
     });
-    lane.queue.push(waiter);
+    lane.queue.enqueue(waiter);
     this.pump(laneKey);
     await acquired;
     try {
@@ -392,22 +397,6 @@ export class SpaceScheduler {
     return waiter.basePriority + boost;
   }
 
-  private pickBestIndex(queue: SpaceWaiter[], nowMs: number): number {
-    let bestIdx = 0;
-    let bestScore = this.effectivePriority(queue[0], nowMs);
-    let bestSeq = queue[0].seq;
-    for (let i = 1; i < queue.length; i += 1) {
-      const item = queue[i];
-      const score = this.effectivePriority(item, nowMs);
-      if (score > bestScore || (score === bestScore && item.seq < bestSeq)) {
-        bestIdx = i;
-        bestScore = score;
-        bestSeq = item.seq;
-      }
-    }
-    return bestIdx;
-  }
-
   private release(laneKey: string, kind: SpaceRequestKind) {
     const lane = this.lanes.get(laneKey);
     if (!lane) return;
@@ -424,18 +413,16 @@ export class SpaceScheduler {
     if (!lane) return;
     const cap = this.readCap();
     while (!lane.activeWriter && lane.queue.length > 0) {
-      const nowMs = this.now();
-      const bestIdx = this.pickBestIndex(lane.queue, nowMs);
-      const next = lane.queue[bestIdx];
+      const next = lane.queue.peek(this.now())!;
       if (next.kind === "write") {
         if (lane.activeReaders > 0) break;
-        lane.queue.splice(bestIdx, 1);
+        lane.queue.take(next);
         lane.activeWriter = true;
         next.grant();
         break;
       }
       if (lane.activeReaders >= cap) break;
-      lane.queue.splice(bestIdx, 1);
+      lane.queue.take(next);
       lane.activeReaders += 1;
       next.grant();
     }
