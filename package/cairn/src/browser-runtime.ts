@@ -636,7 +636,7 @@ export async function browserCdp(
       const lostTargetId = effective
         ? sessionTargets.get(effective)
         : defaultTargetId;
-      if (lostTargetId) clearTargetSession(lostTargetId);
+      if (lostTargetId) clearTargetSessionTree(lostTargetId);
       const fresh = await ensureSession(lostTargetId);
       const response = await rawCdp(method, params, fresh, timeoutMs);
       recordCommandState(method, params, fresh, response);
@@ -657,7 +657,7 @@ function recordCommandState(method, params, sessionId, response) {
   }
   if (method === "Target.detachFromTarget" && params?.sessionId) {
     const targetId = sessionTargets.get(params.sessionId);
-    if (targetId) clearTargetSession(targetId);
+    if (targetId) clearTargetSessionTree(targetId);
     return;
   }
   if (!sessionId) return;
@@ -1764,16 +1764,23 @@ function handleMessage(message) {
     data.method === "Target.detachedFromTarget" ||
     data.method === "Target.targetDestroyed"
   ) {
+    const detachedSessionId = data.params?.sessionId;
     const targetId =
       data.params?.targetId ||
       data.params?.targetInfo?.targetId ||
-      (data.params?.sessionId
-        ? sessionTargets.get(data.params.sessionId)
-        : undefined);
+      sessionTargets.get(detachedSessionId);
     if (targetId) {
-      clearTargetSessionTree(targetId, {
-        remove: data.method === "Target.targetDestroyed",
-      });
+      if (data.method === "Target.targetDestroyed") {
+        clearTargetSessionTree(targetId, { remove: true });
+      } else if (
+        !detachedSessionId ||
+        targetStates.get(targetId)?.sessionId === detachedSessionId
+      ) {
+        clearTargetSessionTree(targetId);
+      } else if (sessionTargets.get(detachedSessionId) === targetId) {
+        // A late detach must not cancel a replacement attach, even mid-flight.
+        sessionTargets.delete(detachedSessionId);
+      }
     }
   } else if (data.method === "Target.attachedToTarget") {
     const sessionId = data.params?.sessionId;
@@ -1788,6 +1795,15 @@ function handleMessage(message) {
     const sourceTargetId = data.sessionId
       ? sessionTargets.get(data.sessionId)
       : undefined;
+    if (data.sessionId && !sourceTargetId) {
+      // A reported frame ID cannot authorize an attach from a stale parent.
+      if (sessionId && data.params?.waitingForDebugger === true) {
+        void rawCdp("Runtime.runIfWaitingForDebugger", {}, sessionId).catch(
+          () => {},
+        );
+      }
+      return;
+    }
     const parentTargetId = sourceTargetId || reportedParentFrameId;
     if (sessionId && targetId) registerSession(targetId, sessionId);
     if (targetId && parentTargetId && targetId !== parentTargetId) {
@@ -1817,6 +1833,9 @@ function handleMessage(message) {
   const sessionId = data.sessionId;
   const targetId = sessionId ? sessionTargets.get(sessionId) : undefined;
   const target = targetId ? targetStates.get(targetId) : undefined;
+  const browserLevel =
+    typeof data.method === "string" && BROWSER_LEVEL(data.method);
+  if (sessionId && !target && !browserLevel) return;
   if (target && typeof data.method === "string") {
     recordNetworkEvent(targetId, target, data);
   }
@@ -1852,7 +1871,7 @@ function handleMessage(message) {
   } else if (data.method === "Page.fileChooserOpened") {
     target?.fileChooserInterception?.resolve(data.params || {});
   }
-  if (typeof data.method === "string" && BROWSER_LEVEL(data.method)) {
+  if (browserLevel) {
     for (const listener of [...browserEventSubscribers]) {
       guardNativeCallback("browser event subscriber", () => listener(data));
     }

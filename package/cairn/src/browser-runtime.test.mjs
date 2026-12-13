@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   CdpRequestTimeoutError,
   browserCdp,
+  clearPreferredTarget,
   drainBrowserEvents,
   drainPageEvents,
   ensureFrameSessions,
@@ -13,6 +14,8 @@ import {
   networkActivity,
   pageNetworkSessions,
   prepareFileChooser,
+  releaseRuntimeCallbacks,
+  setPreferredTarget,
   subscribeBrowserEvents,
   subscribePageEvents,
   responseTimeoutMs,
@@ -2400,4 +2403,250 @@ test("the runtime response timeout defaults to 15 s and honors a test override",
       delete process.env.EGO_BROWSER_RESPONSE_TIMEOUT_MS;
     else process.env.EGO_BROWSER_RESPONSE_TIMEOUT_MS = previous;
   }
+});
+
+// Reply on the next microtask, leaving a deterministic window inside attach.
+function lifecycleHost(t) {
+  const previous = globalThis.ego;
+  const calls = [];
+  const send = (event) => host.onCDPMessage(JSON.stringify(event));
+  let issued = 0;
+  const host = {
+    send,
+    calls,
+    sendCDPMessage(payload) {
+      const { id, method, sessionId } = JSON.parse(payload);
+      calls.push({ method, sessionId });
+      if (method === "Runtime.evaluate" && host.lose === sessionId) {
+        host.lose = null;
+        return send({ id, error: { message: "Session not found" } });
+      }
+      const result =
+        method === "Target.attachToTarget" ? { sessionId: "p" + ++issued } : {};
+      queueMicrotask(() => send({ id, result }));
+    },
+  };
+  invalidateSession();
+  globalThis.ego = host;
+  t.after(() => {
+    invalidateSession();
+    clearPreferredTarget();
+    releaseRuntimeCallbacks(host);
+    if (previous === undefined) delete globalThis.ego;
+    else globalThis.ego = previous;
+  });
+  return host;
+}
+
+function frameAttach(parent, targetId, sessionId, waitingForDebugger = false) {
+  return {
+    method: "Target.attachedToTarget",
+    sessionId: parent,
+    params: {
+      sessionId,
+      waitingForDebugger,
+      targetInfo: { type: "iframe", targetId, parentFrameId: targetId[0] },
+    },
+  };
+}
+
+const output = (sessionId, seq) => ({
+  method: "Runtime.consoleAPICalled",
+  sessionId,
+  params: { seq },
+});
+const detached = (targetId, sessionId) => ({
+  method: "Target.detachedFromTarget",
+  params: { targetId, sessionId },
+});
+
+for (const cause of ["session loss", "explicit detach"]) {
+  test(`${cause} clears nested sessions before another page drains`, async (t) => {
+    const host = lifecycleHost(t);
+    const b = await ensureSession("B");
+    const a = await ensureSession("A");
+    host.send(frameAttach(a, "A1", "c"));
+    host.send(frameAttach("c", "A2", "g"));
+    host.send(output("g", 1));
+    host.send(output(b, 2));
+    if (cause === "session loss") {
+      host.lose = a;
+      await browserCdp("Runtime.evaluate");
+      assert.notEqual(await ensureSession("A"), a);
+    } else {
+      await browserCdp("Target.detachFromTarget", { sessionId: a });
+    }
+    for (const id of [a, "c", "g", "never-registered"]) {
+      host.send(output(id, 3));
+      assert.deepEqual(drainPageEvents(id), []);
+    }
+    assert.deepEqual(drainBrowserEvents(b), [output(b, 2)]);
+    assert.deepEqual(drainPageEvents(b), []);
+  });
+}
+
+test("late detach cannot split an in-flight attach or clear its new tree", async (t) => {
+  const { send, calls } = lifecycleHost(t);
+  const b = await ensureSession("B");
+  const old = await ensureSession("A");
+  await browserCdp("Target.detachFromTarget", { sessionId: old });
+  const late = detached("A", old);
+  const first = ensureSession("A");
+  send(late);
+  const [a, other] = await Promise.all([first, ensureSession("A")]);
+  assert.equal(a, other);
+  assert.notEqual(a, old);
+  assert.equal(
+    calls.filter((c) => c.method === "Target.attachToTarget").length,
+    3,
+  );
+  const child = frameAttach(a, "A1", "live");
+  send(child);
+  send(late);
+  for (const paused of [true, false]) {
+    const ghost = "ghost" + paused;
+    send(frameAttach(old, "A1", ghost, paused));
+    await Promise.resolve();
+    assert.deepEqual(
+      calls.filter((c) => c.sessionId === ghost).map((c) => c.method),
+      paused ? ["Runtime.runIfWaitingForDebugger"] : [],
+    );
+    send(output(ghost, 1));
+    assert.deepEqual(drainPageEvents(ghost), []);
+  }
+  send(output("live", 2));
+  send(output(a, 3));
+  assert.deepEqual(drainPageEvents("live"), [output("live", 2)]);
+  assert.deepEqual(drainPageEvents(a), [child, output(a, 3)]);
+  assert.deepEqual(drainPageEvents(b), []);
+  assert.deepEqual(drainBrowserEvents(b), [late, late]);
+});
+
+test("640 seeded transitions match a model of live paths and retired sessions", async (t) => {
+  const host = lifecycleHost(t);
+  const { send } = host;
+  let seed = 0xc41a53,
+    issued = 0;
+  const pick = (n) =>
+    ((seed = Math.imul(seed, 1664525) + 1013904223) >>> 8) % n;
+  // Each root owns a path of nested OOPIFs. Cutting a suffix retires it all.
+  const pages = { A: [], B: [] };
+  const retired = ["unknown"];
+  const actions = new Set();
+  let maxDepth = 0;
+  for (let step = 0; step < 640; ++step) {
+    const id = pick(2) ? "A" : "B";
+    const path = pages[id];
+    const attach = async (name) => {
+      const sid = "p" + ++issued;
+      assert.equal(await ensureSession(name), sid);
+      pages[name].push({ sid, queue: [] });
+    };
+    for (const name in pages) if (!pages[name].length) await attach(name);
+    const [root] = path;
+    const cut = (i) => {
+      for (const entry of path.splice(i)) retired.push(entry.sid);
+    };
+    const global = [];
+    const broadcast = (event) => {
+      send(event);
+      global.push(event);
+    };
+    for (const entry of [...pages.A, ...pages.B]) {
+      const event = output(entry.sid, step);
+      send(event);
+      entry.queue.push(event);
+    }
+    const previousSize = retired.length;
+    const stale = retired[pick(previousSize)];
+    const action = pick(10);
+    actions.add(action);
+    switch (action) {
+      case 0: // attach
+        assert.equal(await ensureSession(id), root.sid);
+        break;
+      case 1: {
+        // autoAttachChild
+        const parent = path.at(-1);
+        const sid = "f" + step;
+        const event = frameAttach(parent.sid, id + path.length, sid);
+        send(event);
+        parent.queue.push(event);
+        path.push({ sid, queue: [] });
+        maxDepth = Math.max(maxDepth, path.length - 1);
+        break;
+      }
+      case 2: // detach
+        await browserCdp("Target.detachFromTarget", { sessionId: root.sid });
+        cut(0);
+        break;
+      case 3: // sessionLoss
+        setPreferredTarget(id);
+        host.lose = root.sid;
+        await browserCdp("Runtime.evaluate");
+        assert.equal(host.lose, null);
+        cut(0);
+        await attach(id);
+        break;
+      case 4: {
+        // midReattachLateDetach
+        broadcast(detached(id, root.sid));
+        cut(0);
+        const pending = ensureSession(id);
+        broadcast(detached(id, root.sid));
+        await attach(id);
+        assert.equal(await pending, path[0].sid);
+        break;
+      }
+      case 5: {
+        // lateStaleChildAttach
+        const ghost = "g" + step;
+        send(frameAttach(stale, id + "1", ghost, true));
+        retired.push(ghost);
+        break;
+      }
+      case 6: // lateStaleEvent
+        send(output(stale, step));
+        broadcast({ method: "Browser.downloadProgress", sessionId: stale });
+        break;
+      case 7: {
+        // targetDestroyed
+        const i = pick(path.length);
+        const targetId = i ? id + i : id;
+        broadcast({ method: "Target.targetDestroyed", params: { targetId } });
+        cut(i);
+        break;
+      }
+      case 8: // drainPage
+        assert.deepEqual(drainPageEvents(root.sid), root.queue.splice(0));
+        break;
+      case 9: // drainBrowser
+        broadcast({ method: "Browser.downloadProgress" });
+        assert.deepEqual(drainBrowserEvents(root.sid), [
+          ...global.splice(0),
+          ...root.queue.splice(0),
+        ]);
+    }
+    for (const entry of [...pages.A, ...pages.B]) {
+      const marker = output(entry.sid, -step - 1);
+      send(marker);
+      assert.deepEqual(
+        drainPageEvents(entry.sid),
+        [...entry.queue, marker],
+        "step " + step,
+      );
+      entry.queue.length = 0;
+    }
+    for (const sid of [stale, ...retired.slice(previousSize)]) {
+      send(output(sid, step));
+      assert.deepEqual(drainPageEvents(sid), [], "retired at step " + step);
+    }
+    assert.deepEqual(
+      drainBrowserEvents(pages.B[0]?.sid || stale),
+      global,
+      "global at step " + step,
+    );
+  }
+  assert.equal(actions.size, 10);
+  assert.ok(maxDepth >= 2, "exercise grandchildren");
 });
