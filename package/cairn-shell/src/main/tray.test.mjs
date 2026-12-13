@@ -131,7 +131,7 @@ test("resolveKeepAlivePolicy defaults OFF and enables ONLY with CAIRN_KEEP_ALIVE
 
   const headlessBlocked = resolveKeepAlivePolicy(
     { CAIRN_KEEP_ALIVE: "1", DISPLAY: "  ", WAYLAND_DISPLAY: "" },
-    { hasControlSocket: false },
+    { hasControlSocket: false, platform: "linux" },
   );
   assert.equal(headlessBlocked.enabled, false);
 
@@ -146,6 +146,23 @@ test("resolveKeepAlivePolicy defaults OFF and enables ONLY with CAIRN_KEEP_ALIVE
     { hasControlSocket: false },
   );
   assert.equal(waylandEnabled.enabled, true);
+});
+
+test("keep-alive: Darwin needs no display; Linux reasons and opt-in/socket precedence stay exact", () => {
+  const on = { CAIRN_KEEP_ALIVE: "1" };
+  for (const platform of ["linux", "darwin"]) {
+    const policy = (env, hasControlSocket = false) => resolveKeepAlivePolicy(env, { platform, hasControlSocket });
+    for (const env of [{}, { CAIRN_KEEP_ALIVE: "true", DISPLAY: ":0" }]) {
+      assert.deepEqual(policy(env), { enabled: false, reason: "disabled-by-env" });
+    }
+    assert.deepEqual(policy(on, true), { enabled: false, reason: "disabled-control-socket" });
+    assert.deepEqual(policy(on), platform === "darwin"
+      ? { enabled: true, reason: "keep-alive-enabled" }
+      : { enabled: false, reason: "disabled-headless" });
+    for (const display of [{ DISPLAY: ":0" }, { WAYLAND_DISPLAY: "wayland-0" }]) {
+      assert.deepEqual(policy({ ...on, ...display }), { enabled: true, reason: "keep-alive-enabled" });
+    }
+  }
 });
 
 test("KeepAliveStateMachine enforces DISABLED, ACTIVE_VISIBLE, ACTIVE_HIDDEN, QUITTING, and disable() transitions", () => {
@@ -419,9 +436,9 @@ test("TabViewManager.saveSessionNow flushes without setting terminal quitting fl
   assert.equal(finalSnap.windows[0].tabs.length, 2);
 });
 
-test("shell-app keep-alive lifecycle keeps process alive on last window close, reopens via tray, and destroys tray on quit", async () => {
+test("shell-app keep-alive lifecycle: Linux tray and Darwin Dock activation, opt-out and shutdown", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "cairn-shell-keepalive-"));
-  tempDirs.push(dir);
+  t.after(() => rm(dir, { recursive: true, force: true }));
   const esbuild = await loadEsbuild();
   const outFile = join(dir, "shell-app-keepalive.mjs");
 
@@ -460,7 +477,10 @@ test("shell-app keep-alive lifecycle keeps process alive on last window close, r
         };
         export const shell = { openPath: async () => "", showItemInFolder() {} };
         export class Tray {
-          constructor() { globalThis.__keepAliveLog.trayCreated += 1; }
+          constructor() {
+            if (globalThis.__keepAliveLog.noTray) throw new Error("tray unavailable");
+            globalThis.__keepAliveLog.trayCreated += 1;
+          }
           setToolTip() {}
           setContextMenu() {}
           on(ev, fn) { globalThis.__keepAliveLog.trayHandlers[ev] = fn; }
@@ -518,7 +538,14 @@ test("shell-app keep-alive lifecycle keeps process alive on last window close, r
         }
       `,
     ),
-    writeFile(csStub, `export class ControlRpcError extends Error {} export class ControlServer {}`),
+    writeFile(csStub, `
+      export class ControlRpcError extends Error {}
+      export class ControlServer {
+        async start() { globalThis.__keepAliveLog.started = true; }
+        hasConnectedClients() { return false; }
+        async close() {}
+      }
+    `),
     writeFile(dlStub, `export class DownloadsManager { list() { return []; } }`),
     writeFile(
       pStub,
@@ -543,6 +570,7 @@ test("shell-app keep-alive lifecycle keeps process alive on last window close, r
     bundle: true,
     platform: "node",
     format: "esm",
+    define: { "process.platform": "globalThis.__keepAliveLog.platform" },
     plugins: [
       {
         name: "stub-shell-app-keepalive",
@@ -565,7 +593,11 @@ test("shell-app keep-alive lifecycle keeps process alive on last window close, r
     runnerPath,
     `
       import assert from "node:assert/strict";
+      const [, , platform, mode] = process.argv;
+      const dock = platform === "darwin";
+      const disabled = ["default", "socket", "headless"].includes(mode);
       globalThis.__keepAliveLog = {
+        platform, noTray: mode === "no-tray",
         trayCreated: 0,
         trayDestroyed: 0,
         trayHandlers: {},
@@ -579,40 +611,76 @@ test("shell-app keep-alive lifecycle keeps process alive on last window close, r
         exitCodes: [],
       };
       await import(${JSON.stringify(pathToFileURL(outFile).href)});
-      await new Promise((r) => setTimeout(r, 30));
+      await new Promise(setImmediate);
 
       const log = globalThis.__keepAliveLog;
-      assert.equal(log.trayCreated, 1);
-
-      // Closing last window flushes via non-terminal saveSessionNow() and keeps app alive
-      log.wmOpts.onWindowClosing(1, 1);
-      log.wm.windowCount = 0;
-      log.app.emit("window-all-closed");
-      await new Promise((r) => setTimeout(r, 20));
-      assert.equal(log.saveSessionNowCalls, 1);
-      assert.equal(log.beginQuitCalls, 0);
+      assert.equal(Boolean(log.started), mode === "socket");
+      assert.equal(log.trayCreated, disabled || log.noTray ? 0 : 1);
       assert.equal(log.appQuitCalls, 0);
+      const activate = () => log.app.emit("activate", {}, false);
+      const closeLast = () => {
+        log.wmOpts.onWindowClosing(1, 1);
+        log.wm.windowCount = 0;
+        log.app.emit("window-all-closed");
+      };
 
-      // Clicking "Show Cairn" with 0 windows calls newWindowFromUi(); with >=1 window focuses it
-      log.menuTemplate.find((i) => i.label === "Show Cairn").click();
-      assert.equal(log.newWindowFromUiCalls, 1);
-      log.trayHandlers.click();
-      assert.equal(log.focusCalls, 1);
+      if (disabled) {
+        activate();
+        assert.equal(log.focusCalls, 0);
+        closeLast();
+        assert.equal(log.saveSessionNowCalls, 0);
+      } else {
+        closeLast();
+        assert.equal(log.saveSessionNowCalls, 1);
+        assert.equal(log.beginQuitCalls, 0);
+        assert.equal(log.appQuitCalls, 0);
 
-      // Clicking "Quit Cairn" destroys tray synchronously and exits cleanly
-      log.menuTemplate.find((i) => i.label === "Quit Cairn").click();
-      await new Promise((r) => setTimeout(r, 40));
+        activate();
+        assert.equal(log.newWindowFromUiCalls, dock ? 1 : 0);
+        assert.equal(log.focusCalls, 0);
+        if (!dock) log.menuTemplate.find((i) => i.label === "Show Cairn").click();
+        if (dock) activate();
+        else log.trayHandlers.click();
+        assert.equal(log.focusCalls, 1);
+        assert.equal(log.newWindowFromUiCalls, 1);
+        assert.equal(log.wm.windowCount, 1);
+
+        // Closing again requires that reopen restored ACTIVE_VISIBLE.
+        closeLast();
+        assert.equal(log.appQuitCalls, 0);
+        if (mode.startsWith("SIG")) process.emit(mode);
+        else if (log.noTray) log.app.quit();
+        else log.menuTemplate.find((i) => i.label === "Quit Cairn").click();
+        assert.equal(log.beginQuitCalls, 1);
+      }
+      // Exercise the race before async session flush completes.
+      activate();
+      await new Promise(setImmediate);
+      assert.equal(log.newWindowFromUiCalls, disabled ? 0 : 1);
+      assert.equal(log.wm.windowCount, 0);
       assert.equal(log.appQuitCalls, 1);
-      assert.equal(log.trayDestroyed, 1);
-      assert.equal(log.beginQuitCalls, 1);
+      assert.equal(log.trayDestroyed, log.trayCreated);
       assert.equal(log.flushCalls, 1);
       assert.deepEqual(log.exitCodes, [0]);
     `,
   );
 
-  await execFileAsync(process.execPath, [runnerPath], {
-    env: { ...process.env, CAIRN_KEEP_ALIVE: "1", DISPLAY: ":0", CAIRN_SHELL_SOCK: "", CAIRN_BOOT_URL: "" },
-  });
+  for (const [platform, modes] of [
+    ["linux", ["tray", "headless"]],
+    ["darwin", ["tray", "no-tray", "default", "socket", "SIGINT", "SIGTERM"]],
+  ]) {
+    for (const mode of modes) {
+      await t.test(platform + " " + mode, async () => {
+        const env = { ...process.env, CAIRN_KEEP_ALIVE: "1", CAIRN_BOOT_URL: "",
+          CAIRN_SHELL_SOCK: mode === "socket" ? "fake.sock" : "" };
+        delete env.DISPLAY;
+        delete env.WAYLAND_DISPLAY;
+        if (mode === "default") delete env.CAIRN_KEEP_ALIVE;
+        if (platform === "linux" && mode === "tray") env.DISPLAY = ":0";
+        await execFileAsync(process.execPath, [runnerPath, platform, mode], { env, timeout: 10000 });
+      });
+    }
+  }
 });
 
 test("keep-alive close-last-window -> tray-quit preserves saved session tabs and tray construction throw falls back cleanly", async () => {
@@ -832,6 +900,7 @@ test("keep-alive close-last-window -> tray-quit preserves saved session tabs and
   await esbuild.build({
     entryPoints: [join(pkgRoot, "src", "main", "shell-app.ts")],
     outfile: outFile, bundle: true, platform: "node", format: "esm",
+    define: { "process.platform": '"linux"' },
     plugins: [{
       name: "stub-tray-throw",
       setup(build) {

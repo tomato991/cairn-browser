@@ -29,6 +29,7 @@ export interface ShellTrayDeps {
   nativeImage: { createFromPath(path: string): NativeImageLike };
   iconPath?: string;
   stateMachine: KeepAliveStateMachine;
+  hasDockReopen?: boolean;
   onShowOrReopen: () => void;
   onNewWindow: () => void;
   onQuit: () => void;
@@ -37,7 +38,7 @@ export interface ShellTrayDeps {
 
 export function resolveKeepAlivePolicy(
   env: Record<string, string | undefined>,
-  opts: { hasControlSocket: boolean },
+  opts: { hasControlSocket: boolean; platform?: NodeJS.Platform },
 ): KeepAlivePolicy {
   if ((env.CAIRN_KEEP_ALIVE ?? "").trim() !== "1") {
     return { enabled: false, reason: "disabled-by-env" };
@@ -46,7 +47,7 @@ export function resolveKeepAlivePolicy(
     return { enabled: false, reason: "disabled-control-socket" };
   }
   const hasDisplay = Boolean((env.DISPLAY ?? "").trim() || (env.WAYLAND_DISPLAY ?? "").trim());
-  if (!hasDisplay) {
+  if ((opts.platform ?? process.platform) !== "darwin" && !hasDisplay) {
     return { enabled: false, reason: "disabled-headless" };
   }
   return { enabled: true, reason: "keep-alive-enabled" };
@@ -96,7 +97,7 @@ export class ShellTrayController {
     const log = deps.logError ?? ((msg: string) => { console.error(msg); });
     const icon = deps.iconPath ? deps.nativeImage.createFromPath(deps.iconPath) : null;
     if (!icon || icon.isEmpty()) {
-      deps.stateMachine.disable();
+      if (!deps.hasDockReopen) deps.stateMachine.disable();
       log("[cairn-shell] tray disabled: missing or empty tray icon");
       return;
     }
@@ -129,7 +130,7 @@ export class ShellTrayController {
         }
       }
       this.tray = null;
-      deps.stateMachine.disable();
+      if (!deps.hasDockReopen) deps.stateMachine.disable();
       const detail = err instanceof Error ? err.message : String(err);
       log(`[cairn-shell] tray disabled: failed to initialize system tray (${detail})`);
     }
