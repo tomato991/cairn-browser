@@ -23,7 +23,10 @@ import {
   captureTaskSpaceUserBoundary,
   createTaskSpaceHandle,
   initializeTaskSpaceHandle,
+  offscreenViewportHint,
+  viewportOverflowHint,
 } from "../dist/src/page-model.js";
+import * as format from "../dist/src/page-snapshot-format.js";
 import { PageRefRegistry } from "../dist/src/page-ref-registry.js";
 import { NetworkLog, queryNetworkLog } from "../dist/src/network-log.js";
 import {
@@ -1119,6 +1122,104 @@ async function waitForLedgerTarget(ledger, spaceId, targetId) {
   }
   throw new Error(`timed out waiting for ledger target ${targetId}`);
 }
+
+test("snapshot hints keep public identity, bucket priority and exact text", () => {
+  assert.equal(offscreenViewportHint, format.offscreenViewportHint);
+  assert.equal(viewportOverflowHint, format.viewportOverflowHint);
+  for (const value of [
+    null,
+    1,
+    {},
+    { below: { nodes: 0 }, above: { nodes: -1 } },
+  ])
+    assert.equal(offscreenViewportHint(value), "");
+  const above = { nodes: 2, interactive: -3, headings: ["Back"] };
+  const below = { nodes: 0.4, interactive: 1.6, headings: [7, 'A "B"', "C"] };
+  assert.equal(
+    offscreenViewportHint({ above, below }, { scrollY: 7.8 }),
+    '[offscreen below: 0 nodes, 2 interactive; next heading "A \\"B\\""; scrollY=8]',
+  );
+  assert.equal(
+    offscreenViewportHint(
+      { above, below: { nodes: -1 } },
+      { scrollY: Infinity },
+    ),
+    '[offscreen above: 2 nodes, 0 interactive; previous heading "Back"]',
+  );
+  assert.equal(
+    offscreenViewportHint({ below: { nodes: 1, headings: [false] } }),
+    "[offscreen below: 1 nodes, 0 interactive]",
+  );
+});
+
+test("snapshot overflow rounds before applying the one-pixel tolerance", () => {
+  const metrics = { viewportHeight: 100.1, scrollY: 1.4, pageHeight: 102.4 };
+  assert.equal(viewportOverflowHint(metrics), "");
+  for (const key of Object.keys(metrics))
+    assert.equal(
+      viewportOverflowHint({ ...metrics, scrollY: 2, [key]: Infinity }),
+      "",
+    );
+  const hint = (scrollY) =>
+    viewportOverflowHint({ ...metrics, scrollY, pageHeight: 105 });
+  const suffix =
+    'viewport 100 / page 105 px; scroll or use snapshot({ scope: "full_page" })]';
+  assert.equal(
+    hint(1),
+    "[more content below the viewport: scrollY=1, " + suffix,
+  );
+  assert.equal(
+    hint(1.5),
+    "[more content above and below the viewport: scrollY=2, " + suffix,
+  );
+  assert.equal(
+    hint(4),
+    "[more content above the viewport: scrollY=4, " + suffix,
+  );
+});
+
+test("snapshot token budget floors fractions and clamps both boundaries", () => {
+  assert.deepEqual(
+    [-1, 0.8, 1.239, 127.999, 128, 150].map(format.clampBudgetKbToTokens),
+    [200, 200, 309, 31999, 32000, 32000],
+  );
+});
+
+test("snapshot diff removes log noise only, with or without rendered text", () => {
+  const keep = [{ role: "alert" }, { role: "status" }];
+  const items = [...keep, { role: "log" }];
+  const input = { added: items, removed: items, changed: items };
+  const diff = { added: keep, removed: keep, changed: keep };
+  const text = "  + log @1\n+ alert\n- log\n~ status\n~ log update\n- login";
+  assert.deepEqual(format.filterActionDiffNoise(input, text), {
+    diff,
+    diffText: "+ alert\n~ status\n- login",
+  });
+  assert.deepEqual(format.filterActionDiffNoise(input), { diff });
+  assert.deepEqual(format.filterActionDiffNoise(input, 42), { diff });
+});
+
+test("snapshot diff rewrites mapped refs only and strips all backend IDs", () => {
+  const items = [
+    { backendNodeId: 42, ref: "@42" },
+    { backendNodeId: 43, ref: "@43" },
+    { backendNodeId: 42, ref: "raw @42" },
+    { backendNodeId: 42, ref: 42 },
+  ];
+  const { diff, diffText } = format.rewriteDiffRefs(
+    { added: items, removed: items, changed: items },
+    [{ backendNodeId: 42, refId: 7 }],
+    "+ @42\n- @43\n~ @42",
+  );
+  assert.equal(diffText, "+ @7\n- @43\n~ @7");
+  for (const entries of [diff.added, diff.removed, diff.changed]) {
+    assert.deepEqual(
+      entries.map((e) => e.ref),
+      ["@7", "@43", "raw @42", 42],
+    );
+    for (const entry of entries) assert.equal("backendNodeId" in entry, false);
+  }
+});
 
 test("background discovery does not adopt the pre-existing tab baseline", async () => {
   await withFixture(async (fixture) => {
