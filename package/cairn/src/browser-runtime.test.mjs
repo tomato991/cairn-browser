@@ -13,6 +13,7 @@ import {
   networkActivity,
   pageNetworkSessions,
   prepareFileChooser,
+  releaseRuntimeCallbacks,
   subscribeBrowserEvents,
   subscribePageEvents,
   responseTimeoutMs,
@@ -2399,5 +2400,95 @@ test("the runtime response timeout defaults to 15 s and honors a test override",
     if (previous === undefined)
       delete process.env.EGO_BROWSER_RESPONSE_TIMEOUT_MS;
     else process.env.EGO_BROWSER_RESPONSE_TIMEOUT_MS = previous;
+  }
+});
+
+test("interleaved pages isolate child subframe invalidation and ignore late old-session detach", async () => {
+  const previous = globalThis.ego;
+  let nextSession = 1;
+  const runtime = {
+    sendCDPMessage(payload) {
+      const req = JSON.parse(payload);
+      const result =
+        req.method === "Target.attachToTarget"
+          ? { sessionId: `s-${nextSession++}` }
+          : {};
+      queueMicrotask(() => {
+        runtime.onCDPMessage(JSON.stringify({ id: req.id, result }));
+      });
+    },
+    emit(sessionId, method, params = {}) {
+      runtime.onCDPMessage(JSON.stringify({ sessionId, method, params }));
+    },
+  };
+  globalThis.ego = runtime;
+
+  try {
+    await browserCdp("Browser.getVersion");
+    const attachA1 = await browserCdp("Target.attachToTarget", {
+      targetId: "page-a",
+      flatten: true,
+    });
+    const sessionA1 = attachA1.result.sessionId;
+    const attachB = await browserCdp("Target.attachToTarget", {
+      targetId: "page-b",
+      flatten: true,
+    });
+    const sessionB = attachB.result.sessionId;
+
+    runtime.onCDPMessage(
+      JSON.stringify({
+        sessionId: sessionA1,
+        method: "Target.attachedToTarget",
+        params: {
+          sessionId: "child-a1",
+          targetInfo: { targetId: "frame-a1", type: "iframe" },
+        },
+      }),
+    );
+    runtime.emit(sessionB, "Runtime.consoleAPICalled", { tag: "b-keep" });
+    runtime.emit("child-a1", "Runtime.consoleAPICalled", { tag: "child-drop" });
+
+    // Detaching page-a clears page-a and child-a1 while keeping page-b intact.
+    await browserCdp("Target.detachFromTarget", { sessionId: sessionA1 });
+    runtime.emit("child-a1", "Runtime.consoleAPICalled", { tag: "child-late" });
+    assert.deepEqual(drainPageEvents("child-a1"), []);
+    assert.deepEqual(
+      drainPageEvents(sessionB).map((e) => e.params.tag),
+      ["b-keep"],
+    );
+
+    // Reattach page-a; late detach & events for old sessionA1 must not affect sessionA2 or page-b.
+    const attachA2 = await browserCdp("Target.attachToTarget", {
+      targetId: "page-a",
+      flatten: true,
+    });
+    const sessionA2 = attachA2.result.sessionId;
+    runtime.onCDPMessage(
+      JSON.stringify({
+        method: "Target.detachedFromTarget",
+        params: { sessionId: sessionA1, targetId: "page-a" },
+      }),
+    );
+    runtime.emit(sessionA1, "Runtime.consoleAPICalled", { tag: "a1-late" });
+    runtime.emit(sessionA2, "Runtime.consoleAPICalled", { tag: "a2-fresh" });
+    runtime.emit(sessionB, "Runtime.consoleAPICalled", { tag: "b-still-ok" });
+
+    assert.deepEqual(
+      drainPageEvents(sessionA2).map((e) => e.params.tag),
+      ["a2-fresh"],
+    );
+    assert.deepEqual(
+      drainPageEvents(sessionB).map((e) => e.params.tag),
+      ["b-still-ok"],
+    );
+  } finally {
+    invalidateSession();
+    releaseRuntimeCallbacks(runtime);
+    if (previous === undefined) {
+      delete globalThis.ego;
+    } else {
+      globalThis.ego = previous;
+    }
   }
 });

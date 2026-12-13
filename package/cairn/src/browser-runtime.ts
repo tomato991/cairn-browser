@@ -636,7 +636,7 @@ export async function browserCdp(
       const lostTargetId = effective
         ? sessionTargets.get(effective)
         : defaultTargetId;
-      if (lostTargetId) clearTargetSession(lostTargetId);
+      if (lostTargetId) clearTargetSessionTree(lostTargetId);
       const fresh = await ensureSession(lostTargetId);
       const response = await rawCdp(method, params, fresh, timeoutMs);
       recordCommandState(method, params, fresh, response);
@@ -657,7 +657,7 @@ function recordCommandState(method, params, sessionId, response) {
   }
   if (method === "Target.detachFromTarget" && params?.sessionId) {
     const targetId = sessionTargets.get(params.sessionId);
-    if (targetId) clearTargetSession(targetId);
+    if (targetId) clearTargetSessionTree(targetId);
     return;
   }
   if (!sessionId) return;
@@ -1764,13 +1764,24 @@ function handleMessage(message) {
     data.method === "Target.detachedFromTarget" ||
     data.method === "Target.targetDestroyed"
   ) {
+    const detachedSessionId = data.params?.sessionId;
     const targetId =
       data.params?.targetId ||
       data.params?.targetInfo?.targetId ||
-      (data.params?.sessionId
-        ? sessionTargets.get(data.params.sessionId)
-        : undefined);
-    if (targetId) {
+      (detachedSessionId ? sessionTargets.get(detachedSessionId) : undefined);
+    const liveTarget = targetId ? targetStates.get(targetId) : undefined;
+    const isStaleDetach =
+      data.method === "Target.detachedFromTarget" &&
+      Boolean(
+        detachedSessionId &&
+        liveTarget?.sessionId &&
+        liveTarget.sessionId !== detachedSessionId,
+      );
+    if (isStaleDetach) {
+      if (sessionTargets.get(detachedSessionId) === targetId) {
+        sessionTargets.delete(detachedSessionId);
+      }
+    } else if (targetId) {
       clearTargetSessionTree(targetId, {
         remove: data.method === "Target.targetDestroyed",
       });
