@@ -156,3 +156,32 @@ test("seeded lifecycle trace matches a suffix-array model after every drain", as
   ]);
   assert.deepEqual(drainBrowserEvents(session), []);
 });
+
+test("EventRing preserves FIFO identity across wraps, clears, and invalid capacities", async () => {
+  const { EventRing } = await import("../dist/src/event-ring.js");
+  for (const limit of [1, 2, 7, 10_000]) {
+    const ring = new EventRing(limit);
+    const lengths =
+      limit === 10_000
+        ? [0, 1, 9_999, 10_000, 10_001, 15_000, 15_001, 19_999, 20_001]
+        : [0, 1, limit - 1, limit, limit + 1, limit * 3 + 1];
+    for (const n of lengths) {
+      const input = Array.from({ length: n }, (_, seq) => ({ seq }));
+      for (const item of input) ring.push(item);
+      const expected = input.slice(-limit);
+      assert.equal(ring.length, expected.length);
+      const out = ring.drain();
+      assert.equal(ring.length, 0);
+      assert.deepEqual(ring.drain(), []);
+      assert.equal(out.length, expected.length);
+      expected.forEach((item, i) => assert.strictEqual(out[i], item));
+      ring.push({ seq: -1 });
+      ring.clear();
+      assert.equal(ring.length, 0);
+      assert.deepEqual(ring.drain(), []);
+    }
+  }
+  for (const bad of [0, -1, 0.5, Infinity]) {
+    assert.throws(() => new EventRing(bad), RangeError);
+  }
+});
