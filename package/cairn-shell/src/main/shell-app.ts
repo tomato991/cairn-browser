@@ -264,6 +264,7 @@ async function bootstrap(): Promise<void> {
     tabManager.newWindowFromUi();
     keepAlive.onWindowOpened();
   };
+  const hasDockReopen = process.platform === "darwin";
   if (keepAlivePolicy.enabled) {
     const electronMod = electron as unknown as {
       Tray?: new (image: NativeImageLike) => TrayLike;
@@ -280,23 +281,20 @@ async function bootstrap(): Promise<void> {
           nativeImage: electronMod.nativeImage,
           iconPath,
           stateMachine: keepAlive,
+          hasDockReopen,
           onShowOrReopen: showOrReopenWindow,
           onNewWindow: openNewWindowFromTray,
           onQuit: () => app.quit(),
         });
-        if (!trayController.isActive()) {
-          trayController = null;
-          keepAlive.disable();
-        }
+        if (!trayController.isActive()) trayController = null;
       } catch (err) {
         const detail = err instanceof Error ? err.message : String(err);
         console.warn(`[cairn-shell] tray disabled: failed to initialize tray (${detail})`);
         trayController = null;
-        keepAlive.disable();
       }
-    } else {
-      keepAlive.disable();
     }
+    // Only the Dock can reopen a hidden shell when no tray is available.
+    if (!trayController && !hasDockReopen) keepAlive.disable();
   }
 
   const applyTheme = (nextChoice: T.ThemeChoice, nextResolved: T.ResolvedTheme, byUser: boolean) => {
@@ -522,6 +520,12 @@ async function bootstrap(): Promise<void> {
     }
   }
   keepAlive.onWindowOpened();
+  if (hasDockReopen) {
+    app.on("activate", () => {
+      if (isQuitting || signalShutdown || controlServer || !keepAlive.isKeepingAlive()) return;
+      showOrReopenWindow();
+    });
+  }
 }
 
 app.on("window-all-closed", () => {
