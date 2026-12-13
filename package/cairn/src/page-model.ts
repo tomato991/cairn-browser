@@ -173,6 +173,7 @@ import {
   subscribeUnhandledPageNotices,
   type UnhandledPageNotice,
 } from "./page-discovery.js";
+import { discoveredPageNotices } from "./page-discovery-index.js";
 import { bufferOutput } from "./output-sink.js";
 import {
   publicApiEntry,
@@ -2203,20 +2204,12 @@ class TaskSpace {
       { autoAdoptNew: this.ownership === "agent" },
     );
     if (before) {
-      const knownTargets = new Set(
-        Object.values(before.pages).map((page) => page.targetId),
-      );
-      for (const [label, page] of Object.entries(ledger.pages)) {
-        if (knownTargets.has(page.targetId)) continue;
-        const tab = tabs.find(
-          (candidate) => candidate.targetId === page.targetId,
-        );
-        recordDiscoveredPage(
-          this.id,
-          { label, ...page },
-          labelForTarget(ledger, tab?.openerId),
-          tab?.url,
-        );
+      for (const { page, openerLabel, url } of discoveredPageNotices(
+        before,
+        ledger,
+        tabs,
+      )) {
+        recordDiscoveredPage(this.id, page, openerLabel, url);
       }
     }
     return { ledger, tabs };
