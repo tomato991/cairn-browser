@@ -29,7 +29,9 @@ import { NetworkLog, queryNetworkLog } from "../dist/src/network-log.js";
 import {
   consumeUnhandledPageNotices,
   resetPageNotices,
+  subscribeUnhandledPageNotices,
 } from "../dist/src/page-discovery.js";
+import { discoveredPageNotices } from "../dist/src/page-discovery-index.js";
 
 async function withFixture(fn) {
   const rootDir = await mkdtemp(join(tmpdir(), "ego-page-model-test-"));
@@ -1298,6 +1300,178 @@ test("tab reconciliation reports a late page without requiring an explicit wait"
     ]);
   });
 });
+
+test("discovery batches keep the first matching tab and opener in ledger order", () => {
+  const page = (targetId) => ({ targetId, openedBy: "agent" });
+  const before = { pages: { old: page("origin") } };
+  const after = {
+    pages: {
+      child: page("popup"),
+      first: page("origin"),
+      second: page("origin"),
+      orphan: page("other"),
+      missing: page("no-tab"),
+    },
+  };
+  const tabs = [
+    { targetId: "other", url: "about:blank" },
+    { targetId: "popup", openerId: "origin", url: "https://example.test/1" },
+    { targetId: "popup", openerId: "other", url: "https://example.test/2" },
+  ];
+  assert.deepEqual(discoveredPageNotices(before, after, tabs), [
+    {
+      page: { label: "child", ...after.pages.child },
+      openerLabel: "first",
+      url: tabs[1].url,
+    },
+    {
+      page: { label: "orphan", ...after.pages.orphan },
+      openerLabel: undefined,
+      url: "about:blank",
+    },
+    {
+      page: { label: "missing", ...after.pages.missing },
+      openerLabel: undefined,
+      url: undefined,
+    },
+  ]);
+  // No discoveries: do not even inspect the tabs to build an index.
+  const untouched = [
+    {
+      get targetId() {
+        assert.fail("unneeded tab read");
+      },
+    },
+  ];
+  assert.deepEqual(discoveredPageNotices(after, after, untouched), []);
+});
+
+test("late popup discovery leaves user tabs alone and publishes each notice once", async () => {
+  await withFixture(async (fixture) => {
+    resetPageNotices();
+    fixture.addExternalTab("existing", "https://example.test/user");
+    const task = taskForRound(fixture, "round-a");
+    const source = await openTestPage(task, "https://example.test/source");
+    fixture.addExternalTab("late", "https://example.test/late", {
+      openerId: source.targetId,
+    });
+    fixture.addExternalTab("other", "https://example.test/other");
+
+    const inventory = await task.tabs();
+    assert.equal(
+      inventory.find((tab) => tab.targetId === "existing").label,
+      undefined,
+    );
+    assert.deepEqual(
+      consumeUnhandledPageNotices().map(({ targetId, openerLabel }) => [
+        targetId,
+        openerLabel,
+      ]),
+      [
+        ["late", source.label],
+        ["other", undefined],
+      ],
+    );
+    await task.tabs();
+    assert.deepEqual(consumeUnhandledPageNotices(), []);
+  });
+});
+
+test("without a ledger before-image, late popups are adopted silently, not user tabs", async () => {
+  await withFixture(async (fixture) => {
+    resetPageNotices();
+    const store = new PageLedgerStore({ rootDir: fixture.rootDir });
+    const task = taskForRound(fixture, "round-a", {
+      ledger: { reconcile: store.reconcile.bind(store) },
+    });
+    fixture.addExternalTab("user", "https://example.test/user");
+    assert.deepEqual(await task.pages(), []);
+    fixture.addExternalTab("late", "https://example.test/popup");
+    assert.deepEqual(
+      (await task.pages()).map((p) => p.targetId),
+      ["late"],
+    );
+    assert.deepEqual((await store.read(7)).unmanagedTargets, {
+      user: "unknown",
+    });
+    assert.deepEqual(consumeUnhandledPageNotices(), []);
+  });
+});
+
+for (const n of [8, 1024]) {
+  test(`reconciliation indexes each page and tab once for ${n} discoveries`, async (t) => {
+    resetPageNotices();
+    t.after(resetPageNotices);
+    let pageReads = 0;
+    let tabReads = 0;
+    const pages = {};
+    const tabs = [];
+    const expected = [];
+    for (let i = 0; i < n; i++) {
+      const targetId = String(i);
+      const openerId = String((i + 1) % n);
+      const url = "https://example.test/" + i;
+      pages["p" + i] = {
+        get targetId() {
+          pageReads++;
+          return targetId;
+        },
+        openedBy: "agent",
+      };
+      tabs.push({
+        get targetId() {
+          tabReads++;
+          return targetId;
+        },
+        openerId,
+        url,
+      });
+      expected.push({
+        spaceId: 7,
+        targetId,
+        label: "p" + i,
+        openerLabel: "p" + openerId,
+        url,
+      });
+    }
+    // Reference: one first-match label lookup per opener on the same ledger.
+    const entries = Object.entries(pages);
+    for (const { openerId } of tabs) {
+      const match = entries.find(([, p]) => p.targetId === openerId);
+      assert.equal(match[0], "p" + openerId);
+    }
+    const before = pageReads;
+    assert.equal(before, (n * (n + 1)) / 2);
+
+    // Bound the measurement to discovery, excluding both the initial listing
+    // and tabInventory's later construction of handles for all tabs.
+    const notices = [];
+    let reads;
+    const unsubscribe = subscribeUnhandledPageNotices((notice) => {
+      notices.push(notice);
+      reads = [pageReads, tabReads];
+    });
+    t.after(unsubscribe);
+    const task = createTaskSpaceHandle(
+      { id: 7, name: "discovery", ownership: "agent" },
+      {
+        listTabs: async () => tabs,
+        gate: { withSpace: async (_, work) => work() },
+        ledger: {
+          read: async () => ({ pages: {} }),
+          async reconcile() {
+            pageReads = tabReads = 0;
+            return { pages, unmanagedTargets: {} };
+          },
+        },
+      },
+    );
+    await task.tabs();
+    assert.deepEqual(notices, expected);
+    t.diagnostic(`n=${n} label scan=${before}; batch page/tab reads=${reads}`);
+    assert.deepEqual(reads, [n, n]);
+  });
+}
 
 test("TaskSpace.waitForControl polls in milliseconds without taking control", async () => {
   await withFixture(async (fixture) => {
