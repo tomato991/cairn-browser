@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { runInNewContext } from "node:vm";
 
 import {
   resolveElementCenter,
@@ -853,6 +854,75 @@ test("ambiguous raw CSS selectors fail instead of choosing the first match", asy
     },
   );
 });
+
+test("role names decode escaped single quotes and backslashes", async () => {
+  const node = { ...AX_TREE.nodes[0], name: { value: "Save 'Now' \\ Later" } };
+  const cdp = new FakeCDP((method) =>
+    method === "Accessibility.getFullAXTree"
+      ? { nodes: [node] }
+      : { object: { objectId: "save" } },
+  );
+  for (const prefix of ["role:", "role="]) {
+    const role = prefix + "button[name='Save \\'Now\\' \\\\ Later']";
+    const hit = await resolveElementObjectId(cdp, "page", new RefMap(), role);
+    assert.equal(hit.objectId, "save");
+  }
+});
+
+for (const query of ["button", "css=button"]) {
+  const label = query === "button" ? "Selector" : "Locator";
+  test(label + ": one actionable probe per matching frame", async () => {
+    // Execute the actual browser expressions, not a mock of their result shape.
+    const frames = new Map([["child", "sub"]]);
+    const options = { strict: true, actionability: "enabled" };
+    const solve = (cdp, opts = options) =>
+      resolveElementObjectId(cdp, "page", new RefMap(), query, frames, opts);
+    const fixture = (page, sub) =>
+      new FakeCDP((method, { expression, returnByValue }, id) => {
+        assert.equal(method, "Runtime.evaluate");
+        const getComputedStyle = () => ({});
+        const buttons = (id === "page" ? page : sub).map((disabled) => ({
+          disabled,
+          tagName: "BUTTON",
+          isConnected: true,
+          closest: () => null,
+          ownerDocument: { defaultView: { getComputedStyle } },
+          getBoundingClientRect: () => ({ width: 5, height: 5 }),
+        }));
+        const document = { querySelectorAll: () => buttons };
+        const world = { document, getComputedStyle };
+        const value = runInNewContext(expression, world);
+        const result = returnByValue ? { value } : value && { objectId: id };
+        return { result };
+      });
+    const cdp = fixture([true], [false]);
+    assert.deepEqual(await solve(cdp), {
+      objectId: "sub",
+      sessionId: "sub",
+      frameId: "child",
+    });
+    // Baseline: 4 probes (count + actionable in each frame), then one fetch.
+    const probes = cdp.calls.filter(([, p]) => p.returnByValue);
+    const sessions = probes.map(([, , id]) => id);
+    assert.deepEqual(sessions, ["page", "sub"]);
+    assert.equal(cdp.calls.length, 3);
+    const blocked = fixture([true], [true]);
+    await assert.rejects(solve(blocked), {
+      kind: "transient",
+      message: `${label} ${query} matched 2 elements, but none can receive input; element is disabled`,
+    });
+    assert.equal(blocked.calls.length, 2);
+    const ambiguous = {
+      kind: "permanent",
+      message: /matched 2 elements \(2 visible, 0 hidden\)/,
+    };
+    await assert.rejects(solve(fixture([false, false], [])), ambiguous);
+    await assert.rejects(solve(fixture([], [false, false])), ambiguous);
+    const both = fixture([false], [false]);
+    if (label === "Locator")
+      await assert.rejects(solve(both, { strictGlobal: true }), ambiguous);
+  });
+}
 
 test("action resolution uses the sole usable CSS match", async () => {
   const cdp = new FakeCDP(async (method, params) => {
