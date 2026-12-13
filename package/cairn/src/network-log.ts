@@ -205,13 +205,24 @@ function hostname(url: StoredUrl): string {
   }
 }
 
-function isNoiseEntry(entry: NetworkEntry): boolean {
+function isNoiseEntry(
+  entry: NetworkEntry,
+  hosts: Map<string, boolean>,
+): boolean {
   if (entry.type && NOISE_TYPES.has(entry.type)) return true;
   if (entry.url.pathname.endsWith("/favicon.ico")) return true;
+  // For hierarchical URLs the pathname cannot affect the hostname.
+  const { origin, pathname } = entry.url;
+  const cacheable = pathname.startsWith("/");
+  if (cacheable && !origin) return false;
+  const cached = cacheable ? hosts.get(origin) : undefined;
+  if (cached !== undefined) return cached;
   const host = hostname(entry.url);
-  return ANALYTICS_HOSTS.some(
+  const noise = ANALYTICS_HOSTS.some(
     (item) => host === item || host.endsWith(`.${item}`),
   );
+  if (cacheable) hosts.set(origin, noise);
+  return noise;
 }
 
 function defaultTypeIncluded(entry: NetworkEntry): boolean {
@@ -325,7 +336,21 @@ function entryView(
 
 export class NetworkLog {
   readonly maxEntries: number;
-  entries: NetworkEntry[] = [];
+  private slots: NetworkEntry[] = [];
+  private head = 0;
+  get entries(): NetworkEntry[] {
+    return this.filterEntries(() => true);
+  }
+
+  filterEntries(matches: (entry: NetworkEntry) => boolean): NetworkEntry[] {
+    const result: NetworkEntry[] = [];
+    for (let i = 0; i < this.slots.length; i++) {
+      const entry = this.slots[(this.head + i) % this.maxEntries];
+      if (matches(entry)) result.push(entry);
+    }
+    return result;
+  }
+
   dropped = 0;
   navEpoch = 0;
   cursor = 0;
@@ -333,7 +358,12 @@ export class NetworkLog {
   get lastSeq(): number {
     return this.seq;
   }
-  private hops = new Map<string, number>();
+  private hops = new Map<
+    string,
+    { hop: number; refs: number; first: NetworkEntry }
+  >();
+  // Generated IDs live separately: a literal requestId may itself end in "#2".
+  private byId = new Map<string, NetworkEntry>();
   private byRequest = new Map<string, NetworkEntry>();
 
   constructor(maxEntries = DEFAULT_MAX_ENTRIES) {
@@ -363,8 +393,8 @@ export class NetworkLog {
         url.pathname.endsWith("/favicon.ico")
       )
         return;
-      const hop = (this.hops.get(requestId) ?? 0) + 1;
-      this.hops.set(requestId, hop);
+      const chain = this.hops.get(requestId);
+      const hop = (chain?.hop ?? 0) + 1;
       const entry: NetworkEntry = {
         id: hop === 1 ? requestId : `${requestId}#${hop}`,
         requestId,
@@ -380,9 +410,14 @@ export class NetworkLog {
         ownerTargetId: context.targetId,
         finished: false,
       };
-      this.entries.push(entry);
+      // Index before eviction so even a one-slot log retains a live redirect.
+      if (chain) {
+        chain.hop = hop;
+        chain.refs++;
+        this.byId.set(entry.id, entry);
+      } else this.hops.set(requestId, { hop, refs: 1, first: entry });
       this.byRequest.set(key, entry);
-      this.trim();
+      this.append(entry);
       return;
     }
     if (method === "Network.responseReceived") {
@@ -445,20 +480,31 @@ export class NetworkLog {
     entry.durationMs = Math.max(0, now - entry.startedAt);
   }
 
-  private trim(): void {
-    while (this.entries.length > this.maxEntries) {
-      const dropped = this.entries.shift();
-      const key = dropped
-        ? `${dropped.ownerTargetId}\u0000${dropped.requestId}`
-        : "";
-      if (dropped && this.byRequest.get(key) === dropped)
-        this.byRequest.delete(key);
-      this.dropped += 1;
+  private append(entry: NetworkEntry): void {
+    if (this.slots.length < this.maxEntries) {
+      this.slots.push(entry);
+      return;
     }
+    const old = this.slots[this.head];
+    this.slots[this.head] = entry;
+    this.head = (this.head + 1) % this.maxEntries;
+    this.dropped++;
+    const key = `${old.ownerTargetId}\u0000${old.requestId}`;
+    if (this.byRequest.get(key) === old) this.byRequest.delete(key);
+    if (old.id !== old.requestId) this.byId.delete(old.id);
+    const chain = this.hops.get(old.requestId)!;
+    // FIFO leaves a contiguous suffix of hops; a fully evicted ID starts over.
+    if (--chain.refs === 0) this.hops.delete(old.requestId);
+    else
+      chain.first = this.byId.get(
+        `${old.requestId}#${chain.hop - chain.refs + 1}`,
+      )!;
   }
 
   clear(): void {
-    this.entries = [];
+    this.slots = [];
+    this.head = 0;
+    this.byId.clear();
     this.byRequest.clear();
     this.hops.clear();
     this.dropped = 0;
@@ -466,10 +512,11 @@ export class NetworkLog {
   }
 
   find(id: string): NetworkEntry | undefined {
-    return (
-      this.entries.find((entry) => entry.id === id) ??
-      this.entries.find((entry) => entry.requestId === id)
-    );
+    const first = this.hops.get(id)?.first;
+    const generated = this.byId.get(id);
+    if (generated && (first?.id !== id || generated.seq < first.seq))
+      return generated;
+    return first;
   }
 }
 
@@ -482,14 +529,15 @@ export function queryNetworkLog(
       ? log.cursor
       : Math.max(0, Number(options.since) || 0);
   const filter = options.filter ?? {};
+  const hosts = new Map<string, boolean>();
   let hiddenByFilter = 0;
-  const candidates = log.entries.filter((entry) => {
+  const candidates = log.filterEntries((entry) => {
     if (entry.seq <= since) return false;
     if (filter.currentDocument && entry.navEpoch !== log.navEpoch) return false;
     if (!filter.includeNoise) {
       if (!defaultTypeIncluded(entry)) return false;
-      if (isNoiseEntry(entry)) return false;
-    } else if (isNoiseEntry(entry)) {
+      if (isNoiseEntry(entry, hosts)) return false;
+    } else if (isNoiseEntry(entry, hosts)) {
       // Analytics/favicons stay hidden even when noise types are requested.
       hiddenByFilter += 1;
       return false;
@@ -502,30 +550,36 @@ export function queryNetworkLog(
     Number.isInteger(requested) && requested > 0
       ? Math.min(requested, log.maxEntries)
       : Math.min(50, log.maxEntries);
-  let truncated = 0;
-  let kept = candidates;
-  if (kept.length > maxEntries) {
-    truncated += kept.length - maxEntries;
-    kept = kept.slice(-maxEntries);
-  }
   const requestedTokens = Number(options.maxTokens);
   const budget =
     Number.isFinite(requestedTokens) && requestedTokens > 0
       ? requestedTokens
       : DEFAULT_MAX_TOKENS;
-  let views = kept.map((entry) =>
-    entryView(entry, {
-      includeQuery: options.includeQuery,
-      detail: options.detail,
-    }),
-  );
-  // Budget the serialized output (the compact line form via toJSON), dropping
-  // the oldest entries first.
-  while (views.length > 0 && estimateTokens(JSON.stringify(views)) > budget) {
-    views.shift();
-    truncated += 1;
+  // Each compact JSON string costs at least two quotes plus a separator.
+  // Search whole serialized suffixes to preserve escaping and fractional CJK rounding.
+  const kept = candidates.slice(-Math.min(maxEntries, Math.ceil(budget / 3)));
+  const display = {
+    includeQuery: options.includeQuery,
+    detail: options.detail,
+  };
+  const lines = kept.map((entry) => formatNetworkEntry(entry, display));
+  let start = 0;
+  const fits = (suffix: string[]) => {
+    const json = JSON.stringify(suffix);
+    // The heuristic charges at most two tokens per UTF-16 code unit.
+    return json.length * 2 <= budget || estimateTokens(json) <= budget;
+  };
+  if (lines.length && !fits(lines)) {
+    start = 1;
+    let end = lines.length;
+    while (start < end) {
+      const mid = Math.floor((start + end) / 2);
+      if (!fits(lines.slice(mid))) start = mid + 1;
+      else end = mid;
+    }
   }
-  kept = kept.slice(kept.length - views.length);
+  const views = kept.slice(start).map((entry) => entryView(entry, display));
+  const truncated = candidates.length - views.length;
   const nextSince = candidates.length
     ? candidates[candidates.length - 1].seq
     : since;
