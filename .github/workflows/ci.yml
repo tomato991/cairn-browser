@@ -38,9 +38,18 @@ jobs:
       - name: Test agent plugin
         working-directory: plugins/cairn
         run: npm test
+      - name: Test Cairn Video Studio
+        working-directory: plugins/cairn-video-studio
+        run: npm test
+      - name: Test Cairn 3D Studio
+        working-directory: plugins/cairn-3d-studio
+        run: npm test
       - name: Test Cairn Native Shell
         working-directory: package/cairn-shell
         run: npm run test && node --test src/ui/ui.test.mjs
+      - name: Verify package contract
+        working-directory: .
+        run: node --test scripts/package-contract.test.mjs
       - run: npm run validate:site-skills
       - name: Archive release payload
         if: env.SHOULD_RELEASE == 'true'
