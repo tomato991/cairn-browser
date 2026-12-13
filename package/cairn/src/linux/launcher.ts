@@ -206,6 +206,21 @@ export function cftChromeCandidates(home: string = homedir()): string[] {
   return candidates;
 }
 
+function darwinChromeCandidates(home = homedir()): string[] {
+  const app = (name: string, root = "/Applications") =>
+    join(root, `${name}.app`, "Contents", "MacOS", name);
+  const userApps = join(home, "Applications");
+  return [
+    app("Google Chrome"),
+    app("Google Chrome", userApps),
+    app("Google Chrome Canary"),
+    app("Chromium"),
+    app("Chromium", userApps),
+    app("Brave Browser"),
+    app("Microsoft Edge"),
+  ];
+}
+
 /**
  * Locate a browser in hybrid priority order:
  * 1. Explicit `CAIRN_CHROME_BIN` / `EGO_CHROME_BIN` (always wins).
@@ -221,6 +236,7 @@ export function findChrome(
   env = process.env,
   options: {
     home?: string;
+    platform?: NodeJS.Platform;
     bundledChrome?: string | null;
     detectMajor?: (binary: string) => number | null;
   } = {},
@@ -244,6 +260,9 @@ export function findChrome(
     if (cft) return cft;
   }
   const names = [
+    ...((options.platform ?? process.platform) === "darwin"
+      ? darwinChromeCandidates(options.home)
+      : []),
     "google-chrome",
     "google-chrome-stable",
     "chromium",
@@ -1208,11 +1227,18 @@ export function resolveProxyArgs(
   ];
 }
 
-/** Headless when forced, or when no display is available and not forced off. */
-export function resolveHeadless(env = process.env): boolean {
+/** Quartz/Aqua does not require an X11 or Wayland display. */
+export function resolveHeadless(
+  env = process.env,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
   return (
+    env.CAIRN_HEADLESS === "1" ||
     env.EGO_LINUX_HEADLESS === "1" ||
-    (env.EGO_LINUX_HEADLESS !== "0" && !env.DISPLAY && !env.WAYLAND_DISPLAY)
+    (platform !== "darwin" &&
+      env.EGO_LINUX_HEADLESS !== "0" &&
+      !env.DISPLAY &&
+      !env.WAYLAND_DISPLAY)
   );
 }
 
@@ -1302,8 +1328,10 @@ export function chromeArguments(
     theme?: boolean;
     themeMode?: ResolvedTheme;
     cdpSocketPath?: string;
+    platform?: NodeJS.Platform;
   } = {},
 ): string[] {
+  const useOzone = (options.platform ?? process.platform) !== "darwin";
   const antiDetect = env.EGO_CHROME_ANTI_DETECT !== "0";
   const allowWebRtcRaw =
     env.CAIRN_WEBRTC_ALLOW_NON_PROXIED_UDP ??
@@ -1350,9 +1378,14 @@ export function chromeArguments(
           ...(env.EGO_CHROME_LOW_MEM === "1"
             ? ["--disable-dev-shm-usage", "--renderer-process-limit=2"]
             : []),
-          ...(antiDetect ? ["--ozone-override-screen-size=1920,1080"] : []),
+          ...(useOzone && antiDetect
+            ? ["--ozone-override-screen-size=1920,1080"]
+            : []),
         ]
-      : ["--ozone-platform-hint=auto", "--no-startup-window"]),
+      : [
+          ...(useOzone ? ["--ozone-platform-hint=auto"] : []),
+          "--no-startup-window",
+        ]),
     ...(env.EGO_BROWSER_LOCALE?.trim()
       ? [`--lang=${env.EGO_BROWSER_LOCALE.trim()}`]
       : []),

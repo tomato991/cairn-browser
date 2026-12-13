@@ -7,27 +7,64 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
+  assertHeadedDisplay,
   connectHost,
   hostDirectory,
+  hostKey,
   LinuxClient,
 } from "../../dist/src/linux/client.js";
 
-test("headed startup without a display fails before starting a host", async () => {
+test("headed startup requires X11/Wayland on Linux but not on macOS", () => {
+  const env = { EGO_LINUX_HEADLESS: "0", DISPLAY: "", WAYLAND_DISPLAY: "" };
+  assert.throws(() => assertHeadedDisplay(env, "linux"), {
+    message:
+      "Headed Linux Chrome requires DISPLAY or WAYLAND_DISPLAY; run from a desktop session or set EGO_LINUX_HEADLESS=1 for headless mode (without handoff)",
+  });
+  assert.doesNotThrow(() => assertHeadedDisplay(env, "darwin"));
+  assert.doesNotThrow(() =>
+    assertHeadedDisplay({ ...env, DISPLAY: ":1" }, "linux"),
+  );
+  assert.doesNotThrow(() =>
+    assertHeadedDisplay({ ...env, WAYLAND_DISPLAY: "w" }, "linux"),
+  );
+});
+
+test("macOS host keys are display-independent and isolate headless hosts", () => {
+  const env = {
+    EGO_LINUX_STATE_DIR: "/tmp/cairn",
+    CAIRN_CHROME_BIN: "/Applications/A B",
+  };
+  const key = hostKey(env, "darwin");
+  assert.match(key, /^[a-f0-9]{12}$/);
+  assert.equal(
+    hostDirectory(env, "darwin"),
+    join(env.EGO_LINUX_STATE_DIR, key),
+  );
+  assert.equal(key, hostKey({ ...env, DISPLAY: ":1" }, "darwin"));
+  assert.notEqual(key, hostKey({ ...env, CAIRN_HEADLESS: "1" }, "darwin"));
+  assert.notEqual(
+    key,
+    hostKey({ ...env, CAIRN_CHROME_BIN: "/Applications/C" }, "darwin"),
+  );
+});
+
+test("headed Linux startup without a display fails before starting a host", async () => {
   const root = await mkdtemp(join(tmpdir(), "ego-no-display-"));
   const originalEnv = process.env;
   process.env = {
     ...originalEnv,
     EGO_LINUX_STATE_DIR: root,
     EGO_LINUX_HEADLESS: "0",
+    CAIRN_HEADLESS: "0",
     DISPLAY: "",
     WAYLAND_DISPLAY: "",
   };
   try {
     await assert.rejects(
-      connectHost(),
+      connectHost(true, process.env, "linux"),
       /DISPLAY or WAYLAND_DISPLAY.*EGO_LINUX_HEADLESS=1/,
     );
-    assert.deepEqual(await readdir(hostDirectory()), []);
+    assert.deepEqual(await readdir(hostDirectory(process.env, "linux")), []);
   } finally {
     process.env = originalEnv;
     await rm(root, { recursive: true, force: true });
@@ -57,14 +94,13 @@ test("an unrelated host disconnect keeps its transport error", async () => {
 });
 
 test("host key tracks binary, mode and explicit proxy but not the display", async () => {
-  const { hostKey } = await import("../../dist/src/linux/client.js");
   const base = { DISPLAY: ":1" };
   assert.equal(hostKey(base), hostKey({ DISPLAY: ":99" }));
   assert.equal(
     hostKey(base),
     hostKey({ ...base, WAYLAND_DISPLAY: "wayland-0" }),
   );
-  assert.notEqual(hostKey(base), hostKey({}));
+  assert.notEqual(hostKey(base, "linux"), hostKey({}, "linux"));
   assert.notEqual(hostKey(base), hostKey({ ...base, EGO_CHROME_PROXY: "off" }));
   assert.notEqual(
     hostKey(base),

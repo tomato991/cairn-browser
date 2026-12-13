@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import {
   chmod,
   lstat,
@@ -136,7 +138,18 @@ test("a configured locale also sets the browser lang", () => {
 test("headless detection follows the override and the display", () => {
   assert.equal(resolveHeadless({ DISPLAY: ":1" }), false);
   assert.equal(resolveHeadless({ WAYLAND_DISPLAY: "wayland-0" }), false);
-  assert.equal(resolveHeadless({}), true);
+  assert.equal(resolveHeadless({}, "linux"), true);
+  assert.equal(resolveHeadless({ EGO_LINUX_HEADLESS: "0" }, "linux"), false);
+  assert.equal(resolveHeadless({}, "darwin"), false);
+  assert.equal(resolveHeadless({ EGO_LINUX_HEADLESS: "0" }, "darwin"), false);
+  for (const platform of ["darwin", "linux"]) {
+    for (const key of ["CAIRN_HEADLESS", "EGO_LINUX_HEADLESS"]) {
+      assert.equal(
+        resolveHeadless({ [key]: "1", DISPLAY: ":1" }, platform),
+        true,
+      );
+    }
+  }
   assert.equal(
     resolveHeadless({ EGO_LINUX_HEADLESS: "0", DISPLAY: ":1" }),
     false,
@@ -145,6 +158,22 @@ test("headless detection follows the override and the display", () => {
     resolveHeadless({ EGO_LINUX_HEADLESS: "1", DISPLAY: ":1" }),
     true,
   );
+});
+
+test("Darwin removes only Linux Ozone flags from both launch modes", () => {
+  for (const headless of [true, false]) {
+    const args = (platform) =>
+      chromeArguments("/tmp/p", headless, {}, null, { platform });
+    const linux = args("linux");
+    const ozone = headless
+      ? "--ozone-override-screen-size=1920,1080"
+      : "--ozone-platform-hint=auto";
+    assert.ok(linux.includes(ozone));
+    assert.deepEqual(
+      args("darwin"),
+      linux.filter((arg) => arg !== ozone),
+    );
+  }
 });
 
 test("chrome arguments include stability flags and a final about:blank", () => {
@@ -172,6 +201,8 @@ test("anti-detection flags are on by default and opt out together", () => {
       "/tmp/p",
       headless,
       headless ? { EGO_LINUX_HEADLESS: "1" } : { DISPLAY: ":1" },
+      undefined,
+      { platform: "linux" },
     );
     for (const flag of flags) assert.ok(args.includes(flag), flag);
     assert.equal(
@@ -325,6 +356,43 @@ test("chrome arguments accept a detected proxy", () => {
   assert.equal(args.at(-1), "about:blank");
 });
 
+// Keep the Linux cache/PATH fixtures independent of locally installed .apps.
+const findLinuxChrome = (env, options) =>
+  findChrome(env, { ...options, platform: "linux" });
+
+test("Darwin discovers app bundles in order, after explicit binaries", (t) => {
+  const options = {
+    platform: "darwin",
+    home: "/Users/test",
+    bundledChrome: null,
+  };
+  const bundles = [
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Users/test/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    "/Users/test/Applications/Chromium.app/Contents/MacOS/Chromium",
+    "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+  ];
+  const probe = t.mock.method(fs, "accessSync", (file) => {
+    if (!bundles.includes(file) && file !== "/custom") throw Error("absent");
+  });
+  syncBuiltinESMExports();
+  try {
+    for (const key of ["CAIRN_CHROME_BIN", "EGO_CHROME_BIN"]) {
+      assert.equal(findChrome({ [key]: "/custom" }, options), "/custom");
+      assert.equal(findChrome({ [key]: "/missing" }, options), undefined);
+    }
+    while (bundles.length) {
+      assert.equal(findChrome({ PATH: "" }, options), bundles.shift());
+    }
+  } finally {
+    probe.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
 test("Chrome for Testing discovery takes the newest executable cache", async () => {
   const home = await mkdtemp(join(tmpdir(), "cft-home-"));
   try {
@@ -354,7 +422,7 @@ test("Chrome for Testing discovery takes the newest executable cache", async () 
     );
 
     assert.equal(
-      findChrome({ PATH: "" }, { home, bundledChrome: null }),
+      findLinuxChrome({ PATH: "" }, { home, bundledChrome: null }),
       newest,
     );
     assert.deepEqual(cftChromeCandidates(home), [
@@ -384,14 +452,14 @@ test("an explicit CAIRN_CHROME_BIN or EGO_CHROME_BIN wins over bundledChrome and
     const bundledChrome = await makeExecutable(home, "opt/cairn/chrome/chrome");
     const explicit = await makeExecutable(home, "custom/chrome");
     assert.equal(
-      findChrome(
+      findLinuxChrome(
         { PATH: "", CAIRN_CHROME_BIN: explicit },
         { home, bundledChrome },
       ),
       explicit,
     );
     assert.equal(
-      findChrome(
+      findLinuxChrome(
         { PATH: "", EGO_CHROME_BIN: explicit },
         { home, bundledChrome },
       ),
@@ -399,7 +467,7 @@ test("an explicit CAIRN_CHROME_BIN or EGO_CHROME_BIN wins over bundledChrome and
     );
     // A misspelled explicit path does not silently fall back to bundledChrome or CfT.
     assert.equal(
-      findChrome(
+      findLinuxChrome(
         { PATH: "", CAIRN_CHROME_BIN: join(home, "missing") },
         { home, bundledChrome },
       ),
@@ -423,24 +491,27 @@ test("system Chrome wins over CfT by default; CAIRN_PREFER_CFT=1 promotes CfT", 
     assert.equal(preferCft({ CAIRN_PREFER_CFT: "1" }), true);
     assert.equal(preferCft({ EGO_PREFER_CFT: "1" }), true);
     assert.equal(
-      findChrome({ PATH: bin }, { home, bundledChrome: null }),
+      findLinuxChrome({ PATH: bin }, { home, bundledChrome: null }),
       systemChrome,
     );
     assert.equal(
-      findChrome(
+      findLinuxChrome(
         { PATH: bin, CAIRN_PREFER_CFT: "1" },
         { home, bundledChrome: null },
       ),
       cft,
     );
     assert.equal(
-      findChrome(
+      findLinuxChrome(
         { PATH: bin, EGO_PREFER_CFT: "1" },
         { home, bundledChrome: null },
       ),
       cft,
     );
-    assert.equal(findChrome({ PATH: "" }, { home, bundledChrome: null }), cft);
+    assert.equal(
+      findLinuxChrome({ PATH: "" }, { home, bundledChrome: null }),
+      cft,
+    );
   } finally {
     await rm(home, { recursive: true, force: true, maxRetries: 5 });
   }
@@ -466,7 +537,7 @@ test("hybrid Chrome discovery compares versions, honors force/disable flags, and
 
     // Hybrid comparison: system >= bundled picks system.
     assert.equal(
-      findChrome(
+      findLinuxChrome(
         { PATH: bin },
         {
           home,
@@ -477,7 +548,7 @@ test("hybrid Chrome discovery compares versions, honors force/disable flags, and
       systemChrome,
     );
     assert.equal(
-      findChrome(
+      findLinuxChrome(
         { PATH: bin },
         {
           home,
@@ -490,7 +561,7 @@ test("hybrid Chrome discovery compares versions, honors force/disable flags, and
 
     // System older than bundled (e.g. apt chromium 85 or Chrome 120 vs 141) picks bundled.
     assert.equal(
-      findChrome(
+      findLinuxChrome(
         { PATH: bin },
         {
           home,
@@ -501,7 +572,7 @@ test("hybrid Chrome discovery compares versions, honors force/disable flags, and
       bundledChrome,
     );
     assert.equal(
-      findChrome(
+      findLinuxChrome(
         { PATH: bin },
         {
           home,
@@ -514,7 +585,7 @@ test("hybrid Chrome discovery compares versions, honors force/disable flags, and
 
     // Unversioned system stub (null) vs versioned bundled (141) picks bundled.
     assert.equal(
-      findChrome(
+      findLinuxChrome(
         { PATH: bin },
         {
           home,
@@ -527,7 +598,7 @@ test("hybrid Chrome discovery compares versions, honors force/disable flags, and
 
     // Unversioned bundled (null) falls back to system.
     assert.equal(
-      findChrome(
+      findLinuxChrome(
         { PATH: bin },
         {
           home,
@@ -540,13 +611,13 @@ test("hybrid Chrome discovery compares versions, honors force/disable flags, and
 
     // No system binary picks bundled.
     assert.equal(
-      findChrome({ PATH: "" }, { home, bundledChrome }),
+      findLinuxChrome({ PATH: "" }, { home, bundledChrome }),
       bundledChrome,
     );
 
     // CAIRN_FORCE_BUNDLED_CHROME=1 picks bundled even when system >= bundled and CAIRN_PREFER_CFT=1.
     assert.equal(
-      findChrome(
+      findLinuxChrome(
         {
           PATH: bin,
           CAIRN_FORCE_BUNDLED_CHROME: "1",
@@ -561,7 +632,7 @@ test("hybrid Chrome discovery compares versions, honors force/disable flags, and
       bundledChrome,
     );
     assert.equal(
-      findChrome(
+      findLinuxChrome(
         { PATH: bin, EGO_FORCE_BUNDLED_CHROME: "1" },
         {
           home,
@@ -574,7 +645,7 @@ test("hybrid Chrome discovery compares versions, honors force/disable flags, and
 
     // Explicit CAIRN_CHROME_BIN still wins over CAIRN_FORCE_BUNDLED_CHROME=1.
     assert.equal(
-      findChrome(
+      findLinuxChrome(
         {
           PATH: bin,
           CAIRN_FORCE_BUNDLED_CHROME: "1",
@@ -587,20 +658,23 @@ test("hybrid Chrome discovery compares versions, honors force/disable flags, and
 
     // CAIRN_PREFER_CFT=1 prefers CfT when forceBundledChrome is off.
     assert.equal(
-      findChrome({ PATH: bin, CAIRN_PREFER_CFT: "1" }, { home, bundledChrome }),
+      findLinuxChrome(
+        { PATH: bin, CAIRN_PREFER_CFT: "1" },
+        { home, bundledChrome },
+      ),
       cft,
     );
 
     // CAIRN/EGO_USE_BUNDLED_CHROME=0 skips bundled.
     assert.equal(
-      findChrome(
+      findLinuxChrome(
         { PATH: bin, CAIRN_USE_BUNDLED_CHROME: "0" },
         { home, bundledChrome },
       ),
       systemChrome,
     );
     assert.equal(
-      findChrome(
+      findLinuxChrome(
         { PATH: bin, EGO_USE_BUNDLED_CHROME: "0" },
         { home, bundledChrome },
       ),
@@ -617,7 +691,7 @@ test("hybrid Chrome discovery compares versions, honors force/disable flags, and
       '#!/bin/sh\necho "Google Chrome 158.0.8127.36"\n',
     );
     assert.equal(
-      findChrome({ PATH: bin }, { home, bundledChrome }),
+      findLinuxChrome({ PATH: bin }, { home, bundledChrome }),
       systemChrome,
     );
 

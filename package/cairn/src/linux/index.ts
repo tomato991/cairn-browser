@@ -22,7 +22,7 @@ import {
   type ThemeMode,
 } from "./theme.js";
 
-let installed = false;
+let installed: Record<string, any> | undefined;
 let connection: Promise<LinuxClient> | undefined;
 let chromeVersion: Promise<string> | undefined;
 
@@ -372,7 +372,7 @@ export async function installEgoLinux(): Promise<void> {
   if (
     globalThis.ego ||
     installed ||
-    process.platform !== "linux" ||
+    (process.platform !== "linux" && process.platform !== "darwin") ||
     process.env.EGO_LINUX === "0"
   )
     return;
@@ -538,10 +538,11 @@ export async function installEgoLinux(): Promise<void> {
   // do not mistake this internal value for deprecated user configuration.
   process.env.CAIRN_BROWSER_STATE_DIR ??= process.env.EGO_BROWSER_STATE_DIR;
   (globalThis as Record<string, unknown>).ego = ego;
-  installed = true;
+  installed = ego;
 }
 export function isLinuxEgoInstalled() {
-  return installed;
+  // linuxInstanceId is only populated after the lazy bridge makes its first RPC.
+  return !!installed && globalThis.ego === installed;
 }
 export async function reconnectLinuxHost(): Promise<void> {
   await closeLinuxClient();
