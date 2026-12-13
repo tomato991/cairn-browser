@@ -782,124 +782,8 @@ async function findUniqueRawSelectorContext(
   selector,
   { actionability = undefined }: { actionability?: ElementActionability } = {},
 ) {
-  if (actionability) {
-    const mainCount = await rawSelectorCount(cdp, contexts[0], selector);
-    const mainActionable = mainCount
-      ? await rawSelectorActionableCount(
-          cdp,
-          contexts[0],
-          selector,
-          actionability,
-        )
-      : 0;
-    if (mainActionable === 1) {
-      return { ...contexts[0], actionable: true };
-    }
-    if (mainActionable > 1) {
-      throw await rawSelectorCountError(
-        cdp,
-        [contexts[0]],
-        selector,
-        mainCount,
-      );
-    }
-    const matches = [];
-    let totalCount = mainCount;
-    let actionableCount = 0;
-    for (const context of contexts.slice(1)) {
-      const count = await rawSelectorCount(cdp, context, selector);
-      totalCount += count;
-      if (count === 0) continue;
-      const actionable = await rawSelectorActionableCount(
-        cdp,
-        context,
-        selector,
-        actionability,
-      );
-      actionableCount += actionable;
-      if (actionable > 0) matches.push({ ...context, actionable });
-    }
-    if (totalCount === 0) {
-      throw new ElementResolutionError(
-        `Selector ${selector.raw} matched 0 elements`,
-        "transient",
-      );
-    }
-    if (actionableCount === 1) {
-      return { ...matches[0], actionable: true };
-    }
-    if (actionableCount === 0) {
-      const blocker = await firstActionabilityBlocker(
-        cdp,
-        contexts,
-        buildRawSelectorElementsJs(selector),
-        actionability,
-      );
-      throw new ElementResolutionError(
-        `Selector ${selector.raw} matched ${totalCount} elements, but none can receive input${blocker?.blocker ? `; ${blocker.blocker}` : ""}${blockedBySuffix(blocker?.blockedBy)}`,
-        "transient",
-        blocker?.blockedBy ? { blockedBy: blocker.blockedBy } : undefined,
-      );
-    }
-    throw await rawSelectorCountError(cdp, matches, selector, totalCount);
-  }
-
-  const mainCount = await rawSelectorCount(cdp, contexts[0], selector);
-  if (mainCount > 1) {
-    throw await rawSelectorCountError(cdp, [contexts[0]], selector, mainCount);
-  }
-  if (mainCount === 1) return contexts[0];
-
-  const matches = [];
-  let count = 0;
-  for (const context of contexts.slice(1)) {
-    const candidateCount = await rawSelectorCount(cdp, context, selector);
-    count += candidateCount;
-    if (candidateCount > 0) {
-      matches.push({ count: candidateCount, ...context });
-    }
-  }
-  if (count === 0) {
-    throw new ElementResolutionError(
-      `Selector ${selector.raw} matched 0 elements`,
-      "transient",
-    );
-  }
-  if (count > 1) {
-    throw await rawSelectorCountError(cdp, matches, selector, count);
-  }
-  return matches[0];
-}
-
-async function rawSelectorCount(cdp, context, selector) {
-  const result = await evaluateInContext(
-    cdp,
-    context,
-    buildRawSelectorCountJs(selector),
-    true,
-  );
-  if (result.exceptionDetails) {
-    throw invalidSelectorError(selector.raw, result);
-  }
-  return Number(result.result?.value || 0);
-}
-
-async function rawSelectorActionableCount(
-  cdp,
-  context,
-  selector,
-  actionability: ElementActionability,
-) {
-  const result = await evaluateInContext(
-    cdp,
-    context,
-    `(() => ${buildActionableElementsJs(buildRawSelectorElementsJs(selector), actionability)}.length)()`,
-    true,
-  );
-  if (result.exceptionDetails) {
-    throw invalidSelectorError(selector.raw, result);
-  }
-  return Number(result.result?.value || 0);
+  const spec = { label: "Selector", target: selector } as const;
+  return findUniqueMatchContext(cdp, contexts, spec, { actionability });
 }
 
 async function rawSelectorCountError(cdp, contexts, selector, count) {
@@ -1193,10 +1077,15 @@ async function resolveLocatorObjectId(
   };
 }
 
-async function findUniqueLocatorContext(
+function findUniqueLocatorContext(cdp, contexts, locator, opts = {}) {
+  const spec = { label: "Locator", target: locator } as const;
+  return findUniqueMatchContext(cdp, contexts, spec, opts);
+}
+
+async function findUniqueMatchContext(
   cdp,
   contexts,
-  locator,
+  { label, target }: { label: "Selector" | "Locator"; target: { raw: string } },
   {
     strictGlobal = false,
     actionability = undefined,
@@ -1205,34 +1094,38 @@ async function findUniqueLocatorContext(
     actionability?: ElementActionability;
   } = {},
 ) {
+  const raw = label === "Selector";
+  const countError = raw ? rawSelectorCountError : locatorCountError;
+  const countJs = raw ? buildRawSelectorCountJs : buildLocatorCountJs;
+  const elementsJs = raw ? buildRawSelectorElementsJs : buildLocatorElementsJs;
+  const expression = actionability
+    ? buildActionableElementsJs(elementsJs(target), actionability, true)
+    : countJs(target);
+  const read = (context) => matchStats(cdp, context, target, raw, expression);
   if (actionability) {
-    const mainCount = await locatorCount(cdp, contexts[0], locator);
-    const mainActionable = mainCount
-      ? await locatorActionableCount(cdp, contexts[0], locator, actionability)
-      : 0;
+    const main = await read(contexts[0]);
+    const { count: mainCount, actionable: mainActionable } = main;
+    let blocker = main.blocker ? main : undefined;
     if (mainActionable === 1) {
+      if (raw) return { ...contexts[0], actionable: true };
       return { count: 1, ...contexts[0], actionable: true };
     }
     if (mainActionable > 1) {
-      throw await locatorCountError(cdp, [contexts[0]], locator, mainCount);
+      throw await countError(cdp, [contexts[0]], target, mainCount);
     }
     const matches = [];
     let totalCount = mainCount;
     let actionableCount = 0;
     for (const context of contexts.slice(1)) {
-      const count = await locatorCount(cdp, context, locator);
+      const stats = await read(context);
+      if (!blocker && stats.blocker) blocker = stats;
+      const { count, actionable } = stats;
       totalCount += count;
       if (count === 0) continue;
-      const actionable = await locatorActionableCount(
-        cdp,
-        context,
-        locator,
-        actionability,
-      );
       actionableCount += actionable;
       if (actionable > 0) {
         matches.push({
-          count,
+          ...(raw ? {} : { count: 1 }),
           actionable,
           ...context,
         });
@@ -1240,36 +1133,31 @@ async function findUniqueLocatorContext(
     }
     if (totalCount === 0) {
       throw new ElementResolutionError(
-        `Locator ${locator.raw} matched 0 elements`,
+        `${label} ${target.raw} matched 0 elements`,
         "transient",
       );
     }
     if (actionableCount === 1) {
-      return { ...matches[0], count: 1, actionable: true };
+      return { ...matches[0], actionable: true };
     }
     if (actionableCount === 0) {
-      const blocker = await firstActionabilityBlocker(
-        cdp,
-        contexts,
-        buildLocatorElementsJs(locator),
-        actionability,
-      );
       throw new ElementResolutionError(
-        `Locator ${locator.raw} matched ${totalCount} elements, but none can receive input${blocker?.blocker ? `; ${blocker.blocker}` : ""}${blockedBySuffix(blocker?.blockedBy)}`,
+        `${label} ${target.raw} matched ${totalCount} elements, but none can receive input${blocker?.blocker ? `; ${blocker.blocker}` : ""}${blockedBySuffix(blocker?.blockedBy)}`,
         "transient",
         blocker?.blockedBy ? { blockedBy: blocker.blockedBy } : undefined,
       );
     }
-    throw await locatorCountError(cdp, matches, locator, totalCount);
+    throw await countError(cdp, matches, target, totalCount);
   }
 
   const matches = [];
   let count = 0;
-  const mainCount = await locatorCount(cdp, contexts[0], locator);
+  const { count: mainCount } = await read(contexts[0]);
   if (mainCount > 1 && !strictGlobal) {
-    throw await locatorCountError(cdp, [contexts[0]], locator, mainCount);
+    throw await countError(cdp, [contexts[0]], target, mainCount);
   }
   if (mainCount === 1 && !strictGlobal) {
+    if (raw) return contexts[0];
     return { count: 1, ...contexts[0] };
   }
   count += mainCount;
@@ -1278,7 +1166,7 @@ async function findUniqueLocatorContext(
   }
 
   for (const context of contexts.slice(1)) {
-    const candidateCount = await locatorCount(cdp, context, locator);
+    const { count: candidateCount } = await read(context);
     count += candidateCount;
     if (candidateCount > 0) {
       matches.push({ count: candidateCount, ...context });
@@ -1286,12 +1174,12 @@ async function findUniqueLocatorContext(
   }
   if (count === 0) {
     throw new ElementResolutionError(
-      `Locator ${locator.raw} matched 0 elements`,
+      `${label} ${target.raw} matched 0 elements`,
       "transient",
     );
   }
   if (count > 1) {
-    throw await locatorCountError(cdp, matches, locator, count);
+    throw await countError(cdp, matches, target, count);
   }
   return matches[0];
 }
@@ -1525,41 +1413,21 @@ async function roleMatchActionability(
   }
 }
 
-async function locatorCount(cdp, context, locator) {
-  const result = await evaluateInContext(
-    cdp,
-    context,
-    buildLocatorCountJs(locator),
-    true,
-  );
+async function matchStats(cdp, context, target, raw, expression) {
+  const result = await evaluateInContext(cdp, context, expression, true);
   if (result.exceptionDetails) {
+    if (raw) throw invalidSelectorError(target.raw, result);
     throw new ElementResolutionError(
-      `Invalid selector: ${locator.raw}: ${exceptionText(result)}`,
+      `Invalid selector: ${target.raw}: ${exceptionText(result)}`,
       "permanent",
     );
   }
-  return Number(result.result?.value || 0);
-}
-
-async function locatorActionableCount(
-  cdp,
-  context,
-  locator,
-  actionability: ElementActionability,
-) {
-  const result = await evaluateInContext(
-    cdp,
-    context,
-    buildLocatorActionableCountJs(locator, actionability),
-    true,
-  );
-  if (result.exceptionDetails) {
-    throw new ElementResolutionError(
-      `Invalid selector: ${locator.raw}: ${exceptionText(result)}`,
-      "permanent",
-    );
-  }
-  return Number(result.result?.value || 0);
+  const value = result.result?.value;
+  if (typeof value === "string")
+    return { count: 1, actionable: 0, blocker: value };
+  if (value && typeof value === "object") return value;
+  const count = Number(value || 0);
+  return { count, actionable: count };
 }
 
 async function locatorCountError(cdp, contexts, locator, count) {
@@ -1806,20 +1674,22 @@ function buildLocatorActionableFindJs(
   return `(() => ${buildActionableElementsJs(buildLocatorElementsJs(locator), actionability)}[0] || null)()`;
 }
 
-function buildLocatorActionableCountJs(
-  locator,
-  actionability: ElementActionability,
-) {
-  return `(() => ${buildActionableElementsJs(buildLocatorElementsJs(locator), actionability)}.length)()`;
-}
-
 function buildActionableElementsJs(
   elementsExpression,
   actionability: ElementActionability,
+  summarize = false,
 ) {
+  const output = summarize
+    ? `
+    const actionable = __egoActionableMatches.length;
+    let details;
+    if (!actionable) try { details = ${buildFirstBlockerJs(actionability)}; } catch {}
+    return { count: elements.length, actionable, ...details };`
+    : "return __egoActionableMatches;";
   return `(() => {
             ${actionabilityRequiresPointer(actionability) ? HIT_TARGET_HELPERS : ACTION_TARGET_STATE_HELPERS}
-            const __egoActionableMatches = Array.from(${elementsExpression} || []).filter((element) => {
+            const elements = Array.from(${elementsExpression} || []);
+            const __egoActionableMatches = elements.filter((element) => {
               if (!element?.isConnected || element.closest?.("[hidden], [inert]")) return false;
               const view = element.ownerDocument?.defaultView;
               if (!view) return false;
@@ -1839,7 +1709,7 @@ function buildActionableElementsJs(
               return Boolean(scrollRequestForPoint(element, point)) ||
                 !interceptingElementAtPoint(element, point);
             });
-            return __egoActionableMatches;
+            ${output}
           })()`;
 }
 
@@ -1857,22 +1727,9 @@ function blockedBySuffix(blockedBy: unknown): string {
   return ` [blockedBy role=${role}${name ? ` name=${JSON.stringify(name)}` : ""}]`;
 }
 
-async function firstActionabilityBlocker(
-  cdp,
-  contexts,
-  elementsExpression,
-  actionability: ElementActionability,
-): Promise<
-  { blocker?: string; blockedBy?: Record<string, unknown> } | undefined
-> {
-  for (const context of contexts) {
-    try {
-      const result = await evaluateInContext(
-        cdp,
-        context,
-        `(() => {
-          ${actionabilityRequiresPointer(actionability) ? HIT_TARGET_HELPERS : ACTION_TARGET_STATE_HELPERS}
-          for (const element of Array.from(${elementsExpression} || [])) {
+function buildFirstBlockerJs(actionability: ElementActionability) {
+  return `(() => {
+          for (const element of elements) {
             if (!element?.isConnected) return { blocker: "element is detached from the DOM" };
             if (element.closest?.("[hidden], [inert]")) return { blocker: "element is hidden or inert" };
             const view = element.ownerDocument?.defaultView;
@@ -1906,26 +1763,7 @@ async function firstActionabilityBlocker(
             }
           }
           return null;
-        })()`,
-        true,
-      );
-      const value = result.result?.value;
-      if (typeof value === "string") return { blocker: value };
-      if (value && typeof value === "object") {
-        return {
-          ...(typeof value.blocker === "string"
-            ? { blocker: value.blocker }
-            : {}),
-          ...(value.blockedBy && typeof value.blockedBy === "object"
-            ? { blockedBy: value.blockedBy }
-            : {}),
-        };
-      }
-    } catch {
-      // Keep the original actionability error when diagnostics fail.
-    }
-  }
-  return undefined;
+        })()`;
 }
 
 function buildLocatorCountJs(locator) {
@@ -2332,7 +2170,7 @@ function parseLocatorCore(value, raw, allowRawCss) {
         }
       : null;
   }
-  const roleMatch = /^role:([A-Za-z0-9_-]+)\[name(\*=|=)(.+)\]$/.exec(value);
+  const roleMatch = /^role[:=]([A-Za-z0-9_-]+)\[name(\*=|=)(.+)\]$/.exec(value);
   if (roleMatch) {
     return {
       kind: "role",
@@ -2622,7 +2460,7 @@ function parseLocatorName(raw) {
     }
   }
   if (trimmed.startsWith("'") && trimmed.endsWith("'")) {
-    return trimmed.slice(1, -1);
+    return trimmed.slice(1, -1).replace(/\\(['\\])/g, "$1");
   }
   return trimmed;
 }

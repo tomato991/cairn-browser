@@ -268,14 +268,26 @@ function createFixture(rootDir) {
           };
         }
         if (params.expression.includes("__egoActionableMatches")) {
-          return params.returnByValue === false
-            ? {
-                result: {
-                  type: "object",
-                  objectId: elementVisible ? `element:${targetId}` : undefined,
-                },
-              }
-            : { result: { type: "number", value: elementVisible ? 1 : 0 } };
+          if (params.returnByValue === false) {
+            return {
+              result: {
+                type: "object",
+                objectId:
+                  elementPresent && elementVisible
+                    ? `element:${targetId}`
+                    : undefined,
+              },
+            };
+          }
+          return {
+            result: {
+              type: "object",
+              value: {
+                count: elementPresent ? 1 : 0,
+                actionable: elementPresent && elementVisible ? 1 : 0,
+              },
+            },
+          };
         }
         if (params.expression.includes("__egoWaitForFunction")) {
           return {
