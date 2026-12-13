@@ -127,8 +127,9 @@ function registerInternalUiProtocol(uiDir: string): void {
 function launchSystemChromeFallback(url: string, allowXdgOpen = true): void {
   const cleanUrl = /^https?:/i.test(url) ? url : "about:blank";
   const cairnBin = existsSync("/usr/bin/cairn") ? "/usr/bin/cairn" : "cairn";
+  const fallbackOpener = process.platform === "darwin" ? "open" : "xdg-open";
   const fallbackXdg = () => {
-    if (allowXdgOpen) execFile("xdg-open", [cleanUrl], () => {});
+    if (allowXdgOpen) execFile(fallbackOpener, [cleanUrl], () => {});
   };
   try {
     const child = spawn(cairnBin, ["open", "--engine=chrome", cleanUrl], { env: { ...process.env, CAIRN_SHELL: "chrome" }, detached: true, stdio: "ignore" });

@@ -42,6 +42,8 @@ export interface AuthHandoffHint {
 
 export interface SystemBrowserDiscoveryOptions {
   env?: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
+  homeDir?: string;
   isExecutable?: (filePath: string) => boolean;
   realpath?: (filePath: string) => string;
 }
@@ -169,7 +171,36 @@ const DISPLAY_NAMES: Record<SystemBrowserKind, string> = {
 const GOOGLE_SIGNIN_REJECTED_PATH_RE =
   /^\/(?:v\d+\/)?signin\/rejected(?:\/|$)/i;
 const CAIRN_MANAGED_BASENAME_RE = /^(?:cairn(?:-.*)?|electron)$/i;
-const CAIRN_MANAGED_DIR_RE = /(?:^|\/)opt\/cairn(?:\/|$)/i;
+const CAIRN_MANAGED_DIR_RE = /(?:^|\/)(?:opt\/cairn|cairn\.app)(?:\/|$)/i;
+
+function darwinBrowserPaths(
+  kind: SystemBrowserKind,
+  homeDir: string,
+): readonly string[] {
+  const app = (bundle: string, exe: string, root = "/Applications") =>
+    join(root, `${bundle}.app`, "Contents", "MacOS", exe);
+  const userApps =
+    homeDir && isAbsolute(homeDir) ? join(homeDir, "Applications") : null;
+  const both = (bundle: string, exe: string) => [
+    app(bundle, exe),
+    ...(userApps ? [app(bundle, exe, userApps)] : []),
+  ];
+  switch (kind) {
+    case "chrome":
+      return [
+        ...both("Google Chrome", "Google Chrome"),
+        ...both("Google Chrome Canary", "Google Chrome Canary"),
+      ];
+    case "brave":
+      return both("Brave Browser", "Brave Browser");
+    case "edge":
+      return both("Microsoft Edge", "Microsoft Edge");
+    case "chromium":
+      return both("Chromium", "Chromium");
+    case "firefox":
+      return both("Firefox", "firefox");
+  }
+}
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 const CONTROL_OR_WHITESPACE_RE = /[\s\u0000-\u001f\u007f]/;
 
@@ -412,6 +443,8 @@ export function findSystemBrowser(
   opts: SystemBrowserDiscoveryOptions = {},
 ): SystemBrowserInfo | undefined {
   const env = opts.env ?? process.env;
+  const platform = opts.platform ?? process.platform;
+  const homeDir = opts.homeDir ?? homedir();
   const isExecutable = opts.isExecutable ?? defaultIsExecutable;
   const realpathFn = opts.realpath ?? defaultRealpath;
 
@@ -430,7 +463,11 @@ export function findSystemBrowser(
   }
 
   for (const family of SYSTEM_BROWSER_FAMILIES) {
-    for (const fixedPath of family.fixedPaths) {
+    const fixedPaths =
+      platform === "darwin"
+        ? [...darwinBrowserPaths(family.kind, homeDir), ...family.fixedPaths]
+        : family.fixedPaths;
+    for (const fixedPath of fixedPaths) {
       if (
         isExecutable(fixedPath) &&
         !isCairnManagedBrowserPath(fixedPath, realpathFn)
@@ -611,9 +648,12 @@ export function launchTrustedChromeSpace(
     }
   }
 
+  const platform = opts.platform ?? process.platform;
   const launchArgs = isFirefox
     ? [safeUrl]
-    : [`--user-data-dir=${profileDir}`, "--class=CairnTrusted", safeUrl];
+    : platform === "darwin"
+      ? [`--user-data-dir=${profileDir}`, safeUrl]
+      : [`--user-data-dir=${profileDir}`, "--class=CairnTrusted", safeUrl];
 
   const spawnImpl = opts.spawnFn ?? spawn;
   try {
