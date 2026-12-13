@@ -19,6 +19,7 @@ import {
   detectVisualHiddenTaint,
   isElementOccluded,
 } from "./layout-2d.js";
+import { GUEST_CSS_PATH_SOURCE } from "./worker-spa-path-source.js";
 import type {
   WorkerCookieMirrorItem,
   WorkerDehydrateData,
@@ -3353,28 +3354,7 @@ function buildGuestBootstrapSource(): string {
   // -------------------------------------------------------------------------
   // Interaction & React/Vue Control Helpers
   // -------------------------------------------------------------------------
-  function computeCssPathFor(el) {
-    const parts = [];
-    let cur = el;
-    while (cur && cur.nodeType === 1) {
-      const m = nodeMeta.get(cur);
-      let seg = m.lowerTag;
-      if (cur.id) {
-        seg += "#" + cur.id;
-        parts.unshift(seg);
-        break;
-      }
-      if (cur.parentElement) {
-        const sameTag = cur.parentElement.children.filter((c) => nodeMeta.get(c).lowerTag === m.lowerTag);
-        if (sameTag.length > 1) {
-          seg += ":nth-of-type(" + (sameTag.indexOf(cur) + 1) + ")";
-        }
-      }
-      parts.unshift(seg);
-      cur = cur.parentElement;
-    }
-    return parts.join(" > ");
-  }
+${GUEST_CSS_PATH_SOURCE}
 
   function resolveLabelText(el) {
     const aria = el.getAttribute("aria-label");
@@ -3495,7 +3475,7 @@ function buildGuestBootstrapSource(): string {
   // -------------------------------------------------------------------------
   // Serialization for Host
   // -------------------------------------------------------------------------
-  function serializeDomNode(el) {
+  function serializeDomNode(el, pathIndex) {
     const m = nodeMeta.get(el);
     const styleObj = computeEffectiveStyleObj(el);
     const attrsObj = _Object_create(null);
@@ -3508,7 +3488,7 @@ function buildGuestBootstrapSource(): string {
       if (c.nodeType === 3) {
         directText += c.nodeValue;
       } else if (c.nodeType === 1) {
-        childList.push(serializeDomNode(c));
+        childList.push(serializeDomNode(c, pathIndex));
       }
     }
 
@@ -3526,7 +3506,7 @@ function buildGuestBootstrapSource(): string {
       uid: m.uid,
       tag,
       role: el.getAttribute("role") || undefined,
-      cssPath: computeCssPathFor(el),
+      cssPath: computeCssPathFor(el, pathIndex),
       text: normalizeWs(el.textContent),
       directText: normalizeWs(directText),
       style: styleObj,
@@ -3540,7 +3520,7 @@ function buildGuestBootstrapSource(): string {
     };
   }
 
-  function serializeLayoutTree(el) {
+  function serializeLayoutTree(el, pathIndex = new _WeakMap()) {
     const m = nodeMeta.get(el);
     const styleObj = computeEffectiveStyleObj(el);
     const attrsObj = _Object_create(null);
@@ -3550,13 +3530,13 @@ function buildGuestBootstrapSource(): string {
     for (let i = 0; i < el.childNodes.length; i++) {
       const c = el.childNodes[i];
       if (c.nodeType === 3) directText += c.nodeValue;
-      else if (c.nodeType === 1) children.push(serializeLayoutTree(c));
+      else if (c.nodeType === 1) children.push(serializeLayoutTree(c, pathIndex));
     }
     return {
       uid: m.uid,
       tag: m.lowerTag,
       ...(el.getAttribute("role") ? { role: el.getAttribute("role") } : {}),
-      cssPath: computeCssPathFor(el),
+      cssPath: computeCssPathFor(el, pathIndex),
       ...(normalizeWs(directText) ? { text: normalizeWs(directText) } : {}),
       style: styleObj,
       attrs: attrsObj,
@@ -3565,6 +3545,7 @@ function buildGuestBootstrapSource(): string {
   }
 
   function buildFullExport() {
+    const pathIndex = new _WeakMap();
     const ls = [];
     for (const [name, value] of localStorageMap.entries()) ls.push({ name, value });
     const ss = [];
@@ -3582,7 +3563,7 @@ function buildGuestBootstrapSource(): string {
       referrer: currentReferrer,
       historyStack: historyStack.slice(),
       scrollPosition: { ...scrollPos },
-      focusedCssPath: activeElementNode && activeElementNode !== doc.body ? computeCssPathFor(activeElementNode) : undefined,
+      focusedCssPath: activeElementNode && activeElementNode !== doc.body ? computeCssPathFor(activeElementNode, pathIndex) : undefined,
       localStorage: ls,
       sessionStorage: ss,
       nonHttpOnlyCookies: cookies,
@@ -3595,7 +3576,7 @@ function buildGuestBootstrapSource(): string {
         uncaughtErrors: runtimeSignals.uncaughtErrors.slice(),
       },
       thirdPartyTexts: thirdPartyTexts.slice(),
-      root: doc.documentElement ? serializeDomNode(doc.documentElement) : undefined,
+      root: doc.documentElement ? serializeDomNode(doc.documentElement, pathIndex) : undefined,
     };
   }
 
