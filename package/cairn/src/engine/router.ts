@@ -68,10 +68,12 @@ export class EscalationUnavailableError extends Error {
   constructor(
     targetEngine: EngineKind,
     reason: EscalationReason,
-    detail: string,
+    detail: string | { capability: keyof EngineCapabilities },
   ) {
     super(
-      `Escalation required (${reason}: ${detail}), but target engine "${targetEngine}" is not registered`,
+      typeof detail === "object" && detail !== null
+        ? `No eligible engine supports capability: ${detail.capability}`
+        : `Escalation required (${reason}: ${detail}), but target engine "${targetEngine}" is not registered`,
     );
     this.name = "EscalationUnavailableError";
     this.targetEngine = targetEngine;
@@ -88,7 +90,16 @@ export interface EngineRouteOptions {
   externalProcDomains?: readonly (string | RegExp)[];
 }
 
-export interface HybridEngineRouterOptions {
+const DOMAIN_RULES = [
+  ["fastHttpDomains", "fast-http", "fast-http domain allowlist"],
+  ["externalProcDomains", "external-proc"],
+  ["remoteCdpDomains", "remote-cdp"],
+  ["firefoxBiDiDomains", "firefox-bidi"],
+  ["spaDomains", "worker-spa"],
+  ["heavyJsDomains", "chrome-cdp", "heavy-JS/WebGL/auth domain"],
+] as const;
+
+export interface HybridEngineRouterOptions extends EngineRouteOptions {
   engines?: Partial<Record<EngineKind, CairnEngine>>;
   fastHttp?: CairnEngine;
   workerSpa?: CairnEngine;
@@ -99,12 +110,6 @@ export interface HybridEngineRouterOptions {
   defaultPreference?: EnginePreference;
   predictiveRouting?: boolean;
   predictiveCacheMaxEntries?: number;
-  heavyJsDomains?: readonly (string | RegExp)[];
-  fastHttpDomains?: readonly (string | RegExp)[];
-  spaDomains?: readonly (string | RegExp)[];
-  remoteCdpDomains?: readonly (string | RegExp)[];
-  firefoxBiDiDomains?: readonly (string | RegExp)[];
-  externalProcDomains?: readonly (string | RegExp)[];
   savedMemoryPerTier0Mb?: number;
   savedMemoryPerTier1Mb?: number;
 }
@@ -204,58 +209,17 @@ export function decideEngineRoute(
     };
   }
 
-  const fastPatterns = options.fastHttpDomains ?? [];
-  if (fastPatterns.some((p) => matchesDomainPattern(parsed, p))) {
-    return {
-      selected: "fast-http",
-      reason: `pre-flight fast-http domain allowlist match (${parsed.hostname})`,
-      preFlight: true,
-    };
-  }
-
-  const externalProcPatterns = options.externalProcDomains ?? [];
-  if (externalProcPatterns.some((p) => matchesDomainPattern(parsed, p))) {
-    return {
-      selected: "external-proc",
-      reason: `pre-flight external-proc domain match (${parsed.hostname})`,
-      preFlight: true,
-    };
-  }
-
-  const remoteCdpPatterns = options.remoteCdpDomains ?? [];
-  if (remoteCdpPatterns.some((p) => matchesDomainPattern(parsed, p))) {
-    return {
-      selected: "remote-cdp",
-      reason: `pre-flight remote-cdp domain match (${parsed.hostname})`,
-      preFlight: true,
-    };
-  }
-
-  const firefoxBiDiPatterns = options.firefoxBiDiDomains ?? [];
-  if (firefoxBiDiPatterns.some((p) => matchesDomainPattern(parsed, p))) {
-    return {
-      selected: "firefox-bidi",
-      reason: `pre-flight firefox-bidi domain match (${parsed.hostname})`,
-      preFlight: true,
-    };
-  }
-
-  const spaPatterns = options.spaDomains ?? [];
-  if (spaPatterns.some((p) => matchesDomainPattern(parsed, p))) {
-    return {
-      selected: "worker-spa",
-      reason: `pre-flight worker-spa domain match (${parsed.hostname})`,
-      preFlight: true,
-    };
-  }
-
-  const heavyPatterns = options.heavyJsDomains ?? DEFAULT_HEAVY_JS_DOMAINS;
-  if (heavyPatterns.some((p) => matchesDomainPattern(parsed, p))) {
-    return {
-      selected: "chrome-cdp",
-      reason: `pre-flight heavy-JS/WebGL/auth domain match (${parsed.hostname})`,
-      preFlight: true,
-    };
+  for (const [key, selected, label] of DOMAIN_RULES) {
+    const patterns =
+      options[key] ??
+      (key === "heavyJsDomains" ? DEFAULT_HEAVY_JS_DOMAINS : []);
+    if (patterns.some((p) => matchesDomainPattern(parsed, p))) {
+      return {
+        selected,
+        reason: `pre-flight ${label ?? `${selected} domain`} match (${parsed.hostname})`,
+        preFlight: true,
+      };
+    }
   }
 
   return {
@@ -263,6 +227,27 @@ export function decideEngineRoute(
     reason: "pre-flight auto default for standard http(s) URL",
     preFlight: true,
   };
+}
+
+type CapabilityOptions = {
+  preferred?: EngineKind;
+  fallbackOrder?: readonly EngineKind[];
+};
+
+/** Explicit fallback lists constrain the search; otherwise use registration order. */
+export function selectEngineForCapability(
+  capability: keyof EngineCapabilities,
+  engines: ReadonlyMap<EngineKind, Pick<CairnEngine, "capabilities">>,
+  { preferred, fallbackOrder }: CapabilityOptions = {},
+): EngineKind | null {
+  const supports = (kind: EngineKind) => {
+    const caps = engines.get(kind)?.capabilities;
+    return caps && Object.hasOwn(caps, capability) && Boolean(caps[capability]);
+  };
+  if (preferred && supports(preferred)) return preferred;
+  for (const kind of fallbackOrder ?? engines.keys())
+    if (kind !== preferred && supports(kind)) return kind;
+  return null;
 }
 
 export type EngineAvailability =
@@ -589,17 +574,22 @@ export class RoutedEnginePage implements CairnEnginePage {
     return this.#delegate.title();
   }
 
+  #target(targetKind: EngineKind, reason: EscalationReason, detail: string) {
+    const targetEngine = this.#router.getEngine(targetKind);
+    if (!targetEngine) {
+      throw new EscalationUnavailableError(targetKind, reason, detail);
+    }
+    const context = this.#context._getOrCreateEngineContext(targetKind);
+    return { targetEngine, context };
+  }
+
   async #escalateToTarget(
     targetKind: EngineKind,
     reason: EscalationReason,
     detail: string,
   ): Promise<EscalatePageResult> {
-    const targetEngine = this.#router.getEngine(targetKind);
-    if (!targetEngine) {
-      throw new EscalationUnavailableError(targetKind, reason, detail);
-    }
-    const targetContext =
-      await this.#context._getOrCreateEngineContext(targetKind);
+    const { targetEngine, context } = this.#target(targetKind, reason, detail);
+    const targetContext = await context;
     const oldDelegate = this.#delegate;
     const result = await escalatePage(
       oldDelegate,
@@ -624,12 +614,8 @@ export class RoutedEnginePage implements CairnEnginePage {
     reason: EscalationReason,
     detail: string,
   ): Promise<void> {
-    const targetEngine = this.#router.getEngine(targetKind);
-    if (!targetEngine) {
-      throw new EscalationUnavailableError(targetKind, reason, detail);
-    }
-    const targetContext =
-      await this.#context._getOrCreateEngineContext(targetKind);
+    const targetContext = await this.#target(targetKind, reason, detail)
+      .context;
     const oldDelegate = this.#delegate;
     const newDelegate = await targetContext.newPage();
     this.#delegate = newDelegate;
@@ -1186,24 +1172,9 @@ export class HybridEngineRouter {
       1,
       Math.trunc(options.predictiveCacheMaxEntries ?? 256),
     );
-    this.#routeOptions = {
-      ...(options.heavyJsDomains
-        ? { heavyJsDomains: options.heavyJsDomains }
-        : {}),
-      ...(options.fastHttpDomains
-        ? { fastHttpDomains: options.fastHttpDomains }
-        : {}),
-      ...(options.spaDomains ? { spaDomains: options.spaDomains } : {}),
-      ...(options.remoteCdpDomains
-        ? { remoteCdpDomains: options.remoteCdpDomains }
-        : {}),
-      ...(options.firefoxBiDiDomains
-        ? { firefoxBiDiDomains: options.firefoxBiDiDomains }
-        : {}),
-      ...(options.externalProcDomains
-        ? { externalProcDomains: options.externalProcDomains }
-        : {}),
-    };
+    this.#routeOptions = {};
+    for (const [key] of DOMAIN_RULES)
+      if (options[key]) this.#routeOptions[key] = options[key];
     this.#telemetry = new RouterTelemetryRecorder(
       options.savedMemoryPerTier0Mb,
       options.savedMemoryPerTier1Mb,
@@ -1238,6 +1209,29 @@ export class HybridEngineRouter {
     return Array.from(this.#engines.keys());
   }
 
+  resolveCapabilityEngine(
+    capability: keyof EngineCapabilities,
+    opts?: CapabilityOptions,
+  ): EngineKind | null {
+    return selectEngineForCapability(capability, this.#engines, opts);
+  }
+
+  requireCapabilityEngine(
+    capability: keyof EngineCapabilities,
+    opts: CapabilityOptions = {},
+  ): EngineKind {
+    const selected = this.resolveCapabilityEngine(capability, opts);
+    if (selected) return selected;
+    throw new EscalationUnavailableError(
+      opts.preferred ??
+        opts.fallbackOrder?.[0] ??
+        this.registeredKinds()[0] ??
+        "chrome-cdp",
+      "unsupported_api",
+      { capability },
+    );
+  }
+
   decideRoute(
     url: string,
     preference: EnginePreference = this.defaultPreference,
@@ -1253,6 +1247,8 @@ export class HybridEngineRouter {
       if (cached && this.hasEngine(cached.engine)) {
         cached.hits += 1;
         cached.updatedAt = Date.now();
+        this.#predictiveCache.delete(key);
+        this.#predictiveCache.set(key, cached);
         this.#telemetry.recordPredictiveHit();
         return {
           selected: cached.engine,
