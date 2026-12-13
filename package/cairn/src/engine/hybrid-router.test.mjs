@@ -13,7 +13,10 @@ import {
   sanitizeBundleForLog,
   sanitizeCookiesForCdp,
 } from "../../dist/src/engine/index.js";
-import { resolveEscalationTarget } from "../../dist/src/engine/router.js";
+import {
+  resolveEscalationTarget,
+  selectEngineForCapability,
+} from "../../dist/src/engine/router.js";
 
 function createMockFastHttpEngine(options = {}) {
   const createdContexts = [];
@@ -2175,4 +2178,121 @@ test("HybridEngineRouter demotes worker-spa to fast-http across routes while pre
   );
 
   await ctx.close();
+});
+
+const capabilityNames = [
+  "javascript",
+  "screenshots",
+  "webgl",
+  "authInteractive",
+  "softNavigation",
+  "cowFork",
+  "nativeTaint",
+  "zeroCopyDelta",
+  "layout2d",
+  "quiescence",
+  "processIsolated",
+];
+
+for (const capability of capabilityNames) {
+  test(`capability routing: ${capability} checks support before preference and order`, () => {
+    const make = (kind, supported) => {
+      const capabilities = {};
+      // All unrelated flags deliberately point to the wrong engine.
+      for (const name of capabilityNames)
+        capabilities[name] = name === capability ? supported : !supported;
+      const createContext = () =>
+        assert.fail("routing must not create contexts");
+      return { kind, capabilities: Object.freeze(capabilities), createContext };
+    };
+    const unsupported = make("chrome-cdp", false);
+    const first = make("external-proc", true);
+    const second = make("worker-spa", true);
+    const check = (list, opts, expected) => {
+      const engines = new Map(list.map((e) => [e.kind, e]));
+      const router = createHybridEngineRouter({
+        engines: Object.fromEntries(engines),
+      });
+      const choice = selectEngineForCapability(capability, engines, opts);
+      assert.equal(choice, expected);
+      assert.equal(router.resolveCapabilityEngine(capability, opts), expected);
+      const requireMatch = () =>
+        router.requireCapabilityEngine(capability, opts);
+      if (expected === null) {
+        assert.throws(
+          requireMatch,
+          (e) =>
+            e instanceof EscalationUnavailableError &&
+            e.reason === "unsupported_api" &&
+            e.message.includes(capability),
+        );
+      } else assert.equal(requireMatch(), expected);
+      assert.deepEqual([...engines.values()], list);
+      assert.deepEqual(router.registeredKinds(), [...engines.keys()]);
+    };
+    const list = [unsupported, first, second];
+    const fallbackOrder = Object.freeze([
+      "remote-cdp",
+      unsupported.kind,
+      second.kind,
+      first.kind,
+    ]);
+    check(list, { preferred: first.kind, fallbackOrder }, first.kind);
+    check(list, { preferred: unsupported.kind, fallbackOrder }, second.kind);
+    check(list, { preferred: second.kind }, second.kind);
+    check(list, { preferred: "fast-http", fallbackOrder: [] }, null);
+    check(list, { fallbackOrder: [unsupported.kind] }, null);
+    check(list, undefined, first.kind);
+    check([second, first], undefined, second.kind);
+    check([unsupported], { preferred: unsupported.kind }, null);
+    check([], undefined, null);
+  });
+}
+
+test("missing and inherited properties do not satisfy a capability request", () => {
+  const router = createHybridEngineRouter({
+    fastHttp: createMockFastHttpEngine(),
+  });
+  assert.equal(router.resolveCapabilityEngine("layout2d"), null);
+  assert.equal(router.resolveCapabilityEngine("quiescence"), null);
+  assert.equal(router.resolveCapabilityEngine("processIsolated"), null);
+  assert.equal(router.resolveCapabilityEngine("constructor"), null);
+});
+
+test("predictive route hits refresh recency under eviction pressure", () => {
+  const router = createHybridEngineRouter({
+    workerSpa: createMockPluggableEngine("worker-spa"),
+    predictiveCacheMaxEntries: 2,
+  });
+  const hot = "https://a.test/catalog";
+  const cold = "https://a.test/list";
+  const next = "https://a.test/next";
+  router.recordPredictiveRoute(hot, "worker-spa");
+  router.recordPredictiveRoute(cold, "worker-spa");
+  assert.equal(router.decideRoute(hot + "?page=2#top").selected, "worker-spa");
+  assert.equal(router.getTelemetry().predictiveHitCount, 1);
+  router.recordPredictiveRoute(next, "worker-spa");
+  assert.equal(router.getPredictiveRoute(hot)?.hits, 1);
+  assert.equal(router.getPredictiveRoute(cold), undefined);
+  assert.equal(router.getPredictiveRoute(next)?.engine, "worker-spa");
+});
+
+test("overlapping domain rules preserve precedence and exact pre-flight reasons", () => {
+  const rules = [
+    ["fastHttpDomains", "fast-http", "fast-http domain allowlist"],
+    ["externalProcDomains", "external-proc", "external-proc domain"],
+    ["remoteCdpDomains", "remote-cdp", "remote-cdp domain"],
+    ["firefoxBiDiDomains", "firefox-bidi", "firefox-bidi domain"],
+    ["spaDomains", "worker-spa", "worker-spa domain"],
+    ["heavyJsDomains", "chrome-cdp", "heavy-JS/WebGL/auth domain"],
+  ];
+  const opts = Object.fromEntries(rules.map(([key]) => [key, ["a.test"]]));
+  for (const [key, selected, label] of rules) {
+    assert.deepEqual(decideEngineRoute("https://a.test", "auto", opts), {
+      selected,
+      reason: `pre-flight ${label} match (a.test)`,
+      preFlight: true,
+    });
+    delete opts[key];
+  }
 });
