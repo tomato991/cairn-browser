@@ -527,3 +527,126 @@ test("SpaceScheduler releases lane lock even if onStart hook throws", async () =
   );
   assert.equal(out, "ok");
 });
+
+// The first write acquires immediately. All others wait until the first microtask.
+async function checkWriteBurst(rows, releaseAt) {
+  let now = 0;
+  const q = new SpaceScheduler({ now: () => now, agingIntervalMs: 10 });
+  let scores = 0;
+  const rank = q.effectivePriority.bind(q);
+  q.effectivePriority = (waiter, at) => {
+    scores++;
+    return rank(waiter, at);
+  };
+  const starts = [];
+  const jobs = rows.map(([priority, at], i) => {
+    now = at;
+    return q.schedule("burst", { kind: "write", priority }, async () =>
+      starts.push(i),
+    );
+  });
+  now = releaseAt;
+  await Promise.all(jobs);
+
+  // Independent old full scan: retain the lower sequence on equal scores.
+  const pending = rows.map((_, i) => i).slice(1);
+  const expected = [0];
+  const base = { bulk: 0, normal: 1, interactive: 2 };
+  let scans = 1;
+  while (pending.length) {
+    let winner = 0;
+    let best = -1;
+    for (const [j, i] of pending.entries()) {
+      const [priority, at] = rows[i];
+      const score = base[priority] + Math.floor(Math.max(0, now - at) / 10);
+      scans++;
+      if (score > best) {
+        winner = j;
+        best = score;
+      }
+    }
+    expected.push(pending.splice(winner, 1)[0]);
+  }
+  assert.deepEqual(starts, expected);
+  return { starts, scores, scans };
+}
+
+test("interleaved writes match legacy grants with at most three scores per pick", async (t) => {
+  const tiers = ["interactive", "normal", "bulk"];
+  for (const n of [1024, 8]) {
+    const rows = Array.from({ length: n }, (_, i) => [tiers[i % 3], 0]);
+    const { scores, scans } = await checkWriteBurst(rows, 0);
+    t.diagnostic(`n=${n} scores: ${scans} -> ${scores}`);
+    assert.equal(scans, n === 8 ? 29 : 523777);
+    assert.ok(scores >= n && scores <= n * 3);
+  }
+});
+
+test("aging ties across tiers use sequence; clock rollback scans until empty", async () => {
+  const rows = [
+    ["normal", 0],
+    ["bulk", 10],
+    ["normal", 20],
+    ["interactive", 30],
+    ["bulk", 30],
+  ];
+  const tied = await checkWriteBurst(rows, 30);
+  assert.deepEqual(tied.starts, [0, 1, 2, 3, 4]);
+  rows.push(["bulk", 0]);
+  const rolled = await checkWriteBurst(rows, 30);
+  assert.deepEqual(rolled.starts, [0, 5, 1, 2, 3, 4]);
+  assert.equal(rolled.scores, rolled.scans);
+});
+
+test("head and middle cancellation plus queued onStart failure release the lane", async () => {
+  const q = new SpaceScheduler({ now: () => 0 });
+  const starts = [];
+  const cancel = [];
+  const failure = new Error("hook failed");
+  const jobs = Array.from({ length: 6 }, (_, i) =>
+    q.schedule(
+      "lane",
+      {
+        kind: "write",
+        onCancelHook(fn) {
+          cancel[i] = fn;
+        },
+        onStart() {
+          if (i === 2) throw failure;
+        },
+      },
+      async () => starts.push(i),
+    ),
+  );
+  cancel[1]();
+  cancel[1]();
+  const reason = new Error("removed middle");
+  cancel[4](reason);
+  assert.equal(q.stats("lane").queued, 3);
+  const results = await Promise.allSettled(jobs);
+  assert.equal(results[1].reason.error_code, "EGO_CANCELLED");
+  assert.equal(results[4].reason, reason);
+  assert.equal(results[2].reason, failure);
+  assert.deepEqual(starts, [0, 3, 5]);
+  assert.deepEqual(q.stats("lane"), {
+    activeReaders: 0,
+    activeWriter: false,
+    queued: 0,
+  });
+});
+
+test("reentrant enqueue at the same time uses sequence, not link order", async () => {
+  const q = new SpaceScheduler({ now: () => 0 });
+  const starts = [];
+  const write = (i, onCancelHook) =>
+    q.schedule("lane", { kind: "write", onCancelHook }, async () =>
+      starts.push(i),
+    );
+  const blocker = write(0);
+  let inner;
+  const outer = write(1, () => {
+    inner = write(2);
+  });
+  await Promise.all([blocker, outer, inner]);
+  assert.deepEqual(starts, [0, 1, 2]);
+});
