@@ -50,6 +50,9 @@ jobs:
       - name: Verify package contract
         working-directory: .
         run: node --test scripts/package-contract.test.mjs
+      - name: Verify agent guide contract
+        working-directory: .
+        run: node --test scripts/guide-contract.test.mjs
       - run: npm run validate:site-skills
       - name: Archive release payload
         if: env.SHOULD_RELEASE == 'true'
