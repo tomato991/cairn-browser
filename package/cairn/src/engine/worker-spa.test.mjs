@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { sanitizeBundleForLog } from "../../dist/src/engine/escalation.js";
 import { WorkerSpaDomSession } from "../../dist/src/engine/worker-spa-dom.js";
 import {
+  FifoQueue,
   WORKER_SPA_CAPABILITIES,
   WorkerSpaEngine,
 } from "../../dist/src/engine/worker-spa-engine.js";
@@ -439,6 +440,82 @@ before(async () => {
 after(async () => {
   await new Promise((resolve) => server?.close(resolve));
   await new Promise((resolve) => thirdPartyServer?.close(resolve));
+});
+
+test("FifoQueue burst preserves identity and order across cancellations", () => {
+  const q = new FifoQueue();
+  const items = Array.from({ length: 2048 }, () => ({}));
+  for (const item of items) q.enqueue(item);
+  assert.equal(q.size, items.length);
+  assert.equal(q.delete({}), false);
+  for (let i = 1; i < items.length; i += 3) {
+    assert.equal(q.delete(items[i]), true);
+    assert.equal(q.delete(items[i]), false);
+  }
+  const survivors = items.filter((_, i) => i % 3 !== 1);
+  assert.equal(q.size, survivors.length);
+  for (const item of survivors) assert.equal(q.dequeue(), item);
+  assert.equal(q.size, 0);
+  assert.equal(q.dequeue(), undefined);
+});
+
+test("FifoQueue drain detaches the whole batch before reentrant callbacks", () => {
+  const q = new FifoQueue();
+  const seen = [];
+  const late = () => seen.push("late");
+  q.enqueue(() => {
+    assert.equal(q.size, 0);
+    seen.push("first");
+    q.enqueue(late);
+  });
+  q.enqueue(() => seen.push("second"));
+  for (const reject of q.drain()) reject();
+  assert.deepEqual(seen, ["first", "second"]);
+  assert.equal(q.dequeue(), late);
+  assert.deepEqual(q.drain(), []);
+});
+
+test("WorkerPool skips only the timed-out waiter and rejects leftovers on dispose", async (t) => {
+  const engine = new WorkerSpaEngine({
+    poolSize: 0,
+    maxWorkers: 1,
+    wallClockTimeoutMs: 10000,
+  });
+  t.after(() => engine.dispose());
+  const { pool } = engine;
+  const worker = await pool.acquire();
+  const order = [];
+  await Promise.all(
+    [1, 2, 3, 4].map((i) =>
+      worker.rpc("reset", null, 2000).then(() => order.push(i)),
+    ),
+  );
+  assert.deepEqual(order, [1, 2, 3, 4]);
+
+  // Capture just the synchronous waiter timers, then fire the middle one first.
+  const clock = t.mock.method(globalThis, "setTimeout");
+  const waiting = Array.from({ length: 5 }, () => pool.acquire());
+  const timers = clock.mock.calls;
+  clock.mock.restore();
+  assert.equal(timers.length, waiting.length);
+  const timeout = assert.rejects(waiting[1], {
+    message: "WorkerPool saturated (maxWorkers=1)",
+  });
+  clearTimeout(timers[1].result);
+  timers[1].arguments[0]();
+  await timeout;
+
+  await pool.release(worker);
+  assert.equal(await waiting[0], worker);
+  timers[0].arguments[0](); // Late timeout after a successful grant.
+  await pool.release(worker);
+  assert.equal(await waiting[2], worker);
+  const leftovers = waiting
+    .slice(3)
+    .map((p) => assert.rejects(p, { message: "WorkerPool disposed" }));
+  await pool.dispose();
+  await Promise.all(leftovers);
+  assert.equal(pool.getStats().totalActive, 0);
 });
 
 test("WorkerSpaEngine pre-warms pool, reuses workers on close, strips env secrets, and leaves zero zombies", async () => {

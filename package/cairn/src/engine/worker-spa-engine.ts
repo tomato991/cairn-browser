@@ -148,6 +148,60 @@ interface QueuedRpc {
 type WorkerHandle =
   { mode: "process"; child: ChildProcess } | { mode: "thread"; thread: Worker };
 
+interface FifoEntry<T> {
+  item: T;
+  prev?: FifoEntry<T>;
+  next?: FifoEntry<T>;
+}
+
+/** Identity-indexed FIFO. Each queued RPC or waiter is a distinct object. */
+export class FifoQueue<T> {
+  private readonly entries = new Map<T, FifoEntry<T>>();
+  private head?: FifoEntry<T>;
+  private tail?: FifoEntry<T>;
+
+  get size(): number {
+    return this.entries.size;
+  }
+
+  enqueue(item: T): void {
+    if (this.entries.has(item)) return;
+    const entry: FifoEntry<T> = { item, prev: this.tail };
+    if (this.tail) this.tail.next = entry;
+    else this.head = entry;
+    this.tail = entry;
+    this.entries.set(item, entry);
+  }
+
+  dequeue(): T | undefined {
+    if (!this.head) return undefined;
+    const { item } = this.head;
+    this.delete(item);
+    return item;
+  }
+
+  delete(item: T): boolean {
+    const entry = this.entries.get(item);
+    if (!entry) return false;
+    const { prev, next } = entry;
+    if (prev) prev.next = next;
+    else this.head = next;
+    if (next) next.prev = prev;
+    else this.tail = prev;
+    return this.entries.delete(item);
+  }
+
+  // Detach the entire batch before callers can invoke reentrant callbacks.
+  drain(): T[] {
+    const items: T[] = [];
+    for (let entry = this.head; entry; entry = entry.next)
+      items.push(entry.item);
+    this.entries.clear();
+    this.head = this.tail = undefined;
+    return items;
+  }
+}
+
 class PooledWorker {
   readonly handle: WorkerHandle;
   readonly pid: number;
@@ -161,7 +215,7 @@ class PooledWorker {
   private killedByHost = false;
   private nextCmdId = 1;
   private currentRpc: InFlightRpc | null = null;
-  private readonly rpcQueue: QueuedRpc[] = [];
+  private readonly rpcQueue = new FifoQueue<QueuedRpc>();
   private readonly activeSlots = new Set<string>();
   private readyResolve?: () => void;
   private readyReject?: (err: Error) => void;
@@ -330,7 +384,7 @@ class PooledWorker {
   }
 
   private rejectQueuedRpcs(err: Error): void {
-    for (const q of this.rpcQueue.splice(0, this.rpcQueue.length)) {
+    for (const q of this.rpcQueue.drain()) {
       q.reject(err);
     }
   }
@@ -373,7 +427,7 @@ class PooledWorker {
 
   private pumpQueue(): void {
     if (this.currentRpc || !this.alive) return;
-    const next = this.rpcQueue.shift();
+    const next = this.rpcQueue.dequeue();
     if (next) {
       this.startRpc(next);
     }
@@ -422,7 +476,7 @@ class PooledWorker {
       if (!this.currentRpc) {
         this.startRpc(item);
       } else {
-        this.rpcQueue.push(item);
+        this.rpcQueue.enqueue(item);
       }
     });
   }
@@ -489,11 +543,11 @@ export class WorkerPool {
     Promise<PooledWorker>,
     { claimed: boolean }
   >();
-  private readonly waiters: Array<{
+  private readonly waiters = new FifoQueue<{
     resolve: (w: PooledWorker) => void;
     reject: (err: Error) => void;
     timer: ReturnType<typeof setTimeout>;
-  }> = [];
+  }>();
   private disposed = false;
 
   totalSpawned = 0;
@@ -595,7 +649,7 @@ export class WorkerPool {
           w.kill("SIGKILL");
           return;
         }
-        const waiter = this.waiters.shift();
+        const waiter = this.waiters.dequeue();
         if (waiter) {
           clearTimeout(waiter.timer);
           waiter.resolve(w);
@@ -665,8 +719,7 @@ export class WorkerPool {
 
     return new Promise<PooledWorker>((resolve, reject) => {
       const timer = setTimeout(() => {
-        const idx = this.waiters.findIndex((item) => item.timer === timer);
-        if (idx >= 0) this.waiters.splice(idx, 1);
+        if (!this.waiters.delete(waiter)) return;
         reject(
           new Error(
             `WorkerPool saturated (maxWorkers=${this.opts.maxWorkers})`,
@@ -674,7 +727,8 @@ export class WorkerPool {
         );
       }, this.opts.wallClockTimeoutMs);
       timer.unref();
-      this.waiters.push({ resolve, reject, timer });
+      const waiter = { resolve, reject, timer };
+      this.waiters.enqueue(waiter);
     });
   }
 
@@ -712,7 +766,7 @@ export class WorkerPool {
       return;
     }
 
-    const waiter = this.waiters.shift();
+    const waiter = this.waiters.dequeue();
     if (waiter) {
       clearTimeout(waiter.timer);
       waiter.resolve(worker);
@@ -734,7 +788,7 @@ export class WorkerPool {
 
   async dispose(): Promise<void> {
     this.disposed = true;
-    for (const w of this.waiters.splice(0, this.waiters.length)) {
+    for (const w of this.waiters.drain()) {
       clearTimeout(w.timer);
       w.reject(new Error("WorkerPool disposed"));
     }
