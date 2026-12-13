@@ -4,9 +4,16 @@ NOTICE
 Cairn
 -----
 
-Cairn is an independent Linux Chrome/CDP host for the open-source ego-browser
-harness. It was formerly published on GitHub as `ego-lite-linux`; the old URLs
-redirect to https://github.com/tomato991/cairn-browser.
+Copyright 2026 tomato
+
+Cairn is an independent multi-platform Chrome/CDP host and desktop shell for
+the open-source ego-browser harness. It was formerly published on GitHub as
+`ego-lite-linux`; the old URLs redirect to
+https://github.com/tomato991/cairn-browser.
+
+This repository as a whole is licensed under the Apache License, Version 2.0
+(see `LICENSE`). Portions derived from upstream `citrolabs/ego-lite` remain
+subject to their original MIT License terms reproduced in full below.
 
 The product name "Cairn", the `cairn` command and the Cairn icon
 (`docs/assets/cairn.svg`) are original to this project. Compatibility with the
@@ -23,8 +30,31 @@ Cairn is derived from citrolabs/ego-lite
 It began as an unofficial Linux port of that project.
 
 This repository is not affiliated with, endorsed by, or sponsored by CitroLabs.
-The upstream project is the original work; see LICENSE for the upstream
-copyright notice and the MIT terms that cover this repository as a whole.
+The upstream project is the original work. In accordance with the upstream MIT
+License, the original copyright and permission notice for all upstream and
+vendored portions is retained verbatim below:
+
+  MIT License
+
+  Copyright (c) 2026 CitroLabs
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in
+  all copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
 
 Vendored sources
 ----------------
