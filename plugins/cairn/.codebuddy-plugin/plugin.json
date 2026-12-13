@@ -10,13 +10,6 @@
   "homepage": "https://github.com/tomato991/cairn-browser",
   "repository": "https://github.com/tomato991/cairn-browser",
   "license": "Apache-2.0",
-  "keywords": [
-    "browser",
-    "automation",
-    "skill",
-    "playwright"
-  ],
-  "skills": [
-    "./skills/cairn-browser"
-  ]
+  "keywords": ["browser", "automation", "skill", "playwright"],
+  "skills": ["./skills/cairn-browser"]
 }

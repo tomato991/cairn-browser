@@ -10,12 +10,7 @@
   "homepage": "https://github.com/tomato991/cairn-browser",
   "repository": "https://github.com/tomato991/cairn-browser",
   "license": "Apache-2.0",
-  "keywords": [
-    "browser",
-    "automation",
-    "skill",
-    "playwright"
-  ],
+  "keywords": ["browser", "automation", "skill", "playwright"],
   "skills": "./skills/",
   "interface": {
     "displayName": "Cairn",
@@ -27,11 +22,7 @@
     "privacyPolicyURL": "https://github.com/tomato991/cairn-browser#privacy",
     "termsOfServiceURL": "https://github.com/tomato991/cairn-browser#terms",
     "category": "Developer Tools",
-    "capabilities": [
-      "Interactive",
-      "Read",
-      "Write"
-    ],
+    "capabilities": ["Interactive", "Read", "Write"],
     "defaultPrompt": [
       "Use cairn-browser to inspect https://example.com and report its title."
     ],

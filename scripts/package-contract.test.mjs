@@ -76,7 +76,9 @@ function lockLicenseAndSourceErrors(lock) {
   for (const [name, meta] of Object.entries(pkgs)) {
     if (!name) continue;
     if (!isAllowedDepLicense(meta?.license)) {
-      errors.push(`${name}: disallowed or missing license ${JSON.stringify(meta?.license)}`);
+      errors.push(
+        `${name}: disallowed or missing license ${JSON.stringify(meta?.license)}`,
+      );
     }
     if (
       typeof meta?.resolved === "string" &&
@@ -253,7 +255,8 @@ test("root LICENSE, NOTICE, plugin manifests, and lockfile comply with Apache-2.
         resolved: "https://registry.npmjs.org/agpl-pkg/-/agpl-pkg-1.0.0.tgz",
       },
       "node_modules/unlicensed": {
-        resolved: "https://registry.npmjs.org/unlicensed/-/unlicensed-1.0.0.tgz",
+        resolved:
+          "https://registry.npmjs.org/unlicensed/-/unlicensed-1.0.0.tgz",
       },
       "node_modules/rogue-git": {
         license: "MIT",
