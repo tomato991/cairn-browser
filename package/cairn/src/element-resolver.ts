@@ -21,6 +21,7 @@ export type LocatorBackendCandidate = {
 };
 
 let snapshotLocatorBatchSequence = 0;
+let roleBatchSequence = 0;
 
 export class ElementResolutionError extends Error {
   kind: "transient" | "permanent";
@@ -1200,15 +1201,27 @@ async function findUniqueRoleMatch(
     actionability?: ElementActionability;
   } = {},
 ) {
-  const matchesIn = async (selectedContexts) => {
+  const matchesIn = async (selectedContexts: PageRuntimeContext[]) => {
+    const trees = await Promise.all(
+      selectedContexts.map(async (context) => {
+        try {
+          const result = await send(
+            cdp,
+            "Accessibility.getFullAXTree",
+            context.frameId ? { frameId: context.frameId } : {},
+            context.sessionId,
+          );
+          return { context, result };
+        } catch (error) {
+          return { error };
+        }
+      }),
+    );
+    // Both matches and errors follow frame order, not response timing.
     const matches = [];
-    for (const context of selectedContexts) {
-      const result = await send(
-        cdp,
-        "Accessibility.getFullAXTree",
-        context.frameId ? { frameId: context.frameId } : {},
-        context.sessionId,
-      );
+    for (const tree of trees) {
+      if ("error" in tree) throw tree.error;
+      const { context, result } = tree;
       for (const node of result.nodes || []) {
         if (
           !node.ignored &&
@@ -1276,10 +1289,40 @@ async function findUniqueRoleMatch(
   const classify = async (matches) => {
     const actionable = [];
     let blocker;
-    for (const match of matches) {
-      const result = await roleMatchActionability(cdp, match, actionability);
-      if (result.actionable) actionable.push(match);
-      else blocker ||= result.blocker;
+    if (!matches.length) return { actionable, blocker };
+    const objectGroup = `ego-browser-role-${++roleBatchSequence}`;
+    const usedSessions = new Set<string>();
+    try {
+      const results = await Promise.all(
+        matches.map((match) =>
+          roleMatchActionability(
+            cdp,
+            match,
+            actionability,
+            objectGroup,
+            usedSessions,
+          ),
+        ),
+      );
+      for (const [index, result] of results.entries()) {
+        if (result.actionable) actionable.push(matches[index]);
+        else blocker ||= result.blocker;
+      }
+    } finally {
+      await Promise.all(
+        [...usedSessions].map(async (sessionId) => {
+          try {
+            await send(
+              cdp,
+              "Runtime.releaseObjectGroup",
+              { objectGroup },
+              sessionId,
+            );
+          } catch {
+            // A detached session may already have discarded the group.
+          }
+        }),
+      );
     }
     return { actionable, blocker };
   };
@@ -1318,20 +1361,19 @@ async function roleMatchActionability(
   cdp,
   match,
   actionability: ElementActionability,
+  objectGroup: string,
+  usedSessions: Set<string>,
 ): Promise<{ actionable: boolean; blocker?: string }> {
-  let objectId;
   try {
     const resolved = await send(
       cdp,
       "DOM.resolveNode",
-      {
-        backendNodeId: match.backendNodeId,
-        objectGroup: "ego-browser",
-      },
+      { backendNodeId: match.backendNodeId, objectGroup },
       match.sessionId,
     );
-    objectId = resolved.object?.objectId;
+    const objectId = resolved.object?.objectId;
     if (!objectId) return { actionable: false };
+    usedSessions.add(match.sessionId);
     const result = await send(
       cdp,
       "Runtime.callFunctionOn",
@@ -1401,15 +1443,6 @@ async function roleMatchActionability(
     };
   } catch {
     return { actionable: false };
-  } finally {
-    if (objectId) {
-      await send(
-        cdp,
-        "Runtime.releaseObject",
-        { objectId },
-        match.sessionId,
-      ).catch(() => {});
-    }
   }
 }
 

@@ -1120,6 +1120,131 @@ test("role action resolution reports visibility blockers", async () => {
   );
 });
 
+test("role actions batch AX trees and candidates without reordering blockers", async () => {
+  const frames = new Map([
+    ["first", "session:z"],
+    ["second", "session:a"],
+  ]);
+  const waves = [];
+  const trees = [];
+  const checked = [];
+  let pending = [];
+  const cdp = new FakeCDP(async (method, params, session) => {
+    // Flush all in-flight calls together. Return trees and checks out of
+    // order, without timers or hanging if a regression serializes the calls.
+    await new Promise((finish) => {
+      pending.push({ method, finish });
+      if (pending.length === 1) {
+        setImmediate(() => {
+          const wave = pending;
+          pending = [];
+          waves.push(wave.map((call) => call.method));
+          if (method !== "DOM.resolveNode") wave.reverse();
+          for (const call of wave) call.finish();
+        });
+      }
+    });
+    if (method === "Accessibility.getFullAXTree") {
+      if (session === "page") return { nodes: [] };
+      trees.push(session);
+      const ids = session === "session:z" ? [41, 42] : [21, 22];
+      return {
+        nodes: ids.map((backendDOMNodeId) => ({
+          ...AX_TREE.nodes[0],
+          backendDOMNodeId,
+        })),
+      };
+    }
+    if (method === "DOM.resolveNode") {
+      return { object: { objectId: String(params.backendNodeId) } };
+    }
+    if (method === "Runtime.callFunctionOn") {
+      checked.push(params.objectId);
+      const blocker = "blocked by " + params.objectId;
+      return { result: { value: { actionable: false, blocker } } };
+    }
+    return {};
+  });
+
+  await assert.rejects(
+    resolveElementObjectId(
+      cdp,
+      "page",
+      new RefMap(),
+      'role:button[name="ok"]',
+      frames,
+      {
+        actionability: "pointer-enabled",
+      },
+    ),
+    /matched 4 elements, but none can receive input; blocked by 41$/,
+  );
+  const calls = (name) => cdp.calls.filter(([method]) => method === name);
+  const resolved = calls("DOM.resolveNode");
+  const released = calls("Runtime.releaseObjectGroup");
+  assert.deepEqual(waves, [
+    ["Accessibility.getFullAXTree"],
+    Array(2).fill("Accessibility.getFullAXTree"),
+    Array(4).fill("DOM.resolveNode"),
+    Array(4).fill("Runtime.callFunctionOn"),
+    Array(2).fill("Runtime.releaseObjectGroup"),
+  ]);
+  assert.deepEqual(trees, ["session:a", "session:z"]);
+  assert.deepEqual(
+    resolved.map(([, p]) => p.backendNodeId),
+    [41, 42, 21, 22],
+  );
+  assert.deepEqual(checked, ["22", "21", "42", "41"]);
+  const group = resolved[0][1].objectGroup;
+  assert.ok(group && group !== "ego-browser");
+  assert.ok(
+    [...resolved, ...released].every(([, p]) => p.objectGroup === group),
+  );
+  assert.deepEqual(released.map(([, , id]) => id).sort(), [
+    "session:a",
+    "session:z",
+  ]);
+  assert.equal(calls("Runtime.releaseObject").length, 0);
+});
+
+test("role checks isolate object groups and release only sessions with handles even on failure", async () => {
+  const cdp = new FakeCDP(async (method, params, session) => {
+    if (method === "Accessibility.getFullAXTree") return AX_TREE;
+    if (method === "DOM.resolveNode") {
+      return session === "stale" ? {} : { object: { objectId: "handle" } };
+    }
+    if (method === "Runtime.callFunctionOn") throw new Error("detached");
+    if (method === "Runtime.releaseObjectGroup") throw new Error("closed");
+    return {};
+  });
+  await assert.rejects(
+    resolveElementObjectId(
+      cdp,
+      "page",
+      new RefMap(),
+      'role:button[name="ok"]',
+      new Map([
+        ["child", "live"],
+        ["gone", "stale"],
+      ]),
+      { actionability: "pointer-enabled" },
+    ),
+    /matched 3 elements, but none can receive input/,
+  );
+  const groups = cdp.calls
+    .filter(([method]) => method === "DOM.resolveNode")
+    .map(([, p]) => p.objectGroup);
+  assert.notEqual(groups[0], groups[1]);
+  assert.equal(groups[1], groups[2]);
+  assert.deepEqual(
+    cdp.calls.filter(([method]) => method === "Runtime.releaseObjectGroup"),
+    [
+      ["Runtime.releaseObjectGroup", { objectGroup: groups[0] }, "page"],
+      ["Runtime.releaseObjectGroup", { objectGroup: groups[1] }, "live"],
+    ],
+  );
+});
+
 test("ambiguous raw XPath selectors fail instead of choosing the first match", async () => {
   const cdp = new FakeCDP(async (method, params) => {
     if (method === "Runtime.evaluate") {
