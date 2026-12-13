@@ -16,6 +16,7 @@ import { auditMcpCall } from "../browser-runtime.js";
 import {
   closeLinuxClient,
   installEgoLinux,
+  isLinuxEgoInstalled,
   linuxHostStatus,
   openLinuxWindow,
   stopLinuxHost,
@@ -344,7 +345,10 @@ export class McpRuntime {
   private async ensureReady(): Promise<void> {
     if (this.ready) return;
     await installEgoLinux().catch(() => {});
-    if (process.platform === "linux") {
+    if (
+      process.platform === "linux" ||
+      (process.platform === "darwin" && isLinuxEgoInstalled())
+    ) {
       try {
         this.hostClient = await connectHost(true);
       } catch (error) {

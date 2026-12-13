@@ -88,6 +88,7 @@ export type HostStatusResult = {
 
 export type DoctorDependencies = {
   env: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
   nodeVersion: string;
   findChrome: () => string | undefined;
   findBundledChrome?: () => string | undefined;
@@ -239,6 +240,7 @@ async function firstReachable(targets: string[]): Promise<string | null> {
 function probePipe(
   binary: string,
   env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
 ): Promise<{ ok: boolean; detail: string }> {
   return (async () => {
     const directory = await mkdtemp(join(tmpdir(), "ego-doctor-"));
@@ -250,7 +252,10 @@ function probePipe(
     };
     const child = spawn(
       binary,
-      chromeArguments(profile, true, probeEnv, undefined, { theme: false }),
+      chromeArguments(profile, true, probeEnv, undefined, {
+        theme: false,
+        platform,
+      }),
       {
         stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
       },
@@ -286,12 +291,16 @@ function probePipe(
   })();
 }
 
-function defaultDependencies(env: NodeJS.ProcessEnv): DoctorDependencies {
-  const stateDir = env.EGO_LINUX_STATE_DIR?.trim() || hostDirectory(env);
+function defaultDependencies(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+): DoctorDependencies {
+  const stateDir =
+    env.EGO_LINUX_STATE_DIR?.trim() || hostDirectory(env, platform);
   return {
     env,
     nodeVersion: process.versions.node,
-    findChrome: () => findChrome(env),
+    findChrome: () => findChrome(env, { platform }),
     findBundledChrome: () => findBundledChrome(env),
     chromeVersionText: (binary) => {
       try {
@@ -305,7 +314,7 @@ function defaultDependencies(env: NodeJS.ProcessEnv): DoctorDependencies {
       }
     },
     themeDir: () => themeDirectory(env),
-    probePipe: (binary) => probePipe(binary, env),
+    probePipe: (binary) => probePipe(binary, env, platform),
     hostStatus: () => linuxHostStatus(),
     stateDir,
     mcpAvailable: () => typeof runMcpServer === "function",
@@ -902,6 +911,7 @@ function checkBotInterstitialEscalation(): DoctorCheck {
 export function resolveShellRuntime(
   env: NodeJS.ProcessEnv = process.env,
   findShell: () => NativeShellPaths | null = () => findNativeShell(env),
+  platform: NodeJS.Platform = process.platform,
 ): ShellRuntimeResolution {
   const shell = findShell();
   const gtkFlag = detectGtkFlag();
@@ -910,7 +920,7 @@ export function resolveShellRuntime(
   const mode: DoctorShellMode =
     normalizedExplicit === "chrome" || normalizedExplicit === "native"
       ? normalizedExplicit
-      : resolveHeadless(env)
+      : resolveHeadless(env, platform)
         ? "chrome"
         : shell
           ? "native"
@@ -927,10 +937,12 @@ export function resolveShellRuntime(
 export function checkShellRuntime(
   env: NodeJS.ProcessEnv = process.env,
   findShell: () => NativeShellPaths | null = () => findNativeShell(env),
+  platform: NodeJS.Platform = process.platform,
 ): DoctorCheck {
   const { mode, shell, explicit, gtkFlag } = resolveShellRuntime(
     env,
     findShell,
+    platform,
   );
   if (shell) {
     return {
@@ -950,7 +962,8 @@ export async function collectDoctorChecks(
   overrides: Partial<DoctorDependencies> = {},
   env: NodeJS.ProcessEnv = overrides.env ?? process.env,
 ): Promise<DoctorCheck[]> {
-  const deps = { ...defaultDependencies(env), ...overrides, env };
+  const platform = overrides.platform ?? process.platform;
+  const deps = { ...defaultDependencies(env, platform), ...overrides, env };
   const checks: DoctorCheck[] = [];
   const push = (name: string, status: DoctorStatus, detail: string) =>
     checks.push({ name, status, detail });
@@ -1030,6 +1043,14 @@ export async function collectDoctorChecks(
 
   if (deps.env.EGO_LINUX_HEADLESS === "1")
     push("display", "ok", "headless (EGO_LINUX_HEADLESS=1)");
+  else if (platform === "darwin")
+    push(
+      "display",
+      "ok",
+      resolveHeadless(env, platform)
+        ? "headless (CAIRN_HEADLESS=1)"
+        : "macOS desktop (Quartz/Aqua)",
+    );
   else if (deps.env.WAYLAND_DISPLAY)
     push("display", "ok", `wayland (${deps.env.WAYLAND_DISPLAY})`);
   else if (deps.env.DISPLAY) push("display", "ok", `x11 (${deps.env.DISPLAY})`);
@@ -1137,6 +1158,7 @@ export async function collectDoctorChecks(
     checkShellRuntime(
       deps.env,
       deps.findNativeShell ?? (() => findNativeShell(deps.env)),
+      platform,
     ),
   );
 

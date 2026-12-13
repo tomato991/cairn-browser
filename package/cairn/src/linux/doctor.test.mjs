@@ -86,6 +86,33 @@ test("all checks pass with a supported Chrome", async () => {
   assert.equal(summarizeDoctor(checks).status, "ok");
 });
 
+test("doctor distinguishes Quartz from Linux displays and explicit headless mode", async () => {
+  const display = async (platform, env = {}) =>
+    (await collect({ platform }, env)).find(
+      (check) => check.name === "display",
+    );
+  assert.deepEqual(await display("darwin"), {
+    name: "display",
+    status: "ok",
+    detail: "macOS desktop (Quartz/Aqua)",
+  });
+  for (const key of ["CAIRN_HEADLESS", "EGO_LINUX_HEADLESS"]) {
+    const check = await display("darwin", { [key]: "1" });
+    assert.equal(check.status, "ok");
+    assert.match(check.detail, /^headless/);
+  }
+  assert.deepEqual(await display("linux"), {
+    name: "display",
+    status: "warn",
+    detail: "no DISPLAY or WAYLAND_DISPLAY; headless mode only",
+  });
+  assert.equal((await display("linux", { DISPLAY: ":1" })).detail, "x11 (:1)");
+  assert.equal(
+    (await display("linux", { WAYLAND_DISPLAY: "w0" })).detail,
+    "wayland (w0)",
+  );
+});
+
 test("warnings exit 0 while failures exit 1", async () => {
   const warnChecks = await collect(
     {
@@ -847,10 +874,16 @@ test("doctor --json exposes top-level shellMode consistent with shell-runtime an
       expectedShellMode: "native",
     },
     {
-      label: "headless forces chrome",
-      deps: { findNativeShell: nativeShell },
+      label: "Linux auto-headless forces chrome",
+      deps: { findNativeShell: nativeShell, platform: "linux" },
       env: { EGO_CHROME_PROXY: "auto" },
       expectedShellMode: "chrome",
+    },
+    {
+      label: "macOS without X11 stays headed",
+      deps: { findNativeShell: nativeShell, platform: "darwin" },
+      env: { EGO_CHROME_PROXY: "auto" },
+      expectedShellMode: "native",
     },
   ];
 
@@ -877,7 +910,8 @@ test("doctor --json exposes top-level shellMode consistent with shell-runtime an
       );
       assert.equal(
         parsed.shellMode,
-        resolveShellRuntime(tc.env, tc.deps.findNativeShell).mode,
+        resolveShellRuntime(tc.env, tc.deps.findNativeShell, tc.deps.platform)
+          .mode,
         tc.label,
       );
       assert.deepEqual(Object.keys(parsed.summary).sort(), [

@@ -15,7 +15,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { egoError } from "./task-spaces.js";
-import { resolveHeadless } from "./launcher.js";
+import { explicitChromeBinary, resolveHeadless } from "./launcher.js";
 import { HOST_VERSION } from "./host-version.js";
 import { setRecoveryMapping } from "../page-ledger.js";
 
@@ -37,12 +37,18 @@ export function stateRoot(env = process.env): string {
  * The resolved display value is deliberately not part of the key: a display
  * switch reuses the same host directory instead of leaking one host per session.
  */
-export function hostKey(env = process.env): string {
+export function hostKey(
+  env = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string {
   const shell = (env.CAIRN_SHELL ?? env.EGO_SHELL)?.trim().toLowerCase();
   const keyParts = [
-    env.EGO_CHROME_BIN ?? "",
-    resolveHeadless(env) ? "h" : "g",
-    env.EGO_CHROME_PROXY ?? "",
+    (platform === "darwin" ? explicitChromeBinary(env) : env.EGO_CHROME_BIN) ??
+      "",
+    resolveHeadless(env, platform) ? "h" : "g",
+    (platform === "darwin"
+      ? env.CAIRN_CHROME_PROXY?.trim() || env.EGO_CHROME_PROXY?.trim()
+      : env.EGO_CHROME_PROXY) ?? "",
     ...(shell === "chrome" ? ["chrome"] : []),
   ];
   return createHash("sha256")
@@ -51,8 +57,11 @@ export function hostKey(env = process.env): string {
     .slice(0, 12);
 }
 
-export function hostDirectory(env = process.env): string {
-  return join(stateRoot(env), hostKey(env));
+export function hostDirectory(
+  env = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  return join(stateRoot(env), hostKey(env, platform));
 }
 
 async function connect(path: string): Promise<Socket> {
@@ -237,11 +246,27 @@ async function waitForStop(path: string, timeout = 6000): Promise<void> {
   }
 }
 
+export function assertHeadedDisplay(
+  env = process.env,
+  platform: NodeJS.Platform = process.platform,
+): void {
+  if (
+    platform !== "darwin" &&
+    !env.DISPLAY &&
+    !env.WAYLAND_DISPLAY &&
+    !resolveHeadless(env, platform)
+  )
+    throw new Error(
+      "Headed Linux Chrome requires DISPLAY or WAYLAND_DISPLAY; run from a desktop session or set EGO_LINUX_HEADLESS=1 for headless mode (without handoff)",
+    );
+}
+
 export async function connectHost(
   start = true,
   env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
 ): Promise<LinuxClient> {
-  const directory = hostDirectory(env);
+  const directory = hostDirectory(env, platform);
   await mkdir(directory, { mode: 0o700, recursive: true });
   const stat = await lstat(directory);
   if (!stat.isDirectory() || stat.uid !== process.getuid() || stat.mode & 0o077)
@@ -258,10 +283,7 @@ export async function connectHost(
     client = await handshake(socketPath);
   } catch (error) {
     if (!start || !["ENOENT", "ECONNREFUSED"].includes(error.code)) throw error;
-    if (env.EGO_LINUX_HEADLESS === "0" && !env.DISPLAY && !env.WAYLAND_DISPLAY)
-      throw new Error(
-        "Headed Linux Chrome requires DISPLAY or WAYLAND_DISPLAY; run from a desktop session or set EGO_LINUX_HEADLESS=1 for headless mode (without handoff)",
-      );
+    assertHeadedDisplay(env, platform);
     if (error.code === "ECONNREFUSED") await removeStaleSocket(socketPath);
   }
   if (client && client.hostVersion !== HOST_VERSION) {
