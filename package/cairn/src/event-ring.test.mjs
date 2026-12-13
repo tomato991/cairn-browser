@@ -99,8 +99,8 @@ test("detach discards pending events; late old-session data never enters the rea
   send(fresh);
   assert.deepEqual(drainPageEvents("old"), []);
   assert.deepEqual(drainPageEvents("new"), [fresh]);
-  // The legacy browser queue still owns events without a live mapping.
-  assert.deepEqual(drainBrowserEvents("new"), [late]);
+  // Stale old-session page events are discarded rather than leaking into browserEvents.
+  assert.deepEqual(drainBrowserEvents("new"), []);
 });
 
 test("seeded lifecycle trace matches a suffix-array model after every drain", async (t) => {
