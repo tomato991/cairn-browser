@@ -4,6 +4,7 @@ import http from "node:http";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { sanitizeBundleForLog } from "../../dist/src/engine/escalation.js";
+import { WorkerSpaDomSession } from "../../dist/src/engine/worker-spa-dom.js";
 import {
   WORKER_SPA_CAPABILITIES,
   WorkerSpaEngine,
@@ -1074,4 +1075,157 @@ test("isolationMode: thread supports navigation, delayed fetch, CoW fork, write-
   } finally {
     await threadEngine.dispose();
   }
+});
+
+// Exercise both serializers before host semantic filtering or layout flattening.
+function cssSession(t) {
+  const session = new WorkerSpaDomSession({ scriptTimeoutMs: 5000 });
+  t.after(() => session.dispose());
+  return session;
+}
+
+function layoutRoot(session) {
+  let tree;
+  const bridge = session.handleBridgeCallInternal;
+  session.handleBridgeCallInternal = function (op, payload) {
+    if (op === "computeLayout") tree = payload.tree;
+    return bridge.call(this, op, payload);
+  };
+  try {
+    session.evaluate("document.body.getBoundingClientRect().width");
+    assert.ok(tree);
+    return tree;
+  } finally {
+    session.handleBridgeCallInternal = bridge;
+  }
+}
+
+test("SPA CSS paths: one sibling scan per DOM and layout export", (t) => {
+  const n = 1024;
+  // Subtract the same traversal with early id stops to isolate sibling reads
+  // from ordinary serialization (child traversal, textContent, style, ...).
+  function measure(ids) {
+    const s = cssSession(t);
+    s.evaluate(
+      `({n, ids}) => {
+      const p = document.createElement("ul");
+      p.id = "p";
+      document.body.appendChild(p);
+      for (let i = 0; i < n; i++) {
+        const li = document.createElement("li");
+        if (ids) li.id = "k" + i;
+        p.appendChild(li);
+      }
+      let reads = 0;
+      p.childNodes = new Proxy(p.childNodes, {
+        get(a, k) {
+          if (typeof k === "string" && /^[0-9]+$/.test(k)) reads++;
+          return a[k];
+        }
+      });
+      // Count gets (including the first miss) only on maps populated
+      // with this group's children during this export, not nodeMeta.
+      const gets = new Map(), writes = new Set();
+      const {get, set} = WeakMap.prototype;
+      WeakMap.prototype.get = function(k) {
+        if (k?.parentNode === p) gets.set(this, (gets.get(this) || 0) + 1);
+        return get.call(this, k);
+      };
+      WeakMap.prototype.set = function(k, v) {
+        if (k?.parentNode === p) writes.add(this);
+        return set.call(this, k, v);
+      };
+      globalThis.takeCounts = () => {
+        const out = {reads, gets: Array.from(writes, w => gets.get(w) || 0)};
+        reads = 0; gets.clear(); writes.clear();
+        return out;
+      };
+    }`,
+      { n, ids },
+    );
+    return [
+      () => s.runDriver("exportState", null).root,
+      () => layoutRoot(s),
+    ].map((exportRoot) => {
+      const body = exportRoot().children.find((x) => x.tag === "body");
+      const items = body.children[0].children;
+      assert.equal(items.length, n);
+      items.forEach(({ cssPath }, i) =>
+        assert.equal(
+          cssPath,
+          ids ? `li#k${i}` : `ul#p > li:nth-of-type(${i + 1})`,
+        ),
+      );
+      return s.evaluate("takeCounts()");
+    });
+  }
+  const control = measure(true);
+  const actual = measure(false).map(({ reads, gets }, i) => ({
+    visits: reads - control[i].reads,
+    gets,
+  }));
+  t.diagnostic(JSON.stringify({ n, dom: actual[0], layout: actual[1] }));
+  assert.deepEqual(actual, [
+    { visits: n, gets: [n] },
+    { visits: n, gets: [n] },
+  ]);
+});
+
+test("SPA CSS paths: mixed tags, id stops, focus and dirty edits survive fork restore", (t) => {
+  const parent = cssSession(t);
+  parent.evaluate(`document.body.innerHTML =
+    '<main id="outer"><div id="cut"><section>mixed<input id="first"><b>one</b><input name="target"></section><section><b></b><b></b></section></div></main>'`);
+  function check(s, suffix, fill) {
+    const state = s.runDriver("exportState", null);
+    const targetPath = "div#cut > section:nth-of-type(1) > input" + suffix;
+    let target;
+    function walk(node, siblings, prefix) {
+      const same = siblings.filter((c) => c.tag === node.tag);
+      const nth =
+        same.length > 1 ? `:nth-of-type(${same.indexOf(node) + 1})` : "";
+      const path = node.attrs.id
+        ? node.tag + "#" + node.attrs.id
+        : prefix + node.tag + nth;
+      assert.equal(node.cssPath, path);
+      if (node.attrs.name === "target") target = node;
+      for (const child of node.children)
+        walk(child, node.children, path + " > ");
+    }
+    for (const root of [layoutRoot(s), state.root]) {
+      target = null;
+      walk(root, [root], "");
+      assert.equal(target?.cssPath, targetPath);
+    }
+    if (fill) {
+      const res = s.runDriver("performAct", {
+        uid: target.uid,
+        cmd: { kind: "fill", value: fill },
+      });
+      assert.equal(res.ok, true);
+      const draft = s.runDriver("exportState", null).dirtyInputs.at(-1);
+      assert.equal(draft.stableAnchor.cssPath, targetPath);
+      assert.equal(draft.value, fill);
+    }
+    assert.equal(s.runDriver("exportState", null).focusedCssPath, targetPath);
+  }
+  check(parent, ":nth-of-type(2)", "a");
+  parent.evaluate(`(() => {
+    const first = document.getElementById("first");
+    first.parentNode.insertBefore(document.createElement("input"), first);
+  })()`);
+  check(parent, ":nth-of-type(3)", "b");
+  const fork = cssSession(t);
+  fork.restoreForkSnapshot(parent.exportForkSnapshot());
+  check(fork, ":nth-of-type(3)");
+  fork.evaluate(`(() => {
+    const first = document.getElementById("first");
+    const p = first.parentNode;
+    p.removeChild(first.previousSibling);
+    p.removeChild(first);
+  })()`);
+  check(fork, "", "c");
+  assert.equal(
+    parent.runDriver("exportState", null).focusedCssPath,
+    "div#cut > section:nth-of-type(1) > input:nth-of-type(3)",
+  );
 });
