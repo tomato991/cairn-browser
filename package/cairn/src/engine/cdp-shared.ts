@@ -442,7 +442,6 @@ export async function injectCdpCookiesAndPreJs(opts: {
 
 export class BoundedNetworkLog {
   readonly #map = new Map<string, EngineNetworkEntry>();
-  readonly #order: string[] = [];
   readonly #maxEntries: number;
 
   constructor(maxEntries = MAX_NETWORK_ENTRIES) {
@@ -454,23 +453,18 @@ export class BoundedNetworkLog {
   }
 
   record(entry: EngineNetworkEntry): void {
-    if (!this.#map.has(entry.id)) {
-      this.#order.push(entry.id);
-      while (this.#order.length > this.#maxEntries) {
-        const oldest = this.#order.shift();
-        if (oldest) this.#map.delete(oldest);
-      }
-    }
     this.#map.set(entry.id, entry);
+    if (this.#map.size > this.#maxEntries) {
+      this.#map.delete(this.#map.keys().next().value);
+    }
   }
 
   list(limit = 100): { entries: EngineNetworkEntry[] } {
-    const safeLimit = Math.max(1, limit);
-    const ids = this.#order.slice(-safeLimit);
+    let skip = this.#map.size - Math.trunc(Math.max(1, limit));
     const entries: EngineNetworkEntry[] = [];
-    for (const id of ids) {
-      const item = this.#map.get(id);
-      if (item) entries.push({ ...item });
+    for (const item of this.#map.values()) {
+      if (skip-- > 0) continue;
+      entries.push({ ...item });
     }
     return { entries };
   }

@@ -80,6 +80,36 @@ test("SpaceActionHistory enforces ring buffer cap of 50 per space and supports c
   assert.equal(history.recent("space-a").length, 0);
 });
 
+test("history keeps FIFO tails across wraps without shifting the head", () => {
+  for (const capacity of [0, 3.8, 50]) {
+    const history = new SpaceActionHistory(capacity);
+    const cap = Math.max(1, Math.floor(capacity));
+    const reference = [];
+    const limits = [undefined, -1, 0, 1, 2.5, cap, Infinity, NaN];
+    for (let ts = 0; ts < 2048; ts++) {
+      const step = { ts, action: "click" };
+      history.record("", step);
+      reference.push({ ...step });
+      step.ts = -1;
+      const limit = limits[ts % limits.length];
+      const tail = reference.slice(-cap);
+      assert.deepEqual(
+        history.recent("default", limit),
+        limit >= 0 ? tail.slice(Math.max(0, tail.length - limit)) : tail,
+      );
+    }
+    history.recent("").length = 0;
+    assert.deepEqual(history.recent(""), reference.slice(-cap));
+    history.clear("");
+    history.record("", { ts: 1 });
+    assert.deepEqual(history.recent(""), [{ ts: 1 }]);
+  }
+  assert.doesNotMatch(
+    SpaceActionHistory.prototype.record.toString(),
+    /\.(?:shift\s*\(|splice\s*\(\s*0\b)/,
+  );
+});
+
 test("diagnosePage detects stuck loops from consecutive failures and repeated same-URL calls", async () => {
   const history = new SpaceActionHistory();
   const url = "https://app.example.com/form";

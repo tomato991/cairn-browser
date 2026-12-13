@@ -324,6 +324,23 @@ function sanitizeInflightUrl(url: string): string {
   }
 }
 
+/** Internal FIFO: keep samples exactly 1 s old; compact only when evictions pay for the copy. */
+export function recordMutation(
+  history: Array<{ at: number; batches: number }>,
+  head: number,
+  at: number,
+  batches: number,
+): number {
+  history.push({ at, batches });
+  while (head + 1 < history.length && at - history[head].at > 1000) head++;
+  if (head >= 64 && head * 2 >= history.length) {
+    history.copyWithin(0, head);
+    history.length -= head;
+    return 0;
+  }
+  return head;
+}
+
 /**
  * Wait for the page to settle. Dialog checks run before any CDP call, and DOM
  * and network reads are raced with a short timeout so a modal cannot stall the
@@ -372,6 +389,7 @@ export async function settlePage(
   let lastNoiseSampleAt = startedAt;
   let lastNoiseBatches = armed.batches;
   const mutationHistory: Array<{ at: number; batches: number }> = [];
+  let historyHead = 0;
   let lastInflight: string[] = [];
   let mutations = 0;
 
@@ -416,6 +434,7 @@ export async function settlePage(
       armedEpoch = snapshot.navigationEpoch;
       armed = await armSettle(services, sessionId);
       mutationHistory.length = 0;
+      historyHead = 0;
       noiseWindows = 0;
       domNoise = false;
       domFailures = 0;
@@ -428,9 +447,12 @@ export async function settlePage(
     else if (dom.unavailable) domFailures += 1;
     else domFailures = 0;
     mutations = Math.max(0, dom.mutations - armed.mutations);
-    mutationHistory.push({ at: current, batches: dom.batches });
-    while (mutationHistory.length > 1 && current - mutationHistory[0].at > 1000)
-      mutationHistory.shift();
+    historyHead = recordMutation(
+      mutationHistory,
+      historyHead,
+      current,
+      dom.batches,
+    );
     // Noise is judged on event batches, only after a full second, and must
     // repeat in two consecutive windows before it is trusted.
     if (current - startedAt >= 1000) {

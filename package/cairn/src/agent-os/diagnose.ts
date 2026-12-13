@@ -12,7 +12,10 @@ const DEFAULT_HISTORY_CAP = 50;
 
 export class SpaceActionHistory {
   private readonly capacity: number;
-  private readonly spaces = new Map<string, StepRecord[]>();
+  private readonly spaces = new Map<
+    string,
+    { slots: StepRecord[]; head: number }
+  >();
 
   constructor(capacity = DEFAULT_HISTORY_CAP) {
     this.capacity = Math.max(1, Math.floor(capacity));
@@ -20,21 +23,32 @@ export class SpaceActionHistory {
 
   record(spaceKey: string, step: StepRecord): void {
     const key = String(spaceKey || "default");
-    const list = this.spaces.get(key) || [];
-    list.push({ ...step });
-    if (list.length > this.capacity) {
-      list.splice(0, list.length - this.capacity);
+    const ring = this.spaces.get(key);
+    const copy = { ...step };
+    if (!ring) {
+      this.spaces.set(key, { slots: [copy], head: 0 });
+    } else if (ring.slots.length === this.capacity) {
+      ring.slots[ring.head] = copy;
+      ring.head = (ring.head + 1) % this.capacity;
+    } else {
+      ring.slots.push(copy);
     }
-    this.spaces.set(key, list);
   }
 
   recent(spaceKey: string, limit?: number): StepRecord[] {
     const key = String(spaceKey || "default");
-    const list = this.spaces.get(key) || [];
-    if (limit !== undefined && limit >= 0) {
-      return list.slice(Math.max(0, list.length - limit));
+    const ring = this.spaces.get(key);
+    if (!ring) return [];
+    const { slots, head } = ring;
+    const start =
+      limit !== undefined && limit >= 0
+        ? Math.floor(Math.max(0, slots.length - limit))
+        : 0;
+    const result = new Array<StepRecord>(slots.length - start);
+    for (let i = start; i < slots.length; i++) {
+      result[i - start] = slots[(head + i) % slots.length];
     }
-    return [...list];
+    return result;
   }
 
   clear(spaceKey: string): void {

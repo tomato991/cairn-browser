@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { after, before, test } from "node:test";
+import { BoundedNetworkLog } from "../../dist/src/engine/cdp-shared.js";
 import {
   HostWriteBarrier,
   WORKER_SPA_CAPABILITIES,
@@ -641,6 +642,60 @@ test("commitWriteBarrierMutations({ ids }) commits only selected subset while le
   } finally {
     await engine.dispose();
   }
+});
+
+test("BoundedNetworkLog evicts FIFO across wraps without promoting updates", () => {
+  const log = new BoundedNetworkLog(7);
+  let ref = [];
+  for (let i = 0; i < 300; i++) {
+    const id = String(i);
+    log.record({ id, status: 200 });
+    ref.push({ id, status: 200 });
+    if (ref.length > 7) assert.equal(log.get(ref[0].id), undefined);
+    ref = ref.slice(-7);
+    ref[0].status = 204;
+    log.record({ ...ref[0] });
+    assert.deepEqual(log.get(ref[0].id), ref[0]);
+    assert.deepEqual(log.list().entries, ref);
+    assert.deepEqual(log.list(2).entries, ref.slice(-2));
+  }
+  log.list(1).entries[0].status = 500;
+  assert.deepEqual(log.list().entries, ref);
+  assert.doesNotMatch(BoundedNetworkLog.toString(), /\.(?:shift\(|splice\(0)/);
+});
+
+test("HostWriteBarrier preserves FIFO reports and commit order after wraps", () => {
+  for (const mode of ["block", "record"]) {
+    const barrier = new HostWriteBarrier({
+      mode,
+      policy: { maxLedgerEntries: 7 },
+    });
+    const ids = [];
+    for (let i = 0; i < 300; i++) {
+      const { record } = barrier.evaluate({
+        method: "POST",
+        url: baseUrl + "/" + i,
+      });
+      ids.push(record.id);
+      assert.deepEqual(
+        barrier.getReport().mutations.map((m) => m.id),
+        ids.slice(-7),
+      );
+    }
+    const retained = ids.slice(-7);
+    barrier.markCommitted(retained[1]);
+    assert.deepEqual(
+      barrier.getCommitCandidates(ids.reverse()).map((e) => e.record.id),
+      mode === "block" ? retained.filter((_, i) => i !== 1) : [],
+    );
+    barrier.markDiscarded();
+    assert.deepEqual(
+      barrier.getReport().mutations.map((m) => m.id),
+      retained,
+    );
+    assert.throws(() => barrier.getCommitCandidates(), /discarded/);
+  }
+  assert.doesNotMatch(HostWriteBarrier.toString(), /\.(?:shift\(|splice\(0)/);
 });
 
 test("HostWriteBarrier allowUrlPatterns supports both glob strings and RegExp patterns", () => {
