@@ -6,6 +6,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LinuxHost } from "../../dist/src/linux/host.js";
 import {
+  handleSessionStateCleanup as cleanup,
+  handleSessionStateHydrate as hydrate,
+  handleSessionStateReadCookies as readCookies,
+} from "../../dist/src/linux/session-state-rpc.js";
+import {
   handleStorageStateExport as exportState,
   handleStorageStateImport as importState,
 } from "../../dist/src/linux/storage-state-rpc.js";
@@ -122,6 +127,89 @@ const cookieList = [
   { name: "sid", value: "SECRET-COOKIE", domain: "a.test", path: "/" },
   { name: "other", value: "x", domain: "b.test", path: "/" },
 ];
+
+test("session RPCs enforce strict policy and validate hydration inputs", async () => {
+  const strict = { policyTier: "strict" };
+  await assert.rejects(hydrate(strict, []), {
+    error_code: "EGO_POLICY_DENIED",
+    message: "session state hydration is denied by strict security policy",
+  });
+  await assert.rejects(readCookies(strict), {
+    error_code: "EGO_POLICY_DENIED",
+    message: "cookie read is denied by strict security policy",
+  });
+  const ctx = { space: () => ({}) };
+  const invalid = { error_code: "EGO_INVALID_ARGUMENT" };
+  for (const data of [[], { url: "??" }, { url: "file:///x" }])
+    await assert.rejects(hydrate(ctx, [data]), invalid);
+  const preJsSource = " ".repeat(256 * 1024 + 1);
+  await assert.rejects(hydrate(ctx, [{ url: "https://a.test", preJsSource }]), {
+    ...invalid,
+    message: "preJsSource exceeds 256 KiB limit",
+  });
+});
+
+test("session RPCs scope calls and filter secure cookies by protocol", async () => {
+  const host = { name: "theme", value: "dark", path: "/ui" };
+  const flags = { secure: true, httpOnly: true, sameSite: "Lax" };
+  const secure = { ...flags, ...host, expires: 4102444800 };
+  const domain = { ...secure, name: "lang", domain: ".a.test" };
+  const cookies = [{ ...host, domain: "a.test", expires: -1 }, domain];
+  const scope = { browserContextId: "ctx" };
+  const calls = [];
+  const ctx = {
+    space: () => ({ isolation: "ephemeral", ...scope }),
+    auditWrite: () => {},
+    cdpCall: (...args) => calls.push(args),
+  };
+  for (const scheme of ["http", "https"]) {
+    const url = scheme + "://a.test";
+    const expected = [{ ...host, url: url + host.path }];
+    if (scheme === "https") expected.push(domain);
+    const result = await hydrate(ctx, [{ url, cookies }]);
+    assert.equal(result.cookiesSet, expected.length);
+    const params = { cookies: expected, ...scope };
+    assert.deepEqual(calls.pop(), ["Storage.setCookies", params]);
+  }
+  await readCookies(ctx);
+  assert.deepEqual(calls, [["Storage.getCookies", scope]]);
+});
+
+test("session RPCs choose a page, audit and clean up the preload", async () => {
+  const url = "https://a.test";
+  const identifier = "fixture";
+  const calls = [];
+  const ctx = {
+    space: () => ({}),
+    targets: () => ["a", "b"].map((targetId) => ({ type: "page", targetId })),
+    touchTab: (id) => calls.push(id),
+    attachAx: (id) => "ax-" + id,
+    auditWrite: (entry) => calls.push(entry.result),
+    cdpCall(...args) {
+      calls.push(args);
+      return { identifier };
+    },
+  };
+  for (const targetId of ["b", "missing"]) {
+    const id = targetId === "b" ? "b" : "a";
+    const source = "/* fixture */";
+    const result = await hydrate(ctx, [{ url, targetId, preJsSource: source }]);
+    assert.equal(result.preJsIdentifier, identifier);
+    assert.equal(result.targetId, id);
+    assert.deepEqual(calls.splice(0), [
+      id,
+      ["Page.addScriptToEvaluateOnNewDocument", { source }, "ax-" + id],
+      { origin: url, cookies: 0, preJsInjected: true },
+    ]);
+  }
+  const args = [{ identifier, targetId: "b" }];
+  assert.deepEqual(await cleanup(ctx, []), { cleaned: false });
+  assert.deepEqual(await cleanup(ctx, args), { cleaned: true });
+  const remove = "Page.removeScriptToEvaluateOnNewDocument";
+  assert.deepEqual(calls, [[remove, { identifier }, "ax-b"]]);
+  ctx.cdpCall = () => Promise.reject(new Error("gone"));
+  assert.deepEqual(await cleanup(ctx, args), { cleaned: false });
+});
 
 test("direct handlers validate arguments and preserve coded store errors", async () => {
   const error_code = "EGO_INVALID_ARGUMENT";

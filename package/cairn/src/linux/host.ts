@@ -125,6 +125,12 @@ import {
   handleStorageStateImport,
 } from "./storage-state-rpc.js";
 import {
+  handleSessionStateHydrate,
+  handleSessionStateCleanup,
+  handleSessionStateReadCookies,
+  type SessionStateRpcContext,
+} from "./session-state-rpc.js";
+import {
   originKey,
   redactStorageStateForAudit,
   validateStorageState,
@@ -5855,146 +5861,23 @@ export class LinuxHost {
           args,
         );
       }
-      case "sessionStateHydrate": {
-        if (this.policy.tier === "strict")
-          throw egoError(
-            "EGO_POLICY_DENIED",
-            "session state hydration is denied by strict security policy",
-          );
-        const payload = args[0] ?? {};
-        if (!payload || typeof payload !== "object" || Array.isArray(payload))
-          invalid("session state hydration payload must be an object");
-        let parsedUrl: URL;
-        try {
-          parsedUrl = new URL(String(payload.url ?? ""));
-        } catch {
-          throw egoError("EGO_INVALID_ARGUMENT", "invalid hydration url");
-        }
-        if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:")
-          throw egoError(
-            "EGO_INVALID_ARGUMENT",
-            "hydration url must use http: or https:",
-          );
-        const space = this.spaces.require(spaceId);
-        const rawCookies = Array.isArray(payload.cookies)
-          ? payload.cookies
-          : [];
-        const normalizedCookies = normalizeCookieBundle(rawCookies, [
-          parsedUrl.hostname,
-        ]).cookies.flatMap((c) => {
-          if (c.secure && parsedUrl.protocol !== "https:") return [];
-          const cookieDomain =
-            typeof c.domain === "string" ? c.domain.trim() : "";
-          const isHostOnly =
-            !cookieDomain || cookieDomain === parsedUrl.hostname;
-          return [
-            {
-              name: c.name,
-              value: c.value,
-              path: c.path || "/",
-              ...(isHostOnly
-                ? { url: `${parsedUrl.origin}${c.path || "/"}` }
-                : { domain: cookieDomain }),
-              ...(typeof c.expires === "number" && c.expires > 0
-                ? { expires: c.expires }
-                : {}),
-              ...(c.secure ? { secure: true } : {}),
-              ...(c.httpOnly ? { httpOnly: true } : {}),
-              ...(c.sameSite === "Strict" ||
-              c.sameSite === "Lax" ||
-              c.sameSite === "None"
-                ? { sameSite: c.sameSite }
-                : {}),
-            },
-          ];
-        });
-        if (normalizedCookies.length > 0) {
-          await this.chrome.bridge.call("Storage.setCookies", {
-            cookies: normalizedCookies,
-            ...(space.isolation === "ephemeral"
-              ? { browserContextId: space.browserContextId }
-              : {}),
-          });
-        }
-        let preJsIdentifier: string | undefined;
-        let resolvedTargetId: string | undefined;
-        const preJsSource =
-          typeof payload.preJsSource === "string" ? payload.preJsSource : "";
-        if (preJsSource.length > 0) {
-          if (preJsSource.length > 256 * 1024)
-            throw egoError(
-              "EGO_INVALID_ARGUMENT",
-              "preJsSource exceeds 256 KiB limit",
-            );
-          const tabs = (await this.targetsFor(spaceId)).filter(
-            (target: any) => target.type === "page",
-          );
-          const chosen =
-            (typeof payload.targetId === "string" && payload.targetId
-              ? tabs.find((t: any) => t.targetId === payload.targetId)
-              : undefined) ?? tabs[0];
-          if (chosen?.targetId) {
-            resolvedTargetId = String(chosen.targetId);
-            this.touchTab(resolvedTargetId);
-            const sessionId = await this.attachAx(resolvedTargetId);
-            const added = await this.chrome.bridge.call(
-              "Page.addScriptToEvaluateOnNewDocument",
-              { source: preJsSource },
-              sessionId,
-            );
-            if (typeof added?.identifier === "string" && added.identifier)
-              preJsIdentifier = added.identifier;
-          }
-        }
-        await this.auditWrite({
-          action: "sessionState.hydrate",
-          decision: "allow",
-          result: {
-            origin: parsedUrl.origin,
-            cookies: normalizedCookies.length,
-            preJsInjected: Boolean(preJsIdentifier),
-          },
-        });
-        return {
-          ok: true,
-          cookiesSet: normalizedCookies.length,
-          ...(preJsIdentifier ? { preJsIdentifier } : {}),
-          ...(resolvedTargetId ? { targetId: resolvedTargetId } : {}),
-        };
-      }
-      case "sessionStateCleanup": {
-        const payload = args[0] ?? {};
-        const identifier =
-          typeof payload.identifier === "string" ? payload.identifier : "";
-        const targetId =
-          typeof payload.targetId === "string" ? payload.targetId : "";
-        if (!identifier || !targetId) return { cleaned: false };
-        try {
-          const sessionId = await this.attachAx(targetId);
-          await this.chrome.bridge.call(
-            "Page.removeScriptToEvaluateOnNewDocument",
-            { identifier },
-            sessionId,
-          );
-          return { cleaned: true };
-        } catch {
-          return { cleaned: false };
-        }
-      }
+      case "sessionStateHydrate":
+      case "sessionStateCleanup":
       case "sessionStateReadCookies": {
-        if (this.policy.tier === "strict")
-          throw egoError(
-            "EGO_POLICY_DENIED",
-            "cookie read is denied by strict security policy",
-          );
-        const space = this.spaces.require(spaceId);
-        const result = await this.chrome.bridge.call("Storage.getCookies", {
-          ...(space.isolation === "ephemeral"
-            ? { browserContextId: space.browserContextId }
-            : {}),
-        });
-        const normalized = normalizeCookieBundle(result?.cookies ?? []);
-        return { cookies: normalized.cookies, dropped: normalized.dropped };
+        const ctx: SessionStateRpcContext = {
+          policyTier: this.policy.tier,
+          space: () => this.spaces.require(spaceId),
+          cdpCall: (...args) => this.chrome.bridge.call(...args),
+          targets: () => this.targetsFor(spaceId),
+          touchTab: (id) => this.touchTab(id),
+          attachAx: (id) => this.attachAx(id),
+          auditWrite: (entry) => this.auditWrite(entry),
+        };
+        if (method === "sessionStateHydrate")
+          return handleSessionStateHydrate(ctx, args);
+        if (method === "sessionStateCleanup")
+          return handleSessionStateCleanup(ctx, args);
+        return handleSessionStateReadCookies(ctx);
       }
       case "acquireAccountLock": {
         if (!this.locks)
