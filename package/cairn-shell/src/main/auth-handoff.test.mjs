@@ -15,6 +15,7 @@ import {
   findSystemBrowser,
   findUninstrumentedSystemBrowser,
   hasTrustedChromeSingleton,
+  isCairnManagedBrowserPath,
   isSafeExternalHttpUrl,
   isTrustedGoogleRouteUrl,
   launchSystemBrowser,
@@ -566,6 +567,7 @@ test("launchTrustedChromeSpace enforces Three-Zero Clean contract for Chrome, Fi
 
   const chromeRes = launchTrustedChromeSpace("https://gemini.google.com/app", {
     profileDir,
+    platform: "linux",
     env: {
       PATH: "/usr/bin",
       DISPLAY: ":0",
@@ -655,6 +657,79 @@ test("launchTrustedChromeSpace enforces Three-Zero Clean contract for Chrome, Fi
   });
   assert.equal(badRes.launched, false);
   assert.equal(badRes.reason, "invalid_url");
+});
+
+test("findSystemBrowser and launchTrustedChromeSpace discover macOS .app bundles and omit Linux X11 flags", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-trusted-darwin-"));
+  tempDirs.push(dir);
+  const profileDir = join(dir, "trusted-chrome");
+  const homeDir = "/Users/tester";
+  const darwinChrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+  const darwinBrave = "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser";
+  const darwinFirefox = "/Users/tester/Applications/Firefox.app/Contents/MacOS/firefox";
+
+  // Cairn.app itself must never be selected (zero self-launch loop)
+  assert.equal(
+    isCairnManagedBrowserPath("/Applications/Cairn.app/Contents/MacOS/Cairn", (p) => p),
+    true,
+  );
+  assert.equal(
+    findSystemBrowser({
+      platform: "darwin",
+      homeDir,
+      env: { PATH: "", CAIRN_SYSTEM_BROWSER_BIN: "/Applications/Cairn.app/Contents/MacOS/Cairn" },
+      isExecutable: (p) => p === "/Applications/Cairn.app/Contents/MacOS/Cairn",
+      realpath: (p) => p,
+    }),
+    undefined,
+  );
+
+  // Priority on darwin: Chrome > Brave > Edge > Chromium > Firefox
+  const foundChrome = findSystemBrowser({
+    platform: "darwin",
+    homeDir,
+    env: { PATH: "" },
+    isExecutable: (p) => p === darwinChrome || p === darwinBrave || p === darwinFirefox,
+    realpath: (p) => p,
+  });
+  assert.deepEqual(foundChrome, {
+    binary: darwinChrome,
+    kind: "chrome",
+    displayName: "Google Chrome",
+  });
+
+  const foundFirefox = findSystemBrowser({
+    platform: "darwin",
+    homeDir,
+    env: { PATH: "" },
+    isExecutable: (p) => p === darwinFirefox,
+    realpath: (p) => p,
+  });
+  assert.deepEqual(foundFirefox, {
+    binary: darwinFirefox,
+    kind: "firefox",
+    displayName: "Firefox",
+  });
+
+  const spawns = [];
+  const res = launchTrustedChromeSpace("https://accounts.google.com/o/oauth2/v2/auth?client_id=test", {
+    platform: "darwin",
+    homeDir,
+    profileDir,
+    env: { PATH: "" },
+    isExecutable: (p) => p === darwinChrome,
+    realpath: (p) => p,
+    spawnFn: (bin, args, opts) => {
+      spawns.push({ bin, args, opts });
+      return { on() {}, unref() {} };
+    },
+  });
+  assert.equal(res.launched, true);
+  assert.equal(res.binary, darwinChrome);
+  assert.deepEqual(spawns[0].args, [
+    `--user-data-dir=${profileDir}`,
+    "https://accounts.google.com/o/oauth2/v2/auth?client_id=test",
+  ]);
 });
 
 test("isTrustedGoogleRouteUrl enforces exact allowlisted HTTPS hosts with zero false positives", () => {
@@ -1405,7 +1480,7 @@ test("shell-app cairn:openInSystemChrome routes gemini.google.com to Trusted Chr
       assert.equal(launched, true);
       assert.equal(log.spawns.length, 1);
       assert.equal(log.spawns[0].bin, ${JSON.stringify(fakeChromeBin)});
-      assert.equal(log.spawns[0].args.includes("--class=CairnTrusted"), true);
+      assert.equal(log.spawns[0].args.includes("--class=CairnTrusted"), process.platform !== "darwin");
       assert.equal(log.spawns[0].args.includes("https://gemini.google.com/app"), true);
       assert.equal(log.spawns[0].args.includes("--engine=chrome"), false);
       const afterUnmatched = await getState(ipcEvent, {});
@@ -1440,7 +1515,7 @@ test("shell-app cairn:openInSystemChrome routes gemini.google.com to Trusted Chr
       assert.equal(log.spawns.length, spawnsBeforeEnable + 1);
       const latestSpawn = log.spawns[log.spawns.length - 1];
       assert.equal(latestSpawn.bin, ${JSON.stringify(fakeChromeBin)});
-      assert.equal(latestSpawn.args.includes("--class=CairnTrusted"), true);
+      assert.equal(latestSpawn.args.includes("--class=CairnTrusted"), process.platform !== "darwin");
       assert.equal(latestSpawn.args.includes("https://console.cloud.google.com/apis/credentials"), true);
       const afterEnable = await getState(ipcEvent, {});
       assert.equal(afterEnable.tabs.find((t) => t.tabId === rejectedTabId)?.authHandoff?.mode, "routed");
@@ -1653,7 +1728,7 @@ test("shell-app performTrustedChromeHandoff launches Trusted Chrome directly eve
       assert.equal(handoffRes.launched, true);
       assert.equal(log.spawns.length, 1);
       assert.equal(log.spawns[0].bin, ${JSON.stringify(fakeChromeBin)});
-      assert.equal(log.spawns[0].args.includes("--class=CairnTrusted"), true);
+      assert.equal(log.spawns[0].args.includes("--class=CairnTrusted"), process.platform !== "darwin");
       assert.equal(log.spawns[0].args.includes("https://console.cloud.google.com/apis/credentials"), true);
 
       // Non-handoff cairn-chrome request must still emit openInSystemChrome for --engine=chrome path
