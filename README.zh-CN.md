@@ -14,7 +14,7 @@ Cairn 将零开销 HTTP/DOM 内核、进程/线程隔离 Worker-SPA 内核与持
 [![Runtime Deps: 1 (acorn)](https://img.shields.io/badge/runtime_deps-1_(acorn)-2DD4BF?style=flat-square&labelColor=0B0F19)](package/cairn/package.json)
 [![MCP 18 Tools](https://img.shields.io/badge/MCP-18_Tools-38BDF8?style=flat-square&labelColor=0B0F19)](docs/mcp.md)
 [![Linux x86_64 | Node >=22](https://img.shields.io/badge/platform-Linux_x86__64_%7C_Node_%3E%3D22-A78BFA?style=flat-square&labelColor=0B0F19)](docs/release.md)
-[![MIT License](https://img.shields.io/badge/license-MIT-F5B041?style=flat-square&labelColor=0B0F19)](LICENSE)
+[![Apache-2.0 License](https://img.shields.io/badge/license-Apache--2.0-F5B041?style=flat-square&labelColor=0B0F19)](LICENSE)
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Português](README.pt.md) | [Español](README.es.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Русский](README.ru.md)
 · [价值矩阵](#核心价值矩阵)
@@ -259,7 +259,7 @@ Cairn 不是又一个页面自动化封装库，而是一个常驻 Linux 宿主�
 | 崩溃恢复               | 宿主在 `kill -9` 后恢复空间、标签页并将失效 ref 绑定至 `frameId:backendNodeId`              | 依赖桌面会话；无标签页/ref 状态恢复                   | 测试运行器重启测试；无实时会话恢复                     | 无实时会话恢复                                      | 会话随进程结束                                          | 应用托管 Spaces；恢复行为未文档化                    |
 | 安全策略与凭据         | 宿主机侧默认拒绝策略、`{{cred:...}}` 引用、加密包、`0600` 审计日志                          | 仅依赖提示词护栏；截屏直接暴露页面诱饵                | 无内置动作策略；通过 `storageState` 管理认证状态       | 无内置动作策略；通过 cookies API 管理               | 无内置动作策略；复用用户提供的浏览器配置                | macOS/Windows 桌面权限弹窗；未见宿主策略层文档       |
 | Linux 原生支持         | 原生 Linux x86_64 宿主、多内核混合引擎与 `.deb` 安装包                                      | 视桌面环境而定；高延迟、高 Token 消耗                 | 跨平台，支持 Linux                                     | 跨平台，支持 Linux                                  | Python，运行于 Linux                                    | macOS/Windows 桌面应用；Linux 经由本宿主支持         |
-| 许可证                 | MIT                                                                                         | 视具体模型而定（专有/开源）                           | Apache-2.0                                             | Apache-2.0                                          | MIT                                                     | MIT（harness）；桌面应用为独立免费下载               |
+| 许可证                 | Apache-2.0                                                                                  | 视具体模型而定（专有/开源）                           | Apache-2.0                                             | Apache-2.0                                          | MIT                                                     | MIT（harness）；桌面应用为独立免费下载               |
 
 “Upstream（上游项目）”指本宿主所衍生的 macOS/Windows 项目；归属声明与保留契约见[参考、兼容性与项目渊源](#参考兼容性与项目渊源)。
 
@@ -973,7 +973,7 @@ Cairn 最初作为 **ego-lite**（MIT，© CitroLabs）的独立 Linux 移植版
 - Discord：[discord.gg/5eGZVvHbTq](https://discord.gg/5eGZVvHbTq)
 - GitHub：[citrolabs](https://github.com/citrolabs)
 - X/Twitter：[@ego_agent](https://x.com/ego_agent)
-- 许可证：上游仓库代码以 [MIT License](LICENSE) 发布；上游浏览器本体为独立免费下载程序。
+- 许可证：本项目以 [Apache-2.0](LICENSE) 发布（完整保留上游 CitroLabs MIT 声明于 [NOTICE](NOTICE)）；上游浏览器本体为独立免费下载程序。
 
 </details>
 

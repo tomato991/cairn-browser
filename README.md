@@ -13,7 +13,7 @@ Cairn routes agent web workloads across zero-Chrome HTTP/DOM, isolated Worker-SP
 [![MCP 18 Tools](https://img.shields.io/badge/MCP-18_Tools-38BDF8?style=flat-square&labelColor=0B0F19)](docs/mcp.md)
 [![Runtime Deps: 1 (acorn)](https://img.shields.io/badge/runtime_deps-1_(acorn)-2DD4BF?style=flat-square&labelColor=0B0F19)](package/cairn/package.json)
 [![Linux x86_64 | Node >=22](https://img.shields.io/badge/platform-Linux_x86__64_%7C_Node_%3E%3D22-A78BFA?style=flat-square&labelColor=0B0F19)](docs/release.md)
-[![MIT License](https://img.shields.io/badge/license-MIT-F5B041?style=flat-square&labelColor=0B0F19)](LICENSE)
+[![Apache-2.0 License](https://img.shields.io/badge/license-Apache--2.0-F5B041?style=flat-square&labelColor=0B0F19)](LICENSE)
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Português](README.pt.md) | [Español](README.es.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Русский](README.ru.md)
 
@@ -258,7 +258,7 @@ Vision-based "Computer Use" agents are suited to opaque native GUIs or canvas su
 <details>
 <summary><strong>Architectural Design Notes (Cairn vs Vision CUA, Playwright, Puppeteer, browser-use &amp; Upstream)</strong></summary>
 
-- **Cairn (`v3.0.0`, MIT)**: Native Linux `x86_64` multi-kernel host driving `FastHttpDomEngine`, `WorkerSpaEngine` (`process` or opt-in `thread`), Castlabs Electron native `cairn-shell` (with AI Cockpit Sidebar, offline `cairn://3d` WebGL2 PBR studio & opt-in `--tray`) + installed Chrome/Chromium (`--remote-debugging-pipe`), `FirefoxBiDiEngine`, `RemoteCdpEngine`, and `ExternalProcEngine`; 18-tool built-in `stdio` MCP server (`threejs_devtools` included); crash recovery (`kill -9`); PSL-scoped `.bin` teleport, `record`/`schedule`/`archive`/`export` workflows, & Layer 0 router guard; strictly `1` runtime dependency (`acorn`); plus 13 Three.js r186 skills + `cairn-3d-toolchain` and standalone zero-dep `@cairn/3d-studio` plugin (`plugins/cairn-3d-studio`, `14` tools incl. hardened MIT Blender bridge, excluded from `.deb`).
+- **Cairn (`v3.0.0`, Apache-2.0)**: Native Linux `x86_64` multi-kernel host driving `FastHttpDomEngine`, `WorkerSpaEngine` (`process` or opt-in `thread`), Castlabs Electron native `cairn-shell` (with AI Cockpit Sidebar, offline `cairn://3d` WebGL2 PBR studio & opt-in `--tray`) + installed Chrome/Chromium (`--remote-debugging-pipe`), `FirefoxBiDiEngine`, `RemoteCdpEngine`, and `ExternalProcEngine`; 18-tool built-in `stdio` MCP server (`threejs_devtools` included); crash recovery (`kill -9`); PSL-scoped `.bin` teleport, `record`/`schedule`/`archive`/`export` workflows, & Layer 0 router guard; strictly `1` runtime dependency (`acorn`); plus 13 Three.js r186 skills + `cairn-3d-toolchain` and standalone zero-dep `@cairn/3d-studio` plugin (`plugins/cairn-3d-studio`, `14` tools incl. hardened MIT Blender bridge, excluded from `.deb`).
 - **Playwright / Puppeteer (`Apache-2.0`)**: General-purpose browser test/automation libraries (separate `@playwright/mcp` server for MCP); no built-in host action policy, `TaintBit` gate, CoW `fork()`, encrypted teleport, or self-healing API playbook store.
 - **Stagehand / browser-use (`MIT`)**: High-level AI agent wrappers built over CDP/Playwright; strong single-session ergonomics, but without host-enforced multi-space isolation, encrypted session teleportation, or Layer 0 desktop-CLI firewalls.
 - **Upstream (`ego-lite`, MIT harness + macOS/Windows desktop app)**: The desktop project Cairn originally ported to Linux; see [Provenance & Upstream Attribution](#reference-compatibility--provenance) for full attribution and retained contract.
@@ -897,4 +897,4 @@ Cairn began as an independent Linux port of **ego-lite** (MIT, © CitroLabs), bu
 - **Security reports**: [SECURITY.md](SECURITY.md) — report privately, never in a public issue
 - **Community standards**: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - **Release history**: [CHANGELOG.md](CHANGELOG.md)
-- **License & third-party notices**: [MIT](LICENSE) (retaining CitroLabs and tomato copyright notices; derived from `ego-lite`) · [NOTICE](NOTICE)
+- **License & third-party notices**: [Apache-2.0](LICENSE) (with upstream CitroLabs MIT notice preserved in [NOTICE](NOTICE))

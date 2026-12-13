@@ -7,5 +7,6 @@
     "email": "tomatofrank99@gmail.com"
   },
   "homepage": "https://github.com/tomato991/cairn-browser",
-  "icon": "./skills/cairn-browser/assets/logo.png"
+  "icon": "./skills/cairn-browser/assets/logo.png",
+  "license": "Apache-2.0"
 }
