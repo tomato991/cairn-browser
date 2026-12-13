@@ -5,6 +5,10 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LinuxHost } from "../../dist/src/linux/host.js";
+import {
+  handleStorageStateExport as exportState,
+  handleStorageStateImport as importState,
+} from "../../dist/src/linux/storage-state-rpc.js";
 
 function fixture(stateDir, cookies = []) {
   const calls = [];
@@ -118,6 +122,55 @@ const cookieList = [
   { name: "sid", value: "SECRET-COOKIE", domain: "a.test", path: "/" },
   { name: "other", value: "x", domain: "b.test", path: "/" },
 ];
+
+test("direct handlers validate arguments and preserve coded store errors", async () => {
+  const error_code = "EGO_INVALID_ARGUMENT";
+  const message = "storage state options must be an object";
+  await assert.rejects(exportState({}, [[]]), { error_code, message });
+  await assert.rejects(importState({}, ["id", 1]), { error_code, message });
+  await assert.rejects(importState({}, [""]), {
+    error_code,
+    message: "bundleId must be a non-empty string",
+  });
+  const coded = { error_code: "DENIED" };
+  const load = (err) => {
+    const store = { load: () => Promise.reject(err) };
+    return importState({ store, canonicalOrigins: () => {} }, ["id"]);
+  };
+  await assert.rejects(load(coded), (err) => err === coded);
+  await assert.rejects(load(new Error("internal")), {
+    error_code,
+    message: "storage state bundle could not be read",
+  });
+});
+
+test("direct handlers scope cookie calls and honor empty origins", async () => {
+  const bundle = { storage: { version: 1, origins: [] }, cookies: cookieList };
+  for (const isolation of ["ephemeral", "shared"]) {
+    const calls = [];
+    const ctx = {
+      space: () => ({ isolation, browserContextId: "ctx" }),
+      store: { load: () => bundle, save: () => bundle },
+      canonicalOrigins: (raw) => raw,
+      pageOriginSessions: () => new Map(),
+      auditWrite: () => {},
+      cdpCall(method, params) {
+        calls.push([method, params]);
+        return { cookies: cookieList };
+      },
+    };
+    const scope = isolation === "ephemeral" ? { browserContextId: "ctx" } : {};
+    const none = { origins: [] };
+    assert.equal((await exportState(ctx, [none])).cookies, 0);
+    assert.equal((await importState(ctx, ["id", none])).cookies, 0);
+    assert.deepEqual(calls, [["Storage.getCookies", scope]]);
+    assert.equal((await importState(ctx, ["id"])).cookies, 2);
+    const [method, { cookies, ...opts }] = calls[1];
+    assert.equal(method, "Storage.setCookies");
+    assert.equal(cookies.length, 2);
+    assert.deepEqual(opts, scope);
+  }
+});
 
 test("export bundles cookies and web storage without leaking values", async () => {
   const dir = await mkdtemp(join(tmpdir(), "storage-rpc-"));

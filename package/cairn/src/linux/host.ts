@@ -121,7 +121,10 @@ import {
   type ProcFileReader,
 } from "./task-spaces.js";
 import {
-  filterStorageState,
+  handleStorageStateExport,
+  handleStorageStateImport,
+} from "./storage-state-rpc.js";
+import {
   originKey,
   redactStorageStateForAudit,
   validateStorageState,
@@ -5832,168 +5835,25 @@ export class LinuxHost {
       case "cookieBundleDelete":
         await this.cookieStore?.delete(String(args[0] ?? ""));
         return { deleted: true };
-      case "storageStateExport": {
-        const store = this.storageStateStore();
-        const payload = args[0] ?? {};
-        if (!payload || typeof payload !== "object" || Array.isArray(payload))
-          invalid("storage state options must be an object");
-        const requested = this.canonicalOrigins(payload.origins);
-        const space = this.spaces.require(spaceId);
-        const warnings: string[] = [];
-        const cookiesResponse = await this.chrome.bridge.call(
-          "Storage.getCookies",
-          space.isolation === "ephemeral"
-            ? { browserContextId: space.browserContextId }
-            : {},
-        );
-        let cookies = normalizeCookieBundle(
-          cookiesResponse?.cookies ?? [],
-        ).cookies;
-        const byOrigin = await this.pageOriginSessions(spaceId);
-        const origins: StorageOrigin[] = [];
-        for (const [origin, sessions] of byOrigin) {
-          if (requested && !requested.includes(origin)) continue;
-          const storage = await this.readOriginStorage(sessions[0]);
-          origins.push({
-            origin,
-            localStorage: storage.localStorage,
-            ...(storage.sessionStorage.length
-              ? { sessionStorage: storage.sessionStorage }
-              : {}),
-          });
-        }
-        if (requested) {
-          for (const origin of requested)
-            if (!byOrigin.has(origin))
-              warnings.push(`no open tab for ${origin}`);
-          const hosts = requested.map((origin) => new URL(origin).hostname);
-          cookies = requested.length
-            ? normalizeCookieBundle(cookies, hosts).cookies
-            : [];
-        }
-        const validated = validateStorageState({ version: 1, origins });
-        if (!validated.state)
-          throw egoError("EGO_INVALID_ARGUMENT", "storage state is invalid");
-        for (const error of validated.errors.slice(0, 5)) warnings.push(error);
-        const state = validated.state;
-        const counts = redactStorageStateForAudit(state);
-        const originList = state.origins.map((origin) => origin.origin);
-        const bundleId = randomUUID();
-        const saved = await store.save(
-          bundleId,
-          { storage: state, cookies },
-          originList,
-        );
-        await this.auditWrite({
-          action: "storageState.export",
-          decision: "allow",
-          result: {
-            op: "export",
-            bundleId,
-            origins: originList.length,
-            keys: counts.keys,
-            bytes: saved.bytes,
-            sha256: saved.sha256,
-          },
-        });
-        return {
-          bundleId,
-          origins: originList.length,
-          keys: counts.keys,
-          bytes: saved.bytes,
-          sha256: saved.sha256,
-          cookies: cookies.length,
-          ...(warnings.length ? { warnings } : {}),
-        };
-      }
+      case "storageStateExport":
       case "storageStateImport": {
-        const store = this.storageStateStore();
-        const bundleId = args[0];
-        if (typeof bundleId !== "string" || bundleId.length === 0)
-          invalid("bundleId must be a non-empty string");
-        const payload = args[1] ?? {};
-        if (!payload || typeof payload !== "object" || Array.isArray(payload))
-          invalid("storage state options must be an object");
-        const requested = this.canonicalOrigins(payload.origins);
-        const merge = payload.merge === true;
-        let loaded;
-        try {
-          loaded = await store.load(bundleId);
-        } catch (error: any) {
-          if (error?.error_code) throw error;
-          throw egoError(
-            "EGO_INVALID_ARGUMENT",
-            "storage state bundle could not be read",
-          );
-        }
-        const validated = validateStorageState(loaded.storage);
-        if (!validated.state)
-          throw egoError(
-            "EGO_INVALID_ARGUMENT",
-            "storage state bundle is invalid",
-          );
-        const state = requested
-          ? filterStorageState(validated.state, requested)
-          : validated.state;
-        const space = this.spaces.require(spaceId);
-        const hosts = requested
-          ? requested.map((origin) => new URL(origin).hostname)
-          : [];
-        const cookies = requested
-          ? requested.length
-            ? normalizeCookieBundle(loaded.cookies, hosts).cookies
-            : []
-          : normalizeCookieBundle(loaded.cookies).cookies;
-        if (cookies.length)
-          await this.chrome.bridge.call("Storage.setCookies", {
-            cookies,
-            ...(space.isolation === "ephemeral"
-              ? { browserContextId: space.browserContextId }
-              : {}),
-          });
-        const byOrigin = await this.pageOriginSessions(spaceId);
-        const skipped: string[] = [];
-        for (const originState of state.origins) {
-          const sessions = byOrigin.get(originState.origin);
-          if (!sessions?.length) {
-            skipped.push(originState.origin);
-            continue;
-          }
-          for (const sessionId of sessions) {
-            await this.writeOriginStorage(
-              sessionId,
-              "localStorage",
-              originState.localStorage,
-              merge,
-            );
-            if (originState.sessionStorage)
-              await this.writeOriginStorage(
-                sessionId,
-                "sessionStorage",
-                originState.sessionStorage,
-                merge,
-              );
-          }
-        }
-        const counts = redactStorageStateForAudit(state);
-        await this.auditWrite({
-          action: "storageState.import",
-          decision: "allow",
-          result: {
-            op: "import",
-            bundleId,
-            origins: state.origins.length,
-            keys: counts.keys,
-            bytes: loaded.bytes,
-            sha256: loaded.sha256,
+        const handle =
+          method === "storageStateExport"
+            ? handleStorageStateExport
+            : handleStorageStateImport;
+        return handle(
+          {
+            store: this.storageStateStore(),
+            space: () => this.spaces.require(spaceId),
+            cdpCall: (name, params) => this.chrome.bridge.call(name, params),
+            canonicalOrigins: (raw) => this.canonicalOrigins(raw),
+            pageOriginSessions: () => this.pageOriginSessions(spaceId),
+            readOriginStorage: (id) => this.readOriginStorage(id),
+            writeOriginStorage: (...args) => this.writeOriginStorage(...args),
+            auditWrite: (entry) => this.auditWrite(entry),
           },
-        });
-        return {
-          origins: state.origins.length,
-          cookies: cookies.length,
-          keys: counts.keys,
-          skipped,
-        };
+          args,
+        );
       }
       case "sessionStateHydrate": {
         if (this.policy.tier === "strict")
