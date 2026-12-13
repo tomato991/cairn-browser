@@ -1,11 +1,114 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
-import {
-  LinuxHost,
-  SpaceScheduler,
-  classifySpaceRequest,
-} from "../../dist/src/linux/host.js";
+import * as hostApi from "../../dist/src/linux/host.js";
+
+const { LinuxHost, SpaceScheduler, classifySpaceRequest } = hostApi;
+
+test("host retains its public bindings and re-exports the policy functions", async () => {
+  const policy = await import("../../dist/src/linux/space-policy.js");
+  const functions = [
+    "classifySpaceRequest",
+    "normalizeSpacePriority",
+    "resolveRequestPriority",
+    "resolveSpaceReadConcurrency",
+  ];
+  for (const name of functions) assert.equal(hostApi[name], policy[name], name);
+  assert.deepEqual(
+    Object.keys(hostApi).sort(),
+    [
+      ...functions,
+      "LinuxHost",
+      "SpaceScheduler",
+      "isBundledHomeUrl",
+      "runLinuxHost",
+      "shouldAutoRecoverChrome",
+    ].sort(),
+  );
+});
+
+test("space policy defaults to write and resolves priority in field order", () => {
+  for (const request of [
+    null,
+    {},
+    { method: "unknown", readOnly: true },
+    { method: "cdp", args: [{ method: "DOM.unknown", readOnly: true }] },
+    { method: "cdp", args: [{ method: "Runtime.evaluate", readOnly: 1 }] },
+  ])
+    assert.equal(classifySpaceRequest(request), "write");
+
+  for (const [request, expected] of [
+    [{ priority: "bulk", args: [{ priority: "interactive" }] }, "bulk"],
+    [
+      { args: [{ priority: "normal", params: { priority: "bulk" } }] },
+      "normal",
+    ],
+    [
+      { kind: "crawl", args: [{ params: { priority: "interactive" } }] },
+      "interactive",
+    ],
+    [{ priority: "invalid", kind: "batch", foreground: true }, "bulk"],
+    [{ args: [{ foreground: true, bulk: true }] }, "interactive"],
+    [{}, "normal"],
+  ])
+    assert.equal(hostApi.resolveRequestPriority(request), expected);
+  assert.equal(hostApi.normalizeSpacePriority("invalid"), "normal");
+});
+
+test("space read cap accepts only positive integer environment overrides", () => {
+  for (const [value, cap] of [
+    [undefined, 6],
+    ["0", 6],
+    ["-1", 6],
+    ["2.5", 6],
+    ["bad", 6],
+    ["1", 1],
+    ["12", 12],
+  ]) {
+    assert.equal(
+      hostApi.resolveSpaceReadConcurrency({
+        EGO_SPACE_READ_CONCURRENCY: value,
+      }),
+      cap,
+    );
+  }
+});
+
+test("unknown writes bar later reads of equal or lower priority", async () => {
+  for (const [priority, expected] of [
+    ["bulk", [1, 2, 3]],
+    ["normal", [1, 2, 3]],
+    ["interactive", [1, 3, 2]],
+  ]) {
+    const scheduler = new SpaceScheduler({ readConcurrency: 2, now: () => 0 });
+    const gate = deferred();
+    const starts = [];
+    const jobs = [
+      { method: "snapshot" },
+      { method: "unknown" },
+      { method: "listTabs", priority },
+    ].map((request, i) =>
+      scheduler.schedule(
+        "lane",
+        {
+          kind: classifySpaceRequest(request),
+          priority: hostApi.resolveRequestPriority(request),
+        },
+        async () => {
+          starts.push(i + 1);
+          if (i === 0) await gate.promise;
+        },
+      ),
+    );
+    assert.equal(
+      scheduler.stats("lane").activeReaders,
+      priority === "interactive" ? 2 : 1,
+    );
+    gate.resolve();
+    await Promise.all(jobs);
+    assert.deepEqual(starts, expected, priority);
+  }
+});
 
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
