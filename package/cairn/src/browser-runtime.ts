@@ -1,4 +1,5 @@
 import { state } from "./state.js";
+import { EventRing } from "./event-ring.js";
 import {
   buildEgoError,
   invokeEgo,
@@ -87,7 +88,7 @@ const DIALOG_SAFE_METHOD = (method) =>
   method === "Page.setDownloadBehavior";
 let nextMessageId = 1;
 const pending = new Map();
-const browserEvents = [];
+const browserEvents = new EventRing<any>(MAX_BUFFERED_EVENTS);
 const browserEventSubscribers = new Set<(event: any) => void>();
 const pageEventSubscribers = new Map<string, Set<(event: any) => void>>();
 const targetStates = new Map();
@@ -267,7 +268,7 @@ function targetState(targetId) {
       sessionId: null,
       sessionAt: 0,
       sessionInflight: null,
-      events: [],
+      events: new EventRing<any>(MAX_BUFFERED_EVENTS),
       egoAutomationEnabled: false,
       pageEventsEnabled: false,
       pageEnableInflight: null,
@@ -416,7 +417,7 @@ function clearTargetSession(targetId, { remove = false } = {}) {
   target.sessionId = null;
   target.sessionAt = 0;
   target.sessionInflight = null;
-  target.events.length = 0;
+  target.events.clear();
   target.egoAutomationEnabled = false;
   target.pageEventsEnabled = false;
   target.pageEnableInflight = null;
@@ -440,12 +441,6 @@ function clearTargetSessionTree(targetId: string, { remove = false } = {}) {
   if (remove) {
     childTargets.delete(targetId);
     unregisterTargetParent(targetId);
-  }
-}
-
-function capEvents(events) {
-  if (events.length > MAX_BUFFERED_EVENTS) {
-    events.splice(0, events.length - MAX_BUFFERED_EVENTS);
   }
 }
 
@@ -980,7 +975,7 @@ export function invalidateSession(targetId = undefined) {
   for (const knownTargetId of [...targetStates.keys()]) {
     clearTargetSession(knownTargetId, { remove: true });
   }
-  browserEvents.length = 0;
+  browserEvents.clear();
   childTargets.clear();
   parentTargets.clear();
   defaultTargetId = null;
@@ -1000,16 +995,17 @@ export function drainBrowserEvents(sessionId = undefined) {
     ? sessionTargets.get(sessionId)
     : state.preferredTargetId || defaultTargetId;
   const target = targetId ? targetStates.get(targetId) : undefined;
-  const out = browserEvents.splice(0, browserEvents.length);
-  if (target) out.push(...target.events.splice(0, target.events.length));
-  return out;
+  const global = browserEvents.drain();
+  if (!target?.events.length) return global;
+  const page = target.events.drain();
+  return global.length ? global.concat(page) : page;
 }
 
 /** Drain only events routed to one Page session. */
 export function drainPageEvents(sessionId) {
   const targetId = sessionId ? sessionTargets.get(sessionId) : undefined;
   const target = targetId ? targetStates.get(targetId) : undefined;
-  return target ? target.events.splice(0, target.events.length) : [];
+  return target ? target.events.drain() : [];
 }
 
 /**
@@ -1866,9 +1862,7 @@ function handleMessage(message) {
       guardNativeCallback("page event subscriber", () => listener(data));
     }
   }
-  const events = target ? target.events : browserEvents;
-  events.push(data);
-  capEvents(events);
+  (target ? target.events : browserEvents).push(data);
 }
 
 function rejectCommandsBlockedByDialog(
