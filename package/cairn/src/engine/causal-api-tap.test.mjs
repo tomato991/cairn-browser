@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
+import { createContext, runInContext } from "node:vm";
 import { after, before, test } from "node:test";
 import {
   CausalApiTapRecorder,
@@ -1137,4 +1138,145 @@ test("distillApiPlaybook redacts sensitive query/form fields, chains multi-step 
   assert.equal(failOutcome.stepResults[0].status, 401);
   assert.match(failOutcome.error || "", /HTTP status 401/);
   assert.equal(serverRequests.length, 1);
+});
+
+async function followRedirect(status, location, method, bodyTemplate) {
+  const calls = [];
+  const redirect = new Response("redirect", { status, headers: { location } });
+  const step = {
+    id: "step_1",
+    method,
+    urlTemplate: "https://app.example.org/start",
+    headersTemplate: {
+      Authorization: "sample",
+      "X-Access-Token": "sample",
+      "x-xsrf-token": "sample",
+      "x-secret": "sample",
+      "api-key": "sample",
+      "x-client-secret": "sample",
+      accept: "application/json",
+    },
+    usesCookieJar: true,
+    bodyTemplate,
+    expectedStatus: 200,
+  };
+  const result = await executeDistilledPlaybook(
+    { schemaVersion: "1.0", steps: [step] },
+    {},
+    {
+      cookies: [{ name: "sid", value: "sample", domain: ".example.org" }],
+      fetchImpl: async (url, init) => {
+        calls.push({ url, ...init });
+        return calls.length === 1 ? redirect : new Response("ok");
+      },
+    },
+  );
+  assert.equal(redirect.bodyUsed, true);
+  return { result, calls };
+}
+
+test("302 strips sensitive headers and jar cookies only across origins", async () => {
+  for (const port of ["", ":444"]) {
+    const target = `https://app.example.org${port}/done`;
+    const { result, calls } = await followRedirect(302, target, "POST", "data");
+    assert.equal(result.ok, true);
+    assert.equal(calls.length, 2);
+    const [start, end] = calls;
+    assert.equal(start.headers.authorization, "sample");
+    assert.equal(start.headers.cookie, "sid=sample");
+    assert.equal(end.url, target);
+    assert.equal(end.method, "GET");
+    assert.equal(end.body, undefined);
+    assert.deepEqual(
+      end.headers,
+      port ? { accept: "application/json" } : start.headers,
+    );
+  }
+});
+
+test("307/308 refuse cross-origin writes without a second fetch; same-origin keeps body", async () => {
+  for (const status of [307, 308]) {
+    for (const [method, body] of [
+      ["POST", "data"],
+      ["DELETE"],
+      ["OPTIONS", "data"],
+    ]) {
+      const { result, calls } = await followRedirect(
+        status,
+        "https://other.example.org/",
+        method,
+        body,
+      );
+      assert.equal(result.ok, false);
+      assert.match(result.error, /cross-origin.*30[78]/i);
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].body, body);
+    }
+    const { result, calls } = await followRedirect(status, "/", "POST", "x");
+    assert.equal(result.ok, true);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].method, "POST");
+    assert.equal(calls[1].body, "x");
+  }
+});
+
+test("trace overflow never shifts; snapshots and distillation preserve FIFO", (t) => {
+  const recorder = new CausalApiTapRecorder({ maxTraces: 7 });
+  const ids = Array.from({ length: 500 }, (_, i) => i);
+  const trace = (stepIndex) => ({
+    stepIndex,
+    action: { kind: "click" },
+    triggeredRequests: [
+      { method: "GET", url: `https://app.example.org/r${stepIndex}` },
+    ],
+  });
+  const original = Array.prototype.shift;
+  const shift = t.mock.fn(original);
+  try {
+    Array.prototype.shift = shift;
+    for (const id of ids) recorder.recordTrace(trace(id));
+  } finally {
+    Array.prototype.shift = original;
+  }
+  assert.equal(shift.mock.callCount(), 0);
+  const snapshot = recorder.getTraces();
+  assert.deepEqual(
+    snapshot.map((t) => t.stepIndex),
+    ids.slice(-7),
+  );
+  assert.deepEqual(
+    recorder.distill().steps.map((s) => s.stepIndex),
+    ids.slice(-7),
+  );
+  recorder.resetTraces();
+  assert.deepEqual(recorder.getTraces(), []);
+  recorder.recordTrace(trace(0));
+  assert.deepEqual(recorder.getTraces(), [trace(0)]);
+  recorder.clear();
+  assert.deepEqual(recorder.getTraces(), []);
+  assert.equal(snapshot.length, 7);
+});
+
+test("in-page tap wraps and drains in FIFO order without shifting", async () => {
+  const ctx = createContext({ URL, fetch() {}, shifts: 0 });
+  runInContext("Array.prototype.shift = () => { shifts++; }", ctx);
+  const page = attachCausalApiTap({
+    capabilities: { javascript: true },
+    navigate: async () => ({}),
+    evaluate: (expr) => runInContext(expr, ctx),
+  });
+  await page.navigate("about:blank");
+  for (const count of [531, 0, 7, 256, 257]) {
+    const urls = Array.from(
+      { length: count },
+      (_, i) => `https://app.example.org/${i}`,
+    );
+    for (const url of urls) ctx.fetch(url);
+    const events = ctx.__cairnCausalTap.drain();
+    assert.deepEqual(
+      Array.from(events, (e) => e.url),
+      urls.slice(-256),
+    );
+  }
+  assert.equal(ctx.shifts, 0);
 });

@@ -476,8 +476,9 @@ function buildInstallInPageTapExpression(): string {
   return `(() => {
     try {
       if (globalThis.__cairnCausalTap) return true;
-      const buf = [];
       const MAX = ${MAX_IN_PAGE_TAP_BUFFER};
+      const buf = new Array(MAX);
+      let head = 0, count = 0;
       const baseHref = (typeof location === "object" && location && location.href) ? String(location.href) : "http://localhost/";
       const toAbs = (raw) => {
         try { return new URL(String(raw), baseHref).toString(); } catch { return String(raw); }
@@ -507,8 +508,9 @@ function buildInstallInPageTapExpression(): string {
         return out;
       };
       const pushEvt = (evt) => {
-        if (buf.length >= MAX) buf.shift();
-        buf.push(evt);
+        buf[(head + count) % MAX] = evt;
+        if (count < MAX) count++;
+        else head = (head + 1) % MAX;
       };
       const origFetch = globalThis.fetch;
       if (typeof origFetch === "function") {
@@ -566,8 +568,13 @@ function buildInstallInPageTapExpression(): string {
       }
       globalThis.__cairnCausalTap = {
         drain() {
-          const items = buf.slice();
-          buf.length = 0;
+          const items = new Array(count);
+          for (let i = 0; i < count; i++) {
+            const slot = (head + i) % MAX;
+            items[i] = buf[slot];
+            buf[slot] = undefined;
+          }
+          head = count = 0;
           return items;
         }
       };
@@ -708,13 +715,17 @@ export class CausalApiTapRecorder {
   private readonly captureFetchInPage: boolean;
   private readonly opts: CausalApiTapOptions;
   private readonly traces: CausalStepTrace[] = [];
+  private traceHead = 0;
   private readonly trackedInputs = new Map<string, TrackedInputEntry>();
   private stepCounter = 0;
   private sourceEngine: EngineKind = "fast-http";
 
   constructor(opts: CausalApiTapOptions = {}) {
     this.opts = opts;
-    this.maxTraces = Math.max(1, opts.maxTraces ?? DEFAULT_MAX_TRACES);
+    const capacity = opts.maxTraces ?? DEFAULT_MAX_TRACES;
+    this.maxTraces = Number.isFinite(capacity)
+      ? Math.max(1, Math.floor(capacity))
+      : DEFAULT_MAX_TRACES;
     this.maxBodyPreviewBytes = Math.max(
       256,
       opts.maxBodyPreviewBytes ?? DEFAULT_MAX_BODY_PREVIEW_BYTES,
@@ -1068,15 +1079,24 @@ export class CausalApiTapRecorder {
   }
 
   private pushTrace(trace: CausalStepTrace): void {
-    if (this.traces.length >= this.maxTraces) {
-      this.traces.shift();
+    if (this.traces.length < this.maxTraces) {
+      this.traces.push(trace);
+      return;
     }
-    this.traces.push(trace);
+    this.traces[this.traceHead] = trace;
+    this.traceHead = (this.traceHead + 1) % this.maxTraces;
+  }
+
+  private orderedTraces(): readonly CausalStepTrace[] {
+    if (!this.traceHead) return this.traces;
+    return this.traces
+      .slice(this.traceHead)
+      .concat(this.traces.slice(0, this.traceHead));
   }
 
   /** Return a shallow snapshot of all buffered step traces. */
   getTraces(): CausalStepTrace[] {
-    return this.traces.map((t) => ({
+    return this.orderedTraces().map((t) => ({
       ...t,
       action: { ...t.action },
       triggeredRequests: t.triggeredRequests.map((r) => ({ ...r })),
@@ -1089,8 +1109,13 @@ export class CausalApiTapRecorder {
   /** Clear buffered traces and tracked input state. */
   resetTraces(): void {
     this.traces.length = 0;
+    this.traceHead = 0;
     this.trackedInputs.clear();
     this.stepCounter = 0;
+  }
+
+  clear(): void {
+    this.resetTraces();
   }
 
   /** Return current tracked input parameter values. */
@@ -1104,7 +1129,7 @@ export class CausalApiTapRecorder {
 
   /** Distill recorded traces into a zero-plaintext `DistilledApiPlaybook`. */
   distill(opts: DistillPlaybookOptions = {}): DistilledApiPlaybook {
-    return distillApiPlaybook(this.traces, {
+    return distillApiPlaybook(this.orderedTraces(), {
       name: this.opts.playbookName,
       serviceName: this.opts.serviceName,
       sourceEngine: this.sourceEngine,
@@ -2103,19 +2128,17 @@ export async function executeDistilledPlaybook(
         const sameOrigin = currentUrl.origin === initialOrigin;
         const reqHeaders: Record<string, string> = {};
         for (const [k, v] of Object.entries(resolvedHeaders)) {
+          const lower = k.toLowerCase();
           if (
             !sameOrigin &&
-            (k === "authorization" ||
-              k === "proxy-authorization" ||
-              k === "x-api-key" ||
-              k === "x-auth-token" ||
-              k === "x-csrf-token")
+            (lower === "cookie" ||
+              isSensitiveHeaderName(lower, SENSITIVE_HEADER_NAMES))
           ) {
             continue;
           }
           reqHeaders[k] = v;
         }
-        if (step.usesCookieJar) {
+        if (sameOrigin && step.usesCookieJar) {
           const cookieHeader = jar.getHeaderForUrl(currentUrl);
           if (cookieHeader) {
             reqHeaders.cookie = cookieHeader;
@@ -2154,6 +2177,15 @@ export async function executeDistilledPlaybook(
             allowPrivateNetwork,
             allowLoopback,
           });
+          if (
+            (response.status === 307 || response.status === 308) &&
+            currentUrl.origin !== initialOrigin &&
+            (MUTATING_METHODS.has(method) || bodyStr !== undefined)
+          ) {
+            throw new Error(
+              `Cross-origin ${response.status} redirect refused for mutating method or body (${method})`,
+            );
+          }
           if (
             response.status === 301 ||
             response.status === 302 ||
