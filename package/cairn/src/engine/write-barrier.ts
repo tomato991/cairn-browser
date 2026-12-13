@@ -137,6 +137,21 @@ export class HostWriteBarrier {
   private discarded = false;
   private seq = 0;
   private entries: StoredBarrierMutation[] = [];
+  private head = 0;
+
+  private append(entry: StoredBarrierMutation): void {
+    if (this.entries.length >= this.maxLedgerEntries) {
+      this.entries[this.head] = entry;
+      this.head = (this.head + 1) % this.entries.length;
+    } else {
+      this.entries.push(entry);
+    }
+  }
+
+  private *orderedEntries() {
+    const n = this.entries.length;
+    for (let i = 0; i < n; i++) yield this.entries[(this.head + i) % n];
+  }
 
   constructor(options: HostWriteBarrierOptions = {}) {
     const policy = options.policy ?? {};
@@ -215,10 +230,6 @@ export class HostWriteBarrier {
       }
     }
 
-    if (this.entries.length >= this.maxLedgerEntries) {
-      this.entries.shift();
-    }
-
     if (this.mode === "record") {
       const record: BlockedMutationRecord = {
         id,
@@ -231,7 +242,7 @@ export class HostWriteBarrier {
         status: "recorded",
         branchId: this.branchId,
       };
-      this.entries.push({
+      this.append({
         record,
         rawUrl: req.url,
         replayHeaders,
@@ -253,7 +264,7 @@ export class HostWriteBarrier {
       syntheticStatus: this.syntheticStatus,
       branchId: this.branchId,
     };
-    this.entries.push({
+    this.append({
       record,
       rawUrl: req.url,
       replayHeaders,
@@ -291,11 +302,15 @@ export class HostWriteBarrier {
       throw new Error(`Fork branch ${this.branchId} has been discarded`);
     }
     const idFilter = ids ? new Set(ids) : null;
-    return this.entries.filter(
-      (entry) =>
+    const candidates: StoredBarrierMutation[] = [];
+    for (const entry of this.orderedEntries()) {
+      if (
         entry.record.status === "blocked" &&
-        (!idFilter || idFilter.has(entry.record.id)),
-    );
+        (!idFilter || idFilter.has(entry.record.id))
+      )
+        candidates.push(entry);
+    }
+    return candidates;
   }
 
   markCommitted(id: string): void {
@@ -319,15 +334,16 @@ export class HostWriteBarrier {
     let blockedCount = 0;
     let recordedCount = 0;
     let committedCount = 0;
-    const mutations: BlockedMutationRecord[] = this.entries.map((e) => {
+    const mutations: BlockedMutationRecord[] = [];
+    for (const e of this.orderedEntries()) {
       if (e.record.status === "blocked") blockedCount += 1;
       else if (e.record.status === "recorded") recordedCount += 1;
       else if (e.record.status === "committed") committedCount += 1;
-      return {
+      mutations.push({
         ...e.record,
         ...(e.record.headers ? { headers: { ...e.record.headers } } : {}),
-      };
-    });
+      });
+    }
 
     return {
       branchId: this.branchId,

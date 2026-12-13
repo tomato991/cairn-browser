@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 import {
@@ -367,6 +368,63 @@ test("activity timestamps use the runtime clock, not performance.now()", async (
   assert.equal(result.settled, true);
   assert.notEqual(result.reason, "timeout-network");
   assert.deepEqual(result.inflight, []);
+});
+
+test("mutation history retains the inclusive last second across FIFO compactions", async () => {
+  const src = readFileSync(new URL("./settle.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /\.\s*(?:shift\s*\(|splice\s*\(\s*0\b)/);
+  const { recordMutation } = await import("../../dist/src/driver/settle.js");
+  const history = [];
+  let reference = [];
+  let head = 0,
+    at = 0,
+    compactions = 0;
+  for (let i = 0; i < 2048; i++) {
+    at += [50, 0, -10, 60, 50][i % 5];
+    reference.push({ at, batches: i });
+    while (reference.length > 1 && at - reference[0].at > 1000)
+      reference = reference.slice(1);
+    const length = history.length;
+    head = recordMutation(history, head, at, i);
+    if (history.length < length) compactions++;
+    assert.deepEqual(history.slice(head), reference);
+    assert.ok(head < 64 || head < reference.length);
+  }
+  assert.ok(compactions > 10);
+});
+
+test("settle resets noise windows on navigation after sustained mutations", async () => {
+  let clock = 0;
+  const services = fakeSettleServices({
+    evaluate: () => {
+      const n = clock % 5000;
+      return {
+        result: { value: { mutations: n, batches: n / 50, last: n, now: n } },
+      };
+    },
+  });
+  const result = await settlePage(
+    services,
+    "long-noise",
+    { quietMs: 150, maxMs: 8000 },
+    () => ({
+      tracking: true,
+      inflight: clock < 5000 ? [{ requestId: "hold", startedAt: 0 }] : [],
+      lastActivityAt: 0,
+      navigationEpoch: Number(clock >= 5000),
+      pendingDialog: false,
+    }),
+    {
+      now: () => clock,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+    },
+  );
+  assert.equal(result.reason, "navigation");
+  assert.equal(result.domNoise, true);
+  assert.equal(result.waitedMs, 7000);
+  assert.equal(result.mutations, 2000);
 });
 
 test("one React-style batch burst is not treated as DOM noise", async () => {
