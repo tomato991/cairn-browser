@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -196,4 +198,164 @@ test("app clean replaces stale files but never follows a Resources symlink", (t)
       join(dest, "Chromium.app/Contents/Resources/cairn-assets/home.html"),
     ),
   );
+});
+
+test("macOS du only visits the final app, not unreadable neighbors", (t) => {
+  const { mac, root, dest, put, run } = fixture(t);
+  mac();
+  const neighbor = join(dest, "Other.app");
+  put(join(neighbor, "sentinel"));
+  put(
+    join(root, "du"),
+    '#!/bin/sh\nfor arg; do :; done\necho "$arg" >> "$TEST_ROOT/du.log"\nexec /usr/bin/du "$@"\n',
+    0o755,
+  );
+  chmodSync(neighbor, 0);
+  try {
+    const r = run();
+    assert.equal(r.status, 0, r.stderr);
+    const expected = realpathSync(join(dest, "Chromium.app"));
+    const visits = readFileSync(join(root, "du.log"), "utf8")
+      .trim()
+      .split("\n");
+    assert.deepEqual([...new Set(visits)], [expected]);
+  } finally {
+    chmodSync(neighbor, 0o755);
+  }
+  assert.equal(readFileSync(join(neighbor, "sentinel"), "utf8"), "ok");
+});
+
+test("--clean rejects shared roots, even through an alias or before mkdir", (t) => {
+  const { root, mac, src, put } = fixture(t);
+  mac();
+  const home = join(root, "mock-home");
+  const apps = join(home, "Applications");
+  const alias = join(root, "alias");
+  put(join(home, "keep"));
+  symlinkSync(home, alias);
+  function reject(path) {
+    const r = spawnSync("bash", [script, "--clean", src, path], {
+      encoding: "utf8",
+      env: { ...process.env, HOME: home },
+    });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /refusing to clean shared/);
+    assert.equal(readFileSync(join(home, "keep"), "utf8"), "ok");
+  }
+  reject(join(alias, "Applications"));
+  assert.ok(!existsSync(apps));
+  put(join(apps, "keep"));
+  reject(join(alias, "Applications"));
+  reject(apps + "/..");
+  assert.equal(readFileSync(join(apps, "keep"), "utf8"), "ok");
+});
+
+test("macOS branding removes catalog precedence and preserves localized credits before signing", (t) => {
+  const { root, mac, assets, dest, put, run } = fixture(t);
+  const src = mac();
+  const input = join(root, "original.icns");
+  const bytes = Buffer.from([0x69, 0x63, 0x6e, 0x73, 0, 0xff]);
+  put(input, bytes);
+  put(
+    join(src, "Info.plist"),
+    "<plist version='1.0'><dict>" +
+      "<key>CFBundleExecutable</key><string>Chromium</string>" +
+      "<key>CFBundleIconName</key><string>AppIcon</string>" +
+      "<key>LSHasLocalizedDisplayName</key><integer>1</integer>" +
+      "</dict></plist>",
+  );
+  put(join(src, "Resources/Assets.car"), "catalog");
+  put(join(src, "Resources/app.icns"), "blue");
+  const copyright = "Copyright 2026 The Chromium Authors.";
+  const locales = [
+    ["en", "Shortcut", "Once Chromium has access", "utf8"],
+    ["zh_CN", "快捷方式", "一旦 Chromium 获得了使用权限", "utf16le"],
+  ];
+  function strings(product, shortcut, permission, enc) {
+    return Buffer.from(
+      (enc === "utf16le" ? "\ufeff" : "") +
+        '"Chromium Shortcut" = "' +
+        product +
+        " " +
+        shortcut +
+        '";\n' +
+        'CFBundleGetInfoString = "' +
+        product +
+        " 159, " +
+        copyright +
+        '";\n' +
+        'NSCameraUsageDescription = "' +
+        permission.replace("Chromium", product) +
+        '";\n' +
+        'NSHumanReadableCopyright = "' +
+        copyright +
+        '";\n',
+      enc,
+    );
+  }
+  for (const [lang, ...args] of locales)
+    put(
+      join(src, "Resources", lang + ".lproj/InfoPlist.strings"),
+      strings("Chromium", ...args),
+    );
+  put(
+    join(root, "codesign"),
+    '#!/bin/sh\nfor app; do :; done\ncd "$app/Contents/Resources" || exit 1\n' +
+      'test ! -e Assets.car && cmp app.icns "$TEST_ROOT/original.icns" && cmp app.icns cairn.icns && grep -q "Cairn Shortcut" en.lproj/InfoPlist.strings\n',
+    0o755,
+  );
+  const r = run(
+    "--brand-as-cairn",
+    "--icon",
+    input,
+    "--assets-dir",
+    assets,
+    "--ad-hoc-sign",
+  );
+  assert.equal(r.status, 0, r.stderr);
+  const app = join(dest, "Cairn.app/Contents");
+  const resources = join(app, "Resources");
+  const plist = readFileSync(join(app, "Info.plist"), "utf8");
+  assert.doesNotMatch(plist, /CFBundleIconName|LSHasLocalizedDisplayName/);
+  assert.match(plist, /CFBundleIconFile<\/key>\s*<string>cairn\.icns</);
+  assert.match(plist, /CFBundleExecutable<\/key>\s*<string>Chromium</);
+  assert.ok(existsSync(join(app, "MacOS/Chromium")));
+  assert.ok(
+    existsSync(
+      join(
+        app,
+        "Frameworks/Chromium Framework.framework/Versions/Current/payload",
+      ),
+    ),
+  );
+  assert.ok(!existsSync(join(resources, "Assets.car")));
+  for (const icon of ["app.icns", "cairn.icns"])
+    assert.deepEqual(readFileSync(join(resources, icon)), bytes);
+  for (const [lang, ...args] of locales)
+    assert.deepEqual(
+      readFileSync(join(resources, lang + ".lproj/InfoPlist.strings")),
+      strings("Cairn", ...args),
+    );
+  assert.equal(
+    readFileSync(join(src, "Resources/Assets.car"), "utf8"),
+    "catalog",
+  );
+  const restaged = join(root, "restaged");
+  const again = spawnSync(
+    "bash",
+    [script, "--brand-as-cairn", dest, restaged],
+    { encoding: "utf8" },
+  );
+  assert.equal(again.status, 0, again.stderr);
+  const en = "en.lproj/InfoPlist.strings";
+  assert.deepEqual(
+    readFileSync(join(restaged, "Cairn.app/Contents/Resources", en)),
+    readFileSync(join(resources, en)),
+  );
+
+  const neighbor = join(root, "external/InfoPlist.strings");
+  put(neighbor, 'CFBundleName = "Chromium";');
+  symlinkSync(dirname(neighbor), join(src, "Resources/fr.lproj"));
+  assert.notEqual(run("--brand-as-cairn").status, 0);
+  assert.equal(readFileSync(neighbor, "utf8"), 'CFBundleName = "Chromium";');
 });
