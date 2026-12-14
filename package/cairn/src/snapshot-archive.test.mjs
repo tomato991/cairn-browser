@@ -525,6 +525,113 @@ test("BM25+ property: seeded random corpora produce finite non-negative sorted s
   }
 });
 
+// Frozen e99dfff behavior for unique, ordered refs with attribute-safe metadata.
+function slowContext(spaceId, docs, maxTokens) {
+  const blocks = [];
+  const items = [];
+  for (const { entry, markdown } of docs) {
+    const prefix = blocks.length ? blocks.join("\n\n") + "\n\n" : "";
+    const used = estimateTokens(prefix);
+    if (used >= maxTokens) break;
+    const remaining = docs.length - blocks.length;
+    const share = Math.floor(
+      (maxTokens - used - 2 * (remaining - 1)) / remaining,
+    );
+    const target = Math.min(maxTokens, used + Math.max(1, share));
+    const { id, url, title, sha256 } = entry;
+    const open = `<archived_snapshot id="${id}" url="${url}" title="${title}">\n`;
+    const close = "\n</archived_snapshot>";
+    let block = open + markdown + close;
+    const truncated = estimateTokens(prefix + block) > target;
+    if (truncated) {
+      const marker = "...[truncated]";
+      const min = estimateTokens(prefix + open + marker + close);
+      if (min > maxTokens) break;
+      const cap = min <= target ? target : maxTokens;
+      const chars = Array.from(markdown);
+      const candidate = (n) =>
+        open + chars.slice(0, n).join("") + "\n" + marker + close;
+      let lo = 0,
+        hi = chars.length;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        if (estimateTokens(prefix + candidate(mid)) <= cap) lo = mid;
+        else hi = mid - 1;
+      }
+      block = candidate(lo);
+    }
+    blocks.push(block);
+    items.push({
+      id,
+      url,
+      title,
+      sha256,
+      estimatedTokens: estimateTokens(block),
+      truncated,
+    });
+  }
+  const context = blocks.join("\n\n");
+  return {
+    spaceId,
+    context,
+    totalTokens: estimateTokens(context),
+    maxTokens,
+    items,
+    missingRefs: [],
+    truncated:
+      items.length < docs.length || items.some((item) => item.truncated),
+  };
+}
+
+test("assembleContext matches full-prefix tokenization at fractional and truncation boundaries", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "cairn-archive-prefix-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const store = new SnapshotArchiveStore(root);
+  const spaceId = "prefix";
+  const docs = [];
+  for (let i = 0; i < 200; i++) {
+    const markdown = `alphaB${1000000 + i} \t\u3000猫かな한𠮷𝄞é\n${"汉".repeat(i % 11)}end`;
+    const { entry } = await store.add({
+      spaceId,
+      url: `https://example.test/${i}`,
+      title: `文档 ${i}`,
+      markdown,
+    });
+    docs.push({ entry, markdown: sanitizeArchiveMarkdown(markdown).markdown });
+  }
+  for (const limit of [8, 64, 200]) {
+    const selected = docs.slice(0, limit);
+    const refs = selected.map(({ entry }) => "@" + entry.id);
+    const { context, totalTokens: full } = slowContext(spaceId, selected, 1e6);
+    const shell = estimateTokens(
+      context.slice(0, context.indexOf("\n")) +
+        "\n...[truncated]\n</archived_snapshot>",
+    );
+    for (const maxTokens of [
+      shell - 1,
+      shell,
+      Math.floor(full * 0.8),
+      full - 1,
+      full,
+      full + 1,
+      1e6,
+    ]) {
+      const result = await store.assembleContext({
+        spaceId,
+        refs,
+        limit,
+        maxTokens,
+      });
+      assert.deepEqual(
+        result,
+        slowContext(spaceId, selected, maxTokens),
+        `${limit} refs, budget ${maxTokens}`,
+      );
+      assert.equal(hasLoneSurrogate(result.context), false);
+    }
+  }
+});
+
 test("assembleContext enforces cross-space isolation, surrogate-pair safety, and strict maxTokens across seeded budgets", async () => {
   const root = await mkdtemp(join(tmpdir(), "cairn-archive-ctx-"));
   const rand = makePrng(0xcafe4321);

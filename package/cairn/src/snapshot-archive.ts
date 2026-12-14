@@ -20,7 +20,7 @@ import {
   readMarkdownSource,
   type ArchiveCliInput,
 } from "./snapshot-archive-cli-input.js";
-import { estimateTokens } from "./snapshot-tokens.js";
+import { accumulateTokens, estimateTokens } from "./snapshot-tokens.js";
 
 export const ARCHIVE_SCHEMA_VERSION = 1;
 export const MAX_ARCHIVE_DOC_BYTES = 2 * 1024 * 1024;
@@ -1641,11 +1641,13 @@ export class SnapshotArchiveStore {
     const items: ArchiveContextItem[] = [];
     let anyTruncated = capped.length < selected.length;
 
+    const separator = "\n\n";
+    let rawTokens = 0;
     for (let i = 0; i < loadedSources.length; i += 1) {
       const src = loadedSources[i];
-      const prefix =
-        assembledBlocks.length > 0 ? `${assembledBlocks.join("\n\n")}\n\n` : "";
-      const usedTokens = prefix ? estimateTokens(prefix) : 0;
+      // The tags isolate the separator: no token run can cross either boundary.
+      const prefix = i === 0 ? 0 : accumulateTokens(rawTokens, separator);
+      const usedTokens = Math.ceil(prefix);
       if (usedTokens >= maxTokens) {
         anyTruncated = true;
         break;
@@ -1653,7 +1655,7 @@ export class SnapshotArchiveStore {
 
       const openTag = `<archived_snapshot id="${src.entry.id}" url="${sanitizeAttribute(src.entry.url)}" title="${sanitizeAttribute(src.entry.title)}">`;
       const closeTag = `</archived_snapshot>`;
-      const fullBlock = `${openTag}\n${src.markdown}\n${closeTag}`;
+      let block = `${openTag}\n${src.markdown}\n${closeTag}`;
 
       const remainingItems = loadedSources.length - i;
       const availTokens = maxTokens - usedTokens;
@@ -1664,71 +1666,51 @@ export class SnapshotArchiveStore {
       );
       const targetTotalTokens = Math.min(maxTokens, usedTokens + fairShare);
 
-      if (estimateTokens(prefix + fullBlock) <= targetTotalTokens) {
-        assembledBlocks.push(fullBlock);
-        items.push({
-          id: src.entry.id,
-          url: src.entry.url,
-          title: src.entry.title,
-          sha256: src.entry.sha256,
-          estimatedTokens: estimateTokens(fullBlock),
-          truncated: false,
-          ...(src.score !== undefined ? { score: src.score } : {}),
-        });
-        continue;
-      }
-
-      // Check if an empty truncated shell fits within the remaining budget.
-      const minTruncatedBlock = `${openTag}\n...[truncated]\n${closeTag}`;
-      if (estimateTokens(prefix + minTruncatedBlock) > maxTokens) {
+      let nextTokens = accumulateTokens(prefix, block);
+      const truncated = Math.ceil(nextTokens) > targetTotalTokens;
+      if (truncated) {
         anyTruncated = true;
-        break;
-      }
+        const suffix = `\n...[truncated]\n${closeTag}`;
+        block = `${openTag}\n${suffix}`;
+        nextTokens = accumulateTokens(prefix, block);
+        if (Math.ceil(nextTokens) > maxTokens) break;
+        const searchCap =
+          Math.ceil(nextTokens) <= targetTotalTokens
+            ? targetTotalTokens
+            : maxTokens;
 
-      // Use code points (Array.from) so truncation never splits UTF-16 surrogate pairs.
-      const codePoints = Array.from(src.markdown);
-      let lo = 0;
-      let hi = codePoints.length;
-      const searchCap =
-        estimateTokens(prefix + minTruncatedBlock) <= targetTotalTokens
-          ? targetTotalTokens
-          : maxTokens;
-
-      while (lo < hi) {
-        const mid = Math.ceil((lo + hi) / 2);
-        const slice = codePoints.slice(0, mid).join("");
-        const candidateBlock = `${openTag}\n${slice}\n...[truncated]\n${closeTag}`;
-        if (estimateTokens(prefix + candidateBlock) <= searchCap) {
-          lo = mid;
-        } else {
-          hi = mid - 1;
+        const codePoints = Array.from(src.markdown);
+        let lo = 0;
+        let hi = codePoints.length;
+        while (lo < hi) {
+          const mid = Math.ceil((lo + hi) / 2);
+          const candidate = `${openTag}\n${codePoints.slice(0, mid).join("")}${suffix}`;
+          const candidateTokens = accumulateTokens(prefix, candidate);
+          if (Math.ceil(candidateTokens) <= searchCap) {
+            lo = mid;
+            block = candidate;
+            nextTokens = candidateTokens;
+          } else {
+            hi = mid - 1;
+          }
         }
       }
 
-      const truncatedBody = codePoints.slice(0, lo).join("");
-      const truncatedBlock = `${openTag}\n${truncatedBody}\n...[truncated]\n${closeTag}`;
-      assembledBlocks.push(truncatedBlock);
-      anyTruncated = true;
+      rawTokens = nextTokens;
+      assembledBlocks.push(block);
       items.push({
         id: src.entry.id,
         url: src.entry.url,
         title: src.entry.title,
         sha256: src.entry.sha256,
-        estimatedTokens: estimateTokens(truncatedBlock),
-        truncated: true,
+        estimatedTokens: estimateTokens(block),
+        truncated,
         ...(src.score !== undefined ? { score: src.score } : {}),
       });
     }
 
-    let context = assembledBlocks.join("\n\n");
-    while (assembledBlocks.length > 0 && estimateTokens(context) > maxTokens) {
-      assembledBlocks.pop();
-      items.pop();
-      anyTruncated = true;
-      context = assembledBlocks.join("\n\n");
-    }
-
-    const totalTokens = estimateTokens(context);
+    const context = assembledBlocks.join(separator);
+    const totalTokens = Math.ceil(rawTokens);
     return {
       spaceId: validSpace,
       context,
