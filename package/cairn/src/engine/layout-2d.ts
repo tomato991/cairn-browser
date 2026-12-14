@@ -3677,8 +3677,92 @@ export function computeLayout2d(
   return result;
 }
 
+type HitGrid = Map<number, Map<number, number[]>>;
+const hitGrids = new WeakMap<LayoutComputationResult, HitGrid>();
+
+function hitCell(x: number, y: number): number {
+  // Hash collisions only add candidates; the final test uses the actual box.
+  return Math.imul(x, 0x9e3779b1) ^ y;
+}
+
+function addHitCell(cells: Map<number, number[]>, key: number, rank: number) {
+  const bucket = cells.get(key);
+  if (bucket) bucket.push(rank);
+  else cells.set(key, [rank]);
+}
+
+function indexHitBoxes(ordered: LayoutNodeMetrics[]): HitGrid {
+  const grid: HitGrid = new Map();
+  for (let i = 0; i < ordered.length; i++) {
+    const { x, y, width, height } = ordered[i].box;
+    if (!(width > 0 && height > 0)) continue;
+
+    // A box spans at most two cells per axis, even for a full-page container.
+    let size = 16;
+    while (width > size || height > size) size *= 4;
+    let cells = grid.get(size);
+    if (!cells) {
+      cells = new Map();
+      grid.set(size, cells);
+    }
+    const left = Math.floor(x / size);
+    const top = Math.floor(y / size);
+    const right = Math.min(left + 1, Math.floor((x + width) / size));
+    const bottom = Math.min(top + 1, Math.floor((y + height) / size));
+    addHitCell(cells, hitCell(left, top), i);
+    if (left !== right) addHitCell(cells, hitCell(right, top), i);
+    if (top !== bottom) {
+      addHitCell(cells, hitCell(left, bottom), i);
+      if (left !== right) addHitCell(cells, hitCell(right, bottom), i);
+    }
+  }
+  return grid;
+}
+
+function hitsPoint(m: LayoutNodeMetrics, x: number, y: number): boolean {
+  const box = m.box;
+  return (
+    x >= box.x &&
+    x < box.x + box.width &&
+    y >= box.y &&
+    y < box.y + box.height &&
+    m.visible &&
+    m.effectiveOpacity > 0 &&
+    !m.pointerEventsNone
+  );
+}
+
+function hitFromGrid(
+  layout: LayoutComputationResult,
+  ordered: LayoutNodeMetrics[],
+  x: number,
+  y: number,
+): LayoutNodeMetrics | undefined {
+  let grid = hitGrids.get(layout);
+  if (!grid) {
+    grid = indexHitBoxes(ordered);
+    hitGrids.set(layout, grid);
+  }
+  let best = -1;
+  for (const [size, cells] of grid) {
+    const bucket = cells.get(
+      hitCell(Math.floor(x / size), Math.floor(y / size)),
+    );
+    if (!bucket) continue;
+    for (let i = bucket.length - 1; i >= 0 && bucket[i] > best; i--) {
+      const rank = bucket[i];
+      if (hitsPoint(ordered[rank], x, y)) {
+        best = rank;
+        break;
+      }
+    }
+  }
+  return best < 0 ? undefined : ordered[best];
+}
+
 /**
  * Find the topmost hit-tested node at viewport coordinates `(x, y)`.
+ * Computed geometry is a snapshot: recompute layout when boxes move.
  */
 export function hitTestPoint(
   layout: LayoutComputationResult,
@@ -3690,23 +3774,13 @@ export function hitTestPoint(
     ordered = Array.from(layout.nodes.values()).sort(
       (a, b) => a.zIndex - b.zIndex,
     );
+  } else if (ordered.length >= 256) {
+    return hitFromGrid(layout, ordered, x, y);
   }
 
   for (let i = ordered.length - 1; i >= 0; i--) {
     const m = ordered[i];
-    if (
-      m.visible &&
-      m.effectiveOpacity > 0 &&
-      !m.pointerEventsNone &&
-      m.box.width > 0 &&
-      m.box.height > 0 &&
-      x >= m.box.x &&
-      x < m.box.x + m.box.width &&
-      y >= m.box.y &&
-      y < m.box.y + m.box.height
-    ) {
-      return m;
-    }
+    if (hitsPoint(m, x, y)) return m;
   }
   return undefined;
 }
