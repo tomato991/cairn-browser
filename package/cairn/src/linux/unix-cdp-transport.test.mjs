@@ -298,6 +298,7 @@ describe("CAIRN_BACKEND=chromium discovery and launcher gate", () => {
         {},
         {
           home: emptyHome,
+          platform: "linux",
           installedPath: missingInstalled,
           systemPath: missingSystem,
         },
@@ -311,6 +312,7 @@ describe("CAIRN_BACKEND=chromium discovery and launcher gate", () => {
         {},
         {
           home: emptyHome,
+          platform: "linux",
           installedPath: installedBin,
           systemPath: missingSystem,
         },
@@ -324,6 +326,7 @@ describe("CAIRN_BACKEND=chromium discovery and launcher gate", () => {
         { CAIRN_BACKEND: "electron" },
         {
           home: emptyHome,
+          platform: "linux",
           installedPath: installedBin,
           systemPath: missingSystem,
         },
@@ -341,6 +344,7 @@ describe("CAIRN_BACKEND=chromium discovery and launcher gate", () => {
         { CAIRN_CHROMIUM_BIN: installedBin },
         {
           home: emptyHome,
+          platform: "linux",
           installedPath: missingInstalled,
           systemPath: missingSystem,
         },
@@ -354,6 +358,7 @@ describe("CAIRN_BACKEND=chromium discovery and launcher gate", () => {
         { EGO_CHROME_BIN: "/usr/bin/google-chrome" },
         {
           home: emptyHome,
+          platform: "linux",
           installedPath: installedBin,
           systemPath: missingSystem,
         },
@@ -365,6 +370,7 @@ describe("CAIRN_BACKEND=chromium discovery and launcher gate", () => {
         { CAIRN_CHROME_BIN: "/usr/bin/google-chrome" },
         {
           home: emptyHome,
+          platform: "linux",
           installedPath: installedBin,
           systemPath: missingSystem,
         },
@@ -391,6 +397,7 @@ describe("CAIRN_BACKEND=chromium discovery and launcher gate", () => {
         { CAIRN_CHROMIUM_BIN: explicitBin },
         {
           home: homeDir,
+          platform: "linux",
           installedPath: installedBin,
           systemPath: systemBin,
         },
@@ -402,6 +409,7 @@ describe("CAIRN_BACKEND=chromium discovery and launcher gate", () => {
         { CAIRN_CHROMIUM_BIN: join(dir, "does-not-exist") },
         {
           home: homeDir,
+          platform: "linux",
           installedPath: installedBin,
           systemPath: systemBin,
         },
@@ -413,6 +421,7 @@ describe("CAIRN_BACKEND=chromium discovery and launcher gate", () => {
         {},
         {
           home: homeDir,
+          platform: "linux",
           installedPath: installedBin,
           systemPath: systemBin,
         },
@@ -426,6 +435,7 @@ describe("CAIRN_BACKEND=chromium discovery and launcher gate", () => {
         {},
         {
           home: homeDir,
+          platform: "linux",
           installedPath: installedBin,
           systemPath: systemBin,
         },
@@ -439,6 +449,7 @@ describe("CAIRN_BACKEND=chromium discovery and launcher gate", () => {
         {},
         {
           home: homeDir,
+          platform: "linux",
           installedPath: installedBin,
           systemPath: systemBin,
         },
@@ -452,6 +463,7 @@ describe("CAIRN_BACKEND=chromium discovery and launcher gate", () => {
         {},
         {
           home: homeDir,
+          platform: "linux",
           installedPath: installedBin,
           systemPath: systemBin,
         },
@@ -465,6 +477,7 @@ describe("CAIRN_BACKEND=chromium discovery and launcher gate", () => {
         {},
         {
           home: homeDir,
+          platform: "linux",
           installedPath: installedBin,
           systemPath: systemBin,
         },
@@ -504,6 +517,7 @@ describe("CAIRN_BACKEND=chromium discovery and launcher gate", () => {
     const dir = await makeTempDir();
     const sockPath = join(dir, "cairn.sock");
     const chromiumArgs = chromeArguments(dir, true, {}, null, {
+      platform: "linux",
       cdpSocketPath: sockPath,
     });
     assert.ok(chromiumArgs.includes(`--cairn-cdp-socket=${sockPath}`));
@@ -598,7 +612,10 @@ process.on("SIGTERM", () => server.close(() => process.exit(0)));
 
       const argv = JSON.parse(await readFile(argsLog, "utf8"));
       assert.ok(argv.includes(`--cairn-cdp-socket=${instance.cdpSocketPath}`));
-      assert.ok(argv.includes("--class=cairn-chrome"));
+      assert.equal(
+        argv.includes("--class=cairn-chrome"),
+        process.platform !== "darwin",
+      );
       assert.equal(
         argv.some((a) => a.startsWith("--disable-extensions-except=")),
         false,
@@ -681,6 +698,125 @@ process.on("SIGTERM", () => process.exit(0));
       );
     } finally {
       await instance.close();
+    }
+  });
+});
+
+async function appFixture(root, name, framework) {
+  const contents = join(root, name + ".app", "Contents");
+  const frameworks = join(contents, "Frameworks");
+  await mkdir(join(frameworks, framework + " Framework.framework"), {
+    recursive: true,
+  });
+  return makeExecutable(join(contents, "MacOS", name));
+}
+
+describe("darwin native Chromium discovery", () => {
+  test("rejects Electron and unknown frameworks even via an explicit app path", async () => {
+    const home = await makeTempDir();
+    const bin = await appFixture(
+      join(home, "Applications"),
+      "Cairn",
+      "Electron",
+    );
+    const options = { platform: "darwin", home, darwinAppPaths: [bin] };
+    const frameworkDir = join(dirname(bin), "..", "Frameworks");
+    await mkdir(join(frameworkDir, "Chromium Framework.framework"));
+    for (const env of [{}, { CAIRN_CHROMIUM_BIN: bin }]) {
+      assert.equal(findCairnChromium(env, options), undefined);
+      assert.equal(resolveCdpBackend(env, options), "electron");
+    }
+    const other = await appFixture(home, "Other", "Unrelated");
+    assert.equal(
+      findCairnChromium({ CAIRN_CHROMIUM_BIN: other }, options),
+      undefined,
+    );
+  });
+
+  test("prefers release, slice0, user, then system; explicit paths are authoritative", async () => {
+    const home = await makeTempDir();
+    const base = join(home, ".local", "share", "cairn-chromium");
+    const user = await appFixture(
+      join(home, "Applications"),
+      "Cairn",
+      "Chromium",
+    );
+    const system = await appFixture(join(home, "system"), "Cairn", "Cairn");
+    const options = {
+      platform: "darwin",
+      home,
+      darwinAppPaths: [user, system],
+    };
+    const bins = [];
+    for (const build of ["release", "slice0"]) {
+      for (const name of ["Cairn", "Chromium"]) {
+        bins.push(await appFixture(join(base, build), name, name));
+      }
+    }
+    assert.equal(
+      findCairnChromium({ CAIRN_CHROMIUM_BIN: system }, options),
+      system,
+    );
+    assert.equal(
+      findCairnChromium({ CAIRN_CHROMIUM_BIN: join(home, "missing") }, options),
+      undefined,
+    );
+    for (const bin of [...bins, user, system]) {
+      assert.equal(findCairnChromium({}, options), bin);
+      assert.equal(resolveCdpBackend({}, options), "chromium");
+      assert.equal(
+        resolveCdpBackend({ CAIRN_BACKEND: "electron" }, options),
+        "electron",
+      );
+      await rm(bin);
+    }
+    assert.equal(findCairnChromium({}, options), undefined);
+  });
+
+  test("uses the default user bundle, checks executable bits and resolves standalone overrides", async () => {
+    const home = await makeTempDir();
+    const bin = await appFixture(
+      join(home, "Applications"),
+      "Cairn",
+      "Google Chrome",
+    );
+    const options = { platform: "darwin", home };
+    assert.equal(findCairnChromium({}, options), bin);
+    const standalone = await makeExecutable(join(home, "my-chrome"));
+    assert.equal(
+      findCairnChromium({ CAIRN_CHROMIUM_BIN: standalone }, options),
+      standalone,
+    );
+    await chmod(bin, 0o644);
+    assert.equal(
+      findCairnChromium({ CAIRN_CHROMIUM_BIN: bin }, options),
+      undefined,
+    );
+  });
+
+  test("omits X11 class and Ozone switches in both launch modes", () => {
+    for (const headless of [false, true]) {
+      for (const cdpSocketPath of [undefined, "/tmp/cairn.sock"]) {
+        const args = chromeArguments("/tmp/profile", headless, {}, null, {
+          platform: "darwin",
+          cdpSocketPath,
+        });
+        assert.equal(
+          args.some(
+            (a) => a.startsWith("--class=") || a.startsWith("--ozone-"),
+          ),
+          false,
+        );
+        if (cdpSocketPath) {
+          assert.ok(args.includes(`--cairn-cdp-socket=${cdpSocketPath}`));
+          assert.equal(
+            args.some((a) => a.startsWith("--remote-debugging-")),
+            false,
+          );
+        } else {
+          assert.ok(args.includes("--remote-debugging-pipe"));
+        }
+      }
     }
   });
 });
