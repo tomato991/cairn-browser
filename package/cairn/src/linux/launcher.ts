@@ -634,12 +634,13 @@ export function resolveDockCdpSocketCandidates(
   env = process.env,
   platform = process.platform,
   home = homedir(),
+  expectedUid = process.getuid?.(),
 ): string[] {
   const candidates: string[] = [];
   const add = (candidate: string) => {
     if (safeDockPath(candidate, platform)) candidates.push(candidate);
   };
-  if (env.CAIRN_CDP_SOCKET) add(env.CAIRN_CDP_SOCKET);
+  if (env.CAIRN_CDP_SOCKET?.trim()) add(env.CAIRN_CDP_SOCKET.trim());
   if (env.XDG_RUNTIME_DIR && safeDockPath(env.XDG_RUNTIME_DIR, platform)) {
     add(join(env.XDG_RUNTIME_DIR, "cairn-cdp.sock"));
   }
@@ -648,10 +649,10 @@ export function resolveDockCdpSocketCandidates(
     platform === "darwin" &&
     tmp &&
     safeDockPath(tmp, platform) &&
-    process.getuid
+    expectedUid !== undefined
   ) {
     try {
-      dockParentStat(tmp, process.getuid());
+      dockParentStat(tmp, expectedUid);
       add(join(tmp, "cairn-cdp.sock"));
     } catch {
       // Chromium's temp candidate is never used for Dock attach if unsafe.
@@ -672,9 +673,10 @@ export function resolveDockCdpSocketCandidates(
 export function validateUnixSocketSecurity(
   socketPath: string,
   expectedUid: number,
+  platform = process.platform,
 ): string {
   if (
-    !safeDockPath(socketPath) ||
+    !safeDockPath(socketPath, platform) ||
     !Number.isSafeInteger(expectedUid) ||
     expectedUid < 0
   ) {
@@ -726,21 +728,26 @@ export async function attachDockCairn(
     platform?: NodeJS.Platform;
     home?: string;
     socketPath?: string;
+    expectedUid?: number;
     connectTimeoutMs?: number;
     requestTimeoutMs?: number;
     signal?: AbortSignal;
   } = {},
 ): Promise<DockCairnInstance> {
-  const uid = process.getuid?.();
+  const uid = options.expectedUid ?? process.getuid?.();
   if (uid === undefined)
     throw new Error("Dock Cairn attach requires a POSIX UID");
   const env = options.env ?? process.env;
-  const explicit = options.socketPath ?? (env.CAIRN_CDP_SOCKET || undefined);
+  const platform = options.platform ?? process.platform;
+  const explicit =
+    (options.socketPath?.trim() || undefined) ??
+    (env.CAIRN_CDP_SOCKET?.trim() || undefined);
   try {
     const candidates = resolveDockCdpSocketCandidates(
       env,
-      options.platform,
+      platform,
       options.home,
+      uid,
     );
     const path =
       explicit ??
@@ -748,9 +755,9 @@ export async function attachDockCairn(
         return lstatSync(candidate, { throwIfNoEntry: false }) !== undefined;
       });
     if (!path) throw new Error("missing Dock socket");
-    const fingerprint = validateUnixSocketSecurity(path, uid);
+    const fingerprint = validateUnixSocketSecurity(path, uid, platform);
     const verifySocket = () => {
-      if (validateUnixSocketSecurity(path, uid) !== fingerprint) {
+      if (validateUnixSocketSecurity(path, uid, platform) !== fingerprint) {
         throw new Error("Dock socket changed during attach");
       }
     };

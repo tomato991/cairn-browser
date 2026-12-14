@@ -2199,3 +2199,22 @@ test("Dock attach fails closed before navigation on missing socket or rejected h
   assert.equal(await readFile(path + ".lock", "utf8"), "external-owner");
   assert.deepEqual(calls, ["Browser.getVersion"]);
 });
+
+test("validateUnixSocketSecurity respects platform path cap and rejects non-sticky world-writable grandparent", async (t) => {
+  const uid = process.getuid();
+  const base = await mkdtemp(join(tmpdir(), "cairn-gp-"));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const childDir = join(base, "priv");
+  await mkdir(childDir, { mode: 0o700 });
+  const sockPath = join(childDir, "dock.sock");
+  const server = createServer();
+  t.after(() => new Promise((done) => server.close(done)));
+  await new Promise((done, fail) => server.once("error", fail).listen(sockPath, done));
+  await chmod(sockPath, 0o600);
+  await chmod(base, 0o777);
+  assert.throws(() => validateUnixSocketSecurity(sockPath, uid), /untrusted parent ancestor/i);
+  await chmod(base, 0o700);
+  assert.ok(validateUnixSocketSecurity(sockPath, uid, process.platform));
+  const len105 = "/" + "a".repeat(104);
+  assert.throws(() => validateUnixSocketSecurity(len105, uid, "darwin"), /Invalid Dock Cairn/i);
+});
