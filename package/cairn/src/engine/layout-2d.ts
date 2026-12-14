@@ -2801,6 +2801,9 @@ function placeExplicitGridItems(
   pRowSpan: Int32Array,
 ): number {
   const occupied = new Set<number>();
+  // All rows below a recorded hint are occupied in that column.
+  // Occupancy only grows, but explicit-row items can move cursorRow back.
+  const firstFreeRow: number[] = [];
   let cursorRow = 0;
   let cursorCol = 0;
   let maxRowCount = 0;
@@ -2825,9 +2828,19 @@ function placeExplicitGridItems(
     if (placedCol >= 0) {
       placedCol = Math.min(numCols - colSpan, placedCol);
       if (placedRow < 0) {
-        let r = cursorRow;
-        while (!gridCellsFit(occupied, r, placedCol, rowSpan, colSpan)) r++;
-        placedRow = r;
+        if (rowSpan === 1 && colSpan === 1 && numCols <= 1024) {
+          const hint = firstFreeRow[placedCol] ?? 0;
+          let r = Math.max(cursorRow, hint);
+          while (occupied.has(r * 1024 + placedCol)) r++;
+          // The placement below fills r. Do not certify unvisited rows if
+          // the cursor started beyond the known occupied prefix.
+          if (cursorRow <= hint) firstFreeRow[placedCol] = r + 1;
+          placedRow = r;
+        } else {
+          let r = cursorRow;
+          while (!gridCellsFit(occupied, r, placedCol, rowSpan, colSpan)) r++;
+          placedRow = r;
+        }
       }
     } else {
       let r = placedRow >= 0 ? placedRow : cursorRow;
