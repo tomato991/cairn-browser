@@ -2889,3 +2889,204 @@ test("applyTheme updates theme.json, profile cairn_theme.json, and open home.htm
     await rm(profileDir, { recursive: true, force: true });
   }
 });
+
+function oopifCase(rows) {
+  const targets = new Map(
+    rows.map(([id, parent, child, error, frame]) => [
+      id,
+      {
+        parent,
+        child,
+        error,
+        frame: frame ?? "f" + id,
+      },
+    ]),
+  );
+  let reads = 0;
+  function node(id, children = []) {
+    return {
+      frame: {
+        get id() {
+          ++reads;
+          return id;
+        },
+      },
+      childFrames: children,
+    };
+  }
+  const root = node("root", [node("local"), node("dup")]);
+  const tree = ({ frame, child }) => node(frame, child ? [node(child)] : []);
+  return { targets, root, tree, reads: () => reads };
+}
+
+function slowOopif(rows) {
+  const { targets, root, tree } = oopifCase(rows);
+  const attach = [],
+    detach = [],
+    owners = [],
+    output = [];
+  const sessions = new Map(),
+    known = new Set(),
+    seen = new Set(),
+    aliases = new Map();
+  const visit = (node, session) => {
+    sessions.set(node.frame.id, session);
+    known.add(node.frame.id);
+    for (const child of node.childFrames) visit(child, session);
+  };
+  visit(root, "page");
+  function find(node, id) {
+    if (node.frame.id === id) return node;
+    for (const child of node.childFrames) {
+      const match = find(child, id);
+      if (match) return match;
+    }
+  }
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const [id, t] of targets) {
+      if (seen.has(id) || !known.has(t.parent)) continue;
+      seen.add(id);
+      attach.push(id);
+      if (t.error === "attach") continue;
+      detach.push(id);
+      if (t.error) continue;
+      if (!sessions.has(t.frame)) {
+        const p = find(root, aliases.get(t.parent) ?? t.parent);
+        if (p) {
+          const child = tree(t);
+          p.childFrames.push(child);
+          visit(child, id);
+        }
+      }
+      aliases.set(id, t.frame);
+      known.add(id);
+      known.add(t.frame);
+      grew = true;
+    }
+  }
+  const visited = new Set(["root"]);
+  const remote = new Set(aliases.values());
+  function walk(node) {
+    const parent = node.frame.id;
+    for (const child of node.childFrames) {
+      const id = child.frame.id;
+      if (visited.has(id)) continue;
+      visited.add(id);
+      owners.push([id, sessions.get(parent)]);
+      output.push([
+        id,
+        parent,
+        id === "missing" ? undefined : owners.length,
+        sessions.get(id),
+        remote.has(id) ? undefined : id,
+      ]);
+      walk(child);
+    }
+  }
+  walk(root);
+  return { attach, detach, owners, output };
+}
+
+async function checkOopif(rows) {
+  const { targets, root, tree, reads } = oopifCase(rows);
+  const { host, chrome } = fixture();
+  const attach = [],
+    detach = [],
+    owners = [],
+    output = [];
+  chrome.bridge.call = async (method, params, session) => {
+    if (method === "Target.getTargets")
+      return {
+        targetInfos: rows.map(([targetId, parent], i) => ({
+          targetId,
+          type: "iframe",
+          [i % 2 ? "parentId" : "parentFrameId"]: parent,
+        })),
+      };
+    if (method === "Target.attachToTarget") {
+      attach.push(params.targetId);
+      if (targets.get(params.targetId).error === "attach")
+        throw Error("attach");
+      return { sessionId: params.targetId };
+    }
+    if (method === "Page.getFrameTree") {
+      if (session === "page") return { frameTree: root };
+      const t = targets.get(session);
+      if (t.error === "tree") throw Error("tree");
+      if (t.error === "empty") return {};
+      return { frameTree: tree(t) };
+    }
+    if (method === "DOM.getFrameOwner") {
+      owners.push([params.frameId, session]);
+      if (params.frameId === "missing") throw Error("owner");
+      return { backendNodeId: owners.length };
+    }
+    if (method === "Target.detachFromTarget") {
+      detach.push(params.sessionId);
+      if (params.sessionId === "d") throw Error("detach");
+      return {};
+    }
+    assert.equal(method, "Accessibility.getFullAXTree");
+    return [session, params?.frameId];
+  };
+  const plan = await host.collectSnapshotFrames("main", "page", () => {});
+  for (const f of plan.frames) {
+    output.push([
+      f.frameId,
+      f.parentFrameId,
+      f.ownerBackendNodeId,
+      ...(await f.cdp("Accessibility.getFullAXTree", {})),
+    ]);
+  }
+  await plan.detach();
+  await plan.detach();
+  assert.equal(new Set(attach).size, attach.length);
+  assert.deepEqual({ attach, detach, owners, output }, slowOopif(rows));
+  return reads();
+}
+
+test("OOPIF reverse chains and wide trees retain scan order without repeated frame-tree walks", async () => {
+  for (const n of [8, 128, 1024])
+    for (const chain of [true, false]) {
+      const rows = Array.from({ length: n }, (_, i) => [
+        String(i),
+        chain && i ? "f" + (i - 1) : "root",
+      ]).reverse();
+      const reads = await checkOopif(rows);
+      assert.ok(reads <= 12 * (n + 3), `${n} frames: ${reads} ID reads`);
+    }
+});
+
+test("OOPIF deferred siblings preserve pass order, aliases, owners and failed-session cleanup", async () => {
+  const rows = [
+    ["a", "absent"],
+    ["b", "c"],
+    ["c", "fd", "nested"],
+    ["e", "fc"],
+    ["g", "nested"],
+    ["h", "dup"],
+    ["d", "local", "dup"],
+    ["a", "b", undefined, undefined, "missing"],
+    ["x", "d", null, "attach"],
+    ["x", "d", null, "attach"],
+    ["y", "x"],
+    ["z", "g", null, "tree"],
+    ["q", "z"],
+    ["r", "local", null, "empty"],
+    ["s", "fa"],
+    ["t", "u"],
+    ["u", "t"],
+    ["v", "c", null, null, "fd"],
+  ];
+  let seed = 373;
+  for (let k = 0; k < 80; k++) {
+    await checkOopif(rows);
+    for (let i = rows.length - 1; i > 0; i--) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const j = seed % (i + 1);
+      [rows[i], rows[j]] = [rows[j], rows[i]];
+    }
+  }
+});
