@@ -5,6 +5,7 @@
 #include "chrome/browser/ui/views/cairn/cairn_toolbar_controls.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdlib>
 #include <filesystem>
@@ -13,13 +14,17 @@
 #include <string_view>
 #include <utility>
 
+#include "base/base_paths.h"
+#include "base/files/file_path.h"
 #include "base/functional/bind.h"
+#include "base/path_service.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/task_traits.h"
 #include "base/task/thread_pool.h"
+#include "build/build_config.h"
 #include "cc/paint/paint_flags.h"
 #include "cc/paint/paint_shader.h"
 #include "chrome/browser/profiles/profile.h"
@@ -140,24 +145,49 @@ std::string AppendOrReplaceThemeParam(std::string url_str,
   return url_str;
 }
 
-GURL ResolveCairnHomeUrl(std::string_view effective_theme_id) {
-  std::error_code ec;
-  if (const char* env_dir = std::getenv("CAIRN_ASSETS_DIR");
-      env_dir != nullptr && *env_dir != '\0') {
-    std::filesystem::path candidate =
-        std::filesystem::path(env_dir) / "home.html";
-    if (std::filesystem::exists(candidate, ec) && !ec) {
-      return GURL("file://" + candidate.string() + "?theme=" +
-                  std::string(effective_theme_id));
+std::array<std::filesystem::path, 3> ResolveBundleAssetsDir() {
+  std::array<std::filesystem::path, 3> dirs;
+  if (const char* env_dir = std::getenv("CAIRN_ASSETS_DIR")) {
+    dirs[0] = env_dir;
+  }
+#if BUILDFLAG(IS_MAC)
+  base::FilePath exe;
+  if (base::PathService::Get(base::FILE_EXE, &exe)) {
+    const auto macos = std::filesystem::path(exe.value()).parent_path();
+    if (macos.filename() == "MacOS" &&
+        macos.parent_path().filename() == "Contents") {
+      dirs[1] = macos.parent_path() / "Resources" / "cairn-assets";
     }
   }
-  {
-    std::filesystem::path candidate =
-        std::filesystem::path(kDefaultAssetsDir) / "home.html";
-    if (std::filesystem::exists(candidate, ec) && !ec) {
-      return GURL("file://" + candidate.string() + "?theme=" +
-                  std::string(effective_theme_id));
+#endif
+  dirs[2] = kDefaultAssetsDir;
+  return dirs;
+}
+
+GURL ResolveCairnAssetUrl(std::string_view relative, std::string_view theme_id) {
+  for (const auto& dir : ResolveBundleAssetsDir()) {
+    if (dir.empty()) {
+      continue;
     }
+    const auto candidate = dir / relative;
+    std::error_code ec;
+    if (std::filesystem::exists(candidate, ec) && !ec) {
+      std::string path = candidate.string();
+#if BUILDFLAG(IS_MAC)
+      base::ReplaceSubstringsAfterOffset(&path, 0, "%", "%25");
+      base::ReplaceSubstringsAfterOffset(&path, 0, "?", "%3F");
+      base::ReplaceSubstringsAfterOffset(&path, 0, "#", "%23");
+#endif
+      return GURL("file://" + path + "?theme=" + std::string(theme_id));
+    }
+  }
+  return GURL();
+}
+
+GURL ResolveCairnHomeUrl(std::string_view effective_theme_id) {
+  GURL home = ResolveCairnAssetUrl("home.html", effective_theme_id);
+  if (!home.is_empty()) {
+    return home;
   }
   if (const char* env_home = std::getenv("CAIRN_HOME_URL");
       env_home != nullptr && *env_home != '\0') {
@@ -167,25 +197,9 @@ GURL ResolveCairnHomeUrl(std::string_view effective_theme_id) {
 }
 
 GURL ResolveCairnStudioUrl(std::string_view effective_theme_id) {
-  std::error_code ec;
-  if (const char* env_dir = std::getenv("CAIRN_ASSETS_DIR");
-      env_dir != nullptr && *env_dir != '\0') {
-    std::filesystem::path candidate =
-        std::filesystem::path(env_dir) / "studio" / "3d-studio.html";
-    if (std::filesystem::exists(candidate, ec) && !ec) {
-      return GURL("file://" + candidate.string() + "?theme=" +
-                  std::string(effective_theme_id));
-    }
-  }
-  {
-    std::filesystem::path candidate =
-        std::filesystem::path(kDefaultAssetsDir) / "studio" / "3d-studio.html";
-    if (std::filesystem::exists(candidate, ec) && !ec) {
-      return GURL("file://" + candidate.string() + "?theme=" +
-                  std::string(effective_theme_id));
-    }
-  }
-  return GURL(chrome::kChromeUINewTabURL);
+  GURL studio =
+      ResolveCairnAssetUrl("studio/3d-studio.html", effective_theme_id);
+  return studio.is_empty() ? GURL(chrome::kChromeUINewTabURL) : studio;
 }
 
 void OpenOrNavigateUrl(BrowserWindowInterface* browser,
