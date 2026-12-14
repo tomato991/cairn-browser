@@ -1203,10 +1203,20 @@ export class McpRuntime {
           "this Page does not support smartFill",
         );
       let submit: boolean | string | undefined;
-      if (typeof args.submit === "boolean" || typeof args.submit === "string") {
+      if (typeof args.submit === "boolean") {
         submit = args.submit;
-      } else if (args.submit && typeof args.submit === "object") {
-        submit = String((args.submit as Record<string, unknown>).target ?? "");
+      } else if (args.submit !== undefined) {
+        const target =
+          args.submit && typeof args.submit === "object"
+            ? (args.submit as Record<string, unknown>).target
+            : args.submit;
+        if (typeof target !== "string" || !target.trim()) {
+          return failure(
+            "EGO_INVALID_ARGUMENT",
+            "smartData submit target must be a boolean or non-empty selector",
+          );
+        }
+        submit = target.trim();
       }
       const result = await page.smartFill({
         data: args.smartData,
