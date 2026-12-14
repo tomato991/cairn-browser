@@ -198,14 +198,34 @@ class JsonParser {
         (input_[pos_] == '.' || input_[pos_] == 'e' || input_[pos_] == 'E')) {
       return false;
     }
-    int parsed = 0;
-    const char* const begin = input_.data() + start;
-    const char* const end = input_.data() + pos_;
-    const auto [ptr, ec] = std::from_chars(begin, end, parsed);
-    if (ec != std::errc() || ptr != end) {
+    std::string_view token = input_.substr(start, pos_ - start);
+    if (token.empty()) {
       return false;
     }
-    out = parsed;
+    bool negative = false;
+    size_t idx = 0;
+    if (token[0] == '-') {
+      negative = true;
+      idx = 1;
+    }
+    if (idx >= token.size()) {
+      return false;
+    }
+    int64_t acc = 0;
+    const int64_t limit = negative
+                              ? static_cast<int64_t>(std::numeric_limits<int>::max()) + 1
+                              : static_cast<int64_t>(std::numeric_limits<int>::max());
+    for (; idx < token.size(); ++idx) {
+      const char ch = token[idx];
+      if (ch < '0' || ch > '9') {
+        return false;
+      }
+      acc = acc * 10 + (ch - '0');
+      if (acc > limit) {
+        return false;
+      }
+    }
+    out = negative ? static_cast<int>(-acc) : static_cast<int>(acc);
     return true;
   }
 

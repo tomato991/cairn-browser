@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "base/command_line.h"
+#include "base/containers/span.h"
 #include "base/environment.h"
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
@@ -149,9 +150,11 @@ class CairnAgentHost::SocketWorker : public base::MessagePumpForIO::FdWatcher {
     sockaddr_un addr{};
     addr.sun_family = AF_UNIX;
 #if BUILDFLAG(IS_MAC)
-    addr.sun_len = sizeof(addr);
+    addr.sun_len = static_cast<unsigned char>(
+        offsetof(sockaddr_un, sun_path) + raw_path.size() + 1);
 #endif
-    std::memcpy(addr.sun_path, raw_path.c_str(), raw_path.size() + 1);
+    base::as_writable_byte_span(addr.sun_path)
+        .copy_prefix_from(base::as_byte_span(raw_path));
     if (bind(fd.get(), reinterpret_cast<const sockaddr*>(&addr),
              sizeof(addr)) != 0) {
       PLOG(ERROR) << "Failed to bind Cairn CDP socket " << raw_path;
@@ -344,10 +347,10 @@ class CairnAgentHost::SocketWorker : public base::MessagePumpForIO::FdWatcher {
   void FlushWrites() {
     while (!tx_queue_.empty() && client_fd_.is_valid()) {
       PendingWrite& front = tx_queue_.front();
-      const char* ptr = front.data.data() + front.offset;
-      size_t remaining = front.data.size() - front.offset;
-      ssize_t written =
-          posix_socket::WriteNoSigpipe(client_fd_.get(), ptr, remaining);
+      std::string_view remaining_view =
+          std::string_view(front.data).substr(front.offset);
+      ssize_t written = posix_socket::WriteNoSigpipe(
+          client_fd_.get(), remaining_view.data(), remaining_view.size());
       if (written > 0) {
         tx_queued_bytes_ -= static_cast<size_t>(written);
         front.offset += static_cast<size_t>(written);
@@ -679,8 +682,7 @@ void CairnAgentHost::OnInboundFrame(uint64_t connection_id, std::string frame) {
     return;
   }
 
-  browser_agent_host_->DispatchProtocolMessage(
-      this, base::as_bytes(base::span<const char>(frame.data(), frame.size())));
+  browser_agent_host_->DispatchProtocolMessage(this, base::as_byte_span(frame));
 }
 
 void CairnAgentHost::AttachBrowserTarget() {
