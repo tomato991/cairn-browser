@@ -50,6 +50,8 @@ export interface SystemBrowserDiscoveryOptions {
 
 export interface LaunchSystemBrowserOptions extends SystemBrowserDiscoveryOptions {
   spawnFn?: typeof spawn;
+  isAppBundle?: (path: string) => boolean;
+  sourceUrl?: string;
   onError?: (err: Error) => void;
   profileDir?: string;
   skipProfileInit?: boolean;
@@ -60,7 +62,7 @@ export type LaunchSystemBrowserResult =
       launched: true;
       binary: string;
       url: string;
-      browserKind?: SystemBrowserKind;
+      browserKind?: SystemBrowserKind | "safari";
       browserName?: string;
       profileDir?: string;
     }
@@ -69,6 +71,7 @@ export type LaunchSystemBrowserResult =
       url: string;
       reason: "no_system_browser" | "invalid_url" | "spawn_failed";
       installHint?: string;
+      failedLaunch?: LaunchSystemBrowserResult;
     };
 
 export const TRUSTED_GOOGLE_ROUTE_HOSTS: ReadonlySet<string> = new Set([
@@ -606,6 +609,25 @@ export function launchUninstrumentedSystemBrowser(
   }
 }
 
+const SAFARI_APP = "/Applications/Safari.app";
+const DARWIN_OPEN = "/usr/bin/open";
+const failedLaunches = new WeakMap<Error, LaunchSystemBrowserResult>();
+
+function isGoogleAuthEntry(rawUrl: string): boolean {
+  if (!isTrustedGoogleRouteUrl(rawUrl)) return false;
+  const url = new URL(rawUrl);
+  return url.hostname === "accounts.google.com" &&
+    /^\/(?:ServiceLogin|AccountChooser|(?:v\d+\/)?signin(?:\/.*)?|o\/oauth2\/(?:v2\/)?auth)\/?$/i.test(url.pathname);
+}
+
+function hasSafariBundle(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Launch Three-Zero Clean Trusted Chrome Space:
  * - Zero env pollution (GOOGLE_*="no", ELECTRON_RUN_AS_NODE, CHROME_REMOTE_DEBUGGING_PORT stripped)
@@ -626,7 +648,14 @@ export function launchTrustedChromeSpace(
   }
   const safeUrl = resolveExternalAuthUrl(rawUrl);
   const browser = findSystemBrowser(opts);
-  if (!browser) {
+  const platform = opts.platform ?? process.platform;
+  const safari = !browser && platform === "darwin" &&
+    isGoogleAuthEntry(rawUrl) && isGoogleAuthEntry(safeUrl) &&
+    (opts.sourceUrl === undefined || isGoogleAuthEntry(opts.sourceUrl)) &&
+    (opts.isAppBundle ?? hasSafariBundle)(SAFARI_APP) &&
+    !isCairnManagedBrowserPath(SAFARI_APP, opts.realpath) &&
+    (opts.isExecutable ?? defaultIsExecutable)(DARWIN_OPEN);
+  if (!browser && !safari) {
     return {
       launched: false,
       url: safeUrl,
@@ -635,8 +664,7 @@ export function launchTrustedChromeSpace(
     };
   }
 
-  const isFirefox = browser.kind === "firefox";
-  const profileDir = isFirefox
+  const profileDir = !browser || browser.kind === "firefox"
     ? undefined
     : opts.profileDir?.trim() || resolveDefaultTrustedChromeProfileDir();
 
@@ -648,32 +676,45 @@ export function launchTrustedChromeSpace(
     }
   }
 
-  const platform = opts.platform ?? process.platform;
-  const launchArgs = isFirefox
-    ? [safeUrl]
-    : platform === "darwin"
-      ? [`--user-data-dir=${profileDir}`, safeUrl]
-      : [`--user-data-dir=${profileDir}`, "--class=CairnTrusted", safeUrl];
+  const binary = browser?.binary ?? DARWIN_OPEN;
+  const launchArgs = !browser
+    ? ["-a", SAFARI_APP, safeUrl]
+    : profileDir
+      ? [`--user-data-dir=${profileDir}`, ...(platform === "darwin" ? [] : ["--class=CairnTrusted"]), safeUrl]
+      : [safeUrl];
+  const result: LaunchSystemBrowserResult = {
+    launched: true,
+    binary,
+    browserKind: browser?.kind ?? "safari",
+    browserName: browser?.displayName ?? "Safari",
+    ...(profileDir ? { profileDir } : {}),
+    url: safeUrl,
+  };
 
   const spawnImpl = opts.spawnFn ?? spawn;
   try {
-    const child = spawnImpl(browser.binary, launchArgs, {
+    const child = spawnImpl(binary, launchArgs, {
       env: sanitizeExternalBrowserEnv(opts.env ?? process.env),
       detached: true,
       stdio: "ignore",
+      shell: false,
     });
-    child.on("error", (err: Error) => {
+    let settled = false;
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      failedLaunches.set(err, result);
       opts.onError?.(err);
-    });
-    child.unref();
-    return {
-      launched: true,
-      binary: browser.binary,
-      browserKind: browser.kind,
-      browserName: browser.displayName,
-      ...(profileDir ? { profileDir } : {}),
-      url: safeUrl,
     };
+    child.on("error", fail);
+    if (safari) {
+      child.on("exit", (code) => {
+        if (code !== 0) fail(new Error("Safari handoff failed"));
+        settled = true;
+      });
+    }
+    child.unref();
+    return result;
   } catch {
     return { launched: false, url: safeUrl, reason: "spawn_failed" };
   }
@@ -689,21 +730,17 @@ export function classifyTrustedChromeSpawnError(
 ): LaunchSystemBrowserResult {
   const code = (err as NodeJS.ErrnoException | undefined)?.code;
   const targetUrl = resolveExternalAuthUrl(url);
-  if (code === "ENOENT") {
-    return {
-      launched: false,
-      url: targetUrl,
-      reason: "no_system_browser",
-      installHint: TRUSTED_CHROME_NO_BROWSER_HINT,
-    };
-  }
+  const failedLaunch = err instanceof Error ? failedLaunches.get(err) : undefined;
   return {
     launched: false,
     url: targetUrl,
-    reason: "spawn_failed",
-    installHint: code
-      ? `Failed to launch external system browser (${code}).`
-      : "Failed to launch external system browser.",
+    ...(failedLaunch ? { failedLaunch } : {}),
+    reason: code === "ENOENT" ? "no_system_browser" : "spawn_failed",
+    installHint: code === "ENOENT"
+      ? TRUSTED_CHROME_NO_BROWSER_HINT
+      : code
+        ? `Failed to launch external system browser (${code}).`
+        : "Failed to launch external system browser.",
   };
 }
 

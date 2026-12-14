@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -732,6 +733,69 @@ test("findSystemBrowser and launchTrustedChromeSpace discover macOS .app bundles
   ]);
 });
 
+test("Safari is a last-resort darwin auth launcher, never a generic URL opener", () => {
+  const calls = [];
+  const failures = [];
+  const app = "/Applications/Safari.app";
+  const login = "https://accounts.google.com/o/oauth2/v2/auth?state=foo;$(id)&x=--args";
+  const opts = {
+    platform: "darwin",
+    env: { PATH: "", ELECTRON_RUN_AS_NODE: "1", GOOGLE_API_KEY: "no" },
+    isExecutable: (path) => path === "/usr/bin/open",
+    isAppBundle: (path) => path === app,
+    realpath: (path) => path,
+    spawnFn(bin, args, options) {
+      const child = Object.assign(new EventEmitter(), { unref() {} });
+      calls.push({ bin, args, options, child });
+      return child;
+    },
+    onError: (err) => failures.push(err),
+  };
+  for (const url of [
+    "javascript:alert(1)", "file:///tmp/test", "data:text/plain,test", "--args",
+    "https://example.org/", "https://drive.google.com/", "https://accounts.google.com/",
+    "https://accounts.google.com/foo", "https://accounts.google.com.evil.test/ServiceLogin",
+    "https://x@accounts.google.com/ServiceLogin", "https://accounts.google.com:444/ServiceLogin",
+    "http://accounts.google.com/ServiceLogin", "https://accounts.google.com/ServiceLogin\n",
+    "https://accounts.google.com/signin/rejected?continue=https%3A%2F%2Fevil.test",
+    "https://accounts.google.com/signin/rejected?continue=http%3A%2F%2Flocalhost%2Fcb",
+  ]) assert.equal(launchTrustedChromeSpace(url, opts).launched, false, url);
+  for (const override of [
+    { platform: "linux" }, { isAppBundle: () => false }, { isExecutable: () => false },
+    { sourceUrl: "http://accounts.google.com/signin/rejected" },
+    { sourceUrl: "https://example.org/" },
+    { realpath: () => "/Applications/Cairn.app/Contents/MacOS/Cairn" },
+  ]) {
+    assert.deepEqual(launchTrustedChromeSpace(login, { ...opts, ...override }), {
+      launched: false, url: login, reason: "no_system_browser", installHint: TRUSTED_CHROME_NO_BROWSER_HINT,
+    });
+  }
+  assert.equal(calls.length, 0);
+
+  const safari = launchTrustedChromeSpace(login, opts);
+  assert.equal(safari.browserKind, "safari");
+  assert.equal(safari.browserName, "Safari");
+  assert.equal(safari.profileDir, undefined);
+  assert.equal(calls[0].bin, "/usr/bin/open");
+  assert.deepEqual(calls[0].args, ["-a", app, login]);
+  assert.equal(calls[0].options.shell, false);
+  assert.deepEqual(calls[0].options.env, { PATH: "" });
+  calls[0].child.emit("exit", 1);
+  calls[0].child.emit("error", new Error("late"));
+  assert.equal(failures.length, 1);
+  const alt = launchTrustedChromeSpace(GOOGLE_SIGNIN_FALLBACK_URL, opts);
+  assert.equal(alt.launched, true);
+  calls[1].child.emit("exit", 0);
+  assert.equal(failures.length, 1);
+  const ff = "/Applications/Firefox.app/Contents/MacOS/firefox";
+  const preferred = launchTrustedChromeSpace(login, { ...opts, isExecutable: (p) => p === ff || opts.isExecutable(p) });
+  assert.equal(preferred.binary, ff);
+  assert.deepEqual(calls[2].args, [login]);
+  const broken = launchTrustedChromeSpace(login, { ...opts, spawnFn() { throw new Error("spawn"); } });
+  assert.equal(broken.reason, "spawn_failed");
+  assert.equal(calls.length, 3);
+});
+
 test("isTrustedGoogleRouteUrl enforces exact allowlisted HTTPS hosts with zero false positives", () => {
   for (const allowed of [
     "https://accounts.google.com/ServiceLogin",
@@ -982,9 +1046,9 @@ test("TabViewManager pre-navigation router intercepts top-level allowlisted Goog
   await persistence.flush();
 });
 
-test("TabViewManager preserves routed/no_browser across did-navigate-in-page, auto-routes openTab, and ignores isSameDocument", async () => {
+test("TabViewManager preserves routed/no_browser across did-navigate-in-page, auto-routes openTab, and ignores isSameDocument", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "cairn-handoff-lifecycle-"));
-  tempDirs.push(dir);
+  t.after(() => rm(dir, { recursive: true, force: true }));
   const esbuild = await loadEsbuild();
   const stubFile = join(dir, "electron-stub.mjs");
   await writeFile(
@@ -1013,7 +1077,7 @@ test("TabViewManager preserves routed/no_browser across did-navigate-in-page, au
             getTitle() { return "Test"; },
             getZoomFactor() { return 1; },
             navigationHistory: { canGoBack: () => false, canGoForward: () => false },
-            setWindowOpenHandler() {},
+            setWindowOpenHandler(fn) { this.windowOpenHandler = fn; },
             close() { this.destroyed = true; this.emit("destroyed"); },
           });
         }
@@ -1071,6 +1135,15 @@ test("TabViewManager preserves routed/no_browser across did-navigate-in-page, au
 
   const persistence = new ShellPersistence(join(dir, "state"));
   const events = [];
+  let homeUrl = "file:///opt/cairn/home.html";
+  const darwinOpts = {
+    platform: "darwin",
+    env: { PATH: "" },
+    realpath: (p) => p,
+    isExecutable: (p) => p === "/usr/bin/open",
+    isAppBundle: () => false,
+    spawnFn: () => { throw new Error("Unavailable"); },
+  };
   const launchedCalls = [];
   let launchMode = "routed";
   let tm;
@@ -1094,7 +1167,7 @@ test("TabViewManager preserves routed/no_browser across did-navigate-in-page, au
     windowManager: wm,
     persistence,
     downloads: { attachToSession() {}, list: () => [] },
-    getHomeUrl: () => "file:///opt/cairn/home.html",
+    getHomeUrl: () => homeUrl,
     getUserAgent: () => "Mozilla/5.0 Chrome/156.0.0.0 Safari/537.36",
     emitState() {},
     emitEvent(event, data) { events.push({ event, data }); },
@@ -1103,6 +1176,9 @@ test("TabViewManager preserves routed/no_browser across did-navigate-in-page, au
       launchedCalls.push({ url, opts });
       if (launchMode === "no_browser") {
         return { launched: false, url, reason: "no_system_browser", installHint: TRUSTED_CHROME_NO_BROWSER_HINT };
+      }
+      if (launchMode === "darwin") {
+        return launchTrustedChromeSpace(url, { ...opts, ...darwinOpts });
       }
       return { launched: true, binary: "/usr/bin/google-chrome", browserKind: "chrome", browserName: "Google Chrome", url };
     },
@@ -1252,6 +1328,93 @@ test("TabViewManager preserves routed/no_browser across did-navigate-in-page, au
   assert.equal(launchedCalls.length, 1);
   assert.equal(tm.getTabsSummary().find((t) => t.tabId === spaTab.tabId)?.authHandoff?.handoffUrl, "https://console.cloud.google.com/apis/credentials");
   assert.equal(tm.getTabsSummary().find((t) => t.tabId === spaTab.tabId)?.authHandoff?.reason, "spawn_failed");
+
+  const auth = "https://accounts.google.com/o/oauth2/v2/auth?client_id=example";
+  const opener = "https://example.org/login";
+  const error = (code) => Object.assign(new Error(code), { code });
+  await t.test("all six error orders after two retries preserve only the latest generation", () => {
+    for (const order of ["012", "021", "102", "120", "201", "210"]) {
+      const r = tm.openTab(opener);
+      const view = r.view.webContents;
+      launchedCalls.length = 0;
+      tm.navigate(auth, r.windowId);
+      tm.reload(r.windowId);
+      tm.reload(r.windowId);
+      assert.deepEqual(launchedCalls.map((c) => c.url), [auth, auth, auth]);
+      assert.deepEqual(view.loadedUrls, [opener]);
+      assert.equal(view.reloadCalls, 0);
+      let mode = "routed";
+      for (const idx of order) {
+        launchedCalls[idx].opts.onError(error(idx === "2" ? "EACCES" : "ENOENT"));
+        if (idx === "2") mode = "rejected";
+        assert.equal(r.authHandoff.mode, mode, order);
+        assert.equal(r.authHandoff.forceSyncOmnibox, true);
+        assert.equal(launchedCalls.length, 3);
+      }
+      assert.equal(r.authHandoff.reason, "spawn_failed");
+      tm.closeTab({ tabId: r.tabId });
+    }
+  });
+  await t.test("popup and omnibox launches cannot overwrite later navigation, retries or closed tabs", () => {
+    for (const action of ["navigate", "home", "pending", "committed", "spa", "popup", "dismiss", "close"]) {
+      launchedCalls.length = 0;
+      const r = tm.openTab(opener);
+      const view = r.view.webContents;
+      const popup = (url) => view.windowOpenHandler({ url, disposition: "foreground-tab", features: "" });
+      assert.deepEqual(popup(auth), { action: "deny" });
+      assert.equal(r.url, opener);
+      assert.equal(r.authHandoff.forceSyncOmnibox, false);
+      assert.equal(launchedCalls.length, 1);
+      launchedCalls[0].opts.onError(error("ENOENT"));
+      assert.equal(r.authHandoff.reason, "no_system_browser");
+      assert.equal(r.authHandoff.forceSyncOmnibox, false);
+      tm.navigate(auth, r.windowId);
+      assert.equal(launchedCalls.length, 2);
+      assert.equal(r.authHandoff.forceSyncOmnibox, true);
+      const next = "https://example.org/next";
+      if (action === "navigate") tm.navigate(next, r.windowId);
+      if (action === "home") tm.openHome(undefined, r.windowId);
+      if (action === "pending") view.emit("will-navigate", { isMainFrame: true }, next);
+      if (action === "committed") view.emit("did-navigate", {}, next);
+      if (action === "spa") view.emit("did-navigate-in-page", {}, next, true);
+      if (action === "popup") popup(GOOGLE_SIGNIN_FALLBACK_URL);
+      if (action === "dismiss") tm.dismissAuthHandoff(r.windowId);
+      if (action === "close") tm.closeTab({ tabId: r.tabId });
+      const before = tm.getTabsSummary();
+      launchedCalls[1].opts.onError(error("EACCES"));
+      assert.deepEqual(tm.getTabsSummary(), before, action);
+      assert.equal(launchedCalls.length, action === "popup" ? 3 : 2);
+      if (action !== "close") tm.closeTab({ tabId: r.tabId });
+    }
+  });
+
+  await t.test("missing Safari and failed open never navigate the embedded view", () => {
+    launchMode = "darwin";
+    for (const url of [auth, GOOGLE_SIGNIN_FALLBACK_URL]) {
+      launchedCalls.length = 0;
+      darwinOpts.isAppBundle = () => false;
+      const r = tm.openTab(url);
+      const view = r.view.webContents;
+      assert.equal(r.authHandoff.reason, "no_system_browser");
+      darwinOpts.isAppBundle = () => true;
+      tm.reload(r.windowId);
+      assert.equal(r.authHandoff.reason, "spawn_failed");
+      const child = Object.assign(new EventEmitter(), { unref() {} });
+      darwinOpts.spawnFn = () => child;
+      tm.reload(r.windowId);
+      assert.equal(r.authHandoff.browserName, "Safari");
+      assert.deepEqual(launchedCalls.map((c) => c.url), [url, url, url]);
+      assert.deepEqual(view.loadedUrls, [homeUrl]);
+      assert.equal(view.reloadCalls, 0);
+      tm.navigate(opener, r.windowId);
+      child.emit("exit", 1);
+      assert.equal(r.authHandoff, null);
+      darwinOpts.spawnFn = () => { throw new Error("Unavailable"); };
+    }
+    homeUrl = auth;
+    const fresh = tm.openTab(auth);
+    assert.deepEqual(fresh.view.webContents.loadedUrls, ["about:blank"]);
+  });
 
   await persistence.flush();
 });
@@ -1502,6 +1665,16 @@ test("shell-app cairn:openInSystemChrome routes gemini.google.com to Trusted Chr
       assert.equal(t1?.authHandoff?.mode, "rejected");
       assert.equal(t1?.authHandoff?.reason, "spawn_failed");
       assert.equal(t2?.authHandoff ?? null, null);
+
+      const retry = { url: "https://accounts.google.com/ServiceLogin", tabId: tab2Id };
+      await openInSystemChrome(ipcEvent, retry);
+      await openInSystemChrome(ipcEvent, retry);
+      assert.equal(log.spawns.length, 4);
+      log.spawns[2].child.emit("error", Object.assign(new Error("ENOENT"), { code: "ENOENT" }));
+      const status = async () => (await getState(ipcEvent, {})).tabs.find((t) => t.tabId === tab2Id).authHandoff;
+      assert.equal((await status()).mode, "routed");
+      log.spawns[3].child.emit("error", Object.assign(new Error("EACCES"), { code: "EACCES" }));
+      assert.equal((await status()).reason, "spawn_failed");
 
       // Default trustedGoogleAutoRoute is true; toggling false -> true on a rejected active tab immediately launches Trusted Chrome
       assert.equal(afterEacces.trustedGoogleAutoRoute, true);
