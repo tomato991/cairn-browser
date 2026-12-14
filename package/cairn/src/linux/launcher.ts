@@ -365,24 +365,28 @@ function isNativeDarwinChromium(
     if (
       basename(macOS) !== "MacOS" ||
       basename(contents) !== "Contents" ||
-      !dirname(contents).endsWith(".app") ||
+      !dirname(contents).toLowerCase().endsWith(".app") ||
+      // An app alias may resolve to another app; a binary inside an app may
+      // not escape its own bundle.
       (/\.app\//i.test(file) &&
-        realpathSync(dirname(dirname(file))) !== contents)
+        realpathSync(dirname(dirname(dirname(file)))) !== dirname(contents))
     )
       return false;
 
     const frameworks = join(contents, "Frameworks");
     if (
+      realpathSync(frameworks) !== frameworks ||
       readdirSync(frameworks).some(
         (name) => name.toLowerCase() === "electron framework.framework",
       )
     )
       return false;
-    return ["Cairn", "Chromium", "Google Chrome"].some((name) =>
-      statSync(join(frameworks, name + " Framework.framework"), {
-        throwIfNoEntry: false,
-      })?.isDirectory(),
-    );
+    return ["Cairn", "Chromium", "Google Chrome"].some((name) => {
+      const framework = join(frameworks, name + " Framework.framework");
+      if (!statSync(framework, { throwIfNoEntry: false })?.isDirectory())
+        return false;
+      return realpathSync(framework).startsWith(frameworks + "/");
+    });
   } catch {
     return false;
   }
@@ -402,11 +406,14 @@ function darwinCairnCandidates(
       ["Cairn", "Chromium"].map((name) => join(base, build, name + ".app")),
     ),
     ...apps,
-  ].map((path) =>
-    path.endsWith(".app")
-      ? join(path, "Contents", "MacOS", basename(path, ".app"))
-      : path,
-  );
+  ].flatMap((path) => {
+    if (!path.endsWith(".app")) return [path];
+    const name = basename(path, ".app");
+    const executables = new Set(
+      name === "Chromium" ? [name] : [name, "Cairn", "Chromium"],
+    );
+    return [...executables].map((exe) => join(path, "Contents", "MacOS", exe));
+  });
 }
 
 export function findCairnChromium(

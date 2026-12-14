@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import {
   chmod,
@@ -6,6 +7,7 @@ import {
   mkdtemp,
   readFile,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -13,6 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, test } from "node:test";
 import { PassThrough } from "node:stream";
+import { fileURLToPath } from "node:url";
 import { LinuxBridge } from "../../dist/src/linux/bridge.js";
 import { connectUnixCdpTransport } from "../../dist/src/linux/unix-cdp-transport.js";
 import {
@@ -702,13 +705,13 @@ process.on("SIGTERM", () => process.exit(0));
   });
 });
 
-async function appFixture(root, name, framework) {
+async function appFixture(root, name, framework, exe = name) {
   const contents = join(root, name + ".app", "Contents");
   const frameworks = join(contents, "Frameworks");
   await mkdir(join(frameworks, framework + " Framework.framework"), {
     recursive: true,
   });
-  return makeExecutable(join(contents, "MacOS", name));
+  return makeExecutable(join(contents, "MacOS", exe));
 }
 
 describe("darwin native Chromium discovery", () => {
@@ -771,6 +774,151 @@ describe("darwin native Chromium discovery", () => {
       await rm(bin);
     }
     assert.equal(findCairnChromium({}, options), undefined);
+  });
+
+  test("prefers Cairn then Chromium inside Cairn.app before Chromium.app", async () => {
+    const home = await makeTempDir();
+    const release = join(home, ".local/share/cairn-chromium/release");
+    const renamed = await appFixture(release, "Cairn", "Chromium", "Chromium");
+    const cairn = await makeExecutable(join(dirname(renamed), "Cairn"));
+    const chromium = await appFixture(release, "Chromium", "Chromium");
+    const options = { platform: "darwin", home, darwinAppPaths: [] };
+    assert.equal(findCairnChromium({}, options), cairn);
+    await rm(cairn);
+    assert.equal(findCairnChromium({}, options), renamed);
+    await mkdir(
+      join(dirname(renamed), "../Frameworks/Electron Framework.framework"),
+    );
+    assert.equal(findCairnChromium({}, options), chromium);
+  });
+
+  test("accepts a native app alias and external executable alias, not a bundle escape", async () => {
+    const home = await makeTempDir();
+    const native = await appFixture(home, "Cairn", "Chromium");
+    const appAlias = join(home, "Alias.app");
+    await symlink(join(home, "Cairn.app"), appAlias);
+    const options = { platform: "darwin", home, darwinAppPaths: [appAlias] };
+    assert.equal(
+      findCairnChromium({}, options),
+      join(appAlias, "Contents/MacOS/Cairn"),
+    );
+
+    const exeAlias = join(home, "native-chrome");
+    await symlink(native, exeAlias);
+    assert.equal(
+      findCairnChromium({ CAIRN_CHROMIUM_BIN: exeAlias }, options),
+      exeAlias,
+    );
+
+    const electron = await appFixture(home, "Electron", "Electron");
+    await rm(electron);
+    await symlink(native, electron);
+    assert.equal(
+      findCairnChromium({ CAIRN_CHROMIUM_BIN: electron }, options),
+      undefined,
+    );
+
+    const framework = join(dirname(native), "../Frameworks");
+    const outside = join(home, "outside-frameworks");
+    await mkdir(outside);
+    await mkdir(join(outside, "Chromium Framework.framework"));
+    await rm(framework, { recursive: true });
+    await symlink(outside, framework);
+    assert.equal(findCairnChromium({}, options), undefined);
+  });
+
+  test("rebranding preserves Chromium internals and signs after staging assets", async () => {
+    const home = await makeTempDir();
+    const src = join(home, "out");
+    const dest = join(home, "release");
+    const chromium = await appFixture(src, "Chromium", "Chromium");
+    const contents = join(dirname(chromium), "..");
+    const plist = join(contents, "Info.plist");
+    const icon = join(home, "Cairn custom.icns");
+    const assets = join(home, "assets");
+    const python = (code, ...args) =>
+      spawnSync("python3", ["-c", code, ...args], { encoding: "utf8" });
+    const seed = python(
+      "import plistlib,sys; open(sys.argv[1],'wb').write(plistlib.dumps({'CFBundleExecutable':'Chromium'},fmt=plistlib.FMT_BINARY))",
+      plist,
+    );
+    assert.equal(seed.status, 0, seed.stderr);
+    const source = await readFile(plist);
+    await writeFile(icon, "fixture-icon");
+    await mkdir(join(assets, "studio"), { recursive: true });
+    await writeFile(join(assets, "home.html"), "home");
+    await writeFile(join(assets, "studio/3d-studio.html"), "studio");
+    const framework = join(contents, "Frameworks/Chromium Framework.framework");
+    await mkdir(join(framework, "Versions/159"), { recursive: true });
+    await symlink("159", join(framework, "Versions/Current"));
+
+    await makeExecutable(
+      join(home, "codesign"),
+      [
+        "#!/bin/sh",
+        'case "$1" in',
+        '  --force) test -f "$5/Contents/Resources/cairn.icns" && test -f "$5/Contents/Resources/cairn-assets/home.html" && touch "$5/signed" ;;',
+        '  --verify) test -f "$4/signed" ;;',
+        "  *) exit 2 ;;",
+        "esac",
+        "",
+      ].join("\n"),
+    );
+    const script = fileURLToPath(
+      new URL(
+        "../../../../cairn-chromium/extract_runtime_bundle.sh",
+        import.meta.url,
+      ),
+    );
+    const run = (...flags) =>
+      spawnSync("bash", [script, ...flags, src, dest], {
+        encoding: "utf8",
+        env: { ...process.env, PATH: home + ":" + process.env.PATH },
+      });
+    const branded = run(
+      "--brand-as-cairn",
+      "--icon",
+      icon,
+      "--assets-dir",
+      assets,
+      "--ad-hoc-sign",
+    );
+    assert.equal(branded.status, 0, branded.stderr);
+    const app = join(dest, "Cairn.app");
+    assert.ok(!existsSync(join(dest, "Chromium.app")));
+    assert.ok(existsSync(join(app, "Contents/MacOS/Chromium")));
+    assert.ok(
+      existsSync(
+        join(
+          app,
+          "Contents/Frameworks/Chromium Framework.framework/Versions/Current",
+        ),
+      ),
+    );
+    assert.equal(
+      await readFile(join(app, "Contents/Resources/cairn.icns"), "utf8"),
+      "fixture-icon",
+    );
+    const staged = join(app, "Contents/Info.plist");
+    const decoded = python(
+      "import json,plistlib,sys; print(json.dumps(plistlib.load(open(sys.argv[1],'rb'))))",
+      staged,
+    );
+    assert.equal(decoded.status, 0, decoded.stderr);
+    assert.deepEqual(JSON.parse(decoded.stdout), {
+      CFBundleExecutable: "Chromium",
+      CFBundleDisplayName: "Cairn",
+      CFBundleName: "Cairn",
+      CFBundleIdentifier: "com.cairn.browser",
+      CFBundleIconFile: "cairn.icns",
+    });
+    assert.deepEqual(await readFile(plist), source);
+
+    const before = await readFile(staged);
+    await rm(plist);
+    await symlink(staged, plist);
+    assert.notEqual(run("--brand-as-cairn", "--clean").status, 0);
+    assert.deepEqual(await readFile(staged), before);
   });
 
   test("uses the default user bundle, checks executable bits and resolves standalone overrides", async () => {
