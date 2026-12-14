@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import {
+  existsSync,
+  readFileSync,
+  readdirSync,
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { verifyBuildGraph } from "./cairn-build-graph.mjs";
 
 const root = join(import.meta.dirname, "..");
 const packages = [
@@ -17,6 +27,7 @@ const dependencyFields = [
   "optionalDependencies",
   "peerDependencies",
 ];
+const graphCheck = "node scripts/cairn-build-graph.mjs";
 const required = [...packages, "."];
 function command(dir) {
   if (dir === ".") return "node --test scripts/package-contract.test.mjs";
@@ -154,6 +165,7 @@ function ciErrors(yaml) {
   const main = defaults.includes("working-directory: package/cairn");
   const steps = section(job, "steps").join("\n").split(/^- /m).slice(1);
   const missing = new Set(required);
+  let checkedAfterBuild = false;
   for (const step of steps) {
     const fields = ("  " + step)
       .trimEnd()
@@ -165,7 +177,15 @@ function ciErrors(yaml) {
     const dir =
       values.get("working-directory") ?? (main ? "package/cairn" : null);
     if (values.get("run") === command(dir)) missing.delete(dir);
+    if (
+      dir === "." &&
+      values.get("run") === graphCheck &&
+      !missing.has("package/cairn")
+    )
+      checkedAfterBuild = true;
   }
+  if (!missing.has("package/cairn") && !checkedAfterBuild)
+    missing.add(graphCheck);
   return [...missing].map(
     (dir) => "jobs.test missing required step for " + dir,
   );
@@ -277,27 +297,102 @@ test("omitted or disabled steps cannot borrow coverage from another job", () => 
     (dir) =>
       "      - working-directory: " + dir + "\n        run: " + command(dir),
   );
+  rows.push("      - working-directory: .\n        run: " + graphCheck);
   const workflow = (steps) =>
     "jobs:\n  test:\n    steps:\n" +
     steps.join("\n") +
     "\n  other:\n    steps:\n" +
     rows.join("\n");
   assert.deepEqual(ciErrors(workflow(rows)), []);
-  for (const [index, dir] of required.entries()) {
+  for (const [index, dir] of [...required, graphCheck].entries()) {
     const errors = ciErrors(workflow(rows.filter((_, i) => i !== index)));
     assert.deepEqual(errors, ["jobs.test missing required step for " + dir]);
   }
   const label =
     "      - working-directory: package/cairn\n        name: |\n          run: npm test";
   assert.equal(ciErrors(workflow([label, ...rows.slice(1)])).length, 1);
+  assert.equal(
+    ciErrors(workflow([rows.at(-1), ...rows.slice(0, -1)])).length,
+    1,
+  );
   for (const suffix of [
     " || true",
     "\n        if: false",
     "\n        continue-on-error: true",
   ]) {
-    assert.equal(
-      ciErrors(workflow([rows[0] + suffix, ...rows.slice(1)])).length,
-      1,
-    );
+    for (const index of [0, rows.length - 1]) {
+      assert.equal(
+        ciErrors(workflow(rows.with(index, rows[index] + suffix))).length,
+        1,
+      );
+    }
   }
+});
+
+test("built Cairn passes bundle dependency and acyclic graph checks", () => {
+  const result = verifyBuildGraph(join(root, "package/cairn"));
+  assert.equal(result.bundles.length, 3);
+  assert.ok(result.modules > 0);
+  assert.equal(result.unresolved, 0);
+  assert.equal(result.cycles, 0);
+});
+
+function graphFixture(t) {
+  const pkg = mkdtempSync(join(tmpdir(), "cairn-graph-"));
+  t.after(() => rmSync(pkg, { recursive: true, force: true }));
+  writeFileSync(join(pkg, "package.json"), '{"type":"module"}');
+  for (const dir of ["out", "src/sub"])
+    mkdirSync(join(pkg, "dist", dir), { recursive: true });
+  const put = (file, text) => writeFileSync(join(pkg, "dist", file), text);
+  for (const name of ["index", "host", "worker-spa-runtime"])
+    put("out/" + name + ".js", 'import "node:fs"; export * from "path";');
+  put("src/a.js", 'import "./sub/b.js";');
+  put("src/sub/b.js", "export {};");
+  return { pkg, put };
+}
+
+test("reject non-builtin bundle dependencies and unverified dynamic targets", (t) => {
+  const { pkg, put } = graphFixture(t);
+  for (const code of [
+    'import "external";',
+    'export * from "node:not-real";',
+    'import(("external"));',
+    'import("path"+"-external");',
+    'require . resolve("external");',
+    'require("external");',
+    "import(specifier);",
+    'import {pathToFileURL} from "node:url";function runMain(){import(pathToFileURL(externalSdk.targetReal).href)}',
+  ]) {
+    put("out/host.js", code);
+    assert.throws(() => verifyBuildGraph(pkg), /non-builtin|computed import/);
+  }
+});
+
+test("runtime loaders are reported, strict rejects them and shadowing fails", (t) => {
+  const { pkg, put } = graphFixture(t);
+  const site = "import(pathToFileURL(externalSdk.targetReal).href);";
+  const url = 'import {pathToFileURL} from "node:url";';
+  const load = `function runMain(){${site}}`;
+  put("out/index.js", url + load);
+  assert.deepEqual(verifyBuildGraph(pkg).bundles[0].runtimeFiles, ["runMain"]);
+  assert.throws(
+    () => verifyBuildGraph(pkg, { strict: true }),
+    /non-builtin runtime/,
+  );
+  put("out/index.js", url + `function runMain(){${site}${site}}`);
+  assert.throws(() => verifyBuildGraph(pkg), /computed import/);
+  put("out/index.js", "const pathToFileURL=String;" + load);
+  assert.throws(() => verifyBuildGraph(pkg), /computed import/);
+});
+
+test("reject dangling relative imports in nested modules", (t) => {
+  const { pkg, put } = graphFixture(t);
+  put("src/sub/b.js", 'import("./absent.js");');
+  assert.throws(() => verifyBuildGraph(pkg), /unresolved.*absent/);
+});
+
+test("reject cycles across imported and re-exported modules", (t) => {
+  const { pkg, put } = graphFixture(t);
+  put("src/sub/b.js", 'export * from "../a.js";');
+  assert.throws(() => verifyBuildGraph(pkg), /cycle.*a.js.*b.js.*a.js/);
 });

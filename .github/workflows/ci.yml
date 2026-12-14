@@ -32,6 +32,9 @@ jobs:
       - run: npm run style:check
       - run: npm audit --registry=https://registry.npmjs.org --audit-level=moderate
       - run: npm test
+      - name: Verify Cairn build graph
+        working-directory: .
+        run: node scripts/cairn-build-graph.mjs
       - name: Check plugin style
         working-directory: .
         run: package/cairn/node_modules/.bin/prettier --check "plugins/**/*.{mjs,js,json,md}"
