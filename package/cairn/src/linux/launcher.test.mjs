@@ -160,7 +160,7 @@ test("headless detection follows the override and the display", () => {
   );
 });
 
-test("Darwin removes only Linux Ozone flags from both launch modes", () => {
+test("Darwin removes Linux Ozone and X11 class flags from both launch modes", () => {
   for (const headless of [true, false]) {
     const args = (platform) =>
       chromeArguments("/tmp/p", headless, {}, null, { platform });
@@ -169,15 +169,22 @@ test("Darwin removes only Linux Ozone flags from both launch modes", () => {
       ? "--ozone-override-screen-size=1920,1080"
       : "--ozone-platform-hint=auto";
     assert.ok(linux.includes(ozone));
+    assert.ok(linux.includes("--class=Cairn"));
     assert.deepEqual(
       args("darwin"),
-      linux.filter((arg) => arg !== ozone),
+      linux.filter((arg) => arg !== ozone && arg !== "--class=Cairn"),
     );
   }
 });
 
 test("chrome arguments include stability flags and a final about:blank", () => {
-  const headless = chromeArguments("/tmp/p", true, { EGO_LINUX_HEADLESS: "1" });
+  const headless = chromeArguments(
+    "/tmp/p",
+    true,
+    { EGO_LINUX_HEADLESS: "1" },
+    undefined,
+    { platform: "linux" },
+  );
   assert.ok(headless.includes("--class=Cairn"));
   assert.ok(headless.includes("--disable-component-update"));
   assert.ok(headless.includes("--disable-domain-reliability"));
@@ -750,7 +757,7 @@ test("chromeArguments with cdpSocketPath uses --class=cairn-chrome and allows th
     false,
     { DISPLAY: ":1", CAIRN_THEME: "paper" },
     undefined,
-    { cdpSocketPath: "/tmp/cairn-cdp.sock" },
+    { cdpSocketPath: "/tmp/cairn-cdp.sock", platform: "linux" },
   );
   assert.ok(args.includes("--class=cairn-chrome"));
   assert.equal(args.includes("--class=Cairn"), false);
@@ -761,10 +768,16 @@ test("chromeArguments with cdpSocketPath uses --class=cairn-chrome and allows th
     false,
   );
 
-  const legacyArgs = chromeArguments("/tmp/p", false, {
-    DISPLAY: ":1",
-    CAIRN_THEME: "paper",
-  });
+  const legacyArgs = chromeArguments(
+    "/tmp/p",
+    false,
+    {
+      DISPLAY: ":1",
+      CAIRN_THEME: "paper",
+    },
+    undefined,
+    { platform: "linux" },
+  );
   assert.ok(legacyArgs.includes("--class=Cairn"));
   assert.ok(
     legacyArgs.some((arg) => arg.startsWith("--disable-extensions-except=")),

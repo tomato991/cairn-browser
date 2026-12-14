@@ -10,6 +10,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  statSync,
 } from "node:fs";
 import {
   access,
@@ -318,6 +319,8 @@ export type ShellEngine = "native" | "chrome";
 export type CdpBackend = "electron" | "chromium";
 
 export interface ChromiumDiscoveryOptions {
+  platform?: NodeJS.Platform;
+  darwinAppPaths?: readonly string[];
   home?: string;
   installedPath?: string;
   systemPath?: string;
@@ -330,7 +333,12 @@ export function resolveCdpBackend(
   const requested = env.CAIRN_BACKEND?.trim().toLowerCase();
   if (requested === "electron") return "electron";
   if (requested === "chromium") return "chromium";
-  if (env.CAIRN_CHROMIUM_BIN?.trim()) return "chromium";
+  if (env.CAIRN_CHROMIUM_BIN?.trim()) {
+    return (options.platform ?? process.platform) === "darwin" &&
+      !findCairnChromium(env, options)
+      ? "electron"
+      : "chromium";
+  }
   if (
     !env.EGO_CHROME_BIN?.trim() &&
     !env.CAIRN_CHROME_BIN?.trim() &&
@@ -341,19 +349,83 @@ export function resolveCdpBackend(
   return "electron";
 }
 
-/**
- * Locate Cairn's native C++ Chromium binary in strict precedence order:
- * 1. Explicit `CAIRN_CHROMIUM_BIN` (fails closed when set to a non-executable path).
- * 2. `/opt/cairn/chrome/chrome` (zero-Electron `.deb` default install path).
- * 3. `/usr/lib/cairn-browser/cairn-chrome`
- * 4. `~/.local/share/cairn-chromium/release/chrome`
- * 5. `~/.local/share/cairn-chromium/slice0/chrome`
- */
+function isNativeDarwinChromium(
+  file: string,
+  allowStandalone = false,
+): boolean {
+  if (!isExecutable(file)) return false;
+  try {
+    const actual = realpathSync(file);
+    if (!statSync(actual).isFile()) return false;
+    if (!/\.app\//i.test(actual))
+      return allowStandalone && !/\.app\//i.test(file);
+
+    const macOS = dirname(actual);
+    const contents = dirname(macOS);
+    if (
+      basename(macOS) !== "MacOS" ||
+      basename(contents) !== "Contents" ||
+      !dirname(contents).endsWith(".app") ||
+      (/\.app\//i.test(file) &&
+        realpathSync(dirname(dirname(file))) !== contents)
+    )
+      return false;
+
+    const frameworks = join(contents, "Frameworks");
+    if (
+      readdirSync(frameworks).some(
+        (name) => name.toLowerCase() === "electron framework.framework",
+      )
+    )
+      return false;
+    return ["Cairn", "Chromium", "Google Chrome"].some((name) =>
+      statSync(join(frameworks, name + " Framework.framework"), {
+        throwIfNoEntry: false,
+      })?.isDirectory(),
+    );
+  } catch {
+    return false;
+  }
+}
+
+function darwinCairnCandidates(
+  home: string,
+  appPaths?: readonly string[],
+): string[] {
+  const base = join(home, ".local", "share", "cairn-chromium");
+  const apps = appPaths ?? [
+    join(home, "Applications", "Cairn.app"),
+    "/Applications/Cairn.app",
+  ];
+  return [
+    ...["release", "slice0"].flatMap((build) =>
+      ["Cairn", "Chromium"].map((name) => join(base, build, name + ".app")),
+    ),
+    ...apps,
+  ].map((path) =>
+    path.endsWith(".app")
+      ? join(path, "Contents", "MacOS", basename(path, ".app"))
+      : path,
+  );
+}
+
 export function findCairnChromium(
   env: NodeJS.ProcessEnv = process.env,
   options: ChromiumDiscoveryOptions = {},
 ): string | undefined {
   const explicit = env.CAIRN_CHROMIUM_BIN?.trim();
+  if ((options.platform ?? process.platform) === "darwin") {
+    if (explicit) {
+      const binary = resolveExecutable(explicit, env);
+      return binary && isNativeDarwinChromium(binary, true)
+        ? binary
+        : undefined;
+    }
+    return darwinCairnCandidates(
+      options.home ?? homedir(),
+      options.darwinAppPaths,
+    ).find((path) => isNativeDarwinChromium(path));
+  }
   if (explicit) return resolveExecutable(explicit, env);
   const home = options.home ?? homedir();
   const candidates = [
@@ -1331,7 +1403,7 @@ export function chromeArguments(
     platform?: NodeJS.Platform;
   } = {},
 ): string[] {
-  const useOzone = (options.platform ?? process.platform) !== "darwin";
+  const isDarwin = (options.platform ?? process.platform) === "darwin";
   const antiDetect = env.EGO_CHROME_ANTI_DETECT !== "0";
   const allowWebRtcRaw =
     env.CAIRN_WEBRTC_ALLOW_NON_PROXIED_UDP ??
@@ -1353,7 +1425,9 @@ export function chromeArguments(
       ? `--cairn-cdp-socket=${options.cdpSocketPath}`
       : "--remote-debugging-pipe",
     `--user-data-dir=${profile}`,
-    options.cdpSocketPath ? "--class=cairn-chrome" : "--class=Cairn",
+    ...(isDarwin
+      ? []
+      : [options.cdpSocketPath ? "--class=cairn-chrome" : "--class=Cairn"]),
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-background-networking",
@@ -1378,12 +1452,12 @@ export function chromeArguments(
           ...(env.EGO_CHROME_LOW_MEM === "1"
             ? ["--disable-dev-shm-usage", "--renderer-process-limit=2"]
             : []),
-          ...(useOzone && antiDetect
+          ...(!isDarwin && antiDetect
             ? ["--ozone-override-screen-size=1920,1080"]
             : []),
         ]
       : [
-          ...(useOzone ? ["--ozone-platform-hint=auto"] : []),
+          ...(!isDarwin ? ["--ozone-platform-hint=auto"] : []),
           "--no-startup-window",
         ]),
     ...(env.EGO_BROWSER_LOCALE?.trim()
