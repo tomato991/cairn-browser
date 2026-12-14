@@ -6,6 +6,8 @@ INCLUDE_CJK_LOCALES=1
 CLEAN_DEST=0
 MACOS_APP=0
 AD_HOC_SIGN=0
+BRAND_AS_CAIRN=0
+ICON=""
 ASSETS_DIR=""
 SRC_DIR=""
 DEST_DIR=""
@@ -23,6 +25,8 @@ Options:
   --clean       Remove existing dest_dir contents before staging
   --macos-app   Require Cairn.app or Chromium.app (normally auto-detected)
   --assets-dir  Embed a directory containing home.html and studio/3d-studio.html
+  --brand-as-cairn  Stage a Cairn.app with Cairn display name and bundle ID
+  --icon <file>     Embed an .icns file in the macOS app
   --ad-hoc-sign Sign and verify the staged app using codesign
   -h, --help    Show this help message
 EOF
@@ -45,6 +49,18 @@ while [[ $# -gt 0 ]]; do
     --macos-app)
       MACOS_APP=1
       shift
+      ;;
+    --brand-as-cairn)
+      BRAND_AS_CAIRN=1
+      shift
+      ;;
+    --icon)
+      if [[ $# -lt 2 || -z "$2" || "$2" == -* ]]; then
+        echo "error: --icon requires a file" >&2
+        exit 2
+      fi
+      ICON="$2"
+      shift 2
       ;;
     --ad-hoc-sign)
       AD_HOC_SIGN=1
@@ -111,9 +127,51 @@ report_size() {
   echo "Staged Cairn Chromium runtime bundle at $DEST_DIR ($total_human, $total_bytes bytes)"
 }
 
+update_app_plist() {
+  python3 - "$1" "$BRAND_AS_CAIRN" "$ICON" <<'PYTHON'
+import os
+import plistlib
+import stat
+import sys
+import tempfile
+from pathlib import Path
+
+path = Path(sys.argv[1])
+raw = path.read_bytes()
+data = plistlib.loads(raw)
+if sys.argv[2] == "1":
+    data.update(CFBundleDisplayName="Cairn", CFBundleName="Cairn",
+                CFBundleIdentifier="com.cairn.browser")
+if sys.argv[3]:
+    data["CFBundleIconFile"] = "cairn.icns"
+fmt = plistlib.FMT_BINARY if raw.startswith(b"bplist00") else plistlib.FMT_XML
+with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+    plistlib.dump(data, out, fmt=fmt)
+os.chmod(out.name, stat.S_IMODE(path.stat().st_mode))
+os.replace(out.name, path)
+PYTHON
+}
+
 stage_app() {
   local name="$1" app="$SRC_DIR/$1.app" contents="$SRC_DIR/$1.app/Contents"
-  local exe="$contents/MacOS/$name" input dest resources
+  local exe="$contents/MacOS/$name" input dest resources staged_name="$1"
+  if [[ "$name" == Cairn && ! -e "$exe" ]]; then
+    exe="$contents/MacOS/Chromium"
+  fi
+  if [[ $BRAND_AS_CAIRN == 1 ]]; then
+    staged_name=Cairn
+  fi
+  if [[ -n "$ICON" ]]; then
+    [[ "$ICON" == *.icns && -f "$ICON" && -r "$ICON" ]] ||
+      fail "expected a readable .icns file: $ICON"
+  fi
+  if [[ $BRAND_AS_CAIRN == 1 || -n "$ICON" ]]; then
+    [[ ! -L "$contents/Info.plist" ]] || fail "unsafe Info.plist symlink"
+    command -v python3 >/dev/null || fail "python3 not found"
+  fi
+  if [[ -n "$ASSETS_DIR" || -n "$ICON" ]]; then
+    [[ ! -L "$contents/Resources" ]] || fail "unsafe Resources symlink"
+  fi
   [[ ! -L "$app" && ! -L "$contents" && -f "$contents/Info.plist" &&
      -f "$exe" && -x "$exe" ]] || fail "incomplete app: $app"
   [[ $STRIP_ELFS == 0 && $INCLUDE_CJK_LOCALES == 1 ]] ||
@@ -121,7 +179,6 @@ stage_app() {
   if [[ -n "$ASSETS_DIR" ]]; then
     [[ -f "$ASSETS_DIR/home.html" && -f "$ASSETS_DIR/studio/3d-studio.html" ]] ||
       fail "missing home.html or studio/3d-studio.html in $ASSETS_DIR"
-    [[ ! -L "$contents/Resources" ]] || fail "unsafe Resources symlink"
   fi
   if [[ $AD_HOC_SIGN == 1 ]]; then
     command -v codesign >/dev/null || fail "codesign not found"
@@ -139,8 +196,8 @@ stage_app() {
   done
   stage="$(mktemp -d "$dest/.cairn.XXXXXXXX")"
   trap 'rm -rf "$stage"' EXIT
-  cp -a "$app" "$stage/"
-  app="$stage/$name.app"
+  cp -a "$app" "$stage/$staged_name.app"
+  app="$stage/$staged_name.app"
   if [[ -n "$ASSETS_DIR" ]]; then
     resources="$app/Contents/Resources/cairn-assets"
     rm -rf "$resources"
@@ -148,6 +205,15 @@ stage_app() {
     cp -a "$ASSETS_DIR/." "$resources/"
     [[ -f "$resources/home.html" && -f "$resources/studio/3d-studio.html" ]] ||
       fail "incomplete staged assets"
+  fi
+  if [[ -n "$ICON" ]]; then
+    resources="$app/Contents/Resources"
+    mkdir -p "$resources"
+    rm -f "$resources/cairn.icns"
+    cp -L "$ICON" "$resources/cairn.icns"
+  fi
+  if [[ $BRAND_AS_CAIRN == 1 || -n "$ICON" ]]; then
+    update_app_plist "$app/Contents/Info.plist"
   fi
   if [[ $AD_HOC_SIGN == 1 ]]; then
     codesign --force --deep --sign - "$app"
@@ -159,12 +225,14 @@ stage_app() {
     for input in "$dest"/*; do
       [[ "$input" == "$stage" ]] || rm -rf "$input"
     done
-  elif [[ -e "$dest/$name.app" || -L "$dest/$name.app" ]]; then
-    mv "$dest/$name.app" "$stage/previous"
+  elif [[ -e "$dest/$staged_name.app" || -L "$dest/$staged_name.app" ]]; then
+    mv "$dest/$staged_name.app" "$stage/previous"
   fi
   if ! mv "$app" "$dest/"; then
     trap - EXIT
-    [[ ! -e "$stage/previous" ]] || mv "$stage/previous" "$dest/$name.app"
+    if [[ -e "$stage/previous" || -L "$stage/previous" ]]; then
+      mv "$stage/previous" "$dest/$staged_name.app"
+    fi
     fail "cannot publish staged app: $app"
   fi
   rm -rf "$stage"
@@ -179,7 +247,8 @@ for name in Cairn Chromium; do
     exit 0
   fi
 done
-if [[ $MACOS_APP == 1 || $AD_HOC_SIGN == 1 || -n "$ASSETS_DIR" ]]; then
+if [[ $MACOS_APP == 1 || $AD_HOC_SIGN == 1 || $BRAND_AS_CAIRN == 1 ||
+      -n "$ASSETS_DIR" || -n "$ICON" ]]; then
   fail "expected a Cairn.app or Chromium.app with MacOS and Frameworks"
 fi
 
