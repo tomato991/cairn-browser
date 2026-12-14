@@ -7,6 +7,7 @@ import {
   accessSync,
   constants,
   existsSync,
+  lstatSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -25,7 +26,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Readable, Writable } from "node:stream";
 import { type CdpTransport, LinuxBridge } from "./bridge.js";
@@ -590,6 +591,7 @@ export function detectGtkFlag(
 }
 
 export interface ChromeInstance {
+  ownedProcess: true;
   process: ChildProcess;
   bridge: CdpTransport;
   headless: boolean;
@@ -602,6 +604,192 @@ export interface ChromeInstance {
   cdpSocketPath?: string;
   versionInfo?: { product?: string; userAgent?: string };
   close(): Promise<void>;
+}
+
+function safeDockPath(path: string, platform = process.platform): boolean {
+  return (
+    isAbsolute(path) &&
+    !path.includes("\0") &&
+    normalize(path) === path &&
+    Buffer.byteLength(path) < (platform === "darwin" ? 104 : 108)
+  );
+}
+
+function dockParentStat(directory: string, uid: number) {
+  if (directory === "/tmp" || directory === "/private/tmp") {
+    throw new Error("Dock Cairn socket cannot use shared /tmp");
+  }
+  const stat = lstatSync(directory);
+  if (stat.isSymbolicLink() || !stat.isDirectory()) {
+    throw new Error("Dock Cairn socket parent must be a real directory");
+  }
+  if (stat.uid !== uid)
+    throw new Error("Dock Cairn socket parent has the wrong owner");
+  if (stat.mode & 0o022)
+    throw new Error("Dock Cairn socket parent is group/world-writable");
+  return stat;
+}
+
+export function resolveDockCdpSocketCandidates(
+  env = process.env,
+  platform = process.platform,
+  home = homedir(),
+): string[] {
+  const candidates: string[] = [];
+  const add = (candidate: string) => {
+    if (safeDockPath(candidate, platform)) candidates.push(candidate);
+  };
+  if (env.CAIRN_CDP_SOCKET) add(env.CAIRN_CDP_SOCKET);
+  if (env.XDG_RUNTIME_DIR && safeDockPath(env.XDG_RUNTIME_DIR, platform)) {
+    add(join(env.XDG_RUNTIME_DIR, "cairn-cdp.sock"));
+  }
+  const tmp = env.TMPDIR?.replace(/\/+$/, "");
+  if (
+    platform === "darwin" &&
+    tmp &&
+    safeDockPath(tmp, platform) &&
+    process.getuid
+  ) {
+    try {
+      dockParentStat(tmp, process.getuid());
+      add(join(tmp, "cairn-cdp.sock"));
+    } catch {
+      // Chromium's temp candidate is never used for Dock attach if unsafe.
+    }
+  }
+  if (safeDockPath(home, platform)) {
+    add(
+      join(
+        home,
+        platform === "darwin" ? "Library/Caches/cairn" : ".cache/cairn",
+        "cairn-cdp.sock",
+      ),
+    );
+  }
+  return [...new Set(candidates)];
+}
+
+export function validateUnixSocketSecurity(
+  socketPath: string,
+  expectedUid: number,
+): string {
+  if (
+    !safeDockPath(socketPath) ||
+    !Number.isSafeInteger(expectedUid) ||
+    expectedUid < 0
+  ) {
+    throw new Error("Invalid Dock Cairn Unix socket path or UID");
+  }
+  const parent = dirname(socketPath);
+  const parentStat = dockParentStat(parent, expectedUid);
+  // A private immediate parent is insufficient below an untrusted directory.
+  // Permit root-owned aliases (such as macOS /var) and trusted sticky ancestors.
+  const realParent = realpathSync(parent);
+  for (const start of new Set([dirname(parent), dirname(realParent)])) {
+    for (let path = start; ; path = dirname(path)) {
+      const stat = lstatSync(path);
+      if (
+        !(stat.isDirectory() || (stat.isSymbolicLink() && stat.uid === 0)) ||
+        (stat.uid !== 0 && stat.uid !== expectedUid) ||
+        (stat.isDirectory() &&
+          (stat.mode & 0o022) !== 0 &&
+          (stat.mode & 0o1000) === 0)
+      ) {
+        throw new Error("Dock Cairn socket has an untrusted parent ancestor");
+      }
+      if (path === dirname(path)) break;
+    }
+  }
+  const stat = lstatSync(socketPath);
+  if (stat.isSymbolicLink())
+    throw new Error("Dock Cairn socket is a symbolic link");
+  if (!stat.isSocket()) throw new Error("Dock Cairn path is not a socket");
+  if (stat.uid !== expectedUid)
+    throw new Error("Dock Cairn socket has the wrong owner");
+  if (stat.mode & 0o077)
+    throw new Error("Dock Cairn socket has group/other permissions");
+  return [parentStat.dev, parentStat.ino, stat.dev, stat.ino].join(":");
+}
+
+export interface DockCairnInstance extends Omit<
+  ChromeInstance,
+  "ownedProcess" | "process" | "binary"
+> {
+  ownedProcess: false;
+  process?: never;
+  binary?: never;
+}
+
+export async function attachDockCairn(
+  options: {
+    env?: NodeJS.ProcessEnv;
+    platform?: NodeJS.Platform;
+    home?: string;
+    socketPath?: string;
+    connectTimeoutMs?: number;
+    requestTimeoutMs?: number;
+    signal?: AbortSignal;
+  } = {},
+): Promise<DockCairnInstance> {
+  const uid = process.getuid?.();
+  if (uid === undefined)
+    throw new Error("Dock Cairn attach requires a POSIX UID");
+  const env = options.env ?? process.env;
+  const explicit = options.socketPath ?? (env.CAIRN_CDP_SOCKET || undefined);
+  try {
+    const candidates = resolveDockCdpSocketCandidates(
+      env,
+      options.platform,
+      options.home,
+    );
+    const path =
+      explicit ??
+      candidates.find((candidate) => {
+        return lstatSync(candidate, { throwIfNoEntry: false }) !== undefined;
+      });
+    if (!path) throw new Error("missing Dock socket");
+    const fingerprint = validateUnixSocketSecurity(path, uid);
+    const verifySocket = () => {
+      if (validateUnixSocketSecurity(path, uid) !== fingerprint) {
+        throw new Error("Dock socket changed during attach");
+      }
+    };
+    const bridge = await connectUnixCdpTransport(path, {
+      connectTimeoutMs: options.connectTimeoutMs,
+      requestTimeoutMs: options.requestTimeoutMs ?? 2_000,
+      signal: options.signal,
+      unlinkOnClose: false,
+      verifySocket,
+    });
+    try {
+      verifySocket();
+      const versionInfo = await bridge.call("Browser.getVersion");
+      if (
+        typeof versionInfo?.product !== "string" ||
+        !versionInfo.product.trim()
+      ) {
+        throw new Error("Invalid Browser.getVersion response");
+      }
+      return {
+        ownedProcess: false,
+        bridge,
+        headless: false,
+        shellMode: "chrome",
+        cdpSocketPath: path,
+        versionInfo,
+        close: async () => bridge.close(),
+      };
+    } catch (error) {
+      bridge.close();
+      throw error;
+    }
+  } catch (cause) {
+    const reason =
+      (cause as NodeJS.ErrnoException).code === "ENOENT"
+        ? "missing Dock socket"
+        : String(cause);
+    throw new Error("Dock Cairn attach failed: " + reason, { cause });
+  }
 }
 
 /** Chrome declutter flags and preference seeding are on by default; =0 disables. */
@@ -1765,6 +1953,7 @@ export async function launchChrome(
       label: "Cairn Native Shell",
     });
     return {
+      ownedProcess: true,
       process: child,
       bridge,
       headless,
@@ -1828,6 +2017,7 @@ export async function launchChrome(
       cdpSocketPath,
     });
     return {
+      ownedProcess: true,
       process: child,
       bridge,
       headless,
@@ -1876,6 +2066,7 @@ export async function launchChrome(
     if (dir) await loadThemeViaCdp(bridge, dir);
   }
   return {
+    ownedProcess: true,
     process: child,
     bridge,
     headless,
