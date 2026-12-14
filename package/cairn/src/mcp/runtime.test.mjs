@@ -3,6 +3,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { smartFill } from "../../dist/src/agent-os/intent-act.js";
+import { formatToolError } from "../../dist/src/mcp/server.js";
+import {
+  decideAction,
+  escalateForTaint,
+} from "../../dist/src/security/action-policy.js";
 import { McpRuntime, creationOptions } from "../../dist/src/mcp/runtime.js";
 import {
   TOOLS,
@@ -1040,3 +1046,166 @@ test("skills_inspect and skills_policy dispatch offline before ensureReady()", a
   assert.equal(parsed.schemaVersion, 1);
   assert.equal(Array.isArray(parsed.skills), true);
 });
+
+const submitCases = [
+  ["balanced", false, [], "EGO_CONFIRM_REQUIRED"],
+  ["strict", false, [], "EGO_POLICY_DENIED"],
+  ["open", false, [], undefined],
+  ["balanced", false, [{ action: "submit", decision: "allow" }], undefined],
+  [
+    "balanced",
+    true,
+    [{ action: "submit", decision: "allow" }],
+    "EGO_CONFIRM_REQUIRED",
+  ],
+];
+for (const [tier, tainted, rules, code] of submitCases) {
+  test(`explicit and smart submit share ${tier}, tainted=${tainted}, rules=${rules.length}`, async () => {
+    const { runtime } = runtimeWithPage();
+    const origin = "https://form.test";
+    const actions = [];
+    let submitted = 0;
+    const page = {
+      url: async () => origin,
+      evaluate: async () => ({ fields: [] }),
+      fill: async () => {},
+      async click(_target, options) {
+        const action = options?.action ?? "interact";
+        actions.push(action);
+        const base = decideAction({ origin, action, tier, rules });
+        const escalation = escalateForTaint({
+          action,
+          fromOrigin: "https://taint.test",
+          toOrigin: origin,
+          tainted,
+          tier,
+        });
+        const decision = base.decision === "allow" ? escalation : base.decision;
+        if (decision !== "allow") {
+          throw Object.assign(new Error(decision), {
+            error_code:
+              decision === "deny"
+                ? "EGO_POLICY_DENIED"
+                : "EGO_CONFIRM_REQUIRED",
+            details: { action, origin },
+          });
+        }
+        submitted++;
+      },
+    };
+    page.smartFill = (options) => smartFill(page, options);
+    runtime.space.page = () => page;
+    for (const args of [
+      { smartData: {}, submit: "#send", autoDismiss: false },
+      {
+        fields: [{ target: "#name", value: "Ada" }],
+        submit: { target: "#send" },
+      },
+      { fields: [], submit: "#send" },
+    ]) {
+      const action = runtime.call("fill_form", args, {});
+      if (code) {
+        await assert.rejects(action, (error) => {
+          assert.equal(error.error_code, code);
+          const message = formatToolError("fill_form", error);
+          assert.match(message, new RegExp(code));
+          if (code === "EGO_CONFIRM_REQUIRED")
+            assert.match(
+              message,
+              /needs_confirm: submit @ https:\/\/form.test/,
+            );
+          return true;
+        });
+      } else {
+        const result = await action;
+        assert.equal(result.isError, undefined);
+        assert.equal(JSON.parse(result.text).submitted, true);
+      }
+    }
+    assert.deepEqual(actions, ["submit", "submit", "submit"]);
+    assert.equal(submitted, code ? 0 : 3);
+  });
+}
+
+test("explicit fill without a submit target never claims submission", async () => {
+  const { runtime, calls } = runtimeWithPage();
+  const noSubmit = await runtime.call(
+    "fill_form",
+    { fields: [], submit: false },
+    {},
+  );
+  assert.deepEqual(JSON.parse(noSubmit.text), {
+    completed: 0,
+    total: 0,
+    submitted: false,
+  });
+  for (const submit of [true, "", { target: " " }]) {
+    const invalid = await runtime.call("fill_form", { fields: [], submit }, {});
+    assert.equal(invalid.isError, true);
+    assert.match(invalid.text, /EGO_INVALID_ARGUMENT/);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test("claim and takeover report the host transition, not a human approval", async () => {
+  const { runtime } = runtimeWithPage();
+  const descriptor = { id: 1, name: "alpha", ownership: "agent" };
+  const transitions = [];
+  await withMockEgo(
+    {
+      listTaskSpaces: async () => ({ taskSpaces: [descriptor] }),
+      useTaskSpace: async () => ({}),
+      listTabs: async () => ({ tabs: [] }),
+      async claimTaskSpace() {
+        transitions.push("claim");
+        return descriptor;
+      },
+      async takeOverTaskSpace() {
+        transitions.push("takeover");
+        return {};
+      },
+    },
+    async () => {
+      for (const [action, key] of [
+        ["claim", "claimed"],
+        ["takeover", "takenOver"],
+      ]) {
+        const result = await runtime.call("task_space", { action }, {});
+        assert.deepEqual(JSON.parse(result.text), { [key]: true, space: 1 });
+      }
+    },
+  );
+  assert.deepEqual(transitions, ["claim", "takeover"]);
+  const tool = TOOLS.find(({ name }) => name === "task_space");
+  assert.doesNotMatch(tool.description, /wait for user approval/);
+});
+
+for (const method of ["close", "dispose"]) {
+  test(`borrowed browser ${method} detaches once and drops local state`, async () => {
+    const { runtime } = runtimeWithPage();
+    let closeCount = 0;
+    runtime.hostClient = {
+      ownedProcess: false,
+      async close() {
+        await Promise.resolve();
+        closeCount++;
+      },
+    };
+    runtime.cleanupForkedPages = async () =>
+      assert.fail("not a borrowed-host RPC");
+    if (method === "close") {
+      const result = await runtime.call("browser", { action: "close" }, {});
+      assert.deepEqual(JSON.parse(result.text), {
+        stopped: false,
+        detached: true,
+      });
+    } else {
+      await runtime.dispose();
+    }
+    assert.equal(closeCount, 1);
+    assert.equal(runtime.hostClient, undefined);
+    assert.equal(runtime.space, undefined);
+    assert.equal(runtime.pageLabel, undefined);
+    assert.equal(runtime.ready, false);
+  });
+}
