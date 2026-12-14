@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
   lstat,
   mkdtemp,
@@ -11,7 +12,9 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   ARCHIVE_USAGE,
   MAX_ARCHIVE_DOC_BYTES,
@@ -791,4 +794,85 @@ test("parseArchiveArgs and runArchiveCli handle all subcommands, CAIRN_LINUX_STA
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("archive CLI preserves split UTF-8 and enforces the same byte cap on stdin and files", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "cairn-archive-input-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, "source.md");
+  const cap = MAX_ARCHIVE_DOC_BYTES;
+  const exact = Buffer.alloc(cap, 10);
+  exact.write("文");
+  exact.write("𠮷", cap - 4);
+  const over = Buffer.concat([exact, Buffer.from("x")]);
+  const args = [
+    "add",
+    "--space",
+    "cli",
+    "--url",
+    "https://cli.example/",
+    "--state-dir",
+    root,
+    "--from-file",
+  ];
+  const cli = fileURLToPath(new URL("../dist/out/index.js", import.meta.url));
+  function run(argv, input = "") {
+    const { status, stdout, stderr, error } = spawnSync(
+      process.execPath,
+      [cli, "archive", ...argv],
+      { input, encoding: "utf8" },
+    );
+    assert.ifError(error);
+    return [status, stdout, stderr];
+  }
+  assert.deepEqual(run(["--help"]), [0, ARCHIVE_USAGE, ""]);
+  const out = createSink();
+  const err = createSink();
+  const code = await runArchiveCli({
+    argv: [...args, "-", "--json"],
+    stdin: Readable.from(
+      [exact.subarray(0, 1), exact.subarray(1, -2), exact.subarray(-2)],
+      { objectMode: false },
+    ),
+    stdout: out,
+    stderr: err,
+  });
+  assert.deepEqual([code, err.read()], [0, ""]);
+  const added = JSON.parse(out.read());
+  const dir = join(root, "archives", "cli");
+  const blob = join(dir, "blobs", `${added.entry.sha256}.md`);
+  assert.deepEqual(await readFile(blob), Buffer.from("文\n\n𠮷"));
+  const index = await readFile(join(dir, "index.json"));
+  const duplicate = JSON.stringify({ ...added, deduplicated: true }) + "\n";
+  await writeFile(file, exact);
+  for (const source of ["-", file]) {
+    assert.deepEqual(
+      run([...args, source, "--json"], source === "-" ? exact : ""),
+      [0, duplicate, ""],
+    );
+  }
+  await writeFile(file, over);
+  for (const source of ["-", file]) {
+    const label = source === "-" ? "stdin snapshot" : "snapshot file";
+    assert.deepEqual(
+      run([...args, source, "--json"], source === "-" ? over : ""),
+      [
+        2,
+        "",
+        `{"ok":false,"error_code":"ARCHIVE_PAYLOAD_TOO_LARGE","error":"${label} exceeds ${cap} bytes"}\n`,
+      ],
+    );
+  }
+  assert.deepEqual(run([...args, root]), [
+    2,
+    "",
+    "cairn archive (ARCHIVE_INVALID_ARGUMENT): archive --from-file path is not a regular file\n",
+  ]);
+  const missing = join(root, "missing.md");
+  assert.deepEqual(run([...args, missing]), [
+    1,
+    "",
+    `cairn archive (ARCHIVE_FAILED): ENOENT: no such file or directory, stat '${missing}'\n`,
+  ]);
+  assert.deepEqual(await readFile(join(dir, "index.json")), index);
 });
