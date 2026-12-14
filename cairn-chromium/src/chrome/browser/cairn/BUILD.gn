@@ -8,6 +8,7 @@ source_set("cairn") {
     "cairn_agent_host.h",
     "cairn_auth_firewall.cc",
     "cairn_auth_firewall.h",
+    "cairn_posix_socket.h",
   ]
 
   deps = [
