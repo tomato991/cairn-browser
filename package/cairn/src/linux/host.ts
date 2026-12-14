@@ -120,6 +120,7 @@ import {
   selectReclaimableBackgroundTabs,
   type ProcFileReader,
 } from "./task-spaces.js";
+import { handleCookieBundleRpc } from "./cookie-bundle-rpc.js";
 import {
   handleStorageStateExport,
   handleStorageStateImport,
@@ -5780,67 +5781,18 @@ export class LinuxHost {
         return this.profileDelete(String(args[0] ?? ""));
       case "profileRestart":
         return this.profileRestart(String(args[0] ?? ""));
-      case "cookieBundleImport": {
-        if (process.env.EGO_COOKIE_BUNDLE === "0")
-          throw egoError("EGO_POLICY_DENIED", "cookie bundles are disabled");
-        if (!this.cookieStore)
-          throw egoError(
-            "EGO_COOKIE_INJECT_FAILED",
-            "cookie bundles are unavailable",
-          );
-        const payload = args[0] ?? {};
-        const bundleId =
-          typeof payload.bundleId === "string" && payload.bundleId
-            ? payload.bundleId
-            : randomUUID();
-        const domains = Array.isArray(payload.domains)
-          ? payload.domains.map(String)
-          : [];
-        const normalized = normalizeCookieBundle(payload.cookies, domains);
-        await this.cookieStore.save(bundleId, normalized.cookies, {
-          domains,
-          ...(payload.account ? { account: String(payload.account) } : {}),
-          ...(payload.origin ? { origin: String(payload.origin) } : {}),
-        });
-        return {
-          bundleId,
-          count: normalized.cookies.length,
-          dropped: normalized.dropped,
-          ...(payload.account
-            ? { accountHash: accountKey(payload.origin ?? "", payload.account) }
-            : {}),
-        };
-      }
-      case "cookieBundleExport": {
-        if (!this.cookieStore)
-          throw egoError(
-            "EGO_COOKIE_INJECT_FAILED",
-            "cookie bundles are unavailable",
-          );
-        const payload = args[0] ?? {};
-        const space = this.spaces.require(payload.spaceId ?? spaceId, false);
-        const result = await this.chrome.bridge.call("Storage.getCookies", {
-          ...(space.isolation === "ephemeral"
-            ? { browserContextId: space.browserContextId }
-            : {}),
-        });
-        const bundleId =
-          typeof payload.bundleId === "string" && payload.bundleId
-            ? payload.bundleId
-            : randomUUID();
-        const normalized = normalizeCookieBundle(result.cookies ?? []);
-        await this.cookieStore.save(bundleId, normalized.cookies, {
-          domains: payload.domains ?? [],
-        });
-        return {
-          bundleId,
-          count: normalized.cookies.length,
-          dropped: normalized.dropped,
-        };
-      }
+      case "cookieBundleImport":
+      case "cookieBundleExport":
       case "cookieBundleDelete":
-        await this.cookieStore?.delete(String(args[0] ?? ""));
-        return { deleted: true };
+        return handleCookieBundleRpc(
+          {
+            store: this.cookieStore,
+            space: (id) => this.spaces.require(id ?? spaceId, false),
+            cdpCall: (name, params) => this.chrome.bridge.call(name, params),
+          },
+          method,
+          args,
+        );
       case "storageStateExport":
       case "storageStateImport": {
         const handle =
