@@ -15,14 +15,14 @@ import {
   handleStorageStateImport as importState,
 } from "../../dist/src/linux/storage-state-rpc.js";
 
-function fixture(stateDir, cookies = []) {
+function fixture(stateDir, cookies = [], headless = true) {
   const calls = [];
   const targets = [];
   const docs = new Map();
   const sessions = new Map();
   let sequence = 0;
   const chrome = {
-    headless: true,
+    headless,
     bridge: {
       async call(method, params = {}, sessionId) {
         calls.push({ method, params, ...(sessionId ? { sessionId } : {}) });
@@ -96,6 +96,7 @@ async function withEnv(env, run) {
   const saved = {
     security: process.env.EGO_BROWSER_SECURITY,
     storage: process.env.EGO_STORAGE_STATE,
+    cookie: process.env.EGO_COOKIE_BUNDLE,
   };
   for (const [key, value] of Object.entries(env)) {
     if (value === undefined) delete process.env[key];
@@ -108,6 +109,8 @@ async function withEnv(env, run) {
     else process.env.EGO_BROWSER_SECURITY = saved.security;
     if (saved.storage === undefined) delete process.env.EGO_STORAGE_STATE;
     else process.env.EGO_STORAGE_STATE = saved.storage;
+    if (saved.cookie === undefined) delete process.env.EGO_COOKIE_BUNDLE;
+    else process.env.EGO_COOKIE_BUNDLE = saved.cookie;
   }
 }
 
@@ -540,4 +543,146 @@ test("strict policy denies and the rollback flag disables storage state", async 
       retryDelay: 50,
     });
   }
+});
+
+test("cookie RPC denials precede cookie reads and persistence", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "cookie-rpc-"));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
+  const disabled = { EGO_BROWSER_SECURITY: "strict", EGO_COOKIE_BUNDLE: "0" };
+  await withEnv(disabled, async () => {
+    const f = fixture(dir, cookieList);
+    const payload = { bundleId: "blocked", cookies: cookieList };
+    for (const host of [f, fixture("")])
+      await assert.rejects(host.call("cookieBundleImport", null, [payload]), {
+        error_code: "EGO_POLICY_DENIED",
+        message: "cookie bundles are disabled",
+      });
+    await assert.rejects(
+      f.call("createTaskSpace", null, ["s", { isolation: "shared" }]),
+      {
+        error_code: "EGO_POLICY_DENIED",
+      },
+    );
+    await assert.rejects(f.call("cookieBundleExport"), {
+      error_code: "EGO_TASK_SPACE_NOT_SELECTED",
+      message: "Task space not selected",
+    });
+    const space = await createSpace(f, "one");
+    await assert.rejects(
+      f.call("cookieBundleExport", space.id, [{ spaceId: -1 }]),
+      {
+        error_code: "EGO_TASK_SPACE_NOT_FOUND",
+        message: "Task space not found: -1",
+      },
+    );
+    assert.equal(
+      f.calls.some(({ method }) => method.startsWith("Storage.")),
+      false,
+    );
+    for (const name of [".key", "cookies"])
+      await assert.rejects(stat(join(dir, name)), { code: "ENOENT" });
+  });
+  await withEnv({ EGO_COOKIE_BUNDLE: undefined }, async () => {
+    const f = fixture("");
+    for (const method of ["cookieBundleImport", "cookieBundleExport"])
+      await assert.rejects(f.call(method), {
+        error_code: "EGO_COOKIE_INJECT_FAILED",
+        message: "cookie bundles are unavailable",
+      });
+    assert.deepEqual(await f.call("cookieBundleDelete"), { deleted: true });
+    assert.deepEqual(f.calls, []);
+  });
+});
+
+test("cookie RPCs preserve bundle bytes on rejection, scope and redacted audit order", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "cookie-rpc-"));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
+  const env = {
+    EGO_BROWSER_SECURITY: "balanced",
+    EGO_COOKIE_BUNDLE: undefined,
+    EGO_STORAGE_STATE: undefined,
+  };
+  await withEnv(env, async () => {
+    const f = fixture(dir, cookieList, false);
+    const payload = {
+      cookies: [...cookieList, null],
+      domains: ["a.test"],
+      bundleId: "one",
+      origin: "https://a.test",
+      account: "member",
+    };
+    const result = await f.call("cookieBundleImport", null, [payload]);
+    assert.equal(
+      JSON.stringify(result),
+      '{"bundleId":"one","count":1,"dropped":2,"accountHash":"e0be3b39b9b51754a4037021c6fa0ccbe33ce1d940ef7ef71aabea2cc5b19b95"}',
+    );
+    const file = join(dir, "cookies", "one.bin");
+    const original = await readFile(file);
+    assert.ok(!original.includes(SECRETS[2]));
+    for (const method of ["cookieBundleImport", "cookieBundleDelete"]) {
+      const id = "../one";
+      const arg =
+        method === "cookieBundleImport" ? { ...payload, bundleId: id } : id;
+      await assert.rejects(f.call(method, null, [arg]), {
+        error_code: "EGO_INVALID_ARGUMENT",
+        message: "invalid bundle id",
+      });
+    }
+    assert.deepEqual(await readFile(file), original);
+    const isolated = await f.call("createTaskSpace", null, [
+      "one",
+      { cookieBundleId: "one" },
+    ]);
+    const shared = await f.call("createTaskSpace", null, [
+      "two",
+      { isolation: "shared" },
+    ]);
+    for (const [bundleId, opts] of [
+      ["isolated", {}],
+      ["shared", { spaceId: shared.id }],
+    ]) {
+      const reply = await f.call("cookieBundleExport", isolated.id, [
+        { bundleId, ...opts },
+      ]);
+      assert.equal(
+        JSON.stringify(reply),
+        JSON.stringify({ bundleId, count: 2, dropped: 0 }),
+      );
+      const raw = await readFile(join(dir, "cookies", bundleId + ".bin"));
+      assert.ok(!raw.includes(SECRETS[2]));
+    }
+    await f.call("completeTaskSpace", shared.id, [{ skipAuthSave: true }]);
+    await assert.rejects(f.call("storageStateExport", shared.id), {
+      error_code: "EGO_TASK_SPACE_USER_IN_CONTROL",
+    });
+    const scope = { browserContextId: isolated.browserContextId };
+    assert.deepEqual(
+      f.calls.filter(({ method }) => method.startsWith("Storage.")),
+      [
+        {
+          method: "Storage.setCookies",
+          params: { cookies: [cookieList[0]], ...scope },
+        },
+        { method: "Storage.getCookies", params: scope },
+        { method: "Storage.getCookies", params: {} },
+      ],
+    );
+    for (let i = 0; i < 2; i++)
+      assert.equal(
+        JSON.stringify(await f.call("cookieBundleDelete", null, ["one"])),
+        '{"deleted":true}',
+      );
+    await assert.rejects(stat(file), { code: "ENOENT" });
+    const log = await readFile(join(dir, "audit", "audit.jsonl"), "utf8");
+    assert.ok(!log.includes(SECRETS[2]));
+    const rows = log
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(
+      rows.map((row) => row.action),
+      ["policy.init", "cookie.inject"],
+    );
+    assert.deepEqual(rows[1].result, { ok: true, bundleId: "one" });
+  });
 });
