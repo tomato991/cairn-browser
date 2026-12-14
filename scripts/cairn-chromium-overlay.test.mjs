@@ -83,3 +83,91 @@ test("0005 brands only four product labels and reverts byte-for-byte", (t) => {
   patch("-R");
   assert.equal(readFileSync(file, "utf8"), original);
 });
+
+test("0007 replaces only product art and localized infobar branding", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "cairn icons-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const input = readFileSync(
+    join(overlay, "patches/0007-brand-cairn-product-icons-and-default-browser-prompt.patch"),
+    "utf8",
+  );
+  const paths = [
+    "components/vector_icons/chromium/product_refresh.icon",
+    "components/vector_icons/chromium/product.icon",
+    "components/omnibox/browser/vector_icons/chrome_product.icon",
+    "components/omnibox/browser/vector_icons/product_chrome_refresh_old.icon",
+    "chrome/browser/ui/startup/default_browser_prompt/default_browser_infobar_delegate.cc",
+    "chrome/browser/ui/infobars/browser_infobar_registry.cc",
+    "chrome/browser/ui/startup/default_browser_prompt/default_browser_infobar_manager.cc",
+  ];
+  const lineCounts = [0, 0, 0, 0, 95, 656, 312];
+  const chromiumSource = process.env.CAIRN_CHROMIUM_159_SOURCE;
+  const originals = new Map();
+  assert.deepEqual([...input.matchAll(/^--- a\/(.+)$/gm)].map((m) => m[1]), paths);
+  for (const [i, path] of paths.entries()) {
+    const section = input.split("diff --git ")[i + 1];
+    // Offline: full icon preimages and exact C++ hunk ranges at upstream offsets.
+    const lines = Array(lineCounts[i]).fill("");
+    for (const [, start, hunk] of section.matchAll(/^@@ -(\d+),\d+ \+[^@]+@@\n((?:(?:^[ +-].*|^)\n)+)/gm)) {
+      let line = Number(start) - 1;
+      for (const entry of hunk.slice(0, -1).split("\n")) {
+        if (entry[0] !== "+") lines[line++] = entry.slice(1);
+      }
+    }
+    assert.ok(lines.length > 0, path);
+    const original = chromiumSource
+      ? readFileSync(join(chromiumSource, path))
+      : Buffer.from(lines.map((line) => line ?? "").join("\n") + "\n");
+    originals.set(path, original);
+    mkdirSync(join(cwd, path, ".."), { recursive: true });
+    writeFileSync(join(cwd, path), original);
+  }
+  function patch(...args) {
+    const log = execFileSync("patch", ["-p1", "-F", "0", "--force", ...args], {
+      cwd,
+      input,
+      encoding: "utf8",
+    });
+    assert.doesNotMatch(log, /fuzz|offset/i);
+  }
+  patch("--dry-run");
+  patch();
+  for (const [i, path] of paths.slice(0, 4).entries()) {
+    const icon = readFileSync(join(cwd, path), "utf8");
+    const art = icon.replace(/^\/\/.*$/gm, "").trim();
+    assert.match(art, new RegExp("^CANVAS_DIMENSIONS, " + (i === 3 ? 15 : 24) + ","));
+    assert.match(art, /\bCLOSE$/);
+    const arity = {
+      CANVAS_DIMENSIONS: 1, NEW_PATH: 0, FILL_RULE_NONZERO: 0, PATH_COLOR_ARGB: 4,
+      ROUND_RECT: 5, MOVE_TO: 2, LINE_TO: 2, CLOSE: 0,
+    };
+    const tokens = art.split(",").map((token) => token.trim());
+    while (tokens.length) {
+      const command = tokens.shift();
+      assert.ok(Object.hasOwn(arity, command), command);
+      for (let j = 0; j < arity[command]; j++) {
+        assert.match(tokens.shift() ?? "", /^(?:0x[0-9A-F]{2}|\d+(?:\.\d+)?)$/);
+      }
+    }
+    if (i === 0) {
+      assert.match(art, /0x0B, 0x0F, 0x19/);
+      assert.match(art, /0x64, 0xD2, 0xFF/);
+      assert.doesNotMatch(art, /0x1A, 0x73, 0xE8|0x19, 0x67, 0xD2|0x66, 0x9D, 0xF6|0xAE, 0xCB, 0xFA/);
+    } else {
+      assert.doesNotMatch(art, /PATH_COLOR_ARGB/);
+    }
+  }
+  const delegate = readFileSync(join(cwd, paths[4]), "utf8");
+  const message = delegate.match(/GetMessageText\(\) const \{[^}]+\}/)?.[0] ?? "";
+  assert.match(message, /IDS_DEFAULT_BROWSER_PIN_INFOBAR_TEXT[\s\S]+IDS_DEFAULT_BROWSER_INFOBAR_TEXT/);
+  assert.match(message, /base::ReplaceSubstringsAfterOffset\(&text, 0, u"Chromium", u"Cairn"\);/);
+  const registry = readFileSync(join(cwd, paths[5]), "utf8");
+  assert.match(registry, /base::ReplaceSubstringsAfterOffset\(&default_browser_text, 0, u"Chromium",\s+u"Cairn"\);/);
+  const manager = readFileSync(join(cwd, paths[6]), "utf8");
+  assert.match(manager, /IDS_DEFAULT_BROWSER_PIN_INFOBAR_TEXT[\s\S]+base::ReplaceSubstringsAfterOffset\(&text, 0, u"Chromium", u"Cairn"\);/);
+  patch("-R", "--dry-run");
+  patch("-R");
+  for (const [path, original] of originals) {
+    assert.deepEqual(readFileSync(join(cwd, path)), original, path);
+  }
+});
