@@ -4,20 +4,26 @@ set -euo pipefail
 STRIP_ELFS=0
 INCLUDE_CJK_LOCALES=1
 CLEAN_DEST=0
+MACOS_APP=0
+AD_HOC_SIGN=0
+ASSETS_DIR=""
 SRC_DIR=""
 DEST_DIR=""
 
 usage() {
   cat <<'EOF'
-Usage: extract_runtime_bundle.sh [--strip] [--en-us-only] [--clean] <chromium_out_dir> [dest_dir]
+Usage: extract_runtime_bundle.sh [options] <chromium_out_dir> [dest_dir]
 
-Stages only the allowlisted Cairn Chromium runtime files from <chromium_out_dir>
+Stages a complete macOS app or allowlisted Linux runtime from <chromium_out_dir>
 (e.g. out/Release) into [dest_dir] (default: ~/.local/share/cairn-chromium/release).
 
 Options:
   --strip       Run strip --strip-unneeded on staged ELF binaries
   --en-us-only  Stage only locales/en-US.pak (omit optional zh-CN/zh-TW)
   --clean       Remove existing dest_dir contents before staging
+  --macos-app   Require Cairn.app or Chromium.app (normally auto-detected)
+  --assets-dir  Embed a directory containing home.html and studio/3d-studio.html
+  --ad-hoc-sign Sign and verify the staged app using codesign
   -h, --help    Show this help message
 EOF
 }
@@ -35,6 +41,22 @@ while [[ $# -gt 0 ]]; do
     --clean)
       CLEAN_DEST=1
       shift
+      ;;
+    --macos-app)
+      MACOS_APP=1
+      shift
+      ;;
+    --ad-hoc-sign)
+      AD_HOC_SIGN=1
+      shift
+      ;;
+    --assets-dir)
+      if [[ $# -lt 2 || -z "$2" || "$2" == -* ]]; then
+        echo "error: --assets-dir requires a directory" >&2
+        exit 2
+      fi
+      ASSETS_DIR="$2"
+      shift 2
       ;;
     -h|--help)
       usage
@@ -73,6 +95,92 @@ fi
 if [[ ! -d "$SRC_DIR" ]]; then
   echo "error: Chromium output directory does not exist: $SRC_DIR" >&2
   exit 1
+fi
+
+fail() {
+  echo "error: $*" >&2
+  exit 1
+}
+
+report_size() {
+  local total_bytes total_human
+  if ! total_bytes="$(du -s --bytes "$DEST_DIR" 2>/dev/null | cut -f1)"; then
+    total_bytes=$(( $(du -sk "$DEST_DIR" | cut -f1) * 1024 ))
+  fi
+  total_human="$(du -sh "$DEST_DIR" | cut -f1)"
+  echo "Staged Cairn Chromium runtime bundle at $DEST_DIR ($total_human, $total_bytes bytes)"
+}
+
+stage_app() {
+  local name="$1" app="$SRC_DIR/$1.app" contents="$SRC_DIR/$1.app/Contents"
+  local exe="$contents/MacOS/$name" input dest resources
+  [[ ! -L "$app" && ! -L "$contents" && -f "$contents/Info.plist" &&
+     -f "$exe" && -x "$exe" ]] || fail "incomplete app: $app"
+  [[ $STRIP_ELFS == 0 && $INCLUDE_CJK_LOCALES == 1 ]] ||
+    fail "--strip and --en-us-only are Linux-only"
+  if [[ -n "$ASSETS_DIR" ]]; then
+    [[ -f "$ASSETS_DIR/home.html" && -f "$ASSETS_DIR/studio/3d-studio.html" ]] ||
+      fail "missing home.html or studio/3d-studio.html in $ASSETS_DIR"
+    [[ ! -L "$contents/Resources" ]] || fail "unsafe Resources symlink"
+  fi
+  if [[ $AD_HOC_SIGN == 1 ]]; then
+    command -v codesign >/dev/null || fail "codesign not found"
+  fi
+
+  [[ ! -L "$DEST_DIR" ]] || fail "unsafe app destination symlink"
+  mkdir -p "$DEST_DIR"
+  dest="$(CDPATH= cd "$DEST_DIR" && pwd -P)"
+  [[ "$dest" != / && "$dest" != "$HOME" ]] || fail "unsafe app destination"
+  for input in "$app" "$ASSETS_DIR"; do
+    [[ -n "$input" ]] || continue
+    input="$(CDPATH= cd "$input" && pwd -P)"
+    [[ "$dest/" != "$input/"* && "$input/" != "$dest/"* ]] ||
+      fail "overlapping input and destination"
+  done
+  stage="$(mktemp -d "$dest/.cairn.XXXXXXXX")"
+  trap 'rm -rf "$stage"' EXIT
+  cp -a "$app" "$stage/"
+  app="$stage/$name.app"
+  if [[ -n "$ASSETS_DIR" ]]; then
+    resources="$app/Contents/Resources/cairn-assets"
+    rm -rf "$resources"
+    mkdir -p "$resources"
+    cp -a "$ASSETS_DIR/." "$resources/"
+    [[ -f "$resources/home.html" && -f "$resources/studio/3d-studio.html" ]] ||
+      fail "incomplete staged assets"
+  fi
+  if [[ $AD_HOC_SIGN == 1 ]]; then
+    codesign --force --deep --sign - "$app"
+    codesign --verify --deep --strict "$app"
+  fi
+  if [[ $CLEAN_DEST == 1 ]]; then
+    [[ "$(pwd -P)/" != "$dest/"* ]] || fail "refusing to clean working directory"
+    shopt -s dotglob
+    for input in "$dest"/*; do
+      [[ "$input" == "$stage" ]] || rm -rf "$input"
+    done
+  elif [[ -e "$dest/$name.app" || -L "$dest/$name.app" ]]; then
+    mv "$dest/$name.app" "$stage/previous"
+  fi
+  if ! mv "$app" "$dest/"; then
+    trap - EXIT
+    [[ ! -e "$stage/previous" ]] || mv "$stage/previous" "$dest/$name.app"
+    fail "cannot publish staged app: $app"
+  fi
+  rm -rf "$stage"
+  trap - EXIT
+  report_size
+}
+
+for name in Cairn Chromium; do
+  contents="$SRC_DIR/$name.app/Contents"
+  if [[ -d "$contents/MacOS" && -d "$contents/Frameworks" ]]; then
+    stage_app "$name"
+    exit 0
+  fi
+done
+if [[ $MACOS_APP == 1 || $AD_HOC_SIGN == 1 || -n "$ASSETS_DIR" ]]; then
+  fail "expected a Cairn.app or Chromium.app with MacOS and Frameworks"
 fi
 
 REQUIRED_EXES=(
@@ -170,6 +278,4 @@ if [[ ! -x "${DEST_DIR}/chrome" ]]; then
   exit 1
 fi
 
-total_bytes="$(du -sb "$DEST_DIR" | cut -f1)"
-total_human="$(du -sh "$DEST_DIR" | cut -f1)"
-echo "Staged Cairn Chromium runtime bundle at ${DEST_DIR} (${total_human}, ${total_bytes} bytes)"
+report_size
