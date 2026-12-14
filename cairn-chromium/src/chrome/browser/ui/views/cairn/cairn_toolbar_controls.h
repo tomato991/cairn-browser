@@ -16,6 +16,7 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
+#include "build/build_config.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "chrome/browser/ui/views/cairn/cairn_theme_palette.h"
 #include "components/tab_groups/tab_group_id.h"
@@ -24,6 +25,8 @@
 #include "ui/views/view.h"
 
 class BrowserWindowInterface;
+class GURL;
+class Profile;
 class TabStripModel;
 
 namespace base {
@@ -35,6 +38,12 @@ class MenuRunner;
 }  // namespace views
 
 namespace cairn {
+#if BUILDFLAG(IS_MAC)
+// Empty when this profile should use Chromium's normal new-tab fallback.
+GURL ResolveStartupHomeUrlForProfile(Profile* profile);
+void ApplyStartupThemeIfUnset(Profile* profile);
+#endif
+
 class CairnIconButton;
 class CairnHandOffPillButton;
 class CairnSpacePillButton;

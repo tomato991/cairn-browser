@@ -1,0 +1,68 @@
+diff --git a/chrome/browser/ui/startup/BUILD.gn b/chrome/browser/ui/startup/BUILD.gn
+--- a/chrome/browser/ui/startup/BUILD.gn
++++ b/chrome/browser/ui/startup/BUILD.gn
+@@ -296,6 +296,7 @@
+       deps += [
+         "//chrome/browser:app_controller_mac",
+         "//chrome/browser/mac",
++        "//chrome/browser/ui/views/cairn",
+       ]
+     }
+
+diff --git a/chrome/browser/ui/startup/startup_tab_provider.cc b/chrome/browser/ui/startup/startup_tab_provider.cc
+--- a/chrome/browser/ui/startup/startup_tab_provider.cc
++++ b/chrome/browser/ui/startup/startup_tab_provider.cc
+@@ -51,6 +51,10 @@
+ #include "net/base/filename_util.h"
+ #include "net/base/url_util.h"
+
++#if BUILDFLAG(IS_MAC)
++#include "chrome/browser/ui/views/cairn/cairn_toolbar_controls.h"
++#endif
++
+ #if BUILDFLAG(IS_WIN)
+ #include "base/strings/string_util_win.h"
+ #include "base/win/windows_version.h"
+@@ -144,8 +148,40 @@
+ StartupTabs StartupTabProviderImpl::GetNewTabPageTabs(
+     const base::CommandLine& command_line,
+     Profile* profile) const {
+-  return GetNewTabPageTabsForState(
+-      StartupBrowserCreator::GetSessionStartupPref(command_line, profile));
++#if BUILDFLAG(IS_MAC)
++  if (!profile) {
++    return GetNewTabPageTabsForState(
++        SessionStartupPref(SessionStartupPref::DEFAULT));
++  }
++#endif
++  const SessionStartupPref pref =
++      StartupBrowserCreator::GetSessionStartupPref(command_line, profile);
++#if BUILDFLAG(IS_MAC)
++  if (profile->IsRegularProfile() && !profile->IsOffTheRecord() &&
++      pref.type == SessionStartupPref::DEFAULT &&
++      command_line.GetArgs().empty() &&
++      SessionStartupPref::TypeIsDefault(profile->GetPrefs()) &&
++      !SessionStartupPref::URLsAreManaged(profile->GetPrefs()) &&
++      profile->GetPrefs()
++          ->GetString(prefs::kNewTabPageLocationOverride)
++          .empty()) {
++    // Keep extension-owned new tabs on the normal Chromium path.
++    if (auto* registry = extensions::ExtensionRegistry::Get(profile)) {
++      for (const auto& extension : registry->enabled_extensions()) {
++        if (extensions::URLOverrides::GetChromeURLOverrides(extension.get())
++                .contains(chrome::kChromeUINewTabHost)) {
++          return GetNewTabPageTabsForState(pref);
++        }
++      }
++    }
++    cairn::ApplyStartupThemeIfUnset(profile);
++    const GURL cairn_home = cairn::ResolveStartupHomeUrlForProfile(profile);
++    if (!cairn_home.is_empty()) {
++      return {StartupTab(cairn_home)};
++    }
++  }
++#endif  // BUILDFLAG(IS_MAC)
++  return GetNewTabPageTabsForState(pref);
+ }
+
+ StartupTabs StartupTabProviderImpl::GetCommandLineTabs(
