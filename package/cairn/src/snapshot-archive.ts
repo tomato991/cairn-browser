@@ -6,7 +6,6 @@ import {
   open,
   readFile,
   rename,
-  stat,
   unlink,
 } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -17,6 +16,10 @@ import type { PromptInjectionWarning } from "./agent-os/types.js";
 import { hostDirectory } from "./linux/client.js";
 import { egoError } from "./linux/task-spaces.js";
 import { redactSecretValues } from "./security/action-policy.js";
+import {
+  readMarkdownSource,
+  type ArchiveCliInput,
+} from "./snapshot-archive-cli-input.js";
 import { estimateTokens } from "./snapshot-tokens.js";
 
 export const ARCHIVE_SCHEMA_VERSION = 1;
@@ -35,13 +38,6 @@ export const ARCHIVE_USAGE = `Usage:
 
 type WritableLike = {
   write(chunk: string): unknown;
-};
-
-type ReadableLike = {
-  setEncoding(encoding: BufferEncoding): unknown;
-  on(event: "data", listener: (chunk: string) => void): unknown;
-  on(event: "end", listener: () => void): unknown;
-  on(event: "error", listener: (error: Error) => void): unknown;
 };
 
 export type ArchiveSanitizeResult = {
@@ -158,12 +154,10 @@ export type ParsedArchiveArgs =
   | { kind: "error"; message: string; json: boolean }
   | ParsedArchiveCommand;
 
-export type RunArchiveCliOptions = {
+export type RunArchiveCliOptions = ArchiveCliInput & {
   argv: readonly string[];
   stdout?: WritableLike;
   stderr?: WritableLike;
-  stdin?: ReadableLike;
-  stdinText?: string;
   env?: NodeJS.ProcessEnv;
 };
 
@@ -2068,78 +2062,6 @@ export function parseArchiveArgs(argv: readonly string[]): ParsedArchiveArgs {
   };
 }
 
-function readAllStream(stream: ReadableLike): Promise<string> {
-  return new Promise((resolvePromise, rejectPromise) => {
-    let totalBytes = 0;
-    const chunks: string[] = [];
-    stream.setEncoding("utf8");
-    stream.on("data", (chunk) => {
-      totalBytes += Buffer.byteLength(chunk, "utf8");
-      if (totalBytes > MAX_ARCHIVE_DOC_BYTES) {
-        rejectPromise(
-          egoError(
-            "ARCHIVE_PAYLOAD_TOO_LARGE",
-            `stdin snapshot exceeds ${MAX_ARCHIVE_DOC_BYTES} bytes`,
-          ),
-        );
-        return;
-      }
-      chunks.push(chunk);
-    });
-    stream.on("end", () => resolvePromise(chunks.join("")));
-    stream.on("error", rejectPromise);
-  });
-}
-
-async function readMarkdownSource(
-  fromFile: string | undefined,
-  options: RunArchiveCliOptions,
-): Promise<string> {
-  if (
-    fromFile === "-" ||
-    (fromFile === undefined && options.stdinText !== undefined)
-  ) {
-    const text =
-      options.stdinText !== undefined
-        ? options.stdinText
-        : options.stdin
-          ? await readAllStream(options.stdin)
-          : await readAllStream(process.stdin);
-    if (Buffer.byteLength(text, "utf8") > MAX_ARCHIVE_DOC_BYTES) {
-      throw egoError(
-        "ARCHIVE_PAYLOAD_TOO_LARGE",
-        `stdin snapshot exceeds ${MAX_ARCHIVE_DOC_BYTES} bytes`,
-      );
-    }
-    return text;
-  }
-  if (fromFile === undefined) {
-    if (options.stdin) {
-      return readAllStream(options.stdin);
-    }
-    throw egoError(
-      "ARCHIVE_INVALID_ARGUMENT",
-      "archive add requires --from-file <path|->",
-    );
-  }
-
-  const resolved = resolve(fromFile);
-  const info = await stat(resolved);
-  if (!info.isFile()) {
-    throw egoError(
-      "ARCHIVE_INVALID_ARGUMENT",
-      "archive --from-file path is not a regular file",
-    );
-  }
-  if (info.size > MAX_ARCHIVE_DOC_BYTES) {
-    throw egoError(
-      "ARCHIVE_PAYLOAD_TOO_LARGE",
-      `snapshot file exceeds ${MAX_ARCHIVE_DOC_BYTES} bytes`,
-    );
-  }
-  return readFile(resolved, "utf8");
-}
-
 /**
  * Execute the `cairn archive` CLI command and return a process exit code.
  */
@@ -2172,7 +2094,11 @@ export async function runArchiveCli(
     );
 
     if (parsed.action === "add") {
-      const markdown = await readMarkdownSource(parsed.fromFile, options);
+      const markdown = await readMarkdownSource(
+        parsed.fromFile,
+        options,
+        MAX_ARCHIVE_DOC_BYTES,
+      );
       const res = await store.add({
         spaceId: parsed.spaceId,
         url: parsed.url!,
