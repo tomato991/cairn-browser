@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   computeLayout2d,
@@ -1052,5 +1053,216 @@ test("property-based fuzz: randomized box scenes match reference occlusion and h
         `seed=${seed} hitTest (${px},${py})`,
       );
     }
+  }
+});
+
+// Frozen from e314b39: only the placement function is swapped in the compiled
+// module. Layout, painting and hit testing otherwise execute the same code.
+const frozenSlowPlacement = `function placeExplicitGridItems(items, numCols, pCol, pColSpan, pRow, pRowSpan) {
+  const occupied = new Set();
+  let cursorRow = 0;
+  let cursorCol = 0;
+  let maxRowCount = 0;
+
+  for (let i = 0; i < items.length; i++) {
+    const ch = items[i];
+    let colSpan = 1;
+    let rowSpan = 1;
+    let placedCol = -1;
+    let placedRow = -1;
+
+    if (ch.styleMask & M_GRID_ITEM) {
+      const colP = parseGridPlacement(
+        ch.style.gridColumn ?? ch.style["grid-column"],
+      );
+      const rowP = parseGridPlacement(ch.style.gridRow ?? ch.style["grid-row"]);
+      colSpan = Math.min(numCols, Math.max(1, colP.span));
+      rowSpan = Math.max(1, rowP.span);
+      if (colP.start !== undefined) placedCol = Math.max(0, colP.start - 1);
+      if (rowP.start !== undefined) placedRow = Math.max(0, rowP.start - 1);
+    }
+    if (placedCol >= 0) {
+      placedCol = Math.min(numCols - colSpan, placedCol);
+      if (placedRow < 0) {
+        let r = cursorRow;
+        while (!gridCellsFit(occupied, r, placedCol, rowSpan, colSpan)) r++;
+        placedRow = r;
+      }
+    } else {
+      let r = placedRow >= 0 ? placedRow : cursorRow;
+      let c = placedRow >= 0 ? 0 : cursorCol;
+      for (;;) {
+        if (c + colSpan > numCols) {
+          r++;
+          c = 0;
+          continue;
+        }
+        if (gridCellsFit(occupied, r, c, rowSpan, colSpan)) {
+          placedRow = r;
+          placedCol = c;
+          cursorRow = r;
+          cursorCol = c + colSpan;
+          break;
+        }
+        c++;
+      }
+    }
+
+    for (let dr = 0; dr < rowSpan; dr++) {
+      const rowBase = (placedRow + dr) * 1024 + placedCol;
+      for (let dc = 0; dc < colSpan; dc++) occupied.add(rowBase + dc);
+    }
+    if (placedRow + rowSpan > maxRowCount) maxRowCount = placedRow + rowSpan;
+    pCol[i] = placedCol;
+    pColSpan[i] = colSpan;
+    pRow[i] = placedRow;
+    pRowSpan[i] = rowSpan;
+  }
+
+  return maxRowCount;
+}`;
+
+const layoutModuleUrl = new URL(
+  "../../dist/src/engine/layout-2d.js",
+  import.meta.url,
+);
+const gridViewport = { width: 1200, height: 8192 };
+
+async function loadGridProbe(slow) {
+  let source = readFileSync(layoutModuleUrl, "utf8");
+  const start = source.indexOf("function placeExplicitGridItems(");
+  const end = source.indexOf("function layoutGridContainer(", start);
+  assert.ok(start >= 0 && end > start);
+  let placement = slow ? frozenSlowPlacement : source.slice(start, end);
+  const occupancy = /const occupied = (?:\/\* @__PURE__ \*\/ )?new Set\(\);/;
+  assert.equal(placement.split(occupancy).length, 2);
+  placement = placement.replace(occupancy, "const occupied = new ProbeSet();");
+  source = source.slice(0, start) + placement + source.slice(end);
+  source += `
+    export let probes = 0;
+    export function resetProbes() { probes = 0; }
+    export const painted = layout => paintOrderCache.get(layout).map(m => m.uid);
+    class ProbeSet extends Set {
+      has(key) { probes++; return super.has(key); }
+    }
+  `;
+  return import(
+    "data:text/javascript;base64," + Buffer.from(source).toString("base64")
+  );
+}
+
+function gridFixture(placements, numCols = 4) {
+  return {
+    uid: "grid",
+    tag: "div",
+    style: {
+      display: "grid",
+      width: "1200px",
+      gridTemplateColumns: Array(numCols).fill("1px").join(" "),
+      gridAutoRows: "4px",
+      columnGap: "1px",
+    },
+    children: placements.map(([gridColumn, gridRow], i) => ({
+      uid: "cell-" + i,
+      tag: "div",
+      style: {
+        gridColumn,
+        gridRow,
+        height: "4px",
+        backgroundColor: i % 2 ? "#fff" : "#000",
+      },
+      children: [],
+    })),
+  };
+}
+
+function assertGridParity(candidate, oracle, root) {
+  const got = candidate.computeLayout2d(root, gridViewport);
+  const want = oracle.computeLayout2d(root, gridViewport);
+  assert.deepEqual(got, want);
+  assert.equal(
+    JSON.stringify({ ...got, nodes: [...got.nodes] }),
+    JSON.stringify({ ...want, nodes: [...want.nodes] }),
+  );
+  assert.deepEqual(candidate.painted(got), oracle.painted(want));
+  for (const {
+    box: { x, y, width, height },
+  } of want.nodes.values()) {
+    assert.deepEqual(
+      candidate.hitTestPoint(got, x + width / 2, y + height / 2),
+      oracle.hitTestPoint(want, x + width / 2, y + height / 2),
+    );
+  }
+  return got;
+}
+
+test("explicit-column auto rows use <= 2N actual occupancy probes", async () => {
+  const [candidate, oracle] = await Promise.all([
+    loadGridProbe(false),
+    loadGridProbe(true),
+  ]);
+  for (const n of [8, 1024, 2048]) {
+    const root = gridFixture(Array.from({ length: n }, () => ["2", "auto"]));
+    candidate.resetProbes();
+    oracle.resetProbes();
+    assertGridParity(candidate, oracle, root);
+    assert.equal(oracle.probes, (n * (n + 1)) / 2);
+    assert.ok(candidate.probes <= 2 * n, `n=${n}: ${candidate.probes} probes`);
+    console.log(
+      `grid occupancy n=${n}: ${oracle.probes} -> ${candidate.probes}`,
+    );
+  }
+});
+
+test("grid hint preserves rollback holes, spans, overlap, and stride aliasing", async () => {
+  const [candidate, oracle] = await Promise.all([
+    loadGridProbe(false),
+    loadGridProbe(true),
+  ]);
+  const rollback = [
+    ["1", "2"],
+    ["2", "2"],
+    ["auto", "5"],
+    ["1", "auto"],
+    ["auto", "1"],
+    ["1", "auto"],
+    ["1 / span 2", "auto"],
+    ["2", "1 / span 3"],
+    ["2", "1 / span 2"],
+    ["3", "span 2"],
+    ["99999 / span 2", "auto"],
+    ["span 2", "3"],
+    ["4", "auto"],
+  ];
+  const got = assertGridParity(candidate, oracle, gridFixture(rollback));
+  assert.ok(got.nodes.get("cell-5").box.y < got.nodes.get("cell-3").box.y);
+  for (const numCols of [1, 1023, 1024, 1025, 1100]) {
+    assertGridParity(
+      candidate,
+      oracle,
+      gridFixture(
+        [
+          ["1025", "1"],
+          ["1", "auto"],
+          ["1", "auto"],
+          ["1024 / span 4", "auto"],
+          ...rollback,
+        ],
+        numCols,
+      ),
+    );
+  }
+
+  let seed = 0x4b740c;
+  const pick = (xs) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return xs[(seed >>> 16) % xs.length];
+  };
+  for (let i = 0; i < 160; i++) {
+    const items = Array.from({ length: 25 }, () => [
+      pick(["auto", "1", "2", "3", "5", "1 / span 2", "span 3", "9 / span 4"]),
+      pick(["auto", "1", "2", "4", "8", "span 2", "3 / span 3"]),
+    ]);
+    assertGridParity(candidate, oracle, gridFixture(items, 1 + (i % 7)));
   }
 });
