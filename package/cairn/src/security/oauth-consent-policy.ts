@@ -30,8 +30,11 @@ function exactKeys(value: unknown, keys: string[]) {
     && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 }
 function validOrigin(origin: unknown): origin is string {
-  if (typeof origin !== "string" || !/^https:\/\/[a-zA-Z0-9.:-]+$/.test(origin)) return false;
-  try { return new URL(origin).origin === origin; } catch { return false; }
+  if (typeof origin !== "string" || !/^https:\/\/[a-zA-Z0-9.-]+$/.test(origin)) return false;
+  try {
+    const parsed = new URL(origin);
+    return parsed.origin === origin && parsed.port === "" && !parsed.hostname.endsWith(".");
+  } catch { return false; }
 }
 function validList(values: unknown, pattern: RegExp): values is string[] {
   return Array.isArray(values) && values.length > 0 && values.length <= 128
@@ -55,7 +58,16 @@ function checkedFile(path: string, uid: number, flags: number) {
   const before = lstatSync(path, { throwIfNoEntry: false });
   const valid = (stat: typeof before) => stat?.isFile() && stat.uid === uid && (stat.mode & 0o777) === 0o600 && stat.nlink === 1;
   if ((before && !valid(before)) || (!before && !(flags & fs.O_CREAT))) throw new Error("UNSAFE_FILE");
-  const fd = openSync(path, flags | fs.O_NOFOLLOW | fs.O_NONBLOCK | (!before ? fs.O_EXCL : 0), 0o600);
+  let fd: number;
+  try {
+    fd = openSync(path, flags | fs.O_NOFOLLOW | fs.O_NONBLOCK | (!before ? fs.O_EXCL : 0), 0o600);
+  } catch (error: any) {
+    if (!before && (flags & fs.O_CREAT) && error?.code === "EEXIST") {
+      fd = openSync(path, (flags & ~fs.O_CREAT) | fs.O_NOFOLLOW | fs.O_NONBLOCK, 0o600);
+    } else {
+      throw error;
+    }
+  }
   try {
     const actual = fstatSync(fd);
     const after = lstatSync(parent);
@@ -101,9 +113,11 @@ export function verifyLoopbackListenerUid(port: number, expectedUid: number, hos
       ]) {
         for (const line of readFileSync("/proc/net/" + table, "utf8").trim().split("\n").slice(1)) {
           const row = line.trim().split(/\s+/);
-          const [ip, hex] = row[1].split(":");
-          if (row[3] === "0A" && parseInt(hex, 16) === port) {
-            matches.push({ host: ip === address ? addressHost : "", uid: Number(row[9]) > 0 ? Number(row[7]) : -1 });
+          if (row.length < 10) continue;
+          const [ip, hex] = (row[1] ?? "").split(":");
+          const uidVal = Number(row[7]);
+          if (row[3] === "0A" && hex && parseInt(hex, 16) === port) {
+            matches.push({ host: ip === address ? addressHost : "", uid: Number(row[9]) > 0 && Number.isInteger(uidVal) && uidVal >= 0 ? uidVal : -1 });
           }
         }
       }
@@ -118,9 +132,10 @@ export function verifyLoopbackListenerUid(port: number, expectedUid: number, hos
         if (line.startsWith("n")) matches.push({ host: line.slice(1).replace(/:\d+$/, ""), uid });
       }
     }
-    const one = matches[0];
-    return matches.length === 1 && one.uid === expectedUid && (one.host === host
-      || (host === "localhost" && ["127.0.0.1", "[::1]"].includes(one.host)));
+    const allowedHosts = host === "localhost" ? ["127.0.0.1", "[::1]"] : [host];
+    return matches.length > 0
+      && matches.every((entry) => entry.uid === expectedUid && ["127.0.0.1", "[::1]"].includes(entry.host))
+      && matches.some((entry) => allowedHosts.includes(entry.host));
   } catch { return false; }
 }
 
@@ -157,11 +172,14 @@ export function evaluateOAuthConsentRequest(policy: Policy, request: Request, de
 type Audit = { clientId: string, redirectUri: string, scopes: string[], account: string,
   decision: "allow" | "deny" | "handoff", reason: string };
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
-export function appendOAuthConsentAudit(path: string, record: Audit) {
+export function appendOAuthConsentAudit(path: string, record: Audit, options: { expectedUid?: number } = {}) {
   const reasons = /^(?:allow:ALLOW_MATCH|handoff:HANDOFF_HUMAN_GATE|deny:DENY_(?:TAINTED_SPACE|POLICY|ORIGIN_PATH|CLIENT|REDIRECT|SCOPE|ACCOUNT|LISTENER))$/;
   if (!reasons.test(record.decision + ":" + record.reason)) throw new Error("INVALID_AUDIT_DECISION");
+  if (!Array.isArray(record.scopes) || !record.scopes.every((s) => typeof s === "string") || typeof record.account !== "string") {
+    throw new Error("INVALID_AUDIT_RECORD");
+  }
   const redirect = loopbackUri(record.redirectUri);
-  const fd = checkedFile(path, requireUid(process.getuid?.()), fs.O_WRONLY | fs.O_APPEND | fs.O_CREAT);
+  const fd = checkedFile(path, requireUid(options.expectedUid ?? process.getuid?.()), fs.O_WRONLY | fs.O_APPEND | fs.O_CREAT);
   try {
     writeFileSync(fd, JSON.stringify({
       timestamp: new Date().toISOString(),

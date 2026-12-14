@@ -142,4 +142,25 @@ test("0600 JSONL audit appends, redacts secrets, and rejects links or unsafe mod
   assert.throws(() => appendOAuthConsentAudit(link, record), /UNSAFE_FILE/);
   chmodSync(path, 0o644);
   assert.throws(() => appendOAuthConsentAudit(path, record), /UNSAFE_FILE/);
+  assert.throws(() => appendOAuthConsentAudit(join(dir, "bad.jsonl"), { ...record, scopes: "not-array" }), /INVALID_AUDIT_RECORD/);
+});
+test("non-443 origins, trailing dots, oversized policy, path mismatch, and IPv6 loopback", async (t) => {
+  const { home, dir, path } = fixture(t);
+  for (const badOrigin of ["https://accounts.google.com:8443", "https://accounts.google.com."]) {
+    writeFileSync(path, JSON.stringify({ enabled: true, rules: [{ origin: badOrigin, clientId, allowedScopes: ["openid"], allowedAccounts: [account] }] }), { mode: 0o600 });
+    assert.deepEqual(loadOAuthConsentPolicy(path, { expectedUid: uid, home }), { enabled: false, reason: "DENY_POLICY" });
+  }
+  const wrongPath = join(dir, "other.json");
+  writeFileSync(wrongPath, JSON.stringify({ enabled: true, rules: [{ origin: "https://accounts.google.com", clientId, allowedScopes: ["openid"], allowedAccounts: [account] }] }), { mode: 0o600 });
+  assert.deepEqual(loadOAuthConsentPolicy(wrongPath, { expectedUid: uid, home }), { enabled: false, reason: "DENY_POLICY" });
+  const huge = join(dir, "oauth-auto-consent.json");
+  writeFileSync(huge, " ".repeat(70000), { mode: 0o600 });
+  assert.deepEqual(loadOAuthConsentPolicy(huge, { expectedUid: uid, home }), { enabled: false, reason: "DENY_POLICY" });
+  const v6 = createServer();
+  t.after(() => new Promise((done) => v6.close(done)));
+  await new Promise((done, fail) => v6.once("error", fail).listen(0, "::1", done));
+  const v6Port = v6.address().port;
+  assert.equal(verifyLoopbackListenerUid(v6Port, uid, "[::1]"), true);
+  assert.equal(verifyLoopbackListenerUid(v6Port, uid, "localhost"), true);
+  assert.equal(verifyLoopbackListenerUid(v6Port, uid, "127.0.0.1"), false);
 });
