@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { createServer } from "node:net";
+import * as launcher from "../../dist/src/linux/launcher.js";
 import {
   BUNDLED_CHROME_PATH,
   CHROME_DECLUTTER_PREFS,
@@ -1521,6 +1522,7 @@ process.on("SIGTERM", () => process.exit(0));
       { themeMode: "aurora" },
     );
     try {
+      assert.equal(instance.ownedProcess, true);
       assert.equal(instance.shellMode, "native");
       assert.equal(instance.shellSockPath, join(stateDir, "shell-ctl.sock"));
       assert.equal(instance.profileDir, join(stateDir, "profile-headed-shell"));
@@ -2018,4 +2020,209 @@ fs.writeFileSync(${JSON.stringify(envOut)}, JSON.stringify({
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+const {
+  attachDockCairn,
+  resolveDockCdpSocketCandidates,
+  validateUnixSocketSecurity,
+} = launcher;
+
+async function dockFixture(t, reply) {
+  const root = await mkdtemp(join(tmpdir(), "cda-"));
+  const path = join(root, "dock.sock");
+  const calls = [];
+  const clients = new Set();
+  const server = createServer((socket) => {
+    clients.add(socket);
+    socket.on("close", () => clients.delete(socket));
+    socket.setEncoding("utf8");
+    let pending = "";
+    socket.on("data", (data) => {
+      pending += data;
+      for (let i = pending.indexOf("\0"); i !== -1; i = pending.indexOf("\0")) {
+        const req = JSON.parse(pending.slice(0, i));
+        pending = pending.slice(i + 1);
+        calls.push(req.method);
+        const result = reply?.(req);
+        if (result)
+          socket.write(JSON.stringify({ id: req.id, ...result }) + "\0");
+      }
+    });
+  });
+  t.after(async () => {
+    for (const socket of clients) socket.destroy();
+    await new Promise((resolve) => server.close(resolve));
+    await rm(root, { recursive: true, force: true });
+  });
+  await new Promise((resolve, reject) =>
+    server.once("error", reject).listen(path, resolve),
+  );
+  await chmod(path, 0o600);
+  await writeFile(path + ".lock", "external-owner", { mode: 0o600 });
+  return { root, path, server, calls };
+}
+
+test("Dock discovery orders explicit, XDG, macOS private TMPDIR, cache; never shared TMPDIR", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "cda-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, "dock.sock");
+  const env = {
+    CAIRN_CDP_SOCKET: path,
+    XDG_RUNTIME_DIR: "/run/user/123",
+    TMPDIR: root,
+  };
+  assert.deepEqual(
+    resolveDockCdpSocketCandidates(env, "darwin", "/Users/test"),
+    [
+      path,
+      "/run/user/123/cairn-cdp.sock",
+      join(root, "cairn-cdp.sock"),
+      "/Users/test/Library/Caches/cairn/cairn-cdp.sock",
+    ],
+  );
+  assert.deepEqual(
+    resolveDockCdpSocketCandidates({ TMPDIR: "/tmp" }, "darwin", "/Users/test"),
+    ["/Users/test/Library/Caches/cairn/cairn-cdp.sock"],
+  );
+  assert.deepEqual(resolveDockCdpSocketCandidates(env, "linux", "/home/test"), [
+    path,
+    "/run/user/123/cairn-cdp.sock",
+    "/home/test/.cache/cairn/cairn-cdp.sock",
+  ]);
+});
+
+test("Dock socket rejects unsafe paths, parent ownership/modes, and socket ownership/modes", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "cda-"));
+  const path = join(root, "dock.sock");
+  await writeFile(path, "", { mode: 0o600 });
+  await writeFile(path + ".lock", "");
+  const uid = process.getuid();
+  const lstatSync = fs.lstatSync;
+  let socketUid = uid;
+  fs.lstatSync = (name, ...args) => {
+    const stat = lstatSync(name, ...args);
+    if (name === path) {
+      stat.isSocket = () => true;
+      stat.uid = socketUid;
+    }
+    return stat;
+  };
+  syncBuiltinESMExports();
+  t.after(async () => {
+    fs.lstatSync = lstatSync;
+    syncBuiltinESMExports();
+    await rm(root, { recursive: true, force: true });
+  });
+  assert.doesNotThrow(() => validateUnixSocketSecurity(path, uid));
+  const link = join(root, "link.sock");
+  await symlink(path, link);
+  assert.throws(() => validateUnixSocketSecurity(link, uid), /symbolic link/i);
+  const dirLink = join(root, "linked-dir");
+  await symlink(root, dirLink);
+  assert.throws(
+    () => validateUnixSocketSecurity(join(dirLink, "dock.sock"), uid),
+    /parent/i,
+  );
+  assert.throws(
+    () => validateUnixSocketSecurity("/tmp/dock.sock", uid),
+    /shared/i,
+  );
+  assert.throws(
+    () => validateUnixSocketSecurity(path, uid + 1),
+    /parent.*owner/i,
+  );
+  socketUid++;
+  assert.throws(() => validateUnixSocketSecurity(path, uid), /socket.*owner/i);
+  socketUid--;
+  assert.throws(
+    () => validateUnixSocketSecurity(path + ".lock", uid),
+    /not a socket/i,
+  );
+  for (const mode of [0o010, 0o020, 0o040, 0o001, 0o002, 0o004, 0o644]) {
+    await chmod(path, mode);
+    assert.throws(() => validateUnixSocketSecurity(path, uid), /permissions/i);
+  }
+  await chmod(path, 0o600);
+  for (const mode of [0o720, 0o702, 0o1777]) {
+    await chmod(root, mode);
+    assert.throws(() => validateUnixSocketSecurity(path, uid), /writable/i);
+  }
+  await chmod(root, 0o700);
+  for (const candidate of [
+    "relative.sock",
+    path + "\0suffix",
+    path + "x".repeat(110),
+    root + "//dock.sock",
+  ]) {
+    assert.throws(() => validateUnixSocketSecurity(candidate, uid), /path/i);
+  }
+});
+
+test("verified borrowed Dock detach leaves listener, inode and lock intact", async (t) => {
+  const result = { product: "Cairn/159.0.0.0", protocolVersion: "1.3" };
+  const { path, server, calls } = await dockFixture(t, () => ({ result }));
+  const before = await lstat(path);
+  const beforeLock = await lstat(path + ".lock");
+  const remote = await attachDockCairn({ socketPath: path });
+  assert.equal(remote.ownedProcess, false);
+  assert.equal(remote.process, undefined);
+  assert.deepEqual(remote.versionInfo, result);
+  await remote.close();
+  await remote.close();
+  assert.equal(server.listening, true);
+  assert.equal((await lstat(path)).ino, before.ino);
+  assert.equal((await lstat(path + ".lock")).ino, beforeLock.ino);
+  assert.equal(await readFile(path + ".lock", "utf8"), "external-owner");
+  const reattached = await attachDockCairn({ socketPath: path });
+  await reattached.close();
+  assert.deepEqual(calls, ["Browser.getVersion", "Browser.getVersion"]);
+});
+
+test("Dock attach fails closed before navigation on missing socket or rejected handshake", async (t) => {
+  const { root, path, server, calls } = await dockFixture(t, () => ({
+    result: {},
+  }));
+  await assert.rejects(
+    attachDockCairn({
+      env: { CAIRN_CDP_SOCKET: join(root, "missing.sock") },
+      home: root,
+    }),
+    /Dock Cairn.*missing/i,
+  );
+  await assert.rejects(
+    attachDockCairn({ socketPath: path }),
+    /Browser.getVersion/i,
+  );
+  assert.equal(server.listening, true);
+  assert.equal((await lstat(path)).isSocket(), true);
+  assert.equal(await readFile(path + ".lock", "utf8"), "external-owner");
+  assert.deepEqual(calls, ["Browser.getVersion"]);
+});
+
+test("validateUnixSocketSecurity respects platform path cap and rejects non-sticky world-writable grandparent", async (t) => {
+  const uid = process.getuid();
+  const base = await mkdtemp(join(tmpdir(), "cairn-gp-"));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const childDir = join(base, "priv");
+  await mkdir(childDir, { mode: 0o700 });
+  const sockPath = join(childDir, "dock.sock");
+  const server = createServer();
+  t.after(() => new Promise((done) => server.close(done)));
+  await new Promise((done, fail) =>
+    server.once("error", fail).listen(sockPath, done),
+  );
+  await chmod(sockPath, 0o600);
+  await chmod(base, 0o777);
+  assert.throws(
+    () => validateUnixSocketSecurity(sockPath, uid),
+    /untrusted parent ancestor/i,
+  );
+  await chmod(base, 0o700);
+  assert.ok(validateUnixSocketSecurity(sockPath, uid, process.platform));
+  const len105 = "/" + "a".repeat(104);
+  assert.throws(
+    () => validateUnixSocketSecurity(len105, uid, "darwin"),
+    /Invalid Dock Cairn/i,
+  );
 });

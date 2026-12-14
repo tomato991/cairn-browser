@@ -64,7 +64,7 @@ const verifySchema = {
 export const TOOLS: McpTool[] = [
   {
     name: "browser",
-    description: `Start, inspect or stop the shared browser window. ${CANCEL_NOTE} Profile management (profile_create/profile_delete/profile_list) requires host support.`,
+    description: `Start or inspect the browser; close stops an owned host or detaches a borrowed connection. ${CANCEL_NOTE} Profile management (profile_create/profile_delete/profile_list) requires host support.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -97,7 +97,7 @@ export const TOOLS: McpTool[] = [
   },
   {
     name: "task_space",
-    description: `Manage browser task spaces: list, use, finish, hand off, claim or take over. Claim and takeover wait for user approval. ${CANCEL_NOTE}`,
+    description: `Manage browser task spaces: list, use, finish, hand off, claim or take over. Claim and takeover report host ownership/control transitions, not separate human approval. ${CANCEL_NOTE}`,
     inputSchema: {
       type: "object",
       properties: {
@@ -394,7 +394,7 @@ export const TOOLS: McpTool[] = [
             { type: "string" },
           ],
           description:
-            "Submit object ({ target }), true to click detected submit button with smartData, or explicit selector.",
+            "Submit policy applies to selector strings or { target }; true auto-detects a submit button only with smartData.",
         },
         autoDismiss: {
           type: "boolean",

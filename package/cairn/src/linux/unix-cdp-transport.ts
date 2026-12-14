@@ -10,6 +10,7 @@ export interface UnixCdpTransportOptions {
   delimiter?: "\0" | "\n";
   unlinkOnClose?: boolean;
   signal?: AbortSignal;
+  verifySocket?: () => void;
 }
 
 /**
@@ -162,6 +163,7 @@ export async function connectUnixCdpTransport(
   const deadline = Date.now() + connectTimeoutMs;
   for (let attempt = 0; ; attempt += 1) {
     if (options.signal?.aborted) throw abortError(options.signal);
+    options.verifySocket?.();
     const remaining = Math.max(1, deadline - Date.now());
     try {
       const socket = await connectOnce(socketPath, remaining, options.signal);
