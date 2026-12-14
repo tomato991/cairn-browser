@@ -2277,22 +2277,353 @@ test("predictive route hits refresh recency under eviction pressure", () => {
   assert.equal(router.getPredictiveRoute(next)?.engine, "worker-spa");
 });
 
+const routeRules = [
+  ["fastHttpDomains", "fast-http", "fast-http domain allowlist"],
+  ["externalProcDomains", "external-proc", "external-proc domain"],
+  ["remoteCdpDomains", "remote-cdp", "remote-cdp domain"],
+  ["firefoxBiDiDomains", "firefox-bidi", "firefox-bidi domain"],
+  ["spaDomains", "worker-spa", "worker-spa domain"],
+  ["heavyJsDomains", "chrome-cdp", "heavy-JS/WebGL/auth domain"],
+];
+
 test("overlapping domain rules preserve precedence and exact pre-flight reasons", () => {
-  const rules = [
-    ["fastHttpDomains", "fast-http", "fast-http domain allowlist"],
-    ["externalProcDomains", "external-proc", "external-proc domain"],
-    ["remoteCdpDomains", "remote-cdp", "remote-cdp domain"],
-    ["firefoxBiDiDomains", "firefox-bidi", "firefox-bidi domain"],
-    ["spaDomains", "worker-spa", "worker-spa domain"],
-    ["heavyJsDomains", "chrome-cdp", "heavy-JS/WebGL/auth domain"],
-  ];
-  const opts = Object.fromEntries(rules.map(([key]) => [key, ["a.test"]]));
-  for (const [key, selected, label] of rules) {
+  const opts = Object.fromEntries(routeRules.map(([key]) => [key, ["a.test"]]));
+  for (const [key, selected, label] of routeRules) {
     assert.deepEqual(decideEngineRoute("https://a.test", "auto", opts), {
       selected,
       reason: `pre-flight ${label} match (a.test)`,
       preFlight: true,
     });
     delete opts[key];
+  }
+});
+
+const routerSeed = "0x075bcfd";
+const kinds = routeRules.map(([, kind]) => kind);
+
+function seededChoice() {
+  let state = Number(routerSeed);
+  return (choices) => {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    return choices[(state >>> 0) % choices.length];
+  };
+}
+
+test(`router property: explicit capabilities fail closed across replacements (seed=${routerSeed})`, () => {
+  const pick = seededChoice();
+  const router = createHybridEngineRouter();
+  const engines = new Map();
+  const support = new Map();
+  for (let step = 0; step < 384; step++) {
+    if (step % 3 === 0) {
+      const kind = pick(kinds);
+      const enabled = new Set();
+      const capabilities = Object.create({ inherited: true });
+      for (const name of capabilityNames) {
+        const flag = pick([true, false, undefined]);
+        if (flag !== undefined) capabilities[name] = flag;
+        if (flag) enabled.add(name);
+      }
+      support.set(kind, enabled);
+      const engine = createMockPluggableEngine(kind, { capabilities });
+      engines.set(kind, engine);
+      router.registerEngine(engine);
+    }
+    const name = pick([
+      ...capabilityNames,
+      "unknown",
+      "inherited",
+      "constructor",
+    ]);
+    const preferred = pick([...kinds, undefined]);
+    const fallbackOrder = pick([
+      undefined,
+      [],
+      [pick(kinds)],
+      [pick(kinds), preferred ?? pick(kinds), pick(kinds)],
+    ]);
+    const opts = { preferred, fallbackOrder };
+    const eligible = [...support.keys()].filter((kind) =>
+      support.get(kind).has(name),
+    );
+    const expected =
+      [preferred, ...(fallbackOrder ?? support.keys())].find((kind) =>
+        eligible.includes(kind),
+      ) ?? null;
+    const trace = JSON.stringify({ step, name, ...opts, eligible });
+    assert.deepEqual(router.registeredKinds(), [...support.keys()], trace);
+    assert.equal(
+      selectEngineForCapability(name, engines, opts),
+      expected,
+      trace,
+    );
+    assert.equal(router.resolveCapabilityEngine(name, opts), expected, trace);
+    const requireMatch = () => router.requireCapabilityEngine(name, opts);
+    if (expected === null) {
+      assert.throws(
+        requireMatch,
+        {
+          name: "EscalationUnavailableError",
+          code: "CAIRN_ESCALATION_TARGET_UNAVAILABLE",
+          targetEngine:
+            preferred ?? fallbackOrder?.[0] ?? [...support.keys()][0],
+          reason: "unsupported_api",
+          message: `No eligible engine supports capability: ${name}`,
+        },
+        trace,
+      );
+    } else assert.equal(requireMatch(), expected, trace);
+  }
+});
+
+const defaultRoute = {
+  selected: "fast-http",
+  reason: "pre-flight auto default for standard http(s) URL",
+  preFlight: true,
+};
+
+test(`router property: domain precedence and reasons beat prediction (seed=${routerSeed})`, () => {
+  const pick = seededChoice();
+  const url = "https://docs.a.test/client";
+  for (let mask = 0; mask < 1 << routeRules.length; mask++) {
+    const matching = routeRules.filter((_, i) => mask & (1 << i));
+    const options = {};
+    const pending = [...matching];
+    while (pending.length) {
+      const rule = pick(pending);
+      pending.splice(pending.indexOf(rule), 1);
+      options[rule[0]] = [
+        "b.test",
+        pick([" A.TEST ", "docs.a.test", /\/client$/]),
+      ];
+    }
+    const router = createHybridEngineRouter({
+      ...options,
+      workerSpa: createMockPluggableEngine("worker-spa"),
+    });
+    const [, selected, label] = matching[0] ?? [];
+    const expected = matching.length
+      ? {
+          selected,
+          reason: `pre-flight ${label} match (docs.a.test)`,
+          preFlight: true,
+        }
+      : defaultRoute;
+    const trace = `mask=${mask}`;
+    assert.deepEqual(decideEngineRoute(url, "auto", options), expected, trace);
+    assert.deepEqual(router.decideRoute(url), expected, trace);
+    assert.deepEqual(
+      router.decideRoute("https://nota.test/other"),
+      defaultRoute,
+      trace,
+    );
+    router.recordPredictiveRoute(url, "worker-spa");
+    assert.deepEqual(
+      router.decideRoute(url),
+      matching.length
+        ? expected
+        : {
+            selected: "worker-spa",
+            reason: "predictive route cache: worker-spa (escalated)",
+            preFlight: true,
+          },
+      trace,
+    );
+    assert.equal(
+      router.getTelemetry().predictiveHitCount,
+      matching.length ? 0 : 1,
+      trace,
+    );
+  }
+});
+
+test(`router property: predictive hits refresh LRU under eviction (seed=${routerSeed})`, () => {
+  const pick = seededChoice();
+  for (const limit of [2, 0, 1, 5, 12]) {
+    const capacity = Math.max(1, limit);
+    const router = createHybridEngineRouter({
+      predictiveCacheMaxEntries: limit,
+      chromeCdp: createMockPluggableEngine("chrome-cdp"),
+      workerSpa: createMockPluggableEngine("worker-spa"),
+    });
+    const urls = Array.from(
+      { length: capacity + 3 },
+      (_, i) => `https://a.test/item/${i}`,
+    );
+    const mru = [];
+    let hits = 0,
+      step = 0;
+    function run(action, key, initialEngine) {
+      const url = `${key}?q=${step}#tab`;
+      const trace = `limit=${limit} step=${step++} ${action} ${key}`;
+      const index = mru.findIndex((entry) => entry.key === key);
+      const entry = mru[index];
+      if (action === "clear") {
+        router.clearPredictiveCache();
+        mru.length = 0;
+      } else if (action === "write") {
+        const engine =
+          initialEngine ?? pick(["worker-spa", "chrome-cdp", "remote-cdp"]);
+        const reason = `hint-${step}`;
+        router.recordPredictiveRoute(url, engine, reason);
+        if (entry) mru.splice(index, 1);
+        mru.unshift({ key, engine, reason, hits: entry?.hits ?? 0 });
+        if (mru.length > capacity) mru.pop();
+      } else if (action === "override") {
+        assert.deepEqual(
+          router.decideRoute(url, "fast-http"),
+          {
+            selected: "fast-http",
+            reason: "explicit preference: fast-http",
+            preFlight: true,
+          },
+          trace,
+        );
+      } else if (!entry || entry.engine === "remote-cdp") {
+        assert.deepEqual(router.decideRoute(url), defaultRoute, trace);
+      } else {
+        assert.deepEqual(
+          router.decideRoute(url),
+          {
+            selected: entry.engine,
+            reason: `predictive route cache: ${entry.engine} (${entry.reason})`,
+            preFlight: true,
+          },
+          trace,
+        );
+        hits++;
+        entry.hits++;
+        mru.splice(index, 1);
+        mru.unshift(entry);
+      }
+      assert.equal(router.getTelemetry().predictiveHitCount, hits, trace);
+      for (const check of urls) {
+        const actual = router.getPredictiveRoute(check);
+        const model = mru.find((e) => e.key === check);
+        assert.deepEqual(
+          actual && [actual.engine, actual.reason, actual.hits],
+          model && [model.engine, model.reason, model.hits],
+          `${trace} checking ${check}`,
+        );
+      }
+    }
+    for (const key of urls.slice(0, capacity)) run("write", key, "worker-spa");
+    run("read", urls[0]);
+    run("write", urls[capacity]);
+    for (let i = 0; i < 240; i++) {
+      run(
+        i % 61 === 60
+          ? "clear"
+          : pick(["write", "read", "write", "override", "read"]),
+        pick(urls),
+      );
+    }
+  }
+});
+
+test(`router property: auto escalations share targets within each context (seed=${routerSeed})`, async () => {
+  const pick = seededChoice();
+  const tier2 = ["chrome-cdp", "remote-cdp", "firefox-bidi", "external-proc"];
+  const mountable = ["worker-spa", ...tier2];
+  const domains = Object.fromEntries(
+    routeRules.map(([key, kind]) => [key, [kind + ".test"]]),
+  );
+  for (let mask = 0; mask < 1 << mountable.length; mask++) {
+    const mounted = mountable.filter((_, i) => mask & (1 << i));
+    let hint;
+    const engines = {
+      "fast-http": createMockPluggableEngine("fast-http", {
+        onNavigateEscalation: () => hint,
+      }),
+    };
+    for (const kind of mounted) engines[kind] = createMockPluggableEngine(kind);
+    const router = createHybridEngineRouter({
+      ...domains,
+      engines,
+      predictiveRouting: false,
+    });
+    const contexts = await Promise.all(
+      ["left", "right"].map((name) =>
+        router.createContext(name, { proxyBindingId: name }),
+      ),
+    );
+    const owners = new Map(
+      Object.keys(engines).map((kind) => [kind, new Set()]),
+    );
+    for (let step = 0; step < 8; step++) {
+      const ctx = contexts[step % 2];
+      const js = step % 4 < 2;
+      const reason = js
+        ? pick(["js_hydration_required", "empty_interactive_tree"])
+        : pick(["canvas_or_webgl", "unsupported_api"]);
+      const preferred = step < 4 ? "chrome-cdp" : pick(tier2);
+      hint = {
+        reason,
+        shouldEscalate: true,
+        recommendedTarget: preferred,
+        detail: reason,
+        confidence: 1,
+        signals: [],
+      };
+      const order =
+        js && preferred === "chrome-cdp"
+          ? mountable
+          : [preferred, ...(js ? mountable : tier2)];
+      const target = order.find((kind) => mounted.includes(kind)) ?? preferred;
+      const trace = `mask=${mask} step=${step} ${reason} -> ${preferred}`;
+      assert.equal(
+        router.resolveEscalationTarget("fast-http", hint),
+        target,
+        trace,
+      );
+      const page = await ctx.newPage();
+      const id = page.id;
+      owners.get("fast-http").add(ctx.name);
+      const nav = page.navigate(`https://a.test/${step}`);
+      if (mounted.includes(target)) {
+        assert.equal((await nav).engine, target, trace);
+        owners.get(target).add(ctx.name);
+        const blank = await ctx.newPage();
+        const direct = await blank.navigate("https://" + target + ".test/");
+        assert.equal(direct.engine, target, trace);
+        assert.deepEqual(blank.escalationHistory, [], trace);
+        for (const routed of [page, blank]) {
+          assert.equal(routed.engineKind, target, trace);
+          assert.equal(
+            (await routed.dehydrate()).proxyBindingId,
+            ctx.name,
+            trace,
+          );
+        }
+        assert.deepEqual(
+          page.escalationHistory.map((e) => [
+            e.fromEngine,
+            e.toEngine,
+            e.reason,
+          ]),
+          [["fast-http", target, reason]],
+          trace,
+        );
+      } else {
+        await assert.rejects(
+          nav,
+          { name: "EscalationUnavailableError", targetEngine: target, reason },
+          trace,
+        );
+        assert.equal(page.engineKind, "fast-http", trace);
+        assert.deepEqual(page.escalationHistory, [], trace);
+      }
+      assert.equal(page.id, id, trace);
+    }
+    for (const [kind, names] of owners) {
+      assert.deepEqual(
+        engines[kind].createdContexts.map((ctx) => ctx.name).sort(),
+        [...names].sort(),
+        `mask=${mask} engine=${kind}`,
+      );
+    }
+    for (const ctx of contexts) await ctx.close();
   }
 });
