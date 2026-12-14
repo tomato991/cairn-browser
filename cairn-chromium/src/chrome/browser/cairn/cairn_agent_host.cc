@@ -39,6 +39,8 @@
 #include "base/task/thread_pool.h"
 #include "base/task/thread_pool/thread_pool_instance.h"
 #include "base/threading/thread.h"
+#include "build/build_config.h"
+#include "chrome/browser/cairn/cairn_posix_socket.h"
 #include "content/public/browser/browser_task_traits.h"
 #include "content/public/browser/browser_thread.h"
 #include "url/gurl.h"
@@ -53,19 +55,21 @@ constexpr size_t kReadChunkBytes = 65536;
 
 std::optional<base::FilePath> ResolveSocketPath() {
   const base::CommandLine* cmd = base::CommandLine::ForCurrentProcess();
-  if (cmd && cmd->HasSwitch(kCdpSocketSwitch)) {
-    base::FilePath flag_path = cmd->GetSwitchValuePath(kCdpSocketSwitch);
-    if (!flag_path.empty()) {
-      return flag_path;
-    }
-  }
+  const base::FilePath flag =
+      cmd ? cmd->GetSwitchValuePath(kCdpSocketSwitch) : base::FilePath();
   auto env = base::Environment::Create();
-  std::optional<std::string> xdg_runtime_dir = env->GetVar("XDG_RUNTIME_DIR");
-  if (!xdg_runtime_dir.has_value() || xdg_runtime_dir->empty()) {
+  const auto socket = env->GetVar("CAIRN_CDP_SOCKET");
+  const auto runtime = env->GetVar("XDG_RUNTIME_DIR");
+  const auto tmpdir = env->GetVar("TMPDIR");
+  const auto home = env->GetVar("HOME");
+  const auto path = posix_socket::ResolveDefaultCdpSocketPath(
+      flag.value().c_str(), socket ? socket->c_str() : nullptr,
+      runtime ? runtime->c_str() : nullptr, tmpdir ? tmpdir->c_str() : nullptr,
+      home ? home->c_str() : nullptr);
+  if (!path) {
     return std::nullopt;
   }
-  return base::FilePath::FromUTF8Unsafe(*xdg_runtime_dir)
-      .Append("cairn-cdp.sock");
+  return base::FilePath(*path);
 }
 
 }  // namespace
@@ -134,8 +138,7 @@ class CairnAgentHost::SocketWorker : public base::MessagePumpForIO::FdWatcher {
       PLOG(WARNING) << "Failed to unlink stale Cairn CDP socket " << raw_path;
     }
 
-    base::ScopedFD fd(
-        socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0));
+    base::ScopedFD fd(posix_socket::CreateNonBlockingUnixSocket());
     if (!fd.is_valid()) {
       PLOG(ERROR) << "Failed to create AF_UNIX socket";
       lock_fd_.reset();
@@ -145,7 +148,10 @@ class CairnAgentHost::SocketWorker : public base::MessagePumpForIO::FdWatcher {
 
     sockaddr_un addr{};
     addr.sun_family = AF_UNIX;
-    std::memcpy(addr.sun_path, raw_path.data(), raw_path.size() + 1);
+#if BUILDFLAG(IS_MAC)
+    addr.sun_len = sizeof(addr);
+#endif
+    std::memcpy(addr.sun_path, raw_path.c_str(), raw_path.size() + 1);
     if (bind(fd.get(), reinterpret_cast<const sockaddr*>(&addr),
              sizeof(addr)) != 0) {
       PLOG(ERROR) << "Failed to bind Cairn CDP socket " << raw_path;
@@ -228,22 +234,17 @@ class CairnAgentHost::SocketWorker : public base::MessagePumpForIO::FdWatcher {
 
   void AcceptPendingClients() {
     while (listen_fd_.is_valid()) {
-      base::ScopedFD accepted(HANDLE_EINTR(
-          accept4(listen_fd_.get(), nullptr, nullptr,
-                  SOCK_NONBLOCK | SOCK_CLOEXEC)));
+      base::ScopedFD accepted(
+          posix_socket::AcceptNonBlockingUnixClient(listen_fd_.get()));
       if (!accepted.is_valid()) {
         if (errno == EAGAIN || errno == EWOULDBLOCK) {
           break;
         }
-        PLOG(ERROR) << "accept4 failed on Cairn CDP socket";
+        PLOG(ERROR) << "Failed to accept Cairn CDP client";
         break;
       }
 
-      struct ucred cred{};
-      socklen_t cred_len = sizeof(cred);
-      if (getsockopt(accepted.get(), SOL_SOCKET, SO_PEERCRED, &cred,
-                     &cred_len) != 0 ||
-          cred_len != sizeof(cred) || cred.uid != geteuid()) {
+      if (!posix_socket::VerifyPeerSameUid(accepted.get(), geteuid())) {
         LOG(WARNING) << "Rejected Cairn CDP client with mismatched peer UID";
         continue;
       }
@@ -345,7 +346,8 @@ class CairnAgentHost::SocketWorker : public base::MessagePumpForIO::FdWatcher {
       PendingWrite& front = tx_queue_.front();
       const char* ptr = front.data.data() + front.offset;
       size_t remaining = front.data.size() - front.offset;
-      ssize_t written = HANDLE_EINTR(write(client_fd_.get(), ptr, remaining));
+      ssize_t written =
+          posix_socket::WriteNoSigpipe(client_fd_.get(), ptr, remaining);
       if (written > 0) {
         tx_queued_bytes_ -= static_cast<size_t>(written);
         front.offset += static_cast<size_t>(written);
@@ -375,7 +377,7 @@ class CairnAgentHost::SocketWorker : public base::MessagePumpForIO::FdWatcher {
   }
 
   void CloseClient(bool notify_ui) {
-    // Stop epoll watchers before closing client_fd_.
+    // Stop IO watchers before closing client_fd_.
     if (client_read_watcher_) {
       client_read_watcher_.reset();
     }
@@ -433,8 +435,7 @@ bool CairnAgentHost::Start() {
 
   std::optional<base::FilePath> socket_path = ResolveSocketPath();
   if (!socket_path.has_value()) {
-    LOG(WARNING) << "Cairn CDP socket path unavailable (neither --"
-                 << kCdpSocketSwitch << " nor XDG_RUNTIME_DIR is set)";
+    LOG(WARNING) << "Cairn CDP socket path unavailable or too long";
     return false;
   }
   const std::string& raw_path = socket_path->value();
