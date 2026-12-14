@@ -27,11 +27,13 @@ import * as T from "./types.js";
 import type { WindowManager } from "./window-manager.js";
 
 export interface SpaceRecord { spaceId: string; name: string; isolation: T.IsolationMode; profileId?: string; status: T.SpaceStatus; reason?: string; }
+interface AuthAttempt { launch?: LaunchSystemBrowserResult; }
 export interface TabRecord {
   tabId: string; correlationId: string; targetId?: string; spaceId: string; windowId: number; partition: string;
   view: WebContentsView | null; discarded: boolean; pendingUrl?: string; title: string; url: string; favicon?: string; loading: boolean;
   canGoBack: boolean; canGoForward: boolean; audible: boolean; muted: boolean; zoomFactor: number;
   authHandoff?: T.AuthHandoffState | null;
+  authAttempt?: AuthAttempt;
   preserveHandoffOnInitialUrl?: string;
 }
 export interface OpenTabOptions {
@@ -274,7 +276,10 @@ export class TabViewManager {
       !opts.correlationOnly &&
       this.isAutoRouteEnabled() &&
       (isTrustedGoogleRouteUrl(rawStartUrl) || detectAuthHandoffRequirement(rawStartUrl) !== null);
-    const startUrl = shouldAutoRoute ? (this.opts.getHomeUrl() || "about:blank") : rawStartUrl;
+    const home = shouldAutoRoute ? this.opts.getHomeUrl() : undefined;
+    const startUrl = shouldAutoRoute
+      ? home && !isTrustedGoogleRouteUrl(home) && !detectAuthHandoffRequirement(home) ? home : "about:blank"
+      : rawStartUrl;
     const record: TabRecord = {
       tabId, correlationId, spaceId: space.spaceId, windowId: managedWin.windowId, partition, view, discarded: false,
       title: "New Tab", url: startUrl, loading: !shouldAutoRoute, canGoBack: false, canGoForward: false, audible: false, muted: false, zoomFactor: 1,
@@ -422,6 +427,7 @@ export class TabViewManager {
     const tab = this.getActiveTab(windowId);
     if (!tab?.authHandoff) return false;
     if (!tab.authHandoff.dismissed) {
+      tab.authAttempt = undefined;
       tab.authHandoff = { ...tab.authHandoff, dismissed: true };
       this.opts.emitState();
     }
@@ -437,8 +443,12 @@ export class TabViewManager {
     targetUrl: string,
     res: LaunchSystemBrowserResult,
     forceSyncOmnibox = true,
+    attempt: AuthAttempt = {},
   ): void {
+    record.authAttempt = undefined;
     if (res.launched) {
+      attempt.launch = res;
+      record.authAttempt = attempt;
       record.authHandoff = {
         reason: "trusted_chrome_routed",
         provider: "Google",
@@ -506,8 +516,12 @@ export class TabViewManager {
     const launcher = this.opts.launchTrustedChrome ?? launchTrustedChromeSpace;
     const targetTabId = record.tabId;
     const forceSyncOmnibox = opts?.forceSyncOmnibox ?? true;
+    const attempt: AuthAttempt = {};
+    record.authAttempt = attempt;
     const res = launcher(cleanTarget, {
+      sourceUrl: targetUrl,
       onError: (err: Error) => {
+        if (this.tabs.get(targetTabId)?.authAttempt !== attempt) return;
         this.setAuthHandoffOutcomeForTab(
           targetTabId,
           cleanTarget,
@@ -516,7 +530,8 @@ export class TabViewManager {
         );
       },
     });
-    this.applyTrustedChromeOutcome(record, cleanTarget, res, forceSyncOmnibox);
+    if (record.authAttempt !== attempt) return true;
+    this.applyTrustedChromeOutcome(record, cleanTarget, res, forceSyncOmnibox, attempt);
     if (forceSyncOmnibox) record.loading = false;
     this.opts.emitState();
     return true;
@@ -530,6 +545,7 @@ export class TabViewManager {
   ): boolean {
     const tab = tabId ? this.tabs.get(tabId) : undefined;
     if (!tab) return false;
+    if (!res.launched && res.failedLaunch && tab.authAttempt?.launch !== res.failedLaunch) return false;
     this.applyTrustedChromeOutcome(tab, targetUrl, res, forceSyncOmnibox);
     this.opts.emitState();
     return true;
@@ -602,6 +618,7 @@ export class TabViewManager {
       return;
     }
     if (this.maybeAutoRouteGoogleUrl(tab, url)) return;
+    tab.authAttempt = undefined;
     tab.authHandoff = null;
     tab.preserveHandoffOnInitialUrl = undefined;
     tab.url = url; this.opts.emitState();
@@ -616,6 +633,8 @@ export class TabViewManager {
     const tab = this.getActiveTab(windowId);
     if (!tab) this.newTabFromUi(targetUrl, this.getActiveSpaceId(windowId), windowId);
     else {
+      if (this.maybeAutoRouteGoogleUrl(tab, targetUrl)) return;
+      tab.authAttempt = undefined;
       tab.authHandoff = null;
       tab.preserveHandoffOnInitialUrl = undefined;
       tab.url = targetUrl;
@@ -635,7 +654,7 @@ export class TabViewManager {
     const tab = this.getActiveTab(windowId);
     const syncedHandoffUrl =
       tab?.authHandoff?.forceSyncOmnibox &&
-      tab.authHandoff.handoffUrl !== GOOGLE_SIGNIN_FALLBACK_URL
+      (tab.authHandoff.handoffUrl !== GOOGLE_SIGNIN_FALLBACK_URL || !detectAuthHandoffRequirement(tab.url))
         ? tab.authHandoff.handoffUrl
         : undefined;
     const routeCandidate = syncedHandoffUrl ?? tab?.url ?? "";
@@ -845,6 +864,7 @@ export class TabViewManager {
         if (isSameIncident && prev.dismissed) {
           return;
         }
+        record.authAttempt = undefined;
         record.authHandoff = {
           reason: hint.reason,
           provider: hint.provider,
@@ -863,6 +883,7 @@ export class TabViewManager {
           });
         }
       } else if (record.authHandoff) {
+        record.authAttempt = undefined;
         record.authHandoff = null;
       }
     };
@@ -886,6 +907,8 @@ export class TabViewManager {
       const targetUrl = typeof urlArg === "string" ? urlArg : (ev?.url ?? "");
       if (targetUrl && this.maybeAutoRouteGoogleUrl(record, targetUrl)) {
         ev.preventDefault?.();
+      } else if (targetUrl) {
+        record.authAttempt = undefined;
       }
     };
     on("will-navigate", handlePreNavigation);
@@ -907,7 +930,13 @@ export class TabViewManager {
       updateAuthHandoff(url, false);
       sync(true);
     });
-    on("did-navigate-in-page", (_e, url) => { record.url = url; updateAuthHandoff(url, true); sync(false); });
+    on("did-navigate-in-page", (_e, url, isMainFrame) => {
+      if (isMainFrame === false) return;
+      if (record.url !== url) record.authAttempt = undefined;
+      record.url = url;
+      updateAuthHandoff(url, true);
+      sync(false);
+    });
     on("audio-state-changed", (e) => { record.audible = e.audible; this.opts.emitState(); });
     on("found-in-page", (_e, res) => {
       const cur = this.findStateByWindow.get(record.windowId) ?? { ...EMPTY_FIND };
