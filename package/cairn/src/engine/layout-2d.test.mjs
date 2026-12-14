@@ -466,6 +466,22 @@ test("hitTestPoint respects stacking context isolation without fullscreen wrappe
     occluded: true,
     occludedBy: "sc-high",
   });
+  const padding = Array.from({ length: 256 }, (_, i) => ({
+    uid: `pad-${i}`,
+    tag: "div",
+    style: {
+      position: "absolute",
+      left: "1000px",
+      width: "10px",
+      height: "10px",
+    },
+    children: [],
+  }));
+  const large = computeLayout2d(
+    { ...root, children: [...root.children, ...padding] },
+    { width: 400, height: 400 },
+  );
+  assert.equal(hitTestPoint(large, 50, 50)?.uid, "sc-high");
 });
 
 test("flex column/wrap, grid mixed tracks, sticky scroll, and transform offscreen taint", () => {
@@ -1028,25 +1044,9 @@ test("property-based fuzz: randomized box scenes match reference occlusion and h
         Math.floor(rng() * 900) - 50,
       ]);
     }
+    const painted = ordered.map((uid) => layout.nodes.get(uid));
     for (const [px, py] of probePoints) {
-      let expectedHitUid;
-      for (let j = ordered.length - 1; j >= 0; j--) {
-        const m = layout.nodes.get(ordered[j]);
-        if (
-          m.visible &&
-          m.effectiveOpacity > 0 &&
-          !m.pointerEventsNone &&
-          m.box.width > 0 &&
-          m.box.height > 0 &&
-          px >= m.box.x &&
-          px < m.box.x + m.box.width &&
-          py >= m.box.y &&
-          py < m.box.y + m.box.height
-        ) {
-          expectedHitUid = m.uid;
-          break;
-        }
-      }
+      const expectedHitUid = frozenHitUid(painted, px, py);
       assert.equal(
         hitTestPoint(layout, px, py)?.uid,
         expectedHitUid,
@@ -1054,6 +1054,130 @@ test("property-based fuzz: randomized box scenes match reference occlusion and h
       );
     }
   }
+});
+
+// Frozen f11e047 reverse scan. The flat fixture uses positive sibling z-indices,
+// so sorting in stable z order is also the computed paint order.
+function frozenHitUid(ordered, x, y) {
+  for (let i = ordered.length - 1; i >= 0; i--) {
+    const m = ordered[i];
+    if (
+      m.visible &&
+      m.effectiveOpacity > 0 &&
+      !m.pointerEventsNone &&
+      m.box.width > 0 &&
+      m.box.height > 0 &&
+      x >= m.box.x &&
+      x < m.box.x + m.box.width &&
+      y >= m.box.y &&
+      y < m.box.y + m.box.height
+    ) {
+      return m.uid;
+    }
+  }
+}
+
+function hitLayout(n, overlap) {
+  const root = {
+    uid: "root",
+    tag: "div",
+    style: {
+      position: "relative",
+      pointerEvents: "none",
+      width: "8192px",
+      height: "8192px",
+    },
+    children: Array.from({ length: n - 1 }, (_, i) => ({
+      uid: String(i),
+      tag: "div",
+      style: {
+        position: "absolute",
+        left: (overlap ? i % 11 : (i % 128) * 48) - 120.25 + "px",
+        top: (overlap ? i % 7 : Math.floor(i / 128) * 40) - 90.5 + "px",
+        width: overlap && i % 23 === 0 ? "32768px" : "23.5px",
+        height: overlap && i % 23 === 0 ? "16384px" : "19.25px",
+        zIndex: String(1 + ((i * 37) % 89)),
+        pointerEvents: "auto",
+      },
+      children: [],
+    })),
+  };
+  return computeLayout2d(root, { width: 8192, height: 8192 });
+}
+
+test("hitTestPoint matches frozen scan across sparse and overlapping layouts and live uncached maps", () => {
+  for (const n of [8, 1024, 10240]) {
+    for (const overlap of [false, true]) {
+      const layout = hitLayout(n, overlap);
+      assert.equal(layout.nodes.size, n);
+      const ordered = [...layout.nodes.values()].sort(
+        (a, b) => a.zIndex - b.zIndex,
+      );
+      const external = { ...layout, nodes: new Map(layout.nodes) };
+      const top = ordered.at(-1);
+      top.pointerEventsNone = true;
+      ordered.at(-2).visible = false;
+      ordered.at(-3).effectiveOpacity = 0;
+      ordered.at(-4).box.height = 0;
+      ordered.at(-5).box.width = -1;
+      // The far edge rounds up to 128; cell [64,128) still contains valid hits.
+      const rounded = ordered.at(-6);
+      Object.assign(rounded.box, {
+        x: 63.99999999999999,
+        y: -1024,
+        width: 64,
+        height: 2,
+      });
+      const check = (x, y) => {
+        const expected = frozenHitUid(ordered, x, y);
+        for (const scene of [layout, external]) {
+          assert.equal(
+            hitTestPoint(scene, x, y)?.uid,
+            expected,
+            `n=${n} overlap=${overlap} x=${x} y=${y}`,
+          );
+        }
+      };
+      for (let i = 0; i < Math.min(n, 40); i++) {
+        const { x, y, width, height } = ordered.at(-1 - i).box;
+        check(x, y);
+        check(x + width / 2, y + height / 2);
+        check(x + width, y);
+        check(x, y + height);
+      }
+      check(100, -1024);
+      assert.equal(hitTestPoint(layout, 100, -1024)?.uid, rounded.uid);
+      check(31000, 16000);
+      check(-1e6, -1e6);
+      top.pointerEventsNone = false;
+      const { x, y } = top.box;
+      check(x, y);
+      assert.equal(hitTestPoint(layout, x, y)?.uid, top.uid);
+      external.nodes.set(top.uid, { ...top, box: { ...top.box, x: 1e6 } });
+      assert.equal(hitTestPoint(external, 1e6, y)?.uid, top.uid);
+      assert.equal(hitTestPoint(layout, 1e6, y), undefined);
+    }
+  }
+});
+
+test("hitTestPoint does not rescan every box for repeated sparse misses", () => {
+  const layout = hitLayout(1024, false);
+  let reads = 0;
+  for (const m of layout.nodes.values()) {
+    const box = m.box;
+    Object.defineProperty(m, "box", {
+      get() {
+        reads++;
+        return box;
+      },
+    });
+  }
+  hitTestPoint(layout, 0, 0);
+  reads = 0;
+  for (let i = 0; i < 64; i++) {
+    assert.equal(hitTestPoint(layout, i * 48 - 90, -85), undefined);
+  }
+  assert.ok(reads < layout.nodes.size, `64 sparse misses: ${reads} box reads`);
 });
 
 // Frozen from e314b39: only the placement function is swapped in the compiled
