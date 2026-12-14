@@ -32,9 +32,13 @@ function isCjkCode(code: number): boolean {
  * each. The total is rounded up.
  */
 export function estimateTokens(text: string): number {
+  return Math.ceil(accumulateTokens(0, text));
+}
+
+/** Continue the unrounded total at a known token boundary, preserving addition order. */
+export function accumulateTokens(total: number, text: string): number {
   const source = typeof text === "string" ? text : String(text ?? "");
   const len = source.length;
-  let total = 0;
   let index = 0;
   while (index < len) {
     const code = source.charCodeAt(index);
@@ -81,7 +85,7 @@ export function estimateTokens(text: string): number {
     total += isCjkCode(code) ? 1.3 : 2;
     index += width;
   }
-  return Math.ceil(total);
+  return total;
 }
 
 /** Truncate a display name and show how many characters were removed. */
