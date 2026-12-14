@@ -3072,15 +3072,28 @@ export class LinuxHost {
       ]);
       const pageRootFrameId = frameTree?.frame?.id;
       if (typeof pageRootFrameId !== "string") return { frames: [], detach };
-      // frameId -> session that owns that frame's document.
       const frameSession = new Map<string, string>();
-      const visit = (node: any, sessionId: string) => {
+      const nodes = new Map<string, any>();
+      let malformedTree = false;
+      const visit = (
+        node: any,
+        sessionId: string,
+        publish?: (id: string) => void,
+      ) => {
         const frameId = node?.frame?.id;
-        if (typeof frameId !== "string") return;
+        if (typeof frameId !== "string") {
+          malformedTree = true;
+          return;
+        }
+        if (frameSession.has(frameId)) nodes.delete(frameId);
+        else nodes.set(frameId, node);
         frameSession.set(frameId, sessionId);
-        for (const child of node.childFrames ?? []) visit(child, sessionId);
+        publish?.(frameId);
+        for (const child of node.childFrames ?? [])
+          visit(child, sessionId, publish);
       };
       visit(frameTree, pageSessionId);
+      // Repeated IDs use the first DFS node but the last document session.
       const findNode = (node: any, frameId: string): any => {
         if (node?.frame?.id === frameId) return node;
         for (const child of node.childFrames ?? []) {
@@ -3100,14 +3113,16 @@ export class LinuxHost {
       const records: FrameRecord[] = [];
       const knownParents = new Set<string>(frameSession.keys());
       const byTargetId = new Map<string, string>();
-      const seen = new Set<string>();
       if (oopifEnabled) {
         const { targetInfos = [] } = targetsResult;
         const pageInfo = this.targets.get(pageTargetId);
         const context = pageInfo?.browserContextId;
         const chromeId =
           this.targetChrome.get(pageTargetId) ?? this.currentChromeId;
-        const candidates = new Map<string, any>();
+        const candidates = new Map<
+          string,
+          { info: any; parentFrameId: string }
+        >();
         for (const info of targetInfos) {
           if (this.isQuarantinedTargetInfo(info)) continue;
           if (info?.type !== "iframe") continue;
@@ -3150,35 +3165,84 @@ export class LinuxHost {
             return undefined;
           }
         };
-        // Grow the owned frontier from the Page tree, splicing each OOPIF's
-        // own frame tree under its parent so nested frames stay discoverable.
-        let grew = true;
-        while (grew) {
-          grew = false;
-          for (const [targetId, candidate] of candidates) {
-            if (seen.has(targetId)) continue;
-            if (!knownParents.has(candidate.parentFrameId)) continue;
-            seen.add(targetId);
-            const record = await attach(candidate.info);
-            if (!record) continue;
-            const parentFrameId =
-              byTargetId.get(record.parentFrameId) ?? record.parentFrameId;
-            if (!frameSession.has(record.frameId)) {
-              const parentNode = findNode(frameTree, parentFrameId);
-              if (parentNode) {
-                parentNode.childFrames ??= [];
-                parentNode.childFrames.push(record.tree);
-                visit(record.tree, record.sessionId);
-                for (const frameId of frameSession.keys())
-                  knownParents.add(frameId);
-              }
+        const ordered = Array.from(candidates.values());
+        const pending = new Map<string, number[]>();
+        const ready: number[] = [];
+        const n = ordered.length;
+        let ordinal = 0,
+          sweep = 0;
+
+        // The old scan resumed at the next ordinal. Earlier siblings must wait
+        // a sweep; later ones compete directly with already-ready siblings.
+        const publish = (id: string) => {
+          knownParents.add(id);
+          const bucket = pending.get(id);
+          if (!bucket) return;
+          pending.delete(id);
+          for (const index of bucket) {
+            const rank = sweep + index + (index < ordinal ? n : 0);
+            let k = ready.length;
+            while (k > 0) {
+              const parent = (k - 1) >>> 1;
+              if (ready[parent] < rank) break;
+              ready[k] = ready[parent];
+              k = parent;
             }
-            records.push(record);
-            byTargetId.set(record.targetId, record.frameId);
-            knownParents.add(record.frameId);
-            knownParents.add(record.targetId);
-            grew = true;
+            ready[k] = rank;
           }
+        };
+        const nextRank = () => {
+          const rank = ready[0];
+          const last = ready.pop()!;
+          if (ready.length) {
+            let k = 0;
+            while (2 * k + 1 < ready.length) {
+              let child = 2 * k + 1;
+              if (child + 1 < ready.length && ready[child + 1] < ready[child])
+                child++;
+              if (ready[child] >= last) break;
+              ready[k] = ready[child];
+              k = child;
+            }
+            ready[k] = last;
+          }
+          return rank;
+        };
+
+        let scanned = 0;
+        while (scanned < n || ready.length) {
+          if (scanned < n) {
+            ordinal = scanned++;
+            const parentId = ordered[ordinal].parentFrameId;
+            if (!knownParents.has(parentId)) {
+              const bucket = pending.get(parentId);
+              if (bucket) bucket.push(ordinal);
+              else pending.set(parentId, [ordinal]);
+              continue;
+            }
+          } else {
+            const rank = nextRank();
+            ordinal = rank % n;
+            sweep = rank - ordinal;
+          }
+          const record = await attach(ordered[ordinal].info);
+          if (!record) continue;
+          const parentFrameId =
+            byTargetId.get(record.parentFrameId) ?? record.parentFrameId;
+          if (!frameSession.has(record.frameId)) {
+            const parentNode =
+              !malformedTree && nodes.has(parentFrameId)
+                ? nodes.get(parentFrameId)
+                : findNode(frameTree, parentFrameId);
+            if (parentNode) {
+              parentNode.childFrames ??= [];
+              parentNode.childFrames.push(record.tree);
+              visit(record.tree, record.sessionId, publish);
+            } else publish(record.frameId);
+          }
+          records.push(record);
+          byTargetId.set(record.targetId, record.frameId);
+          publish(record.targetId);
         }
       }
 
