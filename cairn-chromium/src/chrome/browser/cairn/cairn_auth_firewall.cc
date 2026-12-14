@@ -822,7 +822,7 @@ std::string NormalizeHttpPath(std::string_view raw_path) {
     if (end == std::string::npos) {
       end = decoded.size();
     }
-    std::string_view seg(decoded.data() + pos, end - pos);
+    std::string_view seg = std::string_view(decoded).substr(pos, end - pos);
     if (seg == ".") {
       // Skip current-directory segment.
     } else if (seg == "..") {
