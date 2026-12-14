@@ -302,11 +302,32 @@ export class McpRuntime {
     }
   }
 
+  private async detachBorrowedBrowser(): Promise<boolean> {
+    const handle = this.hostClient;
+    this.hostClient = undefined;
+    this.space = undefined;
+    this.pageLabel = undefined;
+    this.lastOrigin = undefined;
+    this.ready = false;
+    this.forkedPages.clear();
+    this.spaceEnginePreferences.clear();
+    try {
+      await handle.close();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async dispose(): Promise<void> {
+    if (this.hostClient?.ownedProcess === false) {
+      await this.detachBorrowedBrowser();
+      return;
+    }
     await this.cleanupForkedPages();
     this.spaceEnginePreferences.clear();
     try {
-      this.hostClient?.close?.();
+      await this.hostClient?.close?.();
     } catch {}
     try {
       await closeLinuxClient();
@@ -555,6 +576,13 @@ export class McpRuntime {
       });
     }
     if (action === "close") {
+      if (this.hostClient?.ownedProcess === false) {
+        const detached = await this.detachBorrowedBrowser();
+        return {
+          ...text({ stopped: false, detached }),
+          ...(!detached ? { isError: true } : {}),
+        };
+      }
       await this.cleanupForkedPages();
       this.spaceEnginePreferences.clear();
       await stopLinuxHost();
@@ -697,14 +725,18 @@ export class McpRuntime {
         });
       }
       const locator = args.space ?? args.name ?? task.spaceId;
-      const approving = action === "claim" ? claimTaskSpace : takeOverTaskSpace;
+      const transition =
+        action === "claim" ? claimTaskSpace : takeOverTaskSpace;
       try {
         const next = await settleWithin(
-          approving(locator),
+          transition(locator),
           APPROVAL_TIMEOUT_MS,
         );
         await this.useSpace(next.spaceId);
-        return text({ approved: true, space: next.spaceId });
+        return text({
+          ...(action === "claim" ? { claimed: true } : { takenOver: true }),
+          space: next.spaceId,
+        });
       } catch (error: any) {
         if (error?.code === "EGO_MCP_NEEDS_CONFIRM" || error?.needsConfirm) {
           error.needsConfirm = `用户未批准 ${action}`;
@@ -1171,10 +1203,20 @@ export class McpRuntime {
           "this Page does not support smartFill",
         );
       let submit: boolean | string | undefined;
-      if (typeof args.submit === "boolean" || typeof args.submit === "string") {
+      if (typeof args.submit === "boolean") {
         submit = args.submit;
-      } else if (args.submit && typeof args.submit === "object") {
-        submit = String((args.submit as Record<string, unknown>).target ?? "");
+      } else if (args.submit !== undefined) {
+        const target =
+          args.submit && typeof args.submit === "object"
+            ? (args.submit as Record<string, unknown>).target
+            : args.submit;
+        if (typeof target !== "string" || !target.trim()) {
+          return failure(
+            "EGO_INVALID_ARGUMENT",
+            "smartData submit target must be a boolean or non-empty selector",
+          );
+        }
+        submit = target.trim();
       }
       const result = await page.smartFill({
         data: args.smartData,
@@ -1190,6 +1232,19 @@ export class McpRuntime {
       };
     }
     const fields = Array.isArray(args.fields) ? args.fields : [];
+    let submitTarget: string | undefined;
+    if (args.submit !== undefined && args.submit !== false) {
+      const target =
+        args.submit && typeof args.submit === "object"
+          ? (args.submit as Record<string, unknown>).target
+          : args.submit;
+      if (typeof target !== "string" || !target.trim())
+        return failure(
+          "EGO_INVALID_ARGUMENT",
+          "explicit fields require a non-empty submit selector",
+        );
+      submitTarget = target.trim();
+    }
     let completed = 0;
     try {
       for (const raw of fields) {
@@ -1199,20 +1254,17 @@ export class McpRuntime {
         else await page.fill(String(field.target), String(field.value ?? ""));
         completed += 1;
       }
-      if (args.submit && typeof args.submit === "object") {
-        const submit = args.submit as Record<string, unknown>;
-        await page.click(String(submit.target));
-      }
     } catch (error) {
       return {
         text: `已完成 ${completed}/${fields.length}\n${asErrorMessage(error)}`,
         isError: true,
       };
     }
+    if (submitTarget) await page.click(submitTarget, { action: "submit" });
     return text({
       completed,
       total: fields.length,
-      submitted: Boolean(args.submit),
+      submitted: submitTarget !== undefined,
     });
   }
 
