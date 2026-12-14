@@ -118,23 +118,85 @@ fail() {
   exit 1
 }
 
+# Resolve the existing prefix before mkdir, so even a not-yet-created
+# ~/Applications reached through an alias is protected in both modes.
+guard_clean_destination() {
+  local dest="$DEST_DIR" home root suffix="" leaf
+  [[ -n "${HOME:-}" && ! -L "$dest" ]] || fail "unsafe --clean destination"
+  home="$(CDPATH= cd -P "$HOME" && pwd -P)" || fail "cannot resolve HOME"
+  [[ "$dest" == /* ]] || dest="$(pwd -P)/$dest"
+  while [[ ! -d "$dest" ]]; do
+    [[ ! -e "$dest" && ! -L "$dest" ]] || fail "unsafe --clean path"
+    leaf="${dest##*/}"
+    [[ "$leaf" != .. ]] || fail "ambiguous --clean path"
+    if [[ -n "$leaf" && "$leaf" != . ]]; then
+      suffix="/$leaf$suffix"
+    fi
+    dest="${dest%/*}"
+    dest="${dest:-/}"
+  done
+  dest="$(CDPATH= cd -P "$dest" && pwd -P)" || fail "cannot resolve --clean path"
+  dest="${dest%/}$suffix"
+  dest="${dest:-/}"
+  for root in / /Applications /System/Applications /usr /usr/local /opt "$home" "$home/Applications"; do
+    if [[ "$dest" == "$root" || "$dest" -ef "$root" ]]; then
+      fail "refusing to clean shared directory: $dest"
+    fi
+  done
+}
+
+if [[ $CLEAN_DEST == 1 ]]; then
+  guard_clean_destination
+fi
+
 report_size() {
-  local total_bytes total_human
-  if ! total_bytes="$(du -s --bytes "$DEST_DIR" 2>/dev/null | cut -f1)"; then
-    total_bytes=$(( $(du -sk "$DEST_DIR" | cut -f1) * 1024 ))
+  local target="$1" total_bytes total_human
+  if ! total_bytes="$(du -s --bytes "$target" 2>/dev/null | cut -f1)"; then
+    total_bytes=$(( $(du -sk "$target" | cut -f1) * 1024 ))
   fi
-  total_human="$(du -sh "$DEST_DIR" | cut -f1)"
-  echo "Staged Cairn Chromium runtime bundle at $DEST_DIR ($total_human, $total_bytes bytes)"
+  total_human="$(du -sh "$target" | cut -f1)"
+  echo "Staged Cairn Chromium runtime bundle at $target ($total_human, $total_bytes bytes)"
 }
 
 update_app_plist() {
   python3 - "$1" "$BRAND_AS_CAIRN" "$ICON" <<'PYTHON'
 import os
 import plistlib
+import re
 import stat
 import sys
 import tempfile
 from pathlib import Path
+
+def brand_value(key, value):
+    # The version string's localized copyright follows the first product name.
+    if key == "CFBundleGetInfoString":
+        return re.sub(r"^Chromium\b", "Cairn", value)
+    if (key in ("CFBundleDisplayName", "CFBundleName", "Chromium Shortcut") or
+            key.endswith("UsageDescription")):
+        return value.replace("Chromium", "Cairn")
+    return value
+
+
+def brand_strings(path):
+    raw = path.read_bytes()
+    if raw.startswith((b"bplist00", b"<?xml", b"<plist")):
+        fmt = plistlib.FMT_BINARY if raw.startswith(b"bplist00") else plistlib.FMT_XML
+        values = plistlib.loads(raw)
+        updated = {key: brand_value(key, value) for key, value in values.items()}
+        path.write_bytes(plistlib.dumps(updated, fmt=fmt))
+        return
+
+    # Chromium bundles use OpenStep .strings. Preserve encoding, lookup keys,
+    # comments and escaped quotes; only rewrite selected display values.
+    codec = ("utf-16-le" if raw.startswith(b"\xff\xfe") else
+             "utf-16-be" if raw.startswith(b"\xfe\xff") else "utf-8")
+    pair = re.compile(r'(?m)^([\ufeff \t]*("[^"]+"|\w+)\s*=\s*")((?:[^"\\]|\\.)*)("\s*;)')
+    def replace(match):
+        prefix, key, value, tail = match.groups()
+        return prefix + brand_value(key.strip('"'), value) + tail
+    path.write_bytes(pair.sub(replace, raw.decode(codec)).encode(codec))
+
 
 path = Path(sys.argv[1])
 raw = path.read_bytes()
@@ -142,6 +204,15 @@ data = plistlib.loads(raw)
 if sys.argv[2] == "1":
     data.update(CFBundleDisplayName="Cairn", CFBundleName="Cairn",
                 CFBundleIdentifier="com.cairn.browser")
+    data.pop("LSHasLocalizedDisplayName", None)
+    if sys.argv[3]:
+        data.pop("CFBundleIconName", None)
+    for locale in (path.parent / "Resources").glob("*.lproj"):
+        strings = locale / "InfoPlist.strings"
+        if locale.is_symlink() or strings.is_symlink():
+            sys.exit("unsafe localized strings symlink")
+        if strings.is_file():
+            brand_strings(strings)
 if sys.argv[3]:
     data["CFBundleIconFile"] = "cairn.icns"
 fmt = plistlib.FMT_BINARY if raw.startswith(b"bplist00") else plistlib.FMT_XML
@@ -169,7 +240,7 @@ stage_app() {
     [[ ! -L "$contents/Info.plist" ]] || fail "unsafe Info.plist symlink"
     command -v python3 >/dev/null || fail "python3 not found"
   fi
-  if [[ -n "$ASSETS_DIR" || -n "$ICON" ]]; then
+  if [[ $BRAND_AS_CAIRN == 1 || -n "$ASSETS_DIR" || -n "$ICON" ]]; then
     [[ ! -L "$contents/Resources" ]] || fail "unsafe Resources symlink"
   fi
   [[ ! -L "$app" && ! -L "$contents" && -f "$contents/Info.plist" &&
@@ -186,7 +257,7 @@ stage_app() {
 
   [[ ! -L "$DEST_DIR" ]] || fail "unsafe app destination symlink"
   mkdir -p "$DEST_DIR"
-  dest="$(CDPATH= cd "$DEST_DIR" && pwd -P)"
+  dest="$(CDPATH= cd -P "$DEST_DIR" && pwd -P)"
   [[ "$dest" != / && "$dest" != "$HOME" ]] || fail "unsafe app destination"
   for input in "$app" "$ASSETS_DIR"; do
     [[ -n "$input" ]] || continue
@@ -211,6 +282,10 @@ stage_app() {
     mkdir -p "$resources"
     rm -f "$resources/cairn.icns"
     cp -L "$ICON" "$resources/cairn.icns"
+    if [[ $BRAND_AS_CAIRN == 1 ]]; then
+      rm -f "$resources/Assets.car" "$resources/app.icns"
+      cp "$resources/cairn.icns" "$resources/app.icns"
+    fi
   fi
   if [[ $BRAND_AS_CAIRN == 1 || -n "$ICON" ]]; then
     update_app_plist "$app/Contents/Info.plist"
@@ -237,7 +312,7 @@ stage_app() {
   fi
   rm -rf "$stage"
   trap - EXIT
-  report_size
+  report_size "$dest/$staged_name.app"
 }
 
 for name in Cairn Chromium; do
@@ -347,4 +422,4 @@ if [[ ! -x "${DEST_DIR}/chrome" ]]; then
   exit 1
 fi
 
-report_size
+report_size "$DEST_DIR"
