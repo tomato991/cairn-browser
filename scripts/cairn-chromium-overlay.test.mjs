@@ -97,14 +97,17 @@ test("0007 replaces only product art and localized infobar branding", (t) => {
     "components/omnibox/browser/vector_icons/chrome_product.icon",
     "components/omnibox/browser/vector_icons/product_chrome_refresh_old.icon",
     "chrome/browser/ui/startup/default_browser_prompt/default_browser_infobar_delegate.cc",
+    "chrome/browser/ui/infobars/browser_infobar_registry.cc",
+    "chrome/browser/ui/startup/default_browser_prompt/default_browser_infobar_manager.cc",
   ];
+  const lineCounts = [0, 0, 0, 0, 95, 656, 312];
   const chromiumSource = process.env.CAIRN_CHROMIUM_159_SOURCE;
   const originals = new Map();
   assert.deepEqual([...input.matchAll(/^--- a\/(.+)$/gm)].map((m) => m[1]), paths);
   for (const [i, path] of paths.entries()) {
     const section = input.split("diff --git ")[i + 1];
     // Offline: full icon preimages and exact C++ hunk ranges at upstream offsets.
-    const lines = Array(i === 4 ? 95 : 0).fill("");
+    const lines = Array(lineCounts[i]).fill("");
     for (const [, start, hunk] of section.matchAll(/^@@ -(\d+),\d+ \+[^@]+@@\n((?:(?:^[ +-].*|^)\n)+)/gm)) {
       let line = Number(start) - 1;
       for (const entry of hunk.slice(0, -1).split("\n")) {
@@ -158,6 +161,10 @@ test("0007 replaces only product art and localized infobar branding", (t) => {
   const message = delegate.match(/GetMessageText\(\) const \{[^}]+\}/)?.[0] ?? "";
   assert.match(message, /IDS_DEFAULT_BROWSER_PIN_INFOBAR_TEXT[\s\S]+IDS_DEFAULT_BROWSER_INFOBAR_TEXT/);
   assert.match(message, /base::ReplaceSubstringsAfterOffset\(&text, 0, u"Chromium", u"Cairn"\);/);
+  const registry = readFileSync(join(cwd, paths[5]), "utf8");
+  assert.match(registry, /base::ReplaceSubstringsAfterOffset\(&default_browser_text, 0, u"Chromium",\s+u"Cairn"\);/);
+  const manager = readFileSync(join(cwd, paths[6]), "utf8");
+  assert.match(manager, /IDS_DEFAULT_BROWSER_PIN_INFOBAR_TEXT[\s\S]+base::ReplaceSubstringsAfterOffset\(&text, 0, u"Chromium", u"Cairn"\);/);
   patch("-R", "--dry-run");
   patch("-R");
   for (const [path, original] of originals) {

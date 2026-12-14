@@ -311,3 +311,62 @@ diff --git a/chrome/browser/ui/startup/default_browser_prompt/default_browser_in
  int DefaultBrowserInfoBarDelegate::GetButtons() const {
    return BUTTON_OK;
  }
+diff --git a/chrome/browser/ui/infobars/browser_infobar_registry.cc b/chrome/browser/ui/infobars/browser_infobar_registry.cc
+--- a/chrome/browser/ui/infobars/browser_infobar_registry.cc
++++ b/chrome/browser/ui/infobars/browser_infobar_registry.cc
+@@ -8,8 +8,9 @@
+
+ #include "base/check.h"
+ #include "base/functional/bind.h"
+ #include "base/location.h"
++#include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/task/sequenced_task_runner.h"
+ #include "build/branding_buildflags.h"
+ #include "build/buildflag.h"
+@@ -383,13 +384,16 @@
+
+ #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
+   if (IsInfoBarMigrated(InfoBarDelegate::DEFAULT_BROWSER_INFOBAR_DELEGATE)) {
++    std::u16string default_browser_text =
++        l10n_util::GetStringUTF16(IDS_DEFAULT_BROWSER_INFOBAR_TEXT);
++    base::ReplaceSubstringsAfterOffset(&default_browser_text, 0, u"Chromium",
++                                       u"Cairn");
+     auto spec =
+         InfoBarSpec::Builder(InfoBarDelegate::DEFAULT_BROWSER_INFOBAR_DELEGATE)
+             // The pin-to-taskbar variant of the text and the result callback
+             // come in per show via InfoBarShowParams.
+-            .SetMessageText(
+-                l10n_util::GetStringUTF16(IDS_DEFAULT_BROWSER_INFOBAR_TEXT))
++            .SetMessageText(default_browser_text)
+             .SetIcon(vector_icons::kProductRefreshIcon)
+             .SetDarkModeIcon(features::IsRoundedIconsEnabled()
+                                  ? omnibox::kChromeProductIcon
+                                  : omnibox::kProductChromeRefreshOldIcon)
+diff --git a/chrome/browser/ui/startup/default_browser_prompt/default_browser_infobar_manager.cc b/chrome/browser/ui/startup/default_browser_prompt/default_browser_infobar_manager.cc
+--- a/chrome/browser/ui/startup/default_browser_prompt/default_browser_infobar_manager.cc
++++ b/chrome/browser/ui/startup/default_browser_prompt/default_browser_infobar_manager.cc
+@@ -11,8 +11,9 @@
+ #include "base/metrics/histogram_functions.h"
+ #include "base/metrics/histogram_macros.h"
+ #include "base/metrics/user_metrics.h"
+ #include "base/metrics/user_metrics_action.h"
++#include "base/strings/string_util.h"
+ #include "base/task/sequenced_task_runner.h"
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/default_browser/default_browser_controller.h"
+ #include "chrome/browser/default_browser/default_browser_manager.h"
+@@ -71,10 +72,12 @@
+         infobars::BrowserInfoBarManager::From(g_browser_process);
+     if (browser_infobar_manager) {
+       infobars::InfoBarShowParams params;
+       if (can_pin_to_taskbar) {
+-        params.message_text =
++        std::u16string text =
+             l10n_util::GetStringUTF16(IDS_DEFAULT_BROWSER_PIN_INFOBAR_TEXT);
++        base::ReplaceSubstringsAfterOffset(&text, 0, u"Chromium", u"Cairn");
++        params.message_text = std::move(text);
+       }
+       params.result_callback =
+           base::BindRepeating(&DefaultBrowserInfoBarManager::OnInfoBarResult,
+                               base::Unretained(this));
