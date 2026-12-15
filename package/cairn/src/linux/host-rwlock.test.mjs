@@ -21,6 +21,7 @@ test("host retains its public bindings and re-exports the policy functions", asy
       "LinuxHost",
       "SpaceScheduler",
       "isBundledHomeUrl",
+      "openHostChrome",
       "runLinuxHost",
       "shouldAutoRecoverChrome",
     ].sort(),
