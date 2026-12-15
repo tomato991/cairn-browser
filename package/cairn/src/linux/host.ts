@@ -66,6 +66,7 @@ import {
   openChromeAppWindow,
   resolveDockCdpSocketCandidates,
   resolveShellEngine,
+  usesDarwinCanonicalProfile,
   type ChromeInstance,
   type DockCairnInstance,
 } from "./launcher.js";
@@ -7790,19 +7791,25 @@ function diffOptionsKey(options: any): string {
 export async function openHostChrome(
   directory: string,
   env = process.env,
-  { attach = attachDockCairn, launch = launchChrome } = {},
+  {
+    attach = attachDockCairn,
+    launch = launchChrome,
+    platform = process.platform,
+  } = {},
 ): Promise<HostChrome> {
-  if (env.CAIRN_DOCK_ATTACH === "1") return attach({ env });
-  if (env.CAIRN_DOCK_ATTACH === "auto") {
+  const mode = env.CAIRN_DOCK_ATTACH?.trim();
+  if (mode === "0") return launch(directory, env);
+  if (mode === "1") return attach({ env, platform });
+  if (mode === "auto" || (!mode && usesDarwinCanonicalProfile(env, platform))) {
     const explicit = env.CAIRN_CDP_SOCKET?.trim();
-    const candidates = resolveDockCdpSocketCandidates(env);
+    const candidates = resolveDockCdpSocketCandidates(env, platform);
     if (
       (explicit && !candidates.includes(explicit)) ||
       (explicit ? [explicit] : candidates).some(
         (path) => lstatSync(path, { throwIfNoEntry: false }) !== undefined,
       )
     )
-      return attach({ env });
+      return attach({ env, platform });
   }
   return launch(directory, env);
 }
