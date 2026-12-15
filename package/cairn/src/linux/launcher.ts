@@ -1516,6 +1516,31 @@ export function resolveHeadless(
   );
 }
 
+export function resolveDarwinCanonicalProfileDir(home = homedir()): string {
+  return join(home, "Library", "Application Support", "Cairn", "Chromium");
+}
+
+export function usesDarwinCanonicalProfile(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
+  headless = resolveHeadless(env, platform),
+): boolean {
+  const explicitChromium =
+    env.CAIRN_BACKEND?.trim().toLowerCase() === "chromium";
+  return (
+    platform === "darwin" &&
+    !headless &&
+    env.EGO_CHROME_EPHEMERAL !== "1" &&
+    !env.CAIRN_PROFILE_DIR?.trim() &&
+    !env.EGO_LINUX_STATE_DIR &&
+    !env.CAIRN_LINUX_STATE_DIR &&
+    (explicitChromium ||
+      (env.CAIRN_SHELL?.trim().toLowerCase() !== "native" &&
+        !env.CAIRN_SHELL_BIN?.trim())) &&
+    resolveCdpBackend(env, { platform }) === "chromium"
+  );
+}
+
 /** Per-channel default profile directory name to prevent cross-channel profile clashes. */
 export function defaultProfileDirName(
   headless: boolean,
@@ -1712,7 +1737,7 @@ export async function clearStaleSingleton(profile: string): Promise<boolean> {
   return true;
 }
 
-async function prepareChromeProfile(
+export async function prepareChromeProfile(
   directory: string,
   executable: string,
   headless: boolean,
@@ -1720,7 +1745,32 @@ async function prepareChromeProfile(
   versionText: string | null,
   explicitProfileDir: string | undefined,
   env: NodeJS.ProcessEnv,
+  {
+    platform = process.platform,
+    home = homedir(),
+  }: {
+    platform?: NodeJS.Platform;
+    home?: string;
+  } = {},
 ): Promise<string> {
+  explicitProfileDir ||= env.CAIRN_PROFILE_DIR?.trim();
+  if (
+    !explicitProfileDir &&
+    !ephemeral &&
+    usesDarwinCanonicalProfile(env, platform, headless)
+  ) {
+    const canonical = resolveDarwinCanonicalProfileDir(home);
+    // Shared with Dock: never rotate, clear singleton files or rewrite prefs.
+    const lastMajor = await readLastVersionMajor(canonical);
+    const current = parseChromeVersion(versionText ?? "", /(\d+(?:\.\d+)+)/);
+    if (lastMajor !== null && (!current || current.major! < lastMajor)) {
+      throw new Error(
+        "Cannot safely open the canonical Cairn profile with this Chromium version",
+      );
+    }
+    await mkdir(canonical, { recursive: true, mode: 0o700 });
+    return canonical;
+  }
   let profile: string;
   if (explicitProfileDir) {
     profile = explicitProfileDir;
@@ -1890,7 +1940,9 @@ export async function launchChrome(
         headless,
         engine: options.engine,
       });
-  const ephemeral = !options.profileDir && env.EGO_CHROME_EPHEMERAL === "1";
+  const explicitProfileDir =
+    options.profileDir || env.CAIRN_PROFILE_DIR?.trim();
+  const ephemeral = !explicitProfileDir && env.EGO_CHROME_EPHEMERAL === "1";
   const proxyPromise = detectLocalProxy(env, { cacheDir: directory });
 
   if (shellMode === "native") {
@@ -1903,8 +1955,8 @@ export async function launchChrome(
     const shellSockPath = join(directory, "shell-ctl.sock");
     let profile: string;
     const prepPromise = (async () => {
-      if (options.profileDir) {
-        profile = options.profileDir;
+      if (explicitProfileDir) {
+        profile = explicitProfileDir;
         await mkdir(profile, { recursive: true, mode: 0o700 });
         await clearStaleSingleton(profile);
       } else if (ephemeral) {
@@ -1989,7 +2041,7 @@ export async function launchChrome(
       headless,
       ephemeral,
       versionText,
-      options.profileDir,
+      explicitProfileDir,
       env,
     );
     const cdpSocketPath = resolveCdpSocketPath(directory, env, options.id);
@@ -2052,7 +2104,7 @@ export async function launchChrome(
     headless,
     ephemeral,
     versionText,
-    options.profileDir,
+    explicitProfileDir,
     env,
   );
   const chromeEnv = chromeSpawnEnv(env);
