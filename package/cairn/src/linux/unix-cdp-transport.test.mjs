@@ -911,6 +911,7 @@ describe("darwin native Chromium discovery", () => {
       CFBundleName: "Cairn",
       CFBundleIdentifier: "com.cairn.browser",
       CFBundleIconFile: "cairn.icns",
+      CrProductDirName: "Cairn/Chromium",
     });
     assert.deepEqual(await readFile(plist), source);
 

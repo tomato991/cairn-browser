@@ -110,6 +110,34 @@ test("Linux retains ELF allowlist, strip, locales and clean", (t) => {
   assert.notEqual(run().status, 0);
 });
 
+test("unbranded staging does not set the canonical profile key", (t) => {
+  const { root, mac, dest, put, run } = fixture(t);
+  const src = mac();
+  const input = join(src, "Info.plist");
+  const output = join(dest, "Chromium.app/Contents/Info.plist");
+  const icon = join(root, "custom.icns");
+  put(icon);
+  for (const product of [undefined, "Existing/Directory"]) {
+    const body = product
+      ? "<key>CrProductDirName</key><string>" + product + "</string>"
+      : "";
+    const plist = "<plist version='1.0'><dict>" + body + "</dict></plist>";
+    put(input, plist);
+    let result = run();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(output, "utf8"), plist);
+    result = run("--icon", icon);
+    assert.equal(result.status, 0, result.stderr);
+    const staged = readFileSync(output, "utf8");
+    if (product)
+      assert.match(
+        staged,
+        /<key>CrProductDirName<\/key>\s*<string>Existing\/Directory<\/string>/,
+      );
+    else assert.doesNotMatch(staged, /CrProductDirName/);
+  }
+});
+
 test("auto-detected app keeps framework symlinks and embeds assets", (t) => {
   const { mac, dest, assets, run } = fixture(t);
   mac();
@@ -261,6 +289,7 @@ test("macOS branding removes catalog precedence and preserves localized credits 
     "<plist version='1.0'><dict>" +
       "<key>CFBundleExecutable</key><string>Chromium</string>" +
       "<key>CFBundleIconName</key><string>AppIcon</string>" +
+      "<key>CrProductDirName</key><string>Chromium</string>" +
       "<key>LSHasLocalizedDisplayName</key><integer>1</integer>" +
       "</dict></plist>",
   );
@@ -301,6 +330,7 @@ test("macOS branding removes catalog precedence and preserves localized credits 
   put(
     join(root, "codesign"),
     '#!/bin/sh\nfor app; do :; done\ncd "$app/Contents/Resources" || exit 1\n' +
+      "grep -A1 '<key>CrProductDirName</key>' ../Info.plist | grep -q '<string>Cairn/Chromium</string>' || exit 1\n" +
       'test ! -e Assets.car && cmp app.icns "$TEST_ROOT/original.icns" && cmp app.icns cairn.icns && grep -q "Cairn Shortcut" en.lproj/InfoPlist.strings\n',
     0o755,
   );
@@ -318,6 +348,10 @@ test("macOS branding removes catalog precedence and preserves localized credits 
   const plist = readFileSync(join(app, "Info.plist"), "utf8");
   assert.doesNotMatch(plist, /CFBundleIconName|LSHasLocalizedDisplayName/);
   assert.match(plist, /CFBundleIconFile<\/key>\s*<string>cairn\.icns</);
+  assert.match(
+    plist,
+    /<key>CrProductDirName<\/key>\s*<string>Cairn\/Chromium<\/string>/,
+  );
   assert.match(plist, /CFBundleExecutable<\/key>\s*<string>Chromium</);
   assert.ok(existsSync(join(app, "MacOS/Chromium")));
   assert.ok(
