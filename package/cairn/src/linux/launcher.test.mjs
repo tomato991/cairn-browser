@@ -2226,3 +2226,137 @@ test("validateUnixSocketSecurity respects platform path cap and rejects non-stic
     /Invalid Dock Cairn/i,
   );
 });
+
+test("Darwin canonical profile is isolated by backend, lifetime and overrides", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "cairn-profile-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const home = join(root, "home");
+  const state = join(root, "runtime");
+  await mkdir(state);
+  const executable = join(root, "chromium");
+  const env = { CAIRN_BACKEND: "chromium" };
+  const canonical = join(
+    home,
+    "Library",
+    "Application Support",
+    "Cairn",
+    "Chromium",
+  );
+  assert.equal(launcher.resolveDarwinCanonicalProfileDir(home), canonical);
+  const prepare = (options = {}) =>
+    launcher.prepareChromeProfile(
+      state,
+      executable,
+      options.headless ?? false,
+      options.ephemeral ?? false,
+      "Chromium 159.0.0.0",
+      options.explicit,
+      { ...env, ...options.env },
+      { platform: options.platform ?? "darwin", home },
+    );
+  assert.equal(await prepare(), canonical);
+  const preference = join(canonical, "Default", "Preferences");
+  const singleton = join(canonical, "SingletonLock");
+  await mkdir(dirname(preference));
+  await writeFile(preference, '{"preserve":true}');
+  await symlink("dock-999999999", singleton);
+  const sentinel = await lstat(singleton);
+  assert.equal(await prepare({ env: { CAIRN_DECLUTTER: "1" } }), canonical);
+  assert.equal(await readFile(preference, "utf8"), '{"preserve":true}');
+  assert.equal((await lstat(singleton)).ino, sentinel.ino);
+  const lastVersion = join(canonical, "Last Version");
+  await writeFile(lastVersion, "160.0.0.0");
+  await assert.rejects(
+    prepare(),
+    /Cannot safely open the canonical Cairn profile/,
+  );
+  assert.equal(await readFile(lastVersion, "utf8"), "160.0.0.0");
+  assert.equal((await lstat(singleton)).ino, sentinel.ino);
+
+  for (const options of [
+    { platform: "linux" },
+    { headless: true },
+    { env: { EGO_LINUX_STATE_DIR: "isolated" } },
+    { env: { CAIRN_LINUX_STATE_DIR: "isolated" } },
+    { env: { CAIRN_BACKEND: "electron" } },
+  ]) {
+    const dirname = launcher.defaultProfileDirName(
+      options.headless ?? false,
+      executable,
+      "Chromium 159",
+      "chrome",
+    );
+    assert.equal(await prepare(options), join(state, dirname));
+  }
+  const ephemeral = await prepare({ ephemeral: true });
+  assert.equal(dirname(ephemeral), state);
+  assert.match(ephemeral.slice(state.length + 1), /^profile-[A-Za-z0-9]+$/);
+  const explicit = join(root, "explicit");
+  const envProfile = join(root, "profile-env");
+  const withEnv = { CAIRN_PROFILE_DIR: ` ${envProfile} ` };
+  assert.equal(await prepare({ explicit, env: withEnv }), explicit);
+  assert.equal(await prepare({ env: withEnv }), envProfile);
+});
+
+test("Darwin default Dock selection honors opt-outs and never falls back on rejection", async (t) => {
+  const { openHostChrome } = await import("../../dist/src/linux/host.js");
+  const root = await mkdtemp(join(tmpdir(), "cairn-dock-mode-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  // Fixture only marks a candidate as present; injected attach owns validation.
+  const path = join(root, "cairn-cdp.sock");
+  await writeFile(path, "");
+  const env = { CAIRN_BACKEND: "chromium", CAIRN_CDP_SOCKET: path };
+  const failures = [];
+  const attach = async ({ platform }) => `attached:${platform}`;
+  const launch = async () => "launched";
+  const open = (overrides = {}, platform = "darwin", extra = {}) =>
+    openHostChrome(
+      root,
+      { ...env, ...overrides },
+      { attach, launch, platform, ...extra },
+    );
+
+  for (const value of [undefined, "", " "]) {
+    assert.equal(await open({ CAIRN_DOCK_ATTACH: value }), "attached:darwin");
+  }
+  for (const [overrides, platform] of [
+    [{ CAIRN_DOCK_ATTACH: "0" }, "darwin"],
+    [{ CAIRN_HEADLESS: "1" }, "darwin"],
+    [{ EGO_LINUX_HEADLESS: "1" }, "darwin"],
+    [{ EGO_CHROME_EPHEMERAL: "1" }, "darwin"],
+    [{ EGO_LINUX_STATE_DIR: root }, "darwin"],
+    [{ CAIRN_LINUX_STATE_DIR: root }, "darwin"],
+    [{ CAIRN_PROFILE_DIR: root }, "darwin"],
+    [{ CAIRN_BACKEND: "electron" }, "darwin"],
+    [{ CAIRN_BACKEND: "", CAIRN_SHELL: "native" }, "darwin"],
+    [{}, "linux"],
+  ]) {
+    assert.equal(await open(overrides, platform), "launched");
+  }
+  assert.equal(
+    await open({ CAIRN_CDP_SOCKET: join(root, "missing") }),
+    "launched",
+  );
+  assert.equal(
+    await open({ CAIRN_DOCK_ATTACH: "auto" }, "linux"),
+    "attached:linux",
+  );
+  assert.equal(
+    await open({ CAIRN_DOCK_ATTACH: "1", CAIRN_HEADLESS: "1" }),
+    "attached:darwin",
+  );
+  for (const mode of [undefined, "auto", "1"]) {
+    await assert.rejects(
+      open({ CAIRN_DOCK_ATTACH: mode }, "darwin", {
+        attach: async () => {
+          throw new Error("unsafe Dock endpoint");
+        },
+        launch: async () => {
+          failures.push(mode);
+        },
+      }),
+      /unsafe Dock endpoint/,
+    );
+  }
+  assert.deepEqual(failures, []);
+});
