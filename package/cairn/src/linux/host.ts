@@ -28,6 +28,7 @@ import {
   accessSync,
   constants,
   existsSync,
+  lstatSync,
   readFileSync,
   realpathSync,
   statSync,
@@ -56,14 +57,17 @@ import {
   type ThemeMode,
 } from "./theme.js";
 import {
+  attachDockCairn,
   classifyChromeBinary,
   clearStaleSingleton,
   isSafeWindowUrl,
   launchChrome,
   openChromeAppSocket,
   openChromeAppWindow,
+  resolveDockCdpSocketCandidates,
   resolveShellEngine,
   type ChromeInstance,
+  type DockCairnInstance,
 } from "./launcher.js";
 import {
   ShellControlBridge,
@@ -640,6 +644,8 @@ function extractCorrelationId(url: unknown): string | undefined {
   return id || undefined;
 }
 
+type HostChrome = ChromeInstance | DockCairnInstance;
+
 export class LinuxHost {
   readonly spaces: LinuxTaskSpaces;
   readonly directory: string;
@@ -778,15 +784,15 @@ export class LinuxHost {
   private quotaState = new Map<number, string>();
   readonly instanceId = randomUUID();
   readonly startedAt = Date.now();
-  private defaultChrome: ChromeInstance;
+  private defaultChrome: HostChrome;
   private readonly chromeContext = new AsyncLocalStorage<{
-    chrome: ChromeInstance;
+    chrome: HostChrome;
     chromeId: string;
   }>();
   private chromes = new Map<
     string,
     {
-      chrome: ChromeInstance;
+      chrome: HostChrome;
       profileId: string;
       profileName: string;
       state: "up" | "down";
@@ -800,14 +806,18 @@ export class LinuxHost {
   private profileChrome = new Map<string, string>();
   private instanceStarting = new Map<string, Promise<any>>();
   private instanceRestarting = new Map<string, Promise<void>>();
-  private readonly profileIsolation =
-    (process.env.CAIRN_PROFILE_ISOLATION ||
-      process.env.EGO_PROFILE_ISOLATION) === "1";
+  private get profileIsolation(): boolean {
+    return (
+      this.defaultChrome.ownedProcess !== false &&
+      (process.env.CAIRN_PROFILE_ISOLATION ||
+        process.env.EGO_PROFILE_ISOLATION) === "1"
+    );
+  }
 
-  get chrome(): ChromeInstance {
+  get chrome(): HostChrome {
     return this.chromeContext.getStore()?.chrome ?? this.defaultChrome;
   }
-  set chrome(next: ChromeInstance) {
+  set chrome(next: HostChrome) {
     this.defaultChrome = next;
   }
   get currentChromeId(): string {
@@ -815,7 +825,7 @@ export class LinuxHost {
   }
 
   constructor(
-    initialChrome: ChromeInstance,
+    initialChrome: HostChrome,
     stateDir = "",
     options: LinuxHostOptions = {},
   ) {
@@ -865,7 +875,7 @@ export class LinuxHost {
       agentWorkspace: process.env.EGO_BROWSER_AGENT_WORKSPACE,
     });
     if (stateDir) {
-      this.store = new SpaceStore(stateDir);
+      if (chrome.ownedProcess !== false) this.store = new SpaceStore(stateDir);
       this.diffStore = new DiffBaselineStore(stateDir, { now: this.now });
       this.diffBaselineLoad = this.loadDiffBaselines();
       this.cookieStore = new CookieBundleStore(stateDir);
@@ -960,6 +970,11 @@ export class LinuxHost {
 
   /** Persist a theme mode and restart Chrome (or update Native Shell) into the matching shell. */
   async applyTheme(mode: ThemeMode): Promise<ThemeApplyResult> {
+    if (this.defaultChrome.ownedProcess === false)
+      throw egoError(
+        "EGO_POLICY_DENIED",
+        "Theme changes are unavailable for borrowed Dock Cairn",
+      );
     const bridge = await this.getShellBridge();
     if (this.chrome.shellMode === "native" && bridge?.isConnected()) {
       await this.persistShellThemePreference(mode);
@@ -1614,6 +1629,7 @@ export class LinuxHost {
 
   /** Reload one crashed renderer once; other tabs and spaces are untouched. */
   private async reloadCrashedTarget(targetId: string): Promise<void> {
+    if (this.chrome.ownedProcess === false) return;
     if (this.crashedTargets.has(targetId)) return;
     this.crashedTargets.add(targetId);
     const info = this.targets.get(targetId);
@@ -1646,7 +1662,7 @@ export class LinuxHost {
   async bootstrap(state?: PersistedState): Promise<void> {
     await this.diffBaselineLoad;
     this.spaces.setNextId(state?.nextId ?? 0);
-    if (!state) {
+    if (!state || this.defaultChrome.ownedProcess === false) {
       this.persistSoon();
       return;
     }
@@ -2129,6 +2145,7 @@ export class LinuxHost {
     const spaceExisted = Boolean(space);
     if (!space) {
       const sharedAllowed =
+        this.chrome.ownedProcess !== false &&
         process.env.EGO_ISOLATION_SHARED !== "0" &&
         this.policy.tier !== "strict";
       if (sharedAllowed) {
@@ -2812,6 +2829,8 @@ export class LinuxHost {
 
   /** Restart Chrome in place and recreate every space without dropping clients. */
   async restartChrome(next: ChromeInstance, reason: string): Promise<void> {
+    if (this.defaultChrome.ownedProcess === false)
+      throw egoError("EGO_POLICY_DENIED", "Cannot restart borrowed Dock Cairn");
     const saved = this.stateSnapshot();
     this.lastRestartAt = Date.now();
     await this.performRestart(next, saved, reason);
@@ -3511,7 +3530,8 @@ export class LinuxHost {
             (event.method === "Target.targetCreated" &&
               Boolean(this.spaces.findByContext(info.browserContextId)) &&
               this.prewarm) ||
-            isBundledHomeUrl(info.url, homeUrl());
+            (this.chrome.ownedProcess !== false &&
+              isBundledHomeUrl(info.url, homeUrl()));
           if (shouldAttach) void this.attachAx(info.targetId).catch(() => {});
         }
       }
@@ -3622,15 +3642,20 @@ export class LinuxHost {
   private async handleBrowserEvents(event: any) {
     if (event.method === "Browser.downloadWillBegin") {
       const params = event.params ?? {};
+      const downloadSpace = params.browserContextId
+        ? this.spaces.findByContext(params.browserContextId)
+        : undefined;
+      if (
+        this.chrome.ownedProcess === false &&
+        downloadSpace?.ownership !== "agent"
+      )
+        return;
       const decision = downloadDecision(this.policy, {
         name: params.suggestedFilename ?? "download",
         totalBytes: 0,
       });
       this.downloadTotal += 1;
       if (decision.blocked) this.downloadDenied += 1;
-      const downloadSpace = params.browserContextId
-        ? this.spaces.findByContext(params.browserContextId)
-        : undefined;
       if (downloadSpace) {
         try {
           await this.requireAction(
@@ -3672,6 +3697,11 @@ export class LinuxHost {
     }
     if (event.method === "Browser.downloadProgress") {
       const params = event.params ?? {};
+      if (
+        this.chrome.ownedProcess === false &&
+        !this.downloads.has(params.guid)
+      )
+        return;
       if (params.state === "inProgress") {
         const total = Number(params.totalBytes ?? 0);
         const received = Number(params.receivedBytes ?? 0);
@@ -4454,7 +4484,8 @@ export class LinuxHost {
     );
   }
 
-  private chromePid(chrome: ChromeInstance = this.chrome): number | undefined {
+  private chromePid(chrome: HostChrome = this.chrome): number | undefined {
+    if (chrome.ownedProcess === false) return undefined;
     const candidate = chrome as ChromeInstance & {
       pid?: number;
       child?: { pid?: number };
@@ -4466,7 +4497,7 @@ export class LinuxHost {
 
   private async reclaimIdleTabsForSpace(
     space: any,
-    targetChrome: ChromeInstance,
+    targetChrome: HostChrome,
     memoryUsageBytes: number,
     memoryQuotaBytes: number,
     source: "pss" | "cdp",
@@ -4995,28 +5026,30 @@ export class LinuxHost {
     }
     instance.closing = true;
     instance.watchdog?.stop();
-    await instance.chrome.bridge
-      .call("Browser.close", {}, undefined, 2_000)
-      .catch(() => {});
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    const exited = await new Promise<boolean>((resolve) => {
-      if (
-        !instance.chrome.process.pid ||
-        instance.chrome.process.exitCode !== null ||
-        instance.chrome.process.signalCode !== null
-      )
-        return resolve(true);
-      const timer = setTimeout(() => resolve(false), 3_000);
-      instance.chrome.process.once("exit", () => {
-        clearTimeout(timer);
-        resolve(true);
-      });
-    });
-    if (!exited) {
-      try {
-        instance.chrome.process.kill("SIGKILL");
-      } catch {}
+    if (instance.chrome.ownedProcess !== false) {
+      await instance.chrome.bridge
+        .call("Browser.close", {}, undefined, 2_000)
+        .catch(() => {});
       await new Promise((resolve) => setTimeout(resolve, 300));
+      const exited = await new Promise<boolean>((resolve) => {
+        if (
+          !instance.chrome.process?.pid ||
+          instance.chrome.process.exitCode !== null ||
+          instance.chrome.process.signalCode !== null
+        )
+          return resolve(true);
+        const timer = setTimeout(() => resolve(false), 3_000);
+        instance.chrome.process.once("exit", () => {
+          clearTimeout(timer);
+          resolve(true);
+        });
+      });
+      if (!exited) {
+        try {
+          instance.chrome.process?.kill("SIGKILL");
+        } catch {}
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
     }
     await instance.chrome.close().catch(() => {});
     this.chromes.delete(chromeId);
@@ -5064,9 +5097,11 @@ export class LinuxHost {
             throw error;
           }),
       () => {
-        try {
-          instance.chrome.process.kill("SIGKILL");
-        } catch {}
+        if (instance.chrome.ownedProcess !== false) {
+          try {
+            instance.chrome.process?.kill("SIGKILL");
+          } catch {}
+        }
       },
       { intervalMs: 10_000, timeoutMs: 5_000, failures: 3 },
     );
@@ -6060,6 +6095,14 @@ export class LinuxHost {
           this.requireSpaceAuthStore();
         }
         let isolation = options?.isolation ?? "ephemeral";
+        if (
+          this.defaultChrome.ownedProcess === false &&
+          isolation !== "ephemeral"
+        )
+          throw egoError(
+            "EGO_POLICY_DENIED",
+            "Borrowed Dock Cairn requires an isolated task space",
+          );
         let autoLock;
         if (
           options?.cookieBundleId &&
@@ -7744,7 +7787,34 @@ function diffOptionsKey(options: any): string {
   ].join("|");
 }
 
-export async function runLinuxHost(directory: string) {
+export async function openHostChrome(
+  directory: string,
+  env = process.env,
+  { attach = attachDockCairn, launch = launchChrome } = {},
+): Promise<HostChrome> {
+  if (env.CAIRN_DOCK_ATTACH === "1") return attach({ env });
+  if (env.CAIRN_DOCK_ATTACH === "auto") {
+    const explicit = env.CAIRN_CDP_SOCKET?.trim();
+    const candidates = resolveDockCdpSocketCandidates(env);
+    if (
+      (explicit && !candidates.includes(explicit)) ||
+      (explicit ? [explicit] : candidates).some(
+        (path) => lstatSync(path, { throwIfNoEntry: false }) !== undefined,
+      )
+    )
+      return attach({ env });
+  }
+  return launch(directory, env);
+}
+
+export async function runLinuxHost(
+  directory: string,
+  {
+    openChrome = openHostChrome,
+    makeServer = createServer,
+    Watchdog = BrowserWatchdog,
+  } = {},
+) {
   // `CAIRN_THEME` is a one-launch override: persist it, then drop it so later
   // restarts in this host follow the stored preference instead of the value
   // the process happened to inherit.
@@ -7779,7 +7849,7 @@ export async function runLinuxHost(directory: string) {
     Number(process.env.EGO_RECOVERY_TTL_MS) > 0
       ? Number(process.env.EGO_RECOVERY_TTL_MS)
       : undefined;
-  let chrome: ChromeInstance | undefined;
+  let chrome: HostChrome | undefined;
   let host: LinuxHost;
   let lastActivity = Date.now();
   let stopping = false;
@@ -7796,7 +7866,7 @@ export async function runLinuxHost(directory: string) {
   const sockets = new Set<Socket>();
   const sleep = (ms: number) =>
     new Promise<void>((resolve) => setTimeout(resolve, ms));
-  const server = createServer((socket) => {
+  const server = makeServer((socket) => {
     sockets.add(socket);
     socket.on("error", () => {});
     socket.on("close", () => sockets.delete(socket));
@@ -7828,9 +7898,11 @@ export async function runLinuxHost(directory: string) {
               stopping = true;
               host?.closeShellBridge();
               host?.closeX11Helper();
-              await store.delete().catch(() => {});
-              await host?.flushDiffBaselines().catch(() => {});
-              await chrome?.close().catch(() => {});
+              if (chrome?.ownedProcess !== false) {
+                await store.delete().catch(() => {});
+                await host?.flushDiffBaselines().catch(() => {});
+                await chrome?.close().catch(() => {});
+              }
               socket.end(
                 JSON.stringify({ id: request.id, result: {} }) + "\n",
                 () => void close(),
@@ -7894,7 +7966,8 @@ export async function runLinuxHost(directory: string) {
       process.off("SIGINT", signal);
       for (const socket of sockets) socket.destroy();
       await new Promise<void>((resolve) => server.close(() => resolve()));
-      if (deleteState) await store.delete().catch(() => {});
+      if (deleteState && chrome?.ownedProcess !== false)
+        await store.delete().catch(() => {});
       await store.flush().catch(() => {});
       await store.close().catch(() => {});
       if (host) await host.shutdownCleanup(deleteState).catch(() => {});
@@ -7920,7 +7993,13 @@ export async function runLinuxHost(directory: string) {
     void close(true);
   };
 
-  const watchChrome = (instance: ChromeInstance) => {
+  const watchChrome = (instance: HostChrome) => {
+    if (instance.ownedProcess === false) {
+      instance.bridge.onClose = () => {
+        if (instance === chrome) shutdownOnBrowserClose();
+      };
+      return;
+    }
     // A deliberate theme restart replaces `chrome` before the old process
     // exits; ignore late close/exit events from a superseded instance so they
     // never count as a crash.
@@ -7983,6 +8062,10 @@ export async function runLinuxHost(directory: string) {
   };
   const recoverChrome = async (reason: string, error?: Error) => {
     if (stopping || stoppingOnBrowserClose || recovering) return;
+    if (chrome?.ownedProcess === false) {
+      shutdownOnBrowserClose();
+      return;
+    }
     const decision = policy.noteRestart();
     host?.noteRestartTimestamp(Date.now());
     await supervisorLog.append({
@@ -8067,6 +8150,8 @@ export async function runLinuxHost(directory: string) {
    * breaker.
    */
   const applyTheme = async (mode: ThemeMode): Promise<ThemeApplyResult> => {
+    if (chrome?.ownedProcess === false)
+      throw egoError("EGO_POLICY_DENIED", "Cannot restart borrowed Dock Cairn");
     if (
       (chrome?.shellMode === "native" || Boolean(chrome?.cdpSocketPath)) &&
       host
@@ -8136,14 +8221,21 @@ export async function runLinuxHost(directory: string) {
   void (async () => {
     try {
       const preloadedLocks = new AccountLocks(directory);
-      const [launched, saved] = await Promise.all([
-        launchChrome(directory),
-        store.load({ ...(ttlMs ? { ttlMs } : {}) }),
+      const launched = await openChrome(directory);
+      if (stopping) {
+        await launched.close().catch(() => {});
+        return;
+      }
+      chrome = launched;
+      const [saved] = await Promise.all([
+        chrome.ownedProcess
+          ? store.load({ ...(ttlMs ? { ttlMs } : {}) })
+          : undefined,
         preloadedLocks.load(),
         sweepDeletingProfiles().catch(() => {}),
       ]);
+      if (stopping) return;
       delete process.env.CAIRN_BOOT_URL;
-      chrome = launched;
       if (saved?.restartTimestamps?.length) {
         policy.restore(saved.restartTimestamps);
       }
@@ -8155,12 +8247,25 @@ export async function runLinuxHost(directory: string) {
         chrome.bridge.call("Target.setDiscoverTargets", { discover: true }),
       ]);
       await host.bootstrap(saved);
-      watchdog = new BrowserWatchdog(
-        () => chrome!.bridge.call("Browser.getVersion", {}, undefined, 5_000),
+      if (stopping) return;
+      let probed: HostChrome | undefined;
+      watchdog = new Watchdog(
+        () =>
+          (probed = chrome!).bridge.call(
+            "Browser.getVersion",
+            {},
+            undefined,
+            5_000,
+          ),
         (afterFails) => {
+          if (stopping || recovering || chrome !== probed) return;
           void supervisorLog.append({ event: "hung", afterFails });
+          if (chrome?.ownedProcess === false) {
+            shutdownOnBrowserClose();
+            return;
+          }
           try {
-            chrome!.process.kill("SIGKILL");
+            chrome?.process.kill("SIGKILL");
           } catch {}
         },
         { intervalMs: 10_000, timeoutMs: 5_000, failures: 3 },

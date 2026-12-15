@@ -21,6 +21,8 @@ import {
 } from "../../dist/src/linux/host.js";
 import { HOST_VERSION } from "../../dist/src/linux/host-version.js";
 import { openChromeAppSocket } from "../../dist/src/linux/launcher.js";
+import { BrowserWatchdog } from "../../dist/src/linux/supervisor.js";
+import * as daemon from "../../dist/src/linux/host.js";
 import { homeUrl } from "../../dist/src/linux/assets.js";
 function fixture(headless = false, stateDir = "") {
   const calls = [];
@@ -3088,5 +3090,232 @@ test("OOPIF deferred siblings preserve pass order, aliases, owners and failed-se
       const j = seed % (i + 1);
       [rows[i], rows[j]] = [rows[j], rows[i]];
     }
+  }
+});
+
+test("Dock startup is strict on attach failure and auto falls back only on absence", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "dock-host-mode-"));
+  let launches = 0;
+  const launch = async () => ({ ownedProcess: true, launched: ++launches });
+  const socket = join(dir, "dock.sock");
+  try {
+    for (const mode of ["1", "auto"]) {
+      const env = { CAIRN_DOCK_ATTACH: mode, CAIRN_CDP_SOCKET: socket };
+      if (mode === "1") {
+        await assert.rejects(
+          daemon.openHostChrome(dir, env, { launch }),
+          /missing Dock socket/,
+        );
+      } else {
+        assert.equal(
+          (await daemon.openHostChrome(dir, env, { launch })).ownedProcess,
+          true,
+        );
+      }
+    }
+    for (const mode of ["1", "auto"]) {
+      await writeFile(socket, "not a socket", { mode: 0o600 });
+      const env = { CAIRN_DOCK_ATTACH: mode, CAIRN_CDP_SOCKET: socket };
+      await assert.rejects(
+        daemon.openHostChrome(dir, env, { launch }),
+        /not a socket/,
+      );
+    }
+    const attach = async () => ({ ownedProcess: false });
+    const env = { CAIRN_DOCK_ATTACH: "1", CAIRN_CDP_SOCKET: socket };
+    assert.equal(
+      (await daemon.openHostChrome(dir, env, { attach, launch })).ownedProcess,
+      false,
+    );
+    assert.equal(
+      (await daemon.openHostChrome(dir, {}, { launch })).ownedProcess,
+      true,
+    );
+    assert.equal(launches, 2);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("borrowed Dock daemon multiplexes clients and detaches once across shutdown transitions", async (t) => {
+  assert.equal(typeof daemon.openHostChrome, "function");
+  for (const trigger of ["stop", "watchdog", "transport", "signal"]) {
+    await t.test(trigger, async () => {
+      const dir = await mkdtemp(join(tmpdir(), "dock-host-state-"));
+      const hostSocket = join(dir, "host.sock");
+      const externalSocket = join(dir, "dock.sock");
+      const saved = join(dir, "spaces.json");
+      const markers = [
+        [hostSocket, "daemon"],
+        [externalSocket, "external"],
+        [saved, "owned session"],
+      ];
+      for (const [path, marker] of markers) await writeFile(path, marker);
+      const { chrome, targets, calls } = fixture();
+      const dispatch = chrome.bridge.call;
+      let hanging = false;
+      chrome.bridge.call = (method, ...args) =>
+        hanging && method === "Browser.getVersion"
+          ? new Promise(() => {})
+          : dispatch(method, ...args);
+      chrome.ownedProcess = false;
+      let processReads = 0;
+      Object.defineProperty(chrome, "process", {
+        get() {
+          processReads++;
+          throw new Error("borrowed process accessed");
+        },
+      });
+      let closes = 0;
+      chrome.close = async () => {
+        closes++;
+        chrome.bridge.onClose?.();
+      };
+      let accepting = true;
+      let connect;
+      let watchdog;
+      let opens = 0;
+      const makeServer = (accept) =>
+        Object.assign(new EventEmitter(), {
+          listen(_path, ready) {
+            connect = accept;
+            ready();
+          },
+          close(done) {
+            accepting = false;
+            done();
+          },
+        });
+      const makeClient = () => {
+        assert.equal(accepting, true);
+        const socket = Object.assign(new EventEmitter(), {
+          destroyed: false,
+          setEncoding() {},
+          write(line) {
+            socket.emit("reply", JSON.parse(line));
+          },
+          end(line, done) {
+            socket.write(line);
+            done();
+          },
+          destroy() {
+            socket.destroyed = true;
+            socket.emit("close");
+          },
+        });
+        connect(socket);
+        let id = 0;
+        return {
+          socket,
+          call(method, spaceId = null, args = []) {
+            const request = { id: ++id, method, spaceId, args };
+            return new Promise((resolve, reject) => {
+              const handler = (reply) => {
+                if (reply.id !== request.id) return;
+                socket.off("reply", handler);
+                reply.error ? reject(reply.error) : resolve(reply.result);
+              };
+              socket.on("reply", handler);
+              socket.emit("data", JSON.stringify(request) + "\n");
+            });
+          },
+        };
+      };
+      const existingSignals = new Set(process.listeners("SIGTERM"));
+      const liveSignals = () =>
+        process.listeners("SIGTERM").filter((s) => !existingSignals.has(s));
+      try {
+        await daemon.runLinuxHost(dir, {
+          openChrome: async () => {
+            opens++;
+            return chrome;
+          },
+          makeServer,
+          Watchdog: class extends BrowserWatchdog {
+            constructor(probe, hung) {
+              super(probe, hung, { timeoutMs: 5, failures: 1 });
+              watchdog = this;
+            }
+          },
+        });
+        assert.equal(opens, 1);
+        const a = makeClient(),
+          b = makeClient();
+        const [x, y] = await Promise.all([
+          a.call("createTaskSpace", null, ["a"]),
+          b.call("createTaskSpace", null, ["b"]),
+        ]);
+        assert.notEqual(x.browserContextId, y.browserContextId);
+        await assert.rejects(
+          a.call("createTaskSpace", null, ["unsafe", { isolation: "shared" }]),
+          { error_code: "EGO_POLICY_DENIED" },
+        );
+        await assert.rejects(a.call("setTheme", null, ["dark"]), {
+          error_code: "EGO_POLICY_DENIED",
+        });
+        targets.push({ targetId: "user-tab", type: "page", url: homeUrl() });
+        for (const method of ["Target.targetCreated", "Target.targetCrashed"]) {
+          chrome.bridge.onEvent({
+            method,
+            params: { targetInfo: targets.at(-1), targetId: "user-tab" },
+          });
+        }
+        const [
+          {
+            tabs: [tabA],
+          },
+          {
+            tabs: [tabB],
+          },
+        ] = await Promise.all([
+          a.call("listTabs", x.id),
+          b.call("listTabs", y.id),
+        ]);
+        assert.notEqual(tabA.targetId, tabB.targetId);
+        for (const targetId of ["user-tab", tabA.targetId]) {
+          await assert.rejects(
+            b.call("cdp", y.id, [
+              { method: "Target.attachToTarget", params: { targetId } },
+            ]),
+            { error_code: "EGO_WEB_CONTENTS_UNAVAILABLE" },
+          );
+        }
+        a.socket.destroy();
+        assert.equal(closes, 0);
+        assert.equal(
+          (await b.call("listTabs", y.id)).tabs[0].targetId,
+          tabB.targetId,
+        );
+        if (trigger === "stop") await b.call("stop");
+        if (trigger === "transport") chrome.bridge.onClose?.();
+        if (trigger === "signal") liveSignals()[0]();
+        if (trigger === "watchdog") {
+          hanging = true;
+          const keepAlive = setTimeout(() => {}, 100);
+          await watchdog.check().finally(() => clearTimeout(keepAlive));
+        }
+        for (let i = 0; i < 100 && existsSync(hostSocket); i++) {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+        assert.equal(existsSync(hostSocket), false);
+        assert.equal(accepting, false);
+        assert.equal(closes, 1);
+        assert.equal(processReads, 0);
+        assert.equal(opens, 1);
+        assert.equal(await readFile(externalSocket, "utf8"), "external");
+        assert.equal(await readFile(saved, "utf8"), "owned session");
+        assert.ok(
+          !calls.some(
+            ({ method, params }) =>
+              method === "Browser.close" ||
+              method === "Page.reload" ||
+              params?.targetId === "user-tab",
+          ),
+        );
+      } finally {
+        liveSignals()[0]?.();
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
   }
 });
