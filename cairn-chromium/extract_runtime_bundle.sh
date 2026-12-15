@@ -203,7 +203,8 @@ raw = path.read_bytes()
 data = plistlib.loads(raw)
 if sys.argv[2] == "1":
     data.update(CFBundleDisplayName="Cairn", CFBundleName="Cairn",
-                CFBundleIdentifier="com.cairn.browser")
+                CFBundleIdentifier="com.cairn.browser",
+                CrProductDirName="Cairn/Chromium")
     data.pop("LSHasLocalizedDisplayName", None)
     if sys.argv[3]:
         data.pop("CFBundleIconName", None)
