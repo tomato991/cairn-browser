@@ -104,7 +104,15 @@ export async function inspectOAuthConsentHandoff(
           policy.reason,
         );
       const before = await current(cdp);
-      const parsed = new URL(before.url);
+      let parsed: URL;
+      try {
+        parsed = new URL(before.url);
+      } catch {
+        return finish(
+          { status: "denied", reason: "DENY_ORIGIN_PATH" },
+          "DENY_ORIGIN_PATH",
+        );
+      }
       const safeOrigin =
         parsed.origin === google && !parsed.username && !parsed.password;
       const nodes: AxNode[] = safeOrigin
