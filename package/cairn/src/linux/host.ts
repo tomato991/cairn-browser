@@ -5026,28 +5026,30 @@ export class LinuxHost {
     }
     instance.closing = true;
     instance.watchdog?.stop();
-    await instance.chrome.bridge
-      .call("Browser.close", {}, undefined, 2_000)
-      .catch(() => {});
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    const exited = await new Promise<boolean>((resolve) => {
-      if (
-        !instance.chrome.process.pid ||
-        instance.chrome.process.exitCode !== null ||
-        instance.chrome.process.signalCode !== null
-      )
-        return resolve(true);
-      const timer = setTimeout(() => resolve(false), 3_000);
-      instance.chrome.process.once("exit", () => {
-        clearTimeout(timer);
-        resolve(true);
-      });
-    });
-    if (!exited) {
-      try {
-        instance.chrome.process.kill("SIGKILL");
-      } catch {}
+    if (instance.chrome.ownedProcess !== false) {
+      await instance.chrome.bridge
+        .call("Browser.close", {}, undefined, 2_000)
+        .catch(() => {});
       await new Promise((resolve) => setTimeout(resolve, 300));
+      const exited = await new Promise<boolean>((resolve) => {
+        if (
+          !instance.chrome.process?.pid ||
+          instance.chrome.process.exitCode !== null ||
+          instance.chrome.process.signalCode !== null
+        )
+          return resolve(true);
+        const timer = setTimeout(() => resolve(false), 3_000);
+        instance.chrome.process.once("exit", () => {
+          clearTimeout(timer);
+          resolve(true);
+        });
+      });
+      if (!exited) {
+        try {
+          instance.chrome.process?.kill("SIGKILL");
+        } catch {}
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
     }
     await instance.chrome.close().catch(() => {});
     this.chromes.delete(chromeId);
@@ -5095,9 +5097,11 @@ export class LinuxHost {
             throw error;
           }),
       () => {
-        try {
-          instance.chrome.process.kill("SIGKILL");
-        } catch {}
+        if (instance.chrome.ownedProcess !== false) {
+          try {
+            instance.chrome.process?.kill("SIGKILL");
+          } catch {}
+        }
       },
       { intervalMs: 10_000, timeoutMs: 5_000, failures: 3 },
     );
