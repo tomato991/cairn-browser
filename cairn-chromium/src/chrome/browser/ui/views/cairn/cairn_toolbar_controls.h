@@ -100,10 +100,12 @@ class CairnLeadingToolbarControls : public views::View,
   std::string active_theme_id_;
   std::optional<tab_groups::TabGroupId> active_group_id_;
   std::vector<tab_groups::TabGroupId> menu_group_ids_;
+  std::vector<std::string> menu_snapshot_ids_;
 
   raw_ptr<cairn::CairnIconButton> waystone_button_ = nullptr;
   raw_ptr<cairn::CairnSpacePillButton> space_pill_button_ = nullptr;
 
+  std::unique_ptr<ui::SimpleMenuModel> archive_submenu_model_;
   std::unique_ptr<ui::SimpleMenuModel> space_menu_model_;
   std::unique_ptr<views::MenuRunner> space_menu_runner_;
 };
@@ -151,6 +153,7 @@ class CairnTrailingToolbarControls : public views::View,
 
   std::string active_theme_id_;
   bool handoff_active_ = false;
+  std::vector<std::string> app_snapshot_ids_;
 
   raw_ptr<cairn::CairnHandOffPillButton> handoff_button_ = nullptr;
   raw_ptr<cairn::CairnIconButton> sidebar_button_ = nullptr;
@@ -159,6 +162,7 @@ class CairnTrailingToolbarControls : public views::View,
   raw_ptr<cairn::CairnThemeOrbButton> theme_orb_button_ = nullptr;
   raw_ptr<cairn::CairnIconButton> app_menu_button_ = nullptr;
 
+  std::unique_ptr<ui::SimpleMenuModel> archive_submenu_model_;
   std::unique_ptr<ui::SimpleMenuModel> theme_submenu_model_;
   std::unique_ptr<ui::SimpleMenuModel> menu_model_;
   std::unique_ptr<views::MenuRunner> menu_runner_;

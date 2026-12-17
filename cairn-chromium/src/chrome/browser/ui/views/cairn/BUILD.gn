@@ -4,20 +4,34 @@
 
 source_set("cairn") {
   sources = [
+    "cairn_atomic_file.cc",
+    "cairn_atomic_file.h",
+    "cairn_restore_coordinator.cc",
+    "cairn_restore_coordinator.h",
+    "cairn_session_archive_store.cc",
+    "cairn_session_archive_store.h",
     "cairn_space_sidebar_view.cc",
     "cairn_space_sidebar_view.h",
+    "cairn_spaces_service.cc",
+    "cairn_spaces_service.h",
     "cairn_spaces_store.cc",
     "cairn_spaces_store.h",
     "cairn_theme_palette.cc",
     "cairn_theme_palette.h",
     "cairn_toolbar_controls.cc",
     "cairn_toolbar_controls.h",
+    "cairn_url_sanitizer.cc",
+    "cairn_url_sanitizer.h",
   ]
 
   deps = [
     "//base",
     "//cc/paint",
+    "//chrome/browser/cairn",
+    "//chrome/browser/lifetime",
     "//chrome/browser/profiles:profile",
+    "//chrome/browser/sessions",
+    "//chrome/browser/tab_group_sync:factories",
     "//chrome/browser/themes",
     "//chrome/browser/ui:browser_tabstrip",
     "//chrome/browser/ui:chrome_pages",
@@ -27,6 +41,8 @@ source_set("cairn") {
     "//chrome/browser/ui/tabs:tab_strip",
     "//chrome/browser/ui/tabs:tab_strip_model_observer",
     "//chrome/common:constants",
+    "//components/keyed_service/core",
+    "//components/saved_tab_groups/public",
     "//components/tab_groups",
     "//components/tabs:public",
     "//content/public/browser",

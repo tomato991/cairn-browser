@@ -78,6 +78,7 @@ class CairnAgentHost : public content::DevToolsAgentHostClient,
   bool observer_registered_ = false;
   bool is_attached_ = false;
   bool teardown_pending_ = false;
+  bool in_agent_create_target_ = false;
   uint64_t active_connection_id_ = 0;
 
   CairnAuthFirewall firewall_;
