@@ -11,8 +11,10 @@
 #include <cstdint>
 #include <fstream>
 #include <limits>
+#include <memory>
 #include <sstream>
 #include <system_error>
+#include <unordered_set>
 #include <utility>
 
 #if defined(_WIN32)
@@ -24,7 +26,8 @@
 namespace cairn {
 namespace {
 
-constexpr int kSchemaVersion = 1;
+constexpr size_t kMaxFileBytes = 4 * 1024 * 1024;
+constexpr size_t kMaxObjectKeys = 256;
 
 unsigned long long CurrentProcessId() {
 #if defined(_WIN32)
@@ -57,8 +60,9 @@ class JsonParser {
   explicit JsonParser(std::string_view input) : input_(input) {}
 
   void SkipWhitespace() {
-    while (pos_ < input_.size() &&
-           std::isspace(static_cast<unsigned char>(input_[pos_]))) {
+    while (pos_ < input_.size()) {
+      const char c = input_[pos_];
+      if (c != ' ' && c != '\t' && c != '\n' && c != '\r') break;
       ++pos_;
     }
   }
@@ -244,12 +248,34 @@ class JsonParser {
     return false;
   }
 
-  bool SkipValue() {
+  bool ParseNull() {
+    SkipWhitespace();
+    if (input_.substr(pos_, 4) == "null") {
+      pos_ += 4;
+      return true;
+    }
+    return false;
+  }
+
+  bool ParseUint(uint64_t& out) {
+    SkipWhitespace();
+    const auto start = pos_;
+    while (pos_ < input_.size() && input_[pos_] >= '0' && input_[pos_] <= '9')
+      ++pos_;
+    const auto token = input_.substr(start, pos_ - start);
+    if (token.empty() || (token.size() > 1 && token.front() == '0')) return false;
+    const auto end = std::to_address(token.end());
+    const auto result = std::from_chars(token.data(), end, out);
+    return result.ec == std::errc{} && result.ptr == end;
+  }
+
+  bool SkipValue(int depth) {
     SkipWhitespace();
     if (pos_ >= input_.size()) {
       return false;
     }
     const char c = input_[pos_];
+    if ((c == '{' || c == '[') && depth > CairnSpacesStore::kMaxJsonDepth) return false;
     if (c == '"') {
       std::string ignored;
       return ParseString(ignored);
@@ -259,9 +285,12 @@ class JsonParser {
       if (Consume('}')) {
         return true;
       }
+      std::unordered_set<std::string> keys;
       while (true) {
         std::string key;
-        if (!ParseString(key) || !Consume(':') || !SkipValue()) {
+        if (!ParseString(key) || keys.size() >= kMaxObjectKeys ||
+            !keys.insert(key).second || !Consume(':') ||
+            !SkipValue(depth + 1)) {
           return false;
         }
         if (Consume('}')) {
@@ -278,7 +307,7 @@ class JsonParser {
         return true;
       }
       while (true) {
-        if (!SkipValue()) {
+        if (!SkipValue(depth + 1)) {
           return false;
         }
         if (Consume(']')) {
@@ -309,9 +338,17 @@ class JsonParser {
           !std::isdigit(static_cast<unsigned char>(input_[pos_]))) {
         return false;
       }
-      while (pos_ < input_.size() &&
-             std::isdigit(static_cast<unsigned char>(input_[pos_]))) {
+      if (input_[pos_] == '0') {
         ++pos_;
+        if (pos_ < input_.size() &&
+            std::isdigit(static_cast<unsigned char>(input_[pos_]))) {
+          return false;
+        }
+      } else {
+        while (pos_ < input_.size() &&
+               std::isdigit(static_cast<unsigned char>(input_[pos_]))) {
+          ++pos_;
+        }
       }
       if (pos_ < input_.size() && input_[pos_] == '.') {
         ++pos_;
@@ -350,16 +387,47 @@ class JsonParser {
   size_t pos_ = 0;
 };
 
-bool ParseSpaceObject(JsonParser& parser, SpaceRecord& record) {
+bool ParseTabs(JsonParser& parser, std::vector<SavedTabRecord>& tabs) {
+  if (!parser.Consume('[')) return false;
+  if (parser.Consume(']')) return true;
+  do {
+    if (tabs.size() >= CairnSpacesStore::kMaxTabsPerSpace || !parser.Consume('{'))
+      return false;
+    SavedTabRecord tab;
+    std::unordered_set<std::string> keys;
+    if (parser.Consume('}')) return false;
+    do {
+      std::string key;
+      if (!parser.ParseString(key) || keys.size() >= kMaxObjectKeys ||
+          !keys.insert(key).second || !parser.Consume(':'))
+        return false;
+      if (key == "pinned") {
+        if (!parser.ParseBool(tab.pinned)) return false;
+      } else if (key == "id" || key == "url" || key == "title") {
+        if (!parser.ParseString(key == "id" ? tab.id : key == "url" ? tab.url : tab.title))
+          return false;
+      } else if (!parser.SkipValue(6)) return false;
+      if (parser.Consume('}')) break;
+      if (!parser.Peek(',')) return false;
+    } while (parser.Consume(','));
+    tabs.push_back(std::move(tab));
+    if (parser.Consume(']')) return true;
+  } while (parser.Consume(','));
+  return false;
+}
+
+bool ParseSpaceObject(JsonParser& parser, SpaceRecord& record, uint64_t version) {
   if (!parser.Consume('{')) {
     return false;
   }
   if (parser.Consume('}')) {
     return !record.id.empty();
   }
+  std::unordered_set<std::string> keys;
   while (true) {
     std::string key;
-    if (!parser.ParseString(key) || !parser.Consume(':')) {
+    if (!parser.ParseString(key) || keys.size() >= kMaxObjectKeys ||
+        !keys.insert(key).second || !parser.Consume(':')) {
       return false;
     }
     if (key == "id") {
@@ -383,12 +451,22 @@ bool ParseSpaceObject(JsonParser& parser, SpaceRecord& record) {
         return false;
       }
       record.last_active_index = std::max(0, record.last_active_index);
+    } else if (version >= 2 && (key == "group_guid" || key == "last_active_tab_id")) {
+      std::string& dst =
+          key == "group_guid" ? record.group_guid : record.last_active_tab_id;
+      if (parser.ParseNull()) {
+        dst.clear();
+      } else if (!parser.ParseString(dst)) {
+        return false;
+      }
+    } else if (version >= 2 && key == "tabs") {
+      if (!ParseTabs(parser, record.tabs)) return false;
     } else if (key == "created_order") {
       if (!parser.ParseInt(record.created_order)) {
         return false;
       }
     } else {
-      if (!parser.SkipValue()) {
+      if (!parser.SkipValue(4)) {
         return false;
       }
     }
@@ -428,17 +506,87 @@ const SpaceRecord* CairnSpacesStore::FindByTabGroupToken(
   if (token.empty()) {
     return nullptr;
   }
+  const SpaceRecord* match = nullptr;
   for (const auto& space : spaces_) {
-    if (space.tab_group_token == token) {
-      return &space;
+    if (space.tab_group_token != token) {
+      continue;
     }
+    if (match) {
+      return nullptr;
+    }
+    match = &space;
   }
-  return nullptr;
+  return match;
+}
+
+const SpaceRecord* CairnSpacesStore::FindByGroupGuid(std::string_view guid) const {
+  const SpaceRecord* match = nullptr;
+  if (!guid.empty()) for (const auto& space : spaces_) {
+    if (space.group_guid != guid) continue;
+    if (match) return nullptr;
+    match = &space;
+  }
+  return match;
+}
+
+bool CairnSpacesStore::ValidateCaps() const {
+  if (spaces_.size() > kMaxSpaces) return false;
+  std::unordered_set<std::string> ids;
+  size_t total = 0;
+  for (const auto& space : spaces_) {
+    total += space.tabs.size();
+    if (total > kMaxTotalTabs || space.tabs.size() > kMaxTabsPerSpace ||
+        space.id.empty() || space.id.size() > kMaxNameBytes ||
+        !ids.insert(space.id).second || space.name.size() > kMaxNameBytes ||
+        space.group_guid.size() > kMaxNameBytes) return false;
+    std::unordered_set<std::string> tabs;
+    for (const auto& tab : space.tabs) {
+      if (tab.id.empty() || tab.id.size() > kMaxNameBytes || !tabs.insert(tab.id).second ||
+          tab.url.empty() || tab.url.size() > kMaxUrlBytes || tab.title.size() > kMaxTitleBytes)
+        return false;
+    }
+    if (!space.last_active_tab_id.empty() && !tabs.contains(space.last_active_tab_id))
+      return false;
+  }
+  return true;
+}
+
+bool CairnSpacesStore::SetSpaceTabs(std::string_view id, std::vector<SavedTabRecord> tabs,
+                                   std::string last_active_tab_id) {
+  if (read_only_ || revision_ == UINT64_MAX || tabs.size() > kMaxTabsPerSpace)
+    return false;
+  for (auto& space : spaces_) {
+    if (space.id != id) continue;
+    space.tabs.swap(tabs); space.last_active_tab_id.swap(last_active_tab_id);
+    if (ValidateCaps()) { ++revision_; return true; }
+    space.tabs.swap(tabs); space.last_active_tab_id.swap(last_active_tab_id);
+    return false;
+  }
+  return false;
+}
+
+bool CairnSpacesStore::PurgeAllBackupTabs(
+    std::optional<uint64_t> min_deletion_epoch) {
+  if (read_only_ || revision_ == UINT64_MAX || deletion_epoch_ == UINT64_MAX)
+    return false;
+  for (auto& space : spaces_) {
+    space.tabs.clear();
+    space.last_active_tab_id.clear();
+  }
+  ++deletion_epoch_;
+  if (min_deletion_epoch.has_value() && *min_deletion_epoch > deletion_epoch_) {
+    deletion_epoch_ = *min_deletion_epoch;
+  }
+  ++revision_;
+  return true;
 }
 
 SpaceRecord CairnSpacesStore::CreateSpace(std::string name,
                                           int color_id,
                                           std::string tab_group_token) {
+  if (read_only_ || revision_ == UINT64_MAX || spaces_.size() >= kMaxSpaces ||
+      name.size() > kMaxNameBytes)
+    return {};
   const int order = NextCreatedOrder();
   if (name.empty()) {
     name = "Space " + std::to_string(order);
@@ -454,16 +602,19 @@ SpaceRecord CairnSpacesStore::CreateSpace(std::string name,
   if (active_space_id_.empty()) {
     active_space_id_ = record.id;
   }
+  ++revision_;
   return record;
 }
 
 bool CairnSpacesStore::RenameSpace(std::string_view id, std::string new_name) {
-  if (new_name.empty()) {
+  if (read_only_ || revision_ == UINT64_MAX || new_name.empty() ||
+      new_name.size() > kMaxNameBytes) {
     return false;
   }
   for (auto& space : spaces_) {
     if (space.id == id) {
       space.name = std::move(new_name);
+      ++revision_;
       return true;
     }
   }
@@ -471,26 +622,33 @@ bool CairnSpacesStore::RenameSpace(std::string_view id, std::string new_name) {
 }
 
 bool CairnSpacesStore::DeleteSpace(std::string_view id) {
+  if (read_only_ || revision_ == UINT64_MAX || deletion_epoch_ == UINT64_MAX)
+    return false;
   auto it = std::find_if(spaces_.begin(), spaces_.end(),
                          [id](const SpaceRecord& s) { return s.id == id; });
   if (it == spaces_.end()) {
     return false;
   }
+  const bool was_active = (active_space_id_ == it->id);
   spaces_.erase(it);
-  if (active_space_id_ == id) {
+  if (was_active) {
     active_space_id_ = spaces_.empty() ? std::string() : spaces_.front().id;
   }
+  ++deletion_epoch_;
+  ++revision_;
   return true;
 }
 
 bool CairnSpacesStore::ActivateSpace(std::string_view id,
                                      std::optional<int> last_active_index) {
+  if (read_only_ || revision_ == UINT64_MAX) return false;
   for (auto& space : spaces_) {
     if (space.id == id) {
       active_space_id_ = space.id;
       if (last_active_index.has_value()) {
         space.last_active_index = std::max(0, *last_active_index);
       }
+      ++revision_;
       return true;
     }
   }
@@ -499,21 +657,42 @@ bool CairnSpacesStore::ActivateSpace(std::string_view id,
 
 void CairnSpacesStore::SyncWithLiveGroups(
     const std::vector<LiveTabGroupInfo>& live_groups,
-    bool preserve_on_empty) {
+    bool preserve_on_empty, bool preserve_unmatched) {
+  if (read_only_ || revision_ == UINT64_MAX) return;
   if (live_groups.empty() && preserve_on_empty) {
     return;
   }
   std::vector<SpaceRecord> reconciled;
-  reconciled.reserve(live_groups.size());
+  reconciled.reserve(std::min(live_groups.size(), kMaxSpaces));
   std::vector<bool> used_existing(spaces_.size(), false);
   std::string next_active_id;
+  uint64_t staged_id_counter = next_id_counter_;
+  int staged_order_counter = next_order_counter_;
+  auto alloc_id = [&]() {
+    while (true) {
+      std::string candidate = "space-" + std::to_string(staged_id_counter++);
+      const bool exists =
+          FindById(candidate) != nullptr ||
+          std::any_of(reconciled.begin(), reconciled.end(),
+                      [&](const SpaceRecord& r) { return r.id == candidate; });
+      if (!exists) return candidate;
+    }
+  };
+  auto alloc_order = [&]() {
+    const int cur = staged_order_counter;
+    if (staged_order_counter < std::numeric_limits<int>::max()) {
+      ++staged_order_counter;
+    }
+    return cur;
+  };
 
   auto claim_existing = [&](size_t idx, const LiveTabGroupInfo& live) {
     used_existing[idx] = true;
     SpaceRecord record = spaces_[idx];
     record.tab_group_token = live.tab_group_token;
+    if (!live.group_guid.empty()) record.group_guid = live.group_guid;
     record.color_id = live.color_id;
-    if (!live.name.empty()) {
+    if (!live.name.empty() && live.name.size() <= kMaxNameBytes) {
       record.name = live.name;
     } else if (record.name.empty()) {
       record.name = "Space " + std::to_string(record.created_order);
@@ -526,46 +705,43 @@ void CairnSpacesStore::SyncWithLiveGroups(
   };
 
   for (const auto& live : live_groups) {
-    if (live.tab_group_token.empty()) {
+    if (live.tab_group_token.empty() && live.group_guid.empty()) continue;
+    if (live.group_guid.size() > kMaxNameBytes || live.name.size() > kMaxNameBytes)
+      return;
+    const auto conflict = [&](const auto& group) {
+      return (!live.group_guid.empty() && group.group_guid == live.group_guid) ||
+             (!live.tab_group_token.empty() && group.tab_group_token == live.tab_group_token);
+    };
+    if (std::count_if(live_groups.begin(), live_groups.end(), conflict) > 1 ||
+        std::count_if(spaces_.begin(), spaces_.end(), conflict) > 1) return;
+    const SpaceRecord* match = FindByGroupGuid(live.group_guid);
+    if (!match) {
+      match = FindByTabGroupToken(live.tab_group_token);
+      if (match && !match->group_guid.empty() && live.group_guid.empty() &&
+          std::any_of(live_groups.begin(), live_groups.end(),
+                      [&](const auto& g) { return g.group_guid == match->group_guid; }))
+        return;
+    }
+    if (match) {
+      if (!match->group_guid.empty() && !FindByGroupGuid(match->group_guid)) return;
+      if (!match->group_guid.empty() && !live.group_guid.empty() &&
+          match->group_guid != live.group_guid) return;
+      const auto it = std::find_if(spaces_.begin(), spaces_.end(),
+                                   [&](const auto& record) { return &record == match; });
+      const size_t idx = static_cast<size_t>(it - spaces_.begin());
+      if (used_existing[idx]) return;
+      claim_existing(idx, live);
       continue;
     }
-
-    // 1. Exact TabGroupId token match.
-    bool matched = false;
-    for (size_t i = 0; i < spaces_.size(); ++i) {
-      if (!used_existing[i] &&
-          spaces_[i].tab_group_token == live.tab_group_token) {
-        claim_existing(i, live);
-        matched = true;
-        break;
-      }
-    }
-    if (matched) {
-      continue;
-    }
-
-    // 2. Session-restore fallback: match an unused space by (name, color_id).
-    for (size_t i = 0; i < spaces_.size(); ++i) {
-      if (!used_existing[i] && !live.name.empty() &&
-          spaces_[i].name == live.name &&
-          spaces_[i].color_id == live.color_id) {
-        claim_existing(i, live);
-        matched = true;
-        break;
-      }
-    }
-    if (matched) {
-      continue;
-    }
-
-    // 3. Brand new group in TabGroupModel.
-    const int order = NextCreatedOrder();
+    if (reconciled.size() >= kMaxSpaces) return;
+    const int order = alloc_order();
     SpaceRecord created;
-    created.id = NextGeneratedId();
+    created.id = alloc_id();
     created.name = live.name.empty() ? ("Space " + std::to_string(order))
                                      : live.name;
     created.color_id = live.color_id;
     created.tab_group_token = live.tab_group_token;
+    created.group_guid = live.group_guid;
     created.last_active_index =
         live.is_active ? std::max(0, live.active_relative_index) : 0;
     created.created_order = order;
@@ -575,16 +751,39 @@ void CairnSpacesStore::SyncWithLiveGroups(
     reconciled.push_back(std::move(created));
   }
 
+  bool pruned_existing = false;
+  if (preserve_unmatched) {
+    for (size_t i = 0; i < spaces_.size(); ++i) {
+      if (used_existing[i]) continue;
+      if (reconciled.size() >= kMaxSpaces) return;
+      reconciled.push_back(spaces_[i]);
+      reconciled.back().tab_group_token.clear();
+    }
+  } else {
+    for (size_t i = 0; i < used_existing.size(); ++i) {
+      if (!used_existing[i]) {
+        pruned_existing = true;
+        break;
+      }
+    }
+    if (pruned_existing && deletion_epoch_ == UINT64_MAX) return;
+  }
   spaces_ = std::move(reconciled);
+  next_id_counter_ = staged_id_counter;
+  next_order_counter_ = staged_order_counter;
   if (!next_active_id.empty()) {
     active_space_id_ = next_active_id;
   } else if (!FindById(active_space_id_)) {
     active_space_id_ = spaces_.empty() ? std::string() : spaces_.front().id;
   }
+  if (pruned_existing) {
+    ++deletion_epoch_;
+  }
+  ++revision_;
 }
 
 std::string CairnSpacesStore::EscapeJsonString(std::string_view input) {
-  static constexpr char kHex[] = "0123456789abcdef";
+  static constexpr std::string_view kHex = "0123456789abcdef";
   std::string out;
   out.reserve(input.size() + 2);
   out.push_back('"');
@@ -630,6 +829,8 @@ std::string CairnSpacesStore::SerializeToJson() const {
   std::ostringstream os;
   os << "{\n"
      << "  \"version\": " << kSchemaVersion << ",\n"
+     << "  \"revision\": " << revision_ << ",\n"
+     << "  \"deletion_epoch\": " << deletion_epoch_ << ",\n"
      << "  \"active_space_id\": " << EscapeJsonString(active_space_id_)
      << ",\n"
      << "  \"import_dismissed\": " << (import_dismissed_ ? "true" : "false")
@@ -644,11 +845,21 @@ std::string CairnSpacesStore::SerializeToJson() const {
        << "      \"id\": " << EscapeJsonString(s.id) << ",\n"
        << "      \"name\": " << EscapeJsonString(s.name) << ",\n"
        << "      \"color_id\": " << s.color_id << ",\n"
-       << "      \"tab_group_token\": " << EscapeJsonString(s.tab_group_token)
-       << ",\n"
+       << "      \"group_guid\": " << EscapeJsonString(s.group_guid) << ",\n"
+       << "      \"last_active_tab_id\": " << EscapeJsonString(s.last_active_tab_id) << ",\n"
        << "      \"last_active_index\": " << s.last_active_index << ",\n"
-       << "      \"created_order\": " << s.created_order << "\n"
-       << "    }";
+       << "      \"created_order\": " << s.created_order << ",\n"
+       << "      \"tabs\": [";
+    bool comma = false;
+    for (const auto& tab : s.tabs) {
+      if (comma) os << ',';
+      comma = true;
+      os << "{\"id\":" << EscapeJsonString(tab.id)
+         << ",\"url\":" << EscapeJsonString(tab.url)
+         << ",\"title\":" << EscapeJsonString(tab.title)
+         << ",\"pinned\":" << (tab.pinned ? "true" : "false") << '}';
+    }
+    os << "]\n    }";
   }
   if (!spaces_.empty()) {
     os << "\n  ";
@@ -658,67 +869,94 @@ std::string CairnSpacesStore::SerializeToJson() const {
 }
 
 bool CairnSpacesStore::DeserializeFromJson(std::string_view json) {
-  JsonParser parser(json);
-  if (!parser.Consume('{')) {
-    ResetState();
-    return false;
+  return DeserializeFromJsonWithStatus(json) == LoadStatus::kOk;
+}
+
+CairnSpacesStore::LoadStatus CairnSpacesStore::DeserializeFromJsonWithStatus(
+    std::string_view json) {
+  if (read_only_) return LoadStatus::kUnsupportedVersion;
+  if (json.size() > kMaxFileBytes) { ResetState(); return LoadStatus::kCorrupt; }
+  const auto corrupt = [this] { ResetState(); return LoadStatus::kCorrupt; };
+  uint64_t version = 0, revision = 0, epoch = 0;
+  JsonParser header(json);
+  if (!header.Consume('{')) return corrupt();
+  std::unordered_set<std::string> keys;
+  if (!header.Consume('}')) {
+    while (true) {
+      std::string key;
+      if (!header.ParseString(key) || keys.size() >= kMaxObjectKeys ||
+          !keys.insert(key).second || !header.Consume(':'))
+        return corrupt();
+      if (key == "version") {
+        if (!header.ParseUint(version) || !version) return corrupt();
+      } else if (!header.SkipValue(2)) return corrupt();
+      if (header.Consume('}')) break;
+      if (!header.Consume(',')) return corrupt();
+    }
   }
+  header.SkipWhitespace();
+  if (!header.AtEnd() || !version) return corrupt();
+  if (version > kSchemaVersion) {
+    ResetState();
+    read_only_ = true;
+    return LoadStatus::kUnsupportedVersion;
+  }
+  JsonParser parser(json);
+  parser.Consume('{');
 
   std::vector<SpaceRecord> parsed_spaces;
   std::string parsed_active_id;
   bool parsed_import_dismissed = false;
   bool seen_spaces = false;
+  size_t total_tabs = 0;
 
   if (!parser.Consume('}')) {
     while (true) {
       std::string key;
       if (!parser.ParseString(key) || !parser.Consume(':')) {
-        ResetState();
-        return false;
+        return corrupt();
       }
       if (key == "version") {
-        int version = 0;
-        if (!parser.ParseInt(version) || version <= 0) {
-          ResetState();
-          return false;
-        }
+        if (!parser.ParseUint(version)) return corrupt();
+      } else if (version == 2 && (key == "revision" || key == "deletion_epoch")) {
+        if (!parser.ParseUint(key == "revision" ? revision : epoch)) return corrupt();
       } else if (key == "active_space_id") {
         if (!parser.ParseString(parsed_active_id)) {
-          ResetState();
-          return false;
+          return corrupt();
         }
       } else if (key == "import_dismissed") {
         if (!parser.ParseBool(parsed_import_dismissed)) {
-          ResetState();
-          return false;
+          return corrupt();
         }
       } else if (key == "spaces") {
         seen_spaces = true;
         if (!parser.Consume('[')) {
-          ResetState();
-          return false;
+          return corrupt();
         }
         if (!parser.Consume(']')) {
           while (true) {
             SpaceRecord record;
-            if (!ParseSpaceObject(parser, record)) {
-              ResetState();
-              return false;
+            if (!ParseSpaceObject(parser, record, version)) {
+              return corrupt();
+            }
+            if (parsed_spaces.size() >= kMaxSpaces ||
+                (total_tabs += record.tabs.size()) > kMaxTotalTabs) return corrupt();
+            record.tab_group_token.clear();
+            if (version == 1) {
+              record.group_guid.clear(); record.last_active_tab_id.clear(); record.tabs.clear();
             }
             parsed_spaces.push_back(std::move(record));
             if (parser.Consume(']')) {
               break;
             }
             if (!parser.Consume(',')) {
-              ResetState();
-              return false;
+              return corrupt();
             }
           }
         }
       } else {
-        if (!parser.SkipValue()) {
-          ResetState();
-          return false;
+        if (!parser.SkipValue(2)) {
+          return corrupt();
         }
       }
 
@@ -726,19 +964,19 @@ bool CairnSpacesStore::DeserializeFromJson(std::string_view json) {
         break;
       }
       if (!parser.Consume(',')) {
-        ResetState();
-        return false;
+        return corrupt();
       }
     }
   }
 
   parser.SkipWhitespace();
   if (!parser.AtEnd() || !seen_spaces) {
-    ResetState();
-    return false;
+    return corrupt();
   }
 
   spaces_ = std::move(parsed_spaces);
+  if (!ValidateCaps()) return corrupt();
+  revision_ = revision; deletion_epoch_ = epoch;
   import_dismissed_ = parsed_import_dismissed;
   active_space_id_ = std::move(parsed_active_id);
   if (!FindById(active_space_id_)) {
@@ -752,35 +990,33 @@ bool CairnSpacesStore::DeserializeFromJson(std::string_view json) {
   next_order_counter_ = max_order < std::numeric_limits<int>::max()
                             ? max_order + 1
                             : std::numeric_limits<int>::max();
-  next_id_counter_ = static_cast<int>(spaces_.size()) + 1;
-  return true;
+  next_id_counter_ = static_cast<uint64_t>(spaces_.size()) + 1;
+  return LoadStatus::kOk;
 }
 
 CairnSpacesStore::LoadStatus CairnSpacesStore::LoadWithStatus() {
-  if (storage_path_.empty()) {
-    ResetState();
-    return LoadStatus::kNotFound;
-  }
+  if (read_only_) return LoadStatus::kUnsupportedVersion;
+  ResetState();
+  if (storage_path_.empty()) return LoadStatus::kNotFound;
   std::error_code ec;
-  if (!std::filesystem::exists(storage_path_, ec) || ec) {
-    ResetState();
-    return LoadStatus::kNotFound;
-  }
+  const auto status = std::filesystem::symlink_status(storage_path_, ec);
+  if (status.type() == std::filesystem::file_type::not_found) return LoadStatus::kNotFound;
+  if (ec || !std::filesystem::is_regular_file(status)) return LoadStatus::kCorrupt;
   std::ifstream in(storage_path_, std::ios::binary);
-  if (!in.is_open()) {
-    ResetState();
-    return LoadStatus::kCorrupt;
+  if (!in) return LoadStatus::kCorrupt;
+  std::string data;
+  std::string chunk(65536, '\0');
+  while (true) {
+    in.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+    const size_t got = static_cast<size_t>(in.gcount());
+    if (got > 0) {
+      if (data.size() + got > kMaxFileBytes) return LoadStatus::kCorrupt;
+      data.append(chunk.data(), got);
+    }
+    if (in.eof()) break;
+    if (in.bad() || in.fail()) return LoadStatus::kCorrupt;
   }
-  std::ostringstream buffer;
-  buffer << in.rdbuf();
-  if (!in.good() && !in.eof()) {
-    ResetState();
-    return LoadStatus::kCorrupt;
-  }
-  if (!DeserializeFromJson(buffer.str())) {
-    return LoadStatus::kCorrupt;
-  }
-  return LoadStatus::kOk;
+  return DeserializeFromJsonWithStatus(data);
 }
 
 bool CairnSpacesStore::Load() {
@@ -788,9 +1024,11 @@ bool CairnSpacesStore::Load() {
 }
 
 bool CairnSpacesStore::Save() const {
-  if (storage_path_.empty()) {
+  if (storage_path_.empty() || read_only_ || !ValidateCaps()) {
     return false;
   }
+  const std::string payload = SerializeToJson();
+  if (payload.size() > kMaxFileBytes) return false;
   std::error_code ec;
   const auto parent = storage_path_.parent_path();
   if (!parent.empty()) {
@@ -812,7 +1050,6 @@ bool CairnSpacesStore::Save() const {
       std::filesystem::remove(tmp_path, ec);
       return false;
     }
-    const std::string payload = SerializeToJson();
     out.write(payload.data(), static_cast<std::streamsize>(payload.size()));
     out.flush();
     if (!out.good()) {
@@ -831,6 +1068,7 @@ bool CairnSpacesStore::Save() const {
 }
 
 void CairnSpacesStore::ResetState() {
+  revision_ = deletion_epoch_ = 0;
   spaces_.clear();
   active_space_id_.clear();
   import_dismissed_ = false;

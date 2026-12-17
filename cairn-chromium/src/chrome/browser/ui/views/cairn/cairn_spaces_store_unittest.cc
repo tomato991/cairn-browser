@@ -167,7 +167,7 @@ void TestAtomicSaveLoadAndCorruptRecovery() {
   for (std::string_view bad : {
            std::string_view("{\"version\": 1, \"spaces\": ["),
            std::string_view("{\"version\": \"bad\", \"spaces\": []}"),
-           std::string_view("{\"version\": 9999999999999999, \"spaces\": []}"),
+           std::string_view("{\"version\": 999999999999999999999999, \"spaces\": []}"),
            std::string_view("{\"version\": 1, \"spaces\": []} trailing"),
            std::string_view(""),
        }) {
@@ -194,10 +194,10 @@ void TestSyncWithLiveGroupsAndSessionRestoreFallback() {
   store.ActivateSpace(s1.id, 4);
   store.CreateSpace("Ephemeral", 0, "old-tok-gone");
 
-  // Simulate session restore re-minting token for "Docs" (same name+color)
+  // Reconcile a same-process exact token match
   // plus a brand new group with empty title.
   std::vector<LiveTabGroupInfo> live = {
-      {"new-tok-1", "Docs", 2, false, 0},
+      {"old-tok-1", "Docs", 2, false, 0},
       {"new-tok-2", "", 7, true, 2},
   };
   store.SyncWithLiveGroups(live);
@@ -205,8 +205,8 @@ void TestSyncWithLiveGroupsAndSessionRestoreFallback() {
   ExpectIntEq(static_cast<int>(store.spaces().size()), 2,
               "pruned deleted group and kept/added 2 live groups");
   ExpectEq(store.spaces()[0].id, s1.id,
-           "session restore preserved Space id via (name, color) fallback");
-  ExpectEq(store.spaces()[0].tab_group_token, "new-tok-1",
+           "same-process token preserved Space id");
+  ExpectEq(store.spaces()[0].tab_group_token, "old-tok-1",
            "token updated on restore");
   ExpectIntEq(store.spaces()[0].last_active_index, 4,
               "last_active_index preserved across restore");
@@ -300,10 +300,8 @@ void TestPreserveOnEmptyAndSessionRestore() {
   restored.SyncWithLiveGroups(live_after_restore, /*preserve_on_empty=*/false);
   ExpectIntEq(static_cast<int>(restored.spaces().size()), 2,
               "restored groups reconciled");
-  ExpectEq(restored.spaces()[0].id, docs.id,
-           "Docs id preserved across delayed session restore");
-  ExpectIntEq(restored.spaces()[0].last_active_index, 4,
-              "Docs last_active_index preserved across delayed session restore");
+  ExpectTrue(restored.spaces()[0].id != docs.id, "no guessed identity");
+  ExpectIntEq(restored.spaces()[0].last_active_index, 0, "new group state");
   ExpectEq(restored.spaces()[0].tab_group_token, "new-tok-docs",
            "Docs token updated after delayed session restore");
 
@@ -316,6 +314,65 @@ void TestPreserveOnEmptyAndSessionRestore() {
 }  // namespace
 
 int main() {
+  using Status = CairnSpacesStore::LoadStatus;
+  ScopedTempDir v2("v2");
+  CairnSpacesStore s(v2.path / "state.json");
+  ExpectTrue(s.DeserializeFromJson(R"({"version":2,"revision":42,"deletion_epoch":7,"spaces":[{"id":"old","name":"same","group_guid":"g"},{"id":"other","name":"same"}]})"), "v2 read");
+  ExpectTrue(s.SetSpaceTabs("old", {{"t", "https://example.org/", "Title", true}}, "t"), "tabs");
+  s.SyncWithLiveGroups({{"tok","same",0,true,0,"g"}}, false, true);
+  ExpectTrue(s.spaces().size() == 2 && s.FindByGroupGuid("g")->id == "old", "guid and preserve");
+  s.SyncWithLiveGroups({{"tok","same",0,true,0,"g"},{"tok2","same",0,false,0,"g"}});
+  ExpectTrue(s.spaces().size() == 2 && s.FindByGroupGuid("g")->tab_group_token == "tok", "duplicate GUID");
+  ExpectTrue(s.Save() && s.Load() && s.revision() == 44 && s.deletion_epoch() == 7 &&
+             s.FindById("old")->tabs.front().pinned, "v2 file round trip");
+  // P0-3 heap-UAF regression: delete using string_view aliasing store internal id.
+  {
+    CairnSpacesStore del(v2.path / "del.json");
+    del.CreateSpace("AlphaLongNameForHeapAlloc", 1, "t1");
+    del.CreateSpace("Beta", 2, "t2");
+    const uint64_t rev_before = del.revision();
+    const uint64_t ep_before = del.deletion_epoch();
+    ExpectTrue(del.DeleteSpace(del.spaces()[0].id), "delete aliased id");
+    ExpectTrue(del.revision() == rev_before + 1 && del.deletion_epoch() == ep_before + 1,
+               "delete bumps revision and deletion_epoch");
+    ExpectTrue(del.PurgeAllBackupTabs(10) && del.deletion_epoch() == 10, "purge backup tabs");
+  }
+  // P1-2: malformed future version must return kCorrupt without locking read_only.
+  {
+    CairnSpacesStore bad_future;
+    ExpectTrue(bad_future.DeserializeFromJsonWithStatus(R"({"version":3.5})") == Status::kCorrupt &&
+               !bad_future.is_read_only(), "float future version is corrupt not read-only");
+    ExpectTrue(bad_future.DeserializeFromJsonWithStatus(R"({"version":3,"version":1})") == Status::kCorrupt &&
+               !bad_future.is_read_only(), "dup key future version is corrupt not read-only");
+    ExpectTrue(bad_future.DeserializeFromJsonWithStatus(R"({"version":3} trailing)") == Status::kCorrupt &&
+               !bad_future.is_read_only(), "trailing future version is corrupt not read-only");
+    ExpectTrue(bad_future.DeserializeFromJson(R"({"version":2,"spaces":[{"id":"a","name":"A","group_guid":null,"last_active_tab_id":null}]})"),
+               "v2 null guid and tab id accepted");
+  }
+  // P0-2: read_only lock blocks ActivateSpace and set_import_dismissed and resets state.
+  {
+    CairnSpacesStore ro;
+    ro.CreateSpace("Pre", 0, "tok-pre");
+    ExpectTrue(ro.DeserializeFromJsonWithStatus(R"({"version":99,"spaces":false})") == Status::kUnsupportedVersion,
+               "valid future schema locks read_only");
+    ExpectTrue(ro.is_read_only() && ro.spaces().empty(), "future schema resets state");
+    ExpectTrue(!ro.ActivateSpace("space-1"), "read_only blocks ActivateSpace");
+    ro.set_import_dismissed(true);
+    ExpectTrue(!ro.import_dismissed(), "read_only blocks set_import_dismissed");
+  }
+  ExpectTrue(!s.SetSpaceTabs("old", std::vector<cairn::SavedTabRecord>(129)), "tab cap");
+  for (int i = 0; i < 62; ++i) s.CreateSpace("Fill", 0);
+  ExpectTrue(s.CreateSpace("Overflow", 0).id.empty() && s.spaces().size() == 64, "space cap");
+  std::vector<cairn::SavedTabRecord> batch;
+  for (int i = 0; i < 128; ++i) batch.push_back({std::to_string(i), "https://x", ""});
+  for (int i = 0; i < 16; ++i)
+    ExpectTrue(s.SetSpaceTabs(s.spaces()[i].id, batch), "fill total cap");
+  ExpectTrue(!s.SetSpaceTabs(s.spaces()[16].id, batch), "total cap");
+  ExpectTrue(s.DeserializeFromJsonWithStatus("{\"version\":2,\"spaces\":[],\"x\":" +
+             std::string(33,'[') + "0" + std::string(33,']') + "}") == Status::kCorrupt, "depth");
+  { std::ofstream out(s.storage_path()); out << R"({"spaces":false,"version":99})"; }
+  ExpectTrue(!s.Load() && s.is_read_only() && !s.Save() &&
+             s.LoadWithStatus() == Status::kUnsupportedVersion, "future load and save guard");
   TestCrudAndActivation();
   TestJsonRoundtripAndUtf8Escaping();
   TestAtomicSaveLoadAndCorruptRecovery();
