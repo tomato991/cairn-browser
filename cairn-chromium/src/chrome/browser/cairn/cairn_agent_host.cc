@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/auto_reset.h"
 #include "base/command_line.h"
 #include "base/containers/span.h"
 #include "base/environment.h"
@@ -41,9 +42,11 @@
 #include "base/task/thread_pool/thread_pool_instance.h"
 #include "base/threading/thread.h"
 #include "build/build_config.h"
+#include "chrome/browser/cairn/cairn_agent_tab_marker.h"
 #include "chrome/browser/cairn/cairn_posix_socket.h"
 #include "content/public/browser/browser_task_traits.h"
 #include "content/public/browser/browser_thread.h"
+#include "content/public/browser/web_contents.h"
 #include "url/gurl.h"
 
 namespace cairn {
@@ -610,6 +613,14 @@ std::string CairnAgentHost::GetTypeForMetrics() {
 void CairnAgentHost::DevToolsAgentHostCreated(
     content::DevToolsAgentHost* agent_host) {
   DCHECK_CALLED_ON_VALID_SEQUENCE(ui_sequence_checker_);
+  if (content::WebContents* wc = agent_host->GetWebContents()) {
+    if (in_agent_create_target_) {
+      CairnAgentTabMarker::Mark(wc);
+    } else if (content::RenderFrameHost* opener = wc->GetOpener()) {
+      CairnAgentTabMarker::PropagateIfOpenerMarked(
+          wc, content::WebContents::FromRenderFrameHost(opener));
+    }
+  }
   firewall_.UpdateTargetUrl(agent_host->GetId(), agent_host->GetURL().spec());
 }
 
@@ -682,6 +693,10 @@ void CairnAgentHost::OnInboundFrame(uint64_t connection_id, std::string frame) {
     return;
   }
 
+  const bool is_create_target =
+      frame.find("\"Target.createTarget\"") != std::string::npos;
+  base::AutoReset<bool> creating_guard(&in_agent_create_target_,
+                                       is_create_target);
   browser_agent_host_->DispatchProtocolMessage(this, base::as_byte_span(frame));
 }
 

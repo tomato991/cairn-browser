@@ -6,7 +6,11 @@
 
 #include <memory>
 
+#include "build/build_config.h"
 #include "chrome/browser/cairn/cairn_agent_host.h"
+#include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/views/cairn/cairn_spaces_service.h"
+#include "chrome/browser/ui/views/cairn/cairn_toolbar_controls.h"
 
 ChromeBrowserMainExtraPartsCairn::ChromeBrowserMainExtraPartsCairn() = default;
 
@@ -14,6 +18,14 @@ ChromeBrowserMainExtraPartsCairn::~ChromeBrowserMainExtraPartsCairn() = default;
 
 void ChromeBrowserMainExtraPartsCairn::PostProfileInit(Profile* profile,
                                                        bool is_initial_profile) {
+#if BUILDFLAG(IS_MAC)
+  if (profile && profile->IsRegularProfile() && !profile->IsOffTheRecord()) {
+    cairn::ApplyStartupThemeIfUnset(profile);
+  }
+#endif
+  if (auto* spaces_service = cairn::CairnSpacesService::GetForProfile(profile)) {
+    spaces_service->NotifyAgentMarkerReady();
+  }
   if (!is_initial_profile || agent_host_) {
     return;
   }
