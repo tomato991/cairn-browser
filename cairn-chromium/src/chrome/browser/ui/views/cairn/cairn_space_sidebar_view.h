@@ -8,22 +8,17 @@
 #include <optional>
 #include <string>
 
-#include "base/files/file_path.h"
 #include "base/memory/raw_ptr.h"
-#include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/scoped_observation.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
-#include "chrome/browser/ui/views/cairn/cairn_spaces_store.h"
+#include "chrome/browser/ui/views/cairn/cairn_spaces_service.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/views/view.h"
 
 class BrowserWindowInterface;
 class TabGroupModel;
 class TabStripModel;
-
-namespace base {
-class SequencedTaskRunner;
-}  // namespace base
 
 namespace tab_groups {
 class TabGroupId;
@@ -34,8 +29,11 @@ class MdTextButton;
 class ScrollView;
 }  // namespace views
 
-// Sleek left-edge rail binding Spaces 1:1 to Chromium's TabGroupModel.
-class CairnSpaceSidebarView : public views::View, public TabStripModelObserver {
+// Sleek left-edge rail rendering live TabGroups and unmatched saved Spaces
+// backed by the profile-scoped CairnSpacesService (zero direct disk writes).
+class CairnSpaceSidebarView : public views::View,
+                              public TabStripModelObserver,
+                              public cairn::CairnSpacesService::Observer {
   METADATA_HEADER(CairnSpaceSidebarView, views::View)
 
  public:
@@ -68,33 +66,30 @@ class CairnSpaceSidebarView : public views::View, public TabStripModelObserver {
   void OnTabGroupChanged(const TabGroupChange& change) override;
   void OnTabStripModelDestroyed(TabStripModel* tab_strip_model) override;
 
+  // cairn::CairnSpacesService::Observer:
+  void OnCairnSpacesChanged() override;
+
  private:
-  void OnStoreLoaded(cairn::CairnSpacesStore loaded_store);
-  void SyncFromTabGroupModel(bool persist);
   void ScheduleRebuildSpaceButtons();
   void RunScheduledRebuild();
   void RebuildSpaceButtons();
   std::u16string BuildNextUnusedSpaceTitle(
       const TabGroupModel* group_model,
       const tab_groups::TabGroupId& exclude_group_id) const;
-  void ScheduleSave();
   void ApplyThemeColors();
 
   void OnSpacePressed(tab_groups::TabGroupId group_id);
+  void OnSavedSpacePressed(std::string space_id);
   void OnNewSpacePressed();
   void OnImportPressed();
 
   raw_ptr<BrowserWindowInterface> browser_;
-  const bool persist_enabled_;
   raw_ptr<TabStripModel> observed_tab_strip_model_ = nullptr;
+  raw_ptr<cairn::CairnSpacesService> spaces_service_ = nullptr;
+  base::ScopedObservation<cairn::CairnSpacesService,
+                          cairn::CairnSpacesService::Observer>
+      service_observation_{this};
 
-  base::FilePath store_path_;
-  cairn::CairnSpacesStore store_;
-  scoped_refptr<base::SequencedTaskRunner> io_task_runner_;
-  bool store_loaded_ = false;
-  bool dirty_before_load_ = false;
-  bool had_live_groups_ = false;
-  bool is_syncing_ = false;
   bool rebuild_pending_ = false;
   bool expanded_ = false;
 
