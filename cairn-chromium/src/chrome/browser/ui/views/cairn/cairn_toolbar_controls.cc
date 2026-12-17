@@ -37,6 +37,7 @@
 #include "chrome/browser/ui/tabs/tab_group_model.h"
 #include "chrome/browser/ui/tabs/tab_group_theme.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/browser/ui/views/cairn/cairn_spaces_service.h"
 #include "chrome/common/webui_url_constants.h"
 #include "components/tab_groups/tab_group_color.h"
 #include "components/tab_groups/tab_group_visual_data.h"
@@ -77,6 +78,10 @@ constexpr char kDefaultAssetsDir[] = "/opt/cairn/lib/out/assets";
 
 // Command IDs for Space Pill menu.
 constexpr int kCmdSpaceBase = 1000;
+constexpr int kCmdArchiveRestoreBase = 1500;
+constexpr int kCmdArchiveSaveStrict = 1850;
+constexpr int kCmdArchiveSaveWithHomepages = 1851;
+constexpr int kCmdArchiveToggleAuto = 1852;
 constexpr int kCmdNewSpace = 1901;
 constexpr int kCmdToggleSidebar = 1902;
 constexpr int kCmdImportChrome = 1903;
@@ -95,6 +100,31 @@ constexpr int kCmdAppHistory = 3008;
 constexpr int kCmdAppDownloads = 3009;
 constexpr int kCmdAppSettings = 3010;
 constexpr int kCmdAppAbout = 3011;
+constexpr int kCmdAppArchiveSaveStrict = 3101;
+constexpr int kCmdAppArchiveSaveWithHomepages = 3102;
+constexpr int kCmdAppArchiveToggleAuto = 3103;
+constexpr int kCmdAppArchiveRestoreBase = 3200;
+
+std::u16string FormatArchivePreviewLabel(std::u16string prefix,
+                                         const cairn::SnapshotPreview& preview) {
+  return prefix + u" (Keep " + base::NumberToString16(preview.kept_count) +
+         u" · Sanitized " + base::NumberToString16(preview.sanitized_count) +
+         u" · Skipped " + base::NumberToString16(preview.dropped_count) + u")";
+}
+
+std::u16string FormatSnapshotMenuLabel(const cairn::ArchivedSnapshot& snap,
+                                       size_t index) {
+  std::u16string tag =
+      snap.kind == cairn::SnapshotKind::kAuto ? u"[Auto] " : u"[Saved] ";
+  std::u16string label = !snap.name.empty()
+                             ? base::UTF8ToUTF16(snap.name)
+                             : (!snap.space_name.empty()
+                                    ? base::UTF8ToUTF16(snap.space_name)
+                                    : (u"Session #" +
+                                       base::NumberToString16(index + 1)));
+  return tag + label + u" (" + base::NumberToString16(snap.tabs.size()) +
+         u" tabs)";
+}
 
 bool IsSystemDarkMode() {
   return ui::NativeTheme::GetInstanceForNativeUi()->preferred_color_scheme() ==
@@ -246,6 +276,10 @@ void CreateNewCairnSpace(BrowserWindowInterface* browser) {
   TabStripModel* tsm = browser->GetTabStripModel();
   if (!tsm || !tsm->SupportsTabGroups()) {
     return;
+  }
+  if (auto* service =
+          cairn::CairnSpacesService::GetForProfile(browser->GetProfile())) {
+    service->NotifyExplicitUserSpaceAction();
   }
   chrome::AddTabAt(browser, GURL(chrome::kChromeUINewTabURL), -1, true);
   const int new_index = tsm->active_index();
@@ -833,6 +867,13 @@ void CairnLeadingToolbarControls::OnTabStripModelDestroyed(
 }
 
 bool CairnLeadingToolbarControls::IsCommandIdChecked(int command_id) const {
+  if (command_id == kCmdArchiveToggleAuto && browser_) {
+    if (auto* service =
+            cairn::CairnSpacesService::GetForProfile(browser_->GetProfile())) {
+      return service->archive_store().auto_archive_enabled();
+    }
+    return false;
+  }
   if (command_id >= kCmdSpaceBase &&
       command_id < kCmdSpaceBase + static_cast<int>(menu_group_ids_.size())) {
     const size_t idx = static_cast<size_t>(command_id - kCmdSpaceBase);
@@ -845,6 +886,39 @@ bool CairnLeadingToolbarControls::IsCommandIdChecked(int command_id) const {
 void CairnLeadingToolbarControls::ExecuteCommand(int command_id,
                                                  int event_flags) {
   if (!browser_) {
+    return;
+  }
+  if (command_id == kCmdArchiveSaveStrict ||
+      command_id == kCmdArchiveSaveWithHomepages) {
+    if (auto* service =
+            cairn::CairnSpacesService::GetForProfile(browser_->GetProfile())) {
+      service->NotifyExplicitUserSpaceAction();
+      service->SaveManualSpaceSnapshot(
+          browser_, active_group_id_, /*name=*/"",
+          /*fallback=*/command_id == kCmdArchiveSaveWithHomepages,
+          /*titles=*/true);
+    }
+    return;
+  }
+  if (command_id == kCmdArchiveToggleAuto) {
+    if (auto* service =
+            cairn::CairnSpacesService::GetForProfile(browser_->GetProfile())) {
+      service->NotifyExplicitUserSpaceAction();
+      service->SetAutoArchiveEnabled(
+          !service->archive_store().auto_archive_enabled());
+    }
+    return;
+  }
+  if (command_id >= kCmdArchiveRestoreBase &&
+      command_id < kCmdArchiveRestoreBase +
+                       static_cast<int>(menu_snapshot_ids_.size())) {
+    const size_t idx = static_cast<size_t>(command_id - kCmdArchiveRestoreBase);
+    if (auto* service =
+            cairn::CairnSpacesService::GetForProfile(browser_->GetProfile())) {
+      service->NotifyExplicitUserSpaceAction();
+      service->RestoreArchiveSnapshot(browser_, menu_snapshot_ids_[idx],
+                                      /*open_in_new_space=*/true);
+    }
     return;
   }
   if (command_id >= kCmdSpaceBase &&
@@ -936,8 +1010,10 @@ void CairnLeadingToolbarControls::OnSpacePillPressed() {
     return;
   }
   space_menu_runner_.reset();
+  archive_submenu_model_.reset();
   space_menu_model_ = std::make_unique<ui::SimpleMenuModel>(this);
   menu_group_ids_.clear();
+  menu_snapshot_ids_.clear();
 
   if (TabStripModel* tsm = browser_->GetTabStripModel();
       tsm && tsm->SupportsTabGroups() && tsm->group_model()) {
@@ -966,6 +1042,47 @@ void CairnLeadingToolbarControls::OnSpacePillPressed() {
 
   space_menu_model_->AddItem(kCmdNewSpace, u"+ New Space");
   space_menu_model_->AddItem(kCmdToggleSidebar, u"Toggle Space Sidebar");
+  if (auto* service =
+          cairn::CairnSpacesService::GetForProfile(browser_->GetProfile())) {
+    space_menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
+    const auto strict_preview = service->PreviewSpaceSnapshot(
+        browser_, active_group_id_, /*fallback=*/false, /*titles=*/true);
+    space_menu_model_->AddItem(
+        kCmdArchiveSaveStrict,
+        FormatArchivePreviewLabel(u"Save Session Snapshot", strict_preview));
+    const auto home_preview = service->PreviewSpaceSnapshot(
+        browser_, active_group_id_, /*fallback=*/true, /*titles=*/true);
+    space_menu_model_->AddItem(
+        kCmdArchiveSaveWithHomepages,
+        FormatArchivePreviewLabel(u"Save Snapshot (+ Site Homepages)",
+                                  home_preview));
+
+    archive_submenu_model_ = std::make_unique<ui::SimpleMenuModel>(this);
+    const auto& snaps = service->archive_store().snapshots();
+    for (size_t i = snaps.size(); i > 0; --i) {
+      const auto& snap = snaps[i - 1];
+      const int cmd_id = kCmdArchiveRestoreBase +
+                         static_cast<int>(menu_snapshot_ids_.size());
+      menu_snapshot_ids_.push_back(snap.id);
+      archive_submenu_model_->AddItem(
+          cmd_id, FormatSnapshotMenuLabel(snap, snaps.size() - i));
+      if (menu_snapshot_ids_.size() >= 25) {
+        break;
+      }
+    }
+    if (menu_snapshot_ids_.empty()) {
+      archive_submenu_model_->AddItem(0, u"No saved sessions yet");
+      archive_submenu_model_->SetEnabledAt(0, false);
+    }
+    archive_submenu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
+    archive_submenu_model_->AddCheckItem(kCmdArchiveToggleAuto,
+                                         u"Auto-Archive AI Sessions (14d)");
+    space_menu_model_->AddSubMenu(
+        0,
+        u"Saved Sessions (" + base::NumberToString16(snaps.size()) + u")",
+        archive_submenu_model_.get());
+  }
+  space_menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
   space_menu_model_->AddItem(kCmdImportChrome, u"Import from Chrome...");
 
   space_menu_runner_ = std::make_unique<views::MenuRunner>(
@@ -1147,6 +1264,8 @@ void CairnTrailingToolbarControls::OnAppMenuPressed() {
     return;
   }
   menu_runner_.reset();
+  archive_submenu_model_.reset();
+  app_snapshot_ids_.clear();
   menu_model_ = std::make_unique<ui::SimpleMenuModel>(this);
   theme_submenu_model_ = std::make_unique<ui::SimpleMenuModel>(this);
 
@@ -1165,6 +1284,45 @@ void CairnTrailingToolbarControls::OnAppMenuPressed() {
   menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
   menu_model_->AddItem(kCmdAppNewSpace, u"New Space");
   menu_model_->AddItem(kCmdAppToggleSidebar, u"Toggle Space Sidebar");
+  if (auto* service =
+          cairn::CairnSpacesService::GetForProfile(browser_->GetProfile())) {
+    archive_submenu_model_ = std::make_unique<ui::SimpleMenuModel>(this);
+    const auto strict_preview = service->PreviewSpaceSnapshot(
+        browser_, std::nullopt, /*fallback=*/false, /*titles=*/true);
+    archive_submenu_model_->AddItem(
+        kCmdAppArchiveSaveStrict,
+        FormatArchivePreviewLabel(u"Save Window Snapshot", strict_preview));
+    const auto home_preview = service->PreviewSpaceSnapshot(
+        browser_, std::nullopt, /*fallback=*/true, /*titles=*/true);
+    archive_submenu_model_->AddItem(
+        kCmdAppArchiveSaveWithHomepages,
+        FormatArchivePreviewLabel(u"Save Window (+ Site Homepages)",
+                                  home_preview));
+    archive_submenu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
+    const auto& snaps = service->archive_store().snapshots();
+    for (size_t i = snaps.size(); i > 0; --i) {
+      const auto& snap = snaps[i - 1];
+      const int cmd_id = kCmdAppArchiveRestoreBase +
+                         static_cast<int>(app_snapshot_ids_.size());
+      app_snapshot_ids_.push_back(snap.id);
+      archive_submenu_model_->AddItem(
+          cmd_id, FormatSnapshotMenuLabel(snap, snaps.size() - i));
+      if (app_snapshot_ids_.size() >= 25) {
+        break;
+      }
+    }
+    if (app_snapshot_ids_.empty()) {
+      archive_submenu_model_->AddItem(0, u"No saved sessions yet");
+      archive_submenu_model_->SetEnabledAt(0, false);
+    }
+    archive_submenu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
+    archive_submenu_model_->AddCheckItem(kCmdAppArchiveToggleAuto,
+                                         u"Auto-Archive AI Sessions (14d)");
+    menu_model_->AddSubMenu(
+        0,
+        u"Saved Sessions (" + base::NumberToString16(snaps.size()) + u")",
+        archive_submenu_model_.get());
+  }
   menu_model_->AddItem(kCmdAppImportChrome, u"Import from Chrome...");
   menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
   menu_model_->AddSubMenu(0, u"Studio Theme", theme_submenu_model_.get());
@@ -1183,6 +1341,13 @@ void CairnTrailingToolbarControls::OnAppMenuPressed() {
 }
 
 bool CairnTrailingToolbarControls::IsCommandIdChecked(int command_id) const {
+  if (command_id == kCmdAppArchiveToggleAuto && browser_) {
+    if (auto* service =
+            cairn::CairnSpacesService::GetForProfile(browser_->GetProfile())) {
+      return service->archive_store().auto_archive_enabled();
+    }
+    return false;
+  }
   if (command_id == kCmdThemeSystem) {
     return active_theme_id_ == cairn::kSystemThemeId;
   }
@@ -1198,6 +1363,40 @@ bool CairnTrailingToolbarControls::IsCommandIdChecked(int command_id) const {
 void CairnTrailingToolbarControls::ExecuteCommand(int command_id,
                                                   int event_flags) {
   if (!browser_) {
+    return;
+  }
+  if (command_id == kCmdAppArchiveSaveStrict ||
+      command_id == kCmdAppArchiveSaveWithHomepages) {
+    if (auto* service =
+            cairn::CairnSpacesService::GetForProfile(browser_->GetProfile())) {
+      service->NotifyExplicitUserSpaceAction();
+      service->SaveManualSpaceSnapshot(
+          browser_, std::nullopt, /*name=*/"",
+          /*fallback=*/command_id == kCmdAppArchiveSaveWithHomepages,
+          /*titles=*/true);
+    }
+    return;
+  }
+  if (command_id == kCmdAppArchiveToggleAuto) {
+    if (auto* service =
+            cairn::CairnSpacesService::GetForProfile(browser_->GetProfile())) {
+      service->NotifyExplicitUserSpaceAction();
+      service->SetAutoArchiveEnabled(
+          !service->archive_store().auto_archive_enabled());
+    }
+    return;
+  }
+  if (command_id >= kCmdAppArchiveRestoreBase &&
+      command_id < kCmdAppArchiveRestoreBase +
+                       static_cast<int>(app_snapshot_ids_.size())) {
+    const size_t idx =
+        static_cast<size_t>(command_id - kCmdAppArchiveRestoreBase);
+    if (auto* service =
+            cairn::CairnSpacesService::GetForProfile(browser_->GetProfile())) {
+      service->NotifyExplicitUserSpaceAction();
+      service->RestoreArchiveSnapshot(browser_, app_snapshot_ids_[idx],
+                                      /*open_in_new_space=*/true);
+    }
     return;
   }
   if (command_id == kCmdThemeSystem) {
