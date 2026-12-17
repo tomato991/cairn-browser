@@ -345,7 +345,8 @@ void CairnSpacesService::OnTabStripModelChanged(TabStripModel*, const TabStripMo
   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
   if (change.type() == TabStripModelChange::kInserted) {
     for (const auto& item : change.GetInsert()->contents) {
-      if (auto* wc = item.contents; wc && wc->GetOpener()) {
+      if (content::WebContents* wc = item.contents.get();
+          wc && wc->GetOpener()) {
         CairnAgentTabMarker::PropagateIfOpenerMarked(
             wc, content::WebContents::FromRenderFrameHost(wc->GetOpener()));
       }
@@ -506,7 +507,7 @@ void CairnSpacesService::Reconcile() {
           const GURL canonical_gurl(v.canonical_url);
           if (!canonical_gurl.is_valid() || !canonical_gurl.SchemeIs("https")) continue;
           const auto key = base::NumberToString(capture.tabs.size() + 1);
-          const std::string host = canonical_gurl.host();
+          const std::string host(canonical_gurl.host());
           if (index == m->active_index()) capture.active = key;
           capture.tabs.push_back({key, v.canonical_url,
                                   SanitizeTitle(host + " #" + key, 128),

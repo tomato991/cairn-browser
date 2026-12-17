@@ -1,17 +1,16 @@
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
-@@ -1904,7 +1904,10 @@
-       "chrome_browser_main_extra_parts_cairn.cc",
-       "chrome_browser_main_extra_parts_cairn.h",
+@@ -4023,6 +4023,10 @@
+       "//chrome/browser/ui/webui/signin/batch_upload:mojo_bindings",
      ]
--    deps += [ "//chrome/browser/cairn" ]
-+    deps += [
-+      "//chrome/browser/cairn",
-+      "//chrome/browser/ui/views/cairn",
-+    ]
    }
-
-   if (is_linux) {
++
++  if (is_linux || is_mac) {
++    deps += [ "//chrome/browser/ui/views/cairn" ]
++  }
+   if (is_mac) {
+     deps += [
+       ":app_controller_mac",
 --- a/chrome/browser/prefs/session_startup_pref.cc
 +++ b/chrome/browser/prefs/session_startup_pref.cc
 @@ -66,7 +66,7 @@

@@ -225,7 +225,7 @@ std::optional<uint64_t> ParseMarker(const AtomicReadResult& marker) {
   if (marker.status == Status::kNotFound) return std::nullopt;
   if (marker.status == Status::kOk && !marker.content.empty()) {
     uint64_t epoch = 0;
-    const auto end = &marker.content[marker.content.size()];
+    const char* end = std::to_address(marker.content.end());
     const auto parsed = std::from_chars(marker.content.data(), end, epoch);
     if (parsed.ec == std::errc{} && parsed.ptr == end) return epoch;
   }

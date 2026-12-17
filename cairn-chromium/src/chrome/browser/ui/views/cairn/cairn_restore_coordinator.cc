@@ -8,6 +8,9 @@
 
 namespace cairn {
 
+CairnRestoreCoordinator::CairnRestoreCoordinator() = default;
+CairnRestoreCoordinator::~CairnRestoreCoordinator() = default;
+
 void CairnRestoreCoordinator::OnStoreLoaded(StoreLoadOutcome outcome,
                                             uint64_t loaded_deletion_epoch) {
   if (store_loaded_) {

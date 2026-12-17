@@ -40,7 +40,12 @@ class CairnSessionArchiveStore {
   static constexpr unsigned kSchemaVersion = 1;
   static constexpr size_t kMaxManualSnapshots = 100, kMaxAutoSnapshots = 20, kMaxTabs = 128;
   static constexpr uint64_t kAutoTtlMs = 14ULL * 24 * 60 * 60 * 1000;
-  explicit CairnSessionArchiveStore(std::filesystem::path p = {}) : path_(std::move(p)) {}
+  explicit CairnSessionArchiveStore(std::filesystem::path p = {});
+  ~CairnSessionArchiveStore();
+  CairnSessionArchiveStore(const CairnSessionArchiveStore&);
+  CairnSessionArchiveStore& operator=(const CairnSessionArchiveStore&);
+  CairnSessionArchiveStore(CairnSessionArchiveStore&&) noexcept;
+  CairnSessionArchiveStore& operator=(CairnSessionArchiveStore&&) noexcept;
   LoadStatus LoadWithStatus();
   bool Save();
   bool DeleteSnapshot(std::string_view); bool SetAutoArchiveEnabled(bool);

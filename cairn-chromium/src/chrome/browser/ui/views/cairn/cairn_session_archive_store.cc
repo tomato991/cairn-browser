@@ -175,6 +175,17 @@ bool Verified(const ArchivedTab& t, SnapshotKind kind) {
   return v.action != UrlPolicyAction::kDrop && v.tier == t.tier && v.canonical_url == t.url;
 }
 }  // namespace
+CairnSessionArchiveStore::CairnSessionArchiveStore(std::filesystem::path p)
+    : path_(std::move(p)) {}
+CairnSessionArchiveStore::~CairnSessionArchiveStore() = default;
+CairnSessionArchiveStore::CairnSessionArchiveStore(
+    const CairnSessionArchiveStore&) = default;
+CairnSessionArchiveStore& CairnSessionArchiveStore::operator=(
+    const CairnSessionArchiveStore&) = default;
+CairnSessionArchiveStore::CairnSessionArchiveStore(
+    CairnSessionArchiveStore&&) noexcept = default;
+CairnSessionArchiveStore& CairnSessionArchiveStore::operator=(
+    CairnSessionArchiveStore&&) noexcept = default;
 SnapshotPreview PreviewTabs(const std::vector<RawTabInput>& raw, SnapshotKind kind, bool home, bool titles) {
   SnapshotPreview p;
   for (const auto& t : raw) {

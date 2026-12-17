@@ -36,7 +36,8 @@ struct WriteTicket {
 // post-crash launches never clobber persisted Space metadata on disk.
 class CairnRestoreCoordinator {
  public:
-  CairnRestoreCoordinator() = default;
+  CairnRestoreCoordinator();
+  ~CairnRestoreCoordinator();
 
   RestorePhase phase() const { return phase_; }
   uint64_t startup_generation() const { return startup_generation_; }
