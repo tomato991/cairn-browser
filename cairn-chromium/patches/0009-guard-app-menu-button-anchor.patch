@@ -1,0 +1,23 @@
+--- a/chrome/browser/ui/views/frame/app_menu_button.cc
++++ b/chrome/browser/ui/views/frame/app_menu_button.cc
+@@ -57,9 +57,15 @@ views::BubbleAnchor AppMenuButton::GetAnchor() {
+   // The app menu button is always present but might be non-visible or offscreen
+   // in certain cases (e.g. content-fullscreen). In this case, use the fallback
+   // anchor instead.
+-  auto* const elements = BrowserElementsViews::From(this);
+-  CHECK(elements);
+-  auto* const element = elements->GetElement(kFallbackPopupAnchorElementId);
+-  CHECK(element);
+-  return views::BubbleAnchor(element);
++  if (auto* const elements = BrowserElementsViews::From(this)) {
++    if (auto* const element =
++            elements->GetElement(kFallbackPopupAnchorElementId)) {
++      return views::BubbleAnchor(element);
++    }
++    if (auto* const dialog_anchor =
++            elements->GetElement(kBrowserDialogAnchorElementId)) {
++      return views::BubbleAnchor(dialog_anchor);
++    }
++  }
++  return views::BubbleAnchor(this);
+ }
