@@ -531,7 +531,8 @@ Derived from the joint AGY + Dot GPT-6.3 Astra (`ultra`) forensic audit of `goog
 | **`v2.2-G1` Semantic Ref v2 Unique-Only Rebinding** | P0 | `google/ui-verifier` | Role + accessible name + state + interactivity + stable ancestor + local context; unique-only rebind, `0` wrong clicks on ambiguity suite, `0` visible DOM mutation | `PLANNED` |
 | **`v2.2-G2` `cairn://3d` & `worker/preflight` Data-Only IR + `strict` Budgets** | P0 | `google/three-live` + `google/aetherux` | Data-only scene summaries with caps (nodes, vertices, textures, depth, bytes, timeout); `acorn` syntax preflight + host capability allowlist; `node:vm` explicitly untrusted -> fallback to read-only static inspection | `PLANNED` |
 | **`v2.2-G3` 3-Arm Playbook Blind Eval & Linux Isolation Hardening** | P1 | `google/secure-cua` + `google/skill-reach` + `nsjail`/`SAPI` | 3-arm eval (full context / restricted obs / no-query) for mis-trigger, injection impact & token cost; host/parser privilege separation with `0` new mandatory OS installs | `PLANNED` |
+| **`v2.2-H1` Foot-Leg Detail Viewer & 7-Slider Debug End** | P2 | Formo3D `WP-HUM-FOOT-R3` (downstream) | Optional `plugins/cairn-3d-studio` WebGL2 viewer: gated Separable SSS with depth + normal + region-ID triple guard, dark-plinth contact shadow, `7`-slider debug panel; read-only consumer, `acorn` remains the single runtime dep, core package untouched | `PLANNED` (`NOT_SCHEDULED` until Formo3D grey-mesh gate `>= 65/100` passes) |
 
 - **Explicit Rejections (Stop-Doing)**: Do NOT adopt `Three-Live` Rust `Boa` VM, `AetherUX` Rust runtime, `ThreeRT` JSC/wgpu shell (do not miscompare macOS 9.9 MB single-page app vs Linux 126 MB full browser) or private `_getShadowNodes` hooks, `Artemis`, `Sommelier-RS`, `zx`, or `closure-compiler`.
 
-_Last updated: 2026-12-20._
+_Last updated: 2026-12-21._
