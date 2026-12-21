@@ -532,6 +532,6 @@ Derived from the joint AGY + Dot GPT-6.3 Astra (`ultra`) forensic audit of `goog
 | **`v2.2-G2` `cairn://3d` & `worker/preflight` Data-Only IR + `strict` Budgets** | P0 | `google/three-live` + `google/aetherux` | Data-only scene summaries with caps (nodes, vertices, textures, depth, bytes, timeout); `acorn` syntax preflight + host capability allowlist; `node:vm` explicitly untrusted -> fallback to read-only static inspection | `PLANNED` |
 | **`v2.2-G3` 3-Arm Playbook Blind Eval & Linux Isolation Hardening** | P1 | `google/secure-cua` + `google/skill-reach` + `nsjail`/`SAPI` | 3-arm eval (full context / restricted obs / no-query) for mis-trigger, injection impact & token cost; host/parser privilege separation with `0` new mandatory OS installs | `PLANNED` |
 
-- **Explicit Rejections (Stop-Doing)**: Do NOT adopt `Three-Live` Rust `Boa` VM, `AetherUX` Rust runtime, `Artemis`, `Sommelier-RS`, `zx`, or `closure-compiler`.
+- **Explicit Rejections (Stop-Doing)**: Do NOT adopt `Three-Live` Rust `Boa` VM, `AetherUX` Rust runtime, `ThreeRT` JSC/wgpu shell (do not miscompare macOS 9.9 MB single-page app vs Linux 126 MB full browser) or private `_getShadowNodes` hooks, `Artemis`, `Sommelier-RS`, `zx`, or `closure-compiler`.
 
 _Last updated: 2026-12-20._
