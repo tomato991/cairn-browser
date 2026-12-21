@@ -520,6 +520,19 @@ An item without a stated measurement is not scheduled. Every phase item above
 names the metric it moves; a phase is complete only when its acceptance criteria
 are reproduced on the fixture set.
 
-> 中文说明：本文档记录 Cairn Linux 端口（`main` / `cairn-browser` + `cairn-shell`）从 Phase 1 到 `v1.8.0+ -> v1.9.0 -> v2.0` 的完整路线图；具体任务优先级、并行波次与门禁红线见 [`task-priority-matrix.md`](./task-priority-matrix.md)。
+> 中文说明：本文档记录 Cairn Linux 端口（`main` / `cairn-browser` + `cairn-shell`）从 Phase 1 到 `v1.8.0+ -> v1.9.0 -> v2.0 -> v2.1 -> v2.2-next` 的完整路线图；具体任务优先级、并行波次与门禁红线见 [`task-priority-matrix.md`](./task-priority-matrix.md)。
 
-_Last updated: 2026-12-08._
+## 10. Wave 7 (`v2.2.0-next` — PLANNED, Google Org + GNM Joint Forensic Audit, 2026-12-20)
+
+Derived from the joint AGY + Dot GPT-6.3 Astra (`ultra`) forensic audit of `google/GNM` and all `2,987` `github.com/google` repositories. Strictly enforces **`dependencies: {"acorn": "^8.19.0"}` (`1` runtime dependency)**, zero page-visible DOM mutation, and zero CAPTCHA bypass:
+
+| Wave 7 Item | Priority | Cleanroom Reference | Target Metrics & Guardrails | Status |
+|---|---|---|---|---|
+| **`v2.2-G1` Semantic Ref v2 Unique-Only Rebinding** | P0 | `google/ui-verifier` | Role + accessible name + state + interactivity + stable ancestor + local context; unique-only rebind, `0` wrong clicks on ambiguity suite, `0` visible DOM mutation | `PLANNED` |
+| **`v2.2-G2` `cairn://3d` & `worker/preflight` Data-Only IR + `strict` Budgets** | P0 | `google/three-live` + `google/aetherux` | Data-only scene summaries with caps (nodes, vertices, textures, depth, bytes, timeout); `acorn` syntax preflight + host capability allowlist; `node:vm` explicitly untrusted -> fallback to read-only static inspection | `PLANNED` |
+| **`v2.2-G3` 3-Arm Playbook Blind Eval & Linux Isolation Hardening** | P1 | `google/secure-cua` + `google/skill-reach` + `nsjail`/`SAPI` | 3-arm eval (full context / restricted obs / no-query) for mis-trigger, injection impact & token cost; host/parser privilege separation with `0` new mandatory OS installs | `PLANNED` |
+| **`v2.2-H1` Foot-Leg Detail Viewer & 7-Slider Debug End** | P2 | Formo3D `WP-HUM-FOOT-R3` (downstream) | Optional `plugins/cairn-3d-studio` WebGL2 viewer: gated Separable SSS with depth + normal + region-ID triple guard, dark-plinth contact shadow, `7`-slider debug panel; read-only consumer, `acorn` remains the single runtime dep, core package untouched | `PLANNED` (`NOT_SCHEDULED` until Formo3D grey-mesh gate `>= 65/100` passes) |
+
+- **Explicit Rejections (Stop-Doing)**: Do NOT adopt `Three-Live` Rust `Boa` VM, `AetherUX` Rust runtime, `ThreeRT` JSC/wgpu shell (do not miscompare macOS 9.9 MB single-page app vs Linux 126 MB full browser) or private `_getShadowNodes` hooks, `Artemis`, `Sommelier-RS`, `zx`, or `closure-compiler`.
+
+_Last updated: 2026-12-21._
