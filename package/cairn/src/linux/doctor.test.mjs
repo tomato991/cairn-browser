@@ -933,3 +933,125 @@ test("doctor --json exposes top-level shellMode consistent with shell-runtime an
     }
   }
 });
+
+test("doctor aligns profile-isolation with CAIRN_PROFILE_ISOLATION, ephemeral default, and borrowed Dock Cairn binary", async () => {
+  const defaultChecks = await collect({}, { DISPLAY: ":1" });
+  const defaultIso = defaultChecks.find((c) => c.name === "profile-isolation");
+  assert.equal(defaultIso.status, "ok");
+  assert.match(defaultIso.detail, /per-profile Chrome dirs disabled/i);
+  assert.match(defaultIso.detail, /ephemeral/i);
+
+  const cairnEnvChecks = await collect(
+    {},
+    { DISPLAY: ":1", CAIRN_PROFILE_ISOLATION: "1" },
+  );
+  const cairnIso = cairnEnvChecks.find((c) => c.name === "profile-isolation");
+  assert.equal(cairnIso.status, "ok");
+  assert.match(
+    cairnIso.detail,
+    /per-profile Chrome dirs enabled \(CAIRN_PROFILE_ISOLATION=1\)/i,
+  );
+  assert.match(cairnIso.detail, /ephemeral/i);
+
+  const dockMatching = await collect(
+    {
+      platform: "darwin",
+      findChrome: () =>
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      findCairnChromium: () =>
+        "/Applications/Cairn.app/Contents/MacOS/Chromium",
+      chromeVersionText: (bin) =>
+        bin.includes("Cairn.app")
+          ? "Chromium 159.0.8154.58"
+          : "Google Chrome 159.0.8154.113",
+      hostStatus: async () => ({
+        running: true,
+        instanceId: "h-dock",
+        hostVersion: HOST_VERSION,
+        chromeVersion: "159.0.8154.58",
+        ownedProcess: false,
+      }),
+    },
+    {},
+  );
+  const dockHost = dockMatching.find((c) => c.name === "host");
+  assert.match(dockHost.detail, /borrowed Dock Cairn/i);
+  const dockIso = dockMatching.find((c) => c.name === "profile-isolation");
+  assert.match(dockIso.detail, /borrowed Dock/i);
+  assert.match(dockIso.detail, /ephemeral/i);
+  const dockVersionOk = dockMatching.find((c) => c.name === "cairn-version");
+  assert.equal(dockVersionOk.status, "ok");
+  assert.match(dockVersionOk.detail, /borrowed Dock Cairn/i);
+  assert.match(dockVersionOk.detail, /159\.0\.8154\.58/);
+  assert.match(dockVersionOk.detail, /159\.0\.8154\.113/);
+
+  const dockMismatch = await collect(
+    {
+      platform: "darwin",
+      findChrome: () =>
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      findCairnChromium: () =>
+        "/Applications/Cairn.app/Contents/MacOS/Chromium",
+      chromeVersionText: (bin) =>
+        bin.includes("Cairn.app")
+          ? "Chromium 159.0.8154.58"
+          : "Google Chrome 159.0.8154.113",
+      hostStatus: async () => ({
+        running: true,
+        instanceId: "h-dock",
+        hostVersion: HOST_VERSION,
+        chromeVersion: "159.0.8154.40",
+        ownedProcess: false,
+      }),
+    },
+    {},
+  );
+  const dockVersionWarn = dockMismatch.find((c) => c.name === "cairn-version");
+  assert.equal(dockVersionWarn.status, "warn");
+  assert.match(dockVersionWarn.detail, /Cairn\.app/i);
+  assert.doesNotMatch(dockVersionWarn.detail, /run cairn stop/i);
+
+  const overrideOffChecks = await collect(
+    {},
+    { DISPLAY: ":1", CAIRN_PROFILE_ISOLATION: "0", EGO_PROFILE_ISOLATION: "1" },
+  );
+  assert.match(
+    overrideOffChecks.find((c) => c.name === "profile-isolation").detail,
+    /per-profile Chrome dirs disabled/i,
+  );
+
+  const dockMissingBinary = await collect(
+    {
+      platform: "darwin",
+      findCairnChromium: () => undefined,
+      hostStatus: async () => ({
+        running: true,
+        instanceId: "h-dock",
+        hostVersion: HOST_VERSION,
+        chromeVersion: "159.0.8154.58",
+        ownedProcess: false,
+      }),
+    },
+    {},
+  );
+  const missingBinWarn = dockMissingBinary.find(
+    (c) => c.name === "cairn-version",
+  );
+  assert.equal(missingBinWarn.status, "warn");
+  assert.match(missingBinWarn.detail, /Cairn\.app/i);
+
+  const stoppedDock = await collect(
+    {
+      hostStatus: async () => ({ running: false, ownedProcess: false }),
+    },
+    { DISPLAY: ":1" },
+  );
+  assert.equal(
+    stoppedDock.find((c) => c.name === "cairn-version").status,
+    "ok",
+  );
+  assert.match(
+    stoppedDock.find((c) => c.name === "profile-isolation").detail,
+    /disabled \(default\)/i,
+  );
+});
