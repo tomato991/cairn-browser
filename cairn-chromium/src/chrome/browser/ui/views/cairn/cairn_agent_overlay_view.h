@@ -6,6 +6,7 @@
 #define CHROME_BROWSER_UI_VIEWS_CAIRN_CAIRN_AGENT_OVERLAY_VIEW_H_
 
 #include "base/memory/raw_ptr.h"
+#include "base/scoped_observation.h"
 #include "chrome/browser/cairn/cairn_agent_overlay_controller.h"
 #include "chrome/browser/cairn/cairn_agent_overlay_state.h"
 #include "ui/base/metadata/metadata_header_macros.h"
@@ -67,6 +68,8 @@ class CairnAgentOverlayHostView : public views::View,
   void OnOverlaySnapshotChanged(const OverlaySnapshot& snapshot) override;
 
  private:
+  views::View* FindInteractiveChild(const views::View* root,
+                                    const gfx::Rect& rect) const;
   void HandleCapsuleCommand(OverlayCommand command);
   void OnOrbPressed();
 
@@ -76,6 +79,9 @@ class CairnAgentOverlayHostView : public views::View,
   raw_ptr<CairnAgentCursorView> cursor_view_ = nullptr;
   raw_ptr<CairnAgentCapsuleView> capsule_view_ = nullptr;
   raw_ptr<CairnAgentOrbView> orb_view_ = nullptr;
+  base::ScopedObservation<CairnAgentOverlayController,
+                          CairnAgentOverlayController::Observer>
+      overlay_observation_{this};
 };
 
 }  // namespace cairn

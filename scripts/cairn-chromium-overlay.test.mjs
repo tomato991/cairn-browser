@@ -172,7 +172,7 @@ test("0007 replaces only product art and localized infobar branding", (t) => {
   }
 });
 
-test("CairnAgentOverlayHostView overrides DoesIntersectRect and never returns nullptr from TargetForRect", () => {
+test("CairnAgentOverlayHostView and patch 0011 prevent null-target RootView::UpdateCursor crashes", () => {
   const header = readFileSync(
     join(overlay, "src/chrome/browser/ui/views/cairn/cairn_agent_overlay_view.h"),
     "utf8",
@@ -181,11 +181,18 @@ test("CairnAgentOverlayHostView overrides DoesIntersectRect and never returns nu
     join(overlay, "src/chrome/browser/ui/views/cairn/cairn_agent_overlay_view.cc"),
     "utf8",
   );
+  const patch0011 = readFileSync(
+    join(overlay, "patches/0011-harden-views-null-target.patch"),
+    "utf8",
+  );
   assert.match(header, /bool DoesIntersectRect\(const views::View\* target,\s+const gfx::Rect& rect\) const override;/);
-  assert.match(impl, /bool CairnAgentOverlayHostView::DoesIntersectRect\(/);
+  assert.match(header, /base::ScopedObservation<CairnAgentOverlayController,/);
+  assert.match(impl, /kViewIgnoredByLayoutKey/);
+  assert.match(impl, /overlay_observation_\.Reset\(\);\s+SetEventTargeter\(nullptr\);/);
   assert.match(impl, /SetCanProcessEventsWithinSubtree\(active\);/);
-  const targetFn = impl.match(/views::View\* CairnAgentOverlayHostView::TargetForRect\([\s\S]*?\n\}/)?.[0] ?? "";
-  assert.ok(targetFn.length > 0);
-  assert.doesNotMatch(targetFn, /\breturn nullptr;/);
-  assert.match(targetFn, /\breturn root;/);
+  assert.match(impl, /FindInteractiveChild/);
+  assert.match(patch0011, /RootView::UpdateCursor[\s\S]*if \(!v\)/);
+  assert.match(patch0011, /if \(raw_view && mouse_move_handler_/);
+  assert.match(patch0011, /if \(!cur_view\)/);
+  assert.match(patch0011, /children\(\)\.back\(\) != cairn_agent_overlay_host_/);
 });
