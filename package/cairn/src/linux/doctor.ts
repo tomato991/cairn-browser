@@ -22,6 +22,7 @@ import {
   classifyChromeBinary,
   detectGtkFlag,
   findBundledChrome,
+  findCairnChromium,
   findChrome,
   findNativeShell,
   isBundledChromeBinary,
@@ -84,6 +85,7 @@ export type HostStatusResult = {
   instanceId?: string;
   hostVersion?: string;
   chromeVersion?: string;
+  ownedProcess?: boolean;
 };
 
 export type DoctorDependencies = {
@@ -92,6 +94,7 @@ export type DoctorDependencies = {
   nodeVersion: string;
   findChrome: () => string | undefined;
   findBundledChrome?: () => string | undefined;
+  findCairnChromium?: () => string | undefined;
   findNativeShell?: () => NativeShellPaths | null;
   chromeVersionText: (binary: string) => string | null;
   themeDir: () => string | undefined;
@@ -302,6 +305,7 @@ function defaultDependencies(
     nodeVersion: process.versions.node,
     findChrome: () => findChrome(env, { platform }),
     findBundledChrome: () => findBundledChrome(env),
+    findCairnChromium: () => findCairnChromium(env, { platform }),
     chromeVersionText: (binary) => {
       try {
         return execFileSync(binary, ["--version"], {
@@ -347,6 +351,7 @@ function checkCairnVersion(
   host: HostStatusResult,
   localChrome: ChromeVersion | null,
   env: NodeJS.ProcessEnv,
+  cairnChrome: ChromeVersion | null = null,
 ): DoctorCheck {
   const base = `Cairn ${CAIRN_VERSION} (host protocol v${HOST_VERSION})`;
   if (!host.running) {
@@ -360,22 +365,69 @@ function checkCairnVersion(
   const hostChromeParsed = host.chromeVersion
     ? parseChromeVersion(host.chromeVersion)
     : null;
+  const borrowedDock = host.ownedProcess === false;
   if (hostChromeParsed) {
     const hostChromeSupport = describeChromeSupport(hostChromeParsed, {}, env);
     if (!hostChromeSupport.supported) {
+      const hint = borrowedDock
+        ? "restart or update Cairn.app"
+        : "run cairn stop";
       return {
         name: "cairn-version",
         status: "fail",
-        detail: `${base}: running host Chrome ${host.chromeVersion} unsupported (${hostChromeSupport.reason}); run cairn stop`,
+        detail: `${base}: running ${borrowedDock ? "borrowed Dock Cairn Chromium" : "host Chrome"} ${host.chromeVersion} unsupported (${hostChromeSupport.reason}); ${hint}`,
       };
     }
   }
 
   const mismatches: string[] = [];
+  const actions: string[] = [];
   if (host.hostVersion && host.hostVersion !== HOST_VERSION) {
     mismatches.push(
       `host protocol mismatch (running v${host.hostVersion}, expected v${HOST_VERSION})`,
     );
+    actions.push("run cairn stop");
+  }
+  if (borrowedDock) {
+    if (host.chromeVersion && host.chromeVersion !== "unknown") {
+      if (!hostChromeParsed) {
+        mismatches.push(
+          `running borrowed Dock Cairn Chromium "${host.chromeVersion}" unreadable`,
+        );
+        actions.push("restart or update Cairn.app");
+      } else if (!cairnChrome) {
+        mismatches.push(
+          `running borrowed Dock Cairn Chromium ${formatChromeVersion(hostChromeParsed)} has no matching Cairn.app binary on disk`,
+        );
+        actions.push("reinstall or restart Cairn.app");
+      } else if (compareChromeVersion(hostChromeParsed, cairnChrome) !== 0) {
+        mismatches.push(
+          `running borrowed Dock Cairn Chromium ${formatChromeVersion(hostChromeParsed)} differs from Cairn.app ${formatChromeVersion(cairnChrome)}`,
+        );
+        actions.push("restart or update Cairn.app");
+      }
+    }
+    if (mismatches.length > 0) {
+      return {
+        name: "cairn-version",
+        status: "warn",
+        detail: `${base}: ${mismatches.join("; ")}; ${[...new Set(actions)].join("; ")}`,
+      };
+    }
+    const systemDiffNote =
+      hostChromeParsed &&
+      localChrome &&
+      compareChromeVersion(hostChromeParsed, localChrome) !== 0
+        ? ` (system Chrome ${formatChromeVersion(localChrome)} differs; Dock Cairn uses its bundled binary)`
+        : "";
+    const chromeNote = host.chromeVersion
+      ? `, borrowed Dock Cairn Chromium ${host.chromeVersion}`
+      : ", borrowed Dock Cairn";
+    return {
+      name: "cairn-version",
+      status: "ok",
+      detail: `${base}${chromeNote}${systemDiffNote}`,
+    };
   }
   if (host.chromeVersion && host.chromeVersion !== "unknown") {
     if (!hostChromeParsed) {
@@ -1117,21 +1169,34 @@ export async function collectDoctorChecks(
   const host = await deps.hostStatus().catch((): HostStatusResult => ({
     running: false,
   }));
+  const borrowedDock = host.running && host.ownedProcess === false;
   push(
     "host",
     host.running ? "ok" : "warn",
     host.running
-      ? `Linux host running${host.instanceId ? ` (${host.instanceId})` : ""}`
+      ? borrowedDock
+        ? `host running (borrowed Dock Cairn${host.instanceId ? `, ${host.instanceId}` : ""})`
+        : `Linux host running${host.instanceId ? ` (${host.instanceId})` : ""}`
       : "Linux host not running (benign before first launch; host starts automatically on demand)",
   );
 
-  push(
-    "profile-isolation",
-    "ok",
-    deps.env.EGO_PROFILE_ISOLATION === "1"
-      ? "enabled (EGO_PROFILE_ISOLATION=1)"
-      : "disabled (default)",
-  );
+  const rawIsoKey =
+    deps.env.CAIRN_PROFILE_ISOLATION !== undefined
+      ? "CAIRN_PROFILE_ISOLATION"
+      : deps.env.EGO_PROFILE_ISOLATION !== undefined
+        ? "EGO_PROFILE_ISOLATION"
+        : null;
+  const isoEnabled =
+    !borrowedDock && rawIsoKey !== null && deps.env[rawIsoKey] === "1";
+  const isoPrefix = isoEnabled
+    ? `per-profile Chrome dirs enabled (${rawIsoKey}=1)`
+    : borrowedDock
+      ? "per-profile Chrome dirs disabled (borrowed Dock Cairn)"
+      : "per-profile Chrome dirs disabled (default)";
+  const isoSuffix = borrowedDock
+    ? "; default taskSpace() isolation is ephemeral (use claimTaskSpace() for a user window)"
+    : "; default taskSpace() isolation is ephemeral";
+  push("profile-isolation", "ok", `${isoPrefix}${isoSuffix}`);
 
   push(
     "mcp",
@@ -1147,7 +1212,16 @@ export async function collectDoctorChecks(
     push("disk", "warn", `${(free / 1024 ** 2).toFixed(0)} MiB free (<1 GiB)`);
   else push("disk", "ok", `${(free / 1024 ** 3).toFixed(1)} GiB free`);
 
-  checks.push(checkCairnVersion(host, parsed, deps.env));
+  const cairnBinary =
+    host.running && host.ownedProcess === false
+      ? deps.findCairnChromium
+        ? deps.findCairnChromium()
+        : findCairnChromium(deps.env, { platform })
+      : undefined;
+  const cairnVersionParsed = cairnBinary
+    ? parseChromeVersion(deps.chromeVersionText(cairnBinary))
+    : null;
+  checks.push(checkCairnVersion(host, parsed, deps.env, cairnVersionParsed));
   checks.push(await checkWorkerSpaBundle(deps.workerSpaBundlePaths()));
   checks.push(await checkRemoteCdp(deps.env));
   checks.push(await checkFirefoxBiDi(deps.env, deps.binaryVersionText));
