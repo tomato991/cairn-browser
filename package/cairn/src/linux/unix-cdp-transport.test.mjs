@@ -627,7 +627,7 @@ process.on("SIGTERM", () => server.close(() => process.exit(0)));
       assert.ok(childEnv.CAIRN_ASSETS_DIR?.endsWith("assets"));
       assert.ok(childEnv.CAIRN_THEME);
       assert.ok(childEnv.CAIRN_HOME_URL?.startsWith("file://"));
-      assert.equal(childEnv.CAIRN_VERSION, "3.0.0");
+      assert.equal(childEnv.CAIRN_VERSION, "3.1.0");
       assert.equal(
         argv.some((a) => a.startsWith("--remote-debugging-pipe")),
         false,

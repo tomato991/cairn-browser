@@ -1,3 +1,12 @@
+## [3.1.0] - 2026-12-22
+
+### Opt-in ZeroChrome rendering and license-aware fallback
+
+- Added `video_render_remotion` to `plugins/cairn-video-studio`, with Remotion as the default engine and explicit ZeroChrome opt-in.
+- Added `balanced` and `exact` fidelity modes, decoded-frame hashing, SSIM checks, unsupported-transition fallback, atomic output publication, and real-engine reporting.
+- Added the host-side `CAIRN_VIDEO_ZEROCHROME_LICENSE_ACK=1` acknowledgment gate, external engine configuration, and license/distribution documentation.
+- Validation: 33 plugin tests plus real MP4/PNG rendering, unsupported-transition fallback, exact-fidelity fallback, and CI `test` / `bench` checks.
+
 # Changelog
 
 Notable changes to Cairn, an independent Linux Chrome/CDP host derived from
