@@ -1,6 +1,6 @@
 # Cairn agent plugin
 
-Package the same `cairn-browser` Skill (`v2.2.1` Skill contract, paired
+Package the same `cairn-browser` Skill (`v3.0.0` Skill contract, paired
 with the Cairn Linux host and synced
 `skills/cairn-browser/scripts/{build-deb.sh,install-linux.sh}`) for ten agent
 hosts. Each distribution contains only its host entry points, a complete copy of
@@ -26,20 +26,20 @@ From the repository root, build all ten artifacts with one command:
 npm --prefix plugins/cairn run package
 ```
 
-The output directory is `dist/plugins/cairn-v2.2.1/`:
+The output directory is `dist/plugins/cairn-v3.0.0/`:
 
 | Host             | Artifact                            | Contents                                           |
 | ---------------- | ----------------------------------- | -------------------------------------------------- |
-| Claude Code      | `cairn-claude-code-v2.2.1.zip`      | Claude plugin                                      |
-| Codex            | `cairn-codex-v2.2.1.zip`            | Codex plugin at the archive root, plus marketplace |
-| Cursor           | `cairn-cursor-v2.2.1.zip`           | Cursor plugin                                      |
-| GitHub Copilot   | `cairn-github-copilot-v2.2.1.zip`   | Agent Plugins plugin, plus marketplace             |
-| Grok Build       | `cairn-grok-build-v2.2.1.zip`       | Agent Plugins and Claude-compatible manifests      |
-| WorkBuddy        | `cairn-workbuddy-v2.2.1.zip`        | Local marketplace and CodeBuddy manifest           |
-| QwenWork Desktop | `cairn-qwenwork-v2.2.1.zip`         | Claude-compatible expert kit                       |
-| OpenCode         | `cairn-opencode-v2.2.1.tgz`         | `@cairn/opencode-plugin` npm package               |
-| DeepSeek Harness | `cairn-deepseek-harness-v2.2.1.tgz` | `@cairn/dsh-plugin` npm bundle                     |
-| Pi               | `cairn-pi-v2.2.1.tgz`               | `@cairn/pi-plugin` Pi package                      |
+| Claude Code      | `cairn-claude-code-v3.0.0.zip`      | Claude plugin                                      |
+| Codex            | `cairn-codex-v3.0.0.zip`            | Codex plugin at the archive root, plus marketplace |
+| Cursor           | `cairn-cursor-v3.0.0.zip`           | Cursor plugin                                      |
+| GitHub Copilot   | `cairn-github-copilot-v3.0.0.zip`   | Agent Plugins plugin, plus marketplace             |
+| Grok Build       | `cairn-grok-build-v3.0.0.zip`       | Agent Plugins and Claude-compatible manifests      |
+| WorkBuddy        | `cairn-workbuddy-v3.0.0.zip`        | Local marketplace and CodeBuddy manifest           |
+| QwenWork Desktop | `cairn-qwenwork-v3.0.0.zip`         | Claude-compatible expert kit                       |
+| OpenCode         | `cairn-opencode-v3.0.0.tgz`         | `@cairn/opencode-plugin` npm package               |
+| DeepSeek Harness | `cairn-deepseek-harness-v3.0.0.tgz` | `@cairn/dsh-plugin` npm bundle                     |
+| Pi               | `cairn-pi-v3.0.0.tgz`               | `@cairn/pi-plugin` Pi package                      |
 
 Every ZIP includes a host-specific `README.md` at its root; npm archives include
 it under `package/`. The WorkBuddy ZIP contains a marketplace root with the
@@ -54,7 +54,7 @@ separate exports so their adapters cannot be confused by package caches. Use
 the local `.tgz` archives (or Git install) unless your environment resolves a
 published registry mirror for those names. They are versioned apart from the
 plugin: `npmVersion` in `package.json` sets their version, while the archive
-names and the Pi gallery image follow the plugin version (`v2.2.1` Skill
+names and the Pi gallery image follow the plugin version (`v3.0.0` Skill
 contract). All ten packages contain real Skill files; none depends on the
 source checkout.
 
@@ -269,7 +269,7 @@ keep it in place; OpenCode does not install the `.tgz` itself:
 
 ```bash
 mkdir -p /absolute/path/to/cairn-opencode
-tar -xzf /absolute/path/to/cairn-opencode-v2.2.1.tgz -C /absolute/path/to/cairn-opencode
+tar -xzf /absolute/path/to/cairn-opencode-v3.0.0.tgz -C /absolute/path/to/cairn-opencode
 opencode plugin /absolute/path/to/cairn-opencode/package -g
 ```
 
@@ -300,7 +300,7 @@ Only a package added by name receives update notices. To try a local npm
 archive instead, add its path; DSH copies the archive into the profile:
 
 ```bash
-dsh plugin --profile web add /absolute/path/to/cairn-deepseek-harness-v2.2.1.tgz
+dsh plugin --profile web add /absolute/path/to/cairn-deepseek-harness-v3.0.0.tgz
 ```
 
 The bundle declares `engines.dsh` as `>=0.2.0`, and DSH refuses it on earlier
@@ -319,7 +319,7 @@ Install the npm package, or a local npm archive:
 
 ```bash
 pi install npm:@cairn/pi-plugin
-pi install "npm:@cairn/pi-plugin@file:/absolute/path/to/cairn-pi-v2.2.1.tgz"
+pi install "npm:@cairn/pi-plugin@file:/absolute/path/to/cairn-pi-v3.0.0.tgz"
 ```
 
 Pass the archive through the `npm:` source: a bare `.tgz` path installs without

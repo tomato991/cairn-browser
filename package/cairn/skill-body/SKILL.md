@@ -1,13 +1,23 @@
 ---
-version: "2.2.1"
-date: "2026-10-16"
+version: "3.0.0"
+date: "2026-12-22"
 ---
 
-Experimental Linux: sandboxed Chrome, isolated task storage, no personal logins.
+Linux and macOS Chrome/CDP host. New `taskSpace()` calls create isolated
+`ephemeral` contexts by default (no personal logins copied implicitly);
+`CAIRN_PROFILE_ISOLATION=1` enables separate Chrome data directories per named
+profile and does not change default `ephemeral` session isolation. On macOS
+when `Cairn.app` is running (Borrowed Dock mode, `ownedProcess: false`),
+user-opened windows appear in `listTaskSpaces()` with `ownership: "user"`;
+claim one with `claimTaskSpace(id)` only after explicit user approval to
+operate its existing logged-in tabs. On Borrowed Dock mode, `cairn stop`
+detaches the host without closing `Cairn.app` or user tabs.
 Tasks last until host exit/restart, build/configuration change or 30 minutes idle.
-Handoff and retaining tabs on finish require a display; `cairn stop` discards
-contexts. Snapshots cover the main document; native permission prompts are unsupported.
-Setup and environment options: `references/install-linux.md` in the entry Skill.
+Handoff and retaining tabs on finish require a display; on owned Linux Chrome,
+`cairn stop` discards contexts. Snapshots cover the main document; native
+permission prompts are unsupported.
+Setup and environment options: `references/install-linux.md` or
+`references/install-macos.md` in the entry Skill.
 
 # Cairn
 
