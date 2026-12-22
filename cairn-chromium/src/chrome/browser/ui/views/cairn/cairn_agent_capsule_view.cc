@@ -4,6 +4,8 @@
 
 #include "chrome/browser/ui/views/cairn/cairn_agent_capsule_view.h"
 
+#include <algorithm>
+
 #include "cc/paint/paint_flags.h"
 #include "third_party/skia/include/core/SkColor.h"
 #include "ui/base/metadata/metadata_impl_macros.h"

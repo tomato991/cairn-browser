@@ -1,89 +1,293 @@
-# Cairn Chromium 159 Patch 0010 (DESIGN/WIRING PATCH — REQUIRES FULL CHROMIUM 159 CHECKOUT + GN/NINJA TO COMPILE)
-# Shortcut audit note: macOS Chromium binds Cmd+Shift+H to Home; HUD toggle must
-# NOT collide with Home — bind Alt+Shift+H or Cmd+Shift+. in BrowserView.
+# Cairn Chromium 159 Patch 0010: wire CairnAgentOverlayController, private
+# Cairn.* JSON-RPC dispatch, CairnTrailingToolbarControls, and
+# BrowserView CairnAgentOverlayHostView.
 # Esc pause is scoped strictly inside CairnAgentCapsuleView::OnKeyPressed().
-# Private `Cairn.*` JSON-RPC methods MUST be handled inside CairnAgentHost on UI
-# thread and MUST NEVER be forwarded to renderer DevToolsAgentHost sessions.
+# Private `Cairn.*` JSON-RPC methods MUST never be forwarded to renderer CDP.
 
 diff --git a/chrome/browser/cairn/cairn_agent_host.cc b/chrome/browser/cairn/cairn_agent_host.cc
 --- a/chrome/browser/cairn/cairn_agent_host.cc
 +++ b/chrome/browser/cairn/cairn_agent_host.cc
-@@ -43,6 +43,7 @@
+@@ -30,6 +30,9 @@
+ #include "base/files/scoped_file.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
++#include "base/json/json_reader.h"
++#include "base/json/json_writer.h"
++#include "base/values.h"
+ #include "base/location.h"
+ #include "base/logging.h"
+ #include "base/message_loop/message_pump_for_io.h"
+@@ -42,6 +45,7 @@
+ #include "base/task/thread_pool/thread_pool_instance.h"
  #include "base/threading/thread.h"
  #include "build/build_config.h"
 +#include "chrome/browser/cairn/cairn_agent_overlay_controller.h"
  #include "chrome/browser/cairn/cairn_agent_tab_marker.h"
  #include "chrome/browser/cairn/cairn_posix_socket.h"
  #include "content/public/browser/browser_task_traits.h"
-@@ -520,6 +521,16 @@ void CairnAgentHost::OnInboundFrame(uint64_t connection_id,
-   if (connection_id != active_connection_id_) {
-     return;
-   }
-+  // Intercept private Cairn.* overlay control namespace before CDP forwarding.
-+  if (frame.find("\"method\":\"Cairn.") != std::string::npos ||
-+      frame.find("\"method\": \"Cairn.") != std::string::npos) {
-+    if (overlay_controller_) {
-+      HandlePrivateOverlayRpc(connection_id, frame);
+@@ -76,6 +80,141 @@
+   return base::FilePath(*path);
+ }
+ 
++std::optional<std::string> TryHandlePrivateOverlayRpc(const std::string& frame) {
++  if (frame.find("\"Cairn.") == std::string::npos) {
++    return std::nullopt;
++  }
++  std::optional<base::DictValue> dict =
++      base::JSONReader::ReadDict(frame, base::JSON_PARSE_RFC);
++  if (!dict) {
++    return std::nullopt;
++  }
++  const std::string* method = dict->FindString("method");
++  if (!method || !method->starts_with("Cairn.")) {
++    return std::nullopt;
++  }
++  base::DictValue resp;
++  if (const base::Value* id = dict->Find("id")) {
++    resp.Set("id", id->Clone());
++  }
++  CairnAgentOverlayController* controller = GetSharedOverlayController();
++  const base::DictValue* params = dict->FindDict("params");
++  if (*method == "Cairn.getCapabilities") {
++    base::DictValue result;
++    result.Set("overlayProtocol", kOverlayProtocolVersion);
++    result.Set("backend", "native_views");
++    result.Set("modeLabel", "NATIVE_VIEWS");
++    base::ListValue caps;
++    caps.Append("root_views_glow");
++    caps.Append("virtual_cursor");
++    caps.Append("trusted_capsule");
++    caps.Append("clean_surface_capture");
++    result.Set("capabilities", std::move(caps));
++    resp.Set("result", std::move(result));
++  } else if (*method == "Cairn.agentOverlayHint" && params) {
++    OverlayHint hint;
++    if (std::optional<double> v = params->FindDouble("spaceId")) {
++      hint.space_id = static_cast<int64_t>(*v);
 +    }
++    if (std::optional<double> v = params->FindDouble("leaseEpoch")) {
++      hint.lease_epoch = static_cast<uint64_t>(std::max(0.0, *v));
++    }
++    if (std::optional<double> v = params->FindDouble("seq")) {
++      hint.seq = static_cast<uint64_t>(std::max(0.0, *v));
++    }
++    if (const std::string* s = params->FindString("stateHint")) {
++      if (*s == "planning") {
++        hint.state_hint = OverlayState::kPlanning;
++      } else {
++        hint.state_hint = OverlayState::kActing;
++      }
++    }
++    if (const base::DictValue* action = params->FindDict("action")) {
++      if (const std::string* k = action->FindString("kind")) {
++        if (*k == "navigate") hint.kind = OverlayActionKind::kNavigate;
++        else if (*k == "click") hint.kind = OverlayActionKind::kClick;
++        else if (*k == "type") hint.kind = OverlayActionKind::kType;
++        else if (*k == "scroll") hint.kind = OverlayActionKind::kScroll;
++        else if (*k == "planning") hint.kind = OverlayActionKind::kPlanning;
++      }
++      if (const std::string* p = action->FindString("phase")) {
++        if (*p == "success") hint.phase = OverlayActionPhase::kSuccess;
++        else if (*p == "fail") hint.phase = OverlayActionPhase::kFail;
++        else hint.phase = OverlayActionPhase::kDispatch;
++      }
++      if (const base::DictValue* pt = action->FindDict("point")) {
++        const std::optional<double> x = pt->FindDouble("x");
++        const std::optional<double> y = pt->FindDouble("y");
++        if (x && y) {
++          hint.has_point = true;
++          hint.x = *x;
++          hint.y = *y;
++        }
++      }
++      if (std::optional<double> ne = action->FindDouble("navigationEpoch")) {
++        hint.navigation_epoch = static_cast<uint64_t>(std::max(0.0, *ne));
++      }
++      if (const std::string* tt = action->FindString("targetType")) {
++        hint.target_type = *tt;
++      }
++      if (const std::string* rc = action->FindString("resultCode")) {
++        hint.result_code = *rc;
++      }
++      if (std::optional<double> dur = action->FindDouble("durationMs")) {
++        hint.duration_ms = static_cast<uint32_t>(std::max(0.0, *dur));
++      }
++    }
++    std::string reason;
++    const bool accepted = controller->ApplyHint(hint, &reason);
++    base::DictValue result;
++    result.Set("accepted", accepted);
++    result.Set("reason", reason);
++    resp.Set("result", std::move(result));
++  } else if (*method == "Cairn.controlTask" && params) {
++    OverlayControlRequest req;
++    if (std::optional<double> v = params->FindDouble("spaceId")) {
++      req.space_id = static_cast<int64_t>(*v);
++    }
++    if (std::optional<double> v = params->FindDouble("leaseEpoch")) {
++      req.lease_epoch = static_cast<uint64_t>(std::max(0.0, *v));
++    }
++    if (const std::string* rid = params->FindString("requestId")) {
++      req.request_id = *rid;
++    }
++    const std::string* cmd = params->FindString("command");
++    bool valid_cmd = false;
++    if (cmd) {
++      if (*cmd == "pause") { req.command = OverlayCommand::kPause; valid_cmd = true; }
++      else if (*cmd == "resume") { req.command = OverlayCommand::kResume; valid_cmd = true; }
++      else if (*cmd == "takeover") { req.command = OverlayCommand::kTakeOver; valid_cmd = true; }
++      else if (*cmd == "stop") { req.command = OverlayCommand::kStop; valid_cmd = true; }
++    }
++    if (!valid_cmd) {
++      base::DictValue err;
++      err.Set("code", -32602);
++      err.Set("message", "Invalid control command");
++      resp.Set("error", std::move(err));
++    } else {
++      OverlayControlResult res = controller->ControlTask(req);
++      base::DictValue result;
++      result.Set("ok", res.ok);
++      result.Set("releaseClaim", res.release_claim);
++      result.Set("closeTargetsAllowed", res.close_targets_allowed);
++      result.Set("state", std::string(OverlayStateToString(res.state.state)));
++      result.Set("epoch", static_cast<double>(res.state.epoch));
++      resp.Set("result", std::move(result));
++    }
++  } else {
++    base::DictValue err;
++    err.Set("code", -32601);
++    err.Set("message", "Unknown private Cairn method");
++    resp.Set("error", std::move(err));
++  }
++  std::string out;
++  base::JSONWriter::Write(resp, &out);
++  return out;
++}
++
+ }  // namespace
+ 
+ // Runs exclusively on the dedicated MessagePumpType::IO thread so socket I/O
+@@ -658,6 +797,18 @@
+ void CairnAgentHost::OnInboundFrame(uint64_t connection_id, std::string frame) {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(ui_sequence_checker_);
+   if (connection_id != active_connection_id_) {
 +    return;
 +  }
-   // Forward allowed CDP methods through CairnAuthFirewall.
-   if (!firewall_.AllowsMethod(frame)) {
++
++  if (std::optional<std::string> private_reply =
++          TryHandlePrivateOverlayRpc(frame)) {
++    if (io_thread_ && socket_worker_) {
++      io_thread_->task_runner()->PostTask(
++          FROM_HERE,
++          base::BindOnce(&SocketWorker::SendFrame,
++                         base::Unretained(socket_worker_.get()), connection_id,
++                         std::move(*private_reply)));
++    }
      return;
-diff --git a/chrome/browser/ui/views/frame/browser_view.h b/chrome/browser/ui/views/frame/browser_view.h
---- a/chrome/browser/ui/views/frame/browser_view.h
-+++ b/chrome/browser/ui/views/frame/browser_view.h
-@@ -87,6 +87,12 @@ class ExclusiveAccessBubbleViewsContext;
- class GlobalErrorService;
- class InfoBarContainerView;
- class CairnSpaceSidebarView;
-+namespace cairn {
-+class CairnAgentCapsuleView;
-+class CairnAgentCursorView;
-+class CairnAgentOrbView;
-+class CairnAgentOverlayView;
-+}  // namespace cairn
- class LocationBarView;
- class MultiContentsView;
-@@ -1186,6 +1192,10 @@ class BrowserView : public BrowserWindow,
-   // The Toolbar containing the navigation buttons, menus and the address bar.
-   raw_ptr<ToolbarView> toolbar_ = nullptr;
-   raw_ptr<CairnSpaceSidebarView> cairn_space_sidebar_ = nullptr;
-+  raw_ptr<cairn::CairnAgentOverlayView> cairn_agent_overlay_ = nullptr;
-+  raw_ptr<cairn::CairnAgentCapsuleView> cairn_agent_capsule_ = nullptr;
-+  raw_ptr<cairn::CairnAgentCursorView> cairn_agent_cursor_ = nullptr;
-+  raw_ptr<cairn::CairnAgentOrbView> cairn_agent_orb_ = nullptr;
+   }
  
-   // The OverlayView for the widget, which is used to host `top_container_`
-   // during immersive reveal.
 diff --git a/chrome/browser/ui/views/cairn/cairn_toolbar_controls.cc b/chrome/browser/ui/views/cairn/cairn_toolbar_controls.cc
 --- a/chrome/browser/ui/views/cairn/cairn_toolbar_controls.cc
 +++ b/chrome/browser/ui/views/cairn/cairn_toolbar_controls.cc
-@@ -1203,14 +1203,12 @@ void CairnTrailingToolbarControls::OnThemeChanged() {
+@@ -37,6 +37,7 @@
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+ #include "chrome/browser/ui/tabs/tab_group_theme.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/browser/cairn/cairn_agent_overlay_controller.h"
+ #include "chrome/browser/ui/views/cairn/cairn_spaces_service.h"
+ #include "chrome/common/webui_url_constants.h"
+ #include "components/tab_groups/tab_group_color.h"
+@@ -1203,12 +1204,26 @@
  }
  
  void CairnTrailingToolbarControls::OnHandOffLoaded(bool active) {
 -  handoff_active_ = active;
-+  // Legacy persisted flag acts solely as initial migration hint once wired
-+  // to CairnAgentOverlayController::IsHandOffActive().
-+  handoff_active_ = overlay_controller_
-+                        ? overlay_controller_->IsHandOffActive(active_space_id_)
-+                        : active;
++  cairn::CairnAgentOverlayController* controller =
++      cairn::GetSharedOverlayController();
++  handoff_active_ = controller ? controller->IsHandOffActive(1) : active;
    RefreshTheme();
  }
  
  void CairnTrailingToolbarControls::OnHandOffPressed() {
 -  handoff_active_ = !handoff_active_;
-+  if (overlay_controller_) {
-+    const auto snap = overlay_controller_->GetSnapshot(active_space_id_);
-+    overlay_controller_->ControlTask(
-+        {active_space_id_, snap.epoch, "",
-+         handoff_active_ ? cairn::OverlayCommand::kResume
-+                         : cairn::OverlayCommand::kTakeOver});
-+    handoff_active_ = overlay_controller_->IsHandOffActive(active_space_id_);
++  if (cairn::CairnAgentOverlayController* controller =
++          cairn::GetSharedOverlayController()) {
++    const cairn::OverlaySnapshot snap = controller->GetSnapshot(1);
++    cairn::OverlayControlRequest req;
++    req.space_id = 1;
++    req.lease_epoch = snap.epoch;
++    req.command = handoff_active_ ? cairn::OverlayCommand::kResume
++                                  : cairn::OverlayCommand::kTakeOver;
++    controller->ControlTask(req);
++    handoff_active_ = controller->IsHandOffActive(1);
 +  } else {
 +    handoff_active_ = !handoff_active_;
 +  }
    RefreshTheme();
    if (persist_enabled_ && !profile_dir_.empty()) {
      io_task_runner_->PostTask(
+diff --git a/chrome/browser/ui/views/frame/browser_view.h b/chrome/browser/ui/views/frame/browser_view.h
+--- a/chrome/browser/ui/views/frame/browser_view.h
++++ b/chrome/browser/ui/views/frame/browser_view.h
+@@ -88,6 +88,9 @@
+ class GlobalErrorService;
+ class InfoBarContainerView;
+ class CairnSpaceSidebarView;
++namespace cairn {
++class CairnAgentOverlayHostView;
++}  // namespace cairn
+ class LocationBarView;
+ class MultiContentsView;
+ class OrganizerTrayView;
+@@ -1186,6 +1189,8 @@
+   // The Toolbar containing the navigation buttons, menus and the address bar.
+   raw_ptr<ToolbarView> toolbar_ = nullptr;
+   raw_ptr<CairnSpaceSidebarView> cairn_space_sidebar_ = nullptr;
++  raw_ptr<cairn::CairnAgentOverlayHostView> cairn_agent_overlay_host_ =
++      nullptr;
+ 
+   // The OverlayView for the widget, which is used to host `top_container_`
+   // during immersive reveal.
+diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -153,6 +153,7 @@
+ #include "chrome/browser/ui/views/bookmarks/bookmark_bubble_view.h"
+ #include "chrome/browser/ui/views/bookmarks/bookmark_page_action_controller.h"
+ #include "chrome/browser/ui/views/bubble_anchor_util_views.h"
++#include "chrome/browser/ui/views/cairn/cairn_agent_overlay_view.h"
+ #include "chrome/browser/ui/views/cairn/cairn_space_sidebar_view.h"
+ #include "chrome/browser/ui/views/color_provider_browser_helper.h"
+ #include "chrome/browser/ui/views/download/download_in_progress_dialog_view.h"
+@@ -1159,6 +1160,7 @@
+ 
+   toolbar_ = nullptr;
+   cairn_space_sidebar_ = nullptr;
++  cairn_agent_overlay_host_ = nullptr;
+   top_container_separator_ = nullptr;
+   find_bar_host_view_ = nullptr;
+   infobar_container_ = nullptr;
+@@ -4992,6 +4994,13 @@
+         .Then(&LocationBar::GetOmniboxPopupView)
+         .Then(&OmniboxPopupView::AsOmniboxPopupViewBrowserView)
+         .Then(&OmniboxPopupViewBrowserView::UpdateLayout);
++  }
++
++  if (cairn_agent_overlay_host_) {
++    cairn_agent_overlay_host_->SetBoundsRect(GetLocalBounds());
++    if (!children().empty()) {
++      ReorderChildView(cairn_agent_overlay_host_, children().size() - 1);
++    }
+   }
+ 
+   // Some of the situations when the BrowserView is laid out are:
+@@ -5192,6 +5201,9 @@
+     cairn_space_sidebar_ =
+         AddChildView(std::make_unique<CairnSpaceSidebarView>(browser_.get()));
+   }
++  cairn_agent_overlay_host_ =
++      AddChildView(std::make_unique<cairn::CairnAgentOverlayHostView>(1));
++  cairn_agent_overlay_host_->SetBoundsRect(GetLocalBounds());
+ 
+   // TODO(crbug.com/40664862): Remove BrowserViewLayout dependence on
+   // Widget and move to the constructor.

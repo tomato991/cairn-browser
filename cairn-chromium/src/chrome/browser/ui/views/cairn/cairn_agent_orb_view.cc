@@ -43,7 +43,7 @@ gfx::Size CairnAgentOrbView::CalculatePreferredSize(
   return gfx::Size(kOrbSizeDip, kOrbSizeDip);
 }
 
-void CairnAgentOrbView::OnPaint(gfx::Canvas* canvas) {
+void CairnAgentOrbView::PaintButtonContents(gfx::Canvas* canvas) {
   const gfx::RectF bounds(GetLocalBounds());
   const gfx::PointF center = bounds.CenterPoint();
   const bool active = snapshot_.state == OverlayState::kPlanning ||

@@ -162,6 +162,9 @@ std::vector<OverlayCommand> ComputeOverlayControls(OverlayState state,
 // standalone clang++ unit tests (zero renderer-side trust).
 class AgentOverlayStateMachine {
  public:
+  AgentOverlayStateMachine();
+  ~AgentOverlayStateMachine();
+
   bool GrantLease(int64_t space_id,
                   OverlayOwnership ownership,
                   std::string_view title,

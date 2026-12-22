@@ -59,6 +59,7 @@ source_set("cairn") {
     "//ui/base/metadata",
     "//ui/base/mojom",
     "//ui/color",
+    "//ui/compositor",
     "//ui/gfx",
     "//ui/gfx/geometry",
     "//ui/menus",

@@ -31,6 +31,9 @@ bool ContainsSecretKeyword(std::string_view text) {
 
 }  // namespace
 
+AgentOverlayStateMachine::AgentOverlayStateMachine() = default;
+AgentOverlayStateMachine::~AgentOverlayStateMachine() = default;
+
 std::string_view OverlayStateToString(OverlayState state) {
   switch (state) {
     case OverlayState::kIdle:

@@ -4,6 +4,7 @@
 
 #include "chrome/browser/cairn/cairn_agent_overlay_controller.h"
 
+#include "base/no_destructor.h"
 #include "base/time/time.h"
 
 namespace cairn {
@@ -104,6 +105,11 @@ void CairnAgentOverlayController::NotifyChanged(int64_t space_id) {
   for (Observer& observer : observers_) {
     observer.OnOverlaySnapshotChanged(snap);
   }
+}
+
+CairnAgentOverlayController* GetSharedOverlayController() {
+  static base::NoDestructor<CairnAgentOverlayController> instance;
+  return instance.get();
 }
 
 }  // namespace cairn

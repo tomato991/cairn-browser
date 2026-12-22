@@ -28,7 +28,7 @@ class CairnAgentOrbView : public views::Button {
   // views::View:
   gfx::Size CalculatePreferredSize(
       const views::SizeBounds& available_size) const override;
-  void OnPaint(gfx::Canvas* canvas) override;
+  void PaintButtonContents(gfx::Canvas* canvas) override;
 
  private:
   OverlaySnapshot snapshot_;

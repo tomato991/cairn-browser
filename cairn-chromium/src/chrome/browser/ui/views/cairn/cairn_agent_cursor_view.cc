@@ -8,8 +8,9 @@
 
 #include "cc/paint/paint_flags.h"
 #include "third_party/skia/include/core/SkColor.h"
-#include "third_party/skia/include/core/SkPath.h"
+#include "third_party/skia/include/core/SkPathBuilder.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
+#include "ui/compositor/layer.h"
 #include "ui/gfx/canvas.h"
 
 namespace cairn {
@@ -60,12 +61,13 @@ void CairnAgentCursorView::OnPaint(gfx::Canvas* canvas) {
     canvas->DrawCircle(gfx::PointF(x, y), kRippleRadiusDip, ripple);
   }
 
-  SkPath pointer;
-  pointer.moveTo(x, y);
-  pointer.lineTo(x + 16.0f, y + 10.0f);
-  pointer.lineTo(x + 9.0f, y + 11.5f);
-  pointer.lineTo(x + 5.5f, y + 19.0f);
-  pointer.close();
+  SkPathBuilder builder;
+  builder.moveTo(x, y);
+  builder.lineTo(x + 16.0f, y + 10.0f);
+  builder.lineTo(x + 9.0f, y + 11.5f);
+  builder.lineTo(x + 5.5f, y + 19.0f);
+  builder.close();
+  const SkPath pointer = builder.detach();
 
   cc::PaintFlags fill;
   fill.setAntiAlias(true);

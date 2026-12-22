@@ -4,11 +4,20 @@
 
 #include "chrome/browser/ui/views/cairn/cairn_agent_overlay_view.h"
 
+#include <algorithm>
+#include <memory>
+
+#include "base/functional/bind.h"
 #include "cc/paint/paint_flags.h"
+#include "chrome/browser/ui/views/cairn/cairn_agent_capsule_view.h"
+#include "chrome/browser/ui/views/cairn/cairn_agent_cursor_view.h"
+#include "chrome/browser/ui/views/cairn/cairn_agent_orb_view.h"
 #include "third_party/skia/include/core/SkColor.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
+#include "ui/compositor/layer.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/geometry/rect_f.h"
+#include "ui/views/view_targeter.h"
 
 namespace cairn {
 namespace {
@@ -89,6 +98,104 @@ void CairnAgentOverlayView::OnPaint(gfx::Canvas* canvas) {
 }
 
 BEGIN_METADATA(CairnAgentOverlayView)
+END_METADATA
+
+CairnAgentOverlayHostView::CairnAgentOverlayHostView(int64_t space_id)
+    : space_id_(space_id) {
+  SetEventTargeter(std::make_unique<views::ViewTargeter>(this));
+  glow_view_ = AddChildView(std::make_unique<CairnAgentOverlayView>());
+  cursor_view_ = AddChildView(std::make_unique<CairnAgentCursorView>());
+  capsule_view_ = AddChildView(std::make_unique<CairnAgentCapsuleView>(
+      base::BindRepeating(&CairnAgentOverlayHostView::HandleCapsuleCommand,
+                          base::Unretained(this))));
+  orb_view_ = AddChildView(std::make_unique<CairnAgentOrbView>(
+      base::BindRepeating(&CairnAgentOverlayHostView::OnOrbPressed,
+                          base::Unretained(this))));
+  CairnAgentOverlayController* controller = GetSharedOverlayController();
+  controller->AddObserver(this);
+  OnOverlaySnapshotChanged(controller->GetSnapshot(space_id_));
+}
+
+CairnAgentOverlayHostView::~CairnAgentOverlayHostView() {
+  GetSharedOverlayController()->RemoveObserver(this);
+}
+
+void CairnAgentOverlayHostView::Layout(PassKey) {
+  const gfx::Rect bounds = GetLocalBounds();
+  if (glow_view_) {
+    glow_view_->SetBoundsRect(bounds);
+  }
+  if (cursor_view_) {
+    cursor_view_->SetBoundsRect(bounds);
+  }
+  if (capsule_view_) {
+    const gfx::Size pref = capsule_view_->GetPreferredSize(
+        views::SizeBounds(bounds.width(), bounds.height()));
+    const int x = std::max(12, (bounds.width() - pref.width()) / 2);
+    const int y = std::max(0, bounds.height() - pref.height() - 20);
+    capsule_view_->SetBounds(x, y, pref.width(), pref.height());
+  }
+  if (orb_view_) {
+    constexpr int kOrbSize = 34;
+    const int x = std::max(0, bounds.width() - kOrbSize - 16);
+    const int y = std::max(0, (bounds.height() - kOrbSize) / 2);
+    orb_view_->SetBounds(x, y, kOrbSize, kOrbSize);
+  }
+}
+
+views::View* CairnAgentOverlayHostView::TargetForRect(views::View* root,
+                                                      const gfx::Rect& rect) {
+  for (views::View* interactive : {static_cast<views::View*>(capsule_view_),
+                                  static_cast<views::View*>(orb_view_)}) {
+    if (!interactive || !interactive->GetVisible()) {
+      continue;
+    }
+    const gfx::Rect local =
+        views::View::ConvertRectToTarget(root, interactive, rect);
+    if (interactive->HitTestRect(local)) {
+      return interactive->GetEventHandlerForRect(local);
+    }
+  }
+  return nullptr;
+}
+
+void CairnAgentOverlayHostView::OnOverlaySnapshotChanged(
+    const OverlaySnapshot& snapshot) {
+  if (snapshot.space_id != space_id_) {
+    return;
+  }
+  if (glow_view_) {
+    glow_view_->UpdateSnapshot(snapshot);
+  }
+  if (cursor_view_) {
+    cursor_view_->UpdateSnapshot(snapshot);
+  }
+  if (capsule_view_) {
+    capsule_view_->UpdateSnapshot(snapshot);
+  }
+  if (orb_view_) {
+    orb_view_->UpdateSnapshot(snapshot);
+  }
+}
+
+void CairnAgentOverlayHostView::HandleCapsuleCommand(OverlayCommand command) {
+  CairnAgentOverlayController* controller = GetSharedOverlayController();
+  const OverlaySnapshot snap = controller->GetSnapshot(space_id_);
+  OverlayControlRequest req;
+  req.space_id = space_id_;
+  req.lease_epoch = snap.epoch;
+  req.command = command;
+  controller->ControlTask(req);
+}
+
+void CairnAgentOverlayHostView::OnOrbPressed() {
+  drawer_open_ = !drawer_open_;
+  if (orb_view_) {
+    orb_view_->SetDrawerOpen(drawer_open_);
+  }
+}
+
+BEGIN_METADATA(CairnAgentOverlayHostView)
 END_METADATA
 
 }  // namespace cairn

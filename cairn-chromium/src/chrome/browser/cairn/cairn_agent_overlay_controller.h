@@ -65,6 +65,10 @@ class CairnAgentOverlayController {
   base::WeakPtrFactory<CairnAgentOverlayController> weak_factory_{this};
 };
 
+// Returns the process-wide UI-thread overlay controller shared across
+// CairnAgentHost, BrowserView, and CairnTrailingToolbarControls.
+CairnAgentOverlayController* GetSharedOverlayController();
+
 }  // namespace cairn
 
 #endif  // CHROME_BROWSER_CAIRN_CAIRN_AGENT_OVERLAY_CONTROLLER_H_
