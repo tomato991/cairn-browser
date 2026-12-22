@@ -26,6 +26,9 @@ export interface ControlHandlers {
   setHandOff: (p: T.SetHandOffParams) => Promise<{ ok: true }> | { ok: true };
   closeSpace: (p: T.CloseSpaceParams) => Promise<T.CloseSpaceResult> | T.CloseSpaceResult;
   openOverlay: (p: T.OpenOverlayParams) => Promise<{ ok: true }> | { ok: true };
+  getOverlayCapabilities?: () => { overlayProtocol: 1; backend: "electron_shell"; modeLabel: "ELECTRON_SHELL"; capabilities: string[] };
+  setAgentOverlay?: (p: T.SetAgentOverlayParams) => { ok: boolean; reason?: string; state: T.AgentOverlaySnapshot };
+  controlTask?: (p: T.ShellControlTaskParams) => { ok: boolean; status: string; releaseClaim?: boolean; closeTargetsAllowed?: boolean; state: T.AgentOverlaySnapshot };
 }
 
 export class ControlServer {

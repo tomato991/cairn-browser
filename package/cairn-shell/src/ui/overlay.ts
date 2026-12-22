@@ -69,7 +69,7 @@ const MENU_SECTIONS: ReadonlyArray<ReadonlyArray<MenuEntry>> = [
   ],
 ];
 
-const STATUS_LABELS: Record<SpaceStatus, string> = { idle: "Idle", planning: "Planning", acting: "Acting", handoff: "HandOff" };
+const STATUS_LABELS: Record<SpaceStatus, string> = { idle: "Idle", planning: "Planning", acting: "Acting", paused: "Paused", waiting_user: "Waiting", handoff: "HandOff", stopping: "Stopping", stopped: "Stopped" };
 const themeLabelFor = (choice: ShellState["theme"]) => THEMES.find((t) => t.choice === choice)?.label ?? choice;
 
 function formatBytes(bytes: number): string {
@@ -567,10 +567,59 @@ function render(state: ShellState): void {
 
   mountedKind = kind;
   resetMountedRefs();
-  const builders: Partial<Record<OverlayKind, () => HTMLElement>> = {
+function buildAgentHudPanel(state: ShellState): HTMLElement {
+  const space = state.spaces.find((s) => s.spaceId === state.activeSpaceId) ?? state.spaces[0];
+  const ov = space?.overlay;
+  const wrap = el("div", undefined, undefined, { style: "position:fixed;inset:0;pointer-events:none" });
+  const glow = el("div", "agent-glow-frame");
+  const warn = ov?.state === "waiting_user" || ov?.state === "paused" || (ov?.risk && ov.risk !== "none");
+  glow.dataset.warn = warn ? "true" : "false";
+  const capsule = el("div", "agent-capsule", undefined, { role: "region", "aria-label": "Agent Control Capsule" });
+  const info = el("div", "space-row-text");
+  info.append(
+    el("span", "space-row-name truncate", ov?.title || space?.name || "Task"),
+    el("span", "space-row-reason truncate", ov?.caption || STATUS_LABELS[space?.status || "idle"]),
+  );
+  capsule.appendChild(info);
+  if (ov?.risk && ov.risk !== "none") capsule.appendChild(el("span", "risk-badge", ov.risk));
+  const handoffBtn = el("button", "agent-capsule-btn", "接管", { type: "button", "aria-label": "Take over control" });
+  handoffBtn.addEventListener("click", () => void shellApi()?.closeOverlay());
+  const orbBtn = el("button", "agent-orb-btn", String(state.spaces.length), { type: "button", "aria-label": "Open agent timeline" });
+  orbBtn.addEventListener("click", () => void shellApi()?.openOverlay("orb-drawer"));
+  capsule.appendChild(handoffBtn);
+  wrap.append(glow, capsule, orbBtn);
+  return wrap;
+}
+
+function buildOrbDrawerPanel(state: ShellState): HTMLElement {
+  const space = state.spaces.find((s) => s.spaceId === state.activeSpaceId) ?? state.spaces[0];
+  const entries = space?.overlay?.timeline ?? [];
+  const card = el("div", "overlay-card panel-orb-drawer", undefined, { role: "dialog", "aria-label": "Agent Timeline Drawer" });
+  const head = el("div", "panel-header");
+  head.append(el("h2", "panel-title", "Timeline"), el("span", "badge-mono", `${entries.length}/64`));
+  const list = el("div", "panel-list");
+  if (!entries.length) {
+    list.appendChild(el("div", "drawer-empty", "No redacted actions recorded yet."));
+  } else {
+    for (const item of entries.slice().reverse()) {
+      const row = el("div", "timeline-row");
+      row.append(el("span", undefined, `${item.kind} · ${item.targetType}`), el("span", undefined, `${item.resultCode} (${item.durationMs}ms)`));
+      list.appendChild(row);
+    }
+  }
+  // Visualization-only replay slider: never dispatches real actions or form submits.
+  const replay = el("input", undefined, undefined, { type: "range", min: "0", max: String(Math.max(0, entries.length - 1)), value: String(Math.max(0, entries.length - 1)), "aria-label": "Redacted timeline replay" }) as HTMLInputElement;
+  const closeBtn = el("button", "ghost-btn", "Close", { type: "button" });
+  closeBtn.addEventListener("click", () => void shellApi()?.closeOverlay());
+  card.append(head, list, replay, closeBtn);
+  return card;
+}
+
+const builders: Partial<Record<OverlayKind, () => HTMLElement>> = {
     menu: () => buildMenuPanel(state), spaces: () => buildSpacesPanel(state), find: () => buildFindPanel(state),
     bookmarks: () => buildBookmarksPanel(state), history: () => buildHistoryPanel(),
     downloads: () => buildDownloadsPanel(state), omnibox: () => buildOmniboxPanel(state), about: () => buildAboutPanel(state),
+    "agent-hud": () => buildAgentHudPanel(state), "orb-drawer": () => buildOrbDrawerPanel(state),
   };
   const panel = builders[kind]?.();
   backdrop.replaceChildren(...(panel ? [panel] : []));

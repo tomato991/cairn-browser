@@ -504,6 +504,9 @@ async function bootstrap(): Promise<void> {
       setTheme: (p) => { const c = T.isThemeChoice(p.theme) ? p.theme : "system"; return applyTheme(c, T.isResolvedTheme(p.resolved) ? p.resolved : resolveThemeChoice(c), false); },
       setSpaceState: (p) => tabManager.setSpaceState(p), setHandOff: (p) => tabManager.setHandOff(p),
       closeSpace: (p) => tabManager.closeSpace(p), openOverlay: (p) => { tabManager.openOverlay(p.kind ?? "none", p.anchor); return { ok: true }; },
+      getOverlayCapabilities: () => tabManager.getOverlayCapabilities(),
+      setAgentOverlay: (p) => tabManager.setAgentOverlay(p),
+      controlTask: (p) => tabManager.controlTask(p),
     });
     await controlServer.start();
   }

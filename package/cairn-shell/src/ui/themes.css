@@ -26,6 +26,15 @@ html[data-theme="dark"] {
   --shell-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --shell-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --shell-dur: 140ms;
+  /* Cairn overlayProtocol v1 shared visual tokens */
+  --cairn-glow-inner: #37B8FF;
+  --cairn-glow-outer: #386DFF;
+  --cairn-capsule-bg: rgba(17, 27, 42, 0.92);
+  --cairn-capsule-border: rgba(255, 255, 255, 0.12);
+  --cairn-capsule-height: 54px;
+  --cairn-capsule-max-width: 560px;
+  --cairn-capsule-radius: 27px;
+  --cairn-orb-size: 34px;
   color-scheme: dark;
 }
 
