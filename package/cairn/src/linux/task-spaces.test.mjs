@@ -288,3 +288,44 @@ test("standard mode creates and disposes real browser contexts for ephemeral spa
   );
   assert.equal(calls[1].params.browserContextId, "real-ctx-1");
 });
+
+test("upsertUserSpace registers reserved user space without advancing nextId or colliding with ephemeral contexts", async () => {
+  let seq = 0;
+  const spaces = new LinuxTaskSpaces(async (method) =>
+    method === "Target.createBrowserContext"
+      ? { browserContextId: `ephemeral-${++seq}` }
+      : {},
+  );
+  const before = spaces.currentNextId();
+  const user = spaces.upsertUserSpace({
+    id: 1,
+    taskId: "user-window",
+    name: "Cairn Dock (user)",
+    ownership: "user",
+    createdBy: "user",
+    browserContextId: "",
+    profileId: "Default",
+    profileName: "Cairn Dock (user)",
+    createdAt: 1000,
+    isolation: "shared",
+    instanceId: "dock-user-1",
+    quota: {
+      tabs: 8,
+      memoryBytes: 1024 ** 3,
+      downloadBytes: 500 * 1024 ** 2,
+      taskMs: 30 * 60_000,
+      idleMs: 10 * 60_000,
+    },
+    lockIds: [],
+  });
+  assert.equal(user.id, 1);
+  assert.equal(user.ownership, "user");
+  assert.equal(spaces.currentNextId(), before);
+  const eph = await spaces.createTaskSpace("work");
+  assert.ok(eph.id > 1);
+  assert.equal(spaces.claimTaskSpace(1, "claimed").ownership, "agent");
+  await spaces.completeTaskSpace(1);
+  assert.equal(spaces.require(1, false).ownership, "user");
+  assert.equal(spaces.deleteSpace(1), true);
+  assert.equal(spaces.deleteSpace(1), false);
+});

@@ -223,6 +223,15 @@ export class LinuxTaskSpaces {
     space.ownership = ownership;
     return { ...space };
   }
+  upsertUserSpace(space: TaskSpace): TaskSpace {
+    const existing = this.spaces.get(space.id);
+    if (existing) return { ...existing };
+    this.spaces.set(space.id, { ...space });
+    return { ...space };
+  }
+  deleteSpace(id: number): boolean {
+    return this.spaces.delete(id);
+  }
   takeOverTaskSpace(id: number) {
     const space = this.require(id, false);
     if (space.ownership === "user")
