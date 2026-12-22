@@ -563,6 +563,7 @@ export async function linuxHostStatus(): Promise<{
   instanceId?: string;
   hostVersion?: string;
   chromeVersion?: string;
+  ownedProcess?: boolean;
 }> {
   let client: LinuxClient | undefined;
   try {
@@ -572,6 +573,9 @@ export async function linuxHostStatus(): Promise<{
       instanceId: client.instanceId,
       ...(client.hostVersion ? { hostVersion: client.hostVersion } : {}),
       ...(client.chromeVersion ? { chromeVersion: client.chromeVersion } : {}),
+      ...(client.ownedProcess !== undefined
+        ? { ownedProcess: client.ownedProcess }
+        : {}),
     };
   } catch {
     return { running: false };

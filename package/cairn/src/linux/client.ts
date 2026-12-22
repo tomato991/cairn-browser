@@ -111,6 +111,7 @@ export class LinuxClient {
   recoveryKey = "";
   recoveredFrom: Record<string, string> = {};
   chromeVersion = "";
+  ownedProcess: boolean | undefined = undefined;
   startedAt = 0;
   constructor(private socket: Socket) {
     socket.setEncoding("utf8");
@@ -213,6 +214,8 @@ async function handshake(path: string): Promise<LinuxClient> {
     client.generation = Number(hello?.generation) || 0;
     client.recoveryKey = String(hello?.recoveryKey ?? "");
     client.chromeVersion = String(hello?.chromeVersion?.version ?? "");
+    client.ownedProcess =
+      typeof hello?.ownedProcess === "boolean" ? hello.ownedProcess : undefined;
     client.startedAt = Number(hello?.startedAt) || 0;
     client.recoveredFrom =
       hello?.recoveredFrom && typeof hello.recoveredFrom === "object"

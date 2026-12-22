@@ -120,6 +120,7 @@ import {
   LinuxTaskSpaces,
   egoError,
   invalid,
+  normalizeQuota,
   readProcessPssBytes,
   resolveElasticTabLimit,
   selectReclaimableBackgroundTabs,
@@ -164,6 +165,9 @@ import { LinuxSnapshot, type SnapshotFrame } from "./snapshot-ax.js";
 import { planChildFrames } from "./frame-plan.js";
 import { describeChromeSupport, parseChromeVersion } from "./chrome-version.js";
 import { HOST_VERSION } from "./host-version.js";
+
+const BORROWED_USER_SPACE_ID = 1;
+const BORROWED_USER_SPACE_NAME = "Cairn Dock (user)";
 import {
   DEFAULT_DIFF_BASELINE_TTL_MS,
   DiffBaselineStore,
@@ -703,6 +707,7 @@ export class LinuxHost {
   private clients = new Set<Client>();
   private targets = new Map<string, any>();
   private tabOwner = new Map<string, number>();
+  private borrowedUserTargetIds = new Set<string>();
   private epochs = new Map<number, number>();
   private active = new Map<number, string>();
   private axSessions = new Map<string, string>();
@@ -2792,6 +2797,19 @@ export class LinuxHost {
         this.targetIdByTabId.delete(tabId);
       }
     }
+    if (
+      spaceId === BORROWED_USER_SPACE_ID &&
+      this.defaultChrome.ownedProcess === false
+    ) {
+      for (const [targetId, ownerId] of this.tabOwner) {
+        if (ownerId === spaceId) this.tabOwner.delete(targetId);
+      }
+      this.spaceTabs.delete(spaceId);
+      this.active.delete(spaceId);
+      this.epochs.delete(spaceId);
+      this.spaces.setOwnership(spaceId, "user");
+      return `${spaceId} borrowed user space released.`;
+    }
     for (const [targetId, ownerId] of this.tabOwner) {
       if (ownerId === spaceId) this.tabOwner.delete(targetId);
     }
@@ -3609,6 +3627,7 @@ export class LinuxHost {
     if (event.method === "Target.targetDestroyed") {
       const destroyedTargetId = event.params?.targetId;
       this.targets.delete(destroyedTargetId);
+      this.borrowedUserTargetIds.delete(destroyedTargetId);
       this.targetChrome.delete(destroyedTargetId);
       this.axSessions.delete(destroyedTargetId);
       const hydSessionId = this.hydrationSessions.get(destroyedTargetId);
@@ -3988,7 +4007,9 @@ export class LinuxHost {
       (t: any) =>
         !this.isQuarantinedTargetInfo(t) &&
         t.type === "page" &&
-        t.browserContextId === space.browserContextId,
+        (space.isolation === "shared"
+          ? this.tabOwner.get(t.targetId) === space.id
+          : t.browserContextId === space.browserContextId),
     )) {
       const { sessionId } = await this.chrome.bridge.call(
         "Target.attachToTarget",
@@ -5812,6 +5833,7 @@ export class LinuxHost {
           hostVersion: HOST_VERSION,
           startedAt: this.startedAt,
           headless: this.chrome.headless,
+          ownedProcess: this.defaultChrome.ownedProcess !== false,
           generation: this.generation,
           recovering: Boolean(this.recovering),
           recoveryKey: this.recoveryKey,
@@ -6065,6 +6087,7 @@ export class LinuxHost {
         return { profiles };
       }
       case "listTaskSpaces": {
+        await this.syncBorrowedUserSpace();
         const result = await this.spaces.listTaskSpaces();
         return {
           ...result,
@@ -6293,6 +6316,33 @@ export class LinuxHost {
         return space;
       }
       case "claimTaskSpace": {
+        if (
+          args[0] === BORROWED_USER_SPACE_ID &&
+          this.defaultChrome.ownedProcess === false
+        ) {
+          if (this.policy.tier === "strict") {
+            await this.auditWrite({
+              action: "isolation",
+              decision: "deny",
+              reason: "strict_tier",
+              result: {
+                ok: false,
+                isolation: "shared",
+                target: "borrowed-user",
+              },
+            });
+            throw egoError(
+              "EGO_POLICY_DENIED",
+              "claiming borrowed Dock user tabs is not available in strict mode",
+            );
+          }
+          const userTargets = await this.syncBorrowedUserSpace();
+          for (const target of userTargets) {
+            this.targets.set(target.targetId, target);
+            this.tabOwner.set(target.targetId, BORROWED_USER_SPACE_ID);
+            this.borrowedUserTargetIds.add(target.targetId);
+          }
+        }
         await this.dismissHandoffOnTakeover(args[0]);
         await this.captureFocusedTarget(args[0]);
         await this.locks?.setSpaceTtl(args[0], 120_000);
@@ -6619,7 +6669,16 @@ export class LinuxHost {
           await this.chrome.bridge.call("Target.activateTarget", { targetId });
         }
         await this.revoke(spaceId);
-        return this.spaces.completeTaskSpace(spaceId);
+        const completed = await this.spaces.completeTaskSpace(spaceId);
+        if (
+          spaceId === BORROWED_USER_SPACE_ID &&
+          this.defaultChrome.ownedProcess === false
+        ) {
+          for (const [targetId, ownerId] of this.tabOwner) {
+            if (ownerId === spaceId) this.tabOwner.delete(targetId);
+          }
+        }
+        return completed;
       }
       case "closeTaskSpace": {
         this.spaces.require(spaceId);
@@ -6670,6 +6729,60 @@ export class LinuxHost {
       throw egoError("EGO_UNSUPPORTED", "persistent space auth is unavailable");
     }
     return this.spaceAuthStore;
+  }
+
+  private async listBorrowedUserTargets(): Promise<any[]> {
+    const { targetInfos } = await this.chrome.bridge.call("Target.getTargets");
+    const ephemeralContexts = new Set(
+      this.spaces
+        .snapshot()
+        .filter((s) => s.isolation === "ephemeral" && s.browserContextId)
+        .map((s) => s.browserContextId),
+    );
+    return (targetInfos ?? []).filter((target: any) => {
+      if (this.isQuarantinedTargetInfo(target)) return false;
+      if (target?.type !== "page" || !target?.targetId) return false;
+      if (
+        target.browserContextId &&
+        ephemeralContexts.has(target.browserContextId)
+      )
+        return false;
+      const owner = this.tabOwner.get(target.targetId);
+      return owner === undefined || owner === BORROWED_USER_SPACE_ID;
+    });
+  }
+
+  private async syncBorrowedUserSpace(): Promise<any[]> {
+    if (this.defaultChrome.ownedProcess !== false) return [];
+    const userTargets = await this.listBorrowedUserTargets();
+    const existing = this.spaces
+      .snapshot()
+      .find((s) => s.id === BORROWED_USER_SPACE_ID);
+    if (userTargets.length === 0) {
+      if (existing && existing.ownership === "user") {
+        this.spaces.deleteSpace(BORROWED_USER_SPACE_ID);
+        this.borrowedUserTargetIds.clear();
+      }
+      return [];
+    }
+    if (!existing) {
+      this.spaces.upsertUserSpace({
+        id: BORROWED_USER_SPACE_ID,
+        taskId: "user-window",
+        name: BORROWED_USER_SPACE_NAME,
+        ownership: "user",
+        createdBy: "user",
+        browserContextId: "",
+        profileId: DEFAULT_PROFILE,
+        profileName: BORROWED_USER_SPACE_NAME,
+        createdAt: this.now(),
+        isolation: "shared",
+        instanceId: `dock-user-${this.instanceId}`,
+        quota: normalizeQuota(),
+        lockIds: [],
+      });
+    }
+    return userTargets;
   }
 
   private spaceForTargetInfo(info: any) {
