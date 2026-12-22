@@ -272,7 +272,7 @@ if (shown.refLabel !== `@${main.result.ref}`) fail("ref label");
 if (shown.actionLabel !== "Reading table") fail("micro-action label");
 if (shown.injectedNodes !== 0) fail("markup in text was parsed");
 if (shown.markBorder !== "2px") fail("highlight is not 2px");
-if (shown.markRadius !== "2px") fail("highlight radius is not 2px");
+if (shown.markRadius !== "4px") fail("highlight radius is not 4px");
 
 if (expanded.actions.length !== 3) fail("expanded log must keep three");
 if (expanded.actions[0] !== "<b>x</b>") fail("action text is not literal");
@@ -289,20 +289,20 @@ if (done.text !== "Done") fail("done copy missing");
 if (!main.result.workingClass.includes("is-acting"))
   fail("legacy working did not map to acting");
 
-if (dark.surface !== "rgb(17, 19, 21)") fail("dark surface token");
-if (dark.text !== "rgb(232, 230, 225)") fail("dark text token");
-if (dark.borderToken !== "#C2BCAF") fail("dark border token");
+if (dark.surface !== "rgba(13, 16, 23, 0.84)") fail("dark surface token");
+if (dark.text !== "rgb(244, 246, 250)") fail("dark text token");
+if (dark.borderToken !== "rgba(255,255,255,0.14)") fail("dark border token");
 if (!reducedMotion.matches) fail("reduced-motion emulation not active");
 if (reducedMotion.barAnimation !== "none") fail("overlay still animates");
 if (reducedMotion.dotAnimation !== "none") fail("dot still animates");
 if (reducedMotion.markTransition !== "0s") fail("highlight still transitions");
 if (!reducedMotion.styleHasMediaQuery) fail("media query missing from sheet");
 
-if (light.surface !== "rgb(232, 230, 225)") fail("light surface token");
-if (light.text !== "rgb(17, 19, 21)") fail("light text token");
-if (light.borderToken !== "#C2BCAF") fail("light border token");
-if (light.radius !== "6px") fail("pill radius");
-if (light.padding !== "8px 12px") fail("pill padding");
+if (light.surface !== "rgba(255, 255, 255, 0.86)") fail("light surface token");
+if (light.text !== "rgb(15, 23, 42)") fail("light text token");
+if (light.borderToken !== "rgba(15,23,42,0.14)") fail("light border token");
+if (light.radius !== "10px") fail("pill radius");
+if (light.padding !== "9px 13px") fail("pill padding");
 if (light.position !== "fixed") fail("pill is not fixed");
 if (light.pointerEvents !== "none") fail("pill must not capture pointers");
 
