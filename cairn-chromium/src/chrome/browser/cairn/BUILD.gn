@@ -6,6 +6,10 @@ source_set("cairn") {
   sources = [
     "cairn_agent_host.cc",
     "cairn_agent_host.h",
+    "cairn_agent_overlay_controller.cc",
+    "cairn_agent_overlay_controller.h",
+    "cairn_agent_overlay_state.cc",
+    "cairn_agent_overlay_state.h",
     "cairn_agent_tab_marker.cc",
     "cairn_agent_tab_marker.h",
     "cairn_auth_firewall.cc",

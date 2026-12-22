@@ -41,6 +41,7 @@ export const DEFAULT_HANDOFF_ACTION_LABEL = "已完成，交还给 AI";
 export const DEFAULT_HANDOFF_CANCEL_LABEL = "取消/保持人工控制";
 
 export const HANDOFF_NONCE_BYTES = 24;
+export const HANDOFF_NONCE_TTL_MS = 30_000;
 export const MAX_HANDOFF_REASON_CHARS = 240;
 export const MAX_HANDOFF_ACTION_LABEL_CHARS = 48;
 export const MAX_HANDOFF_STATUS_CHARS = 32;

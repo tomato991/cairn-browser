@@ -374,6 +374,7 @@ async function bootstrap(): Promise<void> {
     "cairn:stopFindInPage": (_a, winId) => { tabManager.stopFindInPage(winId); return true; },
     "cairn:printPage": (_a, winId) => tabManager.printPage(winId), "cairn:openDevTools": (_a, winId) => tabManager.openDevTools(winId),
     "cairn:toggleHandOff": (_a, winId) => tabManager.toggleHandOffFromUi(winId),
+    "cairn:controlTask": (a) => tabManager.controlTask(a as unknown as T.ShellControlTaskParams),
     "cairn:dismissAuthHandoff": (_a, winId) => tabManager.dismissAuthHandoff(winId),
     "cairn:set-trusted-google-auto-route": async (a, winId) => {
       const current = Boolean(store.getTrustedGoogleAutoRoute?.());
@@ -504,6 +505,9 @@ async function bootstrap(): Promise<void> {
       setTheme: (p) => { const c = T.isThemeChoice(p.theme) ? p.theme : "system"; return applyTheme(c, T.isResolvedTheme(p.resolved) ? p.resolved : resolveThemeChoice(c), false); },
       setSpaceState: (p) => tabManager.setSpaceState(p), setHandOff: (p) => tabManager.setHandOff(p),
       closeSpace: (p) => tabManager.closeSpace(p), openOverlay: (p) => { tabManager.openOverlay(p.kind ?? "none", p.anchor); return { ok: true }; },
+      getOverlayCapabilities: () => tabManager.getOverlayCapabilities(),
+      setAgentOverlay: (p) => tabManager.setAgentOverlay(p),
+      controlTask: (p) => tabManager.controlTask(p),
     });
     await controlServer.start();
   }

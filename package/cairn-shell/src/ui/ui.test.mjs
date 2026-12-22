@@ -1347,4 +1347,167 @@ describe("cairn-shell UI themes & design hygiene", () => {
     assert.equal(topbarDoc.activeElement, omniboxInput);
     assert.equal(omniboxInput.value, "draft-search");
   });
+
+  it("agent-hud updates live, dispatches controlTask, syncs tokens, and orb-drawer replays ascending timeline", async () => {
+    const esbuild = await loadEsbuild();
+    const overlayBundle = await esbuild.build({
+      entryPoints: [path.join(__dirname, "overlay.ts")],
+      bundle: true,
+      write: false,
+      platform: "browser",
+      format: "iife",
+      target: "chrome120",
+    });
+    const makeDomNode = (tag = "div") => ({
+      tagName: tag.toUpperCase(),
+      className: "",
+      dataset: {},
+      attrs: {},
+      children: [],
+      listeners: {},
+      style: {},
+      textContent: "",
+      title: "",
+      value: "",
+      hidden: false,
+      disabled: false,
+      parentNode: null,
+      get childNodes() { return this.children; },
+      get firstElementChild() { return this.children[0] ?? null; },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      getAttribute(k) { return Object.hasOwn(this.attrs, k) ? this.attrs[k] : null; },
+      addEventListener(type, fn) {
+        if (!this.listeners[type]) this.listeners[type] = [];
+        this.listeners[type].push(fn);
+      },
+      emit(type, ev = {}) { for (const fn of this.listeners[type] ?? []) fn(ev); },
+      appendChild(item) { return this.insertBefore(item, null); },
+      append(...items) { for (const x of items) this.insertBefore(x, null); },
+      replaceChildren(...items) {
+        for (const c of this.children) c.parentNode = null;
+        this.children = [];
+        this.append(...items);
+      },
+      insertBefore(item, ref) {
+        if (item.tagName === "FRAGMENT") {
+          for (const k of [...item.children]) this.insertBefore(k, ref);
+          return item;
+        }
+        if (item.parentNode) item.parentNode.children = item.parentNode.children.filter((c) => c !== item);
+        item.parentNode = this;
+        if (!ref) { this.children.push(item); return item; }
+        const idx = this.children.indexOf(ref);
+        if (idx >= 0) this.children.splice(idx, 0, item);
+        else this.children.push(item);
+        return item;
+      },
+      remove() {
+        if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this);
+        this.parentNode = null;
+      },
+    });
+    class FakeBroadcastChannel {
+      constructor() {}
+      addEventListener() {}
+      postMessage() {}
+    }
+    const overlayBackdrop = makeDomNode("div");
+    const docRoot = makeDomNode("html");
+    const cssVars = new Map();
+    docRoot.style = { setProperty: (k, v) => cssVars.set(k, v) };
+    const overlayDoc = {
+      documentElement: docRoot,
+      activeElement: null,
+      getElementById: (id) => (id === "overlay-backdrop" ? overlayBackdrop : null),
+      createElement: (tag) => makeDomNode(tag),
+      createElementNS: (_ns, tag) => makeDomNode(tag),
+      createDocumentFragment: () => makeDomNode("fragment"),
+    };
+    const commands = [];
+    const listeners = [];
+    let state = {
+      version: "3.1.0", chromeVersion: "159", electronVersion: "45", theme: "dark", resolvedTheme: "dark",
+      windowId: 1, activeSpaceId: "s1", activeTabId: "t1", activeOverlay: "agent-hud",
+      windowMaximized: false, fullscreen: false, canReopenClosedTab: false,
+      spaces: [{
+        spaceId: "s1", name: "Dock", isolation: "shared", status: "acting", tabCount: 1,
+        overlay: {
+          overlayProtocol: 1, backend: "electron_shell", spaceId: "s1", epoch: 4, seq: 1,
+          state: "acting", authority: "agent", ownership: "user", risk: "none",
+          title: "Dock Task", caption: "正在分析", reason: "", controls: ["pause", "takeover", "stop"],
+          pendingActionCount: 0,
+          timeline: [
+            { seq: 2, tsMs: 2000, kind: "click", phase: "success", targetType: "button", resultCode: "ok", durationMs: 18 },
+            { seq: 1, tsMs: 1000, kind: "navigate", phase: "success", targetType: "page", resultCode: "ok", durationMs: 42 },
+          ],
+          updatedAt: 2000,
+        },
+      }],
+      tabs: [], downloads: [], bookmarks: [],
+      findState: { active: false, text: "", activeMatchOrdinal: 0, matches: 0 },
+    };
+    const api = {
+      getState: async () => state,
+      onState: (cb) => { listeners.push(cb); },
+      openOverlay: async (kind) => { state = { ...state, activeOverlay: kind }; for (const cb of listeners) cb(state); },
+      closeOverlay: async () => { state = { ...state, activeOverlay: "none" }; for (const cb of listeners) cb(state); },
+      controlTask: async (params) => { commands.push(params); },
+    };
+    vm.runInNewContext(overlayBundle.outputFiles[0].text, {
+      document: overlayDoc,
+      BroadcastChannel: FakeBroadcastChannel,
+      queueMicrotask,
+      Date,
+      window: { cairnShell: api, innerWidth: 1280, addEventListener() {} },
+    });
+    await new Promise((r) => setImmediate(r));
+
+    assert.equal(cssVars.get("--cairn-capsule-height"), "54px");
+    assert.equal(cssVars.get("--cairn-orb-size"), "34px");
+
+    const wrap = overlayBackdrop.children[0];
+    const glow = wrap.children[0];
+    const capsule = wrap.children[1];
+    assert.equal(glow.dataset.warn, "false");
+    const controlsEl = capsule.children[2];
+    assert.equal(controlsEl.children.length, 3);
+    controlsEl.children[1].emit("click");
+    assert.equal(commands.length, 1);
+    assert.equal(commands[0].command, "takeover");
+    assert.equal(commands[0].leaseEpoch, 4);
+
+    // Live update while mounted must update glow, risk, caption, and controls
+    state = {
+      ...state,
+      spaces: [{
+        ...state.spaces[0],
+        status: "handoff",
+        overlay: {
+          ...state.spaces[0].overlay,
+          epoch: 5, seq: 2, state: "waiting_user", authority: "user", risk: "login",
+          caption: "等待用户", controls: ["resume", "stop"],
+        },
+      }],
+    };
+    for (const cb of listeners) cb(state);
+    assert.equal(glow.dataset.warn, "true");
+    assert.equal(capsule.children[1].textContent, "login");
+    assert.equal(controlsEl.children.length, 2);
+    assert.equal(controlsEl.children[0].getAttribute("data-kind"), "resume");
+
+    // Open orb-drawer, verify ascending seq ordering and interactive replay slider
+    wrap.children[2].emit("click");
+    const card = overlayBackdrop.children[0];
+    const listEl = card.children[1];
+    const previewEl = card.children[2];
+    const replayEl = card.children[3];
+    assert.equal(listEl.children.length, 2);
+    assert.match(listEl.children[0].children[0].textContent, /^#1 /);
+    assert.match(listEl.children[1].children[0].textContent, /^#2 /);
+    replayEl.value = "0";
+    replayEl.emit("input");
+    assert.equal(listEl.children[0].dataset.active, "true");
+    assert.equal(listEl.children[1].dataset.active, "false");
+    assert.match(previewEl.textContent, /^Preview #1:/);
+  });
 });

@@ -3319,3 +3319,395 @@ test("borrowed Dock daemon multiplexes clients and detaches once across shutdown
     });
   }
 });
+
+test("borrowed Dock Cairn exposes user-opened tabs as ownership=user and protects them across claim/complete/close", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "dock-user-claim-"));
+  await writeFile(join(dir, "host.sock"), "daemon");
+  const { chrome, targets, calls } = fixture();
+  chrome.ownedProcess = false;
+  chrome.close = async () => {
+    chrome.bridge.onClose?.();
+  };
+  let connect;
+  const makeServer = (accept) =>
+    Object.assign(new EventEmitter(), {
+      listen(_path, ready) {
+        connect = accept;
+        ready();
+      },
+      close(done) {
+        done();
+      },
+    });
+  const makeClient = () => {
+    const socket = Object.assign(new EventEmitter(), {
+      destroyed: false,
+      setEncoding() {},
+      write(line) {
+        socket.emit("reply", JSON.parse(line));
+      },
+      end(line, done) {
+        socket.write(line);
+        done();
+      },
+      destroy() {
+        socket.destroyed = true;
+        socket.emit("close");
+      },
+    });
+    connect(socket);
+    let id = 0;
+    return {
+      socket,
+      call(method, spaceId = null, args = []) {
+        const request = { id: ++id, method, spaceId, args };
+        return new Promise((resolve, reject) => {
+          const handler = (reply) => {
+            if (reply.id !== request.id) return;
+            socket.off("reply", handler);
+            reply.error ? reject(reply.error) : resolve(reply.result);
+          };
+          socket.on("reply", handler);
+          socket.emit("data", JSON.stringify(request) + "\n");
+        });
+      },
+    };
+  };
+  const existingSignals = new Set(process.listeners("SIGTERM"));
+  const liveSignals = () =>
+    process.listeners("SIGTERM").filter((s) => !existingSignals.has(s));
+  try {
+    await daemon.runLinuxHost(dir, {
+      openChrome: async () => chrome,
+      makeServer,
+    });
+    const client = makeClient();
+    const hello = await client.call("hello");
+    assert.equal(hello.ownedProcess, false);
+
+    // No user tabs yet: listTaskSpaces stays empty.
+    assert.deepEqual((await client.call("listTaskSpaces")).taskSpaces, []);
+
+    const agent = await client.call("createTaskSpace", null, ["agent-work"]);
+    targets.push(
+      {
+        targetId: "user-tab-1",
+        type: "page",
+        url: "https://example.com/account",
+        browserContextId: "default-dock-ctx",
+      },
+      {
+        targetId: "user-tab-2",
+        type: "page",
+        url: "https://example.com/settings",
+        browserContextId: "default-dock-ctx",
+      },
+    );
+
+    const listed = (await client.call("listTaskSpaces")).taskSpaces;
+    const userSpace = listed.find((space) => space.ownership === "user");
+    assert.ok(userSpace, "expected borrowed Dock user space in listTaskSpaces");
+    assert.equal(userSpace.id, 1);
+    assert.equal(userSpace.createdBy, "user");
+    assert.equal(userSpace.isolation, "shared");
+    assert.equal(userSpace.profileName, "Cairn Dock (user)");
+    assert.equal(userSpace.browserContextId, "");
+
+    // Ephemeral agent space still cannot touch unclaimed user tabs.
+    await assert.rejects(
+      client.call("cdp", agent.id, [
+        { method: "Target.attachToTarget", params: { targetId: "user-tab-1" } },
+      ]),
+      { error_code: "EGO_WEB_CONTENTS_UNAVAILABLE" },
+    );
+    assert.ok(
+      !calls.some(
+        ({ method, params }) =>
+          (method === "Target.attachToTarget" ||
+            method === "Target.closeTarget" ||
+            method === "Page.reload" ||
+            method === "Browser.close") &&
+          String(params?.targetId ?? "").startsWith("user-tab-"),
+      ),
+    );
+
+    // Explicit claim attaches existing user tabs to the claimed space.
+    const claimed = await client.call("claimTaskSpace", null, [
+      userSpace.id,
+      "claimed-user",
+    ]);
+    assert.equal(claimed.id, userSpace.id);
+    assert.equal(claimed.ownership, "agent");
+    assert.equal(claimed.name, "claimed-user");
+    const claimedTabs = (await client.call("listTabs", claimed.id)).tabs;
+    assert.deepEqual(
+      claimedTabs.map((t) => t.targetId),
+      ["user-tab-1", "user-tab-2"],
+    );
+
+    // Completing returns control to user and releases tab ownership.
+    await client.call("completeTaskSpace", claimed.id, [
+      { skipAuthSave: true },
+    ]);
+    await assert.rejects(client.call("listTabs", claimed.id), {
+      error_code: "EGO_TASK_SPACE_USER_IN_CONTROL",
+    });
+
+    // Re-claim and close must never close pre-existing user tabs.
+    await client.call("claimTaskSpace", null, [userSpace.id]);
+    await client.call("closeTaskSpace", userSpace.id, [{ skipAuthSave: true }]);
+    assert.ok(
+      !calls.some(
+        ({ method, params }) =>
+          method === "Target.closeTarget" &&
+          String(params?.targetId ?? "").startsWith("user-tab-"),
+      ),
+    );
+    const afterClose = (await client.call("listTaskSpaces")).taskSpaces;
+    const restored = afterClose.find((space) => space.id === userSpace.id);
+    assert.ok(restored);
+    assert.equal(restored.ownership, "user");
+
+    // Closing all user tabs removes the synthetic user space on next listing.
+    targets.length = 0;
+    const afterTabsGone = (await client.call("listTaskSpaces")).taskSpaces;
+    assert.equal(
+      afterTabsGone.find((space) => space.id === userSpace.id),
+      undefined,
+    );
+
+    await client.call("stop");
+  } finally {
+    for (const listener of liveSignals()) listener();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("host enforces overlayProtocol v1 Cairn.* firewall, pause input gate, Dock stop safety, and clean capture gate", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "host-overlay-v1-"));
+  await writeFile(join(dir, "host.sock"), "daemon");
+  const { chrome, targets, calls } = fixture();
+  chrome.ownedProcess = false;
+  chrome.close = async () => {
+    chrome.bridge.onClose?.();
+  };
+  let failHide = false;
+  const baseCall = chrome.bridge.call.bind(chrome.bridge);
+  chrome.bridge.call = async (method, params, sessionId, timeoutMs) => {
+    if (
+      method === "Runtime.evaluate" &&
+      String(params?.expression ?? "").includes("data-cairn-hidden")
+    ) {
+      return {
+        result: {
+          value: failHide
+            ? { present: true, hidden: false }
+            : { present: true, hidden: true },
+        },
+      };
+    }
+    if (method === "Runtime.evaluate") {
+      return { result: { value: true } };
+    }
+    if (method === "Page.captureScreenshot") {
+      return { data: "iVBORw0KGgo=" };
+    }
+    return baseCall(method, params, sessionId, timeoutMs);
+  };
+  let connect;
+  const makeServer = (accept) =>
+    Object.assign(new EventEmitter(), {
+      listen(_path, ready) {
+        connect = accept;
+        ready();
+      },
+      close(done) {
+        done();
+      },
+    });
+  const makeClient = () => {
+    const socket = Object.assign(new EventEmitter(), {
+      destroyed: false,
+      setEncoding() {},
+      write(line) {
+        socket.emit("reply", JSON.parse(line));
+      },
+      end(line, done) {
+        socket.write(line);
+        done();
+      },
+      destroy() {
+        socket.destroyed = true;
+        socket.emit("close");
+      },
+    });
+    connect(socket);
+    let id = 0;
+    return {
+      socket,
+      call(method, spaceId = null, args = []) {
+        const request = { id: ++id, method, spaceId, args };
+        return new Promise((resolve, reject) => {
+          const handler = (reply) => {
+            if (reply.id !== request.id) return;
+            socket.off("reply", handler);
+            reply.error ? reject(reply.error) : resolve(reply.result);
+          };
+          socket.on("reply", handler);
+          socket.emit("data", JSON.stringify(request) + "\n");
+        });
+      },
+    };
+  };
+  const existingSignals = new Set(process.listeners("SIGTERM"));
+  const liveSignals = () =>
+    process.listeners("SIGTERM").filter((s) => !existingSignals.has(s));
+  try {
+    await daemon.runLinuxHost(dir, {
+      openChrome: async () => chrome,
+      makeServer,
+    });
+    const client = makeClient();
+    const hello = await client.call("hello");
+    assert.equal(hello.overlayProtocol, 1);
+    assert.equal(hello.overlayBackend, "page_fallback");
+
+    const caps = await client.call("getOverlayCapabilities");
+    assert.equal(caps.modeLabel, "PAGE_ONLY_FALLBACK");
+
+    targets.push({
+      targetId: "dock-user-1",
+      type: "page",
+      url: "https://example.com/user",
+      browserContextId: "default-dock-ctx",
+    });
+    await client.call("listTaskSpaces");
+    const claimed = await client.call("claimTaskSpace", null, [1, "UserDoc"]);
+    const state = await client.call("getOverlayState", claimed.id);
+    assert.equal(state.ownership, "user");
+
+    // Private Cairn.* methods must never forward to renderer CDP.
+    await assert.rejects(
+      client.call("cdp", claimed.id, [{ method: "Cairn.controlTask" }]),
+      { error_code: "EGO_POLICY_DENIED" },
+    );
+
+    // Hint mounts fallback overlay on active tab.
+    const hintRes = await client.call("agentOverlayHint", claimed.id, [
+      {
+        spaceId: claimed.id,
+        targetId: "dock-user-1",
+        leaseEpoch: state.epoch,
+        seq: 1,
+        stateHint: "acting",
+        action: {
+          kind: "click",
+          phase: "dispatch",
+          point: { space: "root_viewport_css", x: 100, y: 120 },
+        },
+      },
+    ]);
+    assert.equal(hintRes.accepted, true);
+    await new Promise((r) => setTimeout(r, 20));
+
+    // Empty capabilityNonce must be rejected instead of falling back to trustedDirect.
+    const emptyNonce = await client.call("controlTask", claimed.id, [
+      {
+        spaceId: claimed.id,
+        leaseEpoch: state.epoch,
+        requestId: "empty-nonce-1",
+        command: "pause",
+        capabilityNonce: "",
+      },
+    ]);
+    assert.equal(emptyNonce.ok, false);
+    assert.equal(emptyNonce.status, "rejected_invalid_nonce");
+
+    // Pause via issued single-use nonce blocks subsequent agent Input.* dispatches.
+    const pauseNonce = await client.call("issueControlNonce", claimed.id, [
+      claimed.id,
+      { command: "pause", ttlMs: 30_000 },
+    ]);
+    const paused = await client.call("controlTask", claimed.id, [
+      {
+        spaceId: claimed.id,
+        leaseEpoch: state.epoch,
+        requestId: "pause-1",
+        command: "pause",
+        capabilityNonce: pauseNonce.nonce,
+      },
+    ]);
+    assert.equal(paused.ok, true);
+    assert.equal(paused.state.state, "paused");
+    await assert.rejects(
+      client.call("cdp", claimed.id, [
+        {
+          method: "Input.dispatchMouseEvent",
+          params: { type: "mouseMoved", x: 1, y: 1 },
+        },
+      ]),
+      { error_code: "EGO_TASK_SPACE_USER_IN_CONTROL" },
+    );
+
+    // Resume restores agent authority cleanly.
+    const resumed = await client.call("controlTask", claimed.id, [
+      {
+        spaceId: claimed.id,
+        leaseEpoch: paused.state.epoch,
+        requestId: "resume-1",
+        command: "resume",
+      },
+    ]);
+    assert.equal(resumed.ok, true);
+    assert.equal(resumed.state.state, "planning");
+
+    // Clean capture fails closed when overlay cannot be verified hidden.
+    const { sessionId } = await client.call("cdp", claimed.id, [
+      {
+        method: "Target.attachToTarget",
+        params: { targetId: "dock-user-1", flatten: true },
+      },
+    ]);
+    failHide = true;
+    await assert.rejects(
+      client.call("cdp", claimed.id, [
+        { method: "Page.captureScreenshot", sessionId },
+      ]),
+      { error_code: "CAPTURE_OVERLAY_UNVERIFIED" },
+    );
+    await assert.rejects(
+      client.call("cdp", claimed.id, [
+        { method: "Page.printToPDF", sessionId },
+      ]),
+      { error_code: "CAPTURE_OVERLAY_UNVERIFIED" },
+    );
+    failHide = false;
+    const shot = await client.call("cdp", claimed.id, [
+      { method: "Page.captureScreenshot", sessionId },
+    ]);
+    assert.equal(shot.data, "iVBORw0KGgo=");
+
+    // Stop on borrowed Dock user space releases claim and never closes user tabs.
+    const stopped = await client.call("controlTask", claimed.id, [
+      {
+        spaceId: claimed.id,
+        leaseEpoch: resumed.state.epoch,
+        requestId: "stop-1",
+        command: "stop",
+      },
+    ]);
+    assert.equal(stopped.ok, true);
+    assert.equal(stopped.releaseClaim, true);
+    assert.equal(stopped.closeTargetsAllowed, false);
+    assert.ok(
+      !calls.some(
+        ({ method, params }) =>
+          method === "Target.closeTarget" && params?.targetId === "dock-user-1",
+      ),
+    );
+    await client.call("stop");
+  } finally {
+    for (const listener of liveSignals()) listener();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

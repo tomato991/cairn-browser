@@ -1,7 +1,36 @@
 export type ThemeChoice = "system" | "dark" | "light" | "aurora" | "amber" | "crimson" | "paper";
 export type ResolvedTheme = Exclude<ThemeChoice, "system">;
-export type SpaceStatus = "idle" | "planning" | "acting" | "handoff";
-export type OverlayKind = "none" | "menu" | "spaces" | "downloads" | "bookmarks" | "history" | "find" | "omnibox" | "about";
+export type SpaceStatus = "idle" | "planning" | "acting" | "paused" | "waiting_user" | "handoff" | "stopping" | "stopped";
+export type OverlayKind = "none" | "menu" | "spaces" | "downloads" | "bookmarks" | "history" | "find" | "omnibox" | "about" | "agent-hud" | "orb-drawer";
+export type AgentOverlayCommand = "pause" | "resume" | "takeover" | "stop";
+export type AgentOverlayRisk = "none" | "login" | "2fa" | "payment" | "captcha";
+export interface OverlayTimelineEntry {
+  seq: number;
+  tsMs: number;
+  kind: "navigate" | "click" | "type" | "scroll" | "planning" | "none";
+  phase: "dispatch" | "success" | "fail";
+  targetType: string;
+  resultCode: string;
+  durationMs: number;
+}
+export interface AgentOverlaySnapshot {
+  overlayProtocol: 1;
+  backend: "electron_shell";
+  spaceId: string;
+  epoch: number;
+  seq: number;
+  state: Exclude<SpaceStatus, "handoff">;
+  authority: "agent" | "user" | "none";
+  ownership: "agent" | "user" | "agentDelegatedToUser";
+  risk: AgentOverlayRisk;
+  title: string;
+  caption: string;
+  reason: string;
+  controls: AgentOverlayCommand[];
+  pendingActionCount: number;
+  timeline: OverlayTimelineEntry[];
+  updatedAt: number;
+}
 export interface AnchorRect { x: number; y: number; width: number; height: number; }
 export interface BookmarkItem { url: string; title: string; createdAt: number; }
 export interface HistoryItem { url: string; title: string; visitedAt: number; }
@@ -29,6 +58,7 @@ export interface TabSummary {
 export interface SpaceSummary {
   spaceId: string; name: string; isolation: "shared" | "ephemeral" | "profile";
   status: SpaceStatus; reason?: string; tabCount: number;
+  overlay?: AgentOverlaySnapshot;
 }
 export interface DownloadSummary {
   id: string; filename: string; url: string; savePath: string;
@@ -72,6 +102,7 @@ export interface CairnShellAPI {
   printPage(): Promise<unknown>;
   openDevTools(): Promise<unknown>;
   toggleHandOff(): Promise<unknown>;
+  controlTask?(params: { spaceId: string; leaseEpoch: number; requestId: string; command: AgentOverlayCommand }): Promise<unknown>;
   dismissAuthHandoff?(): Promise<unknown>;
   openAuthHandoff?(url?: string): Promise<unknown>;
   setTrustedGoogleAutoRoute?(enabled: boolean): Promise<unknown>;

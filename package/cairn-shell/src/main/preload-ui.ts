@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type { CockpitQueryResponse, CockpitStatus, FindOptions, OverlayAnchor, OverlayKind, ShellState, ThemeChoice, WindowAction, ZoomAction } from "./types.js";
+import type { CockpitQueryResponse, CockpitStatus, FindOptions, OverlayAnchor, OverlayKind, ShellControlTaskParams, ShellState, ThemeChoice, WindowAction, ZoomAction } from "./types.js";
 
 const on = (ch: string, cb: (...args: unknown[]) => void): (() => void) => {
   const fn = (_e: IpcRendererEvent, ...args: unknown[]) => cb(...args);
@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld(
     printPage: () => inv("cairn:printPage"),
     openDevTools: () => inv("cairn:openDevTools"),
     toggleHandOff: () => inv("cairn:toggleHandOff"),
+    controlTask: (params: ShellControlTaskParams) => inv("cairn:controlTask", { ...params }),
     dismissAuthHandoff: () => inv("cairn:dismissAuthHandoff"),
     openAuthHandoff: (url?: string) => inv("cairn:auth-handoff-open", { url }),
     setTrustedGoogleAutoRoute: (enabled: boolean) => inv("cairn:set-trusted-google-auto-route", { enabled }),

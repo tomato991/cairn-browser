@@ -1,7 +1,104 @@
 export type ThemeChoice = "system" | "dark" | "light" | "aurora" | "amber" | "crimson" | "paper";
 export type ResolvedTheme = Exclude<ThemeChoice, "system">;
-export type SpaceStatus = "idle" | "planning" | "acting" | "handoff";
-export type OverlayKind = "none" | "menu" | "spaces" | "downloads" | "bookmarks" | "history" | "find" | "about" | "omnibox";
+export type SpaceStatus = "idle" | "planning" | "acting" | "paused" | "waiting_user" | "handoff" | "stopping" | "stopped";
+export type OverlayKind = "none" | "menu" | "spaces" | "downloads" | "bookmarks" | "history" | "find" | "about" | "omnibox" | "agent-hud" | "orb-drawer";
+export type AgentOverlayRisk = "none" | "login" | "2fa" | "payment" | "captcha";
+export type AgentOverlayCommand = "pause" | "resume" | "takeover" | "stop";
+export type AgentOverlayActionKind = "navigate" | "click" | "type" | "scroll" | "planning" | "none";
+export type AgentOverlayAuthority = "agent" | "user" | "none";
+
+export interface OverlayTimelineEntry {
+  seq: number;
+  tsMs: number;
+  kind: AgentOverlayActionKind;
+  phase: "dispatch" | "success" | "fail";
+  targetType: string;
+  resultCode: string;
+  durationMs: number;
+}
+
+export interface AgentOverlaySnapshot {
+  overlayProtocol: 1;
+  backend: "electron_shell";
+  spaceId: string;
+  epoch: number;
+  seq: number;
+  state: Exclude<SpaceStatus, "handoff">;
+  authority: AgentOverlayAuthority;
+  ownership: "agent" | "user" | "agentDelegatedToUser";
+  risk: AgentOverlayRisk;
+  title: string;
+  caption: string;
+  reason: string;
+  controls: AgentOverlayCommand[];
+  pendingActionCount: number;
+  timeline: OverlayTimelineEntry[];
+  updatedAt: number;
+}
+
+export interface SetAgentOverlayParams {
+  spaceId: string;
+  epoch: number;
+  seq: number;
+  state: Exclude<SpaceStatus, "handoff">;
+  authority: AgentOverlayAuthority;
+  ownership?: "agent" | "user" | "agentDelegatedToUser";
+  risk?: AgentOverlayRisk;
+  title?: string;
+  caption?: string;
+  reason?: string;
+  pendingActionCount?: number;
+  timelineEntry?: OverlayTimelineEntry;
+}
+
+export interface ShellControlTaskParams {
+  spaceId: string;
+  leaseEpoch: number;
+  requestId: string;
+  command: AgentOverlayCommand;
+}
+
+export const AGENT_OVERLAY_TOKENS = {
+  glowInner: "#37B8FF",
+  glowOuter: "#386DFF",
+  glowInnerRimDip: 3,
+  glowOuterSpreadDip: 16,
+  capsuleHeightDip: 54,
+  capsuleMaxWidthDip: 560,
+  capsuleRadiusDip: 27,
+  orbSizeDip: 34,
+  maxTimelineEntries: 64,
+} as const;
+
+const SHELL_SECRET_RE = /(?:password|passwd|pwd|otp|totp|2fa|token|bearer|api[_-]?key|secret|cookie|session[_-]?id|authorization)/i;
+const VALID_OVERLAY_STATES = new Set<string>(["idle", "planning", "acting", "paused", "waiting_user", "stopping", "stopped"]);
+const VALID_OVERLAY_COMMANDS = new Set<string>(["pause", "resume", "takeover", "stop"]);
+const VALID_OVERLAY_ACTION_KINDS = new Set<string>(["navigate", "click", "type", "scroll", "planning", "none"]);
+const VALID_OVERLAY_ACTION_PHASES = new Set<string>(["dispatch", "success", "fail"]);
+const VALID_OVERLAY_AUTHORITIES = new Set<string>(["agent", "user", "none"]);
+const VALID_OVERLAY_RISKS = new Set<string>(["none", "login", "2fa", "payment", "captcha"]);
+const VALID_OVERLAY_OWNERSHIPS = new Set<string>(["agent", "user", "agentDelegatedToUser"]);
+
+export const isValidOverlayState = (v: unknown): v is Exclude<SpaceStatus, "handoff"> => typeof v === "string" && VALID_OVERLAY_STATES.has(v);
+export const isValidOverlayCommand = (v: unknown): v is AgentOverlayCommand => typeof v === "string" && VALID_OVERLAY_COMMANDS.has(v);
+export const isValidOverlayActionKind = (v: unknown): v is AgentOverlayActionKind => typeof v === "string" && VALID_OVERLAY_ACTION_KINDS.has(v);
+export const isValidOverlayActionPhase = (v: unknown): v is OverlayTimelineEntry["phase"] => typeof v === "string" && VALID_OVERLAY_ACTION_PHASES.has(v);
+export const isValidOverlayAuthority = (v: unknown): v is AgentOverlayAuthority => typeof v === "string" && VALID_OVERLAY_AUTHORITIES.has(v);
+export const isValidOverlayRisk = (v: unknown): v is AgentOverlayRisk => typeof v === "string" && VALID_OVERLAY_RISKS.has(v);
+export const isValidOverlayOwnership = (v: unknown): v is AgentOverlaySnapshot["ownership"] => typeof v === "string" && VALID_OVERLAY_OWNERSHIPS.has(v);
+
+export function sanitizeOverlayTimelineEntry(entry: OverlayTimelineEntry): OverlayTimelineEntry {
+  const safe = (v: string) => (SHELL_SECRET_RE.test(v) ? "redacted" : v.replace(/[^\w.:-]/g, "").slice(0, 24) || "unknown");
+  return {
+    seq: Number.isFinite(entry.seq) ? Math.max(0, Math.floor(entry.seq)) : 0,
+    tsMs: Number.isFinite(entry.tsMs) ? entry.tsMs : Date.now(),
+    kind: isValidOverlayActionKind(entry.kind) ? entry.kind : "none",
+    phase: isValidOverlayActionPhase(entry.phase) ? entry.phase : "dispatch",
+    targetType: safe(typeof entry.targetType === "string" ? entry.targetType : "element"),
+    resultCode: safe(typeof entry.resultCode === "string" ? entry.resultCode : (isValidOverlayActionPhase(entry.phase) ? entry.phase : "dispatch")),
+    durationMs: Number.isFinite(entry.durationMs) ? Math.max(0, Math.round(entry.durationMs)) : 0,
+  };
+}
 export type IsolationMode = "shared" | "ephemeral" | "profile";
 export type ZoomAction = "in" | "out" | "reset";
 export type WindowAction = "minimize" | "maximize" | "close";
@@ -34,6 +131,7 @@ export interface TabSummary {
 }
 export interface SpaceSummary {
   spaceId: string; name: string; isolation: IsolationMode; status: SpaceStatus; reason?: string; tabCount: number;
+  overlay?: AgentOverlaySnapshot;
 }
 export interface DownloadSummary {
   id: string; filename: string; url: string; savePath: string; receivedBytes: number; totalBytes: number;

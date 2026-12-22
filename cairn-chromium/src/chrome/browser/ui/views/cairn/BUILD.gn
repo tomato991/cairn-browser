@@ -4,6 +4,14 @@
 
 source_set("cairn") {
   sources = [
+    "cairn_agent_capsule_view.cc",
+    "cairn_agent_capsule_view.h",
+    "cairn_agent_cursor_view.cc",
+    "cairn_agent_cursor_view.h",
+    "cairn_agent_orb_view.cc",
+    "cairn_agent_orb_view.h",
+    "cairn_agent_overlay_view.cc",
+    "cairn_agent_overlay_view.h",
     "cairn_atomic_file.cc",
     "cairn_atomic_file.h",
     "cairn_restore_coordinator.cc",
@@ -51,6 +59,7 @@ source_set("cairn") {
     "//ui/base/metadata",
     "//ui/base/mojom",
     "//ui/color",
+    "//ui/compositor",
     "//ui/gfx",
     "//ui/gfx/geometry",
     "//ui/menus",
