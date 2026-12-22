@@ -1,0 +1,89 @@
+# Cairn Chromium 159 Patch 0010 (DESIGN/WIRING PATCH — REQUIRES FULL CHROMIUM 159 CHECKOUT + GN/NINJA TO COMPILE)
+# Shortcut audit note: macOS Chromium binds Cmd+Shift+H to Home; HUD toggle must
+# NOT collide with Home — bind Alt+Shift+H or Cmd+Shift+. in BrowserView.
+# Esc pause is scoped strictly inside CairnAgentCapsuleView::OnKeyPressed().
+# Private `Cairn.*` JSON-RPC methods MUST be handled inside CairnAgentHost on UI
+# thread and MUST NEVER be forwarded to renderer DevToolsAgentHost sessions.
+
+diff --git a/chrome/browser/cairn/cairn_agent_host.cc b/chrome/browser/cairn/cairn_agent_host.cc
+--- a/chrome/browser/cairn/cairn_agent_host.cc
++++ b/chrome/browser/cairn/cairn_agent_host.cc
+@@ -43,6 +43,7 @@
+ #include "base/threading/thread.h"
+ #include "build/build_config.h"
++#include "chrome/browser/cairn/cairn_agent_overlay_controller.h"
+ #include "chrome/browser/cairn/cairn_agent_tab_marker.h"
+ #include "chrome/browser/cairn/cairn_posix_socket.h"
+ #include "content/public/browser/browser_task_traits.h"
+@@ -520,6 +521,16 @@ void CairnAgentHost::OnInboundFrame(uint64_t connection_id,
+   if (connection_id != active_connection_id_) {
+     return;
+   }
++  // Intercept private Cairn.* overlay control namespace before CDP forwarding.
++  if (frame.find("\"method\":\"Cairn.") != std::string::npos ||
++      frame.find("\"method\": \"Cairn.") != std::string::npos) {
++    if (overlay_controller_) {
++      HandlePrivateOverlayRpc(connection_id, frame);
++    }
++    return;
++  }
+   // Forward allowed CDP methods through CairnAuthFirewall.
+   if (!firewall_.AllowsMethod(frame)) {
+     return;
+diff --git a/chrome/browser/ui/views/frame/browser_view.h b/chrome/browser/ui/views/frame/browser_view.h
+--- a/chrome/browser/ui/views/frame/browser_view.h
++++ b/chrome/browser/ui/views/frame/browser_view.h
+@@ -87,6 +87,12 @@ class ExclusiveAccessBubbleViewsContext;
+ class GlobalErrorService;
+ class InfoBarContainerView;
+ class CairnSpaceSidebarView;
++namespace cairn {
++class CairnAgentCapsuleView;
++class CairnAgentCursorView;
++class CairnAgentOrbView;
++class CairnAgentOverlayView;
++}  // namespace cairn
+ class LocationBarView;
+ class MultiContentsView;
+@@ -1186,6 +1192,10 @@ class BrowserView : public BrowserWindow,
+   // The Toolbar containing the navigation buttons, menus and the address bar.
+   raw_ptr<ToolbarView> toolbar_ = nullptr;
+   raw_ptr<CairnSpaceSidebarView> cairn_space_sidebar_ = nullptr;
++  raw_ptr<cairn::CairnAgentOverlayView> cairn_agent_overlay_ = nullptr;
++  raw_ptr<cairn::CairnAgentCapsuleView> cairn_agent_capsule_ = nullptr;
++  raw_ptr<cairn::CairnAgentCursorView> cairn_agent_cursor_ = nullptr;
++  raw_ptr<cairn::CairnAgentOrbView> cairn_agent_orb_ = nullptr;
+ 
+   // The OverlayView for the widget, which is used to host `top_container_`
+   // during immersive reveal.
+diff --git a/chrome/browser/ui/views/cairn/cairn_toolbar_controls.cc b/chrome/browser/ui/views/cairn/cairn_toolbar_controls.cc
+--- a/chrome/browser/ui/views/cairn/cairn_toolbar_controls.cc
++++ b/chrome/browser/ui/views/cairn/cairn_toolbar_controls.cc
+@@ -1203,14 +1203,12 @@ void CairnTrailingToolbarControls::OnThemeChanged() {
+ }
+ 
+ void CairnTrailingToolbarControls::OnHandOffLoaded(bool active) {
+-  handoff_active_ = active;
++  // Legacy persisted flag acts solely as initial migration hint once wired
++  // to CairnAgentOverlayController::IsHandOffActive().
++  handoff_active_ = overlay_controller_
++                        ? overlay_controller_->IsHandOffActive(active_space_id_)
++                        : active;
+   RefreshTheme();
+ }
+ 
+ void CairnTrailingToolbarControls::OnHandOffPressed() {
+-  handoff_active_ = !handoff_active_;
++  if (overlay_controller_) {
++    const auto snap = overlay_controller_->GetSnapshot(active_space_id_);
++    overlay_controller_->ControlTask(
++        {active_space_id_, snap.epoch, "",
++         handoff_active_ ? cairn::OverlayCommand::kResume
++                         : cairn::OverlayCommand::kTakeOver});
++    handoff_active_ = overlay_controller_->IsHandOffActive(active_space_id_);
++  } else {
++    handoff_active_ = !handoff_active_;
++  }
+   RefreshTheme();
+   if (persist_enabled_ && !profile_dir_.empty()) {
+     io_task_runner_->PostTask(
