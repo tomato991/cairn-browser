@@ -37,6 +37,7 @@ import {
   scaffoldHyperframesComposition,
   validateHyperframesComposition,
 } from "./hyperframes-bridge.mjs";
+import { renderWithFallback } from "./remotion-engine.mjs";
 import { resolveExportRoot, resolveSafeExportPath } from "./path-guard.mjs";
 
 const SUPPORTED_PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -206,6 +207,44 @@ export const MCP_TOOLS = [
         framesCacheDir: { type: "string", minLength: 1 },
         variables: { type: "object" },
         dryRun: { type: "boolean" },
+        timeoutMs: {
+          type: "number",
+          exclusiveMinimum: 0,
+          maximum: MAX_RENDER_TIMEOUT_MS,
+        },
+      },
+    },
+  },
+  {
+    name: "video_render_remotion",
+    description:
+      "Render TSX with Remotion by default or explicitly opt into ZeroChrome with balanced/exact fidelity checks and real-engine fallback reporting.",
+    inputSchema: {
+      type: "object",
+      required: ["entry", "comp", "output"],
+      properties: {
+        entry: { type: "string", minLength: 1 },
+        comp: { type: "string", minLength: 1 },
+        output: { type: "string", minLength: 1 },
+        engine: {
+          type: "string",
+          enum: ["remotion", "zerochrome"],
+          default: "remotion",
+        },
+        fidelity: {
+          type: "string",
+          enum: ["balanced", "exact"],
+          default: "balanced",
+        },
+        codec: { type: "string", minLength: 1 },
+        props: { type: "object" },
+        frame: { type: "integer", minimum: 0 },
+        fonts: { type: "array", items: { type: "string" } },
+        width: { type: "integer", minimum: 64, maximum: 7680 },
+        height: { type: "integer", minimum: 64, maximum: 4320 },
+        fps: { type: "string", minLength: 1 },
+        frames: { type: "integer", minimum: 1 },
+        duration: { type: "number", exclusiveMinimum: 0 },
         timeoutMs: {
           type: "number",
           exclusiveMinimum: 0,
@@ -477,6 +516,13 @@ export function createVideoMcpHandler({
           });
         }
         throw new RangeError(`Unsupported hyperframes action: ${action}`);
+      }
+      case "video_render_remotion": {
+        return renderWithFallback(args, {
+          exportRoot: resolvedExportRoot,
+          env,
+          execFileImpl,
+        });
       }
       case "fight_director_get_playbook": {
         return getFightDirectorPlaybook();

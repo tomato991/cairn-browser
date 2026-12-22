@@ -45,6 +45,18 @@ export const TOOL_SPECS = Object.freeze({
     installHint:
       "Install HyperFrames CLI with `npm install -g hyperframes@0.10.25` or set CAIRN_VIDEO_HYPERFRAMES_BIN.",
   }),
+  remotion: Object.freeze({
+    envVar: "CAIRN_VIDEO_REMOTION_BIN",
+    defaultNames: Object.freeze(["remotion"]),
+    installHint:
+      "Install Remotion CLI locally or set CAIRN_VIDEO_REMOTION_BIN to an executable binary.",
+  }),
+  zerochrome: Object.freeze({
+    envVar: "CAIRN_VIDEO_ZEROCHROME_BIN",
+    defaultNames: Object.freeze(["remotion-rattle"]),
+    installHint:
+      "Install ZeroChrome locally or set CAIRN_VIDEO_ZEROCHROME_BIN to an executable renderer.",
+  }),
 });
 
 /**

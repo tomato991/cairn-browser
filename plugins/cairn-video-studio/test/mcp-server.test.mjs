@@ -100,7 +100,7 @@ test("CLI --version and --help exit cleanly", async () => {
   assert.match(help.stdout, /--export-root/);
 });
 
-test("spawned stdio MCP server exposes exact 8 tools, handles errors, and exits cleanly on EOF", async () => {
+test("spawned stdio MCP server exposes exact 9 tools, handles errors, and exits cleanly on EOF", async () => {
   const exportRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cairn-video-mcp-"));
   const child = spawn(
     process.execPath,
@@ -136,6 +136,7 @@ test("spawned stdio MCP server exposes exact 8 tools, handles errors, and exits 
         "video_inspect",
         "video_render_edl",
         "video_render_hyperframes",
+        "video_render_remotion",
         "fight_director_get_playbook",
         "fight_director_validate_manifest",
         "camera_craft_get_playbook",
@@ -232,8 +233,8 @@ test("spawned stdio MCP server exposes exact 8 tools, handles errors, and exits 
   }
 });
 
-test("createVideoMcpHandler dispatches all 8 MCP tools with mocked external CLIs", async () => {
-  assert.equal(MCP_TOOLS.length, 8);
+test("createVideoMcpHandler dispatches all 9 MCP tools with mocked external CLIs", async () => {
+  assert.equal(MCP_TOOLS.length, 9);
   const exportRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cairn-video-hdl-"));
   try {
     fs.writeFileSync(path.join(exportRoot, "raw.mkv"), "RAW");
