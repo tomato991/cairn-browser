@@ -1,0 +1,97 @@
+diff --git a/ui/views/view_targeter_unittest.cc b/ui/views/view_targeter_unittest.cc
+--- a/ui/views/view_targeter_unittest.cc
++++ b/ui/views/view_targeter_unittest.cc
+@@ -705,6 +705,48 @@
+   child_disabled->OnEvent(&event);
+   // Disabled view should ignore events.
+   EXPECT_EQ(0, child_disabled->mouse_press_count());
++}
++
++class NullTargetView : public View, public ViewTargeterDelegate {
++  METADATA_HEADER(NullTargetView, View)
++
++ public:
++  NullTargetView() { SetEventTargeter(std::make_unique<ViewTargeter>(this)); }
++  NullTargetView(const NullTargetView&) = delete;
++  NullTargetView& operator=(const NullTargetView&) = delete;
++  ~NullTargetView() override { SetEventTargeter(nullptr); }
++
++  View* TargetForRect(View* root, const gfx::Rect& rect) override {
++    return nullptr;
++  }
++};
++
++BEGIN_METADATA(NullTargetView)
++END_METADATA
++
++TEST_F(ViewTargeterTest, TargetForRectSkipsNullChildTarget) {
++  auto widget = std::make_unique<Widget>();
++  Widget::InitParams init_params = CreateParams(
++      Widget::InitParams::CLIENT_OWNS_WIDGET, Widget::InitParams::TYPE_POPUP);
++  init_params.bounds = gfx::Rect(0, 0, 100, 100);
++  widget->Init(std::move(init_params));
++
++  View* content = widget->SetContentsView(std::make_unique<View>());
++  content->SetBounds(0, 0, 100, 100);
++  View* sibling_below = content->AddChildView(std::make_unique<View>());
++  sibling_below->SetBounds(0, 0, 100, 100);
++  NullTargetView* top_null =
++      content->AddChildView(std::make_unique<NullTargetView>());
++  top_null->SetBounds(0, 0, 100, 100);
++
++  internal::RootView* root_view =
++      static_cast<internal::RootView*>(widget->GetRootView());
++  auto* targeter = static_cast<views::ViewTargeter*>(root_view->targeter());
++
++  EXPECT_EQ(sibling_below,
++            targeter->TargetForRect(root_view, gfx::Rect(10, 10, 1, 1)));
++  EXPECT_EQ(sibling_below,
++            targeter->TargetForRect(root_view, gfx::Rect(10, 10, 40, 40)));
+ }
+ 
+ }  // namespace test
+diff --git a/ui/views/widget/root_view_unittest.cc b/ui/views/widget/root_view_unittest.cc
+--- a/ui/views/widget/root_view_unittest.cc
++++ b/ui/views/widget/root_view_unittest.cc
+@@ -31,6 +31,7 @@
+ #include "ui/views/test/views_test_utils.h"
+ #include "ui/views/view_class_properties.h"
+ #include "ui/views/view_targeter.h"
++#include "ui/views/view_targeter_delegate.h"
+ #include "ui/views/widget/widget_deletion_observer.h"
+ #include "ui/views/window/dialog_delegate.h"
+ 
+@@ -1464,5 +1465,33 @@
+ }
+ 
+ #endif  // !BUILDFLAG(IS_MAC)
++
++class NullTargetDelegate : public ViewTargeterDelegate {
++ public:
++  View* TargetForRect(View* root, const gfx::Rect& rect) override {
++    return nullptr;
++  }
++};
+ 
++TEST_F(RootViewTest, NullTargetDoesNotCrashCursorOrMouseHandlers) {
++  RootViewTestState state(this);
++  internal::RootView* root_view = state.GetRootView();
++  root_view->SetEventTargeter(
++      std::make_unique<ViewTargeter>(std::make_unique<NullTargetDelegate>()));
++
++  ui::MouseEvent move(ui::EventType::kMouseMoved, gfx::Point(10, 10),
++                      gfx::Point(10, 10), ui::EventTimeForNow(), 0, 0);
++  root_view->OnMouseMoved(move);
++
++  ui::MouseEvent press(ui::EventType::kMousePressed, gfx::Point(10, 10),
++                       gfx::Point(10, 10), ui::EventTimeForNow(),
++                       ui::EF_LEFT_MOUSE_BUTTON, ui::EF_LEFT_MOUSE_BUTTON);
++  EXPECT_FALSE(root_view->OnMousePressed(press));
++
++  ui::MouseEvent release(ui::EventType::kMouseReleased, gfx::Point(10, 10),
++                         gfx::Point(10, 10), ui::EventTimeForNow(),
++                         ui::EF_LEFT_MOUSE_BUTTON, ui::EF_LEFT_MOUSE_BUTTON);
++  root_view->OnMouseReleased(release);
++}
++
+ }  // namespace views::test
