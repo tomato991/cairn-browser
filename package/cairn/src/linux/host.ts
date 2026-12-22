@@ -165,6 +165,19 @@ import { LinuxSnapshot, type SnapshotFrame } from "./snapshot-ax.js";
 import { planChildFrames } from "./frame-plan.js";
 import { describeChromeSupport, parseChromeVersion } from "./chrome-version.js";
 import { HOST_VERSION } from "./host-version.js";
+import {
+  AgentOverlayStateMachine,
+  OVERLAY_PROTOCOL_VERSION,
+  buildAgentOverlayFallbackScript,
+  buildAgentOverlaySetHiddenScript,
+  buildAgentOverlayTeardownScript,
+  glowStyleFromEnv,
+  overlayFallbackEnabled,
+  runWithCleanOverlayCapture,
+  type AgentOverlayCommand,
+  type AgentOverlayHintParams,
+  type ControlTaskParams,
+} from "./agent-overlay.js";
 
 const BORROWED_USER_SPACE_ID = 1;
 const BORROWED_USER_SPACE_NAME = "Cairn Dock (user)";
@@ -708,6 +721,12 @@ export class LinuxHost {
   private targets = new Map<string, any>();
   private tabOwner = new Map<string, number>();
   private borrowedUserTargetIds = new Set<string>();
+  private readonly overlayMachine = new AgentOverlayStateMachine({
+    backend: "page_fallback",
+    glowStyle: glowStyleFromEnv(),
+  });
+  private overlayMountedTargets = new Set<string>();
+  private captureMutexes = new Map<string, Promise<unknown>>();
   private epochs = new Map<number, number>();
   private active = new Map<number, string>();
   private axSessions = new Map<string, string>();
@@ -3628,6 +3647,7 @@ export class LinuxHost {
       const destroyedTargetId = event.params?.targetId;
       this.targets.delete(destroyedTargetId);
       this.borrowedUserTargetIds.delete(destroyedTargetId);
+      this.overlayMountedTargets.delete(destroyedTargetId);
       this.targetChrome.delete(destroyedTargetId);
       this.axSessions.delete(destroyedTargetId);
       const hydSessionId = this.hydrationSessions.get(destroyedTargetId);
@@ -5437,9 +5457,17 @@ export class LinuxHost {
       (globalMode ||
         (spaceId === null && !lockLane) ||
         isSpaceControl ||
-        ["hello", "stop", "listTaskSpaces", "createTaskSpace"].includes(
-          request.method,
-        ));
+        [
+          "hello",
+          "stop",
+          "listTaskSpaces",
+          "createTaskSpace",
+          "getOverlayCapabilities",
+          "getOverlayState",
+          "agentOverlayHint",
+          "issueControlNonce",
+          "controlTask",
+        ].includes(request.method));
     const record = this.trackRequest(client, request, spaceId);
     const queuedAt = Date.now();
     const progress = setInterval(() => {
@@ -5834,6 +5862,8 @@ export class LinuxHost {
           startedAt: this.startedAt,
           headless: this.chrome.headless,
           ownedProcess: this.defaultChrome.ownedProcess !== false,
+          overlayProtocol: OVERLAY_PROTOCOL_VERSION,
+          overlayBackend: this.overlayMachine.getCapabilities().backend,
           generation: this.generation,
           recovering: Boolean(this.recovering),
           recoveryKey: this.recoveryKey,
@@ -6313,6 +6343,11 @@ export class LinuxHost {
           await this.spaces.closeTaskSpace(space.id).catch(() => {});
           throw error;
         }
+        this.overlayMachine.grantLease(space.id, {
+          title: space.name,
+          ownership: "agent",
+          state: "planning",
+        });
         return space;
       }
       case "claimTaskSpace": {
@@ -6346,7 +6381,13 @@ export class LinuxHost {
         await this.dismissHandoffOnTakeover(args[0]);
         await this.captureFocusedTarget(args[0]);
         await this.locks?.setSpaceTtl(args[0], 120_000);
-        return this.spaces.claimTaskSpace(args[0], args[1]);
+        const claimed = this.spaces.claimTaskSpace(args[0], args[1]);
+        this.overlayMachine.grantLease(claimed.id, {
+          title: claimed.name,
+          ownership: claimed.id === BORROWED_USER_SPACE_ID ? "user" : "agent",
+          state: "planning",
+        });
+        return claimed;
       }
       case "takeOverTaskSpace": {
         const existingSpace = this.spaces.require(spaceId, false);
@@ -6425,20 +6466,177 @@ export class LinuxHost {
         const result = await this.createBrowserTabTarget(space, url);
         return { targetId: result.targetId, mode: "browser" };
       }
+      case "getOverlayCapabilities":
+        return this.overlayMachine.getCapabilities();
+      case "getOverlayState": {
+        const targetSpaceId = typeof args[0] === "number" ? args[0] : spaceId;
+        if (typeof targetSpaceId !== "number") {
+          invalid("getOverlayState requires a spaceId");
+        }
+        return this.overlayMachine.getState(targetSpaceId);
+      }
+      case "agentOverlayHint": {
+        const hint = args[0] as AgentOverlayHintParams;
+        if (!hint || typeof hint !== "object") {
+          invalid("agentOverlayHint requires an object");
+        }
+        const hintSpaceId =
+          typeof hint.spaceId === "number" ? hint.spaceId : spaceId;
+        if (typeof hintSpaceId !== "number") {
+          invalid("agentOverlayHint requires a spaceId");
+        }
+        const res = this.overlayMachine.applyHint({
+          ...hint,
+          spaceId: hintSpaceId,
+        });
+        if (res.accepted && overlayFallbackEnabled()) {
+          void this.pushFallbackOverlay(hintSpaceId, hint.targetId).catch(
+            () => {},
+          );
+        }
+        return {
+          accepted: res.accepted,
+          reason: res.reason,
+          state: res.snapshot,
+        };
+      }
+      case "issueControlNonce": {
+        const targetSpaceId = typeof args[0] === "number" ? args[0] : spaceId;
+        if (typeof targetSpaceId !== "number") {
+          invalid("issueControlNonce requires a spaceId");
+        }
+        const opts = (args[1] ?? {}) as {
+          command?: AgentOverlayCommand;
+          ttlMs?: number;
+        };
+        return this.overlayMachine.issueControlNonce(targetSpaceId, opts);
+      }
+      case "controlTask": {
+        const raw = args[0] as ControlTaskParams;
+        if (!raw || typeof raw !== "object") {
+          invalid("controlTask requires a params object");
+        }
+        const targetSpaceId =
+          typeof raw.spaceId === "number" ? raw.spaceId : spaceId;
+        if (typeof targetSpaceId !== "number") {
+          invalid("controlTask requires a spaceId");
+        }
+        const hasNonceField =
+          Object.hasOwn(raw, "capabilityNonce") &&
+          raw.capabilityNonce !== undefined;
+        const trustedDirect = !hasNonceField;
+        const result = this.overlayMachine.controlTask(
+          { ...raw, spaceId: targetSpaceId },
+          { trustedDirect },
+        );
+        if (result.ok) {
+          if (raw.command === "takeover" || raw.command === "stop") {
+            this.epochs.set(
+              targetSpaceId,
+              (this.epochs.get(targetSpaceId) ?? 0) + 1,
+            );
+          }
+          if (raw.command === "takeover") {
+            try {
+              this.spaces.handOffTaskSpace(targetSpaceId);
+            } catch {}
+            void this.pushFallbackOverlay(targetSpaceId).catch(() => {});
+          } else if (raw.command === "pause") {
+            void this.pushFallbackOverlay(targetSpaceId).catch(() => {});
+          } else if (raw.command === "resume") {
+            try {
+              this.spaces.setOwnership(targetSpaceId, "agent");
+            } catch {}
+            void this.pushFallbackOverlay(targetSpaceId).catch(() => {});
+          } else if (raw.command === "stop") {
+            void this.teardownFallbackOverlay(targetSpaceId).catch(() => {});
+            if (result.releaseClaim) {
+              for (const [tid, ownerId] of this.tabOwner) {
+                if (ownerId === targetSpaceId) this.tabOwner.delete(tid);
+              }
+              this.spaceTabs.delete(targetSpaceId);
+              this.active.delete(targetSpaceId);
+              try {
+                this.spaces.setOwnership(targetSpaceId, "user");
+              } catch {}
+            }
+          }
+        }
+        return result;
+      }
       case "cdp": {
         const epoch = this.epochs.get(spaceId) ?? 0;
+        const cdpMethod = String(args[0]?.method ?? "");
+        if (cdpMethod.startsWith("Cairn.")) {
+          throw egoError(
+            "EGO_POLICY_DENIED",
+            "Private Cairn.* methods cannot be forwarded to renderer CDP",
+          );
+        }
         this.assertTargetNotQuarantined(args[0]?.params?.targetId);
-        if (args[0]?.method === "Page.navigate")
+        if (
+          typeof spaceId === "number" &&
+          !this.overlayMachine.canDispatchAgentInput(spaceId) &&
+          (cdpMethod.startsWith("Input.") ||
+            cdpMethod === "Page.navigate" ||
+            cdpMethod === "DOM.focus")
+        ) {
+          throw egoError(
+            "EGO_TASK_SPACE_USER_IN_CONTROL",
+            "Agent control is paused, waiting for user, or stopped",
+          );
+        }
+        if (cdpMethod === "Page.navigate")
           await this.requireAction(spaceId, "navigate", args[0]?.params?.url);
         const heavy = ["Page.captureScreenshot", "Page.printToPDF"].includes(
-          args[0]?.method,
+          cdpMethod,
         );
-        const runCdp = async () => {
+        const isMutatingInput =
+          cdpMethod.startsWith("Input.") ||
+          cdpMethod === "Page.navigate" ||
+          cdpMethod === "DOM.focus";
+        const sessionTargetId =
+          typeof args[0]?.sessionId === "string"
+            ? client.sessions.get(args[0].sessionId)?.targetId
+            : undefined;
+        const captureTargetId =
+          sessionTargetId ??
+          (typeof spaceId === "number" ? this.active.get(spaceId) : undefined);
+        const runCdpRaw = async () => {
+          if (
+            typeof spaceId === "number" &&
+            isMutatingInput &&
+            !this.overlayMachine.canDispatchAgentInput(spaceId)
+          ) {
+            throw egoError(
+              "EGO_TASK_SPACE_USER_IN_CONTROL",
+              "Agent control is paused, waiting for user, or stopped",
+            );
+          }
           const result = await this.cdp(client, spaceId, args[0]);
-          if (args[0]?.method === "Network.getResponseBody")
-            this.markTaint(spaceId);
+          if (cdpMethod === "Network.getResponseBody") this.markTaint(spaceId);
           return result;
         };
+        const runCdp =
+          heavy &&
+          captureTargetId &&
+          this.overlayMountedTargets.has(captureTargetId)
+            ? () =>
+                this.withCaptureMutex(captureTargetId, () =>
+                  runWithCleanOverlayCapture({
+                    overlayActive: true,
+                    hideAndVerify: () =>
+                      this.setFallbackOverlayHidden(captureTargetId, true),
+                    restore: async () => {
+                      await this.setFallbackOverlayHidden(
+                        captureTargetId,
+                        false,
+                      );
+                    },
+                    capture: runCdpRaw,
+                  }),
+                )
+            : runCdpRaw;
         let result;
         if (heavy) {
           await this.enforceQuota(spaceId, "heavy");
@@ -6625,7 +6823,21 @@ export class LinuxHost {
       }
 
       case "handOffTaskSpace": {
-        return this.beginSpaceHandOff(spaceId, args[0]);
+        const res = await this.beginSpaceHandOff(spaceId, args[0]);
+        this.overlayMachine.setRiskState(spaceId, "none", "handoff_requested");
+        const snap = this.overlayMachine.getState(spaceId);
+        if (snap.authority !== "user") {
+          this.overlayMachine.controlTask(
+            {
+              spaceId,
+              leaseEpoch: snap.epoch,
+              requestId: `handoff-${snap.epoch}-${snap.seq}`,
+              command: "takeover",
+            },
+            { trustedDirect: true },
+          );
+        }
+        return res;
       }
       case "waitForHandoff":
         return this.handleWaitForHandoff(client, request, spaceId, args[0]);
@@ -6729,6 +6941,121 @@ export class LinuxHost {
       throw egoError("EGO_UNSUPPORTED", "persistent space auth is unavailable");
     }
     return this.spaceAuthStore;
+  }
+
+  private async withCaptureMutex<T>(
+    key: string,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    const prev = this.captureMutexes.get(key) ?? Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const chain = prev.then(() => gate);
+    this.captureMutexes.set(key, chain);
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this.captureMutexes.get(key) === chain) {
+        this.captureMutexes.delete(key);
+      }
+    }
+  }
+
+  private async evaluateOnTargetSession(
+    targetId: string,
+    expression: string,
+  ): Promise<any> {
+    const { sessionId } = await this.chrome.bridge.call(
+      "Target.attachToTarget",
+      { targetId, flatten: true },
+    );
+    try {
+      const res = await this.chrome.bridge.call(
+        "Runtime.evaluate",
+        { expression, returnByValue: true, timeout: 500 },
+        sessionId,
+        750,
+      );
+      return res?.result?.value;
+    } finally {
+      await this.chrome.bridge
+        .call("Target.detachFromTarget", { sessionId })
+        .catch(() => {});
+    }
+  }
+
+  private async setFallbackOverlayHidden(
+    targetId: string,
+    hidden: boolean,
+  ): Promise<{ verified: boolean }> {
+    try {
+      const value = await this.evaluateOnTargetSession(
+        targetId,
+        buildAgentOverlaySetHiddenScript(hidden),
+      );
+      const verified =
+        value && typeof value === "object"
+          ? hidden
+            ? value.hidden === true
+            : true
+          : false;
+      return { verified };
+    } catch {
+      return { verified: false };
+    }
+  }
+
+  private async pushFallbackOverlay(
+    spaceId: number,
+    explicitTargetId?: string,
+  ): Promise<void> {
+    if (this.chrome.headless || !overlayFallbackEnabled()) return;
+    const space = this.spaces.snapshot().find((s) => s.id === spaceId);
+    if (!space) return;
+    if (
+      this.defaultChrome.ownedProcess === false &&
+      space.id === BORROWED_USER_SPACE_ID &&
+      space.ownership !== "agent"
+    ) {
+      return;
+    }
+    const targetId =
+      explicitTargetId ??
+      this.active.get(spaceId) ??
+      (await this.targetsFor(spaceId, false).catch(() => []))[0]?.targetId;
+    if (!targetId || this.isQuarantinedTargetInfo({ targetId })) return;
+    const snap = this.overlayMachine.getState(spaceId);
+    await this.evaluateOnTargetSession(
+      targetId,
+      buildAgentOverlayFallbackScript(snap),
+    );
+    const latest = this.overlayMachine.getState(spaceId);
+    if (
+      !this.targets.has(targetId) ||
+      this.isQuarantinedTargetInfo({ targetId }) ||
+      latest.state === "idle" ||
+      latest.state === "stopped"
+    ) {
+      this.overlayMountedTargets.delete(targetId);
+    } else {
+      this.overlayMountedTargets.add(targetId);
+    }
+  }
+
+  private async teardownFallbackOverlay(spaceId: number): Promise<void> {
+    const targets = await this.targetsFor(spaceId, false).catch(() => []);
+    for (const target of targets) {
+      if (!this.overlayMountedTargets.has(target.targetId)) continue;
+      await this.evaluateOnTargetSession(
+        target.targetId,
+        buildAgentOverlayTeardownScript(),
+      ).catch(() => {});
+      this.overlayMountedTargets.delete(target.targetId);
+    }
   }
 
   private async listBorrowedUserTargets(): Promise<any[]> {

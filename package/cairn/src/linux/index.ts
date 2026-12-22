@@ -12,6 +12,11 @@ import { execFile, spawn } from "node:child_process";
 import { join } from "node:path";
 import { invalid } from "./task-spaces.js";
 import {
+  CursorCoalescer,
+  inferActionKind,
+  type AgentOverlayHintParams,
+} from "./agent-overlay.js";
+import {
   environmentTheme,
   isResolvedTheme,
   preferredThemeMode,
@@ -386,6 +391,26 @@ export async function installEgoLinux(): Promise<void> {
       "EGO_LINUX_PORT is no longer supported: the Linux host owns Chrome through a private pipe",
     );
   let selected: number | null = null;
+  let overlaySeq = 0;
+  let overlayEpochCache = new Map<number, number>();
+  const hintCoalescer = new CursorCoalescer((hint: AgentOverlayHintParams) => {
+    void getClient()
+      .then(async (client) => {
+        const res: any = await client.call("agentOverlayHint", hint.spaceId, [
+          hint,
+        ]);
+        const nextEpoch = res?.state?.epoch;
+        if (typeof nextEpoch === "number" && Number.isSafeInteger(nextEpoch)) {
+          overlayEpochCache.set(hint.spaceId, nextEpoch);
+          if (res?.reason === "stale_epoch" && nextEpoch !== hint.leaseEpoch) {
+            await client.call("agentOverlayHint", hint.spaceId, [
+              { ...hint, leaseEpoch: nextEpoch },
+            ]);
+          }
+        }
+      })
+      .catch(() => {});
+  });
   const ego: Record<string, any> = {
     onCDPMessage: null,
     onSendCDPMessageError: null,
@@ -394,6 +419,46 @@ export async function installEgoLinux(): Promise<void> {
         invalid("Task space id must be a non-negative integer");
       selected = id;
       return id;
+    },
+    animationHighlightMouseToPosition(x: number, y: number) {
+      if (selected === null || !Number.isFinite(x) || !Number.isFinite(y)) {
+        return Promise.resolve();
+      }
+      if (x < 0 || y < 0) return Promise.resolve();
+      const spaceId = selected;
+      hintCoalescer.push({
+        spaceId,
+        leaseEpoch: overlayEpochCache.get(spaceId) ?? 1,
+        seq: ++overlaySeq,
+        stateHint: "acting",
+        action: {
+          kind: "click",
+          phase: "dispatch",
+          point: { space: "root_viewport_css", x, y },
+        },
+        tsMonotonicMs: Math.round(performance.now()),
+      });
+      return Promise.resolve();
+    },
+    setAgentTaskState(state: string) {
+      if (selected === null || typeof state !== "string") {
+        return Promise.resolve();
+      }
+      const spaceId = selected;
+      const kind = inferActionKind(state);
+      hintCoalescer.push({
+        spaceId,
+        leaseEpoch: overlayEpochCache.get(spaceId) ?? 1,
+        seq: ++overlaySeq,
+        stateHint: kind === "planning" ? "planning" : "acting",
+        action: {
+          kind,
+          phase: "dispatch",
+          targetType: "page",
+        },
+        tsMonotonicMs: Math.round(performance.now()),
+      });
+      return Promise.resolve();
     },
     sendCDPMessage(payload: string) {
       if (typeof payload !== "string") invalid("CDP message must be a string");
@@ -482,6 +547,11 @@ export async function installEgoLinux(): Promise<void> {
     handOffTaskSpace: [0, 1],
     waitForHandoff: [0, 1],
     takeOverTaskSpace: [0, 0],
+    getOverlayCapabilities: [0, 0],
+    getOverlayState: [0, 1],
+    agentOverlayHint: [1, 1],
+    issueControlNonce: [0, 2],
+    controlTask: [1, 2],
     spaceAuthSave: [0, 0],
     snapshot: [0, 1],
     dialogs: [0, 0],
