@@ -26,7 +26,7 @@ import { installSessionSecurity } from "./security.js";
 import * as T from "./types.js";
 import type { WindowManager } from "./window-manager.js";
 
-export interface SpaceRecord { spaceId: string; name: string; isolation: T.IsolationMode; profileId?: string; status: T.SpaceStatus; reason?: string; }
+export interface SpaceRecord { spaceId: string; name: string; isolation: T.IsolationMode; profileId?: string; status: T.SpaceStatus; reason?: string; overlay?: T.AgentOverlaySnapshot; }
 interface AuthAttempt { launch?: LaunchSystemBrowserResult; }
 export interface TabRecord {
   tabId: string; correlationId: string; targetId?: string; spaceId: string; windowId: number; partition: string;
@@ -412,6 +412,106 @@ export class TabViewManager {
     if (params.active && params.targetId) this.activateTab({ targetId: params.targetId }, false);
     this.opts.emitState();
     return { ok: true };
+  }
+
+  getOverlayCapabilities() {
+    return {
+      overlayProtocol: 1 as const,
+      backend: "electron_shell" as const,
+      modeLabel: "ELECTRON_SHELL" as const,
+      capabilities: ["window_glow", "trusted_controls", "clean_capture", "orb_timeline"],
+    };
+  }
+
+  private computeShellControls(state: T.AgentOverlaySnapshot["state"], authority: T.AgentOverlayAuthority): T.AgentOverlayCommand[] {
+    if (state === "idle" || state === "stopped" || state === "stopping") return [];
+    if (state === "waiting_user" || authority === "user") return ["resume", "stop"];
+    if (state === "paused") return ["resume", "takeover", "stop"];
+    return ["pause", "takeover", "stop"];
+  }
+
+  setAgentOverlay(params: T.SetAgentOverlayParams): { ok: boolean; reason?: string; state: T.AgentOverlaySnapshot } {
+    const space = this.ensureSpace(params.spaceId, { name: params.title });
+    const prev = space.overlay;
+    if (prev && (params.epoch < prev.epoch || (params.epoch === prev.epoch && params.seq <= prev.seq))) {
+      return { ok: false, reason: params.epoch < prev.epoch ? "stale_epoch" : "out_of_order_seq", state: prev };
+    }
+    const timeline = prev ? [...prev.timeline] : [];
+    if (params.timelineEntry) {
+      timeline.push(T.sanitizeOverlayTimelineEntry(params.timelineEntry));
+      if (timeline.length > T.AGENT_OVERLAY_TOKENS.maxTimelineEntries) {
+        timeline.splice(0, timeline.length - T.AGENT_OVERLAY_TOKENS.maxTimelineEntries);
+      }
+    }
+    const next: T.AgentOverlaySnapshot = {
+      overlayProtocol: 1,
+      backend: "electron_shell",
+      spaceId: params.spaceId,
+      epoch: params.epoch,
+      seq: params.seq,
+      state: params.state,
+      authority: params.authority,
+      ownership: params.ownership ?? prev?.ownership ?? "agent",
+      risk: params.risk ?? prev?.risk ?? "none",
+      title: (params.title ?? prev?.title ?? space.name).slice(0, 80),
+      caption: (params.caption ?? prev?.caption ?? "").slice(0, 24),
+      reason: params.reason ?? "",
+      controls: this.computeShellControls(params.state, params.authority),
+      pendingActionCount: Math.max(0, params.pendingActionCount ?? prev?.pendingActionCount ?? 0),
+      timeline,
+      updatedAt: Date.now(),
+    };
+    space.overlay = next;
+    space.status = next.state === "waiting_user" ? "handoff" : next.state;
+    space.reason = next.reason || undefined;
+    this.opts.emitState();
+    return { ok: true, state: next };
+  }
+
+  controlTask(params: T.ShellControlTaskParams): { ok: boolean; status: string; releaseClaim?: boolean; closeTargetsAllowed?: boolean; state: T.AgentOverlaySnapshot } {
+    const space = this.ensureSpace(params.spaceId);
+    const cur = space.overlay ?? {
+      overlayProtocol: 1 as const, backend: "electron_shell" as const, spaceId: params.spaceId,
+      epoch: 1, seq: 0, state: "idle" as const, authority: "none" as const, ownership: "agent" as const,
+      risk: "none" as const, title: space.name, caption: "", reason: "", controls: [], pendingActionCount: 0,
+      timeline: [], updatedAt: Date.now(),
+    };
+    if (params.leaseEpoch !== cur.epoch) {
+      return { ok: false, status: "rejected_stale_epoch", state: cur };
+    }
+    const isBorrowedUser = cur.ownership === "user";
+    let state = cur.state;
+    let authority = cur.authority;
+    let epoch = cur.epoch;
+    let risk = cur.risk;
+    let reason = cur.reason;
+    let releaseClaim = false;
+    let closeTargetsAllowed = false;
+    if (params.command === "pause") {
+      if (state !== "planning" && state !== "acting") return { ok: false, status: "rejected_invalid_transition", state: cur };
+      state = "paused"; reason = "paused_by_user";
+    } else if (params.command === "resume") {
+      if (state !== "paused" && state !== "waiting_user") return { ok: false, status: "rejected_invalid_transition", state: cur };
+      epoch += 1; state = "planning"; authority = "agent"; risk = "none"; reason = "resumed_by_user";
+    } else if (params.command === "takeover") {
+      epoch += 1; state = "waiting_user"; authority = "user"; reason = "manual_takeover";
+    } else if (params.command === "stop") {
+      epoch += 1; authority = "none";
+      releaseClaim = isBorrowedUser; closeTargetsAllowed = !isBorrowedUser;
+      state = cur.pendingActionCount > 0 ? "stopping" : "stopped";
+      reason = cur.pendingActionCount > 0 ? "stopping_inflight_actions" : isBorrowedUser ? "released_user_window" : "stopped_by_user";
+    } else {
+      return { ok: false, status: "rejected_invalid_command", state: cur };
+    }
+    const next: T.AgentOverlaySnapshot = {
+      ...cur, epoch, seq: cur.seq + 1, state, authority, risk, reason,
+      controls: this.computeShellControls(state, authority), updatedAt: Date.now(),
+    };
+    space.overlay = next;
+    space.status = next.state === "waiting_user" ? "handoff" : next.state;
+    space.reason = next.reason || undefined;
+    this.opts.emitState();
+    return { ok: true, status: "accepted", releaseClaim, closeTargetsAllowed, state: next };
   }
 
   toggleHandOffFromUi(windowId?: number): void {
