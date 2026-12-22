@@ -4,10 +4,15 @@ import { findChrome } from "./launcher.js";
 import { assetsDirectory, homeUrl } from "./assets.js";
 import {
   connectHost,
+  HOST_VERSION,
   hostDirectory,
   stopAllHosts,
   type LinuxClient,
 } from "./client.js";
+import {
+  readUpdateSnapshotSync,
+  scheduleBackgroundUpdateRefresh,
+} from "../update-check.js";
 import { execFile, spawn } from "node:child_process";
 import { join } from "node:path";
 import { invalid } from "./task-spaces.js";
@@ -503,10 +508,26 @@ export async function installEgoLinux(): Promise<void> {
         });
     },
     getBrowserVersion() {
-      return readChromeVersion().then((version) => ({
-        currentVersion: `linux-${version}`,
-        updateAvailable: false,
-      }));
+      return readChromeVersion().then((version) => {
+        const snapshot = readUpdateSnapshotSync({
+          chromiumVersion: version !== "unknown" ? version : null,
+        });
+        scheduleBackgroundUpdateRefresh();
+        return {
+          currentVersion: `linux-${version}`,
+          productVersion: snapshot.versions.productVersion,
+          chromiumVersion: snapshot.versions.chromiumVersion,
+          protocolVersion: HOST_VERSION,
+          latestVersion: snapshot.latestVersion,
+          updateAvailable: snapshot.updateAvailable,
+          stale: snapshot.stale,
+          upgradePolicy: snapshot.upgradePolicy,
+          humanConfirmationRequired: true,
+          autoDownloadAllowed: false,
+          autoInstallAllowed: false,
+          autoRestartAllowed: false,
+        };
+      });
     },
   };
   const getClient = () =>

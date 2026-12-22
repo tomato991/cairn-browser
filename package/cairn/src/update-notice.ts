@@ -27,10 +27,15 @@ export async function emitUpdateNotice(
     ) {
       return;
     }
+    const latest =
+      typeof info.latestVersion === "string" &&
+      info.latestVersion.trim().length > 0
+        ? ` -> ${info.latestVersion.trim()}`
+        : "";
     emit(
       `[cairn:notice] Cairn update is available ` +
-        `(current ${info.currentVersion.trim()}). Finish the current browser task, ` +
-        "then ask the user before running `cairn upgrade`; re-read the " +
+        `(current ${info.currentVersion.trim()}${latest}). Finish the current browser task, ` +
+        "then ask the user before downloading, installing, or running `cairn upgrade` (manual confirmation required); re-read the " +
         "cairn-browser Skill afterward.",
     );
   } catch {

@@ -21,6 +21,11 @@ import {
 } from "node:process";
 import { parse } from "acorn";
 import { runDoctor } from "./linux/doctor.js";
+import {
+  checkForUpdates,
+  formatUpdateCheckText,
+  readUpdateSnapshotSync,
+} from "./update-check.js";
 import { runArchiveCli } from "./snapshot-archive.js";
 import { runExportCli } from "./artifact-export.js";
 import { runRecordCli } from "./record-playbook.js";
@@ -90,6 +95,8 @@ Commands:
                    host, MCP and disk; --strict treats warnings as errors
   cairn status     report whether the shared Linux host is running
   cairn stop       stop the shared Linux host
+  cairn check-update [--json] [--refresh]
+                   check public GitHub releases (read-only; confirmation required to upgrade)
   cairn theme [system|dark|light|aurora|amber|crimson|paper]
                    print or set the browser shell theme
   cairn open [URL] [--browser|--app] [--new-window] [--focus] [--engine=native|chrome]
@@ -126,6 +133,7 @@ export const USAGE = `Usage:
   cairn open [URL] [--browser|--app] [--new-window] [--focus] [--engine=native|chrome]
   cairn theme [system|dark|light|aurora|amber|crimson|paper]
   cairn doctor [--json] [--strict]
+  cairn check-update [--json] [--refresh]
   cairn teleport <export|import|inspect|revoke> [--origin <url>] [--domain <pattern>] [options]
   cairn router <install|doctor|guard> [options]
   cairn record <compile|list|inspect|delete> [options]
@@ -296,6 +304,30 @@ export async function runMain(options: RunMainOptions = {}) {
       stdout,
       stderr,
     });
+  }
+  if (argv[0] === "check-update") {
+    const flags = argv.slice(1);
+    if (
+      flags.some(
+        (flag) =>
+          flag !== "--json" && flag !== "--refresh" && flag !== "--quiet",
+      )
+    ) {
+      write(stderr, USAGE);
+      return 2;
+    }
+    const refresh = flags.includes("--refresh");
+    const snapshot =
+      refresh || flags.includes("--quiet")
+        ? await checkForUpdates({ refresh })
+        : readUpdateSnapshotSync();
+    if (flags.includes("--quiet")) return 0;
+    if (flags.includes("--json")) {
+      write(stdout, `${JSON.stringify(snapshot, null, 2)}\n`);
+    } else {
+      write(stdout, formatUpdateCheckText(snapshot));
+    }
+    return 0;
   }
   if (argv.length === 1 && argv[0] === "status") {
     const status = await linuxHostStatus();
