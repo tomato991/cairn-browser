@@ -1,7 +1,9 @@
 import {
-  type AnchorRect, type BookmarkItem, type DownloadSummary, type HistoryItem, type OverlayKind,
-  type ShellState, type SpaceStatus, type SvgNode, THEMES, WAYSTONE_SVG, el, shellApi, svg,
+  type AgentOverlayCommand, type AnchorRect, type BookmarkItem, type DownloadSummary, type HistoryItem,
+  type OverlayKind, type OverlayTimelineEntry, type ShellState, type SpaceStatus, type SvgNode,
+  THEMES, WAYSTONE_SVG, el, shellApi, svg,
 } from "./shared";
+import { AGENT_OVERLAY_TOKENS } from "../main/types";
 import { OMNIBOX_CHANNEL_NAME, type OmniboxChannelMessage, type OmniboxSuggestion } from "./omnibox-rank";
 
 const ICONS: Record<string, readonly SvgNode[]> = {
@@ -106,6 +108,31 @@ let omniboxListEl: HTMLDivElement | null = null;
 let omniboxItems: OmniboxSuggestion[] = [];
 let omniboxSelectedIndex = -1;
 let omniboxAnchor: AnchorRect | null = null;
+let controlReqSeq = 0;
+let orbSelectedIndex = -1;
+interface AgentHudRefs {
+  glow: HTMLDivElement; titleEl: HTMLSpanElement; captionEl: HTMLSpanElement;
+  riskEl: HTMLSpanElement; controlsEl: HTMLDivElement; orbBtn: HTMLButtonElement;
+  lastControlsKey: string;
+}
+interface OrbDrawerRefs {
+  badgeEl: HTMLSpanElement; listEl: HTMLDivElement; replayEl: HTMLInputElement;
+  previewEl: HTMLDivElement; lastEntriesKey: string; sortedEntries: OverlayTimelineEntry[];
+  rows: HTMLDivElement[];
+}
+let agentHudRefs: AgentHudRefs | null = null;
+let orbDrawerRefs: OrbDrawerRefs | null = null;
+
+function syncOverlayTokens(): void {
+  const style = (document.documentElement as HTMLElement & { style?: { setProperty?: (k: string, v: string) => void } }).style;
+  if (!style?.setProperty) return;
+  style.setProperty("--cairn-glow-inner", AGENT_OVERLAY_TOKENS.glowInner);
+  style.setProperty("--cairn-glow-outer", AGENT_OVERLAY_TOKENS.glowOuter);
+  style.setProperty("--cairn-capsule-height", `${AGENT_OVERLAY_TOKENS.capsuleHeightDip}px`);
+  style.setProperty("--cairn-capsule-max-width", `${AGENT_OVERLAY_TOKENS.capsuleMaxWidthDip}px`);
+  style.setProperty("--cairn-capsule-radius", `${AGENT_OVERLAY_TOKENS.capsuleRadiusDip}px`);
+  style.setProperty("--cairn-orb-size", `${AGENT_OVERLAY_TOKENS.orbSizeDip}px`);
+}
 
 const omniboxChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel(OMNIBOX_CHANNEL_NAME) : null;
 const currentWindowId = (): number => currentState?.windowId ?? 0;
@@ -120,6 +147,8 @@ function resetMountedRefs(): void {
   findCountEl = findInputEl = bookmarksListEl = historyListEl = downloadsListEl = downloadsBadgeEl = null;
   menuZoomResetBtn = menuReopenBtn = menuThemeMetaEl = null;
   omniboxCardEl = omniboxListEl = null;
+  agentHudRefs = null;
+  orbDrawerRefs = null;
   menuOrbButtons = [];
   downloadRows.clear();
 }
@@ -545,11 +574,167 @@ function updateMountedPanel(state: ShellState): void {
     renderBookmarksList();
   } else if (mountedKind === "omnibox") {
     if (omniboxCardEl) positionOmniboxCard(omniboxCardEl, omniboxAnchor ?? state.overlayAnchor);
+  } else if (mountedKind === "agent-hud") {
+    updateAgentHudPanel(state);
+  } else if (mountedKind === "orb-drawer") {
+    updateOrbDrawerPanel(state);
   }
+}
+
+const CONTROL_LABELS: Record<AgentOverlayCommand, { label: string; aria: string }> = {
+  pause: { label: "暂停", aria: "Pause agent task" },
+  resume: { label: "继续", aria: "Resume agent task" },
+  takeover: { label: "接管", aria: "Take over control" },
+  stop: { label: "终止任务", aria: "Stop agent task" },
+};
+
+function dispatchOverlayCommand(state: ShellState, command: AgentOverlayCommand): void {
+  const space = state.spaces.find((s) => s.spaceId === state.activeSpaceId) ?? state.spaces[0];
+  const spaceId = space?.spaceId ?? state.activeSpaceId;
+  const leaseEpoch = space?.overlay?.epoch ?? 1;
+  controlReqSeq += 1;
+  const requestId = `shell-${command}-${Date.now()}-${controlReqSeq}`;
+  const api = shellApi();
+  if (typeof api?.controlTask === "function") {
+    void api.controlTask({ spaceId, leaseEpoch, requestId, command });
+  } else {
+    void api?.closeOverlay();
+  }
+}
+
+function activeSpaceOf(state: ShellState) {
+  return state.spaces.find((s) => s.spaceId === state.activeSpaceId) ?? state.spaces[0];
+}
+
+function syncAgentHudControls(controlsEl: HTMLDivElement, commands: AgentOverlayCommand[]): void {
+  const nextButtons = commands.map((cmd) => {
+    const meta = CONTROL_LABELS[cmd];
+    const btn = el("button", "agent-capsule-btn", meta.label, { type: "button", "data-kind": cmd, "aria-label": meta.aria });
+    btn.addEventListener("click", () => { if (currentState) dispatchOverlayCommand(currentState, cmd); });
+    return btn;
+  });
+  controlsEl.replaceChildren(...nextButtons);
+}
+
+function updateAgentHudPanel(state: ShellState): void {
+  if (!agentHudRefs) return;
+  const space = activeSpaceOf(state);
+  const ov = space?.overlay;
+  const warn = ov?.state === "waiting_user" || ov?.state === "paused" || Boolean(ov?.risk && ov.risk !== "none");
+  agentHudRefs.glow.dataset.warn = warn ? "true" : "false";
+  agentHudRefs.titleEl.textContent = ov?.title || space?.name || "Task";
+  agentHudRefs.captionEl.textContent = ov?.caption || STATUS_LABELS[space?.status || "idle"];
+  if (ov?.risk && ov.risk !== "none") {
+    agentHudRefs.riskEl.textContent = ov.risk;
+    agentHudRefs.riskEl.hidden = false;
+  } else {
+    agentHudRefs.riskEl.textContent = "";
+    agentHudRefs.riskEl.hidden = true;
+  }
+  const commands: AgentOverlayCommand[] = ov ? ov.controls : ["takeover"];
+  const key = commands.join(",");
+  if (key !== agentHudRefs.lastControlsKey) {
+    agentHudRefs.lastControlsKey = key;
+    syncAgentHudControls(agentHudRefs.controlsEl, commands);
+  }
+  agentHudRefs.orbBtn.textContent = String(state.spaces.length);
+}
+
+function buildAgentHudPanel(state: ShellState): HTMLElement {
+  const wrap = el("div", undefined, undefined, { style: "position:fixed;inset:0;pointer-events:none" });
+  const glow = el("div", "agent-glow-frame");
+  const capsule = el("div", "agent-capsule", undefined, { role: "region", "aria-label": "Agent Control Capsule" });
+  const info = el("div", "space-row-text");
+  const titleEl = el("span", "space-row-name truncate", "");
+  const captionEl = el("span", "space-row-reason truncate", "");
+  info.append(titleEl, captionEl);
+  const riskEl = el("span", "risk-badge", "");
+  const controlsEl = el("div", "agent-capsule-controls");
+  const orbBtn = el("button", "agent-orb-btn", String(state.spaces.length), { type: "button", "aria-label": "Open agent timeline" });
+  orbBtn.addEventListener("click", () => void shellApi()?.openOverlay("orb-drawer"));
+  capsule.append(info, riskEl, controlsEl);
+  wrap.append(glow, capsule, orbBtn);
+  agentHudRefs = { glow, titleEl, captionEl, riskEl, controlsEl, orbBtn, lastControlsKey: "" };
+  updateAgentHudPanel(state);
+  return wrap;
+}
+
+function applyOrbSelection(refs: OrbDrawerRefs, index: number): void {
+  const entries = refs.sortedEntries;
+  if (!entries.length) {
+    orbSelectedIndex = -1;
+    refs.previewEl.textContent = "Preview: none";
+    return;
+  }
+  const clamped = Math.max(0, Math.min(entries.length - 1, Math.floor(Number.isFinite(index) ? index : entries.length - 1)));
+  orbSelectedIndex = clamped;
+  refs.replayEl.value = String(clamped);
+  for (let i = 0; i < refs.rows.length; i += 1) {
+    const active = i === clamped;
+    refs.rows[i].dataset.active = active ? "true" : "false";
+    refs.rows[i].setAttribute("aria-selected", active ? "true" : "false");
+  }
+  const item = entries[clamped];
+  refs.previewEl.textContent = `Preview #${item.seq}: ${item.kind} · ${item.targetType} · ${item.resultCode} (${item.durationMs}ms)`;
+}
+
+function updateOrbDrawerPanel(state: ShellState): void {
+  if (!orbDrawerRefs) return;
+  const space = activeSpaceOf(state);
+  const rawEntries = space?.overlay?.timeline ?? [];
+  const sorted = rawEntries.slice().sort((a, b) => a.seq - b.seq || a.tsMs - b.tsMs);
+  const key = sorted.map((e) => `${e.seq}:${e.phase}:${e.resultCode}:${e.durationMs}`).join("|");
+  orbDrawerRefs.badgeEl.textContent = `${sorted.length}/${AGENT_OVERLAY_TOKENS.maxTimelineEntries}`;
+  if (key !== orbDrawerRefs.lastEntriesKey) {
+    orbDrawerRefs.lastEntriesKey = key;
+    orbDrawerRefs.sortedEntries = sorted;
+    orbDrawerRefs.rows = [];
+    if (!sorted.length) {
+      orbDrawerRefs.listEl.replaceChildren(el("div", "drawer-empty", "No redacted actions recorded yet."));
+    } else {
+      const built: HTMLDivElement[] = [];
+      for (const item of sorted) {
+        const row = el("div", "timeline-row", undefined, { role: "option", "aria-selected": "false" });
+        row.append(
+          el("span", undefined, `#${item.seq} · ${item.kind} · ${item.targetType}`),
+          el("span", undefined, `${item.resultCode} (${item.durationMs}ms)`),
+        );
+        built.push(row);
+      }
+      orbDrawerRefs.rows = built;
+      orbDrawerRefs.listEl.replaceChildren(...built);
+    }
+    const maxIdx = Math.max(0, sorted.length - 1);
+    orbDrawerRefs.replayEl.min = "0";
+    orbDrawerRefs.replayEl.max = String(maxIdx);
+    const nextIdx = orbSelectedIndex >= 0 && orbSelectedIndex <= maxIdx ? orbSelectedIndex : maxIdx;
+    applyOrbSelection(orbDrawerRefs, nextIdx);
+  }
+}
+
+function buildOrbDrawerPanel(state: ShellState): HTMLElement {
+  const card = el("div", "overlay-card panel-orb-drawer", undefined, { role: "dialog", "aria-label": "Agent Timeline Drawer" });
+  const head = el("div", "panel-header");
+  const badgeEl = el("span", "badge-mono", `0/${AGENT_OVERLAY_TOKENS.maxTimelineEntries}`);
+  head.append(el("h2", "panel-title", "Timeline"), badgeEl);
+  const listEl = el("div", "panel-list", undefined, { role: "listbox", "aria-label": "Redacted action timeline" });
+  const previewEl = el("div", "timeline-preview", "Preview: none");
+  // Visualization-only replay slider: never dispatches real actions or form submits.
+  const replayEl = el("input", undefined, undefined, { type: "range", min: "0", max: "0", value: "0", "aria-label": "Redacted timeline replay" }) as HTMLInputElement;
+  const refs: OrbDrawerRefs = { badgeEl, listEl, replayEl, previewEl, lastEntriesKey: "", sortedEntries: [], rows: [] };
+  replayEl.addEventListener("input", () => applyOrbSelection(refs, Number(replayEl.value)));
+  const closeBtn = el("button", "ghost-btn", "Close", { type: "button" });
+  closeBtn.addEventListener("click", () => void shellApi()?.closeOverlay());
+  card.append(head, listEl, previewEl, replayEl, closeBtn);
+  orbDrawerRefs = refs;
+  orbSelectedIndex = -1;
+  updateOrbDrawerPanel(state);
+  return card;
 }
 
 function render(state: ShellState): void {
   currentState = state;
+  syncOverlayTokens();
   document.documentElement.setAttribute("data-theme", state.resolvedTheme || "dark");
   const kind = state.activeOverlay || "none";
   backdrop.dataset.scrim = kind === "about" ? "true" : "false";
@@ -567,55 +752,7 @@ function render(state: ShellState): void {
 
   mountedKind = kind;
   resetMountedRefs();
-function buildAgentHudPanel(state: ShellState): HTMLElement {
-  const space = state.spaces.find((s) => s.spaceId === state.activeSpaceId) ?? state.spaces[0];
-  const ov = space?.overlay;
-  const wrap = el("div", undefined, undefined, { style: "position:fixed;inset:0;pointer-events:none" });
-  const glow = el("div", "agent-glow-frame");
-  const warn = ov?.state === "waiting_user" || ov?.state === "paused" || (ov?.risk && ov.risk !== "none");
-  glow.dataset.warn = warn ? "true" : "false";
-  const capsule = el("div", "agent-capsule", undefined, { role: "region", "aria-label": "Agent Control Capsule" });
-  const info = el("div", "space-row-text");
-  info.append(
-    el("span", "space-row-name truncate", ov?.title || space?.name || "Task"),
-    el("span", "space-row-reason truncate", ov?.caption || STATUS_LABELS[space?.status || "idle"]),
-  );
-  capsule.appendChild(info);
-  if (ov?.risk && ov.risk !== "none") capsule.appendChild(el("span", "risk-badge", ov.risk));
-  const handoffBtn = el("button", "agent-capsule-btn", "接管", { type: "button", "aria-label": "Take over control" });
-  handoffBtn.addEventListener("click", () => void shellApi()?.closeOverlay());
-  const orbBtn = el("button", "agent-orb-btn", String(state.spaces.length), { type: "button", "aria-label": "Open agent timeline" });
-  orbBtn.addEventListener("click", () => void shellApi()?.openOverlay("orb-drawer"));
-  capsule.appendChild(handoffBtn);
-  wrap.append(glow, capsule, orbBtn);
-  return wrap;
-}
-
-function buildOrbDrawerPanel(state: ShellState): HTMLElement {
-  const space = state.spaces.find((s) => s.spaceId === state.activeSpaceId) ?? state.spaces[0];
-  const entries = space?.overlay?.timeline ?? [];
-  const card = el("div", "overlay-card panel-orb-drawer", undefined, { role: "dialog", "aria-label": "Agent Timeline Drawer" });
-  const head = el("div", "panel-header");
-  head.append(el("h2", "panel-title", "Timeline"), el("span", "badge-mono", `${entries.length}/64`));
-  const list = el("div", "panel-list");
-  if (!entries.length) {
-    list.appendChild(el("div", "drawer-empty", "No redacted actions recorded yet."));
-  } else {
-    for (const item of entries.slice().reverse()) {
-      const row = el("div", "timeline-row");
-      row.append(el("span", undefined, `${item.kind} · ${item.targetType}`), el("span", undefined, `${item.resultCode} (${item.durationMs}ms)`));
-      list.appendChild(row);
-    }
-  }
-  // Visualization-only replay slider: never dispatches real actions or form submits.
-  const replay = el("input", undefined, undefined, { type: "range", min: "0", max: String(Math.max(0, entries.length - 1)), value: String(Math.max(0, entries.length - 1)), "aria-label": "Redacted timeline replay" }) as HTMLInputElement;
-  const closeBtn = el("button", "ghost-btn", "Close", { type: "button" });
-  closeBtn.addEventListener("click", () => void shellApi()?.closeOverlay());
-  card.append(head, list, replay, closeBtn);
-  return card;
-}
-
-const builders: Partial<Record<OverlayKind, () => HTMLElement>> = {
+  const builders: Partial<Record<OverlayKind, () => HTMLElement>> = {
     menu: () => buildMenuPanel(state), spaces: () => buildSpacesPanel(state), find: () => buildFindPanel(state),
     bookmarks: () => buildBookmarksPanel(state), history: () => buildHistoryPanel(),
     downloads: () => buildDownloadsPanel(state), omnibox: () => buildOmniboxPanel(state), about: () => buildAboutPanel(state),

@@ -71,16 +71,31 @@ export const AGENT_OVERLAY_TOKENS = {
 } as const;
 
 const SHELL_SECRET_RE = /(?:password|passwd|pwd|otp|totp|2fa|token|bearer|api[_-]?key|secret|cookie|session[_-]?id|authorization)/i;
+const VALID_OVERLAY_STATES = new Set<string>(["idle", "planning", "acting", "paused", "waiting_user", "stopping", "stopped"]);
+const VALID_OVERLAY_COMMANDS = new Set<string>(["pause", "resume", "takeover", "stop"]);
+const VALID_OVERLAY_ACTION_KINDS = new Set<string>(["navigate", "click", "type", "scroll", "planning", "none"]);
+const VALID_OVERLAY_ACTION_PHASES = new Set<string>(["dispatch", "success", "fail"]);
+const VALID_OVERLAY_AUTHORITIES = new Set<string>(["agent", "user", "none"]);
+const VALID_OVERLAY_RISKS = new Set<string>(["none", "login", "2fa", "payment", "captcha"]);
+const VALID_OVERLAY_OWNERSHIPS = new Set<string>(["agent", "user", "agentDelegatedToUser"]);
+
+export const isValidOverlayState = (v: unknown): v is Exclude<SpaceStatus, "handoff"> => typeof v === "string" && VALID_OVERLAY_STATES.has(v);
+export const isValidOverlayCommand = (v: unknown): v is AgentOverlayCommand => typeof v === "string" && VALID_OVERLAY_COMMANDS.has(v);
+export const isValidOverlayActionKind = (v: unknown): v is AgentOverlayActionKind => typeof v === "string" && VALID_OVERLAY_ACTION_KINDS.has(v);
+export const isValidOverlayActionPhase = (v: unknown): v is OverlayTimelineEntry["phase"] => typeof v === "string" && VALID_OVERLAY_ACTION_PHASES.has(v);
+export const isValidOverlayAuthority = (v: unknown): v is AgentOverlayAuthority => typeof v === "string" && VALID_OVERLAY_AUTHORITIES.has(v);
+export const isValidOverlayRisk = (v: unknown): v is AgentOverlayRisk => typeof v === "string" && VALID_OVERLAY_RISKS.has(v);
+export const isValidOverlayOwnership = (v: unknown): v is AgentOverlaySnapshot["ownership"] => typeof v === "string" && VALID_OVERLAY_OWNERSHIPS.has(v);
 
 export function sanitizeOverlayTimelineEntry(entry: OverlayTimelineEntry): OverlayTimelineEntry {
   const safe = (v: string) => (SHELL_SECRET_RE.test(v) ? "redacted" : v.replace(/[^\w.:-]/g, "").slice(0, 24) || "unknown");
   return {
-    seq: Number.isFinite(entry.seq) ? entry.seq : 0,
+    seq: Number.isFinite(entry.seq) ? Math.max(0, Math.floor(entry.seq)) : 0,
     tsMs: Number.isFinite(entry.tsMs) ? entry.tsMs : Date.now(),
-    kind: entry.kind,
-    phase: entry.phase,
-    targetType: safe(entry.targetType || "element"),
-    resultCode: safe(entry.resultCode || entry.phase),
+    kind: isValidOverlayActionKind(entry.kind) ? entry.kind : "none",
+    phase: isValidOverlayActionPhase(entry.phase) ? entry.phase : "dispatch",
+    targetType: safe(typeof entry.targetType === "string" ? entry.targetType : "element"),
+    resultCode: safe(typeof entry.resultCode === "string" ? entry.resultCode : (isValidOverlayActionPhase(entry.phase) ? entry.phase : "dispatch")),
     durationMs: Number.isFinite(entry.durationMs) ? Math.max(0, Math.round(entry.durationMs)) : 0,
   };
 }
