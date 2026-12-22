@@ -48,7 +48,8 @@ function beginDownload(services, targetId, guid, suggestedFilename) {
 }
 
 function completeDownload(services, targetId, guid) {
-  services.listeners.get(targetId)({
+  // The file poll may legitimately finish first and remove this listener.
+  services.listeners.get(targetId)?.({
     method: "Page.downloadProgress",
     params: { guid, state: "completed" },
   });
