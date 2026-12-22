@@ -171,3 +171,21 @@ test("0007 replaces only product art and localized infobar branding", (t) => {
     assert.deepEqual(readFileSync(join(cwd, path)), original, path);
   }
 });
+
+test("CairnAgentOverlayHostView overrides DoesIntersectRect and never returns nullptr from TargetForRect", () => {
+  const header = readFileSync(
+    join(overlay, "src/chrome/browser/ui/views/cairn/cairn_agent_overlay_view.h"),
+    "utf8",
+  );
+  const impl = readFileSync(
+    join(overlay, "src/chrome/browser/ui/views/cairn/cairn_agent_overlay_view.cc"),
+    "utf8",
+  );
+  assert.match(header, /bool DoesIntersectRect\(const views::View\* target,\s+const gfx::Rect& rect\) const override;/);
+  assert.match(impl, /bool CairnAgentOverlayHostView::DoesIntersectRect\(/);
+  assert.match(impl, /SetCanProcessEventsWithinSubtree\(active\);/);
+  const targetFn = impl.match(/views::View\* CairnAgentOverlayHostView::TargetForRect\([\s\S]*?\n\}/)?.[0] ?? "";
+  assert.ok(targetFn.length > 0);
+  assert.doesNotMatch(targetFn, /\breturn nullptr;/);
+  assert.match(targetFn, /\breturn root;/);
+});

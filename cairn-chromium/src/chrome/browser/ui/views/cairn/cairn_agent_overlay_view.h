@@ -59,6 +59,8 @@ class CairnAgentOverlayHostView : public views::View,
   void Layout(PassKey) override;
 
   // views::ViewTargeterDelegate:
+  bool DoesIntersectRect(const views::View* target,
+                         const gfx::Rect& rect) const override;
   views::View* TargetForRect(views::View* root, const gfx::Rect& rect) override;
 
   // CairnAgentOverlayController::Observer:

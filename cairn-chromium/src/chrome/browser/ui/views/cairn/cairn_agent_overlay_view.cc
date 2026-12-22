@@ -143,6 +143,27 @@ void CairnAgentOverlayHostView::Layout(PassKey) {
   }
 }
 
+bool CairnAgentOverlayHostView::DoesIntersectRect(
+    const views::View* target,
+    const gfx::Rect& rect) const {
+  if (target != this) {
+    return views::ViewTargeterDelegate::DoesIntersectRect(target, rect);
+  }
+  for (const views::View* interactive :
+       {static_cast<const views::View*>(capsule_view_),
+        static_cast<const views::View*>(orb_view_)}) {
+    if (!interactive || !interactive->GetVisible()) {
+      continue;
+    }
+    const gfx::Rect local =
+        views::View::ConvertRectToTarget(this, interactive, rect);
+    if (interactive->HitTestRect(local)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 views::View* CairnAgentOverlayHostView::TargetForRect(views::View* root,
                                                       const gfx::Rect& rect) {
   for (views::View* interactive : {static_cast<views::View*>(capsule_view_),
@@ -153,10 +174,14 @@ views::View* CairnAgentOverlayHostView::TargetForRect(views::View* root,
     const gfx::Rect local =
         views::View::ConvertRectToTarget(root, interactive, rect);
     if (interactive->HitTestRect(local)) {
-      return interactive->GetEventHandlerForRect(local);
+      if (views::View* handler = interactive->GetEventHandlerForRect(local)) {
+        return handler;
+      }
     }
   }
-  return nullptr;
+  // Never return nullptr if called directly due to rounding; RootView::UpdateCursor
+  // dereferences the returned target unconditionally.
+  return root;
 }
 
 void CairnAgentOverlayHostView::OnOverlaySnapshotChanged(
@@ -164,6 +189,9 @@ void CairnAgentOverlayHostView::OnOverlaySnapshotChanged(
   if (snapshot.space_id != space_id_) {
     return;
   }
+  const bool active = snapshot.state != OverlayState::kIdle &&
+                      snapshot.state != OverlayState::kStopped;
+  SetCanProcessEventsWithinSubtree(active);
   if (glow_view_) {
     glow_view_->UpdateSnapshot(snapshot);
   }
