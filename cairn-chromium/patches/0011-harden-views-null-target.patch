@@ -1,0 +1,91 @@
+diff --git a/ui/views/widget/root_view.cc b/ui/views/widget/root_view.cc
+--- a/ui/views/widget/root_view.cc
++++ b/ui/views/widget/root_view.cc
+@@ -5,6 +5,8 @@
+ #include "ui/views/widget/root_view.h"
+ 
+ #include <algorithm>
++#include <atomic>
++#include <cstdint>
+ #include <memory>
+ #include <string_view>
+ 
+@@ -849,6 +851,17 @@
+ void RootView::UpdateCursor(const ui::MouseEvent& event) {
+   if (!(event.flags() & ui::EF_IS_NON_CLIENT)) {
+     View* v = GetEventHandlerForPoint(event.location());
++    if (!v) {
++      static std::atomic<uint32_t> s_null_cursor_count{0};
++      const uint32_t count = ++s_null_cursor_count;
++      if (count <= 16 || count % 1000 == 0) {
++        LOG(WARNING) << "RootView::UpdateCursor null target #" << count
++                     << " location=" << event.location().ToString()
++                     << " root=" << GetClassName();
++      }
++      widget_->SetCursor(ui::Cursor());
++      return;
++    }
+     ui::MouseEvent me(event, static_cast<View*>(this), v);
+     widget_->SetCursor(v->GetCursor(me));
+   }
+@@ -866,7 +879,8 @@
+   // disabled while handling moves, it's wrong to suddenly send
+   // EventType::kMouseExited and EventType::kMouseEntered events, because the
+   // mouse hasn't actually exited yet.
+-  if (mouse_move_handler_ && !mouse_move_handler_->GetEnabledInViewsSubtree() &&
++  if (raw_view && mouse_move_handler_ &&
++      !mouse_move_handler_->GetEnabledInViewsSubtree() &&
+       raw_view->Contains(mouse_move_handler_)) {
+     raw_view = mouse_move_handler_;
+   }
+diff --git a/ui/views/view_targeter_delegate.cc b/ui/views/view_targeter_delegate.cc
+--- a/ui/views/view_targeter_delegate.cc
++++ b/ui/views/view_targeter_delegate.cc
+@@ -6,8 +6,11 @@
+ 
+ #include <limits.h>
+ 
++#include <atomic>
++#include <cstdint>
+ #include <ranges>
+ 
++#include "base/logging.h"
+ #include "ui/gfx/geometry/rect_conversions.h"
+ #include "ui/views/rect_based_targeting_utils.h"
+ #include "ui/views/view.h"
+@@ -64,6 +67,21 @@
+     }
+ 
+     View* cur_view = child->GetEventHandlerForRect(rect_in_child_coords);
++    if (!cur_view) {
++      static std::atomic<uint32_t> s_null_target_count{0};
++      const uint32_t count = ++s_null_target_count;
++      if (count <= 16 || count % 1000 == 0) {
++        LOG(WARNING) << "ViewTargeterDelegate::TargetForRect null target #"
++                     << count << " root=" << root->GetClassName()
++                     << " child=" << child->GetClassName()
++                     << " rect=" << rect.ToString()
++                     << " child_rect=" << rect_in_child_coords.ToString()
++                     << " visible=" << child->GetVisible()
++                     << " child_bounds="
++                     << child->GetBoundsInScreen().ToString();
++      }
++      continue;
++    }
+ 
+     if (views::UsePointBasedTargeting(rect)) {
+       return cur_view;
+diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -4998,7 +4998,9 @@
+ 
+   if (cairn_agent_overlay_host_) {
+     cairn_agent_overlay_host_->SetBoundsRect(GetLocalBounds());
+-    if (!children().empty()) {
++    if (!children().empty() &&
++        cairn_agent_overlay_host_->parent() == this &&
++        children().back() != cairn_agent_overlay_host_) {
+       ReorderChildView(cairn_agent_overlay_host_, children().size() - 1);
+     }
+   }

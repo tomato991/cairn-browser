@@ -17,6 +17,7 @@
 #include "ui/compositor/layer.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/geometry/rect_f.h"
+#include "ui/views/view_class_properties.h"
 #include "ui/views/view_targeter.h"
 
 namespace cairn {
@@ -102,6 +103,7 @@ END_METADATA
 
 CairnAgentOverlayHostView::CairnAgentOverlayHostView(int64_t space_id)
     : space_id_(space_id) {
+  SetProperty(views::kViewIgnoredByLayoutKey, true);
   SetEventTargeter(std::make_unique<views::ViewTargeter>(this));
   glow_view_ = AddChildView(std::make_unique<CairnAgentOverlayView>());
   cursor_view_ = AddChildView(std::make_unique<CairnAgentCursorView>());
@@ -112,12 +114,13 @@ CairnAgentOverlayHostView::CairnAgentOverlayHostView(int64_t space_id)
       base::BindRepeating(&CairnAgentOverlayHostView::OnOrbPressed,
                           base::Unretained(this))));
   CairnAgentOverlayController* controller = GetSharedOverlayController();
-  controller->AddObserver(this);
+  overlay_observation_.Observe(controller);
   OnOverlaySnapshotChanged(controller->GetSnapshot(space_id_));
 }
 
 CairnAgentOverlayHostView::~CairnAgentOverlayHostView() {
-  GetSharedOverlayController()->RemoveObserver(this);
+  overlay_observation_.Reset();
+  SetEventTargeter(nullptr);
 }
 
 void CairnAgentOverlayHostView::Layout(PassKey) {
@@ -143,20 +146,44 @@ void CairnAgentOverlayHostView::Layout(PassKey) {
   }
 }
 
-views::View* CairnAgentOverlayHostView::TargetForRect(views::View* root,
-                                                      const gfx::Rect& rect) {
+views::View* CairnAgentOverlayHostView::FindInteractiveChild(
+    const views::View* root,
+    const gfx::Rect& rect) const {
   for (views::View* interactive : {static_cast<views::View*>(capsule_view_),
                                   static_cast<views::View*>(orb_view_)}) {
-    if (!interactive || !interactive->GetVisible()) {
+    if (!interactive || !interactive->GetVisible() ||
+        !interactive->GetCanProcessEventsWithinSubtree()) {
       continue;
     }
     const gfx::Rect local =
         views::View::ConvertRectToTarget(root, interactive, rect);
     if (interactive->HitTestRect(local)) {
-      return interactive->GetEventHandlerForRect(local);
+      return interactive;
     }
   }
   return nullptr;
+}
+
+bool CairnAgentOverlayHostView::DoesIntersectRect(
+    const views::View* target,
+    const gfx::Rect& rect) const {
+  if (target != this) {
+    return views::ViewTargeterDelegate::DoesIntersectRect(target, rect);
+  }
+  return FindInteractiveChild(this, rect) != nullptr;
+}
+
+views::View* CairnAgentOverlayHostView::TargetForRect(views::View* root,
+                                                      const gfx::Rect& rect) {
+  views::View* interactive = FindInteractiveChild(root, rect);
+  if (!interactive) {
+    // True click-through: paired with patch 0011's ViewTargeterDelegate
+    // null-target continue so transparent clicks route to siblings below.
+    return nullptr;
+  }
+  const gfx::Rect local =
+      views::View::ConvertRectToTarget(root, interactive, rect);
+  return interactive->GetEventHandlerForRect(local);
 }
 
 void CairnAgentOverlayHostView::OnOverlaySnapshotChanged(
@@ -164,6 +191,9 @@ void CairnAgentOverlayHostView::OnOverlaySnapshotChanged(
   if (snapshot.space_id != space_id_) {
     return;
   }
+  const bool active = snapshot.state != OverlayState::kIdle &&
+                      snapshot.state != OverlayState::kStopped;
+  SetCanProcessEventsWithinSubtree(active);
   if (glow_view_) {
     glow_view_->UpdateSnapshot(snapshot);
   }
