@@ -122,3 +122,12 @@ Every Micro-PR must pass before `--no-ff` merge to `main`:
 | **1** | `P0-2` | Keep `task.close()` undocumented compatibility alias alongside `task.finish(opts = {})`, or standardize strictly on optional `opts = {}`? | Keep `task.finish(opts = {})` canonical; decide whether to add deprecated `task.close()` shim |
 | **2** | `P0-1` | Unified single batched CDP style query covering `opacity < 0.05` + `visibility: hidden` + `display: none`, and main-frame vs OOPIF `iframe` scope in Wave 1? | Single batched pass (`opacity < 0.05` + ancestor propagation + interactive `<input>` guard) across accessible frames with `<= +5 ms` p50 gate |
 | **3** | `P2-4` | Ship `plugins/cairn-3d-studio` as a standalone optional companion plugin repo/dir with its own MCP server, or integrated opt-in Cairn plugin command (`cairn plugin 3d-studio`)? | **RESOLVED (2026-12-08):** Standalone optional companion directory `plugins/cairn-3d-studio/` (zero coupling to `package/cairn`, `package/cairn-shell`, `.deb`, and `cairn-ext-v1`; see [`rfc-v2.0-wave4-cockpit-tray-3d-studio.md`](./rfc-v2.0-wave4-cockpit-tray-3d-studio.md)) |
+
+---
+
+## 7. Ultrafast-Embodied Audit Queue Sync (`2026-12-22`, Host + Dot Astra 6.3)
+
+| ID | Priority | Disposition | Scope & Quantitative Gate | Redlines |
+| --- | --- | --- | --- | --- |
+| **`v2.2-U1`** | `P1` | `ABSORB_DESIGN` | Cancellable on-demand screenshot/visual preprocessing and stable-input caching (eliminating unconsumed prefix work akin to Molmo 4/24 waste). Measure unconsumed preprocess ratio and P95 capture latency on replay trace before merge. | `<= 1` runtime dep (`acorn`), zero CUDA, zero visible DOM mutation, zero code import from `ultrafast-embodied`. |
+| **`v2.2-U2`** | `P2` | `DEFERRED_HIGH_IMPACT` | Do not abandon: reserve evaluation track for local small-model browser-agent persistent runtime & KV/conditioning reuse once edge GPU resources are budgeted. | No GPU purchase now; keep Cairn core browser decoupled from model runtimes. |
