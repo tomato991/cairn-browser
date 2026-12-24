@@ -10,13 +10,16 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
 import {
   MAX_IMPORT_BYTES,
+  defaultImportedBookmarksPath,
   importBookmarksFile,
 } from "../dist/src/import-profile.js";
+import { hostDirectory } from "../dist/src/linux/client.js";
 import { runMain } from "../dist/src/run.js";
 
 function bufferWriter() {
@@ -313,6 +316,119 @@ test("CLI cairn import routes dry-run and --help cleanly", async () => {
     assert.equal(parsed.bytesWritten, 0);
     await chmod(src, 0o600);
   } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("defaultImportedBookmarksPath matches launcher hostDirectory across linux and darwin", () => {
+  const customEnv = {
+    EGO_LINUX_STATE_DIR: "/tmp/cairn-state-root",
+    CAIRN_SHELL: "native",
+  };
+  for (const platform of ["linux", "darwin"]) {
+    assert.equal(
+      defaultImportedBookmarksPath(customEnv, platform),
+      join(
+        resolve(hostDirectory(customEnv, platform)),
+        "shell",
+        "bookmarks.json",
+      ),
+    );
+  }
+
+  const whitespaceEnv = {
+    ...customEnv,
+    CAIRN_STATE_DIR: "   ",
+  };
+  assert.equal(
+    defaultImportedBookmarksPath(whitespaceEnv, "linux"),
+    join(
+      resolve(hostDirectory(whitespaceEnv, "linux")),
+      "shell",
+      "bookmarks.json",
+    ),
+  );
+
+  const explicitEnv = {
+    ...customEnv,
+    CAIRN_STATE_DIR: "relative/state-override",
+  };
+  assert.equal(
+    defaultImportedBookmarksPath(explicitEnv, "linux"),
+    join(resolve("relative/state-override"), "shell", "bookmarks.json"),
+  );
+});
+
+test("refuses --apply while shell-ctl.sock or host.sock is active, allows dry-run and stale sockets", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cairn-import-sock-"));
+  const server = createServer();
+  try {
+    const stateDir = join(dir, "host");
+    await mkdir(join(stateDir, "shell"), { recursive: true });
+    const src = join(dir, "Bookmarks");
+    await writeFile(
+      src,
+      JSON.stringify({
+        roots: {
+          bar: {
+            type: "folder",
+            name: "Bar",
+            children: [
+              { type: "url", name: "Safe", url: "https://example.com/" },
+            ],
+          },
+        },
+      }),
+    );
+    const env = { CAIRN_STATE_DIR: stateDir };
+    const target = join(stateDir, "shell", "bookmarks.json");
+
+    // Active shell-ctl.sock must allow dry-run but reject --apply.
+    const sockPath = join(stateDir, "shell-ctl.sock");
+    await new Promise((res) => server.listen(sockPath, res));
+
+    const preview = await importBookmarksFile({ bookmarksFile: src, env });
+    assert.equal(preview.ok, true);
+    assert.equal(preview.bytesWritten, 0);
+    assert.equal(preview.targetPath, target);
+
+    const blocked = await importBookmarksFile({
+      bookmarksFile: src,
+      env,
+      apply: true,
+      expectDigest: preview.sourceDigest,
+    });
+    assert.deepEqual(blocked, { ok: false, code: "IMPORT_SHELL_RUNNING" });
+
+    // Closing the server leaves either no socket or a stale socket; apply succeeds.
+    await new Promise((res) => server.close(res));
+    const applied = await importBookmarksFile({
+      bookmarksFile: src,
+      env,
+      apply: true,
+      expectDigest: preview.sourceDigest,
+    });
+    assert.equal(applied.ok, true);
+    assert.equal(applied.accepted, 1);
+
+    // Non-managed override with active CAIRN_SHELL_SOCK still blocks unless allowed.
+    const server2 = createServer();
+    const altSock = join(dir, "custom.sock");
+    await new Promise((res) => server2.listen(altSock, res));
+    try {
+      const blocked2 = await importBookmarksFile({
+        bookmarksFile: src,
+        env: { CAIRN_STATE_DIR: stateDir, CAIRN_SHELL_SOCK: altSock },
+        targetPath: join(dir, "alt.json"),
+        apply: true,
+        expectDigest: preview.sourceDigest,
+      });
+      assert.deepEqual(blocked2, { ok: false, code: "IMPORT_SHELL_RUNNING" });
+    } finally {
+      await new Promise((res) => server2.close(res));
+    }
+  } finally {
+    if (server.listening) await new Promise((res) => server.close(res));
     await rm(dir, { recursive: true, force: true });
   }
 });

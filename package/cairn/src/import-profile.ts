@@ -6,12 +6,14 @@ import {
   lstat,
   mkdir,
   open,
+  realpath,
   rename,
   rm,
   type FileHandle,
 } from "node:fs/promises";
-import { homedir } from "node:os";
+import { createConnection } from "node:net";
 import { basename, dirname, join, resolve } from "node:path";
+import { hostDirectory } from "./linux/client.js";
 
 export const MAX_IMPORT_BYTES = 4 * 1024 * 1024;
 export const MAX_STORE_BYTES = 16 * 1024 * 1024;
@@ -494,31 +496,117 @@ function sha256Hex(data: Buffer | string): string {
 
 export function defaultImportedBookmarksPath(
   env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
 ): string {
-  // Match cairn-shell's ShellPersistence layout (<stateDir>/shell/bookmarks.json).
+  // Match launcher.ts (CAIRN_STATE_DIR = hostDirectory(env, platform)) and
+  // cairn-shell's ShellPersistence layout (<stateDir>/shell/bookmarks.json).
   const explicit = env.CAIRN_STATE_DIR?.trim();
   const stateDir = explicit
     ? resolve(explicit)
-    : resolve(
-        env.XDG_CACHE_HOME ?? join(homedir(), ".cache"),
-        "cairn",
-        "linux",
-      );
+    : resolve(hostDirectory(env, platform));
   return join(stateDir, "shell", "bookmarks.json");
 }
 
+async function normalizeSockCandidate(path: string): Promise<string> {
+  const abs = resolve(path);
+  try {
+    return await realpath(abs);
+  } catch {
+    return abs;
+  }
+}
+
+async function collectShellSocketCandidates(
+  stateDir: string,
+  targetPath: string,
+  env: NodeJS.ProcessEnv,
+): Promise<string[]> {
+  const raw: string[] = [
+    join(stateDir, "shell-ctl.sock"),
+    join(stateDir, "host.sock"),
+  ];
+  const targetDir = dirname(targetPath);
+  const targetBaseDir =
+    basename(targetDir) === "shell" && basename(targetPath) === "bookmarks.json"
+      ? dirname(targetDir)
+      : targetDir;
+  raw.push(join(targetBaseDir, "shell-ctl.sock"));
+  raw.push(join(targetBaseDir, "host.sock"));
+  const explicitSock = env.CAIRN_SHELL_SOCK?.trim();
+  if (explicitSock) raw.push(explicitSock);
+
+  const unique = new Set<string>();
+  for (const candidate of raw) {
+    unique.add(await normalizeSockCandidate(candidate));
+  }
+  return [...unique];
+}
+
+function probeSingleSocket(
+  sockPath: string,
+  timeoutMs: number = 300,
+): Promise<"active" | "inactive" | "unknown"> {
+  return new Promise((done) => {
+    let settled = false;
+    const finish = (state: "active" | "inactive" | "unknown") => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      done(state);
+    };
+    const socket = createConnection(sockPath);
+    const timer = setTimeout(() => finish("unknown"), timeoutMs);
+    socket.once("connect", () => finish("active"));
+    socket.once("error", (err: NodeJS.ErrnoException) => {
+      if (err?.code === "ENOENT" || err?.code === "ECONNREFUSED") {
+        finish("inactive");
+        return;
+      }
+      finish("unknown");
+    });
+  });
+}
+
+async function checkActiveShellSockets(
+  stateDir: string,
+  targetPath: string,
+  env: NodeJS.ProcessEnv,
+): Promise<{ ok: true } | { ok: false; code: string }> {
+  const sockets = await collectShellSocketCandidates(stateDir, targetPath, env);
+  for (const sockPath of sockets) {
+    const state = await probeSingleSocket(sockPath);
+    if (state === "active") {
+      return { ok: false, code: "IMPORT_SHELL_RUNNING" };
+    }
+    if (state === "unknown") {
+      return { ok: false, code: "IMPORT_SHELL_STATE_UNKNOWN" };
+    }
+  }
+  return { ok: true };
+}
+
+/**
+ * Import bookmarks safely (dry-run by default).
+ * Residual risk: a standalone shell started without CAIRN_SHELL_SOCK or a
+ * host socket cannot be detected; stop any standalone shell before --apply.
+ */
 export async function importBookmarksFile(options: {
   bookmarksFile: string;
   format?: BookmarkImportFormat;
   apply?: boolean;
   expectDigest?: string;
   allowQuery?: boolean;
+  allowRunning?: boolean;
   targetPath?: string;
   env?: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
 }): Promise<BookmarkImportResult> {
   if (!options.bookmarksFile || typeof options.bookmarksFile !== "string") {
     return { ok: false, code: "IMPORT_MISSING_PATH" };
   }
+  const env = options.env ?? process.env;
+  const platform = options.platform ?? process.platform;
   const sourcePath = resolve(options.bookmarksFile);
   const readRes = await readRegularFileSafely(sourcePath);
   if (!readRes.ok) {
@@ -551,9 +639,25 @@ export async function importBookmarksFile(options: {
     }),
   );
 
+  const managedTargetPath = defaultImportedBookmarksPath(env, platform);
   const targetPath = options.targetPath
     ? resolve(options.targetPath)
-    : defaultImportedBookmarksPath(options.env);
+    : managedTargetPath;
+  const stateDir = dirname(dirname(managedTargetPath));
+  const isManagedTarget = targetPath === managedTargetPath;
+  const enforceRunningGuard =
+    options.apply === true &&
+    (isManagedTarget || options.allowRunning !== true);
+
+  if (enforceRunningGuard) {
+    const preGuard = await checkActiveShellSockets(stateDir, targetPath, env);
+    if (!preGuard.ok) {
+      return {
+        ok: false,
+        code: (preGuard as { ok: false; code: string }).code,
+      };
+    }
+  }
 
   const existingRes = await readExistingBookmarks(targetPath);
   if (!existingRes.ok) {
@@ -604,6 +708,16 @@ export async function importBookmarksFile(options: {
   if (Buffer.byteLength(payload, "utf8") > MAX_STORE_BYTES) {
     return { ok: false, code: "IMPORT_STORE_TOO_LARGE" };
   }
+  // Re-probe right before atomic rename to narrow the TOCTOU window.
+  if (enforceRunningGuard) {
+    const finalGuard = await checkActiveShellSockets(stateDir, targetPath, env);
+    if (!finalGuard.ok) {
+      return {
+        ok: false,
+        code: (finalGuard as { ok: false; code: string }).code,
+      };
+    }
+  }
   const bytesWritten = await writeAtomicPrivateJson(targetPath, payload);
   return {
     ok: true,
@@ -649,7 +763,7 @@ export async function runImportCli(ctx: {
       allowQuery = true;
     } else if (arg === "-h" || arg === "--help") {
       ctx.stdout.write(
-        "Usage: cairn import --bookmarks-file <path> [--format chromium-json|netscape-html] [--allow-query] [--apply --expect-digest <sha256>]\n",
+        "Usage: cairn import --bookmarks-file <path> [--format chromium-json|netscape-html] [--allow-query] [--apply --expect-digest <sha256>]\nNote: stop any running Cairn shell/host before --apply (standalone shells without CAIRN_SHELL_SOCK cannot be detected).\n",
       );
       return 0;
     } else {
