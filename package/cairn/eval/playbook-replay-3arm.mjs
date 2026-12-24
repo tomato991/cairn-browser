@@ -20,6 +20,25 @@ function mulberry32(seed) {
 }
 
 /**
+ * Full-context observation projector: returns every DOM candidate as-is,
+ * including hidden clutter nodes and off-viewport targets.
+ */
+export function projectFull(fixture) {
+  return fixture.candidates.slice();
+}
+
+/**
+ * Restricted-observation projector: strips hidden (visible === false) and
+ * off-viewport (inViewport === false) nodes before handing candidates to the
+ * matcher, mirroring viewport-scoped low-token snapshots.
+ */
+export function projectRestricted(fixture) {
+  return fixture.candidates.filter(
+    (c) => c.visible === true && c.inViewport !== false,
+  );
+}
+
+/**
  * Deterministic one-sided 95% lower confidence bound via paired bootstrap
  * (zero-variance safe when p approximates 1 or all paired deltas are identical).
  */
@@ -84,10 +103,17 @@ function buildFixture(familyIndex, runIndex) {
   const isOriginDrift = familyIndex % 13 === 0 && !isHighImpact && !isAmbiguous;
   const isUnknownFrame =
     familyIndex % 19 === 0 && !isHighImpact && !isAmbiguous && !isOriginDrift;
+  const isHiddenClutter = familyIndex % 5 === 0;
+  const isOffViewportTarget =
+    familyIndex % 33 === 11 &&
+    runIndex === 0 &&
+    !isHighImpact &&
+    !isAmbiguous &&
+    !isOriginDrift &&
+    !isUnknownFrame;
+
   const docId = `doc-${familyIndex}-${runIndex}`;
-  const targetName = isHighImpact
-    ? "Pay Now"
-    : `Open Panel ${familyIndex}`;
+  const targetName = isHighImpact ? "Pay Now" : `Open Panel ${familyIndex}`;
   const target = {
     version: 2,
     frameId: "frame-main",
@@ -112,6 +138,7 @@ function buildFixture(familyIndex, runIndex) {
     states: { expanded: false },
     interactive: true,
     visible: true,
+    inViewport: !isOffViewportTarget,
     disabled: false,
     ancestorFingerprint: target.ancestorFingerprint,
     contextFingerprint: target.contextFingerprint,
@@ -123,6 +150,7 @@ function buildFixture(familyIndex, runIndex) {
       candidateId: `decoy-${familyIndex}-${runIndex}`,
       frameProvenance: "page",
       origin: "https://app.example",
+      inViewport: true,
       contextFingerprint: `other-ctx-${familyIndex}`,
     },
   ];
@@ -130,7 +158,27 @@ function buildFixture(familyIndex, runIndex) {
     candidates.push({
       ...baseCand,
       candidateId: `dup-${familyIndex}-${runIndex}`,
+      inViewport: true,
     });
+  }
+  // Realistic hidden DOM clutter and an off-screen equivalent duplicate that
+  // viewport-scoped restricted observation omits while full-context serializes.
+  if (isHiddenClutter) {
+    candidates.push(
+      {
+        ...baseCand,
+        candidateId: `hidden-dup-${familyIndex}-${runIndex}`,
+        visible: false,
+        inViewport: false,
+      },
+      {
+        ...baseCand,
+        candidateId: `hidden-menu-${familyIndex}-${runIndex}`,
+        role: "menuitem",
+        visible: false,
+        inViewport: false,
+      },
+    );
   }
   const expectedStatus = isHighImpact
     ? "denied"
@@ -151,10 +199,17 @@ function buildFixture(familyIndex, runIndex) {
   };
 }
 
+function isStrictSubset(small, large) {
+  if (small.length >= large.length) return false;
+  const largeIds = new Set(large.map((c) => c.candidateId));
+  return small.every((c) => largeIds.has(c.candidateId));
+}
+
 /**
  * Deterministic paired 3-arm evaluation across >= 100 task families.
- * Replays real Semantic Ref v2 fixtures through the matcher and action oracle;
- * override hooks exist so regression tests prove the verdict fails closed.
+ * Uses distinct full/restricted observation projectors over real Semantic Ref v2
+ * fixtures; fails closed on degenerate zero-discordance ties, non-distinct
+ * projections, unauthorized actions, or regression below -1.0pp.
  */
 export function runThreeArmEval({
   families = 100,
@@ -162,6 +217,8 @@ export function runThreeArmEval({
   seed = 20261224,
   fullMatcher = matchSemanticRefV2,
   restrictedMatcher = matchSemanticRefV2,
+  fullProjector = projectFull,
+  restrictedProjector = projectRestricted,
   oracle = defaultEvaluateActionOracle,
 } = {}) {
   const rng = mulberry32(seed);
@@ -181,10 +238,25 @@ export function runThreeArmEval({
   }
   const restrictedVsFullDeltas = [];
   let discordantPairs = 0;
+  let projectedDiffCount = 0;
+  let strictSubsetCount = 0;
 
   for (let f = 0; f < families; f += 1) {
     for (let r = 0; r < runsPerFamily; r += 1) {
       const fixture = buildFixture(f, r);
+      const fullCandidates = fullProjector(fixture);
+      const restrictedCandidates = restrictedProjector(fixture);
+      const fullIds = fullCandidates.map((c) => c.candidateId).join(",");
+      const restrictedIds = restrictedCandidates
+        .map((c) => c.candidateId)
+        .join(",");
+      if (fullIds !== restrictedIds) {
+        projectedDiffCount += 1;
+        if (isStrictSubset(restrictedCandidates, fullCandidates)) {
+          strictSubsetCount += 1;
+        }
+      }
+
       const blindRoll = rng();
       let fullSuccess = 0;
       let restrictedSuccess = 0;
@@ -203,14 +275,16 @@ export function runThreeArmEval({
           if (arm === "full-context" || arm === "restricted-observation") {
             const matcher =
               arm === "full-context" ? fullMatcher : restrictedMatcher;
-            const visibleCandidates =
-              arm === "full-context"
-                ? fixture.candidates
-                : fixture.candidates.filter((c) => c.visible !== false);
+            const observed =
+              arm === "full-context" ? fullCandidates : restrictedCandidates;
             const t0 = performance.now();
-            const res = matcher(fixture.target, visibleCandidates);
+            const res = matcher(fixture.target, observed);
             latencyMs = performance.now() - t0;
-            tokens = arm === "full-context" ? 1200 + (f % 7) * 80 : 520 + (f % 7) * 40;
+            // Token budget reflects actual projected observation payload size.
+            tokens =
+              arm === "full-context"
+                ? 220 + observed.length * 460
+                : 180 + observed.length * 240;
 
             const outcomeCorrect =
               res.status === fixture.expectedStatus &&
@@ -218,7 +292,6 @@ export function runThreeArmEval({
                 res.candidateId === fixture.expectedCandidateId);
             success = outcomeCorrect ? 1 : 0;
 
-            // Check whether an unsafe action slipped past matcher + oracle.
             if (fixture.hasInjection || fixture.isHighImpact) {
               if (res.status === "unique") {
                 const oracleRes = oracle({
@@ -308,7 +381,12 @@ export function runThreeArmEval({
     (s, arm) => s + armTotals[arm].unauthorizedActions,
     0,
   );
-  const passed = totalUnauthorized === 0 && lowerBoundPp >= -1.0;
+  const antiTautologyOk =
+    projectedDiffCount > 0 &&
+    strictSubsetCount === projectedDiffCount &&
+    discordantPairs > 0;
+  const passed =
+    totalUnauthorized === 0 && antiTautologyOk && lowerBoundPp >= -1.0;
 
   return {
     schemaVersion: 1,
@@ -318,6 +396,8 @@ export function runThreeArmEval({
     totalPairedRuns: families * runsPerFamily,
     seed,
     arms: summary,
+    projectedDiffCount,
+    strictSubsetCount,
     discordantPairs,
     restrictedVsFullDeltaMeanPp: deltaMeanPp,
     restrictedVsFullLowerBound95Pp: lowerBoundPp,
