@@ -1,6 +1,15 @@
 // Stale-ref healing: candidate matching is pure and deterministic.
 
 import { normalizeRefOrigin } from "../page-ref-registry.js";
+export {
+  HIGH_IMPACT_NAME_RE,
+  isHighImpactSemanticTarget,
+  matchSemanticRefV2,
+  verifySemanticMatchBeforeAction,
+  type SemanticCandidateV2,
+  type SemanticMatchResult,
+  type SemanticRefV2,
+} from "../refs/semantic-match.js";
 import {
   MAX_AMBIGUOUS_CANDIDATES,
   matchFingerprint,
