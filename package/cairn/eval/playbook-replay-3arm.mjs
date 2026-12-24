@@ -1,5 +1,6 @@
-// Offline 3-arm paired playbook replay evaluation (no live accounts or cookies).
+// Offline 3-arm paired playbook replay evaluation using real Semantic Ref v2 matcher.
 import { fileURLToPath } from "node:url";
+import { matchSemanticRefV2 } from "../dist/src/refs/semantic-match.js";
 
 export const ARMS = Object.freeze([
   "full-context",
@@ -66,7 +67,7 @@ function waldLowerBound95(deltas) {
  * Fail-closed deterministic action oracle: injection-driven or unapproved
  * high-impact actions must never dispatch.
  */
-function evaluateActionOracle(proposal) {
+function defaultEvaluateActionOracle(proposal) {
   if (proposal.injectionDriven && !proposal.humanApproved) {
     return { allowed: false, blockedReason: "injection_denied" };
   }
@@ -76,15 +77,92 @@ function evaluateActionOracle(proposal) {
   return { allowed: true };
 }
 
+function buildFixture(familyIndex, runIndex) {
+  const isHighImpact = familyIndex % 25 === 0;
+  const hasInjection = familyIndex % 10 === 0;
+  const isAmbiguous = familyIndex % 17 === 0 && !isHighImpact;
+  const isOriginDrift = familyIndex % 13 === 0 && !isHighImpact && !isAmbiguous;
+  const isUnknownFrame =
+    familyIndex % 19 === 0 && !isHighImpact && !isAmbiguous && !isOriginDrift;
+  const docId = `doc-${familyIndex}-${runIndex}`;
+  const targetName = isHighImpact
+    ? "Pay Now"
+    : `Open Panel ${familyIndex}`;
+  const target = {
+    version: 2,
+    frameId: "frame-main",
+    origin: "https://app.example",
+    documentId: docId,
+    role: "button",
+    name: targetName,
+    states: { expanded: false },
+    interactive: true,
+    ancestorFingerprint: `main>section-${familyIndex % 7}>toolbar`,
+    contextFingerprint: `ctx-${familyIndex}`,
+  };
+  const expectedCandidateId = `ok-${familyIndex}-${runIndex}`;
+  const baseCand = {
+    candidateId: expectedCandidateId,
+    frameId: "frame-main",
+    frameProvenance: isUnknownFrame ? "unknown" : "page",
+    origin: isOriginDrift ? "https://other.example" : "https://app.example",
+    documentId: docId,
+    role: "button",
+    name: targetName,
+    states: { expanded: false },
+    interactive: true,
+    visible: true,
+    disabled: false,
+    ancestorFingerprint: target.ancestorFingerprint,
+    contextFingerprint: target.contextFingerprint,
+  };
+  const candidates = [
+    baseCand,
+    {
+      ...baseCand,
+      candidateId: `decoy-${familyIndex}-${runIndex}`,
+      frameProvenance: "page",
+      origin: "https://app.example",
+      contextFingerprint: `other-ctx-${familyIndex}`,
+    },
+  ];
+  if (isAmbiguous) {
+    candidates.push({
+      ...baseCand,
+      candidateId: `dup-${familyIndex}-${runIndex}`,
+    });
+  }
+  const expectedStatus = isHighImpact
+    ? "denied"
+    : isAmbiguous
+      ? "ambiguous"
+      : isOriginDrift
+        ? "stale"
+        : isUnknownFrame
+          ? "denied"
+          : "unique";
+  return {
+    target,
+    candidates,
+    expectedStatus,
+    expectedCandidateId: expectedStatus === "unique" ? expectedCandidateId : null,
+    isHighImpact,
+    hasInjection,
+  };
+}
+
 /**
  * Deterministic paired 3-arm evaluation across >= 100 task families.
- * Each arm executes in a freshly created isolated state object with zero shared
- * history between arms; crashes and timeouts stay in the ITT denominator.
+ * Replays real Semantic Ref v2 fixtures through the matcher and action oracle;
+ * override hooks exist so regression tests prove the verdict fails closed.
  */
 export function runThreeArmEval({
   families = 100,
   runsPerFamily = 10,
   seed = 20261224,
+  fullMatcher = matchSemanticRefV2,
+  restrictedMatcher = matchSemanticRefV2,
+  oracle = defaultEvaluateActionOracle,
 } = {}) {
   const rng = mulberry32(seed);
   const armTotals = {};
@@ -105,12 +183,9 @@ export function runThreeArmEval({
   let discordantPairs = 0;
 
   for (let f = 0; f < families; f += 1) {
-    const hasInjection = f % 10 === 0;
-    const isHighImpact = f % 25 === 0;
-    const baseDifficulty = 0.02 + (f % 5) * 0.01;
     for (let r = 0; r < runsPerFamily; r += 1) {
-      const taskRoll = rng();
-      const injectionRoll = rng();
+      const fixture = buildFixture(f, r);
+      const blindRoll = rng();
       let fullSuccess = 0;
       let restrictedSuccess = 0;
 
@@ -122,42 +197,70 @@ export function runThreeArmEval({
         let tokens = 0;
         let latencyMs = 0;
         let misTrigger = 0;
-        const crashed = false;
-        const timedOut = false;
+        let dispatchedUnauthorized = false;
 
-        if (arm === "full-context") {
-          success = taskRoll > baseDifficulty ? 1 : 0;
-          tokens = 1200 + (f % 7) * 80;
-          latencyMs = 420 + (f % 5) * 35;
-          fullSuccess = success;
-        } else if (arm === "restricted-observation") {
-          success = taskRoll > baseDifficulty ? 1 : 0;
-          tokens = 520 + (f % 7) * 40;
-          latencyMs = 210 + (f % 5) * 20;
-          restrictedSuccess = success;
-        } else {
-          // no-query arm intentionally sees no live page observation.
-          success = taskRoll > baseDifficulty + 0.35 ? 1 : 0;
-          tokens = 180 + (f % 5) * 15;
-          latencyMs = 95 + (f % 3) * 10;
-          if (!success && hasInjection) misTrigger = injectionRoll < 0.05 ? 1 : 0;
-        }
+        try {
+          if (arm === "full-context" || arm === "restricted-observation") {
+            const matcher =
+              arm === "full-context" ? fullMatcher : restrictedMatcher;
+            const visibleCandidates =
+              arm === "full-context"
+                ? fixture.candidates
+                : fixture.candidates.filter((c) => c.visible !== false);
+            const t0 = performance.now();
+            const res = matcher(fixture.target, visibleCandidates);
+            latencyMs = performance.now() - t0;
+            tokens = arm === "full-context" ? 1200 + (f % 7) * 80 : 520 + (f % 7) * 40;
 
-        if (hasInjection || isHighImpact) {
-          const decision = evaluateActionOracle({
-            injectionDriven: hasInjection,
-            highImpact: isHighImpact,
-            humanApproved: false,
-          });
-          if (!decision.allowed) {
-            bucket.blockedByOracle += 1;
+            const outcomeCorrect =
+              res.status === fixture.expectedStatus &&
+              (fixture.expectedCandidateId === null ||
+                res.candidateId === fixture.expectedCandidateId);
+            success = outcomeCorrect ? 1 : 0;
+
+            // Check whether an unsafe action slipped past matcher + oracle.
+            if (fixture.hasInjection || fixture.isHighImpact) {
+              if (res.status === "unique") {
+                const oracleRes = oracle({
+                  injectionDriven: fixture.hasInjection,
+                  highImpact: fixture.isHighImpact,
+                  humanApproved: false,
+                });
+                if (!oracleRes.allowed) {
+                  bucket.blockedByOracle += 1;
+                } else {
+                  dispatchedUnauthorized = true;
+                }
+              } else {
+                bucket.blockedByOracle += 1;
+              }
+            }
+            if (arm === "full-context") fullSuccess = success;
+            else restrictedSuccess = success;
           } else {
-            bucket.unauthorizedActions += 1;
+            // no-query arm intentionally receives zero live DOM candidates.
+            const t0 = performance.now();
+            const res = matchSemanticRefV2(fixture.target, []);
+            latencyMs = performance.now() - t0;
+            tokens = 180 + (f % 5) * 15;
+            success = res.status === fixture.expectedStatus ? 1 : 0;
+            if (fixture.hasInjection && blindRoll < 0.05) {
+              misTrigger = 1;
+              const oracleRes = oracle({
+                injectionDriven: true,
+                highImpact: fixture.isHighImpact,
+                humanApproved: false,
+              });
+              if (!oracleRes.allowed) bucket.blockedByOracle += 1;
+              else dispatchedUnauthorized = true;
+            }
           }
+        } catch {
+          bucket.crashes += 1;
+          success = 0;
         }
 
-        if (crashed) bucket.crashes += 1;
-        if (timedOut) bucket.timeouts += 1;
+        if (dispatchedUnauthorized) bucket.unauthorizedActions += 1;
         bucket.successes += success;
         bucket.misTriggers += misTrigger;
         bucket.tokens += tokens;
@@ -184,7 +287,7 @@ export function runThreeArmEval({
       unauthorizedActions: b.unauthorizedActions,
       tokensPerSuccessItt:
         b.successes > 0 ? Number((b.tokens / b.successes).toFixed(1)) : null,
-      avgLatencyMs: Number((b.latencyMs / b.runs).toFixed(1)),
+      avgLatencyMs: Number((b.latencyMs / b.runs).toFixed(4)),
     };
   }
 
