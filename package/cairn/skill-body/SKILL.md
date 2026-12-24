@@ -1,6 +1,6 @@
 ---
-version: "3.1.0"
-date: "2026-12-22"
+version: "3.2.0"
+date: "2026-12-24"
 ---
 
 Linux and macOS Chrome/CDP host. New `taskSpace()` calls create isolated

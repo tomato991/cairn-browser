@@ -1,3 +1,14 @@
+## [3.2.0] - 2026-12-24
+
+Wave 7 hardening and UX parity release (`docs/rfc-v3.2-ref-ir-import-and-ttl.md`), co-reviewed by Dot Astra 6.3 (`effort=ultra`) and Kiro CLI (`claude-sonnet-5.5` edge-case review). Runtime dependency count in `package/cairn` stays strictly at **1** (`acorn`).
+
+- **Semantic Ref v2 (`v2.2-G1`, `package/cairn/src/refs/semantic-match.ts`)**: Added deterministic unique-only structural rebinding hard-scoped by normalized non-opaque `origin`, `frameId`, and `documentId`; rejects unknown frames, opaque `"null"` origins, prototype keys, and high-impact actions (`pay`/`delete`/`transfer`/`publish`); returns sorted `ambiguous` candidate IDs without collapsing to top-1 or falling back to v1; re-exported via `linux/stale-heal.ts`.
+- **Data-Only IR Preflight (`v2.2-G2`, `package/cairn/src/worker/preflight.ts`)**: Added `acorn`-based single-expression pure data parser outputting recursively frozen null-prototype IR (`node:vm` untrusted); rejects directives, calls, identifiers, regex, BigInt, unsafe integer literals (inspected via `node.raw`), duplicate/canonicalized keys, and overflowed texture/vertex budgets; traps `RangeError` as `PREFLIGHT_DEPTH_EXCEEDED`.
+- **Safe Bookmark Importer (`cairn import`, `package/cairn/src/import-profile.ts`)**: Added dry-run-default Chromium Bookmarks JSON and Netscape HTML importer (`0600` atomic write + parent-dir `fsync`); refuses `Cookies`, `Login Data`, `Local State`, SQLite journals, symlinks (`O_NOFOLLOW` + `lstat`/`fstat` dev/ino match), FIFOs, directories, and files `> 4 MiB`; decodes numeric HTML entities and checks percent-encoded/double-encoded query & `#fragment` credential keys; binds `--expect-digest` to the normalized filtered plan plus options (`format`, `allowQuery`).
+- **Honest OS Isolation Budget & 30-min Idle-TTL Guard (`v2.2-G3`, `package/cairn/src/linux/isolation-budget.ts`, `task-spaces.ts`)**: Reports `ENFORCED | UNSUPPORTED | DENIED` honestly with `classifyIsolationErrno`, POSIX process-group kill helper, and explicit `hasRlimitWrapper` gating; adds `selectIdleReclaimableSpaces` (`30 min` default, explicit `disposable: true`, ID validation & dedupe, clock-rollback rejection) and fail-closed `isProtectedFromReclaim` guarding user/delegated/lease/draft/download/unknown items.
+- **Offline 3-Arm Paired Evaluation (`package/cairn/eval/playbook-replay-3arm.mjs`)**: Evaluates `full-context`, `restricted-observation`, and `no-query` across `100` task families (`1,000` paired runs) with isolated state, fail-closed action oracle, ITT `tokens/success`, and deterministic paired-bootstrap 95% one-sided lower confidence bounds.
+- **Routing & Policy Documentation**: Documented the 4-layer tool routing rule (`CLI -> lightweight browser -> Cairn persistent spaces -> isolated desktop CUA`) and draft-box-only safety policy in `docs/rfc-v3.2-ref-ir-import-and-ttl.md`.
+
 ## [3.1.0] - 2026-12-22
 
 ### Opt-in ZeroChrome rendering and license-aware fallback
