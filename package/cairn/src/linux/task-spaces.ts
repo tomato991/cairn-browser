@@ -300,11 +300,30 @@ export class LinuxTaskSpaces {
 
 export type ProcFileReader = (path: string) => Promise<string>;
 
+export const DEFAULT_SPACE_IDLE_TTL_MS = 30 * 60_000;
+
 export type ReclaimableTab = {
   tabId?: string;
   id?: string;
   active?: boolean;
   lastUsedAt: number;
+  ownership?: "agent" | "user" | "agentDelegatedToUser";
+  activeLease?: boolean;
+  unsavedDraft?: boolean;
+  activeDownload?: boolean;
+  disposable?: boolean;
+  editState?: "clean" | "dirty" | "unknown";
+};
+
+export type IdleSpaceCandidate = {
+  id: number;
+  ownership: "agent" | "user" | "agentDelegatedToUser";
+  lastActivityAt: number;
+  activeLease?: boolean;
+  unsavedDraft?: boolean;
+  activeDownload?: boolean;
+  disposable?: boolean;
+  editState?: "clean" | "dirty" | "unknown";
 };
 
 export type ReclaimTabOptions = {
@@ -699,6 +718,74 @@ export async function readProcessTreePssBytes(
   return count > 0 ? total : null;
 }
 
+function isProtectedFromReclaim(item: {
+  ownership?: "agent" | "user" | "agentDelegatedToUser";
+  activeLease?: boolean;
+  unsavedDraft?: boolean;
+  activeDownload?: boolean;
+  disposable?: boolean;
+  editState?: "clean" | "dirty" | "unknown";
+}): boolean {
+  try {
+    if (!item || typeof item !== "object") return true;
+    if (
+      item.ownership === "user" ||
+      item.ownership === "agentDelegatedToUser"
+    ) {
+      return true;
+    }
+    if (item.activeLease === true) return true;
+    if (item.unsavedDraft === true) return true;
+    if (item.activeDownload === true) return true;
+    if (item.disposable === false) return true;
+    if (item.editState === "dirty" || item.editState === "unknown") return true;
+    return false;
+  } catch {
+    // Fail-closed: if inspecting protection flags throws, preserve the item.
+    return true;
+  }
+}
+
+/**
+ * Select explicitly disposable agent-owned spaces whose monotonic idle duration
+ * exceeds the configured TTL (default 30 min). User-owned, leased, draft,
+ * downloading, non-disposable, or unknown-edit-state spaces are always preserved.
+ * After a daemon restart, callers must withhold reclaiming until fresh activity
+ * establishes a new monotonic baseline.
+ */
+export function selectIdleReclaimableSpaces(
+  spaces: readonly IdleSpaceCandidate[],
+  nowMs: number,
+  idleTtlMs: number = DEFAULT_SPACE_IDLE_TTL_MS,
+): number[] {
+  if (!Array.isArray(spaces) || spaces.length === 0) return [];
+  if (
+    !Number.isFinite(nowMs) ||
+    !Number.isFinite(idleTtlMs) ||
+    idleTtlMs <= 0
+  ) {
+    return [];
+  }
+  const seenIds = new Set<number>();
+  const eligible: Array<{ id: number; lastActivityAt: number }> = [];
+  for (const space of spaces) {
+    if (!space || typeof space !== "object") continue;
+    if (!Number.isSafeInteger(space.id) || space.id <= 0) continue;
+    if (seenIds.has(space.id)) continue;
+    if (isProtectedFromReclaim(space)) continue;
+    if (space.ownership !== "agent") continue;
+    if (space.disposable !== true) continue;
+    if (!Number.isFinite(space.lastActivityAt)) continue;
+    // Reject clock rollback rather than miscomputing elapsed idle time.
+    const elapsed = nowMs - space.lastActivityAt;
+    if (elapsed < 0 || elapsed < idleTtlMs) continue;
+    seenIds.add(space.id);
+    eligible.push({ id: space.id, lastActivityAt: space.lastActivityAt });
+  }
+  eligible.sort((a, b) => a.lastActivityAt - b.lastActivityAt || a.id - b.id);
+  return eligible.map((s) => s.id);
+}
+
 /** Select oldest idle background tab IDs when memory usage reaches the reclaim threshold (default 120% / 60s). */
 export function selectReclaimableBackgroundTabs(
   tabs: readonly ReclaimableTab[],
@@ -728,6 +815,7 @@ export function selectReclaimableBackgroundTabs(
   const candidates: Array<{ tabId: string; lastUsedAt: number }> = [];
   for (const tab of tabs) {
     if (!tab || tab.active) continue;
+    if (isProtectedFromReclaim(tab)) continue;
     const tabId =
       typeof tab.tabId === "string" && tab.tabId
         ? tab.tabId
@@ -736,7 +824,8 @@ export function selectReclaimableBackgroundTabs(
           : "";
     if (!tabId) continue;
     if (!Number.isFinite(tab.lastUsedAt)) continue;
-    if (nowMs - tab.lastUsedAt < idleMs) continue;
+    const elapsed = nowMs - tab.lastUsedAt;
+    if (elapsed < 0 || elapsed < idleMs) continue;
     candidates.push({ tabId, lastUsedAt: tab.lastUsedAt });
   }
   candidates.sort((a, b) => a.lastUsedAt - b.lastUsedAt);

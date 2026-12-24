@@ -6,10 +6,13 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createProfile } from "../../dist/src/linux/profiles.js";
 import {
+  DEFAULT_SPACE_IDLE_TTL_MS,
   LinuxTaskSpaces,
   discoverProfiles,
   planProfileSpaceMatrix,
   planTabSpillover,
+  selectIdleReclaimableSpaces,
+  selectReclaimableBackgroundTabs,
 } from "../../dist/src/linux/task-spaces.js";
 
 function fixture() {
@@ -328,4 +331,133 @@ test("upsertUserSpace registers reserved user space without advancing nextId or 
   assert.equal(spaces.require(1, false).ownership, "user");
   assert.equal(spaces.deleteSpace(1), true);
   assert.equal(spaces.deleteSpace(1), false);
+});
+
+test("selectIdleReclaimableSpaces and tab reclaim protect user/lease/draft/download/unknown/clock-rollback across 1200 cases", () => {
+  assert.equal(DEFAULT_SPACE_IDLE_TTL_MS, 30 * 60_000);
+  const now = 10_000_000;
+  const stale = now - DEFAULT_SPACE_IDLE_TTL_MS - 1_000;
+
+  let falseKills = 0;
+  for (let i = 1; i <= 200; i += 1) {
+    const protectedSpaces = [
+      {
+        id: i * 10 + 1,
+        ownership: "user",
+        lastActivityAt: stale,
+        disposable: true,
+      },
+      {
+        id: i * 10 + 2,
+        ownership: "agentDelegatedToUser",
+        lastActivityAt: stale,
+        disposable: true,
+      },
+      {
+        id: i * 10 + 3,
+        ownership: "agent",
+        activeLease: true,
+        lastActivityAt: stale,
+        disposable: true,
+      },
+      {
+        id: i * 10 + 4,
+        ownership: "agent",
+        unsavedDraft: true,
+        lastActivityAt: stale,
+        disposable: true,
+      },
+      {
+        id: i * 10 + 5,
+        ownership: "agent",
+        activeDownload: true,
+        lastActivityAt: stale,
+        disposable: true,
+      },
+      {
+        id: i * 10 + 6,
+        ownership: "agent",
+        editState: "unknown",
+        lastActivityAt: stale,
+        disposable: true,
+      },
+      // Clock rollback (lastActivityAt in the future) must never reclaim.
+      {
+        id: i * 10 + 7,
+        ownership: "agent",
+        lastActivityAt: now + 5000,
+        disposable: true,
+      },
+      // Implicit undefined disposable must NOT reclaim at space level.
+      { id: i * 10 + 8, ownership: "agent", lastActivityAt: stale },
+      // Throwing getter must fail-closed (protect).
+      {
+        id: i * 10 + 9,
+        ownership: "agent",
+        disposable: true,
+        lastActivityAt: stale,
+        get unsavedDraft() {
+          throw new Error("boom");
+        },
+      },
+      // Invalid id must be ignored.
+      { id: -i, ownership: "agent", disposable: true, lastActivityAt: stale },
+    ];
+    const picked = selectIdleReclaimableSpaces(protectedSpaces, now);
+    falseKills += picked.length;
+
+    const pickedTabs = selectReclaimableBackgroundTabs(
+      [
+        { tabId: `u-${i}`, ownership: "user", lastUsedAt: stale },
+        { tabId: `l-${i}`, activeLease: true, lastUsedAt: stale },
+        { tabId: `d-${i}`, unsavedDraft: true, lastUsedAt: stale },
+        { tabId: `dl-${i}`, activeDownload: true, lastUsedAt: stale },
+        { tabId: `unk-${i}`, editState: "unknown", lastUsedAt: stale },
+        { tabId: `rb-${i}`, ownership: "agent", lastUsedAt: now + 1000 },
+        {
+          tabId: `nd-${i}`,
+          ownership: "agent",
+          disposable: false,
+          lastUsedAt: stale,
+        },
+      ],
+      2_000,
+      1_000,
+      now,
+    );
+    falseKills += pickedTabs.length;
+  }
+  assert.equal(falseKills, 0);
+
+  // Deduplicates duplicate IDs and picks oldest eligible disposable agent spaces.
+  const eligible = selectIdleReclaimableSpaces(
+    [
+      {
+        id: 42,
+        ownership: "agent",
+        disposable: true,
+        lastActivityAt: stale - 500,
+      },
+      {
+        id: 42,
+        ownership: "agent",
+        disposable: true,
+        lastActivityAt: stale - 100,
+      },
+      {
+        id: 7,
+        ownership: "agent",
+        disposable: true,
+        lastActivityAt: stale - 900,
+      },
+      {
+        id: 9,
+        ownership: "agent",
+        disposable: true,
+        lastActivityAt: now - 1000,
+      },
+    ],
+    now,
+  );
+  assert.deepEqual(eligible, [7, 42]);
 });
