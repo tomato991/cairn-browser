@@ -97,6 +97,6 @@ test("build.mjs emits dist/main.cjs, dist/preload-ui.cjs, dist/package.json, and
 
   const distPkg = JSON.parse(await readFile(join(distDir, "package.json"), "utf8"));
   assert.equal(distPkg.name, "cairn-shell");
-  assert.equal(distPkg.version, "3.1.0");
+  assert.equal(distPkg.version, "3.2.0");
   assert.equal(distPkg.main, "main.cjs");
 });

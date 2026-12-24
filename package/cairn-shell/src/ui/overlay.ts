@@ -177,7 +177,7 @@ function buildMenuPanel(state: ShellState): HTMLElement {
 
   const brandHead = el("div", "menu-brand-head");
   const brandLeft = el("div", "menu-brand-left");
-  brandLeft.append(WAYSTONE_SVG(24), el("span", "menu-brand-title", "Cairn"), el("span", "badge-mono", `v${state.version || "3.1.0"}`));
+  brandLeft.append(WAYSTONE_SVG(24), el("span", "menu-brand-title", "Cairn"), el("span", "badge-mono", `v${state.version || "3.2.0"}`));
   const statusChip = el("span", "status-chip");
   const statusDot = el("span", "space-dot");
   statusDot.dataset.status = activeSpace?.status || "idle";
@@ -545,7 +545,7 @@ omniboxChannel?.addEventListener("message", (ev) => {
 function buildAboutPanel(state: ShellState): HTMLElement {
   const card = el("div", "overlay-card panel-about", undefined, { role: "dialog", "aria-label": "About Cairn" });
   const titleRow = el("div", "about-title-row");
-  titleRow.append(el("h2", "about-name", "Cairn"), el("span", "badge-mono", `v${state.version || "3.1.0"}`));
+  titleRow.append(el("h2", "about-name", "Cairn"), el("span", "badge-mono", `v${state.version || "3.2.0"}`));
   const specs = el("dl", "about-specs");
   specs.append(
     el("dt", undefined, "Chromium Engine"), el("dd", undefined, state.chromeVersion || "Unknown"),
