@@ -28,6 +28,7 @@ import {
 } from "./update-check.js";
 import { runArchiveCli } from "./snapshot-archive.js";
 import { runExportCli } from "./artifact-export.js";
+import { runImportCli } from "./import-profile.js";
 import { runRecordCli } from "./record-playbook.js";
 import { runRouterCli } from "./router.js";
 import { runScheduleCli } from "./scheduler.js";
@@ -113,6 +114,8 @@ Commands:
                    sanitized local snapshot archive with BM25 search & token-budgeted context
   cairn export --format <html|csv|json|md> [options]
                    sanitized CSV/HTML/JSON/Markdown artifact export with CSP & formula guard
+  cairn import --bookmarks-file <path> [--format chromium-json|netscape-html] [--allow-query] [--apply --expect-digest <sha256>]
+                   dry-run-default safe bookmarks importer (never touches Cookies or Login Data)
   cairn skills <list|audit|resolve|pin|unpin|disable|enable> [options]
                    5-layer skill registry, conflict audit, token-budget resolver & policy lockfile
   cairn supply-chain <audit|check-updates|update|rollback|doctor|lock> [options]
@@ -140,6 +143,7 @@ export const USAGE = `Usage:
   cairn schedule <add|list|get|pause|resume|remove|next|tick> [options]
   cairn archive <add|list|get|delete|search|context> [options]
   cairn export --format <html|csv|json|md> [options]
+  cairn import --bookmarks-file <path> [--format chromium-json|netscape-html] [--allow-query] [--apply --expect-digest <sha256>]
   cairn skills <list|audit|resolve|pin|unpin|disable|enable> [options]
   cairn supply-chain <audit|check-updates|update|rollback|doctor|lock> [options]
 `;
@@ -396,6 +400,14 @@ export async function runMain(options: RunMainOptions = {}) {
       ...(options.stdinText !== undefined
         ? { stdinText: options.stdinText }
         : {}),
+      env: process.env,
+    });
+  }
+  if (argv[0] === "import") {
+    return runImportCli({
+      argv: argv.slice(1),
+      stdout,
+      stderr,
       env: process.env,
     });
   }

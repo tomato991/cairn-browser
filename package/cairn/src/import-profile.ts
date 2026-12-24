@@ -1,0 +1,610 @@
+// Safe browser bookmarks importer (dry-run by default; never touches Cookies/Login Data).
+
+import { createHash, randomBytes } from "node:crypto";
+import { constants as fsConstants } from "node:fs";
+import {
+  lstat,
+  mkdir,
+  open,
+  rename,
+  rm,
+  type FileHandle,
+} from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
+import { runtimeStateDir } from "./env.js";
+
+export const MAX_IMPORT_BYTES = 4 * 1024 * 1024;
+export const MAX_IMPORT_ENTRIES = 5_000;
+export const MAX_FOLDER_DEPTH = 16;
+
+export type ImportedBookmark = {
+  title: string;
+  url: string;
+  folder: string[];
+};
+
+export type BookmarkImportFormat = "chromium-json" | "netscape-html";
+
+export type BookmarkImportResult =
+  | {
+      ok: true;
+      mode: "dry-run" | "apply";
+      format: BookmarkImportFormat;
+      sourceDigest: string;
+      targetPath: string;
+      accepted: number;
+      duplicates: number;
+      rejected: number;
+      rejectReasons: Record<string, number>;
+      bytesWritten: number;
+    }
+  | {
+      ok: false;
+      code: string;
+      detail?: string;
+    };
+
+const FORBIDDEN_BASENAME_RE =
+  /^(cookies|login data|local state|web data|history|preferences|secure preferences|network persistent state|trust tokens|visited links)(\.|$|-journal|-wal|-shm)/i;
+
+const CREDENTIAL_PARAM_RE =
+  /^(token|access_token|id_token|refresh_token|session|sessionid|sid|auth|api_?key|key|secret|password|passwd|pwd|code|cookie|sig|signature|jwt|bearer)$/i;
+
+const HTML_ENTITY_MAP: Record<string, string> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
+  "&#x27;": "'",
+};
+
+function decodeHtmlEntities(raw: string): string {
+  return raw.replace(
+    /&(?:#x([0-9a-fA-F]+)|#(\d+)|amp|lt|gt|quot|#39|#x27);/g,
+    (match, hex, dec) => {
+      if (hex !== undefined || dec !== undefined) {
+        const cp = Number.parseInt(hex ?? dec, hex !== undefined ? 16 : 10);
+        if (
+          !Number.isSafeInteger(cp) ||
+          cp <= 0 ||
+          cp > 0x10ffff ||
+          (cp >= 0xd800 && cp <= 0xdfff)
+        ) {
+          return "";
+        }
+        return String.fromCodePoint(cp);
+      }
+      return HTML_ENTITY_MAP[match] ?? match;
+    },
+  );
+}
+
+function decodeHtmlText(raw: string): string {
+  return decodeHtmlEntities(raw)
+    .replace(/<[^>]*>/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 240);
+}
+
+function safeDecodeParamKey(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw.replace(/\+/g, " ")).trim();
+  } catch {
+    return null;
+  }
+}
+
+function containsCredentialKey(segment: string): "ok" | "cred" | "malformed" {
+  const cleaned = segment.replace(/^[?#]/, "");
+  if (!cleaned) return "ok";
+  for (const part of cleaned.split(/[&;?]/)) {
+    if (!part) continue;
+    const eq = part.indexOf("=");
+    const rawKey = eq >= 0 ? part.slice(0, eq) : part;
+    const decoded = safeDecodeParamKey(rawKey);
+    if (decoded === null) return "malformed";
+    if (CREDENTIAL_PARAM_RE.test(decoded)) return "cred";
+    // Catch single-pass double-encoded keys like %2574oken.
+    const twice = safeDecodeParamKey(decoded);
+    if (
+      twice !== null &&
+      twice !== decoded &&
+      CREDENTIAL_PARAM_RE.test(twice)
+    ) {
+      return "cred";
+    }
+  }
+  return "ok";
+}
+
+function validateBookmarkUrl(
+  rawUrl: unknown,
+  allowQuery: boolean,
+): { ok: true; url: string } | { ok: false; reason: string } {
+  if (typeof rawUrl !== "string")
+    return { ok: false, reason: "non_string_url" };
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 2048) {
+    return { ok: false, reason: "invalid_url_length" };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, reason: "malformed_url" };
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return { ok: false, reason: "disallowed_scheme" };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, reason: "userinfo_forbidden" };
+  }
+  if (parsed.search || parsed.hash) {
+    const queryCheck = containsCredentialKey(parsed.search);
+    if (queryCheck === "cred") {
+      return { ok: false, reason: "credential_query_param" };
+    }
+    if (queryCheck === "malformed") {
+      return { ok: false, reason: "malformed_query_encoding" };
+    }
+    const hashCheck = containsCredentialKey(parsed.hash);
+    if (hashCheck === "cred") {
+      return { ok: false, reason: "credential_fragment_param" };
+    }
+    if (hashCheck === "malformed") {
+      return { ok: false, reason: "malformed_fragment_encoding" };
+    }
+    for (const [k] of parsed.searchParams) {
+      if (CREDENTIAL_PARAM_RE.test(k)) {
+        return { ok: false, reason: "credential_query_param" };
+      }
+    }
+    if (!allowQuery) {
+      return { ok: false, reason: "query_or_fragment_blocked" };
+    }
+  }
+  return { ok: true, url: parsed.toString() };
+}
+
+function parseChromiumBookmarks(
+  text: string,
+  allowQuery: boolean,
+):
+  | {
+      ok: true;
+      bookmarks: ImportedBookmark[];
+      rejected: number;
+      rejectReasons: Record<string, number>;
+    }
+  | { ok: false; code: string } {
+  let root: unknown;
+  try {
+    root = JSON.parse(text);
+  } catch {
+    return { ok: false, code: "IMPORT_INVALID_JSON" };
+  }
+  if (!root || typeof root !== "object" || Array.isArray(root)) {
+    return { ok: false, code: "IMPORT_INVALID_BOOKMARKS_ROOT" };
+  }
+  const rootsObj = (root as Record<string, unknown>).roots;
+  if (!rootsObj || typeof rootsObj !== "object" || Array.isArray(rootsObj)) {
+    return { ok: false, code: "IMPORT_MISSING_CHROMIUM_ROOTS" };
+  }
+
+  const bookmarks: ImportedBookmark[] = [];
+  const rejectReasons: Record<string, number> = {};
+  let rejected = 0;
+
+  const visit = (node: unknown, folder: string[], depth: number): void => {
+    if (depth > MAX_FOLDER_DEPTH) {
+      rejected += 1;
+      recordReject(rejectReasons, "max_depth_exceeded");
+      return;
+    }
+    if (!node || typeof node !== "object" || Array.isArray(node)) return;
+    const obj = node as Record<string, unknown>;
+    const type = obj.type;
+    if (type === "url") {
+      if (bookmarks.length >= MAX_IMPORT_ENTRIES) {
+        rejected += 1;
+        recordReject(rejectReasons, "max_entries_exceeded");
+        return;
+      }
+      const checked = validateBookmarkUrl(obj.url, allowQuery);
+      if (!checked.ok) {
+        rejected += 1;
+        recordReject(
+          rejectReasons,
+          (checked as { ok: false; reason: string }).reason,
+        );
+        return;
+      }
+      const title =
+        typeof obj.name === "string"
+          ? obj.name.replace(/\s+/g, " ").trim().slice(0, 240)
+          : "";
+      bookmarks.push({ title, url: checked.url, folder: [...folder] });
+      return;
+    }
+    if (type === "folder" && Array.isArray(obj.children)) {
+      const folderName =
+        typeof obj.name === "string"
+          ? obj.name.replace(/\s+/g, " ").trim().slice(0, 80)
+          : "";
+      const nextFolder = folderName ? [...folder, folderName] : [...folder];
+      for (const child of obj.children) {
+        visit(child, nextFolder, depth + 1);
+      }
+    }
+  };
+
+  for (const key of Object.keys(rootsObj as Record<string, unknown>)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") {
+      continue;
+    }
+    visit((rootsObj as Record<string, unknown>)[key], [], 0);
+  }
+  return { ok: true, bookmarks, rejected, rejectReasons };
+}
+
+function parseNetscapeBookmarks(
+  text: string,
+  allowQuery: boolean,
+): {
+  ok: true;
+  bookmarks: ImportedBookmark[];
+  rejected: number;
+  rejectReasons: Record<string, number>;
+} {
+  const bookmarks: ImportedBookmark[] = [];
+  const rejectReasons: Record<string, number> = {};
+  let rejected = 0;
+  const folderStack: string[] = [];
+
+  const tokenRe =
+    /<h3[^>]*>([\s\S]*?)<\/h3>|<\/dl>|<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = tokenRe.exec(text)) !== null) {
+    if (match[1] !== undefined) {
+      const name = decodeHtmlText(match[1]).slice(0, 80);
+      if (folderStack.length < MAX_FOLDER_DEPTH) {
+        folderStack.push(name);
+      } else {
+        rejected += 1;
+        recordReject(rejectReasons, "max_depth_exceeded");
+      }
+      continue;
+    }
+    if (match[0].toLowerCase().startsWith("</dl")) {
+      if (folderStack.length > 0) folderStack.pop();
+      continue;
+    }
+    const attrs = match[2] ?? "";
+    const hrefMatch = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(
+      attrs,
+    );
+    const rawHref = hrefMatch
+      ? (hrefMatch[1] ?? hrefMatch[2] ?? hrefMatch[3] ?? "")
+      : "";
+    const unescapedHref = decodeHtmlEntities(rawHref);
+    if (bookmarks.length >= MAX_IMPORT_ENTRIES) {
+      rejected += 1;
+      recordReject(rejectReasons, "max_entries_exceeded");
+      continue;
+    }
+    const checked = validateBookmarkUrl(unescapedHref, allowQuery);
+    if (!checked.ok) {
+      rejected += 1;
+      recordReject(
+        rejectReasons,
+        (checked as { ok: false; reason: string }).reason,
+      );
+      continue;
+    }
+    bookmarks.push({
+      title: decodeHtmlText(match[3] ?? ""),
+      url: checked.url,
+      folder: [...folderStack],
+    });
+  }
+  return { ok: true, bookmarks, rejected, rejectReasons };
+}
+
+async function readRegularFileSafely(
+  filePath: string,
+): Promise<{ ok: true; data: Buffer } | { ok: false; code: string }> {
+  const base = basename(filePath);
+  if (FORBIDDEN_BASENAME_RE.test(base)) {
+    return { ok: false, code: "IMPORT_FORBIDDEN_SENSITIVE_FILE" };
+  }
+  const flags =
+    fsConstants.O_RDONLY |
+    (fsConstants.O_NOFOLLOW ?? 0) |
+    (fsConstants.O_NONBLOCK ?? 0);
+  let handle: FileHandle | null = null;
+  try {
+    const lst = await lstat(filePath);
+    if (lst.isSymbolicLink()) {
+      return { ok: false, code: "IMPORT_SYMLINK_FORBIDDEN" };
+    }
+    if (!lst.isFile()) {
+      return { ok: false, code: "IMPORT_NOT_REGULAR_FILE" };
+    }
+    handle = await open(filePath, flags);
+    const st = await handle.stat();
+    if (!st.isFile()) {
+      return { ok: false, code: "IMPORT_NOT_REGULAR_FILE" };
+    }
+    if (st.dev !== lst.dev || st.ino !== lst.ino) {
+      return { ok: false, code: "IMPORT_FILE_CHANGED_DURING_OPEN" };
+    }
+    if (st.size > MAX_IMPORT_BYTES) {
+      return { ok: false, code: "IMPORT_FILE_TOO_LARGE" };
+    }
+    const buf = Buffer.alloc(Math.min(st.size + 1, MAX_IMPORT_BYTES + 1));
+    let offset = 0;
+    while (offset < buf.length) {
+      const { bytesRead } = await handle.read(
+        buf,
+        offset,
+        buf.length - offset,
+        null,
+      );
+      if (bytesRead === 0) break;
+      offset += bytesRead;
+      if (offset > MAX_IMPORT_BYTES) {
+        return { ok: false, code: "IMPORT_FILE_TOO_LARGE" };
+      }
+    }
+    return { ok: true, data: buf.subarray(0, offset) };
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === "ELOOP") {
+      return { ok: false, code: "IMPORT_SYMLINK_FORBIDDEN" };
+    }
+    if (code === "ENOENT") {
+      return { ok: false, code: "IMPORT_FILE_NOT_FOUND" };
+    }
+    return { ok: false, code: "IMPORT_READ_FAILED" };
+  } finally {
+    if (handle) await handle.close().catch(() => {});
+  }
+}
+
+async function readExistingBookmarks(
+  targetPath: string,
+): Promise<ImportedBookmark[]> {
+  const res = await readRegularFileSafely(targetPath);
+  if (!res.ok) return [];
+  try {
+    const parsed = JSON.parse(res.data.toString("utf8")) as {
+      bookmarks?: ImportedBookmark[];
+    };
+    return Array.isArray(parsed.bookmarks) ? parsed.bookmarks : [];
+  } catch {
+    return [];
+  }
+}
+
+async function writeAtomicPrivateJson(
+  targetPath: string,
+  payload: string,
+): Promise<number> {
+  const dir = dirname(targetPath);
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const tmpPath = join(
+    dir,
+    `.bookmarks.${process.pid}.${randomBytes(6).toString("hex")}.tmp`,
+  );
+  const flags =
+    fsConstants.O_WRONLY |
+    fsConstants.O_CREAT |
+    fsConstants.O_EXCL |
+    (fsConstants.O_NOFOLLOW ?? 0);
+  let handle: FileHandle | null = null;
+  try {
+    handle = await open(tmpPath, flags, 0o600);
+    const bytes = Buffer.from(payload, "utf8");
+    await handle.writeFile(bytes);
+    await handle.sync();
+    await handle.close();
+    handle = null;
+    await rename(tmpPath, targetPath);
+    await fsyncParentDir(dir);
+    return bytes.byteLength;
+  } catch (err) {
+    if (handle) await handle.close().catch(() => {});
+    await rm(tmpPath, { force: true }).catch(() => {});
+    throw err;
+  }
+}
+
+async function fsyncParentDir(dir: string): Promise<void> {
+  let dirHandle: FileHandle | null = null;
+  try {
+    dirHandle = await open(dir, fsConstants.O_RDONLY);
+    await dirHandle.sync();
+  } catch {
+    // Best effort on filesystems that disallow directory fsync.
+  } finally {
+    if (dirHandle) await dirHandle.close().catch(() => {});
+  }
+}
+
+function recordReject(reasons: Record<string, number>, code: string): void {
+  reasons[code] = (reasons[code] ?? 0) + 1;
+}
+
+function sha256Hex(data: Buffer | string): string {
+  return createHash("sha256").update(data).digest("hex");
+}
+
+export function defaultImportedBookmarksPath(
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  const configured = env.CAIRN_BROWSER_STATE_DIR || env.EGO_BROWSER_STATE_DIR;
+  if (configured) return join(resolve(configured), "bookmarks.json");
+  return join(runtimeStateDir(), "bookmarks.json");
+}
+
+export async function importBookmarksFile(options: {
+  bookmarksFile: string;
+  format?: BookmarkImportFormat;
+  apply?: boolean;
+  expectDigest?: string;
+  allowQuery?: boolean;
+  targetPath?: string;
+  env?: NodeJS.ProcessEnv;
+}): Promise<BookmarkImportResult> {
+  if (!options.bookmarksFile || typeof options.bookmarksFile !== "string") {
+    return { ok: false, code: "IMPORT_MISSING_PATH" };
+  }
+  const sourcePath = resolve(options.bookmarksFile);
+  const readRes = await readRegularFileSafely(sourcePath);
+  if (!readRes.ok) {
+    return { ok: false, code: (readRes as { ok: false; code: string }).code };
+  }
+
+  const allowQuery = options.allowQuery === true;
+  const rawSha256 = sha256Hex(readRes.data);
+  const text = readRes.data.toString("utf8");
+  const detectedFormat: BookmarkImportFormat =
+    options.format ??
+    (text.trimStart().startsWith("{") ? "chromium-json" : "netscape-html");
+
+  const parsed =
+    detectedFormat === "chromium-json"
+      ? parseChromiumBookmarks(text, allowQuery)
+      : parseNetscapeBookmarks(text, allowQuery);
+  if (!parsed.ok) {
+    return { ok: false, code: (parsed as { ok: false; code: string }).code };
+  }
+
+  // Bind digest to the normalized filtered import plan plus effective options.
+  const sourceDigest = sha256Hex(
+    JSON.stringify({
+      schemaVersion: 1,
+      format: detectedFormat,
+      allowQuery,
+      rawSha256,
+      bookmarks: parsed.bookmarks,
+    }),
+  );
+
+  const targetPath = options.targetPath
+    ? resolve(options.targetPath)
+    : defaultImportedBookmarksPath(options.env);
+
+  const existing = await readExistingBookmarks(targetPath);
+  const seenUrls = new Set(existing.map((b) => b.url));
+  const toAdd: ImportedBookmark[] = [];
+  let duplicates = 0;
+  for (const bm of parsed.bookmarks) {
+    if (seenUrls.has(bm.url)) {
+      duplicates += 1;
+      continue;
+    }
+    seenUrls.add(bm.url);
+    toAdd.push(bm);
+  }
+
+  if (options.apply !== true) {
+    return {
+      ok: true,
+      mode: "dry-run",
+      format: detectedFormat,
+      sourceDigest,
+      targetPath,
+      accepted: toAdd.length,
+      duplicates,
+      rejected: parsed.rejected,
+      rejectReasons: parsed.rejectReasons,
+      bytesWritten: 0,
+    };
+  }
+
+  if (
+    !options.expectDigest ||
+    options.expectDigest.toLowerCase() !== sourceDigest
+  ) {
+    return { ok: false, code: "IMPORT_DIGEST_MISMATCH" };
+  }
+
+  const merged = [...existing, ...toAdd];
+  const payload = JSON.stringify(
+    {
+      schemaVersion: 1,
+      updatedAt: new Date().toISOString(),
+      sourceDigest,
+      bookmarks: merged,
+    },
+    null,
+    2,
+  );
+  const bytesWritten = await writeAtomicPrivateJson(targetPath, payload);
+  return {
+    ok: true,
+    mode: "apply",
+    format: detectedFormat,
+    sourceDigest,
+    targetPath,
+    accepted: toAdd.length,
+    duplicates,
+    rejected: parsed.rejected,
+    rejectReasons: parsed.rejectReasons,
+    bytesWritten,
+  };
+}
+
+export async function runImportCli(ctx: {
+  argv: string[];
+  stdout: { write(chunk: string): unknown };
+  stderr: { write(chunk: string): unknown };
+  env: NodeJS.ProcessEnv;
+}): Promise<number> {
+  let bookmarksFile = "";
+  let apply = false;
+  let expectDigest: string | undefined;
+  let allowQuery = false;
+  let format: BookmarkImportFormat | undefined;
+
+  for (let i = 0; i < ctx.argv.length; i += 1) {
+    const arg = ctx.argv[i];
+    if (arg === "--bookmarks-file" && ctx.argv[i + 1]) {
+      bookmarksFile = ctx.argv[++i];
+    } else if (arg === "--apply") {
+      apply = true;
+    } else if (arg === "--expect-digest" && ctx.argv[i + 1]) {
+      expectDigest = ctx.argv[++i];
+    } else if (
+      arg === "--format" &&
+      (ctx.argv[i + 1] === "chromium-json" ||
+        ctx.argv[i + 1] === "netscape-html")
+    ) {
+      format = ctx.argv[++i] as BookmarkImportFormat;
+    } else if (arg === "--allow-query") {
+      allowQuery = true;
+    } else if (arg === "-h" || arg === "--help") {
+      ctx.stdout.write(
+        "Usage: cairn import --bookmarks-file <path> [--format chromium-json|netscape-html] [--allow-query] [--apply --expect-digest <sha256>]\n",
+      );
+      return 0;
+    } else {
+      ctx.stderr.write(`Unknown or incomplete option: ${arg}\n`);
+      return 2;
+    }
+  }
+
+  const res = await importBookmarksFile({
+    bookmarksFile,
+    ...(format ? { format } : {}),
+    apply,
+    ...(expectDigest ? { expectDigest } : {}),
+    allowQuery,
+    env: ctx.env,
+  });
+  ctx.stdout.write(JSON.stringify(res, null, 2) + "\n");
+  return res.ok ? 0 : 1;
+}
