@@ -113,8 +113,54 @@ test("dry-run writes zero bytes, digest gates --apply, repeat apply is idempoten
     assert.equal(repeat.duplicates, 2);
 
     const saved = JSON.parse(await readFile(target, "utf8"));
-    assert.equal(saved.bookmarks.length, 1);
-    assert.equal(saved.bookmarks[0].url, "https://example.com/docs");
+    assert.equal(Array.isArray(saved), true);
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].url, "https://example.com/docs");
+    assert.equal(typeof saved[0].title, "string");
+    assert.equal(typeof saved[0].createdAt, "number");
+    assert.ok(saved[0].createdAt > 0);
+
+    // Corrupt or non-array store must fail closed and never erase existing data.
+    const corruptTarget = join(dir, "corrupt-bookmarks.json");
+    await writeFile(corruptTarget, '{"not":"an-array"}');
+    assert.deepEqual(
+      await importBookmarksFile({
+        bookmarksFile: src,
+        targetPath: corruptTarget,
+      }),
+      { ok: false, code: "IMPORT_STORE_CORRUPT" },
+    );
+    assert.equal(await readFile(corruptTarget, "utf8"), '{"not":"an-array"}');
+
+    // Oversized store (> 16 MiB) must abort instead of wiping saved bookmarks.
+    const hugeTarget = join(dir, "huge-bookmarks.json");
+    await writeFile(hugeTarget, Buffer.alloc(16 * 1024 * 1024 + 1, 0x20));
+    assert.deepEqual(
+      await importBookmarksFile({ bookmarksFile: src, targetPath: hugeTarget }),
+      { ok: false, code: "IMPORT_STORE_TOO_LARGE" },
+    );
+
+    // Unrelated plain text must be rejected instead of producing an empty preview.
+    const plain = join(dir, "links.txt");
+    await writeFile(plain, "https://example.com\nhttps://example.org\n");
+    assert.deepEqual(await importBookmarksFile({ bookmarksFile: plain }), {
+      ok: false,
+      code: "IMPORT_INVALID_NETSCAPE_HTML",
+    });
+
+    // Valid empty Netscape bookmark export is accepted with 0 bookmarks.
+    const emptyHtml = join(dir, "empty.html");
+    await writeFile(
+      emptyHtml,
+      "<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><p></DL>",
+    );
+    const emptyPreview = await importBookmarksFile({
+      bookmarksFile: emptyHtml,
+      targetPath: join(dir, "empty-out.json"),
+    });
+    assert.equal(emptyPreview.ok, true);
+    assert.equal(emptyPreview.accepted, 0);
+    assert.equal(emptyPreview.bytesWritten, 0);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

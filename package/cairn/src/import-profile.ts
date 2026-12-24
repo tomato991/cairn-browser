@@ -10,17 +10,19 @@ import {
   rm,
   type FileHandle,
 } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { runtimeStateDir } from "./env.js";
 
 export const MAX_IMPORT_BYTES = 4 * 1024 * 1024;
+export const MAX_STORE_BYTES = 16 * 1024 * 1024;
 export const MAX_IMPORT_ENTRIES = 5_000;
 export const MAX_FOLDER_DEPTH = 16;
 
 export type ImportedBookmark = {
   title: string;
   url: string;
-  folder: string[];
+  createdAt: number;
+  folder?: string[];
 };
 
 export type BookmarkImportFormat = "chromium-json" | "netscape-html";
@@ -225,7 +227,12 @@ function parseChromiumBookmarks(
         typeof obj.name === "string"
           ? obj.name.replace(/\s+/g, " ").trim().slice(0, 240)
           : "";
-      bookmarks.push({ title, url: checked.url, folder: [...folder] });
+      bookmarks.push({
+        title,
+        url: checked.url,
+        createdAt: 0,
+        folder: [...folder],
+      });
       return;
     }
     if (type === "folder" && Array.isArray(obj.children)) {
@@ -252,12 +259,17 @@ function parseChromiumBookmarks(
 function parseNetscapeBookmarks(
   text: string,
   allowQuery: boolean,
-): {
-  ok: true;
-  bookmarks: ImportedBookmark[];
-  rejected: number;
-  rejectReasons: Record<string, number>;
-} {
+):
+  | {
+      ok: true;
+      bookmarks: ImportedBookmark[];
+      rejected: number;
+      rejectReasons: Record<string, number>;
+    }
+  | { ok: false; code: string } {
+  if (!/<!doctype\s+netscape-bookmark-file-1\b|<dl\b/i.test(text)) {
+    return { ok: false, code: "IMPORT_INVALID_NETSCAPE_HTML" };
+  }
   const bookmarks: ImportedBookmark[] = [];
   const rejectReasons: Record<string, number> = {};
   let rejected = 0;
@@ -306,6 +318,7 @@ function parseNetscapeBookmarks(
     bookmarks.push({
       title: decodeHtmlText(match[3] ?? ""),
       url: checked.url,
+      createdAt: 0,
       folder: [...folderStack],
     });
   }
@@ -314,9 +327,11 @@ function parseNetscapeBookmarks(
 
 async function readRegularFileSafely(
   filePath: string,
+  maxBytes: number = MAX_IMPORT_BYTES,
+  allowSensitiveName = false,
 ): Promise<{ ok: true; data: Buffer } | { ok: false; code: string }> {
   const base = basename(filePath);
-  if (FORBIDDEN_BASENAME_RE.test(base)) {
+  if (!allowSensitiveName && FORBIDDEN_BASENAME_RE.test(base)) {
     return { ok: false, code: "IMPORT_FORBIDDEN_SENSITIVE_FILE" };
   }
   const flags =
@@ -340,10 +355,10 @@ async function readRegularFileSafely(
     if (st.dev !== lst.dev || st.ino !== lst.ino) {
       return { ok: false, code: "IMPORT_FILE_CHANGED_DURING_OPEN" };
     }
-    if (st.size > MAX_IMPORT_BYTES) {
+    if (st.size > maxBytes) {
       return { ok: false, code: "IMPORT_FILE_TOO_LARGE" };
     }
-    const buf = Buffer.alloc(Math.min(st.size + 1, MAX_IMPORT_BYTES + 1));
+    const buf = Buffer.alloc(Math.min(st.size + 1, maxBytes + 1));
     let offset = 0;
     while (offset < buf.length) {
       const { bytesRead } = await handle.read(
@@ -354,7 +369,7 @@ async function readRegularFileSafely(
       );
       if (bytesRead === 0) break;
       offset += bytesRead;
-      if (offset > MAX_IMPORT_BYTES) {
+      if (offset > maxBytes) {
         return { ok: false, code: "IMPORT_FILE_TOO_LARGE" };
       }
     }
@@ -375,16 +390,52 @@ async function readRegularFileSafely(
 
 async function readExistingBookmarks(
   targetPath: string,
-): Promise<ImportedBookmark[]> {
-  const res = await readRegularFileSafely(targetPath);
-  if (!res.ok) return [];
+): Promise<
+  { ok: true; bookmarks: ImportedBookmark[] } | { ok: false; code: string }
+> {
+  const res = await readRegularFileSafely(targetPath, MAX_STORE_BYTES, true);
+  if (!res.ok) {
+    const code = (res as { ok: false; code: string }).code;
+    if (code === "IMPORT_FILE_NOT_FOUND") {
+      return { ok: true, bookmarks: [] };
+    }
+    if (code === "IMPORT_FILE_TOO_LARGE") {
+      return { ok: false, code: "IMPORT_STORE_TOO_LARGE" };
+    }
+    if (code === "IMPORT_SYMLINK_FORBIDDEN") {
+      return { ok: false, code: "IMPORT_STORE_SYMLINK_FORBIDDEN" };
+    }
+    return { ok: false, code: "IMPORT_STORE_READ_FAILED" };
+  }
   try {
-    const parsed = JSON.parse(res.data.toString("utf8")) as {
-      bookmarks?: ImportedBookmark[];
-    };
-    return Array.isArray(parsed.bookmarks) ? parsed.bookmarks : [];
+    const parsed = JSON.parse(res.data.toString("utf8"));
+    if (!Array.isArray(parsed)) {
+      return { ok: false, code: "IMPORT_STORE_CORRUPT" };
+    }
+    const bookmarks: ImportedBookmark[] = [];
+    for (const item of parsed) {
+      if (
+        !item ||
+        typeof item !== "object" ||
+        typeof (item as Record<string, unknown>).url !== "string" ||
+        typeof (item as Record<string, unknown>).title !== "string" ||
+        typeof (item as Record<string, unknown>).createdAt !== "number"
+      ) {
+        return { ok: false, code: "IMPORT_STORE_CORRUPT" };
+      }
+      const entry = item as ImportedBookmark;
+      bookmarks.push({
+        url: entry.url,
+        title: entry.title,
+        createdAt: entry.createdAt,
+        ...(Array.isArray(entry.folder)
+          ? { folder: entry.folder.map((f) => String(f)) }
+          : {}),
+      });
+    }
+    return { ok: true, bookmarks };
   } catch {
-    return [];
+    return { ok: false, code: "IMPORT_STORE_CORRUPT" };
   }
 }
 
@@ -444,9 +495,16 @@ function sha256Hex(data: Buffer | string): string {
 export function defaultImportedBookmarksPath(
   env: NodeJS.ProcessEnv = process.env,
 ): string {
-  const configured = env.CAIRN_BROWSER_STATE_DIR || env.EGO_BROWSER_STATE_DIR;
-  if (configured) return join(resolve(configured), "bookmarks.json");
-  return join(runtimeStateDir(), "bookmarks.json");
+  // Match cairn-shell's ShellPersistence layout (<stateDir>/shell/bookmarks.json).
+  const explicit = env.CAIRN_STATE_DIR?.trim();
+  const stateDir = explicit
+    ? resolve(explicit)
+    : resolve(
+        env.XDG_CACHE_HOME ?? join(homedir(), ".cache"),
+        "cairn",
+        "linux",
+      );
+  return join(stateDir, "shell", "bookmarks.json");
 }
 
 export async function importBookmarksFile(options: {
@@ -497,8 +555,16 @@ export async function importBookmarksFile(options: {
     ? resolve(options.targetPath)
     : defaultImportedBookmarksPath(options.env);
 
-  const existing = await readExistingBookmarks(targetPath);
+  const existingRes = await readExistingBookmarks(targetPath);
+  if (!existingRes.ok) {
+    return {
+      ok: false,
+      code: (existingRes as { ok: false; code: string }).code,
+    };
+  }
+  const existing = existingRes.bookmarks;
   const seenUrls = new Set(existing.map((b) => b.url));
+  const now = Date.now();
   const toAdd: ImportedBookmark[] = [];
   let duplicates = 0;
   for (const bm of parsed.bookmarks) {
@@ -507,7 +573,7 @@ export async function importBookmarksFile(options: {
       continue;
     }
     seenUrls.add(bm.url);
-    toAdd.push(bm);
+    toAdd.push({ ...bm, createdAt: now });
   }
 
   if (options.apply !== true) {
@@ -532,17 +598,12 @@ export async function importBookmarksFile(options: {
     return { ok: false, code: "IMPORT_DIGEST_MISMATCH" };
   }
 
+  // Persist bare BookmarkItem[] array expected by cairn-shell ShellPersistence.
   const merged = [...existing, ...toAdd];
-  const payload = JSON.stringify(
-    {
-      schemaVersion: 1,
-      updatedAt: new Date().toISOString(),
-      sourceDigest,
-      bookmarks: merged,
-    },
-    null,
-    2,
-  );
+  const payload = JSON.stringify(merged, null, 2);
+  if (Buffer.byteLength(payload, "utf8") > MAX_STORE_BYTES) {
+    return { ok: false, code: "IMPORT_STORE_TOO_LARGE" };
+  }
   const bytesWritten = await writeAtomicPrivateJson(targetPath, payload);
   return {
     ok: true,
