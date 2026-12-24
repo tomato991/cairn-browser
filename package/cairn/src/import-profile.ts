@@ -9,6 +9,7 @@ import {
   realpath,
   rename,
   rm,
+  stat,
   type FileHandle,
 } from "node:fs/promises";
 import { createConnection } from "node:net";
@@ -535,17 +536,34 @@ async function collectShellSocketCandidates(
   const explicitSock = env.CAIRN_SHELL_SOCK?.trim();
   if (explicitSock) raw.push(explicitSock);
 
-  const unique = new Set<string>();
+  // Deduplicate by canonical path while keeping the shorter caller path to dial
+  // so symlinks (e.g., /var -> /private/var) do not inflate sun_path.
+  const byCanonical = new Map<string, string>();
   for (const candidate of raw) {
-    unique.add(await normalizeSockCandidate(candidate));
+    const abs = resolve(candidate);
+    const canonical = await normalizeSockCandidate(abs);
+    const existing = byCanonical.get(canonical);
+    if (!existing || abs.length < existing.length) {
+      byCanonical.set(canonical, abs);
+    }
   }
-  return [...unique];
+  return [...byCanonical.values()];
 }
 
-function probeSingleSocket(
+async function probeSingleSocket(
   sockPath: string,
   timeoutMs: number = 300,
 ): Promise<"active" | "inactive" | "unknown"> {
+  // Check existence before dialing so absent sockets under long state dirs
+  // (> sun_path limit) do not fail with ENAMETOOLONG / EINVAL as unknown.
+  try {
+    const st = await stat(sockPath);
+    if (!st.isSocket()) return "unknown";
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === "ENOENT" || code === "ENOTDIR") return "inactive";
+    return "unknown";
+  }
   return new Promise((done) => {
     let settled = false;
     const finish = (state: "active" | "inactive" | "unknown") => {

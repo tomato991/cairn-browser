@@ -427,6 +427,19 @@ test("refuses --apply while shell-ctl.sock or host.sock is active, allows dry-ru
     } finally {
       await new Promise((res) => server2.close(res));
     }
+
+    // Long absent CAIRN_STATE_DIR (> Unix sun_path limit) must still allow offline apply.
+    const longStateDir = join(dir, "long-state-dir-segment".repeat(6));
+    assert.ok(join(longStateDir, "shell-ctl.sock").length > 120);
+    await mkdir(join(longStateDir, "shell"), { recursive: true });
+    const longApplied = await importBookmarksFile({
+      bookmarksFile: src,
+      env: { CAIRN_STATE_DIR: longStateDir },
+      apply: true,
+      expectDigest: preview.sourceDigest,
+    });
+    assert.equal(longApplied.ok, true);
+    assert.equal(longApplied.accepted, 1);
   } finally {
     if (server.listening) await new Promise((res) => server.close(res));
     await rm(dir, { recursive: true, force: true });
